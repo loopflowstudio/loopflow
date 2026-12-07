@@ -1417,6 +1417,22 @@ pub fn agent_running(store: &SqliteStore, session: &LfSession) -> Result<bool> {
         && summary.agent_process_evidence == crate::store::ProcessIdentityEvidence::Live)
 }
 
+/// A recorded end, not an inference from whether a process is observable.
+pub(crate) fn ended_at(store: &SqliteStore, session: &LfSession) -> Result<Option<i64>> {
+    if session.completed_at.is_some() {
+        return Ok(session.completed_at);
+    }
+    let summary = session_projection::session_summary(
+        store,
+        &session.id,
+        loopflow_storage::rows::now_unix(),
+    )?
+    .ok_or_else(|| session_not_found(&session.id))?;
+    Ok(summary
+        .completed_at
+        .or_else(|| summary.agent_end.map(|end| end.at)))
+}
+
 /// What a headless Session is called: a worker runs a Graph step, a batch
 /// runs alone (`lf -b`).
 fn headless_kind(session: &LfSession) -> &'static str {

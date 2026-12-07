@@ -17,6 +17,7 @@ extension WorkModel {
                 return AnyView(TaskStartOffer(model: self, task: task))
             },
             task: { self.task(id: $0)?.task },
+            taskSessions: { self.taskSessionInventory($0) },
             chatWorkItems: { self.roadmap.value?.tasks.items ?? [] },
             chatCommands: { pane in
                 guard let workspaces = self.workspaceRegistry else { return [] }
@@ -58,6 +59,7 @@ extension WorkModel {
                     TaskPlanningFactsView(task: task)
                     TaskWorkflowHeader(model: self, task: task, work: taskWork[id])
                     MarkdownBlocks(source: task.task.description).equatable()
+                    HeadlessTaskSessions(model: self, task: task)
                     TaskWorkView(model: self, task: task)
                     GraphProcessLog(model: self, taskId: id, location: location,
                                     query: sessions.query, showsPosition: false)

@@ -15,7 +15,7 @@ public final class SessionContinuityController {
     }
 
     public var isAvailable: Bool {
-        continuity != nil && model?.reading.current != nil
+        continuity != nil && model?.reading.current != nil && model?.session?.isEndedHeadless != true
     }
 
     private weak var model: SessionChatModel?

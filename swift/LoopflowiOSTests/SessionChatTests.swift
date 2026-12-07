@@ -179,6 +179,98 @@ final class SessionChatTests: XCTestCase {
         XCTAssertEqual(terminalOperations, [])
     }
 
+    func testTaskSessionPickerBoundsTheMenuButOpensOlderSessionsFromTheFullList() throws {
+        func session(_ title: String, interactive: Bool = false, ended: Int? = nil) throws -> TaskSession {
+            let wire: [String: Any] = ["id": title.lowercased(), "title": title, "interactive": interactive,
+                "completed_at": ended as Any? ?? NSNull(), "graph_lf_process_id": NSNull()]
+            return try JSONDecoder().decode(TaskSession.self, from: JSONSerialization.data(withJSONObject: wire))
+        }
+        let interactive = try session("Task chat", interactive: true)
+        let running = try session("Build")
+        let ended = try (1...6).map { (index: Int) in try session("Run \(index)", ended: index) }
+        var showingAll = false
+        var opened: [String] = []
+        let picker = TaskSessionPicker(sessions: [interactive, running] + ended.reversed(),
+            showingAll: Binding(get: { showingAll }, set: { showingAll = $0 }), open: { opened.append($0.id) })
+        let menu = try picker.inspect()
+        let labels = try menu.findAll(ViewType.Button.self).map { try $0.labelView().text().string() }
+        XCTAssertEqual(labels, ["Open Task chat", "Build · Headless"]
+            + (2...6).reversed().map { "Run \($0) · Ended" } + ["All Sessions…"])
+        try menu.find(button: "Build · Headless").tap()
+        try menu.find(button: "Run 6 · Ended").tap()
+        try menu.find(button: "All Sessions…").tap()
+        XCTAssertTrue(showingAll)
+        let fullList = try picker.allSessions.inspect().find(ViewType.List.self)
+        XCTAssertThrowsError(try fullList.find(button: "Open Task chat"))
+        try fullList.find(button: "Run 1 · Ended").tap()
+        XCTAssertEqual(opened, [running.id, ended[5].id, ended[0].id])
+        XCTAssertFalse(showingAll)
+    }
+
+    func testHeadlessChatSteersThenBecomesReadOnlyWithoutTakingOverTheTerminal() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.forget() }
+        let running = TranscriptSession(interactive: false, title: "Task build worker", skill: "implement", endedAt: nil)
+        await fixture.server.showTranscript(try fixture.page(message: "Working on it", session: running))
+        fixture.feed.sessionChats.setForeground(true)
+        let workspace = fixture.workspace
+        let stream = fixture.feed.sessionChats.stream(for: fixture.sessionID, task: fixture.task.id)
+
+        try await ViewHosting.host(workspace.environment(\.scenePhase, .active)) {
+            try await Self.until { stream.isLive }
+            stream.model.draft = "Keep the smaller diff"
+            let live = try workspace.inspect()
+            XCTAssertNoThrow(try live.find(text: "implement · Task build worker"))
+            XCTAssertNoThrow(try live.find(text: "Headless"))
+            XCTAssertNoThrow(try live.find(text: "Working on it"))
+            XCTAssertThrowsError(try live.find(button: "Use terminal here"))
+            XCTAssertThrowsError(try live.find(TerminalView.self))
+            try live.find(button: "Steer").tap()
+
+            let steerID = "9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f"
+            try await Self.until { await fixture.server.subscriptions.contains("steer.delivery") }
+            let receipt = "The worker already received it"
+            try await fixture.server.updateDelivery(steer: steerID, sentence: receipt)
+            try await Self.until {
+                if case .saved(let saved) = stream.model.submissions.first?.state { return saved.sentence == receipt }
+                return false
+            }
+            let writes = await fixture.server.sessionSteers
+            XCTAssertEqual(writes.count, 1)
+            XCTAssertEqual(writes.first?["operation"]["session"], .string(fixture.sessionID))
+            XCTAssertEqual(writes.first?["operation"]["message"], .string("Keep the smaller diff"))
+
+            let ended = TranscriptSession(interactive: false, title: running.title, skill: running.skill, endedAt: 1_000)
+            try await fixture.server.updateTranscript(fixture.page(message: "Finished the diff", session: ended))
+            try await Self.until { stream.model.session?.isEnded == true }
+            let finished = try workspace.inspect()
+            XCTAssertNoThrow(try finished.find(text: "Finished the diff"))
+            XCTAssertNoThrow(try finished.find(text: "Ended"))
+            XCTAssertNoThrow(try finished.find(text: "Ended · read-only"))
+            XCTAssertNoThrow(try finished.find(text: receipt))
+            XCTAssertThrowsError(try finished.find(button: "Steer"))
+            XCTAssertThrowsError(try finished.find(button: "Use terminal here"))
+            XCTAssertThrowsError(try finished.find(TerminalView.self))
+        }
+        let operations = await fixture.server.terminalOperations
+        XCTAssertEqual(operations, [])
+        let reads = await fixture.server.transcriptSubscriptions
+        XCTAssertEqual(reads.map { $0["id"] }, [.string(fixture.sessionID)])
+    }
+
+    func testEndedHeadlessChatReopensFromCacheWithoutATerminal() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.forget() }
+        let ended = TranscriptSession(interactive: false, title: "Finished review", skill: "review", endedAt: 1_000)
+        try fixture.save(fixture.page(message: "Last recorded reply", session: ended))
+        let workspace = try fixture.workspace.inspect()
+        XCTAssertNoThrow(try workspace.find(text: "review · Finished review"))
+        XCTAssertNoThrow(try workspace.find(text: "Headless"))
+        XCTAssertNoThrow(try workspace.find(text: "Ended · read-only"))
+        XCTAssertNoThrow(try workspace.find(text: "Last recorded reply"))
+        XCTAssertThrowsError(try workspace.find(button: "Use terminal here"))
+    }
+
     private static func until(_ condition: () async -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(5)
         while await !condition() {
@@ -232,7 +324,7 @@ final class SessionChatTests: XCTestCase {
             return pending
         }
 
-        func page(message: String = "Check the retry") throws -> SessionTranscriptPage {
+        func page(message: String = "Check the retry", session: TranscriptSession? = nil) throws -> SessionTranscriptPage {
             let url = try XCTUnwrap(Bundle(for: SessionChatTests.self)
                 .url(forResource: "session_transcript_answer", withExtension: "json", subdirectory: "server"))
             let answer = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
@@ -250,6 +342,7 @@ final class SessionChatTests: XCTestCase {
             conversation["content"] = content
             page["conversation"] = conversation
             page["session_id"] = sessionID
+            if let session { page["session"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(session)) }
             return try JSONDecoder().decode(SessionTranscriptPage.self, from: JSONSerialization.data(withJSONObject: page))
         }
     }

@@ -3,11 +3,13 @@ import Foundation
 /// The host assembles pages and owns their cursors. Chat renders this window in order.
 public struct ChatTranscript: Equatable, Sendable {
     public let source: ChatSource
+    public let session: TranscriptSession?
     public let hasOlder: Bool
     public let turns: [ChatTurn]
 
-    public init(source: ChatSource, hasOlder: Bool = false, turns: [ChatTurn] = []) {
+    public init(source: ChatSource, session: TranscriptSession? = nil, hasOlder: Bool = false, turns: [ChatTurn] = []) {
         self.source = source
+        self.session = session
         self.hasOlder = hasOlder
         self.turns = turns
     }

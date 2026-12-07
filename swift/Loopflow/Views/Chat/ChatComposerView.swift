@@ -2,13 +2,14 @@ import SwiftUI
 
 struct ChatComposerView: View {
     @Bindable var model: SessionChatModel
+    let isReadOnly: Bool
     let actions: SessionChatActions
     let jumpToQuote: (ChatItemKey) -> Void
 
     @Environment(\.palette) private var palette
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
-            if let draft = model.remoteDraft {
+            if !isReadOnly, let draft = model.remoteDraft {
                 ChatDraftStrip(model: model, draft: draft)
                     .id(draft.holder.id)
             }
@@ -21,13 +22,19 @@ struct ChatComposerView: View {
                 }
                 .frame(maxHeight: Spacing.xxxl * 4, alignment: .top)
             }
-            Text("Steer Session")
-                .font(Typography.textStrong)
-                .accessibilityAddTraits(.isHeader)
-            if model.stash != nil || !model.composerDraft.attachments.isEmpty {
-                attachments
+            if isReadOnly {
+                Text("Ended · read-only")
+                    .font(Typography.meta)
+                    .foregroundStyle(palette.textSecondary)
+            } else {
+                Text("Steer Session")
+                    .font(Typography.textStrong)
+                    .accessibilityAddTraits(.isHeader)
+                if model.stash != nil || !model.composerDraft.attachments.isEmpty {
+                    attachments
+                }
+                ChatComposerControls(model: model, actions: actions)
             }
-            ChatComposerControls(model: model, actions: actions)
         }
         .padding(Spacing.md)
         .background(palette.surfaceMuted)
@@ -87,7 +94,7 @@ struct ChatComposerView: View {
             }
             if submission.state != .submitting {
                 HStack(spacing: Spacing.sm) {
-                    if case .unconfirmed = submission.state {
+                    if !isReadOnly, case .unconfirmed = submission.state {
                         Button("Resend") { Task { await model.resend(submission.id, using: actions.steer) } }
                             .buttonStyle(LoopflowButtonStyle())
                             .disabled(!model.canResend(submission))

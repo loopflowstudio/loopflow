@@ -145,11 +145,25 @@ final class SessionsWorkspace {
         do { try await open() } catch { if !Task.isCancelled { conversationError = error.localizedDescription } }
     }
 
-    /// Whether a pane shows a Session the store holds. A saved layout can name a
-    /// headless Run or an aged-out Session the store doesn't hold, and that pane
-    /// renders as "Conversation not open".
-    func showsConversation(held: Set<String>) -> Bool {
-        multiplexer.layout.allPanes.contains { $0.sessionId.map(held.contains) == true }
+    func showsConversation(held: Set<String> = [], inventory: (String) -> [TaskSession]?) -> Bool {
+        multiplexer.layout.allPanes.contains { pane in
+            guard let id = pane.sessionId else { return false }
+            return held.contains(id) || headlessSession(id, inventory: inventory) != nil
+        }
+    }
+
+    func headlessSession(_ id: String, inventory: (String) -> [TaskSession]?) -> TaskSession? {
+        key.taskId.flatMap(inventory)?.first { $0.id == id && !$0.interactive }
+    }
+
+    func showSession(_ id: String, at place: WorkspaceIdentity?, replacing pane: PaneState? = nil) {
+        if let retained = multiplexer.pane(forSessionId: id) {
+            multiplexer.setFocusedPane(retained.id)
+        } else if let pane = pane ?? multiplexer.sessionPane {
+            multiplexer.replace(pane.id, with: .session(id: id, location: place))
+        }
+        presentation.selectedSessionId = id
+        presentation.content = .terminals
     }
 
     let performanceOwner = UUID()
@@ -394,6 +408,7 @@ final class SessionsWorkspace {
     private var persistenceQuery: RegistryQuery?
     private var paneLayouts: PaneLayoutStore?
     private var persistenceLoaded = false
+    var isLoadingSavedLayout: Bool { isRestoringIntent || (persistenceQuery != nil && !persistenceLoaded) }
     @ObservationIgnored private var persistenceTask: Task<Void, Never>?
     private var taskFiles: TaskFilesStore?
 
@@ -558,6 +573,7 @@ final class SessionsWorkspaceRegistry {
     private var openings: [WorkWorkspaceKey: Task<Void, Never>] = [:]
     private var sessions: SessionsStore?
     var onWarmthChanged: (() -> Void)?
+    var taskSessionInventory: (String) -> [TaskSession]? = { _ in nil }
     var canPrepare: (() -> Bool)?
     var onPreparationFinished: (() -> Void)?
     var preparationCount: Int { openings.count }
@@ -688,9 +704,11 @@ final class SessionsWorkspaceRegistry {
         for key in warmWork {
             guard openings.count < Self.preparationLimit, canPrepare?() != false else { break }
             guard let workspace = workspaces[key], !workspace.conversationClosed, openings[key] == nil,
-                  !workspace.openingConversation, workspace.conversationError == nil else { continue }
+                  !workspace.isLoadingSavedLayout, !workspace.openingConversation, workspace.conversationError == nil
+            else { continue }
             let id = workspace.multiplexer.sessionPane?.sessionId
             let existing = id.flatMap { id in store.sessions.first { $0.id == id } }
+            guard canPrepareConversation(id, existing: existing, in: key) else { continue }
             if let existing {
                 guard existing.state == .pending else { continue }
             } else {
@@ -714,6 +732,9 @@ final class SessionsWorkspaceRegistry {
     /// closed one.
     func openConversation(in workspace: SessionsWorkspace, store: SessionsStore) async {
         guard let key = workspace.key.legacy, openings[key] == nil, !workspace.openingConversation else { return }
+        let id = workspace.multiplexer.sessionPane?.sessionId
+        let existing = id.flatMap { id in store.sessions.first { $0.id == id } }
+        guard canPrepareConversation(id, existing: existing, in: key) else { return }
         workspace.visit()
         sessions = store
         if workspace.conversationClosed {
@@ -721,11 +742,17 @@ final class SessionsWorkspaceRegistry {
             workspace.conversationClosed = false
             reconcileWarmth()
         }
-        let id = workspace.multiplexer.sessionPane?.sessionId
-        let existing = id.flatMap { id in store.sessions.first { $0.id == id } }
         let opening = opening(workspace, key: key, existing: existing, store: store)
         openings[key] = opening
         await opening.value
+    }
+
+    private func canPrepareConversation(_ id: String?, existing: SessionItem?, in key: WorkWorkspaceKey) -> Bool {
+        if let existing { return existing.record.interactive }
+        guard let id, key.kind == .task else { return true }
+        // A restored Task pane can name a headless Session before task.get
+        // answers. Only a known interactive Session can be prepared by ID.
+        return taskSessionInventory(key.id)?.contains { $0.id == id && $0.interactive } == true
     }
 
     /// One opening in the preparation slots.
@@ -750,13 +777,16 @@ final class SessionsWorkspaceRegistry {
     /// wherever the Task runs; its record says where that is.
     private func openWarmConversation(in workspace: SessionsWorkspace, existing: SessionItem?,
                                       store: SessionsStore) async throws {
+        guard let key = workspace.key.legacy, !workspace.isLoadingSavedLayout else { return }
+        let id = workspace.multiplexer.sessionPane?.sessionId
+        guard existing == nil || existing?.id == id,
+              canPrepareConversation(id, existing: existing, in: key) else { return }
         if let existing {
             await store.select(existing.id)
             return
         }
-        guard let key = workspace.key.legacy else { return }
         let record: SessionRecord
-        if let id = workspace.multiplexer.sessionPane?.sessionId {
+        if let id {
             record = try await store.query.prepareSession(id: id, work: key.reference, cwd: store.repoPath)
         } else if key.kind != .task {
             record = try await store.query.ensurePrimarySession(wave: key.kind == .wave ? key.id : nil, cwd: store.repoPath)
@@ -764,17 +794,14 @@ final class SessionsWorkspaceRegistry {
             record = try await store.query.prepareTaskSession(issue: key.id, cwd: store.repoPath)
         }
         try Task.checkCancellation()
-        guard !workspace.conversationClosed else { return }
+        let target = workspace.multiplexer.sessionPane?.sessionId
+        guard !workspace.conversationClosed, target == id || target == record.id else { return }
         if key.kind == .task, let place = record.workspace?.identity { workspace.location = place }
         try Task.checkCancellation()
-        if let existing {
-            await store.select(existing.id)
-        } else {
-            store.reconcile([record])
-            store.adoptPreparation(record)
-            // Its Session frame can arrive first; the person may have moved on since.
-            if workspace.multiplexer.pane(forSessionId: record.id) == nil { presentSession(record, in: workspace) }
-        }
+        store.reconcile([record])
+        store.adoptPreparation(record)
+        // Its Session frame can arrive first; the person may have moved on since.
+        if workspace.multiplexer.pane(forSessionId: record.id) == nil { presentSession(record, in: workspace) }
     }
 
     func sessionStore(repository: String, repoPath: String, query: RegistryQuery) -> SessionsStore {
@@ -1612,7 +1639,8 @@ struct SessionsContentView: View {
 
     private var navigation: WorkNavigation { model.navigation }
     private var terminalsVisible: Bool {
-        !navigation.showsSelection && workspaces.selectedWork != nil && fileTask?.task.awaitsStart != true
+        !navigation.showsSelection && workspaces.selectedWork != nil
+            && (fileTask?.task.awaitsStart != true || hasHeadlessPane(workspace))
             && showsTerminals(currentKey, fileTask?.task, workspace)
     }
 
@@ -1621,6 +1649,11 @@ struct SessionsContentView: View {
     /// opens; who owns it says nothing about what there is to show.
     private func showsTerminals(_ key: WorkWorkspaceKey, _ task: RoadmapTask?, _ entry: SessionsWorkspace) -> Bool {
         key.kind != .task || task?.opensConversationAutomatically == true || entry.presentation.content == .terminals
+            || hasHeadlessPane(entry)
+    }
+
+    private func hasHeadlessPane(_ entry: SessionsWorkspace) -> Bool {
+        entry.showsConversation(inventory: model.taskSessionInventory)
     }
     private var fileTask: TaskProjection? {
         // A departing repository view must not mount the next repository's
@@ -1792,7 +1825,7 @@ struct SessionsContentView: View {
                         }
                     }
             }
-            if let task, task.task.awaitsStart, active {
+            if let task, task.task.awaitsStart, active, !hasHeadlessPane(entry) {
                 // The Session slot offers Start; its brief stays beside it.
                 GeometryReader { geometry in
                     HStack(spacing: 0) {
@@ -1847,6 +1880,7 @@ struct SessionsContentView: View {
             .equatable()
             .overlay(alignment: .top) {
                 if let error = entry.conversationError,
+                   !hasHeadlessPane(entry),
                    !ConversationPlaceholder.namesFailure(in: entry, context: context, sessions: store) {
                     FailureLine("The conversation did not open.", machine: error) {
                         Button("Retry") { Task { await model.openConversation(in: entry, store: store) } }
@@ -2024,11 +2058,14 @@ extension SessionsWorkspace {
     }
 
     /// Restore this Mac's saved layout for the Work, then save each change to it.
-    func startPersistence(layouts: PaneLayoutStore, query: RegistryQuery) {
+    func startPersistence(layouts: PaneLayoutStore, query: RegistryQuery, onRestore: (() -> Void)? = nil) {
         guard key.legacy != nil, persistenceQuery == nil, localMachineId != nil else { return }
         persistenceQuery = query
         paneLayouts = layouts
-        persistenceTask = Task { [weak self] in await self?.loadPaneIntent() }
+        persistenceTask = Task { [weak self] in
+            await self?.loadPaneIntent()
+            if !Task.isCancelled { onRestore?() }
+        }
     }
 
     func portableLayout() -> WorkPaneLayout {

@@ -123,15 +123,16 @@ struct DesktopActionContext {
 
     fileprivate var chatTarget: (PaneState, SessionTranscriptKey)? {
         guard let workspace, let pane else { return nil }
-        for target in [pane, workspace.multiplexer.sessionPane].compactMap({ $0 }) {
-            if let key = SessionTranscriptKey(pane: target, workspace: workspace) { return (target, key) }
-        }
-        return nil
+        let target = pane.sessionId == nil ? workspace.multiplexer.sessionPane : pane
+        guard let target, let key = SessionTranscriptKey(pane: target, workspace: workspace),
+              model.headlessSession(key.sessionId, in: workspace) == nil else { return nil }
+        return (target, key)
     }
 
     fileprivate var chatModel: SessionChatModel? {
         guard let workspace, let pane, let key = SessionTranscriptKey(pane: pane, workspace: workspace),
-              SessionTranscriptRegistry.shared.mode(for: key) == .chat else { return nil }
+              model.headlessSession(key.sessionId, in: workspace) != nil
+                || SessionTranscriptRegistry.shared.mode(for: key) == .chat else { return nil }
         return SessionTranscriptRegistry.shared.store(for: key)?.model
     }
 
@@ -591,7 +592,7 @@ struct DesktopAction {
         DesktopAction("toggle-chat", "Toggle Chat", scope: .pane, keys: [.init(.character("g"), [.command, .shift])],
             available: { $0.chatTarget != nil }) { context in
             guard let (pane, key) = context.chatTarget else {
-                throw DesktopTargetError("This Work has no Session pane to switch to Chat.")
+                throw DesktopTargetError("Address an interactive Session pane to switch between Chat and TUI.")
             }
             SessionTranscriptRegistry.shared.toggle(key)
             return DesktopActionOutcome(pane: pane.id, tab: nil)
@@ -722,8 +723,8 @@ struct DesktopAction {
         },
         DesktopAction("refresh-session", "Refresh Session", scope: .pane) { context in
             let (workspace, pane) = try context.addressed
-            guard let id = pane.sessionId else {
-                throw DesktopTargetError("Address a Session pane to refresh its conversation; nothing changed.")
+            guard let id = pane.sessionId, context.model.headlessSession(id, in: workspace) == nil else {
+                throw DesktopTargetError("Address an interactive Session pane to refresh its terminal; nothing changed.")
             }
             Perf.userAction(.reconnect, scenario: "refresh_to_typing", id: id,
                             repository: context.model.repoPath, liveSessions: context.model.liveSessionCount,

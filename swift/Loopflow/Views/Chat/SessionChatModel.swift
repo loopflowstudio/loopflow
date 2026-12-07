@@ -54,6 +54,8 @@ public final class SessionChatModel {
 
     /// The displayed transcript. A served unreadable source also leaves its last usable rows here.
     public private(set) var reading: Reading<ChatTranscript> = .loading
+    /// A live answer can update Session metadata even when its provider rows are unreadable.
+    public private(set) var session: TranscriptSession?
     private(set) var lastReadSucceeded = false
     public private(set) var receivedAt: Date?
     public var density: ChatDensity = .compact {
@@ -126,6 +128,9 @@ public final class SessionChatModel {
         defer {
             if wasAvailable, reading.current == nil { markTranscriptGap(since: .now) }
             if wasAvailable != (reading.current != nil) { continuityController?.resumePendingWork() }
+        }
+        if let metadata = next.value?.session, next.failure == nil || session == nil {
+            session = metadata
         }
         lastReadSucceeded = next.current != nil
         if case .unreadable(let reason) = next.value?.source {
@@ -463,11 +468,11 @@ public final class SessionChatModel {
     }
 
     var submitLabel: String {
-        reading.value?.turns.last?.state == .running ? "Steer" : "Send"
+        session?.isHeadless == true || reading.value?.turns.last?.state == .running ? "Steer" : "Send"
     }
 
     private var canWrite: Bool {
-        lastReadSucceeded && !submissions.contains { $0.state == .submitting }
+        lastReadSucceeded && session?.isEndedHeadless != true && !submissions.contains { $0.state == .submitting }
     }
 
     var canSubmit: Bool {

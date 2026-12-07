@@ -157,7 +157,7 @@ public struct SessionTranscriptWindow: Sendable {
     public var transcript: ChatTranscript? {
         guard let tail else { return nil }
         guard let active = tail.conversation else {
-            return ChatTranscript(source: .noConversation)
+            return ChatTranscript(source: .noConversation, session: tail.session)
         }
         let conversations = conversations
         let source: ChatSource
@@ -207,7 +207,7 @@ public struct SessionTranscriptWindow: Sendable {
                 }
             }
         }
-        return ChatTranscript(source: source, hasOlder: older != nil, turns: turns.map {
+        return ChatTranscript(source: source, session: tail.session, hasOlder: older != nil, turns: turns.map {
             ChatTurn(key: $0.key, conversation: $0.conversation, state: $0.state, items: $0.items)
         })
     }

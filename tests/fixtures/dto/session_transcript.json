@@ -2,10 +2,22 @@
   "pages": [
     {
       "session_id": "session_00000000000000000000000000000001",
+      "session": {
+        "interactive": true,
+        "title": "Retained",
+        "skill": null,
+        "ended_at": null
+      },
       "conversation": null
     },
     {
       "session_id": "session_00000000000000000000000000000001",
+      "session": {
+        "interactive": true,
+        "title": "Retained",
+        "skill": null,
+        "ended_at": null
+      },
       "conversation": {
         "harness": "claude",
         "agent_session_id": "0199a213",
@@ -155,6 +167,12 @@
     },
     {
       "session_id": "session_00000000000000000000000000000001",
+      "session": {
+        "interactive": true,
+        "title": "Retained",
+        "skill": null,
+        "ended_at": null
+      },
       "conversation": {
         "harness": "claude",
         "agent_session_id": "0199a213",
@@ -188,6 +206,12 @@
     },
     {
       "session_id": "session_00000000000000000000000000000001",
+      "session": {
+        "interactive": true,
+        "title": "Retained",
+        "skill": null,
+        "ended_at": null
+      },
       "conversation": {
         "harness": "claude",
         "agent_session_id": "0199a213",
@@ -221,6 +245,12 @@
     },
     {
       "session_id": "session_00000000000000000000000000000001",
+      "session": {
+        "interactive": true,
+        "title": "Retained",
+        "skill": null,
+        "ended_at": null
+      },
       "conversation": {
         "harness": null,
         "agent_session_id": "0199a213",
@@ -249,6 +279,49 @@
               "status": null
             }
           ]
+        }
+      }
+    },
+    {
+      "session_id": "session_00000000000000000000000000000002",
+      "session": {
+        "interactive": false,
+        "title": "LOO-12 implement",
+        "skill": "implement",
+        "ended_at": null
+      },
+      "conversation": null
+    },
+    {
+      "session_id": "session_00000000000000000000000000000002",
+      "session": {
+        "interactive": false,
+        "title": "LOO-12 implement",
+        "skill": "implement",
+        "ended_at": 1796508100
+      },
+      "conversation": {
+        "harness": "claude",
+        "agent_session_id": "0199a213",
+        "retention": {
+          "path": "/tmp/0199a213.jsonl",
+          "policy": {
+            "kind": "claude_cleanup",
+            "days": 30,
+            "settings": null
+          },
+          "expires_after": 1799100000
+        },
+        "window": {
+          "source_gen": "gen_a91c",
+          "older": "v1:older",
+          "trailing_partial": true,
+          "source_bytes": 148200,
+          "last_written_at": 1796508000
+        },
+        "content": {
+          "kind": "read",
+          "turns": []
         }
       }
     }

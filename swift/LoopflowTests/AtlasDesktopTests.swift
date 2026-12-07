@@ -95,7 +95,7 @@ struct AtlasDesktopTests {
                 #expect(active.contains("Fixture Work 4"))
                 await fixture.disconnect(studio)
                 try await awaitAtlasChange {
-                    if case .unreachable = store.machineStates[studio] { return true }
+                    if case .unreachable = store.machineStates[studio], case .unreachable = store.readyLists[studio] { return true }
                     return false
                 }
                 let freshness = try AtlasFreshnessStrip(store: store).inspect().findAll(ViewType.Text.self)
@@ -180,7 +180,7 @@ struct AtlasDesktopTests {
 
             let winner = AtlasComposer()
             let losingDraft = AtlasComposer()
-            let target = AtlasInputTarget.checkpoint(machine: machine, stop: report.value)
+            let target = AtlasInputTarget.checkpoint(work: work, machine: machine, stop: report.value)
             winner.edit("hold", to: target)
             losingDraft.edit("land", to: target)
             await winner.submit(to: store)
@@ -198,7 +198,7 @@ struct AtlasDesktopTests {
             #expect(losingDraft.draft.isEmpty)
             let invalidGeneration = CheckpointReplyRequest(runStepId: report.value.runStepId,
                 generation: report.value.generation + 1, value: "land")
-            await #expect(throws: (any Error).self) { try await store.reply(invalidGeneration, on: machine) }
+            await #expect(throws: (any Error).self) { try await store.reply(invalidGeneration, work: work) }
         }
     }
 
@@ -213,6 +213,10 @@ struct AtlasDesktopTests {
             let composer = AtlasComposer()
             composer.edit("Summarize the checked head.", to: .steer(.work(workId: area.id), title: area.title, machine: nil))
             await composer.submit(to: store)
+            let saved = try #require(composer.savedSteer)
+            let observer = Task { await composer.trackSteer(saved.steerID, from: store) }
+            defer { observer.cancel() }
+            try await awaitAtlasChange { composer.steer != nil }
             let sent = try #require(composer.steer)
             #expect(sent.deliveries.count == 3)
             #expect(sent.deliveries.allSatisfy { $0.sentence == "Saved for its next turn." })
@@ -220,6 +224,7 @@ struct AtlasDesktopTests {
             let controls = AtlasInputReceiptView(receipt: receipt, canRetract: true, retract: {})
             #expect(try !controls.inspect().find(button: "Take it back").isDisabled())
             await composer.retract(through: store)
+            try await awaitAtlasChange { composer.steer?.retractedAt != nil }
             let retracted = try #require(composer.steer)
             #expect(retracted.retractedAt != nil)
             #expect(retracted.deliveries.allSatisfy { $0.sentence == "Taken back before its next turn." })
@@ -257,7 +262,7 @@ struct AtlasDesktopTests {
             try await store.openViewer(.rex, for: address)
             let launches = await fixture.viewerLaunches
             #expect(launches.map(\.viewer) == [.ghostty, .rex])
-            #expect(launches.allSatisfy { $0.argv == ["lf", "session", "attach", address.id] && $0.machine == address.machine })
+            #expect(launches.allSatisfy { $0.argv == ["lf", "session", "resume", address.id] && $0.machine == address.machine })
             let updated = try #require(try await stream.next())
             _ = try AtlasTerminalStrip(session: updated, machine: "Laptop", open: { _ in })
                 .inspect().find(text: "Sized by desktop-view-8 · 3 views")

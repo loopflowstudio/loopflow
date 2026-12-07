@@ -499,6 +499,63 @@ struct ServerProtocolTests {
         #expect(schema["x-min-revision"] as? Int == ServerProtocol.minRevision)
     }
 
+    @Test func atlasOperationsMatchTheWire() throws {
+        let work = WorkId("task_00000000000040008000000000000001")
+        let reply = CheckpointReplyRequest(runStepId: RunStepId(rawValue: "step_00000000000000000000000000000001"),
+                                           generation: 2, value: "continue")
+        let samples: [(String, String, ServerOperation)] = [
+            ("machines_state_request", "machines-state-1", .read(.machinesState)),
+            ("machines_ready_request", "machines-ready-1", .read(.machinesReady)),
+            ("run_get", "run-1", .read(.runGet(RunId(rawValue: "run_00000000000000000000000000000001")))),
+            ("usage_report", "usage-1", .read(.usageReport(work: nil, from: "2026-12-01", before: "2026-12-08"))),
+            ("session_get", "session-get-1", .sessionGet(session: "session_5e55105e000040008000000000000001")),
+            ("steer_preview", "steer-preview-1", .steerPreview(target: .work(workId: work))),
+            ("task_steer", "steer-1", .command(.taskSteer(directory: "/repo", issue: "LOO-1", message: "Keep the API small"))),
+            ("steer_retract", "retract-1", .command(.steerRetract(directory: "/repo", steer: "9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f"))),
+            ("checkpoint_reply", "reply-1", .command(.checkpointReply(directory: "/repo", work: nil, reply: reply))),
+            ("work_open", "open-1", .command(.workOpen(directory: "/repo", work: work, open: true))),
+        ]
+        for (name, id, operation) in samples {
+            #expect(try encoded(.request(id: id, operation: operation, select: nil, requestID: nil)) == value(name))
+        }
+
+        let schema = try schema()
+        let reads = try arms("Read", tag: "kind", of: schema)
+        let writes = try arms("Write", tag: "kind", of: schema)
+        for read in [ServedRead.workList, .workspaceList, .syncStatus,
+                     .configExplain(destination: .object(["kind": .string("personal_global")]), key: "agents.implement")] {
+            let request = try encoded(.request(id: "read", operation: .read(read), select: nil, requestID: nil))
+            guard case .object(let operation) = request["operation"], case .string(let kind) = operation["kind"] else {
+                Issue.record("Missing read kind")
+                continue
+            }
+            #expect(reads[kind] == Set(operation.keys).subtracting(["kind"]))
+        }
+        // The shared checkout_sync fixture previews, while Atlas starts the sync.
+        let sync = try encoded(.request(id: "sync-1", operation: .command(.checkoutSync(directory: "/repo")),
+                                        select: nil, requestID: nil))
+        let preview = try value("checkout_sync")
+        guard case .object(let operation) = sync["operation"], case .object(var previewFields) = preview["operation"] else {
+            Issue.record("Missing sync operation")
+            return
+        }
+        #expect(writes["checkout.sync"] == Set(operation.keys).subtracting(["kind"]))
+        previewFields["preview"] = .bool(false)
+        #expect(operation == previewFields)
+
+        guard case .response(_, _, let readers, _) = try message("steer_previewed"),
+              case .response(_, _, let retraction, _) = try message("steer_retracted") else {
+            Issue.record("Missing steer responses")
+            return
+        }
+        let previewed = try readers.decode(SteerReaders.self)
+        #expect(previewed.sessions.count == 1)
+        #expect(try RawJSON(JSONEncoder().encode(previewed)).decode(JSONValue.self) == readers.decode(JSONValue.self))
+        let retracted = try retraction.decode(SteerRetraction.self)
+        #expect(retracted == .retracted(at: 1796515200))
+        #expect(try RawJSON(JSONEncoder().encode(retracted)).decode(JSONValue.self) == retraction.decode(JSONValue.self))
+    }
+
     /// Operation kinds Swift encodes must appear in the Rust schema.
     /// Tagged cases also match the described name and fields.
     @Test func everyEncodedOperationIsTheDescribedOperation() throws {

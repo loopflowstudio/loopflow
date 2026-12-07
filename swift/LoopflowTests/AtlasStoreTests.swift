@@ -64,7 +64,7 @@ struct AtlasStoreTests {
             #expect(Set(liveReach.sessions.compactMap(\.machine.id)) == [laptop, studio])
             #expect(liveReach.unconfirmedMachines.isEmpty)
 
-            await fixture.publish(.state(.cached(at: studioState.observedAt, value: studioState)), to: studio)
+            await fixture.publishState(.cached(at: studioState.observedAt, value: studioState), to: studio)
             try await awaitAtlasChange {
                 store.projection.states[runningWork]?.first?.cachedAt == studioState.observedAt
             }
@@ -73,7 +73,7 @@ struct AtlasStoreTests {
 
             await fixture.disconnect(studio)
             try await awaitAtlasChange {
-                if case .unreachable = store.machineStates[studio] { return true }
+                if case .unreachable = store.machineStates[studio], case .unreachable = store.readyLists[studio] { return true }
                 return false
             }
             guard case .unreachable(let machine, let lastSeenAt, let reason) = store.machineStates[studio],
@@ -187,13 +187,13 @@ struct AtlasStoreTests {
             group.addTask { await store.observe() }
             defer { group.cancelAll() }
             try await awaitAtlasChange {
-                snapshot.machines.keys.allSatisfy { id in
+                store.projection.work(work) != nil && snapshot.machines.keys.allSatisfy { id in
                     if case .live = store.readyLists[id] { return true }
                     return false
                 }
             }
             for id in snapshot.machines.keys { await fixture.disconnect(id) }
-            try await group.waitForAll()
+            group.cancelAll()
         }
         #expect(AtlasSnapshotCache(directory: directory).load() == snapshot)
         let callCount = await fixture.callCount

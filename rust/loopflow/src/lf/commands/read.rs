@@ -1485,6 +1485,7 @@ impl Read {
             Self::WorkGet { directory, work } => {
                 super::work::subscribe_detail(directory, work, transport)
             }
+            Self::WorkList => super::work::subscribe_tree(transport),
             Self::TaskStatus { directory, issue } => {
                 super::waves::subscribe_task_status(&directory, issue, transport)
             }

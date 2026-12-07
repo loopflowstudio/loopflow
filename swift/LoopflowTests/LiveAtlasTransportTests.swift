@@ -1,0 +1,72 @@
+#if os(macOS)
+import Foundation
+import Loopflow
+import Testing
+@testable import LoopflowMac
+
+@MainActor
+struct LiveAtlasTransportTests {
+    @Test(.timeLimit(.minutes(1)))
+    func cachedPaintUpgradesToTheLiveTreeAndFollowsWorkOpen() async throws {
+        let fixture = try WorkCLIFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        try await fixture.prepare()
+        let initial = try await fixture.json(["work", "create", "--title", "Live Atlas", "--json"])
+        let work = WorkId(try #require((initial["task"] as? [String: Any])?["id"] as? String))
+        let server = LocalServerFixture(fixture.lf)
+        let location = server.location()
+        let transport = LiveAtlasTransport(location: location) { args, cwd in
+            try await fixture.lf.run(args, cwd: cwd.map(URL.init(fileURLWithPath:)))
+        }
+        let cacheDirectory = fixture.root.appending(path: "cache")
+        try seedAtlasCache(await AtlasFixtureTransport().snapshot(), in: cacheDirectory)
+        let store = AtlasStore(transport: transport, directory: cacheDirectory)
+        #expect(store.projection.entries(.all).count == 250)
+        #expect(!store.machines.isEmpty)
+        #expect(store.machines.keys.allSatisfy { !store.isLive($0) })
+        #expect(await server.processID == nil)
+
+        do {
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                group.addTask { await store.observe() }
+                defer { group.cancelAll() }
+                try await awaitAtlasChange {
+                    store.projection.work(work) != nil && store.machines.keys.contains {
+                        if case .live = store.readyLists[$0] { return store.isLive($0) }
+                        return false
+                    }
+                }
+                #expect(store.projection.entries(.all).count < 250)
+                #expect(try await store.detail(for: work).work.id == work)
+
+                let new = try await fixture.json(["work", "create", "--title", "Created while observing", "--json"])
+                let created = WorkId(try #require((new["task"] as? [String: Any])?["id"] as? String))
+                try await awaitAtlasChange { store.projection.work(created)?.title == "Created while observing" }
+
+                let requestID = UUID().uuidString
+                let opened = try #require(try await transport.setWorkOpen(work, open: true, requestID: requestID))
+                #expect(try await transport.setWorkOpen(work, open: true, requestID: requestID) == opened)
+                try await awaitAtlasChange { store.projection.states[work]?.contains { $0.value.open } == true }
+                #expect(try await transport.setWorkOpen(work, open: false, requestID: UUID().uuidString) == nil)
+                try await awaitAtlasChange { store.projection.states[work]?.contains { $0.value.open } != true }
+
+                let usage = try #require(try await store.usage(for: work))
+                #expect(usage.totalCostUsd == nil)
+                let config = try await ServerClient.read(
+                    .configExplain(destination: .object(["kind": .string("personal_global")]), key: "agent"),
+                    location: location
+                ).decode(ConfigExplain.self)
+                #expect(!config.layers.isEmpty)
+
+                let route = try await store.setAgent("codex", for: "agent", in: work)
+                #expect(route.value == .string("codex"))
+                #expect(route.layers.contains { $0.source == .workSetting(workId: work) })
+            }
+        } catch {
+            await server.stop()
+            throw error
+        }
+        await server.stop()
+    }
+}
+#endif

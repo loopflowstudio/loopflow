@@ -2486,6 +2486,8 @@ pub enum TaskCommand {
     Tree {
         #[arg(long)]
         json: bool,
+        #[arg(long, requires = "json")]
+        subscribe: bool,
     },
     /// Read pending Hub sync delivery
     #[command(hide = true)]

@@ -70,7 +70,11 @@ fn open_existing_validated() -> anyhow::Result<Option<SqliteStore>> {
 }
 
 pub fn list() -> anyhow::Result<WorkList> {
-    match open_existing_validated()? {
+    planning_tree(open_existing_validated()?.as_ref())
+}
+
+pub fn planning_tree(store: Option<&SqliteStore>) -> anyhow::Result<WorkList> {
+    match store {
         Some(store) => Ok(store.planning_tree()?),
         None => Ok(WorkList {
             works: Vec::new(),

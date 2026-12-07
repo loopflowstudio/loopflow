@@ -40,12 +40,21 @@ actor AtlasSnapshotCache {
         try update { $0.work = work }
     }
 
-    func saveState(_ state: MachineState, machine id: String) throws {
-        try update { $0.machines[id, default: .init()].state = state }
+    func saveStates(_ states: [String: Remote<MachineState>]) throws {
+        try update { snapshot in
+            snapshot.machines = snapshot.machines.filter { states[$0.key] != nil }
+            for (id, row) in states {
+                if case .live(let value) = row { snapshot.machines[id, default: .init()].state = value }
+            }
+        }
     }
 
-    func saveReady(_ ready: ReadyList, machine id: String) throws {
-        try update { $0.machines[id, default: .init()].ready = ready }
+    func saveReadyLists(_ lists: [String: Remote<ReadyList>]) throws {
+        try update { snapshot in
+            for (id, row) in lists {
+                if case .live(let value) = row { snapshot.machines[id, default: .init()].ready = value }
+            }
+        }
     }
 
     private func update(_ change: (inout Snapshot) -> Void) throws {

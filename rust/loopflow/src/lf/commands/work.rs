@@ -104,6 +104,20 @@ pub fn show(directory: &Path, address: &str, json: bool, subscribe: bool) -> Res
     Ok(())
 }
 
+pub fn subscribe_tree(
+    transport: loopflow_execution::read_stream::Transport,
+) -> Result<Option<loopflow_execution::read_stream::Subscription>> {
+    use loopflow_execution::read_stream::{start, Watch};
+    start(
+        Watch::Planning,
+        (),
+        |store, ()| async move {
+            loopflow_execution::ops::work::planning_tree(store.as_ref().map(|store| &store.sqlite))
+        },
+        transport,
+    )
+}
+
 pub(crate) fn subscribe_detail(
     directory: std::path::PathBuf,
     work: String,

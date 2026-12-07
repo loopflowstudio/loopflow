@@ -1100,6 +1100,37 @@ fn assert_same_creation(first: &serde_json::Value, repeated: &serde_json::Value)
 }
 
 #[test]
+fn work_list_subscription_reads_work_created_after_admission() {
+    use loopflow::lf::commands::read::Read;
+    use loopflow::server::wire::Operation;
+
+    let fixture = CreationFixture::new();
+    let service = Service::start(&fixture);
+    let mut client = service.connect();
+    let id = client
+        .subscribe(Operation::Read(Read::WorkList), None)
+        .unwrap();
+    let initial = client.reading(&id).unwrap().unwrap();
+    assert_eq!(initial["body"]["works"][0]["title"], "My Work");
+
+    let output = fixture.run(&["work", "create", "Atlas planning update", "--json"]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let created: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    loop {
+        let frame = client.reading(&id).unwrap().unwrap();
+        let works = frame["body"]["works"].as_array().unwrap();
+        if works.iter().any(|work| work["id"] == created["task"]["id"]) {
+            assert_ne!(frame["body"]["revisions"], initial["body"]["revisions"]);
+            break;
+        }
+    }
+}
+
+#[test]
 fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     let fixture = CreationFixture::new();
     fixture.repo.push();

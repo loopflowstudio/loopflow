@@ -20,7 +20,9 @@ final class AtlasStore {
     private(set) var readyLists: [String: Remote<ReadyList>] = [:]
     private(set) var projection: AtlasTreeProjection
     private(set) var workListError: String?
-    private(set) var discoveryError: String?
+    private var stateError: String?
+    private var readyError: String?
+    var fleetError: String? { stateError ?? readyError }
     private(set) var canvas: AtlasCanvas
     var preferences: DesktopPreferences {
         didSet {
@@ -56,8 +58,8 @@ final class AtlasStore {
     /// The view owns this task. Cache publication has already happened in init.
     func observe() async {
         await withTaskGroup(of: Void.self) { group in
-            group.addTask { await self.refreshWorkList() }
-            group.addTask { await self.observeMachines() }
+            group.addTask { await self.observeWorkList() }
+            group.addTask { await self.observeFleet() }
             await group.waitForAll()
         }
     }
@@ -161,11 +163,10 @@ final class AtlasStore {
         return false
     }
 
-    func reply(_ request: CheckpointReplyRequest, on machine: String) async throws -> CheckpointReplyResult {
-        guard isLive(machine) else { throw AtlasMachineUnavailable() }
+    func reply(_ request: CheckpointReplyRequest, work: WorkId) async throws -> CheckpointReplyResult {
         // Send the exact previewed generation, even if another answer is
         // already visible. The holder decides the CAS and names the winner.
-        return try await transport.reply(request, on: machine)
+        return try await transport.reply(request, work: work, requestID: UUID().uuidString)
     }
 
     func machineName(_ id: String) -> String {
@@ -185,17 +186,25 @@ final class AtlasStore {
         }
     }
 
-    func sendSteer(_ body: String, to target: SteerTarget, on machine: String?) async throws -> Steer {
-        guard canSteer(target, on: machine) else { throw AtlasMachineUnavailable() }
-        return try await transport.sendSteer(body, to: target)
+    func sendSteer(_ body: String, to target: SteerTarget, on machine: String?) async throws -> SteerReceipt {
+        let task: WorkId?
+        if case .session(let id) = target, let machine {
+            task = projection.states.first { _, reports in
+                reports.contains { $0.machine.id == machine && $0.value.sessions.contains { $0.id == id } }
+            }?.key
+        } else {
+            task = nil
+        }
+        return try await transport.sendSteer(body, to: target, task: task,
+                                             delivery: .immediate, requestID: UUID().uuidString)
     }
 
-    func observeSteer(_ id: String) async -> AsyncStream<Steer> {
-        await transport.observeSteer(id)
+    func observeSteer(_ id: String, task: String?) async -> AsyncThrowingStream<Steer, any Error> {
+        await transport.observeSteer(id, task: task)
     }
 
-    func retractSteer(_ id: String) async throws -> Steer {
-        try await transport.retractSteer(id)
+    func retractSteer(_ id: String) async throws -> SteerRetraction {
+        try await transport.retractSteer(id, requestID: UUID().uuidString)
     }
 
     func observeSession(_ address: AtlasTreeProjection.SessionAddress) async -> AsyncThrowingStream<Session, any Error> {
@@ -209,95 +218,76 @@ final class AtlasStore {
 
     func openViewer(_ viewer: AtlasTerminalViewer, for address: AtlasTreeProjection.SessionAddress) async throws {
         guard projection.hasLiveSession(address) else { throw AtlasMachineUnavailable() }
-        try await transport.openViewer(viewer, argv: ["lf", "session", "attach", address.id], on: address.machine)
+        try await transport.openViewer(viewer, argv: ["lf", "session", "resume", address.id], on: address.machine)
     }
 
-    private func refreshWorkList() async {
+    private func observeWorkList() async {
         do {
-            let list = try await transport.workList()
-            try Task.checkCancellation()
-            workList = list
-            workListError = nil
-            rebuildProjection()
-            await persist { try await self.cache.saveWork(list) }
-        } catch {
-            guard !Task.isCancelled else { return }
-            workListError = error.localizedDescription
-        }
-    }
-
-    private func observeMachines() async {
-        do {
-            let inventory = try await transport.machines()
-            try Task.checkCancellation()
-            for machine in inventory {
-                if let id = machine.id { machines[id] = machine }
-            }
-            discoveryError = nil
-        } catch {
-            guard !Task.isCancelled else { return }
-            discoveryError = error.localizedDescription
-        }
-        rebuildProjection()
-
-        // Previously seen Machines are still worth probing when discovery is
-        // incomplete. A failed probe can then identify what is unreachable.
-        await withTaskGroup(of: Void.self) { group in
-            for (id, machine) in machines {
-                group.addTask { await self.observeMachine(id, machine: machine) }
-            }
-            await group.waitForAll()
-        }
-    }
-
-    private func observeMachine(_ id: String, machine: MachineRef) async {
-        let feed = await transport.observeMachine(id)
-        var reason = "Machine feed closed."
-        do {
-            for try await update in feed {
+            for try await reading in await transport.observeWorkList() {
                 try Task.checkCancellation()
-                switch update {
-                case .state(let state):
-                    guard state != machineStates[id] else { continue }
-                    machineStates[id] = state
+                workListError = reading.failure
+                if let list = reading.current, list != workList {
+                    workList = list
                     rebuildProjection()
-                    if case .live(let value) = state {
-                        await persist { try await self.cache.saveState(value, machine: id) }
-                    }
-                case .ready(let ready):
-                    guard ready != readyLists[id] else { continue }
-                    readyLists[id] = ready
-                    rebuildProjection()
-                    if case .live(let value) = ready {
-                        await persist { try await self.cache.saveReady(value, machine: id) }
-                    }
+                    await persist { try await self.cache.saveWork(list) }
                 }
             }
         } catch {
-            reason = error.localizedDescription
+            if !Task.isCancelled { workListError = error.localizedDescription }
         }
+    }
 
-        let cancelled = Task.isCancelled
-        func closed<Value>(_ reading: Remote<Value>?, observedAt: (Value) -> Int64) -> Remote<Value>? {
-            let lastSeenAt: Int64?
-            switch reading {
-            case .live(let value):
-                let at = observedAt(value)
-                if cancelled { return .cached(at: at, value: value) }
-                lastSeenAt = at
-            case .cached(let at, _):
-                lastSeenAt = at
-            case .unreachable:
-                return reading
-            case nil:
-                lastSeenAt = nil
+    private func observeFleet() async {
+        for await update in await transport.observeFleet() {
+            guard !Task.isCancelled else { break }
+            switch update {
+            case .state(let reading):
+                stateError = reading.failure
+                if let rows = reading.current {
+                    machineStates = indexed(rows, machine: \.machine)
+                    machines = machineStates.mapValues { machine($0, body: \.machine) }
+                    rebuildProjection()
+                    await persist { try await self.cache.saveStates(self.machineStates) }
+                } else {
+                    machineStates = cached(machineStates, observedAt: \.observedAt)
+                    rebuildProjection()
+                }
+            case .ready(let reading):
+                readyError = reading.failure
+                if let rows = reading.current {
+                    readyLists = indexed(rows, machine: \.machine)
+                    rebuildProjection()
+                    await persist { try await self.cache.saveReadyLists(self.readyLists) }
+                } else {
+                    readyLists = cached(readyLists, observedAt: \.observedAt)
+                    rebuildProjection()
+                }
             }
-            if cancelled { return reading }
-            return .unreachable(machine: machine, lastSeenAt: lastSeenAt, reason: reason)
         }
-        machineStates[id] = closed(machineStates[id], observedAt: \.observedAt)
-        readyLists[id] = closed(readyLists[id], observedAt: \.observedAt)
+        machineStates = cached(machineStates, observedAt: \.observedAt)
+        readyLists = cached(readyLists, observedAt: \.observedAt)
         rebuildProjection()
+    }
+
+    private func indexed<Value>(_ rows: [Remote<Value>], machine body: KeyPath<Value, MachineRef>) -> [String: Remote<Value>] {
+        rows.reduce(into: [:]) { result, row in
+            if let id = machine(row, body: body).id { result[id] = row }
+        }
+    }
+
+    private func machine<Value>(_ row: Remote<Value>, body: KeyPath<Value, MachineRef>) -> MachineRef {
+        switch row {
+        case .live(let value), .cached(_, let value): value[keyPath: body]
+        case .unreachable(let machine, _, _): machine
+        }
+    }
+
+    private func cached<Value>(_ rows: [String: Remote<Value>],
+                               observedAt: KeyPath<Value, Int64>) -> [String: Remote<Value>] {
+        rows.mapValues { row in
+            if case .live(let value) = row { return .cached(at: value[keyPath: observedAt], value: value) }
+            return row
+        }
     }
 
     private func rebuildProjection() {

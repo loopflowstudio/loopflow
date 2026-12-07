@@ -217,6 +217,8 @@ public enum ServerOperation: Encodable, Sendable {
     case sessionDraftSet(session: String, task: String?, seat: ContinuitySeat, text: String)
     case sessionDraftClaim(session: String, task: String?, seat: ContinuitySeat)
     case sessionReadingHandoff(session: String, task: String?, seat: ContinuitySeat, lastReadKey: TranscriptItemKey)
+    case steerPreview(target: SteerTarget)
+    case sessionGet(session: String)
     /// A ticket for the Session's held terminal, answered `{ticket, terminal_id,
     /// expires_in_ms}`. Naming the Task attaches wherever it runs.
     case sessionAttach(session: String, task: String?)
@@ -270,6 +272,10 @@ public enum ServerOperation: Encodable, Sendable {
         case .sessionReadingHandoff(let session, let task, let seat, let lastReadKey):
             try TaggedFields("session.reading.handoff", ["session": session, "task": task, "seat": seat, "last_read_key": lastReadKey])
                 .encode(to: encoder, tag: "kind")
+        case .steerPreview(let target):
+            try TaggedFields("steer.preview", ["target": target]).encode(to: encoder, tag: "kind")
+        case .sessionGet(let session):
+            try TaggedFields("session.get", ["session": session]).encode(to: encoder, tag: "kind")
         case .sessionAttach(let session, let task):
             var box = encoder.container(keyedBy: Keys.self)
             try box.encode("session.attach", forKey: .kind)

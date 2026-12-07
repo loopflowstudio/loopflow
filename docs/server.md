@@ -115,7 +115,7 @@ $ lf run answer step_00000000000000000000000000000009 --generation 1 continue --
 
 | Operation | What it returns or changes |
 |---|---|
-| `work.list` | Planning tree rooted at `My Work`. Supports live `--subscribe` via `Watch::Planning`. |
+| `work.list` | Planning tree rooted at `My Work`. `lf work tree --json --subscribe` streams planning changes. |
 | `machines.state` | `lf machine state --json` returns an array of `Remote<MachineState>`. |
 | `machines.ready` | `lf machine ready --json` returns an array of `Remote<ReadyList>`. |
 | `machine.state` | This Machine's unbound Workspaces and Sessions, plus a `WorkState` for each Work with a live primary Run, live Workspace, open view, or Session that has yet to close. Each Work includes its waiting checkpoints and their addressees, Workspaces with PR, landing and CI status, and Sessions. |

@@ -2,7 +2,7 @@ import Loopflow
 import SwiftUI
 
 enum AtlasInputTarget: Equatable {
-    case checkpoint(machine: String, stop: Checkpoint)
+    case checkpoint(work: WorkId, machine: String, stop: Checkpoint)
     case steer(SteerTarget, title: String, machine: String?)
 }
 
@@ -10,6 +10,7 @@ enum AtlasInputTarget: Equatable {
 final class AtlasComposer {
     enum Receipt {
         case checkpoint(CheckpointReplyResult)
+        case saved(SteerReceipt)
         case steer(Steer)
     }
 
@@ -18,6 +19,8 @@ final class AtlasComposer {
     private(set) var receipt: Receipt?
     private(set) var busy = false
     private(set) var error: String?
+
+    private(set) var savedSteer: SteerReceipt?
 
     var steer: Steer? {
         if case .steer(let steer) = receipt { return steer }
@@ -40,27 +43,37 @@ final class AtlasComposer {
         guard !busy, let draftTarget, !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         await perform {
             switch draftTarget {
-            case .checkpoint(let machine, let stop):
+            case .checkpoint(let work, _, let stop):
                 let request = CheckpointReplyRequest(runStepId: stop.runStepId, generation: stop.generation, value: draft)
-                receipt = .checkpoint(try await store.reply(request, on: machine))
+                receipt = .checkpoint(try await store.reply(request, work: work))
+                savedSteer = nil
             case .steer(let target, _, let machine):
-                receipt = .steer(try await store.sendSteer(draft, to: target, on: machine))
+                let saved = try await store.sendSteer(draft, to: target, on: machine)
+                savedSteer = saved
+                receipt = .saved(saved)
             }
             clear()
         }
     }
 
     func trackSteer(_ id: String, from store: AtlasStore) async {
-        for await update in await store.observeSteer(id) {
-            guard !Task.isCancelled, let current = steer, current.id == id else { return }
-            // The retract reply can arrive ahead of a buffered feed update.
-            if current.retractedAt == nil || update.retractedAt != nil { receipt = .steer(update) }
+        do {
+            for try await update in await store.observeSteer(id, task: savedSteer?.identifier) {
+                guard !Task.isCancelled, savedSteer?.steerID == id else { return }
+                receipt = .steer(update)
+            }
+        } catch {
+            if !Task.isCancelled { self.error = error.localizedDescription }
         }
     }
 
     func retract(through store: AtlasStore) async {
         guard !busy, let steer, steer.retractable, steer.retractedAt == nil else { return }
-        await perform { receipt = .steer(try await store.retractSteer(steer.id)) }
+        await perform {
+            if case .claimed = try await store.retractSteer(steer.id) {
+                error = "A Session already read this steer."
+            }
+        }
     }
 
     private func perform(_ action: () async throws -> Void) async {
@@ -129,8 +142,8 @@ struct AtlasInputLineView: View {
                 .padding(.vertical, Spacing.sm)
             }
             .background(palette.surface)
-            .task(id: composer.steer?.id) {
-                if let id = composer.steer?.id { await composer.trackSteer(id, from: store) }
+            .task(id: composer.savedSteer?.steerID) {
+                if let id = composer.savedSteer?.steerID { await composer.trackSteer(id, from: store) }
             }
         }
     }
@@ -138,7 +151,7 @@ struct AtlasInputLineView: View {
     private var checkpointTarget: AtlasInputTarget? {
         guard case .work(let work) = selection, let report = store.projection.checkpoint(for: work),
               let machine = report.machine.id else { return nil }
-        return .checkpoint(machine: machine, stop: report.value)
+        return .checkpoint(work: work, machine: machine, stop: report.value)
     }
 
     private var steerTarget: AtlasInputTarget? {
@@ -159,14 +172,14 @@ struct AtlasInputLineView: View {
 
     private func canSend(_ target: AtlasInputTarget) -> Bool {
         switch target {
-        case .checkpoint(let machine, _): store.isLive(machine)
+        case .checkpoint(_, let machine, _): store.isLive(machine)
         case .steer(let steer, _, let machine): store.canSteer(steer, on: machine)
         }
     }
 
     @ViewBuilder private func targetLine(_ target: AtlasInputTarget) -> some View {
         switch target {
-        case .checkpoint(let machine, let stop):
+        case .checkpoint(_, let machine, let stop):
             Text("Checkpoint · \(stop.question)").font(Typography.textStrong)
             Text("\(store.machineName(machine)) · \(store.machineFreshness(machine))")
                 .foregroundStyle(palette.textSecondary)
@@ -201,7 +214,7 @@ struct AtlasInputLineView: View {
 
     @ViewBuilder private func field(for target: AtlasInputTarget) -> some View {
         let value = Binding(get: { composer.draft }, set: { composer.edit($0, to: target) })
-        if case .checkpoint(_, let stop) = target, !stop.options.isEmpty {
+        if case .checkpoint(_, _, let stop) = target, !stop.options.isEmpty {
             Picker("Answer", selection: value) {
                 Text("Choose an answer…").tag("")
                 ForEach(stop.options, id: \.value) { Text($0.label).tag($0.value) }
@@ -234,6 +247,8 @@ struct AtlasInputReceiptView: View {
                 Text("Accepted · \(answer.answeredValue)")
             case .checkpoint(.alreadyAnswered(let answer)):
                 Text("Already answered · \(answer.answeredValue) by \(answer.answeredBy.answerer) from \(answer.answeredFrom)")
+            case .saved(let saved):
+                Text(saved.delivery.sentence)
             case .steer(let steer):
                 HStack {
                     Text(steer.retractedAt == nil ? "Steer receipts" : "Steer taken back")

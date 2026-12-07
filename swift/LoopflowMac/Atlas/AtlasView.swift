@@ -81,7 +81,7 @@ struct AtlasFreshnessStrip: View {
             }
             .scrollIndicators(.hidden)
             if let error = store.workListError { Text("Work list unavailable · \(error)") }
-            if let error = store.discoveryError { Text("Machine discovery unavailable · \(error)") }
+            if let error = store.fleetError { Text("Machine reports unavailable · \(error)") }
         }
         .font(Typography.meta)
         .foregroundStyle(palette.textSecondary)

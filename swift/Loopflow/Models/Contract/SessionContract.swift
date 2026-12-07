@@ -297,3 +297,61 @@ public struct SteerReceipt: Codable, Equatable, Sendable {
         try fields.encode(delivery, forKey: .delivery)
     }
 }
+
+public struct SteerReaders: Codable, Equatable, Sendable {
+    public let sessions: [SessionDelivery]
+    public let summary: String?
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case sessions, summary
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        sessions = try fields.decode([SessionDelivery].self, forKey: .sessions)
+        summary = try fields.decode(String?.self, forKey: .summary)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(sessions, forKey: .sessions)
+        try fields.encode(summary, forKey: .summary)
+    }
+}
+
+public enum SteerRetraction: Codable, Equatable, Sendable {
+    case retracted(at: Int64)
+    case alreadyRetracted(at: Int64)
+    case claimed
+
+    private enum CodingKeys: String, CodingKey {
+        case outcome, at
+    }
+
+    private enum Outcome: String, Codable {
+        case retracted, alreadyRetracted = "already_retracted", claimed
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        switch try fields.decode(Outcome.self, forKey: .outcome) {
+        case .retracted: self = .retracted(at: try fields.decode(Int64.self, forKey: .at))
+        case .alreadyRetracted: self = .alreadyRetracted(at: try fields.decode(Int64.self, forKey: .at))
+        case .claimed: self = .claimed
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .retracted(let at):
+            try fields.encode(Outcome.retracted, forKey: .outcome)
+            try fields.encode(at, forKey: .at)
+        case .alreadyRetracted(let at):
+            try fields.encode(Outcome.alreadyRetracted, forKey: .outcome)
+            try fields.encode(at, forKey: .at)
+        case .claimed:
+            try fields.encode(Outcome.claimed, forKey: .outcome)
+        }
+    }
+}

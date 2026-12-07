@@ -6,7 +6,8 @@ protocol defines its tags and payload limits in its own `wire.rs`.
 ## Architecture
 
 - **Server** prepares the Session and its provider command, and owns the
-  `libghostty-vt` screen, attachment and sizing state. The holder starts the
+  pure-Rust [`loopflow-terminal`](../../../loopflow-terminal/README.md) raw byte
+  ring, OSC/mode scanner, attachment and sizing state. The holder starts the
   prepared command directly on the PTY.
 - **Holder (`lf holder run`)** is one process per build SHA-256: no SQLite, no async runtime, exclusive lock, `setsid` + `AbandonProcessGroup`/`KillMode=process`, 2 MiB PTY ring, exits after 60 s idle.
 - Holders outlive server restarts and upgrades. The server adopts an existing
@@ -15,8 +16,9 @@ protocol defines its tags and payload limits in its own `wire.rs`.
 
 ## PTY & protocol invariants
 
-- Drain stale terminal query replies after replay using a `CSI 5 n` barrier.
-- After server restart, nudge PTY width 1 column narrower for 0.4 s to force agent TUI repaint.
+- Filter fresh-attach snapshots in `loopflow-terminal` (stripping queries, one-shot effects, and stale OSC state) so fresh viewers need no fence; drain stale query replies after continuation catch-up (`from: Some(pos)`) using a `CSI 5 n` barrier.
+- Nudge PTY width 1 column narrower for 0.4 s (without mutating viewer size ownership) after server restart adoption or when serving a wrapped-ring snapshot at unchanged dimensions, forcing dimension-caching agent TUIs to repaint.
+- Persist ended Session previews to `<Machine home>/screens/<session>.screen` (`lf-terminal-screen/1\n` + mode header + up to 256 KiB of filtered raw tail); legacy `.ghostsnp` files read as absent and are removed on the next `.screen` write.
 - Close unfinished bracketed paste when a view detaches.
 - Gate `aside` messages with a per-session nonce (`ESC _ lf1;<nonce>;…`) to prevent program spoofing.
 - Use monotonic uptime for liveness heartbeats and wall-clock `SystemTime` for 15-min completed-Task retirement.

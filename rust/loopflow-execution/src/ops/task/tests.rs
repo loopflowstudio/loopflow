@@ -2523,6 +2523,13 @@ async fn task_checkout_pins_upstream_without_requiring_clean_canonical_main() {
 async fn task_preparation_keeps_the_resolved_base_when_the_remote_ref_advances() {
     let repo = loopflow_test_support::TestRepo::new();
     let fixture = task_fixture_at("FIX-2", repo.path().to_path_buf()).await;
+    rusqlite::Connection::open(&fixture.database_path)
+        .unwrap()
+        .execute(
+            "UPDATE workspaces SET ended_at=unixepoch() WHERE work_id=?1",
+            [fixture.task.id.as_str()],
+        )
+        .unwrap();
     let prepared = super::prepare_task_placement(
         &fixture.store,
         repo.path(),
@@ -2543,15 +2550,33 @@ async fn task_preparation_keeps_the_resolved_base_when_the_remote_ref_advances()
     );
 
     let path = &prepared.plan.worktree_path;
-    let task = Task {
-        worktree: Some(path.clone()),
-        branch: prepared.plan.branch.clone(),
-        base_commit: prepared.plan.base_ref.clone(),
-        ..fixture.task
-    };
+    assert!(super::restore_task_checkout(
+        &fixture.store,
+        &fixture.task,
+        super::CheckoutSource::Prepared(&prepared.checkout_rev),
+        false,
+    )
+    .await
+    .unwrap_err()
+    .to_string()
+    .contains("has no checkout"));
+    assert!(!path.exists());
+    fixture
+        .store
+        .place_task(
+            &fixture.task.id,
+            path,
+            &prepared.workspace_slug,
+            &prepared.pr(&fixture.task.id),
+            None,
+        )
+        .await
+        .unwrap();
+    // The stale Task snapshot still points at the fixture's primary checkout.
+    // Restoration must take its destination and branch from the reservation.
     super::restore_task_checkout(
         &fixture.store,
-        &task,
+        &fixture.task,
         super::CheckoutSource::Prepared(&prepared.checkout_rev),
         false,
     )

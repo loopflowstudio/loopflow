@@ -12,7 +12,7 @@ use crate::git::worktrees::main_repo_root;
 use crate::git::{current_branch, get_default_branch, rev_parse};
 use crate::graph::load_skill;
 
-use super::workspace::Delivery;
+use super::workspace::WorkspaceDelivery;
 use crate::ops::checkout::{checkout_base_for, CheckoutBase};
 use crate::ops::commit::{commit_workflow, message_launch, CommitOptions};
 use crate::ops::error::{OpsError, OpsResult};
@@ -98,7 +98,7 @@ struct GhCommit {
 pub(super) fn publish(
     repo: &Path,
     options: &PrOptions,
-    delivery: &Delivery,
+    delivery: &WorkspaceDelivery,
     progress: &impl Progress,
 ) -> OpsResult<Published> {
     task_delivery::refresh_task_pr_for_publication_for(repo, &delivery.task)?;
@@ -179,7 +179,7 @@ pub(super) fn publish(
     {
         let comparison_base =
             crate::git::merge_base(repo, &published_head, &format!("origin/{base_branch}"))?;
-        delivery.record_unowned_base(&comparison_base, base_branch == default_branch)?;
+        delivery.record_base(&comparison_base, base_branch == default_branch)?;
     }
     delivery.reserve_pr(repo, existing_pr.as_ref().map(|pr| pr.number), title, body)?;
     let (url, created) = if let Some(pr) = existing_pr {
@@ -368,7 +368,7 @@ pub(crate) fn reject_control_plane_pr(repo: &Path) -> OpsResult<()> {
 fn resolve_pr_copy(
     repo: &Path,
     options: &PrOptions,
-    delivery: &Delivery,
+    delivery: &WorkspaceDelivery,
     progress: &impl Progress,
 ) -> OpsResult<PrCopy> {
     if let Some(title) = options
@@ -423,7 +423,7 @@ pub(crate) fn published_pr_copy(repo: &Path, head: &str) -> OpsResult<Option<PrC
 
 pub(super) fn generate_pr_copy(
     repo: &Path,
-    delivery: &Delivery,
+    delivery: &WorkspaceDelivery,
     progress: &impl Progress,
     agent_override: Option<&str>,
 ) -> OpsResult<PrCopy> {
@@ -1923,7 +1923,7 @@ pub(super) fn update_pr_copy(
 fn publication_base(
     repo: &Path,
     default_branch: &str,
-    delivery: &Delivery,
+    delivery: &WorkspaceDelivery,
 ) -> OpsResult<(Option<StackedSync>, String)> {
     let base = checkout_base_for(repo, default_branch, delivery)?;
     let branch = base.branch(default_branch)?.to_string();
@@ -2024,7 +2024,12 @@ pub(crate) fn retarget_pr(repo: &Path, number: u64, base: &str) -> OpsResult<()>
     Ok(())
 }
 
-fn attach_published_pr(repo: &Path, branch: &str, pr: &GhPr, delivery: &Delivery) -> OpsResult<()> {
+fn attach_published_pr(
+    repo: &Path,
+    branch: &str,
+    pr: &GhPr,
+    delivery: &WorkspaceDelivery,
+) -> OpsResult<()> {
     // A failed promotion can retry against the same recorded PR.
     delivery.attach_pr(repo, Some(&pr_info(branch, pr)))?;
     if pr.is_draft {

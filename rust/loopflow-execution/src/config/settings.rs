@@ -271,46 +271,6 @@ pub fn is_work_locator(locator: &str) -> bool {
     std::path::Path::new(locator).starts_with("work_settings")
 }
 
-pub(crate) fn stored_lineage(
-    repo: &std::path::Path,
-    address: Option<&str>,
-    home: &std::path::Path,
-) -> Result<Vec<loopflow_storage::sqlite::WorkSettings>, LoadError> {
-    let Some(store) = settings_store(home)? else {
-        return Ok(Vec::new());
-    };
-    let repository =
-        crate::repository::discover(repo).map_err(|error| invalid(error.to_string()))?;
-    store
-        .work_settings_lineage(&repository.to_string(), address)
-        .map_err(|error| invalid(error.to_string()))
-}
-
-pub(crate) fn personal_settings(
-    home: &std::path::Path,
-) -> Result<Option<loopflow_storage::sqlite::WorkSettings>, LoadError> {
-    settings_store(home)?
-        .map(|store| store.personal_settings())
-        .transpose()
-        .map(Option::flatten)
-        .map_err(|error| invalid(error.to_string()))
-}
-
-fn settings_store(
-    home: &std::path::Path,
-) -> Result<Option<loopflow_storage::sqlite::SqliteStore>, LoadError> {
-    let database = home.join("loopflow.db");
-    if !crate::observe::database_exists(&database).map_err(|error| invalid(error.to_string()))? {
-        return Ok(None);
-    }
-    loopflow_storage::sqlite::SqliteStore::open_read_only(
-        &database,
-        crate::store::token_key::encryption_key,
-    )
-    .map(Some)
-    .map_err(|error| invalid(error.to_string()))
-}
-
 pub fn validate_scope(
     key: &str,
     layer: ConfigSource,

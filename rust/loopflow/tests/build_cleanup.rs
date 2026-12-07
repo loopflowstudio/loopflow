@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, SystemTime};
 
-use loopflow_execution::git::{worktree_add, WorktreeBranch};
 use loopflow_test_support::{lf_binary, TestRepo};
 use rusqlite::{params, Connection};
 use serde_json::Value;
@@ -34,13 +33,16 @@ impl Fixture {
         repo.commit("ignore generated output");
         let directory = tempfile::tempdir().unwrap();
         let checkout = directory.path().canonicalize().unwrap().join("completed");
-        worktree_add(
+        loopflow_execution::git::git_stdout(
             repo.path(),
-            &checkout,
-            "finished",
-            WorktreeBranch::New {
-                start_point: "HEAD",
-            },
+            &[
+                "worktree",
+                "add",
+                "-b",
+                "finished",
+                checkout.to_str().unwrap(),
+                "HEAD",
+            ],
         )
         .unwrap();
         let home = tempfile::tempdir().unwrap();

@@ -15,8 +15,9 @@ use serde::Serialize;
 use loopflow_execution::prompt::context_budget::{
     measure_context, ContextBudgetReport, ContextBudgets,
 };
-use loopflow_execution::prompt::{gather_documents, GatherSpec};
+use loopflow_execution::prompt::{gather_documents_with_walk, GatherSpec};
 use loopflow_execution::store::RecordingGap;
+use loopflow_execution::work_context::WorkContextWalk;
 
 #[derive(Debug, Serialize)]
 struct ContextReport {
@@ -33,60 +34,53 @@ struct MemoryContext {
     text: String,
 }
 
-pub fn run(json: bool, wave: Option<&str>, task: Option<&str>) -> Result<()> {
-    let mut repo =
+pub fn run(json: bool, work: Option<&str>) -> Result<()> {
+    let invoking =
         loopflow_execution::repo::require_repo_root(&std::env::current_dir()?, "lf context")?;
-    let binding = loopflow_execution::runtime::block_on(async {
-        let Some(store) = loopflow_execution::store::open_existing_store().await? else {
-            anyhow::ensure!(task.is_none(), "Task usage unavailable: no local registry");
-            return Ok::<_, anyhow::Error>(None);
-        };
-        let store = std::sync::Arc::new(store);
-        if let Some(task) = task {
-            Ok(Some(
-                loopflow_execution::ops::resolve_work_binding(
-                    &store,
-                    &repo,
-                    &format!("task:{task}"),
-                )
-                .await?,
-            ))
-        } else if wave.is_none() {
-            Ok(loopflow_execution::ops::resolve_execution_binding(&store, &repo).await?)
+    let home = loopflow_execution::store::lf_home_dir();
+    let walk = if let Some(work) = work {
+        let walk = WorkContextWalk::load(Some(&invoking), &[work], &home)?;
+        anyhow::ensure!(
+            walk.matched_work().is_some(),
+            "unknown Work {work:?} in this repository"
+        );
+        walk
+    } else {
+        let declared = if loopflow_execution::journal::request::active() {
+            None
         } else {
-            Ok(None)
-        }
-    })?;
-    if let Some(binding) = &binding {
-        repo = binding.cwd.clone();
-    }
-    let wave = wave
-        .map(|wave| {
-            loopflow_execution::work::wave::context::resolve_managed_wave_sync(
-                Some(&repo),
-                Some(wave),
-            )
-            .map(|wave| wave.slug().to_string())
+            std::env::var(loopflow_execution::ops::WORK_DECLARATION_ENV).ok()
+        };
+        let declared = declared
+            .as_deref()
+            .map(loopflow_execution::ops::WorkSelection::parse)
+            .transpose()?;
+        let ambient = loopflow_execution::work::wave::context::ambient_wave_id();
+        let selector = declared
+            .and_then(|selection| selection.task.or(selection.wave))
+            .or_else(|| ambient.as_ref().map(|id| id.as_str()));
+        WorkContextWalk::for_checkout(&invoking, selector.as_slice(), &home)?
+    };
+    let repo = walk.workspace_root().unwrap_or(&invoking).to_path_buf();
+    let wave = walk.repo_relative_wave_path().map(str::to_owned);
+    let task = walk
+        .settings_lineage()
+        .next_back()
+        .filter(|work| {
+            !work.id.is_repository()
+                && work.short_name.is_none()
+                && work.id != loopflow_model::id::WorkId::personal_root()
         })
-        .transpose()?
-        .or_else(|| {
-            binding
-                .as_ref()
-                .and_then(|binding| binding.wave_name.clone())
-        })
-        .or_else(loopflow_execution::work::wave::context::resolve_ambient_wave_name);
-    let task = binding.as_ref().and_then(|binding| match &binding.work {
-        loopflow_model::durable::WorkRef::Task(id) => Some(id.to_string()),
-        _ => None,
-    });
-    let budgets = ContextBudgets::load(&repo, wave.as_deref())?;
+        .map(|work| work.id.to_string());
+    let budgets = ContextBudgets::load(&repo, &walk, &home)?;
     // Size targets concern authored memory, not a prospective launch.
-    let docs = gather_documents(&GatherSpec {
-        repo_root: repo.clone(),
-        wave: wave.clone(),
-        task: task.clone(),
-        ..Default::default()
-    })?;
+    let docs = gather_documents_with_walk(
+        &GatherSpec {
+            repo_root: repo.clone(),
+            ..Default::default()
+        },
+        &walk,
+    )?;
     let report = ContextReport {
         checkout: repo,
         wave,

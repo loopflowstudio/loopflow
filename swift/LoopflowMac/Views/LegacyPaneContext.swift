@@ -17,6 +17,12 @@ extension WorkModel {
                 return AnyView(TaskStartOffer(model: self, task: task))
             },
             task: { self.task(id: $0)?.task },
+            chatWorkItems: { self.roadmap.value?.tasks.items ?? [] },
+            chatCommands: { pane in
+                guard let workspaces = self.workspaceRegistry else { return [] }
+                return DesktopAction.chatCommands(in: DesktopActionContext(model: self, workspaces: workspaces,
+                    workspace: workspace, pane: pane))
+            },
             graph: { self.taskWork[$0].value?.graph },
             taskContent: { id, location in
                 AnyView(self.taskPane(id, location: location, sessions: sessions))

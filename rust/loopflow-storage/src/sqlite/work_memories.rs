@@ -26,7 +26,7 @@ pub struct MemoryEntry {
 }
 
 #[derive(Debug, Default)]
-struct MemoryFilter<'a> {
+pub(super) struct MemoryFilter<'a> {
     local: bool,
     retired: bool,
     text: Option<&'a str>,
@@ -89,6 +89,36 @@ fn entry_from_row(
         updated_at: row.get(4)?,
         retired_at: row.get(5)?,
     })
+}
+
+/// Read scopes in the caller's order, attributing handed-up notes to their
+/// receiving scope. The repository's notes use a NULL owner in storage.
+pub(super) fn scoped_entries(
+    conn: &Connection,
+    repo: &str,
+    scopes: &[WorkId],
+    root: Option<&WorkId>,
+    filter: MemoryFilter<'_>,
+) -> StoreResult<Vec<MemoryEntry>> {
+    if scopes.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut query = conn.prepare_cached(SCOPED_ENTRIES)?;
+    let mut rows = query.query(params![
+        repo,
+        serde_json::to_string(scopes)?,
+        root,
+        filter.retired,
+        filter.text,
+    ])?;
+    let mut names = OwnerNames::new(conn);
+    let mut entries = Vec::new();
+    while let Some(row) = rows.next()? {
+        let position = row.get::<_, u32>(6)? as usize;
+        let owner = &scopes[position];
+        entries.push(entry_from_row(row, owner.clone(), names.name(owner)?)?);
+    }
+    Ok(entries)
 }
 
 fn find_entry(conn: &Connection, repo: &str, prefix: &str) -> StoreResult<MemoryEntry> {
@@ -186,10 +216,6 @@ impl SqliteStore {
                 text: None,
             },
         )
-    }
-
-    pub fn context_memory(&self, repo: &str, selected: &WorkId) -> StoreResult<Vec<MemoryEntry>> {
-        Ok(self.read_memory(repo, selected, MemoryFilter::default())?.1)
     }
 
     pub fn show_memory(&self, repo: &str, prefix: &str) -> StoreResult<MemoryEntry> {
@@ -339,21 +365,7 @@ impl SqliteStore {
             chain.truncate(1);
         }
         let root = chain.last().filter(|id| id.is_repository());
-        let mut query = snapshot.prepare_cached(SCOPED_ENTRIES)?;
-        let mut rows = query.query(params![
-            repo,
-            serde_json::to_string(&chain)?,
-            root,
-            filter.retired,
-            filter.text,
-        ])?;
-        let mut names = OwnerNames::new(&snapshot);
-        let mut entries = Vec::new();
-        while let Some(row) = rows.next()? {
-            let position = row.get::<_, u32>(6)? as usize;
-            let owner = &chain[position];
-            entries.push(entry_from_row(row, owner.clone(), names.name(owner)?)?);
-        }
+        let entries = scoped_entries(&snapshot, repo, &chain, root, filter)?;
         Ok((resolved, entries))
     }
 }
@@ -403,7 +415,10 @@ mod tests {
              FROM tasks WHERE issue_identifier LIKE 'LOAD-%';
              ANALYZE main;",
         ).unwrap();
-        let notes = store.context_memory(repo, &owner).unwrap();
+        let walk = store
+            .work_context_walk(Some(repo), &[owner.as_str()], None)
+            .unwrap();
+        let notes = walk.memories;
         assert_eq!(notes.len(), 1);
         assert_eq!(notes[0].body, "Review this");
         let conn = store.conn.lock().unwrap();
@@ -527,7 +542,10 @@ mod tests {
         let shown = store.show_memory("/repo", id.as_str()).unwrap();
         assert_eq!(shown.owner, wave);
         assert_eq!(shown.owner_name, "probe");
-        assert_eq!(store.context_memory("/repo", &task).unwrap(), [shown]);
+        let walk = store
+            .work_context_walk(Some("/repo"), &[task.as_str()], None)
+            .unwrap();
+        assert_eq!(walk.memories, [shown]);
         assert!(store
             .list_memory("/repo", &task, true, false)
             .unwrap()
@@ -573,13 +591,15 @@ mod tests {
             store.add_memory(repo, &owner, body, "test").unwrap();
         }
 
-        let notes = store.context_memory(repo, &child).unwrap();
+        let walk = store
+            .work_context_walk(Some(repo), &[child.as_str()], None)
+            .unwrap();
         assert_eq!(
-            notes
+            walk.memories
                 .iter()
                 .map(|note| note.body.as_str())
                 .collect::<Vec<_>>(),
-            ["Parent task", "Parent wave"]
+            ["Parent wave", "Parent task"]
         );
     }
 

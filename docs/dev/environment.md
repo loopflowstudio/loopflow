@@ -20,4 +20,6 @@ launch gets the Machine's `LF_HOME` and `LF_BIN` and the holder's
 `TERM=xterm-256color` and `COLORTERM=truecolor`. No caller environment travels in
 `session.open`. A chat runs in the shell that opens it.
 
-Detached, headless, and held launches scrub exact host-context variable names (`HOST_CONTEXT` in `terminal_host.rs`) rather than prefixes so unrelated variables such as `TMUX_TMPDIR` pass through. Direct interactive chats retain host context.
+Detached, headless, and held launches scrub exact host-context variable names (`HOST_CONTEXT` in `terminal_host.rs`, including `OSC7577_TOKEN`) rather than prefixes so unrelated variables such as `TMUX_TMPDIR` pass through. Direct interactive chats retain host context, except `OSC7577_TOKEN` inside Git.
+
+`OSC7577_TOKEN` is read once into memory and never logged, written to disk, or sent over `--json` or viewer streams. Tracked interactive chats inside Git consume it in `lf` and strip it from the child provider's environment so the child cannot sign reports for `lf`'s pane; standalone interactive chats outside Git have no Session and pass it through untouched. Self-`exec()` relay paths (`relay_with_preview`, `replace_view`) preserve `OSC7577_TOKEN` because the process keeps its PID, while SSH relays (`relay_over`) strip it so the token never leaves the Machine.

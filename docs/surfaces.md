@@ -984,6 +984,18 @@ Status protocol) to mark a pane available when waiting for input.
 A live interactive Session that reports a finished turn is Available once
 its last working report clears. Typing dismisses finished and error reports.
 
+Outer terminals that implement the
+[Program Resume Protocol (OSC 7577)](https://www.superlogical.com/rex/docs/build/program-resume)
+(such as Rex and Herdr) can set `OSC7577_TOKEN` in a pane's environment to
+restore Loopflow Sessions across terminal restarts. While a local interactive
+Session is attached on a TTY, `lf` emits a signed `ESC ] 7577 ; … ESC \`
+report with `argv` set to `["lf", "session", "attach", "<session_id>"]` (no
+`cwd`) and clears it (`clear=1`) on deliberate detach (`Ctrl+]`) or clean
+exit, leaving it intact on `SIGHUP`, `SIGTERM`, and `stdin` EOF. Loopflow
+reports to outer terminals only; its own held terminals do not set
+`OSC7577_TOKEN` or restore programs from OSC 7577 reports
+([Restore panes when your terminal restarts](sessions.md#restore-panes-when-your-terminal-restarts)).
+
 ## Reference
 
 | `lf desktop` exit | Meaning |

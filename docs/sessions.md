@@ -111,8 +111,10 @@ Antigravity conversation starts an independent Session. The chat inherits shell
 settings such as `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, and API keys, with parent
 Session markers removed.
 
-Direct chats (`lf`, `lf -i`) keep your pane's terminal-host variables.
-Detached runs, batches, workers and held work sessions drop them.
+Direct chats (`lf`, `lf -i`) keep your pane's terminal-host variables
+(inside Git, `lf` consumes `OSC7577_TOKEN` itself and strips it from the
+child provider). Detached runs, batches, workers and held work sessions drop
+them.
 
 ```bash
 # Inside a Rex or tmux pane:
@@ -214,6 +216,38 @@ In `--json`, each Session carries its `outlook` (`starting`, `coming_back`,
 
 Chats, batches, and Wave/repo conversations do not auto-restart; reopen them
 with `lf resume`.
+
+### Restore panes when your terminal restarts
+
+Inside a terminal that implements the
+[Program Resume Protocol (OSC 7577)](https://www.superlogical.com/rex/docs/build/program-resume)
+(such as Rex or Herdr), interactive Loopflow Sessions register a signed resume
+command (`lf session attach <session_id>`) using the pane's `OSC7577_TOKEN`:
+
+```bash
+# In a Rex pane:
+lf session attach session_675c…   # emits a signed OSC 7577 resume record
+# Quit and reopen Rex -> the pane runs `lf session attach session_675c…` and
+# reattaches to the same conversation (even if a done Task's worktree retired).
+# Detach with Ctrl+] or quit the agent first -> `lf` clears the record, so
+# reopening Rex brings the pane back as a shell.
+```
+
+- **What emits:** local interactive work-session relays (`lf session attach`,
+  `lf resume`, `lf open --here`) and tracked interactive chats inside Git
+  (`lf`, `lf <skill>`, `lf : <prompt>`, `lf -i`). The record omits `cwd` so a
+  completed Task's Session still reopens in the repository's main checkout
+  after its worktree retires.
+- **When it clears:** deliberate detach (`Ctrl+]`), clean agent exit, or a
+  finished/retired Session sends `clear=1`. `SIGHUP`, `SIGTERM`, and `stdin`
+  EOF leave the record in place so a terminal restart restores the pane.
+- **What stays silent:** bare `lf` outside Git (no Session exists;
+  `OSC7577_TOKEN` passes through to the provider), Task shells, remote-Machine
+  views, non-TTY or `--json` output, and Desktop panes.
+- **Other hosts and held terminals:** terminals that do not set
+  `OSC7577_TOKEN` (cmux, tmux, Ghostty) receive no OSC 7577 output.
+  Loopflow's own held terminals do not set `OSC7577_TOKEN` or restore
+  programs from OSC 7577 reports.
 
 ## See what every conversation is doing
 

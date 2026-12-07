@@ -22,6 +22,7 @@ import sqlite3
 import subprocess
 import sys
 from collections import Counter
+from collections.abc import Iterator
 from contextlib import closing
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -90,13 +91,15 @@ WORKSPACE_SQL_WRITE = re.compile(
 WORKSPACE_STORAGE = Path("rust/loopflow-storage/src/sqlite/workspaces.rs")
 WORKSPACE_OPS = Path("rust/loopflow-execution/src/ops/workspace.rs")
 GIT_WORKTREES = Path("rust/loopflow-execution/src/git/worktrees.rs")
-APPLY_PLACEMENT = re.compile(r"\bapply_placement_plan\b")
-UNOWNED_WORKSPACE_WRITES = {
+MATERIALIZE_WORKSPACE = re.compile(r"\b(?:(?P<definition>fn)\s+)?materialize_workspace\b")
+WORKTREE_ADD_SHELL = re.compile(r"\bworktree\s+add\b")
+WORKTREE_ADD_ARGS = re.compile(r"\s*(?:,|\)\s*\.\s*arg\s*\()\s*")
+WORKSPACE_WRITES = {
     "reserve_workspace",
-    "record_unowned_sync",
-    "reserve_unowned_pr",
-    "attach_unowned_pr",
-    "record_unowned_pr_copy",
+    "sync_workspace",
+    "reserve_workspace_pr",
+    "attach_workspace_pr",
+    "record_workspace_pr_copy",
     "settle_unowned_pr",
     "end_unowned_workspace",
 }
@@ -527,7 +530,7 @@ def _persistence_errors(tables: set[str], persistence: Counter[str]) -> list[str
 
 
 def _unescape(literal: str) -> str:
-    """Read the Rust escapes that can separate SQL words."""
+    """Read the Rust escapes that can separate words."""
     joined = re.sub(r"\\\n\s*", "", literal)
     return re.sub(r"\\[nrt]", " ", joined).replace(r"\"", '"')
 
@@ -563,7 +566,7 @@ def _words(names: set[str], flags: int = 0) -> re.Pattern[str]:
 def _workspace_writer_errors(sources: dict[Path, str]) -> list[str]:
     """Workspace owns DML. Task lifecycle transactions compose its storage primitives."""
     errors = []
-    writes = _words(UNOWNED_WORKSPACE_WRITES)
+    writes = _words(WORKSPACE_WRITES)
     for path, source in sources.items():
         if path == WORKSPACE_STORAGE:
             continue
@@ -576,17 +579,45 @@ def _workspace_writer_errors(sources: dict[Path, str]) -> list[str]:
                             f"Workspace SQL writes {table.lower()} "
                             f"outside its storage module at {path}:{line}"
                         )
-        if path == WORKSPACE_OPS or not (writes.search(source) or APPLY_PLACEMENT.search(source)):
+        if path == WORKSPACE_OPS or not writes.search(source):
             continue
         code = _rust_code(source)
         for call in writes.finditer(code):
             line = code.count("\n", 0, call.start()) + 1
             errors.append(f"Workspace write {call[0]} outside ops/workspace at {path}:{line}")
-        for call in APPLY_PLACEMENT.finditer(code):
-            if path == GIT_WORKTREES and code[:call.start()].rstrip().endswith("fn"):
-                continue
-            line = code.count("\n", 0, call.start()) + 1
-            errors.append(f"apply_placement_plan outside ops/workspace at {path}:{line}")
+    return errors
+
+
+def _raw_worktree_adds(source: str) -> Iterator[int]:
+    worktree = None
+    for token in RUST_NON_CODE.finditer(source):
+        if not (literal := token["string"]):
+            continue
+        value = literal[literal.index('"') + 1 : literal.rindex('"')]
+        if token["hashes"] is None:
+            value = _unescape(value)
+        if WORKTREE_ADD_SHELL.search(value):
+            yield token.start()
+        if value == "add" and worktree is not None:
+            separator = _rust_code(source[worktree.end() : token.start()])
+            if WORKTREE_ADD_ARGS.fullmatch(separator):
+                yield worktree.start()
+        worktree = token if value == "worktree" else None
+
+
+def _workspace_checkout_errors(sources: dict[Path, str]) -> list[str]:
+    errors = []
+    for path, source in sources.items():
+        if path != WORKSPACE_OPS and "materialize_workspace" in source:
+            for call in MATERIALIZE_WORKSPACE.finditer(_rust_code(source)):
+                if path == GIT_WORKTREES and call["definition"]:
+                    continue
+                line = source.count("\n", 0, call.start()) + 1
+                errors.append(f"materialize_workspace outside ops/workspace at {path}:{line}")
+        if path != GIT_WORKTREES and "worktree" in source:
+            for offset in _raw_worktree_adds(source):
+                line = source.count("\n", 0, offset) + 1
+                errors.append(f"git worktree add outside git/worktrees at {path}:{line}")
     return errors
 
 
@@ -947,6 +978,7 @@ def check_repository(root: Path = REPO_ROOT) -> Report:
         errors.extend(_wave_locator_errors(sources))
         errors.extend(_leaving_errors(migrations, sources))
         errors.extend(_workspace_writer_errors(sources))
+        errors.extend(_workspace_checkout_errors(sources))
         seams = _ops_seams(sources, errors)
         errors.extend(_crate_boundary_errors(root))
         errors.extend(_contract_errors(sources))

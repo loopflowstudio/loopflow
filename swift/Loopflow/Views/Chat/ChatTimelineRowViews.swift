@@ -1,5 +1,10 @@
 import SwiftUI
 
+struct ChatCitationSelection {
+    let source: ChatItemKey
+    let text: String
+}
+
 struct ChatTimelineRowView: View {
     let row: ChatTimelineProjection.Row
     let turn: ChatTurn
@@ -15,6 +20,18 @@ struct ChatTimelineRowView: View {
     }
 
     var body: some View {
+        content.overlay {
+            if let key = row.itemKey, key == model.focusedTurn || key == model.flashedQuote {
+                RoundedRectangle(cornerRadius: CornerRadius.row)
+                    .strokeBorder(palette.keyboardFocus)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
         switch row.content {
         case .seam(let conversation, _):
             HStack(spacing: Spacing.sm) {
@@ -89,10 +106,15 @@ struct ChatTimelineRowView: View {
             }
             .contextMenu { Button("Copy turn", action: copyTurn) }
         case .message(let body):
-            prose(body, key: item.key)
-                .contextMenu { Button("Copy turn", action: copyTurn) }
+            prose(body, key: item.key, selectableCitation: true)
+                .contextMenu {
+                    Button("Copy turn", action: copyTurn)
+                    #if canImport(AppKit)
+                    Button("Cite") { model.cite(turn: turn) }
+                    #endif
+                }
         case .thought(let body):
-            let expanded = model.density == .all || model.expandedKeys.contains(item.key)
+            let expanded = model.density == .all || model.isExpanded(item.key)
             VStack(alignment: .leading, spacing: Spacing.xs) {
                 if model.density == .all {
                     Text("Thought").font(Typography.meta)
@@ -122,7 +144,7 @@ struct ChatTimelineRowView: View {
     ) -> some View {
         let failed = status == .failed
         let hasDetails = input != nil || output != nil
-        let expanded = failed || model.expandedKeys.contains(key)
+        let expanded = failed || model.isExpanded(key)
         return VStack(alignment: .leading, spacing: Spacing.xs) {
             if hasDetails && !failed {
                 disclosure(expanded, toggle: { model.toggleExpanded(key) }) {
@@ -133,8 +155,8 @@ struct ChatTimelineRowView: View {
                     .frame(minHeight: HitTarget.control)
             }
             if expanded {
-                if let input { payload(input, title: "Input") }
-                if let output { payload(output, title: "Output") }
+                if let input { payload(input, title: "Input", key: key, field: .input) }
+                if let output { payload(output, title: "Output", key: key, field: .output) }
                 if input?.hasMore == true || output?.hasMore == true {
                     Button("Load more") { loadMore(key) }
                         .buttonStyle(LoopflowButtonStyle())
@@ -181,20 +203,25 @@ struct ChatTimelineRowView: View {
         .accessibilityValue(expanded ? "Expanded" : "Collapsed")
     }
 
-    private func prose(_ body: ChatText, key: ChatItemKey) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.xs) {
-            MarkdownBlocks(source: body.text, referencePrefixes: referencePrefixes)
-                .equatable()
+    private func prose(_ body: ChatText, key: ChatItemKey, selectableCitation: Bool = false) -> some View {
+        let markdown = MarkdownBlocks(source: body.text, highlight: model.find?.proseHighlight(for: key),
+                                      referencePrefixes: referencePrefixes).equatable()
+        return VStack(alignment: .leading, spacing: Spacing.xs) {
+            if selectableCitation {
+                markdown.chatSelectionCitation(source: key, model: model)
+            } else {
+                markdown
+            }
             if body.hasMore { loadMoreButton(body.omittedBytes, key: key) }
         }
     }
 
-    private func payload(_ body: ChatText, title: String) -> some View {
+    private func payload(_ body: ChatText, title: String, key: ChatItemKey, field: ChatFindState.Field) -> some View {
         VStack(alignment: .leading, spacing: Spacing.xxs) {
             Text(verbatim: title)
                 .font(Typography.meta)
                 .foregroundStyle(palette.textSecondary)
-            Text(verbatim: body.text)
+            Text(highlighted(body.text, key: key, field: field))
                 .font(Typography.mono)
                 .textSelection(.enabled)
             if body.hasMore {
@@ -203,6 +230,15 @@ struct ChatTimelineRowView: View {
                     .foregroundStyle(palette.textSecondary)
             }
         }
+    }
+
+    private func highlighted(_ text: String, key: ChatItemKey, field: ChatFindState.Field) -> AttributedString {
+        var result = AttributedString(text)
+        if let match = model.find?.current, match.key == key, match.field == field,
+           let range = Range(match.range, in: result) {
+            result[range].backgroundColor = palette.keyboardFocus.opacity(0.45)
+        }
+        return result
     }
 
     private func loadMoreButton(_ bytes: UInt64, key: ChatItemKey) -> some View {

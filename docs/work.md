@@ -24,9 +24,10 @@ the same shared context: the Task's title, notes, thread, checkout, the scratch 
 
 A new Task branches from `origin/<default>` as of the
 last background fetch (its first `lf sync` catches up). Loopflow keeps one
-warm worktree at `.ready` in the repository's workspace directory to speed up
-Task creation, then replenishes it in the background. `lf wt prune` leaves it alone,
-and deleting it is safe.
+warm worktree at `.ready` in the repository's workspace directory. New Task
+checkouts and `lf wt create` can both reuse it when creating a branch. Loopflow
+replenishes it in the background. `lf wt prune` leaves it alone, and deleting it
+is safe.
 
 To stack a dependent Task, pass `--stack-on LOO-12` when starting it, or
 run `lf sync LOO-12` inside an existing Task's worktree to stack it on `LOO-12`.
@@ -820,7 +821,8 @@ Memory reads walk from the selected Work through each parent to the repository.
 For selected Work, `lf memory list` shows local and inherited active entries, one line each,
 labelled with its owning Work (`--local` shows only the selected node). A
 multi-line note ends in `…`; `lf memory show <id>` prints the whole note. At startup and
-after compaction, agents receive active memory along the same chain. When the
+after compaction, agents receive the same active notes ordered root to leaf
+(`repository → Areas → Work`). When the
 notes outgrow the hook's 10,000-byte limit, the hook points to the context
 manifest, which holds the full text and source for each entry
 ([Context budgets and assembly](config.md#context-budgets-and-assembly)).

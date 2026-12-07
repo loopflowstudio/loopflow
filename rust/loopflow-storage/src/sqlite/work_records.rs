@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use loopflow_model::durable::{RepositoryId, TaskId};
-use loopflow_model::id::{WaveId, WorkId, WorkSelector};
+use loopflow_model::id::{WaveId, WorkId};
 use loopflow_model::plan::{LinkBinding, PlanField, WorkValue};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value;
@@ -103,25 +103,6 @@ pub(super) fn import_wave(
         }
     }
     Ok(())
-}
-
-#[derive(Debug)]
-pub struct WorkBrief {
-    pub id: WorkId,
-    pub path: String,
-    pub description: Option<String>,
-    pub legacy_imported: bool,
-}
-
-fn named_lineage() -> String {
-    format!(
-        "{}, named_lineage AS (
-        SELECT l.id,l.depth,l.repository,t.short_name,t.issue_description,
-               group_concat(t.short_name,'/') OVER (ORDER BY l.depth DESC) AS path
-        FROM lineage l CROSS JOIN tasks t ON t.id=l.id
-    )",
-        crate::work::ancestry::lineage("?1")
-    )
 }
 
 const LEGACY_IMPORTED: &str = "EXISTS(SELECT 1 FROM legacy_wave_imports i WHERE i.work_id=l.id)
@@ -278,13 +259,13 @@ pub(super) fn apply_setting(
     Ok(())
 }
 
-fn settings_schema_present(conn: &Connection) -> StoreResult<bool> {
+pub(super) fn settings_schema_present(conn: &Connection) -> StoreResult<bool> {
     Ok(conn
         .prepare_cached("SELECT 1 FROM sqlite_schema WHERE name='local_work_settings'")?
         .exists([])?)
 }
 
-fn settings_lineages(
+pub(super) fn settings_lineages(
     conn: &Connection,
     requests: &[&TaskId],
 ) -> StoreResult<HashMap<TaskId, Vec<WorkSettings>>> {
@@ -348,46 +329,6 @@ fn settings_lineages(
 }
 
 impl SqliteStore {
-    /// Stored declarations from My Work to the selected Work, in one snapshot.
-    pub fn work_settings_lineage(
-        &self,
-        repo: &str,
-        address: Option<&str>,
-    ) -> StoreResult<Vec<WorkSettings>> {
-        use crate::work::ancestry::select_in;
-        let mut conn = self.conn.lock().expect("store mutex poisoned");
-        let tx = conn.savepoint()?;
-        // Read-only config also runs before the Machine has upgraded its store.
-        if !settings_schema_present(&tx)? {
-            return Ok(Vec::new());
-        }
-        let Some(root) = super::repositories::repository_id_in(&tx, repo)? else {
-            return Ok(Vec::new());
-        };
-        let id = match address {
-            Some(address) => match select_in(&tx, &root, &WorkSelector::parse(address))? {
-                Some(id) => id,
-                None => return Ok(Vec::new()),
-            },
-            None => WorkId::parse(root.as_str()).map_err(invalid)?,
-        };
-        let id = TaskId::from_raw(id.to_string());
-        Ok(settings_lineages(&tx, &[&id])?
-            .remove(&id)
-            .unwrap_or_default())
-    }
-
-    pub fn personal_settings(&self) -> StoreResult<Option<WorkSettings>> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        if !settings_schema_present(&conn)? {
-            return Ok(None);
-        }
-        let root = TaskId::from_raw(WorkId::personal_root().to_string());
-        Ok(settings_lineages(&conn, &[&root])?
-            .remove(&root)
-            .and_then(|mut chain| chain.pop()))
-    }
-
     /// Resolve settings for already identified Work in one planning read.
     pub fn work_settings_for(
         &self,
@@ -448,41 +389,6 @@ impl SqliteStore {
             .query_row(params![work, path], |row| Ok((row.get(0)?, row.get(1)?)))
             .optional()?
             .unwrap_or_default())
-    }
-
-    /// The saved briefs of a named Work and its named ancestors, root first.
-    pub fn work_briefs(&self, repo: &str, address: &str) -> StoreResult<Vec<WorkBrief>> {
-        use crate::work::ancestry::select_in;
-        let mut conn = self.conn.lock().expect("store mutex poisoned");
-        let tx = conn.savepoint()?;
-        if !tx
-            .prepare_cached("SELECT 1 FROM sqlite_schema WHERE name='legacy_wave_imports'")?
-            .exists([])?
-        {
-            return Ok(Vec::new());
-        }
-        let Some(root) = super::repositories::repository_id_in(&tx, repo)? else {
-            return Ok(Vec::new());
-        };
-        let Some(id) = select_in(&tx, &root, &WorkSelector::parse(address))? else {
-            return Ok(Vec::new());
-        };
-        let mut query = tx.prepare_cached(&format!(
-            "{} SELECT l.id,l.path,NULLIF(l.issue_description,''),{LEGACY_IMPORTED}
-             FROM named_lineage l WHERE l.short_name IS NOT NULL ORDER BY l.depth DESC",
-            named_lineage(),
-        ))?;
-        let briefs = query
-            .query_map([id], |row| {
-                Ok(WorkBrief {
-                    id: row.get(0)?,
-                    path: row.get(1)?,
-                    description: row.get(2)?,
-                    legacy_imported: row.get(3)?,
-                })
-            })?
-            .collect::<rusqlite::Result<_>>()?;
-        Ok(briefs)
     }
 
     /// Apply a document edit as leaf changes in the same transaction as the Hub queue.

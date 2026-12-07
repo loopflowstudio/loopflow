@@ -210,8 +210,10 @@ keystrokes or resizes.
 - **Load earlier** reads previous pages, including earlier provider threads.
   Expand long messages and tool output to read more. Switching between Chat and
   TUI keeps your reading position. Expanded rows, transcript detail, draft,
-  and steer receipts also survive pane zoom, hide, and Work switches.
-- Switch transcript detail between **All**, **Compact**, and **Zen**. **All**
+  attachments, stash, and steer receipts also survive pane zoom, hide, and Work
+  switches.
+- Switch transcript detail between **All**, **Compact**, and **Zen** (**⌘⇧D**,
+  or `v` while reading). **All**
   shows expanded thoughts and every tool call as its own row. **Compact** (the
   default) collapses thoughts and folds consecutive non-failing read tools into
   one summary row with the time they covered, overlapping reads counted once, when every read has timing (for
@@ -227,21 +229,75 @@ keystrokes or resizes.
   cited line. Remote paths resolve on the Task’s Machine. Safe local documents
   outside the checkout are revealed in Finder. Task links open the Task in Desktop,
   and matching PR references open its diff or pull request.
-- Use **Steer** during a turn or **Send** when idle to submit a Session steer.
-  Press ↑ in an empty composer to recall your last prompt. A saved steer shows
-  the Machine’s delivery sentence, such as `Saved <steer ID> · "LOO-12" already
-  received it`. The eight newest saved steers in the Session update live and
-  keep their last receipt during an outage.
-  **Steer failed** restores your draft and shows the Machine’s
-  reason. For **Delivery unconfirmed**, **Resend** reuses the original request
-  ID. The Machine that saved the steer remembers its receipt for one day.
-  Resending after the Task moves can save a second steer on the new Machine.
-- Press `h` while reading Chat (outside the composer) or click **Continue on
-  iPhone** in the Chat toolbar to record your reading position and flush any
-  draft to the Session’s Machine without touching the running terminal. Drafts
-  started on iPhone appear above the composer as `iPhone is drafting (N chars) ·
-  Continue here`, and returning after a disconnect or Mac sleep adds a quiet
-  catch-up summary rule ([Pick up between Mac and iPhone](#pick-up-between-mac-and-iphone)).
+- Click **Continue on iPhone** in the Chat toolbar to save your reading position
+  and pending draft text without touching the running terminal. See
+  [Pick up between Mac and iPhone](#pick-up-between-mac-and-iphone).
+
+#### Compose, cite, and run local commands
+
+Press `Enter` to **Steer** during a turn or **Send** when idle. `Shift+Enter`
+inserts a newline. For example, type `Compare @README.md with #LOO-12 using $debug`.
+Each completed reference stays editable at the caret and travels as typed.
+
+- **Complete a reference.** `@` searches files in a local or remote Task checkout
+  with the same ranking as **⌘P**. `#` searches Work and PRs in the loaded
+  roadmap. `$` searches Skills in a local checkout. You can type any reference
+  by hand. Use `↑` and `↓` to choose, `Tab` or `Enter` to accept, and `Esc`
+  to dismiss.
+- **Attach command output.** Start the draft with `!`, for example `!git status`.
+  `Enter` runs the command in the Session’s local checkout without spending an
+  agent turn. **Cancel** stops it. The shell reads from `/dev/null` and times out
+  after 15 seconds. Its removable chip includes the exit code and up to 64 KiB
+  of combined output, with truncation marked. For a remote checkout, the
+  composer names the owning Machine and points to the Shell tab.
+- **Quote a reply.** Select a passage and click **Cite in composer**, or choose
+  **Cite** from the turn’s context menu for the whole reply. Click the quote
+  chip to jump to its source while that turn is loaded.
+- **Park or recall a draft.** **⌘S** stashes text and attachments together.
+  **Restore stash** swaps the saved draft with whatever you have typed since.
+  In an empty composer, `↑` recalls your last prompt if its full text is loaded.
+- **Paste.** Text larger than 32 KiB becomes a removable attachment held in
+  memory. **⌘⇧V** inserts it inline. When you send, attachments precede your
+  text in order, with fences around pastes and shell output and blockquotes
+  around citations.
+- **Check delivery.** A saved steer shows the Machine’s delivery sentence, such
+  as `Saved <steer ID> · "LOO-12" already received it`. The eight newest saved
+  steers in the Session update live and keep their last receipt during an outage.
+  **Steer failed** shows the Machine’s reason and restores the draft and chips
+  if the composer is empty. For **Delivery unconfirmed**, **Resend** reuses the
+  original request ID. The Machine that saved the steer remembers its receipt
+  for one day. Resending after a Task moves can save a second steer on the new
+  Machine.
+
+#### Find and navigate by keyboard
+
+Press **⌘F** in a focused Chat pane to search the rows shown by the current
+detail mode—prose, thoughts, tool inputs and outputs, and folded read summaries.
+Step through matches (`2 of 10`) with `Enter` and `Shift+Enter`. A collapsed
+disclosure opens only while it holds the active match and closes again when you
+move on or close Find, leaving manually opened disclosures unchanged. When
+earlier pages or truncated outputs are not loaded yet, a miss reads **No matches
+in the loaded transcript**; only a complete window reads **No matches**.
+
+With the transcript focused, use these shortcuts.
+
+| Key | Does |
+|---|---|
+| `j` / `k` | Move focus to the next or previous turn |
+| `o` | Toggle disclosures in the focused turn |
+| `c` | Cite the focused (or latest) agent turn in the composer |
+| `y` | Copy the focused turn as Markdown |
+| `G` | Jump to the latest turn |
+| `/` | Focus the composer |
+| `h` | Save the reading position for iPhone |
+| `v` or **⌘⇧D** | Cycle detail (**All**, **Compact**, **Zen**); **⌘⇧D** works from the composer too |
+| `?` | Open the Chat command list (`Enter` runs the selected action; **⌘K** stays Navigate) |
+| `Esc` | Close the nearest layer: command list → completion picker → Find → cite pill → composer focus → turn focus |
+
+Chat shortcuts (**⌘F**, **⌘S**, **⌘⇧D**, and single-key reading keys) apply only
+when a Chat-mode Session pane has focus, so **Files** keeps its own **⌘F** and
+**⌘S**. Chat actions other than the bare `h` shortcut also appear in
+**Settings → Shortcuts** and `lf desktop actions`.
 
 | Condition | Chat shows |
 |---|---|
@@ -250,7 +306,7 @@ keystrokes or resizes.
 | Transcript unreadable while the Machine answers | Last good rows with **Retry**; **Steer Session** stays available |
 | Stream disconnects or Machine unreachable | Last good rows and draft stay visible (`As of HH:MM:SS · Nothing here says it stopped` or `Was working as of HH:MM:SS`), **Steer Session** disables, **Retry** reconnects |
 | Returned after disconnect or Mac sleep | One quiet catch-up hairline summarizing new turns, commands, edits, and failures (silent if nothing landed) |
-| Task runs on another Machine | Live transcript, paging, steers, drafts, and reading handoffs routed to the Task's Machine (follows Task moves); **TUI** stays one toggle away |
+| Task runs on another Machine | Live transcript, paging, `@file` completion, steers, drafts, and reading handoffs routed to the Task's Machine (follows Task moves); `!cmd` points to the Shell tab (**⌃\`**); **TUI** stays one toggle away |
 
 ### Links in terminal panes
 
@@ -711,8 +767,9 @@ terminal, shifts terminal focus, or resizes the held PTY.
   the composer is emptied or sent. The Machine keeps draft text only in memory
   and prunes drafts left idle for 24 hours on later continuity writes. Other
   devices receive only the holding device and character count until one
-  explicitly taps **Continue here**. Local drafts survive disconnects and server
-  restarts untouched, and older servers that do not support continuity stay
+  explicitly taps **Continue here**. Only composer text transfers. Attachments
+  and stashed drafts stay on the device. Local drafts survive disconnects and
+  server restarts untouched, and older servers that do not support continuity stay
   quiet while Chat and steers keep working.
 - **Reading handoff follows once.** A handoff inserts a quiet `Read on Mac up to
   here` (or `Read on iPhone up to here`) hairline rule immediately after the
@@ -753,6 +810,7 @@ lf desktop wait -p shell:2 --for 5m               # wait and exit with that comm
 lf desktop capture -p shell:2 --trim | tail -3    # read terminal output
 lf --task LOO-12 desktop send -p session 'also cover the timeout path'   # draft text, not sent
 lf desktop do toggle-chat -p session              # flip the Session pane between TUI and Chat (⌘⇧G)
+lf desktop do chat-find -p session                # open in-thread Find in Chat (⌘F)
 lf desktop browse http://localhost:5173
 lf desktop move -p browser --destination session --axis vertical
 lf desktop goto 2                                 # same as ⌘2

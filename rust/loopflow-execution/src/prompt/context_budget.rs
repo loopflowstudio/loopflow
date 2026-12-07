@@ -1,10 +1,12 @@
 //! Measure Wave memory against its size targets without changing launch input.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use crate::config::Config;
 use crate::error::CoreError;
 use crate::prompt::{count_tokens, Document, DocumentSource};
+use crate::work_context::WorkContextWalk;
 
 /// Keys in the `context.budgets` configuration block.
 #[derive(
@@ -54,8 +56,8 @@ pub struct BudgetLimit {
 pub struct ContextBudgets(BTreeMap<BudgetKey, BudgetLimit>);
 
 impl ContextBudgets {
-    pub fn load(repo: &std::path::Path, wave: Option<&str>) -> Result<Self, CoreError> {
-        let mut layers = crate::config::config_layers(Some(repo), wave)?;
+    pub fn load(checkout: &Path, walk: &WorkContextWalk, home: &Path) -> Result<Self, CoreError> {
+        let mut layers = crate::config::context_config_layers(checkout, walk, home)?;
         // Measuring authored documents needs their budgets, not a valid provider
         // selection or the documents a future launch would request.
         for layer in &mut layers {

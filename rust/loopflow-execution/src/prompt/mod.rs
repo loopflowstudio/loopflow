@@ -22,6 +22,8 @@ use crate::graph::{load_skill, Skill};
 use crate::harness::Mode;
 use crate::prompt::change::{Change, ChangeRange};
 use crate::repository::RepoId;
+use crate::work_context::WorkContextWalk;
+use loopflow_storage::sqlite::{work_context::WorkContextNode, work_memories::MemoryEntry};
 use once_cell::sync::Lazy;
 use regex::Regex;
 use tiktoken_rs::CoreBPE;
@@ -82,6 +84,18 @@ pub struct GatherSpec {
     pub related_repos: Vec<RelatedRepoContext>,
 }
 
+impl GatherSpec {
+    fn work_context(&self) -> WorkContextWalk {
+        load_context_walk(
+            &self.repo_root,
+            self.task.as_deref(),
+            self.wave.as_deref(),
+            &crate::store::lf_home_dir(),
+        )
+        .unwrap_or_default()
+    }
+}
+
 /// Whether context includes clipboard text.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum ClipboardContext {
@@ -109,6 +123,7 @@ pub struct GatherContextOpts {
     pub files: Vec<String>,
     /// Wave name for .lf/wave/ scoping.
     pub wave: Option<String>,
+    pub task: Option<String>,
     pub include_diff: bool,
     pub include_diff_files: bool,
     pub clipboard: ClipboardContext,
@@ -124,7 +139,7 @@ impl GatherContextOpts {
             files: self.files.clone(),
             include_files: self.include_diff_files,
             wave: self.wave.clone(),
-            task: None,
+            task: self.task.clone(),
             related_repos: self.related_repos.clone(),
         }
     }
@@ -141,6 +156,8 @@ pub struct PromptComponents {
     pub diff_files: Vec<Document>,
     pub skill: Option<Skill>,
     pub repo_root: String,
+    /// Repository placement captured with the Work documents for relocation.
+    pub repository: Option<(loopflow_model::durable::RepositoryId, PathBuf)>,
     pub clipboard: Option<String>,
     pub summaries: Vec<Document>,
     pub wave: Option<String>,
@@ -289,7 +306,8 @@ pub fn gather_context(opts: &GatherContextOpts) -> Result<PromptComponents, Core
 
     // Gather document sources through a single pipeline.
     let docs_start = Instant::now();
-    let gathered_docs = gather_documents(&spec)?;
+    let walk = spec.work_context();
+    let gathered_docs = gather_documents_with_walk(&spec, &walk)?;
     debug!(
         elapsed_ms = docs_start.elapsed().as_millis(),
         count = gathered_docs.len(),
@@ -349,6 +367,7 @@ pub fn gather_context(opts: &GatherContextOpts) -> Result<PromptComponents, Core
         diff_files,
         skill,
         repo_root: repo_root.to_string_lossy().to_string(),
+        repository: walk.stored.repository_id.zip(walk.repository_path),
         clipboard,
         summaries,
         wave: opts.wave.clone(),
@@ -360,9 +379,17 @@ pub fn gather_context(opts: &GatherContextOpts) -> Result<PromptComponents, Core
 
 /// Gather all requested document sources in stable prompt order.
 pub fn gather_documents(spec: &GatherSpec) -> Result<Vec<Document>, CoreError> {
-    let mut docs = gather_checkout_documents(&spec.repo_root, spec.wave.as_deref())?;
-    let memory = gather_work_memory(&spec.repo_root, spec.task.as_deref(), spec.wave.as_deref());
-    docs.extend(memory.iter().flatten().map(memory_document));
+    gather_documents_with_walk(spec, &spec.work_context())
+}
+
+/// Read files from the requested checkout using an already selected Work.
+pub fn gather_documents_with_walk(
+    spec: &GatherSpec,
+    walk: &WorkContextWalk,
+) -> Result<Vec<Document>, CoreError> {
+    let mut docs =
+        gather_checkout_documents(&spec.repo_root, spec.wave.as_deref(), &walk.stored.nodes)?;
+    docs.extend(walk.stored.memories.iter().map(memory_document));
     if !spec.docs.is_empty() {
         let explicit_docs = gather_doc_targets(&spec.repo_root, &spec.docs, &spec.related_repos)?;
         if explicit_docs.len() > MAX_EXPLICIT_DOC_FILES {
@@ -387,11 +414,34 @@ pub fn gather_documents(spec: &GatherSpec) -> Result<Vec<Document>, CoreError> {
     Ok(docs)
 }
 
+/// Hooks and prompt assembly can still read checkout files if the store is unavailable.
+pub(crate) fn load_context_walk(
+    repository: &Path,
+    task: Option<&str>,
+    wave: Option<&str>,
+    home: &Path,
+) -> Option<WorkContextWalk> {
+    let selectors = task.into_iter().chain(wave).collect::<Vec<_>>();
+    match WorkContextWalk::load(Some(repository), &selectors, home) {
+        Ok(walk) => Some(walk),
+        Err(error) => {
+            warn!(%error, "Work context unavailable; reading checkout files");
+            None
+        }
+    }
+}
+
 pub(crate) fn gather_checkout_documents(
     repo_root: &Path,
     wave: Option<&str>,
+    nodes: &[WorkContextNode],
 ) -> Result<Vec<Document>, CoreError> {
     let mut docs = gather_scratch_docs(repo_root)?;
+    let repository = nodes
+        .iter()
+        .position(|node| node.settings.id.is_repository());
+    let (ancestors, descendants) = nodes.split_at(repository.map_or(nodes.len(), |i| i + 1));
+    docs.extend(ancestors.iter().filter_map(brief_document));
     let repo_memory = repo_root.join("MEMORY.md");
     if !repo_memory.is_symlink() && repo_memory.is_file() {
         docs.push(Document {
@@ -400,25 +450,39 @@ pub(crate) fn gather_checkout_documents(
             source: DocumentSource::RepoMemory,
         });
     }
-    docs.extend(gather_wave_docs(repo_root, wave)?);
+    let mut has_named_work = false;
+    for node in descendants {
+        // An unnamed Task already carries its direction in the launch's Task brief.
+        if let Some(path) = node.repo_relative_path.as_deref() {
+            has_named_work = true;
+            docs.extend(brief_document(node));
+            gather_legacy_wave_docs(
+                &mut docs,
+                repo_root,
+                path,
+                node.brief.is_some() || node.settings.legacy_imported,
+            )?;
+        }
+    }
+    if !has_named_work {
+        if let Some(prefixes) = wave.and_then(loopflow_storage::work::wave::wave_path_prefixes) {
+            for path in prefixes {
+                gather_legacy_wave_docs(&mut docs, repo_root, path, false)?;
+            }
+        }
+    }
     Ok(docs)
 }
 
-pub(crate) fn gather_work_memory(
-    repo_root: &Path,
-    task: Option<&str>,
-    wave: Option<&str>,
-) -> Option<Vec<loopflow_storage::sqlite::work_memories::MemoryEntry>> {
-    match crate::ops::memory::for_context(repo_root, task, wave) {
-        Ok(entries) => Some(entries),
-        Err(error) => {
-            tracing::warn!(%error, "work memory could not be read for context");
-            None
-        }
-    }
+fn brief_document(node: &WorkContextNode) -> Option<Document> {
+    Some(Document {
+        path: format!("work/{}/description", node.settings.id),
+        content: node.brief.clone()?,
+        source: DocumentSource::WorkBrief,
+    })
 }
 
-fn memory_document(entry: &loopflow_storage::sqlite::work_memories::MemoryEntry) -> Document {
+fn memory_document(entry: &MemoryEntry) -> Document {
     Document {
         path: entry.id.to_string(),
         content: render_memory(entry),
@@ -426,9 +490,7 @@ fn memory_document(entry: &loopflow_storage::sqlite::work_memories::MemoryEntry)
     }
 }
 
-pub(crate) fn render_memory(
-    entry: &loopflow_storage::sqlite::work_memories::MemoryEntry,
-) -> String {
+pub(crate) fn render_memory(entry: &MemoryEntry) -> String {
     format!(
         "Memory ({}, source {})\n\n{}",
         entry.owner_name, entry.source, entry.body
@@ -523,85 +585,46 @@ pub(crate) fn render_message(message: &str) -> String {
         .into_owned()
 }
 
-fn gather_wave_docs(repo_root: &Path, wave: Option<&str>) -> Result<Vec<Document>, CoreError> {
-    let mut docs = Vec::new();
-    let Some(wave) = wave else {
-        return Ok(docs);
+fn gather_legacy_wave_docs(
+    docs: &mut Vec<Document>,
+    repo_root: &Path,
+    prefix: &str,
+    use_saved: bool,
+) -> Result<(), CoreError> {
+    let Some(directory) = crate::work::wave::config::legacy_directory(repo_root, prefix) else {
+        return Ok(());
     };
-    let Some(prefixes) = loopflow_storage::work::wave::wave_path_prefixes(wave) else {
-        return Ok(docs);
+    let entries = match std::fs::read_dir(&directory) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error.into()),
     };
-    let saved = saved_wave_briefs(repo_root, wave).unwrap_or_else(|error| {
-        warn!(%error, "Work briefs could not be read for context");
-        Vec::new()
-    });
-    let mut briefs: std::collections::BTreeMap<_, _> = saved
-        .into_iter()
-        .map(|brief| (brief.path.clone(), brief))
-        .collect();
-    for prefix in prefixes {
-        let use_saved = briefs.remove(prefix).is_some_and(|brief| {
-            let stored = brief.description.is_some() || brief.legacy_imported;
-            if let Some(content) = brief.description {
-                docs.push(Document {
-                    path: format!("work/{}/description", brief.id),
-                    content,
-                    source: DocumentSource::WorkBrief,
-                });
-            }
-            stored
-        });
-        let Some(directory) = crate::work::wave::config::legacy_directory(repo_root, prefix) else {
+    let mut paths = entries
+        .map(|entry| entry.map(|entry| entry.path()))
+        .collect::<Result<Vec<_>, _>>()?;
+    paths.sort();
+    for path in paths {
+        if path.is_symlink()
+            || !path.is_file()
+            || path.extension().is_none_or(|extension| extension != "md")
+        {
             continue;
-        };
-        let entries = match std::fs::read_dir(&directory) {
-            Ok(entries) => entries,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(error) => return Err(error.into()),
-        };
-        let mut paths = entries
-            .map(|entry| entry.map(|entry| entry.path()))
-            .collect::<Result<Vec<_>, _>>()?;
-        paths.sort();
-        for path in paths {
-            if path.is_symlink()
-                || !path.is_file()
-                || path.extension().is_none_or(|extension| extension != "md")
-            {
-                continue;
-            }
-            let name = path
-                .file_name()
-                .expect("document has a name")
-                .to_string_lossy();
-            if use_saved && name == "GOAL.md" {
-                continue;
-            }
-            let content = std::fs::read_to_string(&path)?;
-            docs.push(Document {
-                path: format!(".lf/wave/{prefix}/{name}"),
-                content,
-                source: DocumentSource::Wave,
-            });
         }
+        let name = path
+            .file_name()
+            .expect("document has a name")
+            .to_string_lossy();
+        if use_saved && name == "GOAL.md" {
+            continue;
+        }
+        let content = std::fs::read_to_string(&path)?;
+        docs.push(Document {
+            path: format!(".lf/wave/{prefix}/{name}"),
+            content,
+            source: DocumentSource::Wave,
+        });
     }
-    Ok(docs)
-}
-
-fn saved_wave_briefs(
-    repo: &Path,
-    wave: &str,
-) -> anyhow::Result<Vec<loopflow_storage::sqlite::WorkBrief>> {
-    let database = crate::store::database_path_from_env()?;
-    if !crate::observe::database_exists(&database)? {
-        return Ok(Vec::new());
-    }
-    let store = loopflow_storage::sqlite::SqliteStore::open_read_only(
-        &database,
-        crate::store::token_key::encryption_key,
-    )?;
-    let repo = crate::repository::discover(repo)?;
-    Ok(store.work_briefs(&repo.to_string(), wave)?)
+    Ok(())
 }
 
 enum ResolvedDocTarget<'a> {
@@ -1656,7 +1679,8 @@ mod tests {
         std::fs::write(child.join("GOAL.md"), "Parse tokens").unwrap();
         std::fs::write(child.join("MEMORY.md"), "First decision").unwrap();
         std::fs::write(child.join("README.md"), "Additional context").unwrap();
-        let first = gather_wave_docs(repo.path(), Some("tools/parser")).unwrap();
+        let gather = || gather_checkout_documents(repo.path(), Some("tools/parser"), &[]);
+        let first = gather().unwrap();
         assert_eq!(
             first
                 .iter()
@@ -1670,14 +1694,14 @@ mod tests {
             ]
         );
         std::fs::write(child.join("MEMORY.md"), "Edited decision λ").unwrap();
-        let next = gather_wave_docs(repo.path(), Some("tools/parser")).unwrap();
+        let next = gather().unwrap();
         assert_eq!(next[2].content, "Edited decision λ");
         std::fs::remove_file(child.join("MEMORY.md")).unwrap();
-        let absent = gather_wave_docs(repo.path(), Some("tools/parser")).unwrap();
+        let absent = gather().unwrap();
         assert_eq!(absent.len(), 3);
         assert!(!absent.iter().any(|doc| doc.content.contains("decision λ")));
         std::fs::write(child.join("GOAL.md"), [0xff]).unwrap();
-        assert!(gather_wave_docs(repo.path(), Some("tools/parser")).is_err());
+        assert!(gather().is_err());
     }
 
     #[test]

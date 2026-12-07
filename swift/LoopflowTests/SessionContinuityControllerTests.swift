@@ -11,6 +11,8 @@ struct SessionContinuityControllerTests {
         defer { mac.controller.stop(); phone.controller.stop() }
         try await until { mac.controller.isAvailable && phone.controller.isAvailable }
 
+        let macAttachment = ChatAttachment.paste("Mac-only notes")
+        mac.model.composerDraft.attachments.append(macAttachment)
         mac.model.draft = "first"
         mac.model.draft = "Check this 🧑‍🚀"
         #expect(machine.saves.isEmpty)
@@ -21,12 +23,16 @@ struct SessionContinuityControllerTests {
 
         try await phone.controller.claimDraft()
         try await until { mac.model.draft.isEmpty }
+        #expect(mac.model.composerDraft.attachments == [macAttachment])
         #expect(phone.model.draft == "Check this 🧑‍🚀")
+        #expect(phone.model.composerDraft.attachments.isEmpty)
         #expect(mac.controller.remoteDraft?.holder == phone.controller.seat)
         #expect(machine.saves.count == 1)
 
+        let phoneAttachment = ChatAttachment.paste("iPhone-only notes")
+        phone.model.composerDraft.attachments.append(phoneAttachment)
         await phone.model.submit { body, _ in
-            #expect(body == "Check this 🧑‍🚀")
+            #expect(body == phoneAttachment.wire + "\n\nCheck this 🧑‍🚀")
             return ChatSteerReceipt(steerID: "steer", sentence: "Saved")
         }
         try await until { machine.saves.last == "" && mac.controller.remoteDraft == nil }

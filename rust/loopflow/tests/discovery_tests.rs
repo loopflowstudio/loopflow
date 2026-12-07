@@ -9,9 +9,8 @@ use loopflow_definitions::builtins::{
     builtin_graph_names, builtin_skill_description, builtin_skill_names, BUILTIN_GRAPH_CATEGORIES,
     BUILTIN_SKILL_CATEGORIES,
 };
-use loopflow_execution::definition::{resolve_definition, Target};
-use loopflow_execution::graph::load_graph;
-use loopflow_execution::graph::load_skill;
+use loopflow_execution::definition::{resolve_definition, DefinitionKind, Target};
+use loopflow_execution::graph::{compile_graph, load_graph, load_skill, ConcreteStep};
 use loopflow_execution::skills::catalog::SkillCatalog;
 use tempfile::TempDir;
 
@@ -298,6 +297,36 @@ fn every_builtin_graph_is_categorized_and_loadable() {
             );
         }
     }
+}
+
+#[test]
+fn arch_review_compiles_the_extended_map_before_the_checkpoint() {
+    let _home = HomeGuard::new();
+    let repo = TempDir::new().expect("repo");
+    let extension = include_str!("../../../.lf/skills/arch-map.md");
+    let skills = repo.path().join(".lf/skills");
+    fs::create_dir_all(&skills).unwrap();
+    fs::write(skills.join("arch-map.md"), extension).unwrap();
+
+    let graph = load_graph("arch-review", repo.path()).unwrap();
+    let steps = compile_graph(&graph, repo.path()).unwrap();
+    let [ConcreteStep::Skill(map), ConcreteStep::Breakpoint(_), ConcreteStep::Skill(review)] =
+        steps.as_slice()
+    else {
+        panic!("expected map, checkpoint, review; got {steps:?}");
+    };
+    let map_content = map.skill.content.as_deref().unwrap();
+    assert_eq!(map.skill.name, "arch-map");
+    assert!(map_content.contains("Core → Out"));
+    assert!(map_content.contains("tests/fixtures/dto/server_schema.json"));
+    assert_eq!(review.skill.name, "arch-review");
+
+    let Target::Skill(standalone) =
+        resolve_definition(repo.path(), "arch-review", Some(DefinitionKind::Skill)).unwrap()
+    else {
+        panic!("explicit skill selection must run only the discussion stage");
+    };
+    assert_eq!(standalone.content, review.skill.content);
 }
 
 #[test]

@@ -574,24 +574,28 @@ parallel reviewers into one-by-one discussion topics.
 ```bash
 lf arch-map origin/main~38      # → .lf/scratch/arch-map.html + .lf/scratch/arch-diff.md
 lf run LOO-42 arch-review       # arch-map → checkpoint → parallel reviewers → arch-topics.html
+lf skill arch-review           # run just the discussion stage after arch-map
 ```
 
 - **Batch range (`<base>..HEAD`).** Because `<lf-file>` reads live files on
   disk and `lf page build --base` diffs against the working tree, a batch
   always ends at `HEAD` of the checkout the Skill runs in (check out an older
-  commit in a Workspace to review a past batch). Pass `<base>` directly to
+  commit in a Workspace to review a past batch). Keep the files shown on the
+  page at that revision. Pass `<base>` directly to
   `lf arch-map`, or omit it on a Work with delivered children to use the first
   parent of the earliest child merge commit. With neither, `arch-map` stops and
   asks for a base.
 - **Stage 1 (`arch-map`).** Diffs the repository's contract and surface files
-  first, writes `.lf/scratch/arch-map.page.html` and `.lf/scratch/arch-diff.md`
-  (whose first line records `> Batch: <base-sha>..<head-sha>`), compiles the
-  map with `lf page build --base <base>`, and opens `.lf/scratch/arch-map.html`.
+  first, derives each node's ownership and cutover seams from code and schema,
+  and audits existing architecture docs for drift. Writes
+  `.lf/scratch/arch-map.page.html` and `.lf/scratch/arch-diff.md` (whose first
+  line records `> Batch: <base-sha>..<head-sha>`), compiles the map with
+  `lf page build --base <base>`, and opens `.lf/scratch/arch-map.html`.
 - **Stage 2 (`arch-review`).** Reads the batch line from `arch-diff.md` and the
   node keys from `arch-map.page.html` (requiring `arch-map` to have run first).
   Chooses 2–3 reviewer jobs tailored to what changed in the batch, launches
   them in parallel as read-only headless Sessions (`lf -b`), verifies every
-  cited file and line against the repository, writes
+  cited claim against the repository, includes material doc drift, and writes
   `.lf/scratch/arch-topics.page.html` with deep links to
   `arch-map.html#node:<key>`, updates each node panel's topic links on
   `arch-map.page.html`, compiles both pages, and opens

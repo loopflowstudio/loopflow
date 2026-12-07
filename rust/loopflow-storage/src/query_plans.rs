@@ -13,8 +13,9 @@ use rusqlite::OptionalExtension;
 use super::sqlite::SqliteStore;
 
 /// Tables that grow with every Task, Session, turn, steer or Process.
-const GROWING: [&str; 24] = [
+const GROWING: [&str; 25] = [
     "agent_sessions",
+    "agent_limit_recoveries",
     "processes",
     "run_attempts",
     "run_steps",
@@ -72,14 +73,20 @@ const GROWING: [&str; 24] = [
 /// saved cursors, 4,186 attempts and 33,879 executed steps. The released copy
 /// predates durable breakpoint payloads; the migration test supplies a parked one.
 /// Work memory statistics count 271 stored notes on December 6.
+/// December 7's copy had three held Works and no non-null provider wait deadlines.
 const MEASURED: &str = "DELETE FROM sqlite_stat1 WHERE tbl IN (
          'agent_sessions','processes','session_events','session_inputs','tasks','steer_delivered',
          'steer_adapters','projects','waves',
          'repository_plans','steers',
          'task_retirements','task_checkouts','workspaces','task_primary_sessions','task_auto',
          'task_ownership','task_update_readings','session_activity','usage_daily_rollups',
-         'run_attempts','run_steps','runs','work_memories');
+         'run_attempts','run_steps','runs','work_memories','work_local','agent_limit_recoveries');
      INSERT INTO sqlite_stat1(tbl,idx,stat) VALUES
+         ('work_local','work_local','79 1'),
+         ('work_local','work_local_open','79 2'),
+         ('work_local','work_local_paused','3 1'),
+         ('agent_limit_recoveries','sqlite_autoindex_agent_limit_recoveries_1','1446 1'),
+         ('agent_limit_recoveries','agent_limit_recoveries_waiting','0 0'),
          ('run_attempts','run_attempts_carrier','0 0 0 0 0'),
          ('run_attempts','run_attempts_run','4186 1'),
          ('run_attempts','run_attempts_task','3968 5'),

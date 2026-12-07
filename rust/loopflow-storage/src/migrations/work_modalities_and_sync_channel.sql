@@ -74,3 +74,7 @@ END;
 -- lookup non-unique until those writers have retired.
 CREATE INDEX idx_work_links_active_modality ON work_links(work_id,domain)
     WHERE unlinked_at IS NULL;
+
+CREATE INDEX work_local_paused ON work_local(paused_at) WHERE paused_at IS NOT NULL;
+CREATE INDEX agent_limit_recoveries_waiting ON agent_limit_recoveries(retry_at)
+    WHERE retry_at IS NOT NULL;

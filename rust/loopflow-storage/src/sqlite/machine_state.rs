@@ -26,6 +26,7 @@ pub struct WorkspaceFacts {
 pub struct WorkFacts {
     pub work: TaskId,
     pub open: bool,
+    pub held: bool,
     pub standing: Option<(RunId, StandingPosition)>,
     /// The standing Run's newest unended step, and whether it is a stop.
     pub current_step: Option<(RunStepId, bool)>,
@@ -34,10 +35,40 @@ pub struct WorkFacts {
 
 #[derive(Debug)]
 pub struct MachineFacts {
-    /// Works with a live primary Run, a live Workspace, or a person's open view.
+    /// Work carried here by a Run, Workspace, Session, open view, or hold.
     pub works: Vec<WorkFacts>,
     pub unbound_workspaces: Vec<WorkspaceFacts>,
     pub checkpoints: Vec<WaitingCheckpoint>,
+    pub provider_waits: Vec<ProviderWait>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct ProviderWait {
+    pub provider: String,
+    pub reason: String,
+    pub retry_at: i64,
+}
+
+fn provider_waits_in(conn: &Connection) -> StoreResult<Vec<ProviderWait>> {
+    let mut query = conn.prepare_cached(
+        "WITH waiting AS (
+             SELECT provider,reason,retry_at,row_number() OVER (
+                 PARTITION BY provider ORDER BY retry_at DESC,updated_at DESC,lf_process_id
+             ) AS latest
+             FROM agent_limit_recoveries WHERE retry_at>unixepoch()
+         )
+         SELECT provider,reason,retry_at FROM waiting WHERE latest=1 ORDER BY provider",
+    )?;
+    let waits = query
+        .query_map([], |row| {
+            Ok(ProviderWait {
+                provider: row.get(0)?,
+                reason: row.get(1)?,
+                retry_at: row.get(2)?,
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(waits)
 }
 
 /// `workspace`'s current PR and the landing and incident on it. An unowned
@@ -116,7 +147,8 @@ impl SqliteStore {
             .prepare_cached(
                 "SELECT task_id FROM runs WHERE ended_at IS NULL AND is_primary=1
                  UNION SELECT work_id FROM workspaces WHERE ended_at IS NULL AND work_id IS NOT NULL
-                 UNION SELECT work_id FROM work_local INDEXED BY work_local_open WHERE open_at IS NOT NULL",
+                 UNION SELECT work_id FROM work_local INDEXED BY work_local_open WHERE open_at IS NOT NULL
+                 UNION SELECT work_id FROM work_local INDEXED BY work_local_paused WHERE paused_at IS NOT NULL",
             )?
             .query_map([], |row| row.get::<_, String>(0))?
             .collect::<rusqlite::Result<std::collections::BTreeSet<_>>>()?;
@@ -135,16 +167,19 @@ impl SqliteStore {
             works,
             unbound_workspaces,
             checkpoints,
+            provider_waits: provider_waits_in(&tx)?,
         })
     }
 }
 
 fn work_facts_in(conn: &Connection, work: TaskId) -> StoreResult<WorkFacts> {
-    let open = conn
-        .prepare_cached("SELECT open_at IS NOT NULL FROM work_local WHERE work_id=?1")?
-        .query_row([work.as_str()], |row| row.get(0))
+    let (open, held) = conn
+        .prepare_cached(
+            "SELECT open_at IS NOT NULL,paused_at IS NOT NULL FROM work_local WHERE work_id=?1",
+        )?
+        .query_row([work.as_str()], |row| Ok((row.get(0)?, row.get(1)?)))
         .optional()?
-        .unwrap_or(false);
+        .unwrap_or_default();
     let standing = super::task_work::task_graph_row(conn, &work)?
         .map(|saved| -> StoreResult<_> {
             let latest_attempt = super::run_admission::latest_attempt_in(conn, &work, &saved)?;
@@ -176,6 +211,7 @@ fn work_facts_in(conn: &Connection, work: TaskId) -> StoreResult<WorkFacts> {
     Ok(WorkFacts {
         work,
         open,
+        held,
         standing,
         current_step,
         workspaces,
@@ -186,13 +222,14 @@ fn work_facts_in(conn: &Connection, work: TaskId) -> StoreResult<WorkFacts> {
 mod tests {
     use loopflow_model::durable::TaskId;
 
+    use crate::process::Starter;
     use crate::test_fixture;
 
     #[test]
     fn machine_facts_cover_live_work_and_unowned_workspaces_by_search() {
         let home = tempfile::tempdir().unwrap();
         let store = test_fixture::open(&home.path().join("store.db")).unwrap();
-        let [running, open, ended, also] = [(); 4].map(|_| TaskId::new());
+        let [running, open, ended, also, held] = [(); 5].map(|_| TaskId::new());
         let repo = "repo_00000000000040008000000000000001";
         store
             .conn
@@ -202,7 +239,7 @@ mod tests {
                 "INSERT INTO repository_plans(id,repo,selected) VALUES('{repo}','/repo',1);
                  INSERT INTO tasks(id,repository_id,issue_identifier,created_at) VALUES
                      ('{running}','{repo}','M-1',1),('{open}','{repo}','M-2',1),
-                     ('{ended}','{repo}','M-3',1),('{also}','{repo}','M-4',1);
+                     ('{ended}','{repo}','M-3',1),('{also}','{repo}','M-4',1),('{held}','{repo}','M-5',1);
                  INSERT INTO workspaces(id,work_id,repo_id,path) VALUES
                      ('ws_00000000000000000000000000000001','{running}','{repo}','/repo/running');
                  INSERT INTO workspaces(id,work_id,repo_id,path,ended_at) VALUES
@@ -217,9 +254,30 @@ mod tests {
                  VALUES('run_1','{running}','ws_00000000000000000000000000000001','{{}}','review',2);
                  INSERT INTO run_steps(id,run_id,started_at,stop_kind,stop_generation,stop_payload)
                  VALUES('step_00000000000000000000000000000001','run_1',2,'checkpoint',1,'{{}}');
-                 INSERT INTO work_local(work_id,open_at) VALUES('{open}',5),('{ended}',NULL);"
+                 INSERT INTO work_local(work_id,open_at) VALUES('{open}',5),('{ended}',NULL);
+                 INSERT INTO run_attempts(lf_process_id,run_id,graph,compiled,started_at,ended_at)
+                 VALUES('limit_attempt','run_1','review','{{}}',1,2);
+                 INSERT INTO run_steps(id,run_id,started_at,ended_at,graph_lf_process_id,
+                                       node,iterations,lf_process_id)
+                 VALUES('step_00000000000000000000000000000002','run_1',1,2,'limit_attempt',0,'[]','limit_old'),
+                       ('step_00000000000000000000000000000003','run_1',1,2,'limit_attempt',0,'[]','limit_latest'),
+                       ('step_00000000000000000000000000000004','run_1',1,2,'limit_attempt',0,'[]','limit_expired'),
+                       ('step_00000000000000000000000000000005','run_1',1,2,'limit_attempt',0,'[]','limit_switched');
+                 INSERT INTO agent_limit_recoveries(lf_process_id,provider,reason,retry_at,updated_at)
+                 VALUES('limit_old','codex','short wait',unixepoch()+60,1),
+                       ('limit_latest','codex','long wait',unixepoch()+3600,1),
+                       ('limit_expired','claude','expired',1,1),
+                       ('limit_switched','opencode','switched login',NULL,1);"
             ))
             .unwrap();
+        super::super::work_local::set_pause_in(
+            &store.conn.lock().unwrap(),
+            &held,
+            6,
+            &serde_json::to_string(&Starter::Person { name: None }).unwrap(),
+            None,
+        )
+        .unwrap();
         let mut facts = None;
         let statements = crate::query_plans::statements(&store, || {
             facts = Some(store.machine_facts(std::slice::from_ref(&also)).unwrap());
@@ -228,13 +286,14 @@ mod tests {
         let mut works = facts
             .works
             .iter()
-            .map(|work| (work.work.as_str().to_owned(), work.open))
+            .map(|work| (work.work.as_str().to_owned(), work.open, work.held))
             .collect::<Vec<_>>();
         works.sort();
         let mut expected = vec![
-            (running.as_str().to_owned(), false),
-            (open.as_str().to_owned(), true),
-            (also.as_str().to_owned(), false),
+            (running.as_str().to_owned(), false, false),
+            (open.as_str().to_owned(), true, false),
+            (also.as_str().to_owned(), false, false),
+            (held.as_str().to_owned(), false, true),
         ];
         expected.sort();
         assert_eq!(works, expected, "an ended Workspace keeps no Work here");
@@ -258,6 +317,11 @@ mod tests {
             Some("run_1")
         );
         assert_eq!(facts.checkpoints.len(), 1);
+        let [wait] = facts.provider_waits.as_slice() else {
+            panic!("only the current provider wait: {:?}", facts.provider_waits);
+        };
+        assert_eq!(wait.provider, "codex");
+        assert_eq!(wait.reason, "long wait");
         let [loose] = facts.unbound_workspaces.as_slice() else {
             panic!("one unowned Workspace: {:?}", facts.unbound_workspaces);
         };

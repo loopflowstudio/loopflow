@@ -378,12 +378,20 @@ cleanly and do not block.
 In Loopflow Desktop and on iOS, completing a parent with open children opens a
 confirmation dialog with the same choices ([Surfaces](surfaces.md#changes-show-at-once)).
 
+Completing, abandoning, or deleting a Task ends its live Graph Run and clears
+its Machine-local `open` view so it leaves `lf machine state` and
+`lf machine ready` once no local checkout or running Session remains
+([Execution reads and writes](server.md#execution-reads-and-writes)).
+`lf work abandon` deletes the checkout and retires the Workspace immediately.
+
 `lf work reopen` works on both done and abandoned Tasks. It restores the Task
-to `started` (or `unstarted` if it never ran) and turns auto off. The abandoned
-attempt's closed PR stays in the Task's history. If its checkout
-and local branch were deleted, the next `lf work run` starts a fresh checkout
-from main. Any surviving checkout or local branch keeps its work. The next
-publish opens a new PR linked to the same issue.
+to `started` (or `unstarted` if it never ran) and turns auto off. If the Task
+was parked mid-Graph when it finished and no newer Run exists, reopening
+restores that Run at the same step with its waiting checkpoint intact. The
+abandoned attempt's closed PR stays in the Task's history. If its checkout and
+local branch were deleted, the next `lf work run` starts a fresh checkout from
+main. Any surviving checkout or local branch keeps its work. The next publish
+opens a new PR linked to the same issue.
 
 A done Task's conversation is still yours. `lf resume LOO-12` reopens it
 after the checkout is gone, in the repository's main checkout, and it goes on
@@ -911,10 +919,13 @@ Graph, headless run, or active turn, or if the parent's own PR is unmerged).
 `lf work complete --json` carries `children`: each affected child's row, its
 `outcome` (`done`, `abandoned`, or `rehomed`), and its own `children` (`[]`
 when none or when `rehomed`). `lf work reopen` works on both done and abandoned
-Tasks, restoring started Tasks to `started` (or `unstarted` if never started)
-and turning auto off; closed PRs and deleted branches are not restored.
-`lf work abandon` cancels the Task, closes its PRs, and deletes its branches,
-leaving any open children linked and open.
+Tasks, restoring started Tasks to `started` (or `unstarted` if never started),
+restoring a Run that was parked when the Task finished (with its waiting
+checkpoint) if no newer Run exists, and turning auto off; closed PRs and
+deleted branches are not restored. `lf work abandon` cancels the Task, closes
+its PRs, deletes its branches and checkout, and retires its Workspace
+immediately so the Task leaves `machine.state`, leaving any open children
+linked and open.
 
 **Idempotent creation (`--request-id`).** Scripts and Desktop can pass
 `--request-id <id>` to `lf work create` so a lost reply never creates a

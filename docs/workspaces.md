@@ -148,9 +148,16 @@ tab, splits follow that shell's current `cd` directory. After detaching with
   It does not inherit your terminal's `PATH`, so a tool reachable only through
   shell startup files (nvm, mise, asdf or pyenv shims) is missing there unless
   it is also in one of those directories.
-- **Completed Task worktrees.** Keeping a Conversation pane open preserves a
+- **Finished Task worktrees.** Keeping a Conversation pane open preserves a
   completed Task's worktree. Once the Task is done and no Conversation pane is
   open, Loopflow deletes the merged worktree (and any uncommitted files in it)
-  after ~15 minutes. Task and conversation history always remain.
+  after ~15 minutes (`lf task retire` runs every minute on installed Machines).
+  Deleted Tasks enter retirement immediately with no 15-minute wait while still
+  retaining a worktree that has undelivered work; `lf work abandon` deletes the
+  checkout and retires its Workspace right away. Finished Work stays in
+  `lf machine state` only while its directory is still on disk (or a Session is
+  still running); if a finished Task's directory is already gone, the next
+  `lf task retire` pass records retirement and removes it from `machine.state`.
+  Task and conversation history always remain.
 
 Next: [Surfaces](surfaces.md) · [Connect clients](server.md).

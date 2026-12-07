@@ -675,7 +675,63 @@ pub enum Commands {
     Open(commands::open::OpenArgs),
     /// Build and open interactive review pages
     #[command(
-        after_help = "Authoring contract (<name>.page.html → <name>.html in .lf/scratch/):\n\n  Source files contain body HTML only (no <html>, <head>, <style>, or <script>).\n  Compile with `lf page build <source> [--base <rev>]` and present with\n  `lf page open <page>` (opens in Desktop Files or browser; prints URL quietly\n  when headless).\n\nTags and controls:\n  <lf-diff path=\"…\" [lines=\"40-68\"]>   Real hunks from Loopflow's diff engine\n    <lf-note line=\"52\">…</lf-note>       Toggleable note on a new-side line\n    <lf-note old-line=\"48\">…</lf-note>   Toggleable note on a deleted line\n  <lf-file path=\"…\" [lines=\"1-40\"]>    Numbered lines from disk for unchanged code\n  <lf-component name=\"decision\" id=\"f1\" title=\"…\" recommendation=\"File Task\">\n                                         Finding card (Fix here / File Task / Drop)\n  <lf-component name=\"before-after\">    Side-by-side <slot name=\"before\"> / <slot name=\"after\">\n  <div data-choice=\"id\" data-label=\"…\"><button data-value=\"…\">…</button></div>\n                                         Single-select choice queued for ⌘↩\n  <div data-multiselect=\"id\" data-label=\"…\"><button data-value=\"…\">…</button></div>\n                                         Multi-select choice queued for ⌘↩\n  <div data-question=\"q1\" data-label=\"…\"><textarea></textarea></div>\n                                         Free-text answer queued for ⌘↩\n  `data-label` names the item in the ⌘↩ reply and renders as its heading on a\n  bare control; add a direct <p>/<label>/<h3>/<h4>/<legend> child for a fuller\n  selectable prompt while keeping `data-label` concise.\n  <button data-lf='{\"kind\":\"task.create\",\"title\":\"…\"}'>…</button>\n                                         Immediate confirmed Machine Operation (in-place receipt;\n                                         partial JSON is expanded and validated at build time)\n\nBuild checks (fail naming element and line):\n  Missing repo path in <lf-diff>, <lf-file>, or [data-path]; path/range absent\n  from diff; unknown 7-40 hex SHA in <code> (add data-no-check to skip); invalid\n  data-lf operation; forbidden <html>, <head>, <style>, or <script> tags.\n\nWriting rules:\n  Show real code, diffs, and command output over commentary. Mark proposed work\n  apart from existing code. Number questions so short replies like \"2b\" answer\n  unambiguously. Omit passing test counts, routine CI status, and filler choices.\n  Customize styling with `.lf/theme.css` and components with `.lf/components/<name>/`."
+        after_help = "Authoring contract (<name>.page.html → <name>.html in .lf/scratch/):
+
+  Source files contain body HTML only (no <html>, <head>, <style>, or <script>).
+  Compile with `lf page build <source> [--base <rev>]` and present with
+  `lf page open <page>` (opens in Desktop Files or browser; prints URL quietly
+  when headless).
+
+Tags and controls:
+  <lf-diff path=\"…\" [lines=\"40-68\"]>   Real hunks from Loopflow's diff engine
+    <lf-note line=\"52\">…</lf-note>       Toggleable note on a new-side line
+    <lf-note old-line=\"48\">…</lf-note>   Toggleable note on a deleted line
+  <lf-file path=\"…\" [lines=\"1-40\"]>    Numbered lines from disk for unchanged code
+  <lf-map [group=\"node\"] [lens-group=\"lens\"]>
+    <lf-node key=\"work\" title=\"Work\">…</lf-node>
+    <lf-lens key=\"core\" label=\"Core → Out\">
+      <lf-tier label=\"Core\">work</lf-tier>
+    </lf-lens>
+  </lf-map>                             Connect nodes with <lf-edge from=\"…\" to=\"…\"/>.
+  <section data-panel=\"node:work\">…</section>
+                                        Each node needs a panel. The first panel
+                                        in each group starts visible.
+  <button data-show=\"node:work\">…</button>
+                                        Activate one or more space-separated
+                                        targets and update the URL hash (for
+                                        example, `#lens:ux&node:work`).
+  <lf-component name=\"decision\" id=\"f1\" title=\"…\" recommendation=\"File Task\">
+                                         Finding card (Fix here / File Task / Drop)
+  <lf-component name=\"before-after\">    Side-by-side <slot name=\"before\"> / <slot name=\"after\">
+  <div data-choice=\"id\" data-label=\"…\"><button data-value=\"…\">…</button></div>
+                                         Single-select choice queued for ⌘↩
+  <div data-multiselect=\"id\" data-label=\"…\"><button data-value=\"…\">…</button></div>
+                                         Multi-select choice queued for ⌘↩
+  <div data-question=\"q1\" data-label=\"…\"><textarea></textarea></div>
+                                         Free-text answer queued for ⌘↩
+  `data-label` names the item in the ⌘↩ reply and renders as its heading on a
+  bare control; add a direct <p>/<label>/<h3>/<h4>/<legend> child for a fuller
+  selectable prompt while keeping `data-label` concise.
+  <button data-lf='{\"kind\":\"task.create\",\"title\":\"…\"}'>…</button>
+                                         Immediate confirmed Machine Operation (in-place receipt;
+                                         partial JSON is expanded and validated at build time)
+
+Use .lf-split with .lf-sticky for a map beside its detail pane, or
+.lf-rail-layout for a topic rail beside its discussion pane. For complete
+examples, run `lf docs orchestration`.
+
+Build checks (fail naming element and line):
+  Malformed, duplicate, missing, or unreachable focus bindings; invalid map
+  nodes, tiers, or edges, including crossing wires and overcrowded gutters;
+  missing repo path in <lf-diff>, <lf-file>, or [data-path]; path/range absent
+  from diff; unknown 7-40 hex SHA in <code> (add data-no-check to skip); invalid
+  data-lf operation; forbidden <html>, <head>, <style>, or <script> tags.
+
+Writing rules:
+  Show real code, diffs, and command output over commentary. Mark proposed work
+  apart from existing code. Number questions so short replies like \"2b\" answer
+  unambiguously. Omit passing test counts, routine CI status, and filler choices.
+  Customize styling with `.lf/theme.css` and components with `.lf/components/<name>/`."
     )]
     Page {
         #[command(subcommand)]

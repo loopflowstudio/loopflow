@@ -36,7 +36,7 @@ impl<'a> DiffExpander<'a> {
         while let Some(tag) = find_next_element(input, cursor, "lf-diff")? {
             out.push_str(&input[cursor..tag.start]);
             let line = line_at(input, tag.start);
-            let args = parse_block_args(&tag, "lf-diff", line)?;
+            let args = parse_block_args(input, &tag, "lf-diff", line)?;
             let parsed = self.get_diff(&args.path, line)?;
             out.push_str(&render_diff_block(
                 &args.path,
@@ -57,7 +57,7 @@ impl<'a> DiffExpander<'a> {
         while let Some(tag) = find_next_element(input, cursor, "lf-file")? {
             out.push_str(&input[cursor..tag.start]);
             let line = line_at(input, tag.start);
-            let args = parse_block_args(&tag, "lf-file", line)?;
+            let args = parse_block_args(input, &tag, "lf-file", line)?;
             let path = &args.path;
             let full = self.repo_root.join(path).canonicalize().with_context(|| {
                 format!("line {line}: could not resolve <lf-file path=\"{path}\">")
@@ -119,7 +119,12 @@ struct CodeBlockArgs {
     notes: Vec<LineNote>,
 }
 
-fn parse_block_args(tag: &ElementMatch, elem: &str, line: usize) -> Result<CodeBlockArgs> {
+fn parse_block_args(
+    input: &str,
+    tag: &ElementMatch,
+    elem: &str,
+    line: usize,
+) -> Result<CodeBlockArgs> {
     let path = tag
         .attrs
         .get("path")
@@ -131,7 +136,7 @@ fn parse_block_args(tag: &ElementMatch, elem: &str, line: usize) -> Result<CodeB
         .get("lines")
         .map(|raw| parse_line_range(raw, elem, line))
         .transpose()?;
-    let notes = parse_lf_notes(&tag.inner, line)?;
+    let notes = parse_lf_notes(&input[tag.inner.clone()], line)?;
     Ok(CodeBlockArgs { path, range, notes })
 }
 
@@ -256,7 +261,7 @@ fn parse_lf_notes(inner: &str, parent_line: usize) -> Result<Vec<LineNote>> {
         };
         notes.push(LineNote {
             target,
-            html: el.inner.trim().to_owned(),
+            html: inner[el.inner].trim().to_owned(),
             source_line: note_line,
         });
         cursor = el.end;

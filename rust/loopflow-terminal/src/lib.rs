@@ -1,4 +1,9 @@
-//! Terminal parsing, snapshots and viewer repainting, independent of Session ownership.
+//! Scan and replay held-terminal output without a VT display grid.
 
-pub mod ghostty_vt;
-pub mod repaint;
+mod modes;
+mod replay;
+mod scanner;
+mod terminal;
+
+pub use replay::{AlternateScreen, RESET_DRAWING, RESET_MODES};
+pub use terminal::{Terminal, EXIT_SNAPSHOT_BYTES};

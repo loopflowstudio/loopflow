@@ -78,6 +78,7 @@ pub(super) struct Hosted {
     /// from the ring: its queries were answered when it was printed, or
     /// went unanswered while no server ran. Nothing answers them now.
     replayed_through: u64,
+    redraw: bool,
     /// Editing input that arrived after the last turn boundary.
     draft: Option<Instant>,
 }
@@ -124,7 +125,7 @@ impl Hosted {
             sizing: Sizing::default(),
             size: (24, 80),
             pending_input: PendingInput::default(),
-            output: output::Output::new(true)?,
+            output: output::Output::new(true),
             exit: None,
             client: None,
             announced: false,
@@ -142,6 +143,7 @@ impl Hosted {
             title,
             reported_status: None,
             replayed_through: 0,
+            redraw: false,
             draft: None,
             id,
         };
@@ -152,11 +154,17 @@ impl Hosted {
     /// Take up a terminal already running at `rows` by `cols` whose output
     /// through PTY position `through` is replayed from its ring: the screen is
     /// built at the size its program last drew for.
-    pub fn take_up(&mut self, rows: u16, cols: u16, through: u64) -> Result<()> {
+    pub fn take_up(&mut self, rows: u16, cols: u16, start: u64, through: u64) {
         self.size = dimensions(rows, cols);
-        self.output.resize(self.size.0, self.size.1)?;
+        self.output.resize(self.size.0);
+        if start != 0 {
+            self.output.restart_at_gap();
+        }
         self.replayed_through = through;
-        Ok(())
+    }
+
+    pub fn take_redraw(&mut self) -> bool {
+        std::mem::take(&mut self.redraw)
     }
 
     /// Reload the receipts when taking up a terminal or replacing its child.
@@ -388,11 +396,12 @@ impl Hosted {
         let theme = owner
             .filter(|_| owner_change || theme_change || !attaching.is_empty())
             .and_then(|viewer| viewer.theme.clone());
+        let resized = new_size.is_some_and(|size| size != self.size);
         if let Some((rows, cols)) = new_size {
             self.size = (rows, cols);
-            child.resize(rows, cols);
-            self.output.resize(rows, cols)?;
+            self.output.resize(rows);
         }
+        let mut continuing_owner = false;
         for viewer in self.viewers.iter_mut().filter(|viewer| viewer.attached) {
             // Fresh streams and ownership changes share the same appearance.
             let fresh = attaching.contains(&viewer.id);
@@ -404,7 +413,9 @@ impl Hosted {
                 if let (Some(from), Some(_)) = (from, &viewer.catch_up) {
                     viewer.position = from;
                     viewer.catching_up = true;
+                    continuing_owner |= self.sizing.held_by(viewer);
                 } else {
+                    self.redraw |= !resized && self.output.wrapped();
                     // Select the new owner's dimensions before painting its first
                     // screen, without waiting for a provider redraw.
                     paint(&self.output, child, viewer)?;
@@ -451,6 +462,11 @@ impl Hosted {
                 }
             }
         }
+        if let Some((rows, cols)) = new_size {
+            if resized || !continuing_owner {
+                child.resize(rows, cols);
+            }
+        }
         // The view that sizes the terminal answers the agent's queries. While
         // it catches up it throws its answers away; the retained screen
         // answers live queries meanwhile, and when no view is attached.
@@ -463,16 +479,17 @@ impl Hosted {
             self.output.title(&name);
         }
         child.forward(&mut self.pending_input);
+        let mut at = child.position();
         let chunks = child.read(16);
         if child.pid() != child_pid {
             self.read_provider();
         }
         for chunk in chunks {
             let answering = answering && chunk.end > self.replayed_through;
-            let pty = Span::Pty {
-                start: chunk.end - chunk.bytes.len() as u64,
-                end: chunk.end,
-            };
+            let start = chunk.end - chunk.bytes.len() as u64;
+            self.check_gap(at, start);
+            at = chunk.end;
+            let pty = Span::Pty { start, end: at };
             let aside = Span::Aside {
                 through: Some(chunk.end),
             };
@@ -487,6 +504,7 @@ impl Hosted {
             };
             self.deliver(1, &ready, answering, span);
         }
+        self.check_gap(at, child.position());
         self.catch_up(child)?;
         // After the reads: a provider that prints once and waits wakes nothing further.
         publish_reports(&mut self.output, &mut self.viewers);
@@ -719,6 +737,12 @@ impl Hosted {
         Ok(())
     }
 
+    fn check_gap(&mut self, previous: u64, next: u64) {
+        if previous != next {
+            self.output.restart_at_gap();
+        }
+    }
+
     /// Drain and deliver what a finished native client still held, then its exit line.
     fn finish_client(
         &mut self,
@@ -726,13 +750,17 @@ impl Hosted {
         child: &mut Source,
         answering: bool,
     ) {
+        let mut at = child.position();
         for chunk in child.read(LIMIT / 16384) {
+            self.check_gap(at, chunk.end - chunk.bytes.len() as u64);
+            at = chunk.end;
             let ready = ended.accept(chunk.raw, &chunk.bytes);
             let span = Span::Aside {
                 through: Some(chunk.end),
             };
             self.deliver(1, &ready, answering, span);
         }
+        self.check_gap(at, child.position());
         let raw = child.is_raw();
         let exit = ended.finish(raw, || child.restore_modes());
         self.deliver(1, &exit, answering, Span::Aside { through: None });
@@ -824,7 +852,7 @@ pub(super) fn remove_kept(file: &std::path::Path) {
 /// Paint `viewer` the retained screen; it then stands at the PTY position
 /// that screen covers.
 fn paint(output: &output::Output, child: &Source, viewer: &mut Viewer) -> Result<()> {
-    if let Some(snapshot) = output.snapshot()? {
+    if let Some(snapshot) = output.snapshot() {
         viewer.stream(Tag::Snapshot, &snapshot)?;
     }
     for (stream, bytes) in output.tail() {

@@ -990,7 +990,9 @@ impl Registry {
             held.ring_start,
             revision,
         )?;
-        entry.hosted.take_up(held.rows, held.cols, held.written)?;
+        entry
+            .hosted
+            .take_up(held.rows, held.cols, held.ring_start, held.written);
         // The screen is rebuilt from the ring, then the program repaints what
         // the ring no longer holds of the visible screen.
         entry.nudge = Nudge::Replaying {
@@ -1577,7 +1579,9 @@ impl Entry {
         let source = &mut self.child;
         // Output the ring dropped before it was read is missing from the
         // screen; the program is asked to draw it again.
-        if source.take_gap().is_some() && matches!(self.nudge, Nudge::Idle) {
+        let gap = source.take_gap().is_some();
+        let redraw = self.hosted.take_redraw();
+        if (gap || redraw) && matches!(self.nudge, Nudge::Idle) {
             self.nudge = Nudge::Replaying {
                 until: source.position(),
             };

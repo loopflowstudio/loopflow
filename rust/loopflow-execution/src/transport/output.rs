@@ -3,23 +3,21 @@
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
-
 use loopflow_model::program_status::{Report, State};
-use loopflow_terminal::ghostty_vt;
+use loopflow_terminal::Terminal;
 
-use super::{terminal, LIMIT};
+use super::LIMIT;
 
 pub enum Output {
-    Terminal(Box<Terminal>),
+    Terminal(Box<TerminalOutput>),
     Pipes {
         tail: VecDeque<(u8, Vec<u8>)>,
         bytes: usize,
     },
 }
 
-pub struct Terminal {
-    terminal: ghostty_vt::Terminal,
+pub struct TerminalOutput {
+    terminal: Terminal,
     pending_reports: Vec<u8>,
     directory: Option<PathBuf>,
     /// A changed directory viewers have not been told to enter.
@@ -28,52 +26,45 @@ pub struct Terminal {
 }
 
 impl Output {
-    pub fn new(terminal: bool) -> Result<Self> {
+    pub fn new(terminal: bool) -> Self {
         if terminal {
-            Ok(Self::Terminal(Box::new(Terminal {
-                terminal: ghostty_vt::Terminal::new(80, 24).context("Open the held terminal")?,
+            Self::Terminal(Box::new(TerminalOutput {
+                terminal: Terminal::new(24),
                 pending_reports: Vec::new(),
                 directory: None,
                 changed_directory: None,
                 title: None,
-            })))
+            }))
         } else {
-            Ok(Self::Pipes {
+            Self::Pipes {
                 tail: VecDeque::new(),
                 bytes: 0,
-            })
+            }
         }
     }
 
-    pub fn resize(&mut self, rows: u16, cols: u16) -> Result<()> {
+    pub fn resize(&mut self, rows: u16) {
         if let Self::Terminal(terminal) = self {
-            terminal
-                .terminal
-                .resize(cols, rows)
-                .context("Resize the held terminal")?;
+            terminal.terminal.resize(rows);
         }
-        Ok(())
     }
 
-    /// The terminal snapshot a fresh viewer's stream begins with; `None` for pipes.
-    pub fn snapshot(&self) -> Result<Option<Vec<u8>>> {
-        let Self::Terminal(terminal) = self else {
-            return Ok(None);
-        };
-        let mut bytes = terminal::repaint(&terminal.terminal).context("Repaint the held screen")?;
-        bytes.extend(self.state());
-        bytes.extend(
-            terminal
-                .terminal
-                .continuation()
-                .context("Provider sequence exceeds snapshot limit; attach after it completes")?,
-        );
-        Ok(Some(bytes))
+    pub fn restart_at_gap(&mut self) {
+        if let Self::Terminal(terminal) = self {
+            terminal.terminal.restart_at_gap();
+        }
     }
 
-    /// What lf reports about the screen besides its cells: directory, title
-    /// and program status. A viewer that continued from a position without a
-    /// snapshot receives it once it is live.
+    pub fn wrapped(&self) -> bool {
+        self.terminal().is_some_and(Terminal::wrapped)
+    }
+
+    /// The terminal snapshot a fresh viewer's stream begins with.
+    pub fn snapshot(&self) -> Option<Vec<u8>> {
+        Some(self.terminal()?.snapshot(&self.state()))
+    }
+
+    /// The current directory, title and Program Status for an attaching viewer.
     pub fn state(&self) -> Vec<u8> {
         let Self::Terminal(terminal) = self else {
             return Vec::new();
@@ -118,7 +109,7 @@ impl Output {
     }
 
     pub fn program_status(&self) -> Option<&loopflow_model::program_status::Records> {
-        self.terminal().map(ghostty_vt::Terminal::program_status)
+        self.terminal().map(Terminal::program_status)
     }
 
     pub fn acknowledge_results(&mut self) {
@@ -131,15 +122,7 @@ impl Output {
     /// its queries are owed while no viewer's terminal is there to answer.
     pub fn process(&mut self, stream: u8, bytes: &[u8], detached: bool) -> Vec<u8> {
         match self {
-            Self::Terminal(terminal) => {
-                terminal.terminal.write(bytes);
-                let replies = terminal.terminal.take_replies();
-                if detached {
-                    replies
-                } else {
-                    Vec::new()
-                }
-            }
+            Self::Terminal(terminal) => terminal.terminal.write(bytes, detached),
             Self::Pipes {
                 tail,
                 bytes: retained,
@@ -242,12 +225,12 @@ impl Output {
         }
         // Reduce lf reports at the same stream boundary where viewers receive
         // them, through the same parser as native provider reports.
-        terminal.terminal.write(&reports);
+        terminal.terminal.observe_aside(&reports);
         Some(reports)
     }
 
     /// The retained terminal, for the snapshot an ending held terminal leaves behind.
-    pub fn terminal(&self) -> Option<&ghostty_vt::Terminal> {
+    pub fn terminal(&self) -> Option<&Terminal> {
         match self {
             Self::Terminal(terminal) => Some(&terminal.terminal),
             Self::Pipes { .. } => None,
@@ -286,20 +269,20 @@ mod tests {
 
     use super::{directory_report, local_directory_report, Output};
     use loopflow_model::program_status::{Kind, Records, Report, State};
-    use loopflow_terminal::ghostty_vt::Terminal;
+    use loopflow_terminal::Terminal;
 
     #[test]
     fn attachment_replays_launch_title_before_session_name_lookup() {
-        let mut output = Output::new(true).unwrap();
+        let mut output = Output::new(true);
         output.process(1, b"\x1b]0;checkout\x07", false);
-        let mut viewer = Terminal::new(80, 24).unwrap();
-        viewer.write(&output.snapshot().unwrap().unwrap());
+        let mut viewer = Terminal::new(24);
+        viewer.write(&output.snapshot().unwrap(), false);
         assert_eq!(viewer.title(), Some("checkout"));
 
         output.title("checkout");
         assert!(output.take_reports().is_none());
         output.title("Resume repair");
-        viewer.write(&output.take_reports().unwrap());
+        viewer.write(&output.take_reports().unwrap(), false);
         assert_eq!(viewer.title(), Some("Resume repair"));
     }
 
@@ -313,23 +296,23 @@ mod tests {
             "雪".as_bytes(),
         ] {
             for split in 1..sequence.len() {
-                let mut output = Output::new(true).unwrap();
+                let mut output = Output::new(true);
                 output.title("checkout");
                 assert_eq!(output.take_reports().unwrap(), b"\x1b]0;checkout\x07");
                 output.process(1, &sequence[..split], false);
                 output.title("intermediate name");
                 output.title("Resume repair\x07\x1b");
                 assert!(output.take_reports().is_none(), "{sequence:?} at {split}");
-                let snapshot = output.snapshot().unwrap().unwrap();
+                let snapshot = output.snapshot().unwrap();
                 let title = b"\x1b]0;Resume repair\x07";
                 assert!(snapshot.windows(title.len()).any(|bytes| bytes == title));
-                let mut viewer = Terminal::new(80, 24).unwrap();
-                viewer.write(&snapshot);
+                let mut viewer = Terminal::new(24);
+                viewer.write(&snapshot, false);
                 output.process(1, &sequence[split..], false);
-                viewer.write(&sequence[split..]);
+                viewer.write(&sequence[split..], false);
                 let report = output.take_reports().unwrap();
                 assert_eq!(report, title);
-                viewer.write(&report);
+                viewer.write(&report, false);
                 assert!(viewer.at_ground());
                 assert_eq!(viewer.title(), Some("Resume repair"));
                 output.title("Resume repair");
@@ -343,7 +326,7 @@ mod tests {
                 }
             }
         }
-        let mut pipes = Output::new(false).unwrap();
+        let mut pipes = Output::new(false);
         pipes.title("No terminal");
         assert!(pipes.take_reports().is_none());
     }
@@ -368,11 +351,11 @@ mod tests {
 
     #[test]
     fn directory_reports_survive_attachment_without_splitting_provider_sequences() {
-        let mut output = Output::new(true).unwrap();
+        let mut output = Output::new(true);
         output.process(1, b"\x1b]0;unfinished", false);
         output.directory(Path::new("/work/research notes/雪"));
         assert!(output.take_reports().is_none());
-        let snapshot = output.snapshot().unwrap().unwrap();
+        let snapshot = output.snapshot().unwrap();
         let expected = local_directory_report(Path::new("/work/research notes/雪"))
             .unwrap()
             .into_bytes();
@@ -387,28 +370,28 @@ mod tests {
             .unwrap()
             .into_bytes();
         assert_eq!(output.take_reports().unwrap(), moved);
-        let snapshot = output.snapshot().unwrap().unwrap();
+        let snapshot = output.snapshot().unwrap();
         assert!(snapshot.windows(moved.len()).any(|part| part == moved));
         assert!(!snapshot
             .windows(expected.len())
             .any(|part| part == expected));
         output.directory(Path::new("/work/delivery"));
         assert!(output.take_reports().is_none());
-        let mut pipes = Output::new(false).unwrap();
+        let mut pipes = Output::new(false);
         pipes.directory(Path::new("/work/delivery"));
         assert!(pipes.take_reports().is_none());
     }
 
     fn restored(output: &Output) -> Records {
-        let mut viewer = Terminal::new(80, 24).unwrap();
-        viewer.write(b"\x1b]7501;id=old:state=working\x1b\\");
-        viewer.write(&output.snapshot().unwrap().unwrap());
+        let mut viewer = Terminal::new(24);
+        viewer.write(b"\x1b]7501;id=old:state=working\x1b\\", false);
+        viewer.write(&output.snapshot().unwrap(), false);
         viewer.program_status().clone()
     }
 
     #[test]
     fn program_status_detection_answers_only_while_detached() {
-        let mut output = Output::new(true).unwrap();
+        let mut output = Output::new(true);
         assert_eq!(
             output.process(1, b"\x1b]7501;?\x07", true),
             b"\x1b]7501;?\x07"
@@ -422,7 +405,7 @@ mod tests {
 
     #[test]
     fn program_status_survives_detached_updates_and_clear() {
-        let mut output = Output::new(true).unwrap();
+        let mut output = Output::new(true);
         for detached in [false, true] {
             for (state, expected) in [
                 ("working", Some(State::Working)),
@@ -445,7 +428,7 @@ mod tests {
 
     #[test]
     fn program_status_replay_keeps_metadata_and_replaces_missing_fields() {
-        let mut output = Output::new(true).unwrap();
+        let mut output = Output::new(true);
         let report = Report {
             state: State::Blocked,
             id: Some("worker/job".into()),
@@ -478,7 +461,7 @@ mod tests {
 
     #[test]
     fn program_status_clear_prompt_and_reset_apply_to_provider_and_lf_records() {
-        let mut output = Output::new(true).unwrap();
+        let mut output = Output::new(true);
         for (id, state) in [
             ("lf/job", "working"),
             ("lf/job/step", "blocked"),
@@ -516,7 +499,7 @@ mod tests {
 
     #[test]
     fn program_status_replay_preserves_update_order_and_evicts_oldest() {
-        let mut output = Output::new(true).unwrap();
+        let mut output = Output::new(true);
         for id in (0..64).chain([0, 64]) {
             output.process(
                 1,
@@ -533,15 +516,15 @@ mod tests {
 
     #[test]
     fn program_status_lf_reports_wait_for_the_provider_sequence_to_finish() {
-        let mut output = Output::new(true).unwrap();
+        let mut output = Output::new(true);
         output.process(1, b"\x1b]7501;state=blocked", true);
         output.report("lf/job".into(), State::Working, None);
         assert!(output.take_reports().is_none());
-        let mut viewer = Terminal::new(80, 24).unwrap();
-        viewer.write(&output.snapshot().unwrap().unwrap());
+        let mut viewer = Terminal::new(24);
+        viewer.write(&output.snapshot().unwrap(), false);
         output.process(1, b"\x07", true);
-        viewer.write(b"\x07");
-        viewer.write(&output.take_reports().unwrap());
+        viewer.write(b"\x07", false);
+        viewer.write(&output.take_reports().unwrap(), false);
         assert_eq!(
             viewer.program_status(),
             output.terminal().unwrap().program_status()

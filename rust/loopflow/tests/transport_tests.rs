@@ -8,7 +8,6 @@ mod support;
 mod tailscale;
 
 // Decode a terminal's persisted screen with the same pinned Ghostty library.
-use loopflow_terminal::ghostty_vt;
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd};
@@ -1845,30 +1844,23 @@ exit 7
 }
 
 #[test]
-fn first_snapshot_uses_the_new_viewers_dimensions() {
+fn fresh_attach_replays_history_and_resizes_the_pty() {
     let fixture = Fixture::new();
     let _server = fixture.machine_server();
     let held = fixture.start_held(&[
-        "/bin/sh", "-c",
-        "i=1; while [ $i -le 20 ]; do printf 'line %s: abcdefghijklmnopqrstuvwxyz0123456789\\r\\n' \"$i\"; i=$((i+1)); done; printf 'ready> '; read -r answer",
+        "/bin/sh",
+        "-c",
+        "printf 'ready> '; read -r answer; stty size",
     ]);
     let mut first = fixture.held_viewer(&held);
-    let mut expected = ghostty_vt::Terminal::new(80, 24).unwrap();
-    for item in until_out(&mut first, "ready> ") {
-        if let Item::Snapshot(bytes) | Item::Out(bytes) = item {
-            expected.write(&bytes);
-        }
-    }
-    expected.resize(40, 12).unwrap();
+    until_out(&mut first, "ready> ");
     let mut second = fixture.held_attach(&held, json!({"kind":"attach", "rows":12, "cols":40}));
     let Some(Item::Snapshot(snapshot)) = second.next() else {
-        panic!("fresh viewer must start with its screen");
+        panic!("fresh viewer must start with terminal history");
     };
-    let mut display = ghostty_vt::Terminal::new(40, 12).unwrap();
-    display.write(&snapshot);
-    assert_eq!(display.text().unwrap(), expected.text().unwrap());
-    assert_eq!(display.cursor(), expected.cursor());
+    assert!(snapshot.windows(7).any(|bytes| bytes == b"ready> "));
     second.input("done\n");
+    until_out(&mut second, "12 40");
     second.finish();
 }
 

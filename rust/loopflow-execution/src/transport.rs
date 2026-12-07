@@ -1688,7 +1688,7 @@ mod tests {
 
     #[test]
     fn pending_events_are_bounded_even_inside_an_unfinished_terminal_sequence() {
-        let mut output = output::Output::new(true).unwrap();
+        let mut output = output::Output::new(true);
         output.process(1, b"\x1b]unfinished", false);
         assert!(!output.ready());
         let (first, _first_peer) = UnixStream::pair().unwrap();

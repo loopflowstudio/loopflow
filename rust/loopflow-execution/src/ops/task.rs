@@ -1036,7 +1036,7 @@ pub fn load_graph(
                 .map(|names| names.join(", "))
                 .unwrap_or_default();
             task_error(format!(
-                "{source}{}. Available: {available}",
+                "{source}{} Available: {available}",
                 crate::task_graph::missing_graph(name, repo)
             ))
         })

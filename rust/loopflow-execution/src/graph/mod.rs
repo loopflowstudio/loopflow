@@ -819,7 +819,7 @@ pub(crate) fn graph_sources_in(repo: &Path) -> Result<BTreeMap<String, PathBuf>,
         if !crate::observe::is_file(path)
             || !path
                 .extension()
-                .is_some_and(|ext| ext == "yaml" || ext == "yml" || ext == "json")
+                .is_some_and(|ext| ext == "yaml" || ext == "yml")
         {
             continue;
         }
@@ -2504,7 +2504,7 @@ Design the feature.
 "#;
         let value: Value = serde_yaml_ng::from_str(yaml).unwrap();
         let err = parse_graph_items(&value).unwrap_err().to_string();
-        assert!(err.contains("graph, skill, or steps"));
+        assert!(err.contains("flow, skill, or steps"));
     }
 
     #[test]

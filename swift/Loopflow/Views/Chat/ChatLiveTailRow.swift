@@ -28,17 +28,20 @@ struct ChatLiveTailRow: View {
             target = text
             // The full text reserves its space. Only a growing suffix is
             // revealed across frames, without changing the scroll geometry.
-            guard !reduceMotion, !previous.isEmpty, text.hasPrefix(previous),
-                  text.count > previous.count else {
+            guard let start = Self.revealStart(text, after: previous, shown: shown, reduceMotion: reduceMotion) else {
                 shown = text
                 return
             }
-            let start = shown?.count ?? previous.count
             let growth = text.count - start
             for frame in 1...4 {
                 do { try await Task.sleep(for: .milliseconds(15)) } catch { return }
                 shown = String(text.prefix(start + growth * frame / 4))
             }
         }
+    }
+
+    static func revealStart(_ text: String, after previous: String, shown: String?, reduceMotion: Bool) -> Int? {
+        guard !reduceMotion, !previous.isEmpty, text != previous, text.hasPrefix(previous) else { return nil }
+        return shown?.count ?? previous.count
     }
 }

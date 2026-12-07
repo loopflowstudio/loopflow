@@ -6,6 +6,14 @@ import ViewInspector
 
 @MainActor
 struct SessionChatViewTests {
+    @Test func sessionLiveTailPacesOnlyGrowthAndRespectsReduceMotion() {
+        #expect(ChatLiveTailRow.revealStart("Streaming", after: "", shown: nil, reduceMotion: false) == nil)
+        #expect(ChatLiveTailRow.revealStart("Streaming", after: "Stream", shown: "Strea", reduceMotion: false) == 5)
+        #expect(ChatLiveTailRow.revealStart("Streaming", after: "Stream", shown: "Strea", reduceMotion: true) == nil)
+        #expect(ChatLiveTailRow.revealStart("Stream", after: "Streaming", shown: "Streami", reduceMotion: false) == nil)
+        #expect(ChatLiveTailRow.revealStart("Repaint", after: "Stream", shown: "Strea", reduceMotion: false) == nil)
+    }
+
     @Test func sessionLiveTailIsInsideTheTranscriptAndFollowsTheRunningTurn() throws {
         let model = SessionChatModel()
         let session = TranscriptSession(interactive: true, title: "Chat", skill: nil, endedAt: nil)

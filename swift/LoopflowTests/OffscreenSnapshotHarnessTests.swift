@@ -151,6 +151,11 @@ struct OffscreenSnapshotHarnessTests {
         let active: RoadmapTask
         let pane: SessionPaneView
 
+        private static let liveTail = [
+            "Test Case 'TaskRowStatusTests.testWaiting' started.",
+            "Checking the waiting reason on the Task row…",
+        ]
+
         init() throws {
             let decoder = JSONDecoder()
             roadmap = try decoder.decode(RoadmapSnapshot.self, from: loadFixtureData("roadmap_snapshot.json"))
@@ -231,6 +236,7 @@ struct OffscreenSnapshotHarnessTests {
         private func chat() -> some View {
             let model = SessionChatModel()
             model.apply(.available(Self.chatTranscript(running: true)))
+            model.liveTail = Self.liveTail
             return SessionChatView(model: model, actions: SessionChatActions(
                 steer: { _, _, _ in throw SessionChatModel.SteerRejected("Snapshots cannot send") },
                 loadEarlier: {}, loadMore: { _ in }, retry: {}, openReference: { _ in }
@@ -280,6 +286,7 @@ struct OffscreenSnapshotHarnessTests {
                     ]),
                     turn(10, state: running ? .running : .ended, [
                         .request(from: .person, body: ChatText("Check what happens when the Task is waiting.")),
+                        .message(body: ChatText("The row shows the waiting reason beside the Task title.")),
                         command("swift test --filter SidebarStatus", status: .failed,
                                 output: "No tests matched SidebarStatus."),
                         command("swift test --filter TaskRowStatusTests", status: running ? .running : .completed)

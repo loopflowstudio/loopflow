@@ -323,13 +323,13 @@ struct SessionPaneChatTests {
                 throw RegistryQueryError("Unexpected operation")
             }
             return RawJSON(Data("""
-                {"session_id":"\(session)","draft":null,"handoff":null}
+                {"session_id":"\(session)","draft":null,"handoff":null,"claimed_draft_revision":null}
                 """.utf8))
         }, subscribeRead: { read in
             let (lines, output) = AsyncThrowingStream<Data, any Error>.makeStream()
             if case .sessionContinuity(let session, _) = read {
                 output.yield(Data("""
-                    {"answers":null,"unavailable":null,"body":{"session_id":"\(session)","draft":null,"handoff":null},"read_at":null}
+                    {"answers":null,"unavailable":null,"body":{"session_id":"\(session)","draft":null,"handoff":null,"claimed_draft_revision":null},"read_at":null}
                     """.utf8))
             }
             return LineSubscription(lines: lines, checkpoint: { _ in }, cancel: { output.finish() }, unreadable: { nil })

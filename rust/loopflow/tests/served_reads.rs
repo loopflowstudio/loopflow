@@ -686,7 +686,7 @@ fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
         .unwrap();
     let reading =
         |client: &mut Connection, id: &str| client.reading(id).unwrap().unwrap()["body"].clone();
-    let empty = json!({"session_id": session, "draft": null, "handoff": null});
+    let empty = json!({"session_id": session, "draft": null, "handoff": null, "claimed_draft_revision": null});
     assert_eq!(reading(&mut phone, &stream), empty);
     assert_eq!(reading(&mut mac, &mac_stream), json!({"draft": {}}));
     assert_eq!(mac.query(&query).unwrap().result, empty);
@@ -754,6 +754,10 @@ fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
     assert_eq!(claimed["text"], text);
     assert_eq!(claimed["continuity"]["handoff"], stamped["handoff"]);
     assert_eq!(
+        claimed["continuity"]["claimed_draft_revision"],
+        saved["draft"]["revision"]
+    );
+    assert_eq!(
         reading(&mut mac, &mac_stream)["draft"]["holder"],
         json!(phone_seat)
     );
@@ -763,7 +767,14 @@ fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
         error(mac.request(set(&mac_seat, "late save"))),
         ErrorCode::Conflict
     );
-    assert!(phone.request(set(&phone_seat, "")).unwrap().result["draft"].is_null());
+    let cleared = phone.request(set(&phone_seat, "")).unwrap().result;
+    assert!(cleared["draft"].is_null());
+    assert_eq!(
+        cleared["claimed_draft_revision"],
+        saved["draft"]["revision"]
+    );
+    let reopened = mac.subscribe(&query, None).unwrap();
+    assert_eq!(reading(&mut mac, &reopened), cleared);
     assert_eq!(
         error(phone.request(claim(&phone_seat))),
         ErrorCode::NotFound

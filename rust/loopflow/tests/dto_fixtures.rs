@@ -21,7 +21,7 @@ fn session_continuity_keeps_nullable_metadata_and_private_claim_text_distinct() 
         to_value(from_value::<SessionContinuity>(wire.clone()).unwrap()).unwrap(),
         wire
     );
-    for field in ["draft", "handoff"] {
+    for field in ["draft", "handoff", "claimed_draft_revision"] {
         let mut missing = wire.clone();
         missing[field] = Value::Null;
         assert!(from_value::<SessionContinuity>(missing.clone()).is_ok());

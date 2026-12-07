@@ -20,6 +20,8 @@ pub struct SessionDraft {
     pub char_count: u32,
     /// Unix time in milliseconds.
     pub updated_at: i64,
+    /// Opaque identity of this saved draft at this holder.
+    pub revision: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -39,6 +41,9 @@ pub struct SessionContinuity {
     pub draft: Option<SessionDraft>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub handoff: Option<SessionReadingHandoff>,
+    /// The outgoing draft revision from the most recent ownership transfer.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub claimed_draft_revision: Option<String>,
 }
 
 /// The private text accepted by a save and returned only by a claim.

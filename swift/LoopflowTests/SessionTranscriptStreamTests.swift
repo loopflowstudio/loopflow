@@ -601,7 +601,8 @@ private actor TranscriptPeer: ServerCarrier {
             #expect(op["session"] == .string(sessionID) && op["task"] == .string(taskID))
             let holder = try JSONSerialization.jsonObject(with: JSONEncoder().encode(op["seat"]))
             try response(id, ["text": "Pick up here", "continuity": ["session_id": sessionID, "handoff": NSNull(),
-                "draft": ["holder": holder, "char_count": 12, "updated_at": 0]]])
+                "claimed_draft_revision": "mac-draft",
+                "draft": ["holder": holder, "char_count": 12, "updated_at": 0, "revision": "phone-draft"]]])
         case (.string("subscribe"), .string("session.transcript")):
             #expect(op["task"] == .string(taskID))
             if absent { try refusal(id, "not_found", "Session was not found"); return }
@@ -666,8 +667,8 @@ private actor TranscriptPeer: ServerCarrier {
         let mac = ["id": "other-install", "device": "Mac"]
         let stamp = Int64((receipt.timeIntervalSince1970 * 1000).rounded(.down)) + 1
         let key = try JSONSerialization.jsonObject(with: JSONEncoder().encode(cursor))
-        try reading(id: #require(continuitySubscription), body: ["session_id": sessionID,
-            "draft": ["holder": mac, "char_count": 12, "updated_at": stamp],
+        try reading(id: #require(continuitySubscription), body: ["session_id": sessionID, "claimed_draft_revision": NSNull(),
+            "draft": ["holder": mac, "char_count": 12, "updated_at": stamp, "revision": "mac-draft"],
             "handoff": ["from": mac, "last_read_key": key, "handed_off_at": stamp]])
     }
 

@@ -10,9 +10,11 @@
         "device": "Mac"
       },
       "char_count": 38,
-      "updated_at": 1796507003000
+      "updated_at": 1796507003000,
+      "revision": "7f47e8ef-13de-4e13-9abe-82bee15b7d19"
     },
-    "handoff": null
+    "handoff": null,
+    "claimed_draft_revision": null
   },
   "revisions": null
 }

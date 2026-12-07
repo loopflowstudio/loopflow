@@ -12,7 +12,8 @@
           "device": "iPhone"
         },
         "char_count": 38,
-        "updated_at": 1796507012000
+        "updated_at": 1796507012000,
+        "revision": "8cb6221f-b8f1-4592-8641-06d956cad713"
       },
       "handoff": {
         "from": {
@@ -25,7 +26,8 @@
           "part_ordinal": 0
         },
         "handed_off_at": 1796507004000
-      }
+      },
+      "claimed_draft_revision": "7f47e8ef-13de-4e13-9abe-82bee15b7d19"
     }
   },
   "revisions": null

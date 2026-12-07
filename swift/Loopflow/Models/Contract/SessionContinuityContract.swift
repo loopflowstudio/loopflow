@@ -25,9 +25,10 @@ public struct SessionDraft: Codable, Equatable, Sendable {
     public let charCount: UInt32
     /// Unix milliseconds.
     public let updatedAt: Int64
+    public let revision: String
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case holder, charCount = "char_count", updatedAt = "updated_at"
+        case holder, charCount = "char_count", updatedAt = "updated_at", revision
     }
 
     public init(from decoder: Decoder) throws {
@@ -35,6 +36,7 @@ public struct SessionDraft: Codable, Equatable, Sendable {
         holder = try fields.decode(ContinuitySeat.self, forKey: .holder)
         charCount = try fields.decode(UInt32.self, forKey: .charCount)
         updatedAt = try fields.decode(Int64.self, forKey: .updatedAt)
+        revision = try fields.decode(String.self, forKey: .revision)
     }
 }
 
@@ -62,9 +64,10 @@ public struct SessionContinuity: Codable, Equatable, Sendable {
     public let sessionId: String
     public let draft: SessionDraft?
     public let handoff: SessionReadingHandoff?
+    public let claimedDraftRevision: String?
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case sessionId = "session_id", draft, handoff
+        case sessionId = "session_id", draft, handoff, claimedDraftRevision = "claimed_draft_revision"
     }
 
     public init(from decoder: Decoder) throws {
@@ -72,6 +75,7 @@ public struct SessionContinuity: Codable, Equatable, Sendable {
         sessionId = try fields.decode(String.self, forKey: .sessionId)
         draft = try fields.decode(SessionDraft?.self, forKey: .draft)
         handoff = try fields.decode(SessionReadingHandoff?.self, forKey: .handoff)
+        claimedDraftRevision = try fields.decode(String?.self, forKey: .claimedDraftRevision)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -79,6 +83,7 @@ public struct SessionContinuity: Codable, Equatable, Sendable {
         try fields.encode(sessionId, forKey: .sessionId)
         try fields.encode(draft, forKey: .draft)
         try fields.encode(handoff, forKey: .handoff)
+        try fields.encode(claimedDraftRevision, forKey: .claimedDraftRevision)
     }
 }
 

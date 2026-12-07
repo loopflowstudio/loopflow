@@ -7909,12 +7909,14 @@
             "$ref": "#/$defs/SessionContinuity"
           },
           "x-result-example": {
+            "claimed_draft_revision": null,
             "draft": {
               "char_count": 38,
               "holder": {
                 "device": "Mac",
                 "id": "seat_mac_1"
               },
+              "revision": "7f47e8ef-13de-4e13-9abe-82bee15b7d19",
               "updated_at": 1796507003000
             },
             "handoff": {
@@ -12665,12 +12667,14 @@
             "$ref": "#/$defs/SessionContinuity"
           },
           "x-result-example": {
+            "claimed_draft_revision": null,
             "draft": {
               "char_count": 38,
               "holder": {
                 "device": "Mac",
                 "id": "seat_mac_1"
               },
+              "revision": "7f47e8ef-13de-4e13-9abe-82bee15b7d19",
               "updated_at": 1796507003000
             },
             "handoff": null,
@@ -12721,12 +12725,14 @@
           },
           "x-result-example": {
             "continuity": {
+              "claimed_draft_revision": "7f47e8ef-13de-4e13-9abe-82bee15b7d19",
               "draft": {
                 "char_count": 38,
                 "holder": {
                   "device": "iPhone",
                   "id": "seat_iphone_1"
                 },
+                "revision": "8cb6221f-b8f1-4592-8641-06d956cad713",
                 "updated_at": 1796507012000
               },
               "handoff": {
@@ -12798,12 +12804,14 @@
             "$ref": "#/$defs/SessionContinuity"
           },
           "x-result-example": {
+            "claimed_draft_revision": null,
             "draft": {
               "char_count": 38,
               "holder": {
                 "device": "Mac",
                 "id": "seat_mac_1"
               },
+              "revision": "7f47e8ef-13de-4e13-9abe-82bee15b7d19",
               "updated_at": 1796507003000
             },
             "handoff": {
@@ -13699,6 +13707,13 @@
     "SessionContinuity": {
       "additionalProperties": false,
       "properties": {
+        "claimed_draft_revision": {
+          "description": "The outgoing draft revision from the most recent ownership transfer.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "draft": {
           "anyOf": [
             {
@@ -13726,7 +13741,8 @@
       "required": [
         "session_id",
         "draft",
-        "handoff"
+        "handoff",
+        "claimed_draft_revision"
       ],
       "type": "object"
     },
@@ -13757,6 +13773,10 @@
         "holder": {
           "$ref": "#/$defs/ContinuitySeat"
         },
+        "revision": {
+          "description": "Opaque identity of this saved draft at this holder.",
+          "type": "string"
+        },
         "updated_at": {
           "description": "Unix time in milliseconds.",
           "format": "int64",
@@ -13766,7 +13786,8 @@
       "required": [
         "holder",
         "char_count",
-        "updated_at"
+        "updated_at",
+        "revision"
       ],
       "type": "object"
     },

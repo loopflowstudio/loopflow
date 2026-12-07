@@ -103,8 +103,9 @@ continuity data nor request receipts to SQLite.
   "text": "Check the retry budget before landing.",
   "continuity": {
     "session_id": "session_21fe…",
-    "draft": {"holder": {"id": "seat_iphone_1", "device": "iPhone"}, "char_count": 38, "updated_at": 1796507012000},
-    "handoff": {"from": {"id": "seat_mac_1", "device": "Mac"}, "last_read_key": {"source_gen": "gen_1", "record_locator": "line:18", "part_ordinal": 0}, "handed_off_at": 1796507004000}
+    "draft": {"holder": {"id": "seat_iphone_1", "device": "iPhone"}, "char_count": 38, "updated_at": 1796507012000, "revision": "8cb6221f-b8f1-4592-8641-06d956cad713"},
+    "handoff": {"from": {"id": "seat_mac_1", "device": "Mac"}, "last_read_key": {"source_gen": "gen_1", "record_locator": "line:18", "part_ordinal": 0}, "handed_off_at": 1796507004000},
+    "claimed_draft_revision": "7f47e8ef-13de-4e13-9abe-82bee15b7d19"
   }
 }
 ```
@@ -113,10 +114,14 @@ continuity data nor request receipts to SQLite.
   `seat: { id, device }` (`ContinuitySeat`, preserved across reconnects).
   `session.draft.set` upserts (or clears with `""`) when the draft is empty or
   held by `seat`, returning `SessionContinuity` or `conflict` when another seat
-  holds it. `session.draft.claim` transfers ownership to `seat`, notifies
-  subscribers so the previous holder clears its composer, and is idempotent for
-  the current holder (enabling lost-reply recovery); it returns `not_found` when
-  no draft exists. `session.reading.handoff` records `{ from, last_read_key,
+  holds it. Every nonempty save and ownership transfer assigns a new opaque
+  draft `revision`. `session.draft.claim` transfers ownership to `seat` and
+  publishes the outgoing revision as `claimed_draft_revision`. That marker
+  survives a draft clear so a returning client can remove its unchanged,
+  confirmed copy without treating an empty server as evidence of a transfer.
+  Claiming as the current holder is idempotent (enabling lost-reply recovery).
+  Claim returns `not_found` when no draft exists.
+  `session.reading.handoff` records `{ from, last_read_key,
   handed_off_at }` without carrying draft text. Await any pending
   `session.draft.set` before sending the handoff. Both timestamps are Unix
   milliseconds.
@@ -124,8 +129,8 @@ continuity data nor request receipts to SQLite.
   to SQLite, `.lf/journal`, or logs; debug formatting redacts it) and never
   appears on `session.continuity` broadcasts. All four operations return
   `not_found` for a Session this Machine has no record of; a known untouched
-  Session reads `{ draft: null, handoff: null }`. Restarting the server drops
-  continuity cleanly while clients retain their local drafts.
+  Session reads `{ draft: null, handoff: null, claimed_draft_revision: null }`.
+  Restarting the server drops continuity while clients retain their local drafts.
 - **Peer routing and bounds.** Passing `task` forwards all four operations to
   the Task's owning Machine (`session.continuity` subscriptions follow Task
   moves and emit `unavailable` when that Machine is offline). The old Machine's

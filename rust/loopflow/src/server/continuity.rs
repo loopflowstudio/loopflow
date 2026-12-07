@@ -10,6 +10,7 @@ use loopflow_model::contract::{
 };
 use loopflow_model::id::LfSessionId;
 use tokio::sync::watch;
+use uuid::Uuid;
 
 use super::service::{lock, unavailable};
 
@@ -40,7 +41,7 @@ impl Entry {
 
     fn is_empty(&self) -> bool {
         let state = self.state.borrow();
-        state.draft.is_none() && state.handoff.is_none()
+        state.draft.is_none() && state.handoff.is_none() && state.claimed_draft_revision.is_none()
     }
 
     fn publish(&mut self, now: SystemTime, update: impl FnOnce(&mut SessionContinuity)) {
@@ -101,6 +102,7 @@ impl SessionContinuityStore {
                 holder: seat,
                 char_count: text.0.chars().count() as u32,
                 updated_at: unix_millis(now),
+                revision: Uuid::new_v4().to_string(),
             });
             entry.text = text;
             entry.publish(now, |state| state.draft = draft);
@@ -121,7 +123,12 @@ impl SessionContinuityStore {
             if draft.holder.id != seat.id {
                 draft.holder = seat;
                 draft.updated_at = unix_millis(now);
-                entry.publish(now, |state| state.draft = Some(draft));
+                let claimed_revision =
+                    std::mem::replace(&mut draft.revision, Uuid::new_v4().to_string());
+                entry.publish(now, |state| {
+                    state.draft = Some(draft);
+                    state.claimed_draft_revision = Some(claimed_revision);
+                });
             }
             Ok(SessionDraftClaim {
                 text: entry.text.clone(),
@@ -212,6 +219,7 @@ fn empty(session_id: LfSessionId) -> SessionContinuity {
         session_id,
         draft: None,
         handoff: None,
+        claimed_draft_revision: None,
     }
 }
 
@@ -271,6 +279,46 @@ fn invalid(message: &str) -> Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn claimed_revision_outlasts_the_cleared_draft_until_idle_prune() {
+        let store = SessionContinuityStore::default();
+        let session = LfSessionId::from("session_00000000000000000000000000000001");
+        let mac = ContinuitySeat {
+            id: "mac".into(),
+            device: "Mac".into(),
+        };
+        let phone = ContinuitySeat {
+            id: "phone".into(),
+            device: "iPhone".into(),
+        };
+        lock(&store.entries).insert(
+            session.clone(),
+            Entry::new(session.clone(), SystemTime::now()),
+        );
+        let saved = store
+            .set(session.clone(), mac, DraftText("private".into()))
+            .unwrap()
+            .draft
+            .unwrap();
+        let claimed = store.claim(session.clone(), phone.clone()).unwrap();
+        assert_eq!(
+            claimed.continuity.claimed_draft_revision.as_ref(),
+            Some(&saved.revision)
+        );
+        assert_ne!(claimed.continuity.draft.unwrap().revision, saved.revision);
+        let cleared = store
+            .set(session.clone(), phone, DraftText(String::new()))
+            .unwrap();
+        assert!(cleared.draft.is_none());
+        assert_eq!(cleared.claimed_draft_revision, Some(saved.revision));
+        assert_eq!(*store.subscribe(session.clone()).unwrap().borrow(), cleared);
+
+        let mut entries = lock(&store.entries);
+        let now = entries[&session].updated + IDLE_TTL;
+        prune(&mut entries, now);
+        assert!(!entries.contains_key(&session));
+    }
 
     #[test]
     fn idle_draft_expires_without_breaking_its_live_watch() {

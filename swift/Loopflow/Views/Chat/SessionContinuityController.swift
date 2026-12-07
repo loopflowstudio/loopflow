@@ -29,6 +29,7 @@ public final class SessionContinuityController {
     @ObservationIgnored private var receivedBaseline = false
     @ObservationIgnored private var readingRevision = 0
     @ObservationIgnored private var editRevision = 0
+    @ObservationIgnored private var confirmedDraft: (revision: String, edit: Int)?
     @ObservationIgnored private var dirty: Bool
     @ObservationIgnored private var heldDraft = false
     @ObservationIgnored private var recoveryAttempted = false
@@ -114,8 +115,11 @@ public final class SessionContinuityController {
             defer { self?.saving = nil }
             let reply = try await query.setSessionDraft(session: session, task: route, seat: seat, text: text)
             guard let self else { return }
+            confirmedDraft = reply.draft.map { ($0.revision, edit) }
             if editRevision == edit { dirty = false }
             if readingRevision == reading { receive(reply) }
+            // The watch can report the transfer before the save reply arrives.
+            clearClaimedDraft()
         }
         saving = save
         try await save.value
@@ -165,11 +169,7 @@ public final class SessionContinuityController {
             model?.applyReadingHandoff(remoteHandoff, follow: shouldFollow)
             receivedBaseline = true
             let ownsDraft = next.draft?.holder.id == seat.id
-            if heldDraft, let draft = next.draft, draft.holder.id != seat.id {
-                model?.replaceDraftFromContinuity("")
-                editRevision += 1
-                dirty = false
-            }
+            clearClaimedDraft()
             heldDraft = ownsDraft
             if !ownsDraft { recoveryAttempted = false }
         }
@@ -177,6 +177,15 @@ public final class SessionContinuityController {
         if previous?.draft?.holder.id != next?.draft?.holder.id || (previous == nil) != (next == nil) {
             resumePendingWork()
         }
+    }
+
+    private func clearClaimedDraft() {
+        guard let confirmedDraft, confirmedDraft.edit == editRevision,
+              confirmedDraft.revision == continuity?.claimedDraftRevision else { return }
+        model?.replaceDraftFromContinuity("")
+        self.confirmedDraft = nil
+        editRevision += 1
+        dirty = false
     }
 
     private func scheduleSave() {
@@ -226,6 +235,7 @@ public final class SessionContinuityController {
         // the reply after a newer observation shows another seat took it.
         if editRevision == edit, heldDraft {
             model?.replaceDraftFromContinuity(reply.text)
+            confirmedDraft = reply.continuity.draft.map { ($0.revision, edit) }
             dirty = false
         }
     }

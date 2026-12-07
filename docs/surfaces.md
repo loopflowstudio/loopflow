@@ -759,21 +759,22 @@ Mac is drafting (38 chars) · Continue here
 [ Steer Session…                          ]
 ```
 
-Tap **Continue here** to move the draft into the phone's composer and clear it
-on the Mac. If the phone's composer already has text, confirm before replacing
-it. Going the other way works the same: tap **Continue on Mac** in the iPhone
-toolbar and pick up in Desktop's Chat pane. Neither direction attaches a
-terminal, shifts terminal focus, or resizes the held PTY.
+Tap **Continue here** to move the draft into the phone's composer. The Mac
+clears its copy if you haven't edited it, even if you send the draft from your
+phone before the Mac wakes. If the phone's composer already has text, confirm
+before replacing it. To go the other way, tap **Continue on Mac** in the
+iPhone toolbar and pick up in Desktop's Chat pane. Neither direction attaches
+a terminal, shifts terminal focus, or resizes the held PTY.
 
 - **One held draft per Session.** Drafting in Chat syncs to the owning Machine
   after a short pause (no per-keystroke mirroring) and clears immediately when
   the composer is emptied or sent. The Machine keeps draft text only in memory
   and prunes drafts left idle for 24 hours on later continuity writes. Other
-  devices receive only the holding device and character count until one
-  explicitly taps **Continue here**. Only composer text transfers. Attachments
-  and stashed drafts stay on the device. Local drafts survive disconnects and
-  server restarts untouched, and older servers that do not support continuity stay
-  quiet while Chat and steers keep working.
+  devices show who holds the draft and its character count. Only composer text
+  transfers when you tap **Continue here**. Attachments and stashed drafts stay
+  on the device. Local drafts survive disconnects and server restarts untouched,
+  and older servers that do not support continuity stay quiet while Chat and
+  steers keep working.
 - **Reading handoff follows once.** A handoff inserts a quiet `Read on Mac up to
   here` (or `Read on iPhone up to here`) hairline rule immediately after the
   recorded item—even when that item is folded inside a **Compact** read group or

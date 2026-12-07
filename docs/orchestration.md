@@ -417,9 +417,10 @@ without moving its cursor. Continue a parked standalone Run with
 
 ### Build and customize review pages
 
-Review skills (`ship-review`, `explore`, `concept-review`, `qa`, `demo`) write
-body-only HTML fragments under `.lf/scratch/<name>.page.html` and compile them into
-self-contained pages with `lf page build`:
+Review skills (`ship-review`, `explore`, `concept-review`, `qa`, `demo`,
+`arch-map`, `arch-review`) write body-only HTML fragments under
+`.lf/scratch/<name>.page.html` and compile them into self-contained pages with
+`lf page build`:
 
 ```html
 <!-- .lf/scratch/ship-review.page.html -->
@@ -460,6 +461,23 @@ expands:
   (deleted line) children; readers can toggle line notes off.
 - `<lf-file path="…" [lines="1-40"]>`: numbered lines as they stand on disk,
   with optional `<lf-note line="…">` children, for unchanged code.
+- `<lf-map [group="node"] [lens-group="lens"]>`: compiler-drawn clickable
+  architecture map with wrapping HTML nodes and SVG wires. Each `<lf-node>`
+  holds content (`key`, `title`, optional `kicker` and `delta`), each
+  `<lf-lens>` (`key`, `label`, optional `caption`) arranges node keys into
+  ordered `<lf-tier>` rows left to right, and `<lf-edge from="…" to="…">`
+  declares connections (`style="dashed"`, `dir="forward|both|none"`). Two or
+  more lenses emit a segmented lens switcher above the stage; a single lens
+  renders without one. Cyclic or hub topologies that do not fit tiers can use
+  hand-drawn SVG elements with `data-show` and get the same controller and
+  build checks.
+- `data-panel="group:key"` and `data-show="group:key [group2:key2 …]"`:
+  declarative mutually exclusive focus panels. The first `data-panel` in source
+  order for each `group` starts visible; all others start hidden. Clicking (or
+  pressing `Enter`/`Space` on) any `data-show` element activates its target
+  panels (multi-token values jump across groups, such as `data-show="view:map
+  node:work"`). Non-default selections sync to the URL hash (`#node:work`,
+  `#lens:ux&node:run`), so sibling pages can deep-link directly.
 - `<lf-component name="…">`: expands `.lf/components/<name>/template.html` (and
   optional `style.css`), overriding builtins. Substitutes HTML-escaped
   `{{attr}}` attributes and `<slot>` / `<slot name="…">` children. Built-in
@@ -471,11 +489,61 @@ expands:
   `Operation` using the build checkout (injecting `directory` and per-click
   `request_id` where needed) and validates it at build time.
 
-`lf page build` fails—naming the element and line—on any missing path in
-`<lf-diff>`, `<lf-file>`, or `[data-path]`, any `<lf-diff>` path or range not
-present in the diff, any unknown 7–40 hex commit SHA inside `<code>` (add
-`data-no-check` to opt out), any invalid `data-lf` operation, or any `<script>`
-or `<style>` tag in the source.
+Pair `<lf-map>` with `data-panel` inside `.lf-split` (sticky map beside detail
+pane) or `.lf-rail-layout` (persistent topic rail beside content pane); pages
+using either layout widen from 860 px to 1280 px while standard review pages
+stay at 860 px:
+
+```html
+<!-- .lf/scratch/arch-map.page.html -->
+<div class="lf-split">
+  <div class="lf-sticky">
+    <lf-map>
+      <lf-node key="work" title="Work &amp; Workspace" delta="+3 RPC">Work · Workspace</lf-node>
+      <lf-node key="run" title="Flow &amp; Run">Steps · Checkpoints</lf-node>
+
+      <lf-lens key="core" label="Core → Out">
+        <lf-tier label="Core">work</lf-tier>
+        <lf-tier>run</lf-tier>
+      </lf-lens>
+      <lf-lens key="ux" label="Experience → In">
+        <lf-tier>run</lf-tier>
+        <lf-tier>work</lf-tier>
+      </lf-lens>
+
+      <lf-edge from="work" to="run"/>
+    </lf-map>
+  </div>
+
+  <div class="lf-pane">
+    <section data-panel="node:work">
+      <h2>Work &amp; Workspace</h2>
+      <lf-file path="src/work.rs" lines="1-40"></lf-file>
+    </section>
+    <section data-panel="node:run">
+      <h2>Flow &amp; Run</h2>
+      <lf-file path="src/run.rs" lines="1-40"></lf-file>
+    </section>
+  </div>
+</div>
+```
+
+`lf page build` fails—naming the element and line—on:
+
+- Any missing path in `<lf-diff>`, `<lf-file>`, or `[data-path]`, or any
+  `<lf-diff>` path or range not present in the diff.
+- Any unknown 7–40 hex commit SHA inside `<code>` (add `data-no-check` to opt
+  out), invalid `data-lf` operation, or `<script>`, `<style>`, `<html>`, or
+  `<head>` tag.
+- Malformed `group:key` syntax, duplicate `data-panel="group:key"`, a
+  `data-show` targeting a missing panel, or an unreachable `data-panel`.
+- Invalid `<lf-map>` structure or topology in any lens: unknown attributes,
+  duplicate or unknown node keys, a node missing from or repeated in a lens, an
+  empty map or tier, a self-loop or duplicate edge, a `<lf-node>` without a
+  matching `data-panel="<group>:<key>"`, a same-tier edge blocked by an
+  intervening node, crossing adjacent-tier edges (reporting both edges and the
+  tier to reorder), or a skip-tier edge that cannot share an outer column
+  within two non-interleaving gutter lanes per side.
 
 Customize review pages for your repository without forking builtins:
 
@@ -485,12 +553,64 @@ Customize review pages for your repository without forking builtins:
   `style.css`) to define new `<lf-component>` blocks or override `decision` /
   `before-after`.
 - **Skill rules:** extend a built-in review skill with `extends: lf:ship-review`
-  (or `explore`, `concept-review`, `qa`, `demo`) in `.lf/skills/` to add
-  repository-specific sections or checks while keeping the base skill.
+  (or `explore`, `concept-review`, `qa`, `demo`, `arch-map`, `arch-review`) in
+  `.lf/skills/` to add repository-specific sections or checks while keeping the
+  base skill.
 
 Run `lf help page` for the full authoring contract, and see
 [Review pages](surfaces.md#review-pages) for how pages behave in browsers,
 Desktop, and offline.
+
+### Living architecture maps and batch reviews (`arch-review`)
+
+Review a batch of shipped work (`<base>..HEAD` of the current checkout) in two
+stages: first map the changed seams and read the structural diff, then fan out
+parallel reviewers into one-by-one discussion topics.
+
+```bash
+lf arch-map origin/main~38      # → .lf/scratch/arch-map.html + .lf/scratch/arch-diff.md
+lf run LOO-42 arch-review       # arch-map → checkpoint → parallel reviewers → arch-topics.html
+```
+
+- **Batch range (`<base>..HEAD`).** Because `<lf-file>` reads live files on
+  disk and `lf page build --base` diffs against the working tree, a batch
+  always ends at `HEAD` of the checkout the Skill runs in (check out an older
+  commit in a Workspace to review a past batch). Pass `<base>` directly to
+  `lf arch-map`, or omit it on a Work with delivered children to use the first
+  parent of the earliest child merge commit. With neither, `arch-map` stops and
+  asks for a base.
+- **Stage 1 (`arch-map`).** Diffs the repository's contract and surface files
+  first, writes `.lf/scratch/arch-map.page.html` and `.lf/scratch/arch-diff.md`
+  (whose first line records `> Batch: <base-sha>..<head-sha>`), compiles the
+  map with `lf page build --base <base>`, and opens `.lf/scratch/arch-map.html`.
+- **Stage 2 (`arch-review`).** Reads the batch line from `arch-diff.md` and the
+  node keys from `arch-map.page.html` (requiring `arch-map` to have run first).
+  Chooses 2–3 reviewer jobs tailored to what changed in the batch, launches
+  them in parallel as read-only headless Sessions (`lf -b`), verifies every
+  cited file and line against the repository, writes
+  `.lf/scratch/arch-topics.page.html` with deep links to
+  `arch-map.html#node:<key>`, updates each node panel's topic links on
+  `arch-map.page.html`, compiles both pages, and opens
+  `.lf/scratch/arch-topics.html`.
+- **Generated files stay out of Git.** Everything is regenerated under
+  `.lf/scratch/` each run. Re-running `arch-map` rebuilds the map fresh without
+  stale topic links.
+
+Teach `arch-map` which contract and surface files to diff first in your
+repository by extending the builtin:
+
+```markdown
+<!-- .lf/skills/arch-map.md -->
+---
+extends: lf:arch-map
+---
+## Surface files
+
+Diff these first before exploring the rest of the batch:
+- `api/schema.json`
+- `db/SCHEMA.md`
+- `src/contract/`
+```
 
 ### Built-in Flows
 
@@ -506,6 +626,7 @@ lf run LOO-13 quick         # builds from the brief, runs qa, and lands when CI 
 | `pursue` | `plan` then `build` from request to published PR |
 | `research` | Review the findings after each research pass and decide whether to investigate further |
 | `optimize` | Iterative measure → change → keep/revert loop |
+| `arch-review` | Build an architecture map and structural diff (`arch-map`), pause at a checkpoint, then run parallel reviewers into discussion topics (`arch-review`) |
 
 `quick` takes a small, clear change straight from the brief to a merged PR with
 no checkpoint. Desktop's Start menu marks it **merges without asking**, and

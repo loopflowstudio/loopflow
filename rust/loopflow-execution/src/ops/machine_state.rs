@@ -223,10 +223,11 @@ pub fn run_in(store: &SqliteStore, run_id: &RunId) -> anyhow::Result<Option<Run>
             let row = decode_row(standing.saved)?;
             super::run::standing_state(&row, standing.latest_attempt.as_ref())
         }
-        None => (
+        None if record.superseded => (
             RunState::Ended,
             format!("A later Run replaced {}.", captured.name),
         ),
+        None => (RunState::Ended, format!("{} ended.", captured.name)),
     };
     let compiled = crate::graph::compiled::compile(&captured.name, &captured.steps);
     let mut labels = HashMap::new();
@@ -308,5 +309,30 @@ fn label_nodes(nodes: &[GraphNode], labels: &mut HashMap<u32, String>) {
         for path in &node.paths {
             label_nodes(&path.steps, labels);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finished_work_run_reads_as_ended_until_superseded() {
+        let (_home, store, work) = loopflow_storage::test_fixture::unowned_task();
+        let graph = r#"{"name":"feature","steps":[]}"#;
+        store.take_up_task_graph(&work, graph).unwrap();
+        let id = store.task_graph_row(&work).unwrap().unwrap().run_id;
+        let task = store.task(&work).unwrap().unwrap();
+        store.complete_task_now(&task, None, None).unwrap();
+
+        let ended = run_in(&store, &id).unwrap().unwrap();
+        assert_eq!(ended.position.state, RunState::Ended);
+        assert_eq!(ended.sentence, "feature ended.");
+
+        store.reopen_task(&work, None).unwrap();
+        store.take_up_task_graph(&work, graph).unwrap();
+        let replaced = run_in(&store, &id).unwrap().unwrap();
+        assert_eq!(replaced.position.state, RunState::Ended);
+        assert_eq!(replaced.sentence, "A later Run replaced feature.");
     }
 }

@@ -379,12 +379,19 @@ cleanly and do not block.
 In Loopflow Desktop and on iOS, completing a parent with open children opens a
 confirmation dialog with the same choices ([Surfaces](surfaces.md#changes-show-at-once)).
 
+Completing, abandoning, or deleting a Task ends its live primary Run, clears
+its local `open` view, and removes its waiting checkpoints from `lf machine ready`.
+A Workspace or Session can still keep the Task in `lf machine state`.
+See [Execution reads and writes](server.md#execution-reads-and-writes).
+
 `lf work reopen` works on both done and abandoned Tasks. It restores the Task
-to `started` (or `unstarted` if it never ran) and turns auto off. The abandoned
-attempt's closed PR stays in the Task's history. If its checkout
-and local branch were deleted, the next `lf work run` starts a fresh checkout
-from main. Any surviving checkout or local branch keeps its work. The next
-publish opens a new PR linked to the same issue.
+to `started` (or `unstarted` if it never ran) and turns auto off. If the Task
+was parked mid-Graph when it finished and no newer Run exists, reopening
+restores that Run at the same step with its waiting checkpoint intact. The
+abandoned attempt's closed PR stays in the Task's history. If its checkout and
+local branch were deleted, the next `lf work run` starts a fresh checkout from
+main. Any surviving checkout or local branch keeps its work. The next publish
+opens a new PR linked to the same issue.
 
 A done Task's conversation is still yours. `lf resume LOO-12` reopens it
 after the checkout is gone, in the repository's main checkout, and it goes on
@@ -719,7 +726,8 @@ with `lf work update <address> --name work-tree`. Clear it with `--name none`
 to free the name for a sibling. Paths through that Work then use its ID segment.
 Both edits keep the checkout, Graph, PR, and tracker links on the same Work.
 Use `lf work status <address>` or `lf work show <address>` to read the brief,
-placement, links, and any execution details.
+placement, links, and any execution details. Outside a checkout, `lf work show`
+also reads the title and brief of an Org Area such as `studio`.
 
 In `lf work show --json`, `row.task.parent_id` identifies the direct parent.
 `row.task.rank_area_id` identifies the closest named Work, including the row
@@ -789,8 +797,7 @@ mem_4d8b10e7  inherited  billing  Round line items to minor units before summing
 mem_2f0e6b11  inherited  repository  Run payment fixtures against the local mock port.
 ```
 
-Read, search, update, promote, or retire entries using their full `mem_…` ID or
-any unique prefix:
+Show, edit, promote, or retire a note by its full `mem_…` ID or a unique prefix:
 
 ```bash
 lf memory show mem_4d8b                     # full text, owner, source, and timestamps
@@ -808,6 +815,8 @@ stdin (with no text and an open terminal stdin, they exit with a usage error
 instead of waiting). A note is its text; its first line reads as the heading.
 Editing and promotion require active entries.
 `lf memory show` also reads retired entries.
+Edits, promotions, and retirements look up IDs in the current repository first,
+then in Personal Work. They never look up a note in another repository.
 
 ### Scopes and inheritance
 
@@ -912,11 +921,9 @@ direct open children up to the nearest open ancestor (or top level) or
 Graph, headless run, or active turn, or if the parent's own PR is unmerged).
 `lf work complete --json` carries `children`: each affected child's row, its
 `outcome` (`done`, `abandoned`, or `rehomed`), and its own `children` (`[]`
-when none or when `rehomed`). `lf work reopen` works on both done and abandoned
-Tasks, restoring started Tasks to `started` (or `unstarted` if never started)
-and turning auto off; closed PRs and deleted branches are not restored.
-`lf work abandon` cancels the Task, closes its PRs, and deletes its branches,
-leaving any open children linked and open.
+when none or when `rehomed`). `lf work abandon` cancels the Task and attempts
+to close its PRs and remove its branches and checkout. Open children stay
+linked to it. See [Finish](#finish) for reopening.
 
 **Idempotent creation (`--request-id`).** Scripts and Desktop can pass
 `--request-id <id>` to `lf work create` so a lost reply never creates a

@@ -23,6 +23,7 @@ pub struct PlacementScope {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkMachine {
     pub id: WorkId,
+    pub repository_id: Option<RepositoryId>,
     pub depth: usize,
     pub value: Option<serde_json::Value>,
 }
@@ -35,7 +36,8 @@ fn work_machines_in(conn: &Connection, id: Option<&str>) -> StoreResult<Vec<Work
                    t.short_name, l.repository
             FROM lineage l CROSS JOIN tasks t ON t.id=l.id
          )
-         SELECT p.id,p.depth,s.key,s.value_json FROM placements p
+         SELECT p.id,p.depth,s.key,s.value_json,CASE WHEN p.id=p.repository THEN p.repository END
+         FROM placements p
          LEFT JOIN work_settings s ON s.work_id=p.id AND s.key>='machine' AND s.key<'machine/'
              AND (s.key='machine' OR s.key GLOB 'machine.*')
          WHERE s.value_json IS NOT NULL OR p.short_name IS NOT NULL OR p.repository=p.id OR p.repository IS NULL
@@ -51,6 +53,7 @@ fn work_machines_in(conn: &Connection, id: Option<&str>) -> StoreResult<Vec<Work
                 id,
                 depth: row.get::<_, u32>(1)? as usize,
                 value: None,
+                repository_id: row.get::<_, Option<String>>(4)?.map(RepositoryId::from_raw),
             });
         }
         if let Some(key) = row.get::<_, Option<String>>(2)? {

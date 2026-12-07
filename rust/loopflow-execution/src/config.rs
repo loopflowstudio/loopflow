@@ -762,20 +762,21 @@ fn file_layers(
 
 /// Resolve one known Work using the settings already read for the planning pane.
 pub fn resolved_with_work_settings(
-    checkout: &Path,
-    repository: &Path,
+    checkout: Option<&Path>,
+    repository: Option<&Path>,
     work: &[WorkSettings],
+    skill: Option<&crate::graph::Skill>,
 ) -> Result<settings::ResolvedSettings, LoadError> {
     let outside = settings::outside()?;
     let layers = layers_for_work(
-        Some(checkout),
-        Some(repository),
+        checkout,
+        repository,
         None,
         &outside.home,
         outside.remote.as_deref(),
         work.iter(),
     )?;
-    settings::resolve_with(&layers, None, &outside)
+    settings::resolve_with(&layers, skill, &outside)
 }
 
 struct LegacyWave {
@@ -791,16 +792,13 @@ fn layers_for_work<'a>(
     remote: Option<&str>,
     work: impl Iterator<Item = &'a WorkSettings>,
 ) -> Result<Vec<ConfigDeclarations>, LoadError> {
-    use loopflow_model::durable::RepositoryId;
     use serde_yaml_ng::Value;
     use settings::SettingScope;
 
     let mut layers = Vec::new();
     let work = work.collect::<Vec<_>>();
-    let repo_index = work.iter().position(|item| item.id.is_repository());
-    let repo_id = repo_index.map(|index| {
-        RepositoryId::parse(work[index].id.as_str()).expect("Repository Work has a RepositoryId")
-    });
+    let repo_index = work.iter().position(|item| item.is_repository());
+    let repo_id = repo_index.and_then(|index| work[index].repository_id.clone());
     let repo_work = repo_index.map_or(&[][..], |index| &work[index..]);
     let named: Vec<_> = repo_work
         .iter()
@@ -1009,7 +1007,8 @@ fn personal_file_layers(
             if local
                 .as_ref()
                 .and_then(|(_, document)| {
-                    let owner = files::local_slot(document.as_ref()?, &item.id)?;
+                    let work = (!item.is_repository()).then_some(&item.id);
+                    let owner = files::local_slot(document.as_ref()?, work)?;
                     parts.iter().try_fold(owner, |node, key| node.get(*key))
                 })
                 .is_none()
@@ -1195,7 +1194,6 @@ mod tests {
         let root = repository.as_str().parse().unwrap();
         let area = crate::ops::work::create(
             &store,
-            channel,
             &[
                 PlanField::Parent(Some(root)),
                 PlanField::ShortName(Some("platform".into())),
@@ -1204,7 +1202,7 @@ mod tests {
         .unwrap()
         .id;
         store
-            .edit_work_settings(channel, &area, None, |values| {
+            .edit_work_settings(&area, None, |values| {
                 values.insert("yolo".into(), json!(false));
                 Ok(())
             })

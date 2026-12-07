@@ -87,7 +87,7 @@ impl SqliteStore {
                     path.clone()
                 })
             } else {
-                if settings.id.is_repository() {
+                if settings.is_repository() {
                     repo_position = Some(nodes.len());
                 }
                 None
@@ -206,35 +206,16 @@ mod tests {
         let area = WorkId::new();
         let task = WorkId::new();
         let retired = WorkId::new();
-        for (channel, id, parent, name, brief) in [
-            (PERSONAL_CHANNEL, &root, None, None, "Personal brief"),
-            (
-                PERSONAL_CHANNEL,
-                &org,
-                Some(&root),
-                Some("studio"),
-                "Org brief",
-            ),
-            (repo, &repository, Some(&org), None, "Repository brief"),
-            (
-                repo,
-                &area,
-                Some(&repository),
-                Some("platform"),
-                "Area brief",
-            ),
-            (repo, &task, Some(&area), None, "Task brief"),
-            (
-                repo,
-                &retired,
-                Some(&area),
-                Some("old"),
-                "Retired area brief",
-            ),
+        for (id, parent, name, brief) in [
+            (&root, None, None, "Personal brief"),
+            (&org, Some(&root), Some("studio"), "Org brief"),
+            (&repository, Some(&org), None, "Repository brief"),
+            (&area, Some(&repository), Some("platform"), "Area brief"),
+            (&task, Some(&area), None, "Task brief"),
+            (&retired, Some(&area), Some("old"), "Retired area brief"),
         ] {
             store
                 .save_work(
-                    channel,
                     id,
                     &[
                         PlanField::Parent(parent.cloned()),
@@ -245,7 +226,7 @@ mod tests {
                 )
                 .unwrap();
             store
-                .edit_work_settings(channel, id, None, |values| {
+                .edit_work_settings(id, None, |values| {
                     values.insert("branch_prefix".into(), json!(brief));
                     Ok(())
                 })
@@ -257,14 +238,12 @@ mod tests {
             (&retired, "Handed up"),
             (&task, "Task note"),
         ] {
-            store.add_memory(repo, owner, body, "fixture").unwrap();
+            store.add_memory(owner, body, "fixture").unwrap();
         }
-        let dismissed = store
-            .add_memory(repo, &task, "Dismissed", "fixture")
-            .unwrap();
-        store.retire_memory(repo, dismissed.as_str()).unwrap();
+        let dismissed = store.add_memory(&task, "Dismissed", "fixture").unwrap();
+        store.retire_memory(&dismissed).unwrap();
         store
-            .save_work(repo, &retired, &[PlanField::EndedAt(Some(1))], None)
+            .save_work(&retired, &[PlanField::EndedAt(Some(1))], None)
             .unwrap();
         {
             let conn = store.conn.lock().unwrap();

@@ -551,7 +551,8 @@ pub(crate) fn export_local_settings(
             super::normalize_preferences(&mut folded);
             let typed = super::keys::typed_key(&setting.key);
             let preference: Vec<_> = typed.split('.').collect();
-            if local_slot(&folded, &setting.owner).is_some_and(|owner| {
+            let work = setting.repository_id.is_none().then_some(&setting.owner);
+            if local_slot(&folded, work).is_some_and(|owner| {
                 preference
                     .iter()
                     .try_fold(owner, |node, key| node.get(*key))
@@ -559,11 +560,9 @@ pub(crate) fn export_local_settings(
             }) {
                 continue;
             }
-            let mut parts = if setting.owner.is_repository() {
-                Vec::new()
-            } else {
-                vec!["waves", setting.owner.as_str()]
-            };
+            let mut parts = work
+                .map(|id| vec!["waves", id.as_str()])
+                .unwrap_or_default();
             parts.extend(preference);
             edit_document(
                 document,
@@ -580,12 +579,11 @@ pub(crate) fn export_local_settings(
 
 pub(super) fn local_slot<'a>(
     document: &'a Value,
-    owner: &loopflow_model::id::WorkId,
+    work: Option<&loopflow_model::id::WorkId>,
 ) -> Option<&'a Value> {
-    if owner.is_repository() {
-        Some(document)
-    } else {
-        document.get("waves")?.get(owner.as_str())
+    match work {
+        None => Some(document),
+        Some(id) => document.get("waves")?.get(id.as_str()),
     }
 }
 
@@ -920,7 +918,6 @@ mod tests {
         let work = WorkId::new();
         store
             .save_work(
-                repo_str,
                 &work,
                 &[
                     PlanField::Parent(Some(identity.as_str().parse().unwrap())),

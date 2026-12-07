@@ -7,7 +7,7 @@ use anyhow::{Context, Result};
 use serde::Serialize;
 use serde_yaml_ng::Value;
 
-use super::{catalog, graph_steps, promotion, target_options};
+use super::{catalog, graph_steps, promotion};
 use crate::config::catalog::Applicability;
 use crate::config::files::{edit, Destination};
 use crate::config::settings::{EffectiveSetting, ResolvedSettings};
@@ -71,7 +71,24 @@ impl ScopeTarget {
         })
     }
 
-    fn skill(&self, repo: Option<&Path>) -> Result<Option<Skill>> {
+    pub(super) fn from_key(key: &str) -> Result<(String, Self)> {
+        let typed = crate::config::keys::typed_key(key);
+        let parts: Vec<_> = typed.split('.').collect();
+        let preference = crate::config::settings::preference_parts(&parts)?;
+        let target = match &parts[..parts.len() - preference.len()] {
+            ["skills", name] => Self::Skill {
+                name: (*name).into(),
+            },
+            ["graphs", graph, "steps", step] => Self::Step {
+                graph: (*graph).into(),
+                step: (*step).into(),
+            },
+            _ => Self::General,
+        };
+        Ok((preference.join("."), target))
+    }
+
+    pub(super) fn skill(&self, repo: Option<&Path>) -> Result<Option<Skill>> {
         let checkout = || repo.context("select a checkout for the target");
         match self {
             Self::General => Ok(None),
@@ -125,7 +142,7 @@ pub fn scope(
             .transpose()?;
         let work = work
             .map(|work| {
-                super::select_work(
+                super::select_checkout_work(
                     repository
                         .as_deref()
                         .context("select a checkout for Work")?,
@@ -161,7 +178,11 @@ pub fn scope(
         };
         let mut documents = BTreeMap::new();
         let mut files = Vec::new();
-        let local = work_id.filter(|id| !id.starts_with("repo_")).or(wave);
+        let local = work
+            .as_ref()
+            .filter(|id| id.to_repository_id().is_none())
+            .map(|id| id.as_str())
+            .or(wave);
         for destination in destinations(repository.as_deref(), local)? {
             let address = destination.resolve()?;
             let (read_path, raw, normalized) = match documents.entry(address.path.clone()) {
@@ -281,11 +302,7 @@ pub(super) fn projected_setting(
     wave: Option<&str>,
     key: &str,
 ) -> Result<EffectiveSetting> {
-    let typed = crate::config::keys::typed_key(key);
-    let parts = typed.split('.').collect::<Vec<_>>();
-    let preference = crate::config::settings::preference_parts(&parts)?;
-    let (skill, graph, step) = target_options(&parts[..parts.len() - preference.len()]);
-    let target = ScopeTarget::from_options(skill, graph, step)?;
+    let (preference, target) = ScopeTarget::from_key(key)?;
     let skill = target.skill(Some(repository))?;
-    EffectiveSettings::read(Some(repository), wave, skill.as_ref())?.setting(&preference.join("."))
+    EffectiveSettings::read(Some(repository), wave, skill.as_ref())?.setting(&preference)
 }

@@ -456,7 +456,6 @@ fn scopes_graph_downward_and_each_session_reads_for_itself() {
     ] {
         store
             .save_work(
-                "/repo",
                 id,
                 &[
                     PlanField::Parent(Some(parent)),

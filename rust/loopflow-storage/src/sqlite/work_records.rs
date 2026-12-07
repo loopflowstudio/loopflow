@@ -16,6 +16,7 @@ use crate::{StoreError, StoreResult};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkSettings {
     pub id: WorkId,
+    pub repository_id: Option<RepositoryId>,
     pub short_name: Option<String>,
     pub values: BTreeMap<String, Value>,
     pub cleared: Vec<String>,
@@ -23,9 +24,16 @@ pub struct WorkSettings {
     pub legacy_imported: bool,
 }
 
+impl WorkSettings {
+    pub fn is_repository(&self) -> bool {
+        self.repository_id.is_some()
+    }
+}
+
 #[derive(Debug)]
 pub struct LocalWorkSetting {
     pub owner: WorkId,
+    pub repository_id: Option<RepositoryId>,
     pub key: String,
     pub value_json: String,
 }
@@ -278,16 +286,17 @@ pub(super) fn settings_lineages(
             FROM lineage l CROSS JOIN tasks t ON t.id=l.parent WHERE l.depth<64
          ), named_lineage AS (
             SELECT l.root,l.id,l.depth,l.repository,t.short_name,
+                   CASE WHEN l.id=l.repository THEN l.repository END AS repository_work,
                    group_concat(CASE WHEN l.repository IS NOT NULL THEN t.short_name END,'/')
                        OVER (PARTITION BY l.root ORDER BY l.depth DESC) AS path
             FROM lineage l CROSS JOIN tasks t ON t.id=l.id
          )
          SELECT l.root,l.id,l.short_name,s.key,s.value_json,s.cleared_at,{LEGACY_IMPORTED},
-                l.depth,0 AS machine_local
+                l.depth,0 AS machine_local,l.repository_work
          FROM named_lineage l LEFT JOIN work_settings s ON s.work_id=l.id
          UNION ALL
          SELECT l.root,l.id,l.short_name,s.key,s.value_json,NULL,{LEGACY_IMPORTED},
-                l.depth,1
+                l.depth,1,l.repository_work
          FROM named_lineage l CROSS JOIN local_work_settings s ON s.work_id=l.id
          ORDER BY 1,8 DESC,9,4"
     ))?;
@@ -306,6 +315,7 @@ pub(super) fn settings_lineages(
                 cleared: Vec::new(),
                 local: BTreeMap::new(),
                 legacy_imported: row.get(6)?,
+                repository_id: row.get::<_, Option<String>>(9)?.map(RepositoryId::from_raw),
             });
         }
         if let Some(key) = row.get::<_, Option<String>>(3)? {
@@ -345,7 +355,8 @@ impl SqliteStore {
     ) -> StoreResult<Vec<LocalWorkSetting>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut query = conn.prepare_cached(
-            "SELECT s.work_id,s.key,s.value_json FROM local_work_settings s
+            "SELECT s.work_id,s.key,s.value_json,CASE WHEN t.id=t.repository_id THEN t.repository_id END
+             FROM local_work_settings s
              CROSS JOIN tasks t ON t.id=s.work_id WHERE t.repository_id=?1 ORDER BY s.work_id,s.key"
         )?;
         let mut rows = query.query([repo.as_str()])?;
@@ -355,6 +366,7 @@ impl SqliteStore {
                 owner: row.get(0)?,
                 key: row.get(1)?,
                 value_json: row.get(2)?,
+                repository_id: row.get::<_, Option<String>>(3)?.map(RepositoryId::from_raw),
             });
         }
         Ok(pending)
@@ -394,14 +406,13 @@ impl SqliteStore {
     /// Apply a document edit as leaf changes in the same transaction as the Hub queue.
     pub fn edit_work_settings<T>(
         &self,
-        repo: &str,
         work: &WorkId,
         clear: Option<&str>,
         edit: impl FnOnce(&mut BTreeMap<String, Value>) -> StoreResult<T>,
     ) -> StoreResult<T> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        if super::plan_carriers::owner_repo(&tx, "tasks", work.as_str())?.as_deref() != Some(repo) {
+        if super::plan_carriers::owner_repo(&tx, "tasks", work.as_str())?.is_none() {
             return Err(StoreError::NotFound);
         }
         let before = settings_in(&tx, work.as_str())?;
@@ -671,36 +682,46 @@ fn set_columns(
 
 pub(super) fn save_work(
     conn: &Connection,
-    repo: &str,
     id: &WorkId,
     fields: &[PlanField],
     tracker: Option<crate::planning_sync::TrackerKind>,
 ) -> StoreResult<()> {
-    let before = match read(conn, "tasks", id.as_str()) {
-        Ok(fields) => fields,
-        Err(StoreError::NotFound) => Vec::new(),
-        Err(error) => return Err(error),
+    use super::plan_carriers::{owner_repo, PERSONAL_CHANNEL};
+
+    let repo = match owner_repo(conn, "tasks", id.as_str())? {
+        Some(repo) => repo,
+        None => {
+            let parent = field!(fields, Parent)
+                .ok_or_else(|| invalid("missing Work parent"))?
+                .as_ref()
+                .ok_or_else(|| invalid("only My Work has no parent"))?;
+            owner_repo(conn, "tasks", parent.as_str())?.ok_or_else(|| {
+                StoreError::InvalidAuthority("parent Work is not known to this Machine".into())
+            })?
+        }
     };
-    let created = apply_work(conn, repo, id.as_str(), fields, WriteOrigin::Local)?;
-    if repo != super::plan_carriers::PERSONAL_CHANNEL {
-        queue_work_changes(conn, id.as_str(), fields, &before, created, tracker)?;
+    let previous = apply_work(conn, &repo, id.as_str(), fields, WriteOrigin::Local)?;
+    if let Some(before) = previous.filter(|_| repo != PERSONAL_CHANNEL) {
+        queue_work_changes(conn, id.as_str(), fields, &before, tracker)?;
     }
     Ok(())
 }
 
+/// Returns the previous fields of existing Work, or None on creation.
 pub(super) fn apply_work(
     conn: &Connection,
     repo: &str,
     id: &str,
     fields: &[PlanField],
     origin: WriteOrigin,
-) -> StoreResult<bool> {
+) -> StoreResult<Option<Vec<PlanField>>> {
     use PlanField::*;
-    let before = match read(conn, "tasks", id) {
-        Ok(fields) => fields,
-        Err(StoreError::NotFound) => Vec::new(),
+    let previous = match read(conn, "tasks", id) {
+        Ok(fields) => Some(fields),
+        Err(StoreError::NotFound) => None,
         Err(error) => return Err(error),
     };
+    let before = previous.as_deref().unwrap_or_default();
     use super::plan_carriers::PERSONAL_CHANNEL;
     let repository = if repo == PERSONAL_CHANNEL {
         None
@@ -708,16 +729,19 @@ pub(super) fn apply_work(
         Some(super::repositories::repository_id_in(conn, repo)?.ok_or(StoreError::NotFound)?)
     };
     let repository_id = repository.as_ref().map(|id| id.as_str());
-    let created = before.is_empty();
-    if !created
-        && !conn
-            .prepare_cached("SELECT 1 FROM tasks WHERE id=?1 AND repository_id IS ?2")?
-            .exists(params![id, repository_id])?
-    {
-        return Err(StoreError::InvalidAuthority(
-            "Work belongs to another channel".into(),
-        ));
-    }
+    let created = previous.is_none();
+    // Registration has already created any Repository Work. The selected
+    // identity authorizes this write, while the row determines its role.
+    let repo_root = if created {
+        false
+    } else {
+        conn.prepare_cached(
+            "SELECT id IS repository_id FROM tasks WHERE id=?1 AND repository_id IS ?2",
+        )?
+        .query_row(params![id, repository_id], |row| row.get::<_, bool>(0))
+        .optional()?
+        .ok_or_else(|| StoreError::InvalidAuthority("Work belongs to another channel".into()))?
+    };
     let parent = field!(fields, Parent)
         .or_else(|| field!(before, Parent))
         .ok_or_else(|| invalid("missing Work parent"))?;
@@ -725,8 +749,7 @@ pub(super) fn apply_work(
     if (id == personal_root.as_str()) != parent.is_none() {
         return Err(invalid("only My Work has no parent"));
     }
-    let repo_root = Some(id) == repository_id;
-    if !repo_root && id.starts_with("repo_") {
+    if !repo_root && RepositoryId::parse(id).is_ok() {
         return Err(invalid("a repository root belongs to its own channel"));
     }
     if !repo_root && field!(fields, RemoteUrl).is_some_and(Option::is_some) {
@@ -850,11 +873,13 @@ pub(super) fn apply_work(
     }
     if created || !changed.is_empty() {
         super::plan_carriers::record_change(conn, "tasks", id, &changed, origin, created)?;
-        if let (Some(_), WriteOrigin::Spoke(Some(tracker))) = (&repository, origin) {
-            queue_work_changes(conn, id, fields, &before, created, Some(tracker))?;
+        if let (Some(_), Some(before), WriteOrigin::Spoke(Some(tracker))) =
+            (&repository, &previous, origin)
+        {
+            queue_work_changes(conn, id, fields, before, Some(tracker))?;
         }
     }
-    Ok(created)
+    Ok(previous)
 }
 
 // The Task/Project readers and tracker adapters still use these columns
@@ -904,12 +929,8 @@ fn queue_work_changes(
     id: &str,
     fields: &[PlanField],
     before: &[PlanField],
-    created: bool,
     tracker: Option<crate::planning_sync::TrackerKind>,
 ) -> StoreResult<()> {
-    if created {
-        return Ok(());
-    }
     let project = project_handle("?1");
     let project: Option<String> = conn
         .prepare_cached(&format!("SELECT {project}"))?

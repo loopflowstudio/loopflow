@@ -3,11 +3,11 @@ use std::path::Path;
 
 use crate::git::current_branch;
 use crate::git::worktrees::main_repo_root;
-use crate::ops::wt::BranchDeletion;
 use crate::ops::{NullProgress, OpsResult, Progress};
 use crate::store::SharedStore;
 use loopflow_model::durable::{WorkRef, WorkStatus};
 use loopflow_storage::sqlite::tracker_actions::ActionOwner;
+use loopflow_storage::sqlite::TaskRetirement;
 use loopflow_storage::work::task::{Task, TaskPr};
 
 use super::{block_on_task, repository_for_task, task_error, task_store};
@@ -127,13 +127,18 @@ pub(super) async fn cleanup_abandoned(
     repo: &Path,
     store: &SharedStore,
     task: &Task,
+    intent: Option<&TaskRetirement>,
     force: bool,
 ) -> OpsResult<bool> {
-    if let Some(deletion) = prepare_abandon(repo, store, task, force).await? {
-        crate::ops::abandon::abandon_prepared(deletion, &NullProgress).await?;
-        return Ok(true);
-    }
-    Ok(false)
+    let cleanup = abandon_delivery(repo, store, task, intent, force).await;
+    // Branch cleanup can fail after removing the checkout.
+    let released = match intent {
+        Some(intent) if intent.phase != "retired" => {
+            super::retirement::retire_missing_checkout(&store.sqlite, intent)
+        }
+        _ => Ok(false),
+    };
+    cleanup.and(released)
 }
 
 /// Reopening and retirement share this lock so cleanup cannot delete a reopened checkout.
@@ -150,7 +155,8 @@ pub(super) async fn finish_abandon(store: &SharedStore, task: &Task, force: bool
         Some(&ActionOwner::Task(task.id.clone())),
     )
     .await;
-    let cleanup = cleanup_abandoned(&repo, store, task, force).await;
+    let intent = super::retirement::reconcile(&store.sqlite, &task.id)?;
+    let cleanup = cleanup_abandoned(&repo, store, task, intent.as_ref(), force).await;
     close.and(cleanup.map(drop))
 }
 
@@ -192,12 +198,13 @@ pub fn task_delete(repo: &Path, issue: &str) -> OpsResult<(String, bool)> {
     })
 }
 
-async fn prepare_abandon(
+async fn abandon_delivery(
     repo: &Path,
     store: &SharedStore,
     task: &Task,
+    intent: Option<&TaskRetirement>,
     force: bool,
-) -> OpsResult<Option<BranchDeletion>> {
+) -> OpsResult<()> {
     let pr = store.active_task_pr(&task.id).await.map_err(task_error)?;
     if store
         .work_status(&WorkRef::Task(task.id.clone()))
@@ -224,9 +231,12 @@ async fn prepare_abandon(
                 pr.branch
             )));
         }
-        return Ok(Some(deletion));
+        if let Some(intent) = intent {
+            deletion.require_checkout(&intent.branch, Path::new(&intent.checkout))?;
+        }
+        crate::ops::abandon::abandon_prepared(deletion, &NullProgress).await?;
     }
-    Ok(None)
+    Ok(())
 }
 
 async fn require_known_prs(repo: &Path, pr: Option<&TaskPr>, issue: &str) -> OpsResult<()> {

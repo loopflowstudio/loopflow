@@ -1,7 +1,7 @@
 //! Work selection and tree reads shared by the command surfaces.
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use loopflow_model::durable::TaskId;
+use loopflow_model::durable::{RepositoryId, TaskId};
 use loopflow_model::id::{WorkId, WorkSelector};
 use loopflow_model::plan::PlanField;
 use rusqlite::{params, Connection, OptionalExtension, Row};
@@ -10,12 +10,13 @@ use serde::{Deserialize, Serialize};
 use super::repositories::repository_id_in;
 use super::{work_records, SqliteStore};
 use crate::planning_sync::TrackerKind;
-use crate::work::ancestry::select_in;
+use crate::work::ancestry::{select_in, select_personal_name};
 use crate::{StoreError, StoreResult};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkRow {
     pub id: WorkId,
+    pub repository_id: Option<RepositoryId>,
     pub parent_id: Option<WorkId>,
     pub short_name: Option<String>,
     pub area_id: Option<WorkId>,
@@ -26,6 +27,12 @@ pub struct WorkRow {
     pub ended_at: Option<i64>,
     pub end_reason: Option<String>,
     pub pinned: bool,
+}
+
+impl WorkRow {
+    pub fn is_repository(&self) -> bool {
+        self.repository_id.is_some()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -42,7 +49,8 @@ pub struct WorkLink {
 const COLUMNS: &str = "w.id,w.parent_task_id,w.short_name,
     COALESCE(w.issue_identifier,w.id),COALESCE(w.issue_title,w.issue_identifier,w.id),
     w.issue_description,w.planning_state,COALESCE(w.abandoned_at,unixepoch(w.planning_completed_at)),
-    EXISTS(SELECT 1 FROM work_local p WHERE p.work_id=w.id AND p.open_at IS NOT NULL),w.abandon_reason";
+    EXISTS(SELECT 1 FROM work_local p WHERE p.work_id=w.id AND p.open_at IS NOT NULL),w.abandon_reason,
+    CASE WHEN w.id=w.repository_id THEN w.repository_id END";
 
 fn row(row: &Row<'_>) -> rusqlite::Result<WorkRow> {
     Ok(WorkRow {
@@ -56,7 +64,10 @@ fn row(row: &Row<'_>) -> rusqlite::Result<WorkRow> {
         ended_at: row.get(7)?,
         pinned: row.get(8)?,
         end_reason: row.get(9)?,
-        area_id: row.get(10)?,
+        repository_id: row
+            .get::<_, Option<String>>(10)?
+            .map(RepositoryId::from_raw),
+        area_id: row.get(11)?,
     })
 }
 
@@ -76,6 +87,42 @@ pub(super) fn selected(
             .map(Some)
             .map_err(|error| StoreError::InvalidData(error.to_string())),
     }
+}
+
+pub(super) fn select_anywhere(
+    conn: &Connection,
+    repo: Option<&str>,
+    address: &str,
+) -> StoreResult<Option<WorkId>> {
+    let selector = WorkSelector::parse(address);
+    if let Some(repo) = repo {
+        if let Some(repository) = repository_id_in(conn, repo)? {
+            if let Some(id) = select_in(conn, &repository, &selector)? {
+                return Ok(Some(id));
+            }
+        }
+    }
+    let exact = if address.eq_ignore_ascii_case("My Work") {
+        Some(WorkId::personal_root())
+    } else {
+        selector.exact_id.clone()
+    };
+    if let Some(id) = exact {
+        if conn
+            .prepare_cached("SELECT 1 FROM tasks WHERE id=?1")?
+            .exists([&id])?
+        {
+            return Ok(Some(id));
+        }
+    }
+    if let Some(id) = select_personal_name(conn, &selector)? {
+        return Ok(Some(id));
+    }
+    super::children::resolve_task_id_in(conn, address, None, None)?
+        .map(|id| {
+            WorkId::parse(id.as_str()).map_err(|error| StoreError::InvalidData(error.to_string()))
+        })
+        .transpose()
 }
 
 pub(super) fn label(conn: &Connection, id: &WorkId) -> StoreResult<String> {
@@ -131,8 +178,51 @@ pub(super) fn project_binding(
 }
 
 impl SqliteStore {
+    pub fn exclude_repository_works(&self, members: &mut HashSet<TaskId>) -> StoreResult<()> {
+        if members.is_empty() {
+            return Ok(());
+        }
+        let ids = super::children::ids_json(members.iter().map(TaskId::as_str));
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut query = conn.prepare_cached(
+            "SELECT t.id FROM json_each(?1) ids CROSS JOIN tasks t ON t.id=ids.value
+             WHERE t.id=t.repository_id",
+        )?;
+        for id in query.query_map([ids], |row| row.get::<_, String>(0))? {
+            members.remove(&TaskId::from_raw(id?));
+        }
+        Ok(())
+    }
+
     pub fn work_at(&self, repo: &str, address: &str) -> StoreResult<Option<WorkRow>> {
         self.work_at_from(repo, address, None)
+    }
+
+    /// Prefer the current repository, then resolve in the Machine's saved tree.
+    pub fn select_work_anywhere(
+        &self,
+        repo: Option<&str>,
+        address: &str,
+    ) -> StoreResult<Option<WorkId>> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let snapshot = conn.savepoint()?;
+        select_anywhere(&snapshot, repo, address)
+    }
+
+    /// A Personal Work brief does not need the subtree's spend or Task pane.
+    pub fn personal_work_at(&self, address: &str) -> StoreResult<Option<WorkRow>> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let snapshot = conn.savepoint()?;
+        let Some(id) = select_anywhere(&snapshot, None, address)? else {
+            return Ok(None);
+        };
+        if !snapshot
+            .prepare_cached("SELECT 1 FROM tasks WHERE id=?1 AND repository_id IS NULL")?
+            .exists([&id])?
+        {
+            return Ok(None);
+        }
+        at(&snapshot, &id)
     }
 
     pub fn work_at_from(
@@ -189,7 +279,6 @@ impl SqliteStore {
 
     pub fn save_work(
         &self,
-        repo: &str,
         id: &WorkId,
         fields: &[PlanField],
         tracker: Option<TrackerKind>,
@@ -200,7 +289,7 @@ impl SqliteStore {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let transaction =
             conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        work_records::save_work(&transaction, repo, id, fields, tracker)?;
+        work_records::save_work(&transaction, id, fields, tracker)?;
         let work = at(&transaction, id)?.ok_or(StoreError::NotFound)?;
         transaction.commit()?;
         Ok(work)
@@ -209,7 +298,6 @@ impl SqliteStore {
     /// Save fields and any requested repositioning on the board together.
     pub fn update_work(
         &self,
-        repo: &str,
         id: &WorkId,
         fields: &[PlanField],
         tracker: Option<TrackerKind>,
@@ -221,6 +309,8 @@ impl SqliteStore {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let transaction =
             conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let repo = super::plan_carriers::owner_repo(&transaction, "tasks", id.as_str())?
+            .ok_or(StoreError::NotFound)?;
         let task = TaskId::from_raw(id.as_str());
         if repo == super::plan_carriers::PERSONAL_CHANNEL {
             if rank.is_some() {
@@ -228,13 +318,12 @@ impl SqliteStore {
                     "only repository Work has a board rank".into(),
                 ));
             }
-            at(&transaction, id)?.ok_or(StoreError::NotFound)?;
         } else {
             let before =
                 super::children::task_on(&transaction, &task)?.ok_or(StoreError::NotFound)?;
             super::children::require_task_not_deleted(&transaction, &before)?;
         }
-        work_records::save_work(&transaction, repo, id, fields, tracker)?;
+        work_records::save_work(&transaction, id, fields, tracker)?;
         if let Some(rank) = rank {
             let current =
                 super::children::task_on(&transaction, &task)?.ok_or(StoreError::NotFound)?;
@@ -330,7 +419,7 @@ pub(super) fn work_rows_in(
     let rows = statement.query_map([ids], |record| {
         let mut work = row(record)?;
         work.identifier = record
-            .get::<_, Option<String>>(11)?
+            .get::<_, Option<String>>(12)?
             .unwrap_or_else(|| identifiers[work.id.as_str()].to_owned());
         Ok((work.id.clone(), work))
     })?;

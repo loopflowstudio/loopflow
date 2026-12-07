@@ -1141,6 +1141,8 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
         } => {
             if *json || *subscribe {
                 loopflow::lf::commands::desktop::task_pane(issue, *subscribe)
+            } else if loopflow::lf::commands::work::show_personal(repo, issue)? {
+                Ok(())
             } else {
                 run_work_status(repo, Some(issue), false, false)
             }

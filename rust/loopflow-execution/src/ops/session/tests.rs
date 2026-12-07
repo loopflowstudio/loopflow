@@ -2024,7 +2024,6 @@ impl ListFilters {
         store
             .sqlite
             .save_work(
-                &path,
                 &wave,
                 &[
                     loopflow_model::plan::PlanField::Parent(Some(root)),
@@ -2126,7 +2125,6 @@ fn list_nested_wave_includes_attribution_and_raw_checkout_conversations_before_p
         .store
         .sqlite
         .save_work(
-            &path,
             &parent,
             &[
                 PlanField::Parent(Some(WorkId::parse(root.as_str()).unwrap())),
@@ -2139,12 +2137,7 @@ fn list_nested_wave_includes_attribution_and_raw_checkout_conversations_before_p
     fixture
         .store
         .sqlite
-        .save_work(
-            &path,
-            &wave,
-            &[PlanField::Parent(Some(parent.clone()))],
-            None,
-        )
+        .save_work(&wave, &[PlanField::Parent(Some(parent.clone()))], None)
         .unwrap();
     let parent = loopflow_model::id::WaveId::parse(parent.as_str()).unwrap();
     let filter = crate::session::SessionFilter {

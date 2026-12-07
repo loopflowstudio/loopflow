@@ -227,10 +227,7 @@ impl ResolvedSettings {
             }
         }
         let path: Vec<_> = key.split('.').collect();
-        for layer in layers
-            .iter()
-            .filter(|layer| is_work_locator(&layer.path.to_string_lossy()))
-        {
+        for layer in layers.iter().filter(|layer| is_work_locator(&layer.path)) {
             let Some(wire) = layer.position.layer_source().and_then(|source| {
                 chain
                     .iter_mut()
@@ -267,8 +264,12 @@ pub(crate) fn work_locator(id: &loopflow_model::id::WorkId) -> std::path::PathBu
     std::path::Path::new("work_settings").join(id.as_str())
 }
 
-pub fn is_work_locator(locator: &str) -> bool {
-    std::path::Path::new(locator).starts_with("work_settings")
+pub fn locator_work(path: &std::path::Path) -> Option<loopflow_model::id::WorkId> {
+    loopflow_model::id::WorkId::parse(path.strip_prefix("work_settings").ok()?.to_str()?).ok()
+}
+
+pub fn is_work_locator(locator: impl AsRef<std::path::Path>) -> bool {
+    locator.as_ref().starts_with("work_settings")
 }
 
 pub fn validate_scope(
@@ -1075,9 +1076,9 @@ pub(crate) fn resolve_with(
     ];
     // The released global file is a fallback for each un-imported leaf, not
     // another declaration that can resurrect a clear on My Work.
-    let global = layers.iter().find(|layer| {
-        layer.position == Position::PersonalGlobal && is_work_locator(&layer.path.to_string_lossy())
-    });
+    let global = layers
+        .iter()
+        .find(|layer| layer.position == Position::PersonalGlobal && is_work_locator(&layer.path));
     for layer in layers.iter().chain(&invocation) {
         let mut layer = layer.clone();
         let file_filtered = matches!(

@@ -363,7 +363,7 @@ struct DTOFixtureTests {
         #expect(try JSONDecoder().decode([WorkAuthor].self, from: JSONEncoder().encode(authors)) == authors)
     }
 
-    @Test("Composed delivery keeps completion independent of the running Graph and its arrival")
+    @Test("Composed delivery ends the standing Run and retains carrier history")
     func composedTaskLifecycle() throws {
         let snapshots = try TaskLifecycleCapture.load(loadFixtureData("task_lifecycle.json"))
         let merged = try #require(snapshots["merged"])
@@ -375,15 +375,19 @@ struct DTOFixtureTests {
         let before = try merged.taskPart()
         let during = try completed.taskPart()
         let after = try arrived.taskPart()
-        #expect(before.work.graph == during.work.graph)
-        guard case .run(_, _, _, true) = during.work.graph?.position else {
-            Issue.record("Completed Task lost its live run")
+        guard case .run(_, _, _, true) = before.work.graph?.position else {
+            Issue.record("Expected a running Graph before completion")
             return
         }
-        #expect(after.work.graph?.position == .at(step: "end"))
-        #expect(before.graphProcesses.count == 1 && after.graphProcesses.count == 1)
-        #expect(before.graphProcesses[0].entry.id == after.graphProcesses[0].entry.id)
-        #expect(after.graphProcesses[0].steps.allSatisfy { $0.outcome == "succeeded" })
+        #expect(during.work.graph == nil)
+        #expect(after.work.graph == nil)
+        let carrier = try #require(before.graphProcesses.first)
+        #expect(during.graphProcesses.map(\.entry.id) == [carrier.entry.id])
+        #expect(after.graphProcesses.map(\.entry.id) == [carrier.entry.id])
+        #expect(during.graphProcesses.first?.entry.state == .current)
+        let finished = try #require(after.graphProcesses.first)
+        #expect(finished.entry.state == .completed)
+        #expect(finished.steps.allSatisfy { $0.outcome == "succeeded" })
         for capture in [merged, completed, arrived] {
             #expect(capture.row.pr?.id == merged.row.pr?.id)
         }

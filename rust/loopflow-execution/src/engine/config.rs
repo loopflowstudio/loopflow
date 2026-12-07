@@ -7,18 +7,23 @@ pub mod promotion;
 mod scope;
 pub use scope::{scope, Authored, Scope, ScopeFile, ScopeTarget, Slot};
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use serde::Serialize;
 use serde_yaml_ng::Value;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use loopflow_model::contract::ConfigExplain;
+use loopflow_model::durable::TaskId;
 use loopflow_model::id::WorkId;
+use loopflow_storage::sqlite::WorkSettings;
 
 use crate::config::catalog::Definition;
 use crate::config::files::{edit, Destination, ResolvedDestination};
 use crate::config::settings::{EffectiveSetting, ResolvedSettings};
 use crate::graph::Skill;
+use crate::repository::CanonicalRepo;
+use crate::store::read_existing_registry;
 use crate::work_context::WorkContextWalk;
 
 /// `config.catalog`: every typed setting, its schema and its policies.
@@ -94,48 +99,57 @@ pub struct Inspection {
     pub settings: BTreeMap<String, EffectiveSetting>,
 }
 
-/// The resolver selectors encoded before the preference key.
-fn target_options<'a>(prefix: &[&'a str]) -> (Option<&'a str>, Option<&'a str>, Option<&'a str>) {
-    match prefix {
-        ["skills", skill] => (Some(*skill), None, None),
-        ["graphs", graph, "steps", step] => (None, Some(*graph), Some(*step)),
-        _ => (None, None, None),
-    }
-}
-
 /// Resolve the same target and position as a launch at this destination.
-pub fn explain(
-    destination: &Destination,
-    key: &str,
-) -> Result<loopflow_model::contract::ConfigExplain> {
-    use crate::config::{keys, settings};
+pub fn explain(destination: &Destination, key: &str) -> Result<ConfigExplain> {
     let repo = destination
         .repository()
         .map(|repo| crate::git::worktree_root(repo).unwrap_or_else(|_| repo.to_owned()));
-    let wave = destination.wave();
-    let typed = keys::typed_key(key);
-    let parts: Vec<_> = typed.split('.').collect();
-    let preference = settings::preference_parts(&parts)?;
-    let targets = target_options(&parts[..parts.len() - preference.len()]);
     let home = crate::store::lf_home_dir();
-    let directory = repo.as_deref().unwrap_or(&home);
-    let skill = match targets {
-        (Some(name), _, _) => Some(crate::graph::load_skill(name, directory)?),
-        (_, Some(graph), Some(step)) => {
-            let mut steps = graph_steps(directory, graph, Some(step))?;
+    let (preference, skill) = explain_target(repo.as_deref().unwrap_or(&home), key)?;
+    let resolved = crate::config::resolved(repo.as_deref(), destination.wave())?;
+    Ok(match skill.as_ref() {
+        Some(skill) => crate::config::settings::resolve(&resolved.config, Some(skill))?
+            .explain(&preference, Some(skill))?,
+        None => resolved.explain(&preference, None)?,
+    })
+}
+
+/// Resolve the selected Work's lineage and checkout, if this Machine has one.
+/// A missing checkout is reported separately from the unchanged explain DTO.
+pub fn explain_work(
+    directory: &Path,
+    address: &str,
+    key: &str,
+) -> Result<(ConfigExplain, Option<WorkId>)> {
+    let work = SelectedWork::load(directory, address, false)?;
+    let home = crate::store::lf_home_dir();
+    let (preference, skill) = explain_target(work.checkout.as_deref().unwrap_or(&home), key)?;
+    let missing = work
+        .lineage
+        .iter()
+        .find(|item| item.is_repository() && work.checkout.is_none())
+        .map(|item| item.id.clone());
+    let explained = crate::config::resolved_with_work_settings(
+        work.checkout.as_deref(),
+        work.repository.as_deref(),
+        &work.lineage,
+        skill.as_ref(),
+    )?
+    .explain(&preference, skill.as_ref())?;
+    Ok((explained, missing))
+}
+
+fn explain_target(directory: &Path, key: &str) -> Result<(String, Option<Skill>)> {
+    let (preference, target) = ScopeTarget::from_key(key)?;
+    let skill = match target {
+        ScopeTarget::Step { graph, step } => {
+            let mut steps = graph_steps(directory, &graph, Some(&step))?;
             anyhow::ensure!(steps.len() == 1, "select one occurrence in {graph}");
             steps.pop()
         }
-        _ => None,
+        _ => target.skill(Some(directory))?,
     };
-    let resolved = crate::config::resolved(repo.as_deref(), wave)?;
-    let preference = preference.join(".");
-    Ok(match skill.as_ref() {
-        Some(skill) => {
-            settings::resolve(&resolved.config, Some(skill))?.explain(&preference, Some(skill))?
-        }
-        None => resolved.explain(&preference, None)?,
-    })
+    Ok((preference, skill))
 }
 
 /// The same theme declaration read by the phone, with its exact slot for Desktop edits.
@@ -216,20 +230,99 @@ impl<'a> SettingEdit<'a> {
     }
 }
 
-pub fn select_work(repo: &Path, address: &str) -> Result<WorkId> {
+pub fn select_checkout_work(repo: &Path, address: &str) -> Result<WorkId> {
     WorkContextWalk::load(Some(repo), &[address], &crate::store::lf_home_dir())?
         .matched_work()
         .map(|work| work.id.clone())
         .ok_or_else(|| anyhow::anyhow!("Work {address:?} is not registered in this repository"))
 }
 
-fn work_address(repo: &Path, id: Option<&WorkId>, local: bool) -> Result<ResolvedDestination> {
+pub fn work_label(id: &WorkId) -> String {
+    if id == &WorkId::personal_root() {
+        return "My Work".into();
+    }
+    let work = read_existing_registry()
+        .ok()
+        .flatten()
+        .and_then(|store| store.sqlite.work_by_id(id).ok().flatten());
+    match work {
+        Some(work) if work.is_repository() && !work.title.is_empty() => work.title,
+        Some(work) => work.identifier,
+        None => id.to_string(),
+    }
+}
+
+struct SelectedWork {
+    lineage: Vec<WorkSettings>,
+    /// Tracked settings follow a linked checkout. Private settings belong to the registered path.
+    checkout: Option<PathBuf>,
+    repository: Option<PathBuf>,
+}
+
+impl SelectedWork {
+    fn load(directory: &Path, address: &str, import_legacy: bool) -> Result<Self> {
+        let current = crate::repository::containing(directory)?;
+        let channel = current.as_ref().map(ToString::to_string);
+        let select = || -> Result<_> {
+            let Some(store) = read_existing_registry()? else {
+                return Ok(None);
+            };
+            let id = store
+                .sqlite
+                .select_work_anywhere(channel.as_deref(), address)?;
+            Ok(id.map(|id| (store.sqlite, id)))
+        };
+        let mut selected = select()?;
+        if let Some(repo) = current.as_ref().filter(|_| import_legacy) {
+            if import_work_settings(repo, address, selected.as_ref().map(|(_, id)| id))? {
+                selected = select()?;
+            }
+        }
+        let (store, id) =
+            selected.with_context(|| format!("Work {address:?} is not registered"))?;
+        let task = TaskId::from_raw(id.as_str());
+        let lineage = store
+            .work_settings_for(&[&task])?
+            .remove(&task)
+            .with_context(|| format!("Work {id} is not registered"))?;
+        let repository_id = lineage.iter().find_map(|work| work.repository_id.as_ref());
+        let repository = match repository_id {
+            Some(id) => store
+                .repository_path(id)?
+                .map(PathBuf::from)
+                .filter(|path| crate::observe::is_dir(path)),
+            None => None,
+        };
+        let checkout = match current {
+            Some(repo)
+                if repository.as_deref() == Some(repo.as_path())
+                    && store.repository_id(&repo.to_string())?.as_ref() == repository_id =>
+            {
+                Some(directory.to_owned())
+            }
+            _ => repository.clone(),
+        };
+        Ok(Self {
+            lineage,
+            checkout,
+            repository,
+        })
+    }
+}
+
+fn work_address(
+    repository: Option<&Path>,
+    saved: Option<&WorkSettings>,
+    local: bool,
+) -> Result<ResolvedDestination> {
     use crate::config::files;
     use crate::config::settings::{work_locator, SettingScope};
     use crate::config::ConfigSource;
-    let work = id.filter(|id| !id.is_repository());
+    let work = saved
+        .filter(|work| !work.is_repository())
+        .map(|work| &work.id);
     Ok(ResolvedDestination {
-        repository: Some(repo.to_owned()),
+        repository: repository.map(Path::to_owned),
         wave: work.map(ToString::to_string),
         prefix: if local {
             work.map(|id| vec!["waves".into(), id.to_string()])
@@ -238,42 +331,48 @@ fn work_address(repo: &Path, id: Option<&WorkId>, local: bool) -> Result<Resolve
             vec![]
         },
         source: ConfigSource::Personal,
-        scope: if work.is_some() {
+        scope: if saved.is_some_and(|work| work.id == WorkId::personal_root()) {
+            SettingScope::Global
+        } else if work.is_some() {
             SettingScope::Work
         } else {
             SettingScope::Repository
         },
         path: if local {
-            files::private_path(repo)?
+            files::private_path(
+                repository.context("this Work has no repository checkout on this Machine")?,
+            )?
         } else {
-            id.map(work_locator)
+            saved
+                .map(|work| work_locator(&work.id))
                 .unwrap_or_else(|| PathBuf::from("work_settings"))
         },
     })
 }
 
 /// Bootstrap only on a write. Read-only settings can still resolve files on a released checkout.
-pub fn import_work_settings(repo: &Path, address: &str) -> Result<()> {
+fn import_work_settings(
+    repo: &CanonicalRepo,
+    address: &str,
+    selected: Option<&WorkId>,
+) -> Result<bool> {
     let home = crate::store::lf_home_dir();
-    let walk = WorkContextWalk::load(Some(repo), &[address], &home)?;
-    let discovered;
-    let main = match walk.repository_path.as_deref() {
-        Some(path) => path,
-        None => {
-            discovered = crate::repository::discover(repo)?;
-            discovered.as_path()
-        }
-    };
+    let main = repo.as_path();
+    let walk = WorkContextWalk::load(Some(main), &[address], &home)?;
+    if selected.is_some_and(|id| walk.matched_work().is_none_or(|work| &work.id != id)) {
+        return Ok(false);
+    }
     let fallback;
     let name = match walk.repo_relative_wave_path() {
         Some(path) => path,
-        None => {
+        None if loopflow_storage::work::wave::wave_path_prefixes(address).is_some() => {
             fallback = crate::config::files::wave_name(main, address)?;
             &fallback
         }
+        None => return Ok(false),
     };
     if !crate::work::wave::config::legacy_directory(main, name).is_some_and(|path| path.is_dir()) {
-        return Ok(());
+        return Ok(false);
     }
     let store = crate::store::open_sqlite(&home.join("loopflow.db"))?;
     let channel = main.to_string_lossy();
@@ -281,7 +380,7 @@ pub fn import_work_settings(repo: &Path, address: &str) -> Result<()> {
     if let Some(identity) = store.repository_id(&channel)? {
         crate::config::files::export_local_settings(&store, main, &identity)?;
     }
-    Ok(())
+    Ok(true)
 }
 
 /// Plain config commands edit declarations, without the legacy Desktop
@@ -321,7 +420,7 @@ fn global_declaration(key: &str, edit: SettingEdit<'_>) -> Result<Declaration> {
             let mut walk = WorkContextWalk::load(None, &[], &crate::store::lf_home_dir())?;
             Ok(walk.stored.nodes.pop().map(|node| node.settings))
         },
-        |_| Ok(("personal".into(), WorkId::personal_root())),
+        |_| Ok(WorkId::personal_root()),
     )
 }
 
@@ -332,15 +431,24 @@ pub fn work_declaration(
     key: &str,
     edit: SettingEdit<'_>,
 ) -> Result<Declaration> {
+    if let Some(address) = address {
+        let mut work = SelectedWork::load(repo, address, edit.is_write())?;
+        let saved = work
+            .lineage
+            .pop()
+            .expect("the Work settings include their owner");
+        let id = saved.id.clone();
+        let destination = work_address(work.checkout.as_deref(), Some(&saved), local)?;
+        return if local {
+            file_declaration(destination, key, edit)
+        } else {
+            stored_declaration(destination, key, edit, || Ok(Some(saved)), |_| Ok(id))
+        };
+    }
     let home = crate::store::lf_home_dir();
-    let walk = WorkContextWalk::load(Some(repo), address.as_slice(), &home)?;
-    let saved = match address {
-        Some(address) => Some(walk.matched_work().ok_or_else(|| {
-            anyhow::anyhow!("Work {address:?} is not registered in this repository")
-        })?),
-        None => walk.repository_work(),
-    };
-    let destination = work_address(repo, saved.map(|work| &work.id), local)?;
+    let walk = WorkContextWalk::load(Some(repo), &[], &home)?;
+    let saved = walk.repository_work();
+    let destination = work_address(Some(repo), saved, local)?;
     if local {
         return file_declaration(destination, key, edit);
     }
@@ -351,17 +459,16 @@ pub fn work_declaration(
         edit,
         || Ok(saved.cloned()),
         |store| {
+            if let Some(id) = registered {
+                return Ok(id);
+            }
             let repository = match walk.repository_path.as_deref() {
                 Some(path) => path.display().to_string(),
                 None => crate::repository::discover(repo)?.to_string(),
             };
-            let id = match registered {
-                Some(id) => id,
-                None => WorkId::parse(
-                    crate::repository::location::ensure_repository(store, &repository)?.as_str(),
-                )?,
-            };
-            Ok((repository, id))
+            Ok(WorkId::parse(
+                crate::repository::location::ensure_repository(store, &repository)?.as_str(),
+            )?)
         },
     )
 }
@@ -371,7 +478,7 @@ fn stored_declaration(
     key: &str,
     edit: SettingEdit<'_>,
     read: impl FnOnce() -> Result<Option<loopflow_storage::sqlite::WorkSettings>>,
-    owner: impl FnOnce(&loopflow_storage::sqlite::SqliteStore) -> Result<(String, WorkId)>,
+    owner: impl FnOnce(&loopflow_storage::sqlite::SqliteStore) -> Result<WorkId>,
 ) -> Result<Declaration> {
     use crate::config::{catalog, files, keys, settings};
     let value = edit.value();
@@ -421,8 +528,8 @@ fn stored_declaration(
         let clear =
             (matches!(edit, SettingEdit::Unset) && tracker.is_none()).then_some(typed.as_str());
         let store = crate::store::open_sqlite(&crate::store::lf_home_dir().join("loopflow.db"))?;
-        let (channel, id) = owner(&store)?;
-        let document = crate::ops::work::edit_settings(&store, &channel, &id, clear, |values| {
+        let id = owner(&store)?;
+        let document = crate::ops::work::edit_settings(&store, &id, clear, |values| {
             let mut document = serde_yaml_ng::to_value(&*values)?;
             match tracker {
                 Some(fields) => keys::edit_tracker(&mut document, fields, parsed)?,
@@ -658,7 +765,7 @@ mod tests {
 
     #[test]
     fn an_unregistered_checkout_inherits_my_work_without_editing_it() {
-        use super::{global_declaration, select_work, work_declaration, SettingEdit};
+        use super::{global_declaration, select_checkout_work, work_declaration, SettingEdit};
 
         let _lock = loopflow_test_support::env_lock().lock().unwrap();
         let home = tempfile::tempdir().unwrap();
@@ -673,7 +780,7 @@ mod tests {
             work_declaration(repo.path(), None, false, "agent", SettingEdit::Get).unwrap();
         assert_eq!(missing.value, serde_yaml_ng::Value::Null);
         assert_eq!(missing.path, Path::new("work_settings"));
-        assert!(select_work(repo.path(), "missing").is_err());
+        assert!(select_checkout_work(repo.path(), "missing").is_err());
         assert!(work_declaration(
             repo.path(),
             Some("missing"),

@@ -72,7 +72,7 @@ impl WorkContextWalk {
     }
 
     pub fn repository_work(&self) -> Option<&WorkSettings> {
-        self.settings_lineage().find(|work| work.id.is_repository())
+        self.settings_lineage().find(|work| work.is_repository())
     }
 
     /// Inspection can follow the stored placement. A launch uses its checkout.

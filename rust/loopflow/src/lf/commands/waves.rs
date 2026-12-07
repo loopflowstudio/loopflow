@@ -895,24 +895,25 @@ pub fn list_work(
                     .task
                     .parent_id
                     .as_deref()
-                    .filter(|id| !id.starts_with("repo_") && !visible.contains(id));
-                context = hidden.is_some();
-                if let Some(id) = hidden.filter(|_| hidden != previous_parent) {
-                    let parent = store
-                        .sqlite
-                        .work_by_id(&loopflow_model::id::WorkId::parse(id)?)?;
-                    if let Some(parent) = parent {
-                        let status = if parent.ended_at.is_some() {
-                            " (ended)"
-                        } else {
-                            ""
-                        };
-                        println!("{}{}", parent.identifier, status);
-                    } else {
-                        context = false;
+                    .filter(|id| !visible.contains(id));
+                if hidden != previous_parent {
+                    context = false;
+                    if let Some(id) = hidden {
+                        let parent = store
+                            .sqlite
+                            .work_by_id(&loopflow_model::id::WorkId::parse(id)?)?;
+                        if let Some(parent) = parent.filter(|work| !work.is_repository()) {
+                            context = true;
+                            let status = if parent.ended_at.is_some() {
+                                " (ended)"
+                            } else {
+                                ""
+                            };
+                            println!("{}{}", parent.identifier, status);
+                        }
                     }
+                    previous_parent = hidden;
                 }
-                previous_parent = hidden;
             }
             depth += usize::from(context);
             let indent = "  ".repeat(depth);
@@ -2290,9 +2291,10 @@ impl<'a> DetailReads<'a> {
                 None => {
                     let repo = &repositories[&task.repository_id];
                     let resolved = loopflow_execution::config::resolved_with_work_settings(
-                        repo,
-                        repo,
+                        Some(repo),
+                        Some(repo),
                         &work_settings[&task.id],
+                        None,
                     )?;
                     let graph = resolved.settings["graph"]
                         .selected()
@@ -2370,9 +2372,10 @@ async fn snapshot_task_detail(
         .get(&task.repository_id)
         .ok_or_else(|| anyhow!("Task {} has no repository reading", task.id))?;
     let agent = loopflow_execution::config::resolved_with_work_settings(
-        task.worktree.as_deref().unwrap_or(repo),
-        repo,
+        Some(task.worktree.as_deref().unwrap_or(repo)),
+        Some(repo),
         &reads.work_settings[&task.id],
+        None,
     )
     .and_then(|settings| loopflow_execution::config::Agent::parse(settings.config.agent()?));
     let provider = agent

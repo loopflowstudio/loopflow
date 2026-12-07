@@ -58,12 +58,25 @@ fn viewer_hold(store: &SqliteStore, task: &TaskId, now: i64) -> OpsResult<Option
     Ok(absent_since.map(ViewerHold::Absent))
 }
 
-fn reconcile(store: &SqliteStore, task: &TaskId) -> OpsResult<Option<TaskRetirement>> {
+pub(super) fn reconcile(store: &SqliteStore, task: &TaskId) -> OpsResult<Option<TaskRetirement>> {
     let now = now();
     let hold = viewer_hold(store, task, now)?;
     store
         .reconcile_task_retirement(task, now, hold)
         .map_err(task_error)
+}
+
+pub(super) fn retire_missing_checkout(
+    store: &SqliteStore,
+    intent: &TaskRetirement,
+) -> OpsResult<bool> {
+    if Path::new(&intent.checkout).try_exists()? {
+        return Ok(false);
+    }
+    store
+        .retirement_progress(intent, "retired", None)
+        .map_err(task_error)?;
+    Ok(true)
 }
 
 /// Task cleanup owns closure, including Tasks without a checkout and resumed
@@ -182,30 +195,26 @@ async fn sweep(store: &SharedStore, tasks: &[TaskId]) -> OpsResult<()> {
 }
 
 async fn advance(store: &SharedStore, task: &Task) -> OpsResult<()> {
-    close_conversations(&store.sqlite, &task.id)?;
-    let Some(intent) = reconcile(&store.sqlite, &task.id)? else {
-        return Ok(());
+    let intent = reconcile(&store.sqlite, &task.id)?;
+    let Some(intent) = intent.filter(|intent| intent.phase != "retired") else {
+        return close_conversations(&store.sqlite, &task.id);
     };
-    if intent.phase == "retired" {
+    // A path already gone needs no permission to delete, and there may be no
+    // repo, branch or settled delivery left to consult.
+    let released = retire_missing_checkout(&store.sqlite, &intent)?;
+    close_conversations(&store.sqlite, &task.id)?;
+    if released {
         return Ok(());
     }
     if intent.due_at.is_none_or(|due| due > now()) || intent.retry_at.is_some_and(|at| at > now()) {
         return Ok(());
     }
-    match super::task_work_status(store, task).await? {
-        WorkStatus::Abandoned => {
-            let repo = super::repository_for_task(store, task)?;
-            if !super::lifecycle::cleanup_abandoned(&repo, store, task, false).await? {
-                return Err(task_error("Retained checkout without unmerged delivery"));
-            }
-            store
-                .sqlite
-                .retirement_progress(&intent, "retired", None)
-                .map_err(task_error)?;
+    if intent.abandoned {
+        let repo = super::repository_for_task(store, task)?;
+        if super::lifecycle::cleanup_abandoned(&repo, store, task, Some(&intent), false).await? {
             return Ok(());
         }
-        WorkStatus::Done => {}
-        _ => return Ok(()),
+        return Err(task_error("Retained checkout without unmerged delivery"));
     }
     let checkout = Path::new(&intent.checkout);
     let _mutation = checkout

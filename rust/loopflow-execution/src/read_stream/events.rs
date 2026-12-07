@@ -62,6 +62,7 @@ impl Observer {
             // An unavailable reading cannot establish that a Task left the scope.
             members.extend(self.tasks.keys().cloned());
         }
+        store.exclude_repository_works(&mut members)?;
         let watched: HashSet<_> = members
             .iter()
             .cloned()
@@ -146,10 +147,7 @@ fn task_ids(value: &Value, tasks: &mut HashSet<TaskId>) -> Result<bool> {
     }
     for path in ["/task/id", "/task/task_id"] {
         if let Some(id) = value.pointer(path).and_then(Value::as_str) {
-            let work = WorkId::parse(id)?;
-            if !work.is_repository() {
-                tasks.insert(TaskId::from_raw(work.as_str()));
-            }
+            tasks.insert(TaskId::from_raw(WorkId::parse(id)?.as_str()));
         }
     }
     if let Some(items) = value.pointer("/tasks/items").and_then(Value::as_array) {
@@ -180,7 +178,7 @@ fn task_ids(value: &Value, tasks: &mut HashSet<TaskId>) -> Result<bool> {
 
 #[cfg(test)]
 mod tests {
-    use super::{task_ids, Observer};
+    use super::Observer;
     use crate::read_stream::events::SubscriptionEvent;
     use loopflow_model::durable::{Author, WorkRef};
     use loopflow_storage::sqlite::SqliteStore;
@@ -205,12 +203,24 @@ mod tests {
 
     #[test]
     fn reading_members_include_named_work_and_exclude_the_repository_root() {
-        let id = "11111111-1111-4111-8111-111111111111";
-        let body =
-            json!([{"task":{"id":id}}, {"task":{"id":"repo_11111111111111111111111111111111"}}]);
-        let mut tasks = std::collections::HashSet::new();
-        assert!(task_ids(&body, &mut tasks).unwrap());
-        assert_eq!(tasks, [TaskId::from_raw(id)].into_iter().collect());
+        let (_dir, store, _) = fixture();
+        let area = TaskId::from_raw("11111111-1111-1111-1111-111111111111");
+        let root = store.repository_id("/repo").unwrap().unwrap();
+        let unregistered = loopflow_model::durable::RepositoryId::new();
+        let body = json!([
+            {"task":{"id":area}},
+            {"task":{"id":root}},
+            {"task":{"id":unregistered}},
+        ]);
+        let mut observer = Observer::default();
+        observer.read(&store, &body).unwrap();
+        assert!(observer.tasks.contains_key(&area));
+        assert!(observer
+            .tasks
+            .contains_key(&TaskId::from_raw(unregistered.as_str())));
+        assert!(!observer
+            .tasks
+            .contains_key(&TaskId::from_raw(root.as_str())));
     }
 
     #[test]

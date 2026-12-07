@@ -110,7 +110,7 @@ fn contract(population: &Value) -> Value {
 }
 
 #[test]
-fn ordinary_task_comments_and_completion_preserve_live_graph_and_arrival() {
+fn ordinary_task_comments_and_completion_let_the_carrier_finish() {
     let _lock = crate::journal::test_env_lock();
     let path = std::env::var_os("PATH").unwrap();
     let mut keys: Vec<_> = std::env::vars_os()
@@ -206,13 +206,13 @@ fi
         crate::ops::task::task_complete(repo.path(), "FIX-1", None, None).unwrap();
         let completed = capture(&binary, repo.path(), home.path());
         assert_eq!(completed["status"]["execution"]["status"], "done");
-        assert_eq!(completed["status"]["execution"]["work"]["graph"], merged["status"]["execution"]["work"]["graph"]);
+        assert!(completed["status"]["execution"]["work"]["graph"].is_null());
         assert!(graph.child.try_wait().unwrap().is_none());
         assert!(repo.path().exists());
         fs::write(home.path().join("release"), "").unwrap();
         assert!(graph.child.wait().unwrap().success(), "{}", fs::read_to_string(&log_path).unwrap());
         let arrived = capture(&binary, repo.path(), home.path());
-        assert_eq!(arrived["status"]["execution"]["work"]["graph"]["position"], json!({"kind":"at", "step":"end"}));
+        assert!(arrived["status"]["execution"]["work"]["graph"].is_null());
         let db = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
         let completions: i64 = db.query_row("SELECT count(*) FROM task_events WHERE json_extract(kind_json,'$.kind')='completed'", [], |row| row.get(0)).unwrap();
         assert_eq!(completions, 1);

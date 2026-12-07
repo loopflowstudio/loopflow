@@ -853,7 +853,7 @@ fn task_delivery_preserves_execution_and_due_unstarted_tasks() {
 }
 
 #[test]
-fn composed_lifecycle_preserves_completion_before_graph_arrival() {
+fn composed_lifecycle_hides_the_run_but_retains_carrier_history() {
     use loopflow::lf::commands::waves::{DesktopTaskPane, RoadmapTask};
     let captures: serde_json::Value = serde_json::from_str(include_str!(
         "../../../tests/fixtures/dto/task_lifecycle.json"
@@ -873,20 +873,18 @@ fn composed_lifecycle_preserves_completion_before_graph_arrival() {
                 execution.status,
                 loopflow_execution::durable::TaskState::Done
             );
+            assert!(execution.work.graph.is_none());
         }
     }
     assert_eq!(
-        captures["merged"]["status"]["execution"]["work"]["graph"],
-        captures["completed"]["status"]["execution"]["work"]["graph"]
-    );
-    assert_eq!(
-        captures["completed"]["status"]["execution"]["work"]["graph"]["position"]["running"],
+        captures["merged"]["status"]["execution"]["work"]["graph"]["position"]["running"],
         true
     );
-    assert_eq!(
-        captures["arrived"]["status"]["execution"]["work"]["graph"]["position"],
-        serde_json::json!({"kind":"at","step":"end"})
-    );
+    let carrier = |phase: &str| &captures[phase]["status"]["graph_processes"][0]["entry"];
+    assert_eq!(carrier("completed")["id"], carrier("merged")["id"]);
+    assert_eq!(carrier("arrived")["id"], carrier("merged")["id"]);
+    assert_eq!(carrier("completed")["state"], "current");
+    assert_eq!(carrier("arrived")["state"], "completed");
 }
 
 #[test]

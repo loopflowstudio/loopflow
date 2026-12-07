@@ -779,6 +779,11 @@ fn config_explains_the_selected_work_even_outside_its_repository() {
     let store = open_ephemeral(&home.path().join("loopflow.db")).unwrap();
     let _server = MachineServer::start(env!("CARGO_BIN_EXE_lf"), home.path());
     let run = |directory: &Path, args: &[&str]| isolated_read(directory, home.path(), args, None);
+    let name = first.path().file_name().unwrap().to_str().unwrap();
+    assert_eq!(
+        run(first.path(), &["config", "get", "agent"]).trim(),
+        format!("{name}: no agent")
+    );
     let org = work::create(
         &store,
         &[

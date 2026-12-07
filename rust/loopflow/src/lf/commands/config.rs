@@ -91,11 +91,7 @@ pub fn declaration(
     } else {
         config::work_declaration(repo, address, options.local, key, edit)?
     };
-    match edit {
-        SettingEdit::Get => setting::print_declared(&saved, key, json),
-        SettingEdit::Set(value) => setting::print_saved(&saved, key, Some(value), json),
-        SettingEdit::Unset => setting::print_saved(&saved, key, None, json),
-    }
+    setting::print_declaration(&saved, repo, key, edit, json)
 }
 
 fn print_explanation(

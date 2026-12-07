@@ -14,16 +14,16 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use loopflow_model::contract::ConfigExplain;
-use loopflow_model::durable::{RepositoryId, TaskId};
+use loopflow_model::durable::TaskId;
 use loopflow_model::id::WorkId;
-use loopflow_storage::sqlite::{SqliteStore, WorkSettings};
+use loopflow_storage::sqlite::WorkSettings;
 
 use crate::config::catalog::Definition;
 use crate::config::files::{edit, Destination, ResolvedDestination};
 use crate::config::settings::{EffectiveSetting, ResolvedSettings};
 use crate::graph::Skill;
 use crate::repository::CanonicalRepo;
-use crate::store::{read_existing_registry, Store};
+use crate::store::read_existing_registry;
 use crate::work_context::WorkContextWalk;
 
 /// `config.catalog`: every typed setting, its schema and its policies.
@@ -99,15 +99,6 @@ pub struct Inspection {
     pub settings: BTreeMap<String, EffectiveSetting>,
 }
 
-/// The resolver selectors encoded before the preference key.
-fn target_options<'a>(prefix: &[&'a str]) -> (Option<&'a str>, Option<&'a str>, Option<&'a str>) {
-    match prefix {
-        ["skills", skill] => (Some(*skill), None, None),
-        ["graphs", graph, "steps", step] => (None, Some(*graph), Some(*step)),
-        _ => (None, None, None),
-    }
-}
-
 /// Resolve the same target and position as a launch at this destination.
 pub fn explain(destination: &Destination, key: &str) -> Result<ConfigExplain> {
     let repo = destination
@@ -130,31 +121,18 @@ pub fn explain_work(
     address: &str,
     key: &str,
 ) -> Result<(ConfigExplain, Option<WorkId>)> {
-    let current = crate::repository::containing(directory)?;
-    let store = read_existing_registry()?;
-    let id = select_work(store.as_ref(), current.as_ref(), address)?
-        .with_context(|| format!("Work {address:?} is not registered"))?;
-    let store = &store
-        .as_ref()
-        .expect("selected Work requires a registry")
-        .sqlite;
-    let lineage = settings_lineage(store, &id)?;
-    let repo = lineage.iter().find(|work| work.is_repository());
-    let (checkout, repository) = work_checkouts(
-        store,
-        directory,
-        current.as_ref(),
-        repo.and_then(|work| work.repository_id.as_ref()),
-    )?;
+    let work = SelectedWork::load(directory, address, false)?;
     let home = crate::store::lf_home_dir();
-    let (preference, skill) = explain_target(checkout.as_deref().unwrap_or(&home), key)?;
-    let missing = repo
-        .filter(|_| checkout.is_none())
-        .map(|work| work.id.clone());
+    let (preference, skill) = explain_target(work.checkout.as_deref().unwrap_or(&home), key)?;
+    let missing = work
+        .lineage
+        .iter()
+        .find(|item| item.is_repository() && work.checkout.is_none())
+        .map(|item| item.id.clone());
     let explained = crate::config::resolved_with_work_settings(
-        checkout.as_deref(),
-        repository.as_deref(),
-        &lineage,
+        work.checkout.as_deref(),
+        work.repository.as_deref(),
+        &work.lineage,
         skill.as_ref(),
     )?
     .explain(&preference, skill.as_ref())?;
@@ -162,21 +140,16 @@ pub fn explain_work(
 }
 
 fn explain_target(directory: &Path, key: &str) -> Result<(String, Option<Skill>)> {
-    use crate::config::{keys, settings};
-    let typed = keys::typed_key(key);
-    let parts: Vec<_> = typed.split('.').collect();
-    let preference = settings::preference_parts(&parts)?;
-    let targets = target_options(&parts[..parts.len() - preference.len()]);
-    let skill = match targets {
-        (Some(name), _, _) => Some(crate::graph::load_skill(name, directory)?),
-        (_, Some(graph), Some(step)) => {
-            let mut steps = graph_steps(directory, graph, Some(step))?;
+    let (preference, target) = ScopeTarget::from_key(key)?;
+    let skill = match target {
+        ScopeTarget::Step { graph, step } => {
+            let mut steps = graph_steps(directory, &graph, Some(&step))?;
             anyhow::ensure!(steps.len() == 1, "select one occurrence in {graph}");
             steps.pop()
         }
-        _ => None,
+        _ => target.skill(Some(directory))?,
     };
-    Ok((preference.join("."), skill))
+    Ok((preference, skill))
 }
 
 /// The same theme declaration read by the phone, with its exact slot for Desktop edits.
@@ -264,20 +237,6 @@ pub fn select_checkout_work(repo: &Path, address: &str) -> Result<WorkId> {
         .ok_or_else(|| anyhow::anyhow!("Work {address:?} is not registered in this repository"))
 }
 
-fn select_work(
-    store: Option<&Store>,
-    repo: Option<&CanonicalRepo>,
-    address: &str,
-) -> Result<Option<WorkId>> {
-    let channel = repo.map(ToString::to_string);
-    Ok(match store {
-        Some(store) => store
-            .sqlite
-            .select_work_anywhere(channel.as_deref(), address)?,
-        None => None,
-    })
-}
-
 pub fn work_label(id: &WorkId) -> String {
     if id == &WorkId::personal_root() {
         return "My Work".into();
@@ -293,37 +252,62 @@ pub fn work_label(id: &WorkId) -> String {
     }
 }
 
-fn settings_lineage(store: &SqliteStore, id: &WorkId) -> Result<Vec<WorkSettings>> {
-    let task = TaskId::from_raw(id.as_str());
-    store
-        .work_settings_for(&[&task])?
-        .remove(&task)
-        .with_context(|| format!("Work {id} is not registered"))
+struct SelectedWork {
+    lineage: Vec<WorkSettings>,
+    /// Tracked settings follow a linked checkout. Private settings belong to the registered path.
+    checkout: Option<PathBuf>,
+    repository: Option<PathBuf>,
 }
 
-/// Tracked defaults come from the current checkout when it represents the
-/// selected repository. Private defaults always come from its registered path.
-fn work_checkouts(
-    store: &SqliteStore,
-    directory: &Path,
-    current: Option<&CanonicalRepo>,
-    repository_id: Option<&RepositoryId>,
-) -> Result<(Option<PathBuf>, Option<PathBuf>)> {
-    let Some(id) = repository_id else {
-        return Ok((None, None));
-    };
-    let repository = store
-        .repository_path(id)?
-        .map(PathBuf::from)
-        .filter(|path| crate::observe::is_dir(path));
-    let checkout = match current.filter(|current| repository.as_deref() == Some(current.as_path()))
-    {
-        Some(current) if store.repository_id(&current.to_string())?.as_ref() == Some(id) => {
-            Some(directory.to_owned())
+impl SelectedWork {
+    fn load(directory: &Path, address: &str, import_legacy: bool) -> Result<Self> {
+        let current = crate::repository::containing(directory)?;
+        let channel = current.as_ref().map(ToString::to_string);
+        let select = || -> Result<_> {
+            let Some(store) = read_existing_registry()? else {
+                return Ok(None);
+            };
+            let id = store
+                .sqlite
+                .select_work_anywhere(channel.as_deref(), address)?;
+            Ok(id.map(|id| (store.sqlite, id)))
+        };
+        let mut selected = select()?;
+        if let Some(repo) = current.as_ref().filter(|_| import_legacy) {
+            if import_work_settings(repo, address, selected.as_ref().map(|(_, id)| id))? {
+                selected = select()?;
+            }
         }
-        _ => repository.clone(),
-    };
-    Ok((checkout, repository))
+        let (store, id) =
+            selected.with_context(|| format!("Work {address:?} is not registered"))?;
+        let task = TaskId::from_raw(id.as_str());
+        let lineage = store
+            .work_settings_for(&[&task])?
+            .remove(&task)
+            .with_context(|| format!("Work {id} is not registered"))?;
+        let repository_id = lineage.iter().find_map(|work| work.repository_id.as_ref());
+        let repository = match repository_id {
+            Some(id) => store
+                .repository_path(id)?
+                .map(PathBuf::from)
+                .filter(|path| crate::observe::is_dir(path)),
+            None => None,
+        };
+        let checkout = match current {
+            Some(repo)
+                if repository.as_deref() == Some(repo.as_path())
+                    && store.repository_id(&repo.to_string())?.as_ref() == repository_id =>
+            {
+                Some(directory.to_owned())
+            }
+            _ => repository.clone(),
+        };
+        Ok(Self {
+            lineage,
+            checkout,
+            repository,
+        })
+    }
 }
 
 fn work_address(
@@ -448,33 +432,13 @@ pub fn work_declaration(
     edit: SettingEdit<'_>,
 ) -> Result<Declaration> {
     if let Some(address) = address {
-        let current = crate::repository::containing(repo)?;
-        let mut store = read_existing_registry()?;
-        let mut id = select_work(store.as_ref(), current.as_ref(), address)?;
-        if edit.is_write() {
-            if let Some(current) = &current {
-                if import_work_settings(current, address, id.as_ref())? {
-                    store = read_existing_registry()?;
-                    id = select_work(store.as_ref(), Some(current), address)?;
-                }
-            }
-        }
-        let id = id.with_context(|| format!("Work {address:?} is not registered"))?;
-        let store = &store
-            .as_ref()
-            .expect("selected Work requires a registry")
-            .sqlite;
-        let mut lineage = settings_lineage(store, &id)?;
-        let (checkout, _) = work_checkouts(
-            store,
-            repo,
-            current.as_ref(),
-            lineage.iter().find_map(|work| work.repository_id.as_ref()),
-        )?;
-        let saved = lineage
+        let mut work = SelectedWork::load(repo, address, edit.is_write())?;
+        let saved = work
+            .lineage
             .pop()
             .expect("the Work settings include their owner");
-        let destination = work_address(checkout.as_deref(), Some(&saved), local)?;
+        let id = saved.id.clone();
+        let destination = work_address(work.checkout.as_deref(), Some(&saved), local)?;
         return if local {
             file_declaration(destination, key, edit)
         } else {

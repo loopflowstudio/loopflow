@@ -1343,7 +1343,7 @@ fn apply_records(
                         rank_changes.insert(id);
                     }
                 }
-                if work_records::apply_work(conn, repo, id, &fields, origin)? {
+                if work_records::apply_work(conn, repo, id, &fields, origin)?.is_none() {
                     created.push(id);
                 }
             }

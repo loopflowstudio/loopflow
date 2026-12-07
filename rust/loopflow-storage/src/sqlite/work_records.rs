@@ -286,16 +286,17 @@ pub(super) fn settings_lineages(
             FROM lineage l CROSS JOIN tasks t ON t.id=l.parent WHERE l.depth<64
          ), named_lineage AS (
             SELECT l.root,l.id,l.depth,l.repository,t.short_name,
+                   CASE WHEN l.id=l.repository THEN l.repository END AS repository_work,
                    group_concat(CASE WHEN l.repository IS NOT NULL THEN t.short_name END,'/')
                        OVER (PARTITION BY l.root ORDER BY l.depth DESC) AS path
             FROM lineage l CROSS JOIN tasks t ON t.id=l.id
          )
          SELECT l.root,l.id,l.short_name,s.key,s.value_json,s.cleared_at,{LEGACY_IMPORTED},
-                l.depth,0 AS machine_local,CASE WHEN l.id=l.repository THEN l.repository END
+                l.depth,0 AS machine_local,l.repository_work
          FROM named_lineage l LEFT JOIN work_settings s ON s.work_id=l.id
          UNION ALL
          SELECT l.root,l.id,l.short_name,s.key,s.value_json,NULL,{LEGACY_IMPORTED},
-                l.depth,1,CASE WHEN l.id=l.repository THEN l.repository END
+                l.depth,1,l.repository_work
          FROM named_lineage l CROSS JOIN local_work_settings s ON s.work_id=l.id
          ORDER BY 1,8 DESC,9,4"
     ))?;
@@ -699,31 +700,28 @@ pub(super) fn save_work(
             })?
         }
     };
-    let before = match read(conn, "tasks", id.as_str()) {
-        Ok(fields) => fields,
-        Err(StoreError::NotFound) => Vec::new(),
-        Err(error) => return Err(error),
-    };
-    let created = apply_work(conn, &repo, id.as_str(), fields, WriteOrigin::Local)?;
-    if repo != PERSONAL_CHANNEL {
-        queue_work_changes(conn, id.as_str(), fields, &before, created, tracker)?;
+    let previous = apply_work(conn, &repo, id.as_str(), fields, WriteOrigin::Local)?;
+    if let Some(before) = previous.filter(|_| repo != PERSONAL_CHANNEL) {
+        queue_work_changes(conn, id.as_str(), fields, &before, tracker)?;
     }
     Ok(())
 }
 
+/// Returns the previous fields of existing Work, or None on creation.
 pub(super) fn apply_work(
     conn: &Connection,
     repo: &str,
     id: &str,
     fields: &[PlanField],
     origin: WriteOrigin,
-) -> StoreResult<bool> {
+) -> StoreResult<Option<Vec<PlanField>>> {
     use PlanField::*;
-    let before = match read(conn, "tasks", id) {
-        Ok(fields) => fields,
-        Err(StoreError::NotFound) => Vec::new(),
+    let previous = match read(conn, "tasks", id) {
+        Ok(fields) => Some(fields),
+        Err(StoreError::NotFound) => None,
         Err(error) => return Err(error),
     };
+    let before = previous.as_deref().unwrap_or_default();
     use super::plan_carriers::PERSONAL_CHANNEL;
     let repository = if repo == PERSONAL_CHANNEL {
         None
@@ -731,7 +729,7 @@ pub(super) fn apply_work(
         Some(super::repositories::repository_id_in(conn, repo)?.ok_or(StoreError::NotFound)?)
     };
     let repository_id = repository.as_ref().map(|id| id.as_str());
-    let created = before.is_empty();
+    let created = previous.is_none();
     // Registration has already created any Repository Work. The selected
     // identity authorizes this write, while the row determines its role.
     let repo_root = if created {
@@ -875,11 +873,13 @@ pub(super) fn apply_work(
     }
     if created || !changed.is_empty() {
         super::plan_carriers::record_change(conn, "tasks", id, &changed, origin, created)?;
-        if let (Some(_), WriteOrigin::Spoke(Some(tracker))) = (&repository, origin) {
-            queue_work_changes(conn, id, fields, &before, created, Some(tracker))?;
+        if let (Some(_), Some(before), WriteOrigin::Spoke(Some(tracker))) =
+            (&repository, &previous, origin)
+        {
+            queue_work_changes(conn, id, fields, before, Some(tracker))?;
         }
     }
-    Ok(created)
+    Ok(previous)
 }
 
 // The Task/Project readers and tracker adapters still use these columns
@@ -929,12 +929,8 @@ fn queue_work_changes(
     id: &str,
     fields: &[PlanField],
     before: &[PlanField],
-    created: bool,
     tracker: Option<crate::planning_sync::TrackerKind>,
 ) -> StoreResult<()> {
-    if created {
-        return Ok(());
-    }
     let project = project_handle("?1");
     let project: Option<String> = conn
         .prepare_cached(&format!("SELECT {project}"))?

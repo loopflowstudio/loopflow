@@ -1,87 +1,78 @@
 <h1>Concept review: the capture-reader migration gate</h1>
-<p>Area: <code>scripts/check_migrations.py</code>, the CI gate over candidate SQLite migrations, for the setup where one Machine installs a new <code>lf</code> and migrates <code>~/.lf/loopflow.db</code> while an older <code>lf</code> process still owns a live Chat. This is a plan review. No code exists on the branch yet.</p>
-<p><strong>Decision: the plan is ready to implement after three fixes, which are already applied to <code>.lf/scratch/plan.md</code>.</strong> The core mechanism works on real history. During this review a scratch script replayed <code>origin/main</code> to just before the December migration, seeded one capture, and applied the committed SQL:</p>
-<pre>old lookup before: (session_0123…, 42, session_0123…, 42)
-old lookup after : []                      ← the stranded Chat
-new lookup after : (session_0123…, 42, session_0123…, 42)
-_compare         : drops=[]  breaks=[]     ← why schema-only CI passed</pre>
+<p>Area: <code>scripts/check_migrations.py</code>, the CI gate over candidate SQLite migrations, for the setup where one Machine installs a new <code>lf</code> and migrates <code>~/.lf/loopflow.db</code> while an older <code>lf</code> process still owns a live Chat. This is a built review of <code>489486ee17</code>, three commits over <code>origin/main</code>.</p>
+<p><strong>Decision: advance.</strong> The code carries one concept in one value, the plan's fixes from the first review are all built, and the acceptance demo ran here:</p>
+<pre>$ uv run --managed-python python scripts/check_migrations.py
+capture lookup ok: session_inputs by receipt_key
+no unmerged migration</pre>
+<p>The real-history December result, recorded once in <code>.lf/scratch/december-capture-replay.txt</code> for the PR description:</p>
+<pre>single_writer_run_session_steer_move.sql (SQLite 3.50.4)
+old lookup: []                                   ← the stranded Chat
+new lookup: [('session_0123…', 42, 'session_0123…', 42)]
+drops=[], breaks=[]                              ← why schema-only CI passed</pre>
+<p>The plan has no <code>## Review targets</code> section, so the bar here is the plan's outcome and demo.</p>
 
-<h2>Domain concepts against the plan</h2>
+<h2>Domain concepts against the code</h2>
 <table>
-<tr><th>Domain concept</th><th>In the first plan</th><th>Verdict</th></tr>
-<tr><td>The supported reader: the query an older, still-running <code>lf</code> uses to find which Session owns a capture</td><td><code>SESSION_INPUTS_LOOKUP</code>, a Python copy of the SQL in <code>session_for_artifact</code></td><td>Matches. The copy can go stale; see finding 5.</td></tr>
-<tr><td>How long that reader is supported</td><td>A new <code>retired_by(drops)</code> rule, plus a skip when the tables are missing</td><td>Mismatch. A second lifecycle beside the staged contract, with a silent off state. Finding 1.</td></tr>
-<tr><td>Applying a migration the way a real store does</td><td>Foreign-key handling added only around candidate migrations in <code>_check_staging</code></td><td>Split owner. Finding 3.</td></tr>
-<tr><td>Proof the gate works on the real schema</td><td><code>--verify-capture-probe</code>, a flag that replays December and an additive case</td><td>A test shaped as a production flag. Finding 2.</td></tr>
-<tr><td>The reader the branch itself ships</td><td>Not in the gate</td><td>Correct. The branch's Rust migration test owns it. Finding 4.</td></tr>
+<tr><th>Domain concept</th><th>In the code</th><th>Verdict</th></tr>
+<tr><td>The supported reader: the query an older, still-running <code>lf</code> uses to find which Session owns a capture</td><td><code>SUPPORTED_CAPTURE_LOOKUP</code>, one <code>CaptureLookup(name, seed_sql, query)</code></td><td>Matches. It is a hand copy of Rust SQL; deferred finding 1.</td></tr>
+<tr><td>How long that reader is supported</td><td>Nothing new. <code>_check_contract</code> decides the drop; the contract PR repins the constant</td><td>Matches. One lifecycle, no silent off state: a drop without a repin fails as "the lookup no longer runs" (tested).</td></tr>
+<tr><td>Applying a migration the way a real store does</td><td><code>_apply</code>: foreign keys off, run, <code>foreign_key_check</code>, restore</td><td>Matches <code>_migration_transaction</code>. One owner for every replay.</td></tr>
+<tr><td>Proof the gate works on the real schema</td><td><code>main()</code> replays whenever <code>origin/main</code> is present; no flag</td><td>Matches. This branch has no migration and still seeded the real canonical triggers.</td></tr>
+<tr><td>The reader the branch itself ships</td><td>Not in the gate; <code>MIGRATIONS.md</code> points to <code>migration_runner.rs</code></td><td>Correct split.</td></tr>
 </table>
 
-<h2>Biggest mismatch: the reader's support window had two owners</h2>
-<p>The staged contract already answers "when may this table go": an expand step, 30 days, a <code>-- leaving:</code> mark, an export. The first plan added a second answer inside the probe.</p>
+<h2>Biggest mismatch, now closed: the reader's support window had two owners</h2>
 <lf-component name="before-after">
 <div slot="before">
-<p><strong>First plan</strong></p>
+<p><strong>First plan (never built)</strong></p>
 <pre>CaptureLookup(name, relation, columns, query, seed_sql)
 CaptureSeed(session_id, receipt_key, seq)
-
-# skip the post-migration lookup when
-#   drops passed _check_contract AND
-#   lookup.retired_by(drops)
-# skip the whole probe when `before` lacks
-#   agent_sessions or session_inputs</pre>
-<p>The day the aged contract drops <code>session_inputs</code>, the lookup is skipped. On every later branch <code>before</code> has no <code>session_inputs</code>, so the probe skips again, with no output, for good. The gate would stop checking and nobody would be told.</p>
+retired_by(drops)          # skip after an aged drop
+--verify-capture-probe     # a test shaped as a flag</pre>
+<p>After the contract dropped <code>session_inputs</code> the probe would have skipped on every later branch, with no output.</p>
 </div>
 <div slot="after">
-<p><strong>Plan now (proposed, not built)</strong></p>
+<p><strong>Built</strong></p>
 <pre>CaptureLookup(name, seed_sql, query)
 SUPPORTED_CAPTURE_LOOKUP = CaptureLookup(…)
-
-# probe runs whenever `before` has agent_sessions
-# no retirement rule, no relation/columns fields</pre>
-<p>The contract that drops the relation repins <code>SUPPORTED_CAPTURE_LOOKUP</code> to the reader that replaced it, in the same diff. <code>_check_contract</code> alone decides whether the drop is allowed. The seed then writes the new relation, which the expand step created 30 days earlier, so the probe keeps running. A drop without a repin fails with "the lookup no longer runs".</p>
+_verify_capture(conn, lookup, migration)</pre>
+<p>The probe runs whenever the replayed store has <code>agent_sessions</code>. The staged contract is the only retirement rule.</p>
 </div>
 </lf-component>
-<p>The contract check the probe leans on, unchanged:</p>
-<lf-file path="scripts/check_migrations.py" lines="513-545"></lf-file>
-<p>One real case to follow: LOO-1264, the capture-storage redesign. Its expand PR adds the new table and marks <code>-- leaving: session_inputs</code>. The pin stays on <code>session_inputs</code>, so the expand must keep those rows readable. Thirty days later its contract PR drops <code>session_inputs</code> and changes the one constant. A reviewer sees both in one diff.</p>
+<p>The value and its five named failures:</p>
+<lf-diff path="scripts/check_migrations.py" lines="72-101"></lf-diff>
+<lf-diff path="scripts/check_migrations.py" lines="439-456"></lf-diff>
+<p>Where it runs: once on <code>origin/main</code>'s schema, then after each candidate, after the schema and contract checks.</p>
+<lf-diff path="scripts/check_migrations.py" lines="548-592"></lf-diff>
+<p>One real case to follow: LOO-1264, the capture-storage redesign. Its expand PR adds the new table and marks <code>-- leaving: session_inputs</code>; the pin stays on <code>session_inputs</code>, so those rows must stay readable or the PR fails naming the migration. Thirty days later the contract PR drops the table and changes the one constant in the same diff. <code>test_a_capture_contract_needs_staging_and_a_repin</code> and <code>test_an_aged_contract_with_a_repinned_lookup_passes</code> walk exactly that.</p>
+
+<h2>What the probe stands for</h2>
+<p>The released reader resolves the owner through <code>session_inputs.receipt_key</code>, then reads the Session joined to its current capture:</p>
+<lf-file path="rust/loopflow-storage/src/sqlite/sessions.rs" lines="1874-1883"></lf-file>
+<p>The pin checks the two facts that query depends on that <code>_compare</code> cannot see: the receipt key still names one <code>(session_id, seq)</code>, and that Session's <code>current_capture</code> still points at it. Columns the wider <code>SESSION_SELECT</code> reads are covered by the existing schema comparison.</p>
 
 <h2>Findings</h2>
+<p>None meets the bar for another implement pass. All are in <code>plan.md</code> under Deferred findings for <code>ship-review</code>.</p>
 
-<lf-component name="decision" id="f1" title="1. Retire the lookup by repinning in the contract PR" recommendation="Fix here">
-<p><em>This work. Applied to the plan.</em> Removes <code>retired_by</code>, <code>CaptureSeed</code>, and two fields. The brief says to "use the existing staged contract to retire support for old lookup paths"; this reads that literally. The trade: nothing mechanical stops an early repin, so it relies on review of a one-line change in the gate file. The first plan had the same exposure, since the constant was editable there too. Recorded as assumption 1 in <code>questions.md</code>.</p>
+<lf-component name="decision" id="f1" title="1. The pin is a hand copy of Rust SQL" recommendation="File Task">
+<p><em>Separate outcome, about a day, touches Rust.</em> About ten statements in <code>sqlite/sessions.rs</code> read captures by <code>receipt_key</code>. A reader change with no migration leaves the pin stale. The derived form keeps the lookup in one <code>.sql</code> file that Rust includes and the gate runs every version of it from the last <code>STAGING_DAYS</code> of <code>origin/main</code>; that removes the pin and the repin. Fits LOO-1264.</p>
 </lf-component>
 
-<lf-component name="decision" id="f2" title="2. Run the probe on every CI run; drop the --verify-capture-probe flag" recommendation="Fix here">
-<p><em>This work. Applied to the plan.</em> Today the replay only happens when a branch carries an unmerged migration:</p>
-<lf-file path="scripts/check_migrations.py" lines="578-581"></lf-file>
-<p>So this Task's own PR, and any later PR that edits the probe, would never seed the real schema in CI. The flag existed to cover that. Replaying whenever <code>origin/main</code> is present costs 2.2s (measured) and needs no flag and no <code>ci.yml</code> change.</p>
-<p>What this gives up: the first plan re-proved the real December result on every CI run (about 5s, 152 migrations). December's SQL is immutable, so only the probe can regress, and the synthetic December-shape test covers that in shallow <code>python-test</code>. The real-history result above goes in the PR description once. If you want it standing in CI, it is one more replay in <code>migration-check</code>. Assumption 2 in <code>questions.md</code>.</p>
+<lf-component name="decision" id="f2" title="2. Only capture ownership is probed" recommendation="Drop">
+<p><em>Note.</em> <code>started</code> and <code>observed</code> rows that move while shapes survive are the same class of miss. Out of scope by the brief; no incident points there.</p>
 </lf-component>
 
-<lf-component name="decision" id="f3" title="3. One owner for 'apply like the production runner'" recommendation="Fix here">
-<p><em>This work. Applied to the plan.</em> The first plan's foreign-key claim is correct, and I confirmed it: the replay connection has <code>foreign_keys = 1</code> (set by <code>0.12.4.001_release.sql</code>), and December's table rebuild fails with <code>FOREIGN KEY constraint failed</code> on a seeded store. The production runner turns enforcement off for the migration and validates afterwards:</p>
-<lf-file path="rust/loopflow-storage/src/migration_runner.rs" lines="369-376"></lf-file>
-<p>The gate has never matched this, and it went unnoticed because every replay ran on an empty store. The fix belongs in <code>_apply</code>, for every replay, not in <code>_check_staging</code> for candidates only:</p>
-<lf-file path="scripts/check_migrations.py" lines="384-391"></lf-file>
+<lf-component name="decision" id="f3" title="3. Candidates now apply over a store with one row, under the runner's foreign-key rules" recommendation="Drop">
+<p><em>Note, intended.</em> Every replay now runs <code>foreign_key_check</code> after each migration, and candidates run over the seeded Session. A migration that only worked on an empty store (the December rebuild failed with <code>FOREIGN KEY constraint failed</code> until enforcement was turned off the way the runner does) now behaves in CI as it does on a real store. Worth one line in the PR description so a surprised author knows where a new failure comes from.</p>
 </lf-component>
 
-<lf-component name="decision" id="f4" title="4. The gate checks the old reader; the Rust migration test checks the new one" recommendation="Drop">
-<p><em>Note, no change.</em> The design asks for both lookups to resolve. Python cannot know the query the branch's Rust will run, so the gate holds the older reader and the branch's seeded test in <code>migration_runner.rs</code> holds the new one. December had that Rust test (<code>session_inputs_take_the_captures_and_keep_every_reference_to_them</code>). It seeded the right rows and asserted only the new reader, which is the gap this Task closes from the other side. The plan now says this in its Model section.</p>
-</lf-component>
-
-<lf-component name="decision" id="f5" title="5. The pin is a hand copy of Rust SQL" recommendation="File Task">
-<p><em>Separate outcome, about a day, touches Rust.</em> The reader the pin stands for:</p>
-<lf-file path="rust/loopflow-storage/src/sqlite/sessions.rs" lines="1874-1883"></lf-file>
-<p>About ten statements in this file read captures by <code>receipt_key</code>. If one changes without a migration, the pin is stale and a later migration can break the real reader while the gate passes. A derived form: keep the lookup in one <code>.sql</code> file that Rust includes, and have the gate run every version of that file from the last <code>STAGING_DAYS</code> of <code>origin/main</code>. That removes the pin and the repin from finding 1. LOO-1264 is the natural place. In the plan under Deferred findings.</p>
-</lf-component>
-
-<lf-component name="decision" id="f6" title="6. Only capture ownership is probed" recommendation="Drop">
-<p><em>Note.</em> <code>started</code> and <code>observed</code> rows that move while shapes survive are the same class of miss. The brief puts broader comparison out of scope, and no real incident points there yet.</p>
+<lf-component name="decision" id="f4" title="4. A stale pin is reported as 'origin/main broke capture lookup'" recommendation="Drop">
+<p><em>Nit.</em> The base check reuses the per-migration message with <code>origin/main</code> as the name. It can only fire when the pin and <code>origin/main</code> disagree (a bad repin, or a seed that the canonical triggers reject), where "broke" points at the wrong party. The seed-failure path already has its own message. Cosmetic.</p>
 </lf-component>
 
 <h2>Open questions</h2>
 <ol>
-<li><strong>Standing December replay in CI?</strong> Recommended: no (finding 2). Say so if you want the real-history check on every run.</li>
-<li><strong>Repin by review?</strong> Recommended: yes for now, with finding 5 as the structural answer later.</li>
+<li><strong>Standing December replay in CI?</strong> Assumed no (<code>questions.md</code> 2): the synthetic December-shape test guards the probe, the real-history result is shown once. One more replay, about 2.5s, if wanted.</li>
+<li><strong>Repin by review?</strong> Assumed yes for now, with finding 1 as the structural answer.</li>
 </ol>
 <p>Nothing here is irreversible. No schema, wire format, or committed migration changes.</p>

@@ -848,195 +848,152 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <body>
 <main class="lf-page">
 <h1>Concept review: the capture-reader migration gate</h1>
-<p>Area: <code>scripts/check_migrations.py</code>, the CI gate over candidate SQLite migrations, for the setup where one Machine installs a new <code>lf</code> and migrates <code>~/.lf/loopflow.db</code> while an older <code>lf</code> process still owns a live Chat. This is a plan review. No code exists on the branch yet.</p>
-<p><strong>Decision: the plan is ready to implement after three fixes, which are already applied to <code>.lf/scratch/plan.md</code>.</strong> The core mechanism works on real history. During this review a scratch script replayed <code>origin/main</code> to just before the December migration, seeded one capture, and applied the committed SQL:</p>
-<pre>old lookup before: (session_0123…, 42, session_0123…, 42)
-old lookup after : []                      ← the stranded Chat
-new lookup after : (session_0123…, 42, session_0123…, 42)
-_compare         : drops=[]  breaks=[]     ← why schema-only CI passed</pre>
+<p>Area: <code>scripts/check_migrations.py</code>, the CI gate over candidate SQLite migrations, for the setup where one Machine installs a new <code>lf</code> and migrates <code>~/.lf/loopflow.db</code> while an older <code>lf</code> process still owns a live Chat. This is a built review of <code>489486ee17</code>, three commits over <code>origin/main</code>.</p>
+<p><strong>Decision: advance.</strong> The code carries one concept in one value, the plan's fixes from the first review are all built, and the acceptance demo ran here:</p>
+<pre>$ uv run --managed-python python scripts/check_migrations.py
+capture lookup ok: session_inputs by receipt_key
+no unmerged migration</pre>
+<p>The real-history December result, recorded once in <code>.lf/scratch/december-capture-replay.txt</code> for the PR description:</p>
+<pre>single_writer_run_session_steer_move.sql (SQLite 3.50.4)
+old lookup: []                                   ← the stranded Chat
+new lookup: [('session_0123…', 42, 'session_0123…', 42)]
+drops=[], breaks=[]                              ← why schema-only CI passed</pre>
+<p>The plan has no <code>## Review targets</code> section, so the bar here is the plan's outcome and demo.</p>
 
-<h2>Domain concepts against the plan</h2>
+<h2>Domain concepts against the code</h2>
 <table>
-<tr><th>Domain concept</th><th>In the first plan</th><th>Verdict</th></tr>
-<tr><td>The supported reader: the query an older, still-running <code>lf</code> uses to find which Session owns a capture</td><td><code>SESSION_INPUTS_LOOKUP</code>, a Python copy of the SQL in <code>session_for_artifact</code></td><td>Matches. The copy can go stale; see finding 5.</td></tr>
-<tr><td>How long that reader is supported</td><td>A new <code>retired_by(drops)</code> rule, plus a skip when the tables are missing</td><td>Mismatch. A second lifecycle beside the staged contract, with a silent off state. Finding 1.</td></tr>
-<tr><td>Applying a migration the way a real store does</td><td>Foreign-key handling added only around candidate migrations in <code>_check_staging</code></td><td>Split owner. Finding 3.</td></tr>
-<tr><td>Proof the gate works on the real schema</td><td><code>--verify-capture-probe</code>, a flag that replays December and an additive case</td><td>A test shaped as a production flag. Finding 2.</td></tr>
-<tr><td>The reader the branch itself ships</td><td>Not in the gate</td><td>Correct. The branch's Rust migration test owns it. Finding 4.</td></tr>
+<tr><th>Domain concept</th><th>In the code</th><th>Verdict</th></tr>
+<tr><td>The supported reader: the query an older, still-running <code>lf</code> uses to find which Session owns a capture</td><td><code>SUPPORTED_CAPTURE_LOOKUP</code>, one <code>CaptureLookup(name, seed_sql, query)</code></td><td>Matches. It is a hand copy of Rust SQL; deferred finding 1.</td></tr>
+<tr><td>How long that reader is supported</td><td>Nothing new. <code>_check_contract</code> decides the drop; the contract PR repins the constant</td><td>Matches. One lifecycle, no silent off state: a drop without a repin fails as "the lookup no longer runs" (tested).</td></tr>
+<tr><td>Applying a migration the way a real store does</td><td><code>_apply</code>: foreign keys off, run, <code>foreign_key_check</code>, restore</td><td>Matches <code>_migration_transaction</code>. One owner for every replay.</td></tr>
+<tr><td>Proof the gate works on the real schema</td><td><code>main()</code> replays whenever <code>origin/main</code> is present; no flag</td><td>Matches. This branch has no migration and still seeded the real canonical triggers.</td></tr>
+<tr><td>The reader the branch itself ships</td><td>Not in the gate; <code>MIGRATIONS.md</code> points to <code>migration_runner.rs</code></td><td>Correct split.</td></tr>
 </table>
 
-<h2>Biggest mismatch: the reader's support window had two owners</h2>
-<p>The staged contract already answers "when may this table go": an expand step, 30 days, a <code>-- leaving:</code> mark, an export. The first plan added a second answer inside the probe.</p>
+<h2>Biggest mismatch, now closed: the reader's support window had two owners</h2>
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<p><strong>First plan</strong></p>
+<p><strong>First plan (never built)</strong></p>
 <pre>CaptureLookup(name, relation, columns, query, seed_sql)
 CaptureSeed(session_id, receipt_key, seq)
-
-# skip the post-migration lookup when
-#   drops passed _check_contract AND
-#   lookup.retired_by(drops)
-# skip the whole probe when `before` lacks
-#   agent_sessions or session_inputs</pre>
-<p>The day the aged contract drops <code>session_inputs</code>, the lookup is skipped. On every later branch <code>before</code> has no <code>session_inputs</code>, so the probe skips again, with no output, for good. The gate would stop checking and nobody would be told.</p>
+retired_by(drops)          # skip after an aged drop
+--verify-capture-probe     # a test shaped as a flag</pre>
+<p>After the contract dropped <code>session_inputs</code> the probe would have skipped on every later branch, with no output.</p>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<p><strong>Plan now (proposed, not built)</strong></p>
+<p><strong>Built</strong></p>
 <pre>CaptureLookup(name, seed_sql, query)
 SUPPORTED_CAPTURE_LOOKUP = CaptureLookup(…)
-
-# probe runs whenever `before` has agent_sessions
-# no retirement rule, no relation/columns fields</pre>
-<p>The contract that drops the relation repins <code>SUPPORTED_CAPTURE_LOOKUP</code> to the reader that replaced it, in the same diff. <code>_check_contract</code> alone decides whether the drop is allowed. The seed then writes the new relation, which the expand step created 30 days earlier, so the probe keeps running. A drop without a repin fails with "the lookup no longer runs".</p>
+_verify_capture(conn, lookup, migration)</pre>
+<p>The probe runs whenever the replayed store has <code>agent_sessions</code>. The staged contract is the only retirement rule.</p>
 
   </div>
 </div>
 
-<p>The contract check the probe leans on, unchanged:</p>
-<div class="lf-codeblock" data-path="scripts/check_migrations.py"><div class="lf-codeblock-header"><span class="lf-codeblock-path">scripts/check_migrations.py:513-545</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="513"><td class="lf-ln lf-ln-single">513</td><td>def _check_contract(</td></tr>
-<tr class="lf-code-row" data-line="514"><td class="lf-ln lf-ln-single">514</td><td>    name: str, sql: str, drops: list[str], catalog: Catalog, active: ActiveMarks</td></tr>
-<tr class="lf-code-row" data-line="515"><td class="lf-ln lf-ln-single">515</td><td>) -&gt; None:</td></tr>
-<tr class="lf-code-row" data-line="516"><td class="lf-ln lf-ln-single">516</td><td>    &quot;&quot;&quot;A contract names an aged expand step, exports, and drops only what that step superseded.&quot;&quot;&quot;</td></tr>
-<tr class="lf-code-row" data-line="517"><td class="lf-ln lf-ln-single">517</td><td>    dropped = &quot;, &quot;.join(drops)</td></tr>
-<tr class="lf-code-row" data-line="518"><td class="lf-ln lf-ln-single">518</td><td>    expand = EXPAND_MARKER.search(sql)</td></tr>
-<tr class="lf-code-row" data-line="519"><td class="lf-ln lf-ln-single">519</td><td>    if not expand:</td></tr>
-<tr class="lf-code-row" data-line="520"><td class="lf-ln lf-ln-single">520</td><td>        _fail(</td></tr>
-<tr class="lf-code-row" data-line="521"><td class="lf-ln lf-ln-single">521</td><td>            f&quot;{name} drops {dropped} without naming its expand step. Destructive change is&quot;</td></tr>
-<tr class="lf-code-row" data-line="522"><td class="lf-ln lf-ln-single">522</td><td>            f&quot; staged: expand (merge the new shape), wait {STAGING_DAYS} days for older lf to&quot;</td></tr>
-<tr class="lf-code-row" data-line="523"><td class="lf-ln lf-ln-single">523</td><td>            &quot; exit, export and drop. Add `-- expand: &lt;migration&gt;` and `-- exports: &lt;where&gt;`&quot;</td></tr>
-<tr class="lf-code-row" data-line="524"><td class="lf-ln lf-ln-single">524</td><td>        )</td></tr>
-<tr class="lf-code-row" data-line="525"><td class="lf-ln lf-ln-single">525</td><td>    exports = EXPORTS_MARKER.search(sql)</td></tr>
-<tr class="lf-code-row" data-line="526"><td class="lf-ln lf-ln-single">526</td><td>    if not exports:</td></tr>
-<tr class="lf-code-row" data-line="527"><td class="lf-ln lf-ln-single">527</td><td>        _fail(</td></tr>
-<tr class="lf-code-row" data-line="528"><td class="lf-ln lf-ln-single">528</td><td>            f&quot;{name} drops {dropped} without `-- exports: &lt;where&gt;` naming where its preflight&quot;</td></tr>
-<tr class="lf-code-row" data-line="529"><td class="lf-ln lf-ln-single">529</td><td>            &quot; writes that data before the SQL runs (settings-cutover.json is the template)&quot;</td></tr>
-<tr class="lf-code-row" data-line="530"><td class="lf-ln lf-ln-single">530</td><td>        )</td></tr>
-<tr class="lf-code-row" data-line="531"><td class="lf-ln lf-ln-single">531</td><td>    step = expand.group(1)</td></tr>
-<tr class="lf-code-row" data-line="532"><td class="lf-ln lf-ln-single">532</td><td>    expand_file = catalog.file_of(step)</td></tr>
-<tr class="lf-code-row" data-line="533"><td class="lf-ln lf-ln-single">533</td><td>    if expand_file is None:</td></tr>
-<tr class="lf-code-row" data-line="534"><td class="lf-ln lf-ln-single">534</td><td>        _fail(f&quot;{name} names expand step {step!r}, which is not on origin/main&quot;)</td></tr>
-<tr class="lf-code-row" data-line="535"><td class="lf-ln lf-ln-single">535</td><td>    if expand_file not in catalog.added:</td></tr>
-<tr class="lf-code-row" data-line="536"><td class="lf-ln lf-ln-single">536</td><td>        _fail(f&quot;{expand_file} has no first-parent commit on origin/main&quot;)</td></tr>
-<tr class="lf-code-row" data-line="537"><td class="lf-ln lf-ln-single">537</td><td>    merged_at = catalog.added[expand_file]</td></tr>
-<tr class="lf-code-row" data-line="538"><td class="lf-ln lf-ln-single">538</td><td>    age = dt.datetime.now(dt.timezone.utc) - merged_at</td></tr>
-<tr class="lf-code-row" data-line="539"><td class="lf-ln lf-ln-single">539</td><td>    if age &lt; dt.timedelta(days=STAGING_DAYS):</td></tr>
-<tr class="lf-code-row" data-line="540"><td class="lf-ln lf-ln-single">540</td><td>        _fail(</td></tr>
-<tr class="lf-code-row" data-line="541"><td class="lf-ln lf-ln-single">541</td><td>            f&quot;{name} contracts {step}, which merged {age.days} days ago; its contract clears on&quot;</td></tr>
-<tr class="lf-code-row" data-line="542"><td class="lf-ln lf-ln-single">542</td><td>            f&quot; {drop_after(merged_at):%Y-%m-%d} ({STAGING_DAYS} days)&quot;</td></tr>
-<tr class="lf-code-row" data-line="543"><td class="lf-ln lf-ln-single">543</td><td>        )</td></tr>
-<tr class="lf-code-row" data-line="544"><td class="lf-ln lf-ln-single">544</td><td>    expand_marks = _marks(expand_file, catalog.files[expand_file].decode())</td></tr>
-<tr class="lf-code-row" data-line="545"><td class="lf-ln lf-ln-single">545</td><td>    if any(verb == &quot;leaving&quot; for verb, _ in expand_marks):</td></tr>
+<p>The value and its five named failures:</p>
+<div class="lf-codeblock" data-path="scripts/check_migrations.py"><div class="lf-codeblock-header"><span class="lf-codeblock-path">scripts/check_migrations.py:72-101</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -67,6 +69,38 @@ MARK = re.compile(</td></tr>
+<tr class="lf-add lf-code-row" data-line="72"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">72</td><td class="lf-sign">+</td><td>@dataclass(frozen=True)</td></tr>
+<tr class="lf-add lf-code-row" data-line="73"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">73</td><td class="lf-sign">+</td><td>class CaptureLookup:</td></tr>
+<tr class="lf-add lf-code-row" data-line="74"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">74</td><td class="lf-sign">+</td><td>    name: str</td></tr>
+<tr class="lf-add lf-code-row" data-line="75"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">75</td><td class="lf-sign">+</td><td>    seed_sql: str</td></tr>
+<tr class="lf-add lf-code-row" data-line="76"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">76</td><td class="lf-sign">+</td><td>    query: str</td></tr>
+<tr class="lf-add lf-code-row" data-line="77"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">77</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="78"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">78</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="79"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">79</td><td class="lf-sign">+</td><td>PROBE_SESSION_ID = &quot;session_0123456789abcdef0123456789abcdef&quot;</td></tr>
+<tr class="lf-add lf-code-row" data-line="80"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">80</td><td class="lf-sign">+</td><td>PROBE_RECEIPT_KEY = &quot;migration-probe-capture&quot;</td></tr>
+<tr class="lf-add lf-code-row" data-line="81"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">81</td><td class="lf-sign">+</td><td>PROBE_SEQ = 42</td></tr>
+<tr class="lf-add lf-code-row" data-line="82"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">82</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="83"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">83</td><td class="lf-sign">+</td><td># Keep the receipt-key lookup in step with session_for_artifact in</td></tr>
+<tr class="lf-add lf-code-row" data-line="84"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">84</td><td class="lf-sign">+</td><td># rust/loopflow-storage/src/sqlite/sessions.rs. Repin it when a staged contract</td></tr>
+<tr class="lf-add lf-code-row" data-line="85"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">85</td><td class="lf-sign">+</td><td># drops the old relation.</td></tr>
+<tr class="lf-add lf-code-row" data-line="86"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">86</td><td class="lf-sign">+</td><td>SUPPORTED_CAPTURE_LOOKUP = CaptureLookup(</td></tr>
+<tr class="lf-add lf-code-row" data-line="87"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">87</td><td class="lf-sign">+</td><td>    name=&quot;session_inputs by receipt_key&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="88"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">88</td><td class="lf-sign">+</td><td>    seed_sql=f&quot;&quot;&quot;</td></tr>
+<tr class="lf-add lf-code-row" data-line="89"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">89</td><td class="lf-sign">+</td><td>        INSERT INTO agent_sessions(id, title, title_source, input_published, cwd, created_at)</td></tr>
+<tr class="lf-add lf-code-row" data-line="90"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">90</td><td class="lf-sign">+</td><td>        VALUES (&#39;{PROBE_SESSION_ID}&#39;, &#39;Migration probe&#39;, &#39;generated&#39;, 1, &#39;/&#39;, 1);</td></tr>
+<tr class="lf-add lf-code-row" data-line="91"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">91</td><td class="lf-sign">+</td><td>        INSERT INTO session_inputs(seq, session_id, receipt_key, observed_at, payload)</td></tr>
+<tr class="lf-add lf-code-row" data-line="92"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">92</td><td class="lf-sign">+</td><td>        VALUES ({PROBE_SEQ}, &#39;{PROBE_SESSION_ID}&#39;, &#39;{PROBE_RECEIPT_KEY}&#39;, 1,</td></tr>
+<tr class="lf-add lf-code-row" data-line="93"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">93</td><td class="lf-sign">+</td><td>                &#39;{{&quot;artifact_key&quot;:&quot;{PROBE_RECEIPT_KEY}&quot;}}&#39;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="94"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">94</td><td class="lf-sign">+</td><td>        UPDATE agent_sessions SET current_capture = {PROBE_SEQ} WHERE id = &#39;{PROBE_SESSION_ID}&#39;;</td></tr>
+<tr class="lf-add lf-code-row" data-line="95"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">95</td><td class="lf-sign">+</td><td>    &quot;&quot;&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="96"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">96</td><td class="lf-sign">+</td><td>    query=&quot;&quot;&quot;</td></tr>
+<tr class="lf-add lf-code-row" data-line="97"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">97</td><td class="lf-sign">+</td><td>        SELECT c.session_id, c.seq, s.id, s.current_capture</td></tr>
+<tr class="lf-add lf-code-row" data-line="98"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">98</td><td class="lf-sign">+</td><td>        FROM session_inputs c LEFT JOIN agent_sessions s ON s.id = c.session_id</td></tr>
+<tr class="lf-add lf-code-row" data-line="99"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">99</td><td class="lf-sign">+</td><td>        WHERE c.receipt_key = ?1</td></tr>
+<tr class="lf-add lf-code-row" data-line="100"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">100</td><td class="lf-sign">+</td><td>    &quot;&quot;&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="101"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">101</td><td class="lf-sign">+</td><td>)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="72" data-line="106"><td class="lf-ln lf-ln-old">72</td><td class="lf-ln lf-ln-new">106</td><td class="lf-sign"> </td><td>    &quot;&quot;&quot;A `-- leaving:` or `-- keeping:` mark; `member` is `table` or `table.column`.&quot;&quot;&quot;</td></tr>
 </tbody></table></div></div>
-<p>One real case to follow: LOO-1264, the capture-storage redesign. Its expand PR adds the new table and marks <code>-- leaving: session_inputs</code>. The pin stays on <code>session_inputs</code>, so the expand must keep those rows readable. Thirty days later its contract PR drops <code>session_inputs</code> and changes the one constant. A reviewer sees both in one diff.</p>
-
-<h2>Findings</h2>
-
-<div class="lf-decision" data-decision-id="f1">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">1. Retire the lookup by repinning in the contract PR</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>This work. Applied to the plan.</em> Removes <code>retired_by</code>, <code>CaptureSeed</code>, and two fields. The brief says to "use the existing staged contract to retire support for old lookup paths"; this reads that literally. The trade: nothing mechanical stops an early repin, so it relies on review of a one-line change in the gate file. The first plan had the same exposure, since the constant was editable there too. Recorded as assumption 1 in <code>questions.md</code>.</p>
-</div>
-  <div data-choice="f1" data-label="1. Retire the lookup by repinning in the contract PR">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f2">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">2. Run the probe on every CI run; drop the --verify-capture-probe flag</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>This work. Applied to the plan.</em> Today the replay only happens when a branch carries an unmerged migration:</p>
-<div class="lf-codeblock" data-path="scripts/check_migrations.py"><div class="lf-codeblock-header"><span class="lf-codeblock-path">scripts/check_migrations.py:578-581</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="578"><td class="lf-ln lf-ln-single">578</td><td>    main_migrations = _migrations_at(&quot;origin/main&quot;)</td></tr>
-<tr class="lf-code-row" data-line="579"><td class="lf-ln lf-ln-single">579</td><td>    unmerged = _check_against_main(local, main_migrations)</td></tr>
-<tr class="lf-code-row" data-line="580"><td class="lf-ln lf-ln-single">580</td><td>    if main_migrations is not None and unmerged:</td></tr>
-<tr class="lf-code-row" data-line="581"><td class="lf-ln lf-ln-single">581</td><td>        _check_staging(local, main_migrations, unmerged)</td></tr>
+<div class="lf-codeblock" data-path="scripts/check_migrations.py"><div class="lf-codeblock-header"><span class="lf-codeblock-path">scripts/check_migrations.py:439-456</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -391,6 +436,26 @@ def _apply(conn: sqlite3.Connection, name: str, sql: str) -&gt; None:</td></tr>
+<tr class="lf-add lf-code-row" data-line="439"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">439</td><td class="lf-sign">+</td><td>def _verify_capture(conn: sqlite3.Connection, lookup: CaptureLookup, migration: str) -&gt; None:</td></tr>
+<tr class="lf-add lf-code-row" data-line="440"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">440</td><td class="lf-sign">+</td><td>    failure = f&quot;{migration} broke capture lookup {lookup.name!r}:&quot;</td></tr>
+<tr class="lf-add lf-code-row" data-line="441"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">441</td><td class="lf-sign">+</td><td>    try:</td></tr>
+<tr class="lf-add lf-code-row" data-line="442"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">442</td><td class="lf-sign">+</td><td>        rows = conn.execute(lookup.query, (PROBE_RECEIPT_KEY,)).fetchmany(2)</td></tr>
+<tr class="lf-add lf-code-row" data-line="443"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">443</td><td class="lf-sign">+</td><td>    except sqlite3.Error as error:</td></tr>
+<tr class="lf-add lf-code-row" data-line="444"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">444</td><td class="lf-sign">+</td><td>        _fail(f&quot;{failure} the lookup no longer runs: {error}&quot;)</td></tr>
+<tr class="lf-add lf-code-row" data-line="445"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">445</td><td class="lf-sign">+</td><td>    if not rows:</td></tr>
+<tr class="lf-add lf-code-row" data-line="446"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">446</td><td class="lf-sign">+</td><td>        _fail(f&quot;{failure} returned no owner row&quot;)</td></tr>
+<tr class="lf-add lf-code-row" data-line="447"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">447</td><td class="lf-sign">+</td><td>    if len(rows) &gt; 1:</td></tr>
+<tr class="lf-add lf-code-row" data-line="448"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">448</td><td class="lf-sign">+</td><td>        _fail(f&quot;{failure} returned duplicate owner rows&quot;)</td></tr>
+<tr class="lf-add lf-code-row" data-line="449"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">449</td><td class="lf-sign">+</td><td>    session_id, seq, owner, current_capture = rows[0]</td></tr>
+<tr class="lf-add lf-code-row" data-line="450"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">450</td><td class="lf-sign">+</td><td>    if (session_id, seq) != (PROBE_SESSION_ID, PROBE_SEQ):</td></tr>
+<tr class="lf-add lf-code-row" data-line="451"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">451</td><td class="lf-sign">+</td><td>        _fail(</td></tr>
+<tr class="lf-add lf-code-row" data-line="452"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">452</td><td class="lf-sign">+</td><td>            f&quot;{failure} expected owner and sequence {(PROBE_SESSION_ID, PROBE_SEQ)!r},&quot;</td></tr>
+<tr class="lf-add lf-code-row" data-line="453"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">453</td><td class="lf-sign">+</td><td>            f&quot; got {(session_id, seq)!r}&quot;</td></tr>
+<tr class="lf-add lf-code-row" data-line="454"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">454</td><td class="lf-sign">+</td><td>        )</td></tr>
+<tr class="lf-add lf-code-row" data-line="455"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">455</td><td class="lf-sign">+</td><td>    if owner is None or current_capture != seq:</td></tr>
+<tr class="lf-add lf-code-row" data-line="456"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">456</td><td class="lf-sign">+</td><td>        _fail(f&quot;{failure} broken current_capture: owner {owner!r} points to {current_capture!r}&quot;)</td></tr>
 </tbody></table></div></div>
-<p>So this Task's own PR, and any later PR that edits the probe, would never seed the real schema in CI. The flag existed to cover that. Replaying whenever <code>origin/main</code> is present costs 2.2s (measured) and needs no flag and no <code>ci.yml</code> change.</p>
-<p>What this gives up: the first plan re-proved the real December result on every CI run (about 5s, 152 migrations). December's SQL is immutable, so only the probe can regress, and the synthetic December-shape test covers that in shallow <code>python-test</code>. The real-history result above goes in the PR description once. If you want it standing in CI, it is one more replay in <code>migration-check</code>. Assumption 2 in <code>questions.md</code>.</p>
-</div>
-  <div data-choice="f2" data-label="2. Run the probe on every CI run; drop the --verify-capture-probe flag">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f3">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">3. One owner for &#39;apply like the production runner&#39;</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>This work. Applied to the plan.</em> The first plan's foreign-key claim is correct, and I confirmed it: the replay connection has <code>foreign_keys = 1</code> (set by <code>0.12.4.001_release.sql</code>), and December's table rebuild fails with <code>FOREIGN KEY constraint failed</code> on a seeded store. The production runner turns enforcement off for the migration and validates afterwards:</p>
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/migration_runner.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/migration_runner.rs:369-376</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="369"><td class="lf-ln lf-ln-single">369</td><td>fn _migration_transaction(</td></tr>
-<tr class="lf-code-row" data-line="370"><td class="lf-ln lf-ln-single">370</td><td>    conn: &amp;rusqlite::Connection,</td></tr>
-<tr class="lf-code-row" data-line="371"><td class="lf-ln lf-ln-single">371</td><td>    migrate: impl FnOnce(&amp;rusqlite::Connection, &amp;mut Vec&lt;File&gt;) -&gt; StoreResult&lt;()&gt;,</td></tr>
-<tr class="lf-code-row" data-line="372"><td class="lf-ln lf-ln-single">372</td><td>) -&gt; StoreResult&lt;()&gt; {</td></tr>
-<tr class="lf-code-row" data-line="373"><td class="lf-ln lf-ln-single">373</td><td>    let foreign_keys_enabled: bool =</td></tr>
-<tr class="lf-code-row" data-line="374"><td class="lf-ln lf-ln-single">374</td><td>        conn.pragma_query_value(None, &quot;foreign_keys&quot;, |row| row.get(0))?;</td></tr>
-<tr class="lf-code-row" data-line="375"><td class="lf-ln lf-ln-single">375</td><td>    conn.pragma_update(None, &quot;foreign_keys&quot;, &quot;OFF&quot;)?;</td></tr>
-<tr class="lf-code-row" data-line="376"><td class="lf-ln lf-ln-single">376</td><td>    let migration_result = match conn.execute_batch(&quot;BEGIN EXCLUSIVE&quot;) {</td></tr>
+<p>Where it runs: once on <code>origin/main</code>'s schema, then after each candidate, after the schema and contract checks.</p>
+<div class="lf-codeblock" data-path="scripts/check_migrations.py"><div class="lf-codeblock-header"><span class="lf-codeblock-path">scripts/check_migrations.py:548-592</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -484,6 +549,21 @@ def _check_staging(local: dict[str, bytes], main: dict[str, bytes], unmerged: li</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="484" data-line="549"><td class="lf-ln lf-ln-old">484</td><td class="lf-ln lf-ln-new">549</td><td class="lf-sign"> </td><td>    &quot;&quot;&quot;A new slug is additive, or a dated contract that exports what it drops.&quot;&quot;&quot;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="485" data-line="550"><td class="lf-ln lf-ln-old">485</td><td class="lf-ln lf-ln-new">550</td><td class="lf-sign"> </td><td>    catalog = Catalog.of_origin_main(main)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="486" data-line="551"><td class="lf-ln lf-ln-old">486</td><td class="lf-ln lf-ln-new">551</td><td class="lf-sign"> </td><td>    conn = catalog.replay()</td></tr>
+<tr class="lf-add lf-code-row" data-line="552"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">552</td><td class="lf-sign">+</td><td>    lookup = SUPPORTED_CAPTURE_LOOKUP</td></tr>
+<tr class="lf-add lf-code-row" data-line="553"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">553</td><td class="lf-sign">+</td><td>    probe_capture = (</td></tr>
+<tr class="lf-add lf-code-row" data-line="554"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">554</td><td class="lf-sign">+</td><td>        conn.execute(</td></tr>
+<tr class="lf-add lf-code-row" data-line="555"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">555</td><td class="lf-sign">+</td><td>            &quot;SELECT 1 FROM sqlite_schema WHERE type = &#39;table&#39; AND name = &#39;agent_sessions&#39;&quot;</td></tr>
+<tr class="lf-add lf-code-row" data-line="556"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">556</td><td class="lf-sign">+</td><td>        ).fetchone()</td></tr>
+<tr class="lf-add lf-code-row" data-line="557"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">557</td><td class="lf-sign">+</td><td>        is not None</td></tr>
+<tr class="lf-add lf-code-row" data-line="558"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">558</td><td class="lf-sign">+</td><td>    )</td></tr>
+<tr class="lf-add lf-code-row" data-line="559"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">559</td><td class="lf-sign">+</td><td>    if probe_capture:</td></tr>
+<tr class="lf-add lf-code-row" data-line="560"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">560</td><td class="lf-sign">+</td><td>        try:</td></tr>
+<tr class="lf-add lf-code-row" data-line="561"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">561</td><td class="lf-sign">+</td><td>            conn.executescript(lookup.seed_sql)</td></tr>
+<tr class="lf-add lf-code-row" data-line="562"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">562</td><td class="lf-sign">+</td><td>        except sqlite3.Error as error:</td></tr>
+<tr class="lf-add lf-code-row" data-line="563"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">563</td><td class="lf-sign">+</td><td>            _fail(f&quot;origin/main could not seed capture lookup {lookup.name!r}: {error}&quot;)</td></tr>
+<tr class="lf-add lf-code-row" data-line="564"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">564</td><td class="lf-sign">+</td><td>        _verify_capture(conn, lookup, &quot;origin/main&quot;)</td></tr>
+<tr class="lf-add lf-code-row" data-line="565"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">565</td><td class="lf-sign">+</td><td>        print(f&quot;capture lookup ok: {lookup.name}&quot;)</td></tr>
+<tr class="lf-add lf-code-row" data-line="566"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">566</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="487" data-line="567"><td class="lf-ln lf-ln-old">487</td><td class="lf-ln lf-ln-new">567</td><td class="lf-sign"> </td><td>    active = active_leaving_marks(catalog)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="488" data-line="568"><td class="lf-ln lf-ln-old">488</td><td class="lf-ln lf-ln-new">568</td><td class="lf-sign"> </td><td>    for name in unmerged:</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="489" data-line="569"><td class="lf-ln lf-ln-old">489</td><td class="lf-ln lf-ln-new">569</td><td class="lf-sign"> </td><td>        sql = local[name].decode()</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -508,6 +588,8 @@ def _check_staging(local: dict[str, bytes], main: dict[str, bytes], unmerged: li</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="508" data-line="588"><td class="lf-ln lf-ln-old">508</td><td class="lf-ln lf-ln-new">588</td><td class="lf-sign"> </td><td>            )</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="509" data-line="589"><td class="lf-ln lf-ln-old">509</td><td class="lf-ln lf-ln-new">589</td><td class="lf-sign"> </td><td>        if drops:</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="510" data-line="590"><td class="lf-ln lf-ln-old">510</td><td class="lf-ln lf-ln-new">590</td><td class="lf-sign"> </td><td>            _check_contract(name, sql, drops, catalog, active)</td></tr>
+<tr class="lf-add lf-code-row" data-line="591"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">591</td><td class="lf-sign">+</td><td>        if probe_capture:</td></tr>
+<tr class="lf-add lf-code-row" data-line="592"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">592</td><td class="lf-sign">+</td><td>            _verify_capture(conn, lookup, name)</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -577,7 +659,7 @@ def main() -&gt; None:</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="577" data-line="659"><td class="lf-ln lf-ln-old">577</td><td class="lf-ln lf-ln-new">659</td><td class="lf-sign"> </td><td>            _fail(f&quot;{name} reuses the released migration name {slug.group(1)!r}&quot;)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="578" data-line="660"><td class="lf-ln lf-ln-old">578</td><td class="lf-ln lf-ln-new">660</td><td class="lf-sign"> </td><td>    main_migrations = _migrations_at(&quot;origin/main&quot;)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="579" data-line="661"><td class="lf-ln lf-ln-old">579</td><td class="lf-ln lf-ln-new">661</td><td class="lf-sign"> </td><td>    unmerged = _check_against_main(local, main_migrations)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="580"><td class="lf-ln lf-ln-old">580</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    if main_migrations is not None and unmerged:</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="581" data-line="663"><td class="lf-ln lf-ln-old">581</td><td class="lf-ln lf-ln-new">663</td><td class="lf-sign"> </td><td>        _check_staging(local, main_migrations, unmerged)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="582" data-line="664"><td class="lf-ln lf-ln-old">582</td><td class="lf-ln lf-ln-new">664</td><td class="lf-sign"> </td><td>    _check_runtime_sql()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="583" data-line="665"><td class="lf-ln lf-ln-old">583</td><td class="lf-ln lf-ln-new">665</td><td class="lf-sign"> </td><td>    if args.write_package_order:</td></tr>
 </tbody></table></div></div>
-<p>The gate has never matched this, and it went unnoticed because every replay ran on an empty store. The fix belongs in <code>_apply</code>, for every replay, not in <code>_check_staging</code> for candidates only:</p>
-<div class="lf-codeblock" data-path="scripts/check_migrations.py"><div class="lf-codeblock-header"><span class="lf-codeblock-path">scripts/check_migrations.py:384-391</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="384"><td class="lf-ln lf-ln-single">384</td><td>def _apply(conn: sqlite3.Connection, name: str, sql: str) -&gt; None:</td></tr>
-<tr class="lf-code-row" data-line="385"><td class="lf-ln lf-ln-single">385</td><td>    try:</td></tr>
-<tr class="lf-code-row" data-line="386"><td class="lf-ln lf-ln-single">386</td><td>        conn.executescript(sql)</td></tr>
-<tr class="lf-code-row" data-line="387"><td class="lf-ln lf-ln-single">387</td><td>    except sqlite3.Error as error:</td></tr>
-<tr class="lf-code-row" data-line="388"><td class="lf-ln lf-ln-single">388</td><td>        _fail(</td></tr>
-<tr class="lf-code-row" data-line="389"><td class="lf-ln lf-ln-single">389</td><td>            f&quot;{name} does not apply over the schema before it&quot;</td></tr>
-<tr class="lf-code-row" data-line="390"><td class="lf-ln lf-ln-single">390</td><td>            f&quot; (SQLite {sqlite3.sqlite_version}): {error}&quot;</td></tr>
-<tr class="lf-code-row" data-line="391"><td class="lf-ln lf-ln-single">391</td><td>        )</td></tr>
-</tbody></table></div></div>
-</div>
-  <div data-choice="f3" data-label="3. One owner for &#39;apply like the production runner&#39;">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
+<p>One real case to follow: LOO-1264, the capture-storage redesign. Its expand PR adds the new table and marks <code>-- leaving: session_inputs</code>; the pin stays on <code>session_inputs</code>, so those rows must stay readable or the PR fails naming the migration. Thirty days later the contract PR drops the table and changes the one constant in the same diff. <code>test_a_capture_contract_needs_staging_and_a_repin</code> and <code>test_an_aged_contract_with_a_repinned_lookup_passes</code> walk exactly that.</p>
 
-
-<div class="lf-decision" data-decision-id="f4">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">4. The gate checks the old reader; the Rust migration test checks the new one</span>
-    <span class="lf-decision-rec">Recommended: Drop</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>Note, no change.</em> The design asks for both lookups to resolve. Python cannot know the query the branch's Rust will run, so the gate holds the older reader and the branch's seeded test in <code>migration_runner.rs</code> holds the new one. December had that Rust test (<code>session_inputs_take_the_captures_and_keep_every_reference_to_them</code>). It seeded the right rows and asserted only the new reader, which is the gap this Task closes from the other side. The plan now says this in its Model section.</p>
-</div>
-  <div data-choice="f4" data-label="4. The gate checks the old reader; the Rust migration test checks the new one">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f5">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">5. The pin is a hand copy of Rust SQL</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>Separate outcome, about a day, touches Rust.</em> The reader the pin stands for:</p>
+<h2>What the probe stands for</h2>
+<p>The released reader resolves the owner through <code>session_inputs.receipt_key</code>, then reads the Session joined to its current capture:</p>
 <div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/sessions.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/sessions.rs:1874-1883</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="1874"><td class="lf-ln lf-ln-single">1874</td><td>    pub fn session_for_artifact(&amp;self, artifact_key: &amp;str) -&gt; StoreResult&lt;Option&lt;LfSession&gt;&gt; {</td></tr>
 <tr class="lf-code-row" data-line="1875"><td class="lf-ln lf-ln-single">1875</td><td>        let conn = self.conn.lock().expect(&quot;store mutex poisoned&quot;);</td></tr>
@@ -1049,9 +1006,20 @@ SUPPORTED_CAPTURE_LOOKUP = CaptureLookup(…)
 <tr class="lf-code-row" data-line="1882"><td class="lf-ln lf-ln-single">1882</td><td>        .transpose()</td></tr>
 <tr class="lf-code-row" data-line="1883"><td class="lf-ln lf-ln-single">1883</td><td>    }</td></tr>
 </tbody></table></div></div>
-<p>About ten statements in this file read captures by <code>receipt_key</code>. If one changes without a migration, the pin is stale and a later migration can break the real reader while the gate passes. A derived form: keep the lookup in one <code>.sql</code> file that Rust includes, and have the gate run every version of that file from the last <code>STAGING_DAYS</code> of <code>origin/main</code>. That removes the pin and the repin from finding 1. LOO-1264 is the natural place. In the plan under Deferred findings.</p>
+<p>The pin checks the two facts that query depends on that <code>_compare</code> cannot see: the receipt key still names one <code>(session_id, seq)</code>, and that Session's <code>current_capture</code> still points at it. Columns the wider <code>SESSION_SELECT</code> reads are covered by the existing schema comparison.</p>
+
+<h2>Findings</h2>
+<p>None meets the bar for another implement pass. All are in <code>plan.md</code> under Deferred findings for <code>ship-review</code>.</p>
+
+<div class="lf-decision" data-decision-id="f1">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">1. The pin is a hand copy of Rust SQL</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
+  </div>
+  <div class="lf-decision-body">
+<p><em>Separate outcome, about a day, touches Rust.</em> About ten statements in <code>sqlite/sessions.rs</code> read captures by <code>receipt_key</code>. A reader change with no migration leaves the pin stale. The derived form keeps the lookup in one <code>.sql</code> file that Rust includes and the gate runs every version of it from the last <code>STAGING_DAYS</code> of <code>origin/main</code>; that removes the pin and the repin. Fits LOO-1264.</p>
 </div>
-  <div data-choice="f5" data-label="5. The pin is a hand copy of Rust SQL">
+  <div data-choice="f1" data-label="1. The pin is a hand copy of Rust SQL">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1059,15 +1027,47 @@ SUPPORTED_CAPTURE_LOOKUP = CaptureLookup(…)
 </div>
 
 
-<div class="lf-decision" data-decision-id="f6">
+<div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">6. Only capture ownership is probed</span>
+    <span class="lf-decision-title">2. Only capture ownership is probed</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Note.</em> <code>started</code> and <code>observed</code> rows that move while shapes survive are the same class of miss. The brief puts broader comparison out of scope, and no real incident points there yet.</p>
+<p><em>Note.</em> <code>started</code> and <code>observed</code> rows that move while shapes survive are the same class of miss. Out of scope by the brief; no incident points there.</p>
 </div>
-  <div data-choice="f6" data-label="6. Only capture ownership is probed">
+  <div data-choice="f2" data-label="2. Only capture ownership is probed">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="f3">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">3. Candidates now apply over a store with one row, under the runner&#39;s foreign-key rules</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+<p><em>Note, intended.</em> Every replay now runs <code>foreign_key_check</code> after each migration, and candidates run over the seeded Session. A migration that only worked on an empty store (the December rebuild failed with <code>FOREIGN KEY constraint failed</code> until enforcement was turned off the way the runner does) now behaves in CI as it does on a real store. Worth one line in the PR description so a surprised author knows where a new failure comes from.</p>
+</div>
+  <div data-choice="f3" data-label="3. Candidates now apply over a store with one row, under the runner&#39;s foreign-key rules">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="f4">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">4. A stale pin is reported as &#39;origin/main broke capture lookup&#39;</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+<p><em>Nit.</em> The base check reuses the per-migration message with <code>origin/main</code> as the name. It can only fire when the pin and <code>origin/main</code> disagree (a bad repin, or a seed that the canonical triggers reject), where "broke" points at the wrong party. The seed-failure path already has its own message. Cosmetic.</p>
+</div>
+  <div data-choice="f4" data-label="4. A stale pin is reported as &#39;origin/main broke capture lookup&#39;">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1077,12 +1077,12 @@ SUPPORTED_CAPTURE_LOOKUP = CaptureLookup(…)
 
 <h2>Open questions</h2>
 <ol>
-<li><strong>Standing December replay in CI?</strong> Recommended: no (finding 2). Say so if you want the real-history check on every run.</li>
-<li><strong>Repin by review?</strong> Recommended: yes for now, with finding 5 as the structural answer later.</li>
+<li><strong>Standing December replay in CI?</strong> Assumed no (<code>questions.md</code> 2): the synthetic December-shape test guards the probe, the real-history result is shown once. One more replay, about 2.5s, if wanted.</li>
+<li><strong>Repin by review?</strong> Assumed yes for now, with finding 1 as the structural answer.</li>
 </ol>
 <p>Nothing here is irreversible. No schema, wire format, or committed migration changes.</p>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"a56a9f"},"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/a56a9f-catch-migrations-that","base":"a164610bb5f95c3c0aba4e3f7672f6084591e437","head":"a164610bb5","path":".lf/scratch/concept-review.html","build_id":"3fc41fec7d77149c","protocol":{"revision":22,"min_revision":22}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"a56a9f"},"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/a56a9f-catch-migrations-that","base":"a164610bb5f95c3c0aba4e3f7672f6084591e437","head":"489486ee17","path":".lf/scratch/concept-review.html","build_id":"b7c7ee4d5d7de2af","protocol":{"revision":22,"min_revision":22}}</script>
 <script>
 (function () {
   "use strict";

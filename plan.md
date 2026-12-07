@@ -71,3 +71,6 @@ SUPPORTED_CAPTURE_LOOKUP = CaptureLookup("session_inputs by receipt_key", …)
 
 - The pin is a hand copy of Rust SQL. About ten statements in `sqlite/sessions.rs` read captures by `receipt_key`; a reader change with no migration leaves the pin stale. A derived form would keep the lookup in one `.sql` file that Rust includes and the gate reads from every `origin/main` version of the last `STAGING_DAYS`. That removes the pin and the repin. It touches Rust and fits LOO-1264. Separate outcome, about a day.
 - The probe covers capture ownership only. `started` and `observed` rows that move while shapes survive are the same class of miss and stay uncovered.
+- Candidates now apply over a store holding the probe Session, and every replay runs `foreign_key_check` the way the runner does. Intended. Say so in the PR description so a new failure on a data-dependent migration is traceable.
+- The base check reports a stale pin as `origin/main broke capture lookup …`. It can only fire on a bad repin. Cosmetic wording.
+- Built review (2026-12-07, `489486ee17`): outcome and demo hold; no review targets opened. Page: `.lf/scratch/concept-review.html`.

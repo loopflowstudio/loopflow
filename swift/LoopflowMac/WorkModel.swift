@@ -829,7 +829,7 @@ final class WorkModel {
     }
 
     func remember(_ destination: WorkDestination) {
-        guard let row = paletteRows.first(where: { $0.id == destination }) else { return }
+        guard let row = paletteRows().first(where: { $0.id == destination }) else { return }
         let recent = Array(([row] + navigation.recentDestinations.filter { $0.id != destination }).prefix(20))
         if navigation.recentDestinations != recent { navigation.recentDestinations = recent }
     }

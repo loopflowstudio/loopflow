@@ -1639,7 +1639,7 @@ struct SessionsContentView: View {
 
     private var navigation: WorkNavigation { model.navigation }
     private var terminalsVisible: Bool {
-        !navigation.showsSelection && workspaces.selectedWork != nil
+        navigation.startingTask == nil && !navigation.showsSelection && workspaces.selectedWork != nil
             && (fileTask?.task.awaitsStart != true || hasHeadlessPane(workspace))
             && showsTerminals(currentKey, fileTask?.task, workspace)
     }
@@ -1749,7 +1749,7 @@ struct SessionsContentView: View {
             case .graph(let name):
                 GraphCatalogInspector(entry: model.graphCatalog.value?.first { $0.name == name }, navigation: navigation, model: model)
             case .search:
-                WorkPalette(model: model, activate: navigate)
+                WorkPalette(model: model, session: paletteSession, task: paletteTask, activate: navigate)
             case .sidebarSearch:
                 WorkPalette(model: model, sidebarOnly: true, activate: navigate)
             case .newTask:
@@ -1921,9 +1921,21 @@ struct SessionsContentView: View {
         }
     }
 
+    private var paletteSession: SessionRecord? {
+        guard terminalsVisible else { return nil }
+        let sessions = focusedPaneSessions
+        return (sessions.first { $0.id == navigation.selectedSessionId } ?? sessions.first)?.record
+    }
+
+    private var paletteTask: RoadmapTask? {
+        guard navigation.startingTask == nil, !navigation.showsSelection, workspaces.selectedWork != nil else { return nil }
+        return fileTask?.task
+    }
+
     func navigate(_ destination: WorkDestination) {
+        let session = paletteSession
         // Refreshes can remove an action while the palette is open.
-        guard model.paletteRows.contains(where: { $0.id == destination }) else { return }
+        guard model.paletteRows(session: session, task: paletteTask).contains(where: { $0.id == destination }) else { return }
         navigation.restorePaletteFocus = false
         navigation.palette = nil
         switch destination {
@@ -1931,17 +1943,13 @@ struct SessionsContentView: View {
             model.jump(to: destination, source: "palette")
             return
         case .graph(let name): navigation.palette = .graph(name)
-        case .rename(let id):
-            guard let record = store.sessions.first(where: { $0.id == id })?.record else { return }
-            openSession(record)
-            model.beginSessionRename(record)
-        case .bind(let id):
-            guard let record = store.sessions.first(where: { $0.id == id })?.record else { return }
-            model.beginSessionBinding(record)
+        case .rename:
+            if let session { model.beginSessionRename(session) }
+        case .bind:
+            if let session { model.beginSessionBinding(session) }
         case .sortWorkingTasks:
             model.toggleSidebarSortByStatus()
-        case .graphLog(let id):
-            model.select(.task(id: id))
+        case .graphLog:
             navigation.content = .terminals
             workspace.showBrowser(.graphLog, from: multiplexer.focusedPane)
         }

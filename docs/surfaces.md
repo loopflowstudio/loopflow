@@ -166,8 +166,9 @@ The native macOS app reads the same local store as `lf`; it keeps no copy of its
   note's **Actions** menu to edit it, promote it to its owner's parent, or retire
   it. The panel shows pending sync, and the composer shows where the note
   travels.
-- **⌘K:** jump to any Wave, Task, Session, or Graph; only actions that apply to
-  the active surface appear in the list.
+- **⌘K:** jump to a repository, Wave, Task, or Graph. Session actions apply to
+  the focused Session, Graph processes needs a started Task on screen, and
+  **Sort by status** needs a visible Working Tasks sidebar.
 - **⌘,:** [Settings](#settings) for appearance, shortcuts, phone access,
   Machines, and scoped configuration files.
 

@@ -75,7 +75,11 @@ fn missing_session_no_conversation_and_unreadable_provider_are_distinct() {
     let empty = session_transcript_page(&store, SESSION, None).unwrap();
     assert_eq!(
         serde_json::to_value(empty).unwrap(),
-        json!({"session_id": SESSION, "conversation": null})
+        json!({
+            "session_id": SESSION,
+            "session": {"interactive": true, "title": "Retained", "skill": null, "ended_at": null},
+            "conversation": null
+        })
     );
 
     let path = home.path().join("bad.jsonl");
@@ -92,6 +96,39 @@ fn missing_session_no_conversation_and_unreadable_provider_are_distinct() {
     assert!(
         matches!(bad.content, TranscriptContent::Unreadable { facts, .. } if facts[0].started_at == Some(10))
     );
+}
+
+#[test]
+fn every_headless_harness_has_bounded_session_metadata_before_its_first_turn() {
+    let home = tempfile::tempdir().unwrap();
+    let store = store(home.path());
+    let title = "x".to_owned() + &"🦊".repeat(1024);
+    store
+        .conn
+        .lock()
+        .unwrap()
+        .execute(
+            "UPDATE agent_sessions SET interactive=0, title=?2, skill=?2 WHERE id=?1",
+            params![SESSION, title],
+        )
+        .unwrap();
+    for harness in HarnessKind::ALL {
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE agent_sessions SET provider=?2 WHERE id=?1",
+                params![SESSION, harness.as_str()],
+            )
+            .unwrap();
+        let page = session_transcript_page(&store, SESSION, None).unwrap();
+        assert!(!page.session.interactive);
+        assert_eq!(page.session.title, title[..1021]);
+        assert_eq!(page.session.skill.as_deref(), Some(&title[..1021]));
+        assert_eq!(page.session.ended_at, None);
+        assert!(page.conversation.is_none());
+    }
 }
 
 #[test]

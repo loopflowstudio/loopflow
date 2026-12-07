@@ -354,7 +354,7 @@ pending until delivery is recorded.
   while the server is down arrive together when it returns. Attach with
   `lf resume <session>` to see the reply.
 - **Ended headless Sessions** (finished Graph steps and batches) refuse direct
-  steers (`lf steer <session>`) because they never run again; when the Session
+  steers (`lf steer <session>`) because no agent is reading them. When the Session
   belongs to a Task, the error points to `lf steer <task>` to reach the Task's
   next step. (Steers saved before a batch finished remain in its history with a
   receipt saying there is no reader.)

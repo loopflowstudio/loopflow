@@ -11,8 +11,21 @@ use crate::id::{AgentSessionId, LfSessionId};
 #[serde(deny_unknown_fields)]
 pub struct SessionTranscriptPage {
     pub session_id: LfSessionId,
+    pub session: TranscriptSession,
     #[serde(deserialize_with = "Option::deserialize")]
     pub conversation: Option<TranscriptConversation>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TranscriptSession {
+    pub interactive: bool,
+    pub title: String,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub skill: Option<String>,
+    /// Recorded Session completion, else the agent's recorded exit.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub ended_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

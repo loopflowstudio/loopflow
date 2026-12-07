@@ -458,7 +458,9 @@ private func item(_ id: Int, _ text: String, generation: String = "gen", more: S
 
 private func page(generation: String = "gen", before: String? = nil, items: [[String: Any]]) throws -> SessionTranscriptPage {
     let page: [String: Any] = [
-        "session_id": sessionID, "conversation": [
+        "session_id": sessionID,
+        "session": ["interactive": true, "title": "Fixture", "skill": NSNull(), "ended_at": NSNull()],
+        "conversation": [
             "harness": "codex", "agent_session_id": "active",
             "retention": ["path": NSNull(), "policy": ["kind": "kept"], "expires_after": NSNull()],
             "window": ["source_gen": generation, "older": before as Any? ?? NSNull(), "trailing_partial": false,

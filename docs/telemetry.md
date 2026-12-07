@@ -168,8 +168,9 @@ required-nullable `duration_ms`:
 - **Session metadata.** `session` carries `interactive` (`false` for headless
   Graph steps and batches), `title`, required-nullable `skill` (for example
   `"implement"`, or `null` when absent), and required-nullable `ended_at` (Unix
-  seconds when the Session stopped reading steers — its completion time, else
-  its agent's end time — or `null` while active).
+  seconds of recorded Session completion, else the agent's recorded end, or
+  `null` before either is recorded). Headless Sessions with a recorded end no
+  longer accept direct steers.
 - **Earlier pages.** Pass `conversation.window.older` to `--before` until it is
   `null`. At the start of a provider thread, the next page opens the preceding
   conversation.

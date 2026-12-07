@@ -252,11 +252,12 @@ private func messages(before: String? = nil, _ ids: [Int]) throws -> SessionTran
 private func page(before: String? = nil, generation: String = "gen", thread: String = "active",
                   content: [String: Any]? = ["kind": "read"], turns: [[String: Any]] = []) throws -> SessionTranscriptPage {
     let session = "session_00000000000000000000000000000001"
+    let metadata: [String: Any] = ["interactive": true, "title": "Fixture", "skill": NSNull(), "ended_at": NSNull()]
     guard var content else {
-        return try decode(["session_id": session, "conversation": NSNull()])
+        return try decode(["session_id": session, "session": metadata, "conversation": NSNull()])
     }
     if content["kind"] as? String == "read" { content["turns"] = turns }
-    return try decode(["session_id": session, "conversation": [
+    return try decode(["session_id": session, "session": metadata, "conversation": [
         "harness": "codex", "agent_session_id": thread,
         "retention": ["path": NSNull(), "policy": ["kind": "kept"], "expires_after": NSNull()],
         "window": ["source_gen": generation, "older": before as Any? ?? NSNull(),

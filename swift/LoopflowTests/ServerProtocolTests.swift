@@ -24,7 +24,9 @@ struct ServerProtocolTests {
             Issue.record("Missing transcript responses")
             return
         }
-        #expect(try page.decode(SessionTranscriptPage.self).sessionId == id)
+        let transcript = try page.decode(SessionTranscriptPage.self)
+        #expect(transcript.sessionId == id)
+        #expect(transcript.session == TranscriptSession(interactive: true, title: "Retained"))
         #expect(try chunk.decode(TranscriptItemChunk.self).text == "🦊")
     }
 

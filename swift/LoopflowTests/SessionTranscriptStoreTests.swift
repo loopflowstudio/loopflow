@@ -264,7 +264,9 @@ struct SessionTranscriptStoreTests {
     }
 
     @Test func knownRejectionRestoresDraftAndDoesNotOfferResend() async throws {
-        let data = try JSONSerialization.data(withJSONObject: ["session_id": Self.session, "conversation": NSNull()])
+        let data = try JSONSerialization.data(withJSONObject: [
+            "session_id": Self.session, "session": sessionMetadata, "conversation": NSNull(),
+        ])
         let query = registry(serve: { _ in ReadOutput(RawJSON(data)) }, change: { _, _ in
             throw ServerError(code: "busy", message: "The Machine is busy", data: .null)
         })
@@ -314,7 +316,7 @@ struct SessionTranscriptStoreTests {
             ]]
         }
         return try JSONSerialization.data(withJSONObject: [
-            "session_id": Self.session, "conversation": [
+            "session_id": Self.session, "session": sessionMetadata, "conversation": [
                 "harness": "claude", "agent_session_id": thread,
                 "retention": ["path": NSNull(), "policy": ["kind": "kept"], "expires_after": NSNull()],
                 "window": ["source_gen": gen, "older": older as Any? ?? NSNull(), "trailing_partial": false,
@@ -322,6 +324,10 @@ struct SessionTranscriptStoreTests {
                 "content": content,
             ],
         ])
+    }
+
+    private var sessionMetadata: [String: Any] {
+        ["interactive": true, "title": "Fixture", "skill": NSNull(), "ended_at": NSNull()]
     }
 
     private func wireKey(_ index: Int, gen: String) -> [String: Any] {

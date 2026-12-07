@@ -11,10 +11,11 @@ use loopflow_harness::transcript::{
 use loopflow_harness::HarnessKind;
 use loopflow_model::contract::{
     SessionTranscriptPage, TranscriptContent, TranscriptConversation, TranscriptItemChunk,
-    TranscriptItemContent, TranscriptRetention, TranscriptRetentionPolicy, TranscriptTurnFact,
-    TranscriptTurnState, TranscriptWindow,
+    TranscriptItemContent, TranscriptRetention, TranscriptRetentionPolicy, TranscriptSession,
+    TranscriptTurnFact, TranscriptTurnState, TranscriptWindow,
 };
-use loopflow_model::id::{AgentSessionId, LfSessionId};
+use loopflow_model::id::AgentSessionId;
+use loopflow_storage::session::LfSession;
 use loopflow_storage::sqlite::{CurrentConversation, SqliteStore};
 
 use super::{locate, session::gone, Gap, Located, ThreadFacts, TurnFacts};
@@ -58,10 +59,7 @@ pub fn session_transcript_page(
             let earlier = earlier.last().map(|thread| session.thread_key(thread));
             session.assemble(&reading, tail, Some(thread), earlier)?
         } else {
-            SessionTranscriptPage {
-                session_id: session.id,
-                conversation: None,
-            }
+            session.page(None)?
         }
     };
     ensure!(
@@ -105,8 +103,7 @@ pub fn session_transcript_chunk(
 
 struct Session<'a> {
     store: &'a SqliteStore,
-    id: LfSessionId,
-    cwd: std::path::PathBuf,
+    record: LfSession,
     active: Option<CurrentConversation>,
 }
 
@@ -119,14 +116,26 @@ impl<'a> Session<'a> {
         let active = store.current_conversation(session.id.as_str())?;
         Ok(Self {
             store,
-            id: session.id,
-            cwd: session.cwd,
+            record: session,
             active,
         })
     }
 
+    fn page(&self, conversation: Option<TranscriptConversation>) -> Result<SessionTranscriptPage> {
+        Ok(SessionTranscriptPage {
+            session_id: self.record.id.clone(),
+            session: TranscriptSession {
+                interactive: self.record.interactive,
+                title: label(&self.record.title),
+                skill: self.record.skill.as_deref().map(label),
+                ended_at: crate::ops::session::ended_at(self.store, &self.record)?,
+            },
+            conversation,
+        })
+    }
+
     fn key(&self, harness: Option<&str>, thread: &AgentSessionId) -> u64 {
-        digest((&self.id, harness, thread))
+        digest((&self.record.id, harness, thread))
     }
 
     fn thread_key(&self, thread: &ThreadFacts) -> u64 {
@@ -134,7 +143,7 @@ impl<'a> Session<'a> {
     }
 
     fn threads(&self) -> Result<Vec<ThreadFacts>> {
-        let mut threads = self.store.session_turn_facts(self.id.as_str())?;
+        let mut threads = self.store.session_turn_facts(self.record.id.as_str())?;
         if let Some(active) = &self.active {
             if let Some(index) = threads
                 .iter()
@@ -167,7 +176,7 @@ impl<'a> Session<'a> {
         let name = name.filter(|name| !name.is_empty());
         let harness = name.and_then(HarnessKind::parse);
         let located = match harness {
-            Some(harness) => match locate(self.store, harness, thread, &self.cwd) {
+            Some(harness) => match locate(self.store, harness, thread, &self.record.cwd) {
                 Ok(located) => Ok(located),
                 Err(error) if error.is::<loopflow_storage::StoreError>() => return Err(error),
                 Err(error) => Err(format!("{error:#}")),
@@ -193,15 +202,14 @@ impl<'a> Session<'a> {
         facts: Option<&ThreadFacts>,
         earlier: Option<u64>,
     ) -> Result<SessionTranscriptPage> {
-        let assemble = |retention, window, content| SessionTranscriptPage {
-            session_id: self.id.clone(),
-            conversation: Some(TranscriptConversation {
+        let assemble = |retention, window, content| {
+            self.page(Some(TranscriptConversation {
                 harness: conversation.name.clone(),
                 agent_session_id: conversation.thread.clone(),
                 retention,
                 window,
                 content,
-            }),
+            }))
         };
         let previous = earlier.map(|key| Cursor::Tail.token(key));
         Ok(match inner {
@@ -241,7 +249,7 @@ impl<'a> Session<'a> {
                 if let Some(turn) = turns.last_mut() {
                     if let (TranscriptTurnState::Running, Some(id)) = (turn.state, &turn.id) {
                         if let Some((at, status)) = self.store.recorded_turn_end(
-                            self.id.as_str(),
+                            self.record.id.as_str(),
                             &conversation.thread,
                             id,
                         )? {
@@ -255,7 +263,7 @@ impl<'a> Session<'a> {
                         }
                     }
                 }
-                assemble(retention, window, TranscriptContent::Read { turns })
+                assemble(retention, window, TranscriptContent::Read { turns })?
             }
             Page::Facts { unreadable, before } => {
                 let turns = facts.map_or(&[][..], |facts| facts.turns.as_slice());
@@ -294,7 +302,7 @@ impl<'a> Session<'a> {
                         facts: Vec::new(),
                     }
                 };
-                let mut page = assemble(retention, window, content);
+                let mut page = assemble(retention, window, content)?;
                 page_facts(conversation.key, &mut page, turns, before)?;
                 page
             }

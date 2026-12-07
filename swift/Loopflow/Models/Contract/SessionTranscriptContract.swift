@@ -1,19 +1,54 @@
 public struct SessionTranscriptPage: Codable, Equatable, Sendable {
     public let sessionId: String
+    public let session: TranscriptSession
     public let conversation: TranscriptConversation?
 
-    private enum CodingKeys: String, CodingKey, CaseIterable { case sessionId = "session_id", conversation }
+    private enum CodingKeys: String, CodingKey, CaseIterable { case sessionId = "session_id", session, conversation }
 
     public init(from decoder: Decoder) throws {
         let fields = try decoder.contractFields(CodingKeys.self)
         sessionId = try fields.decode(String.self, forKey: .sessionId)
+        session = try fields.decode(TranscriptSession.self, forKey: .session)
         conversation = try fields.decode(TranscriptConversation?.self, forKey: .conversation)
     }
 
     public func encode(to encoder: Encoder) throws {
         var fields = encoder.container(keyedBy: CodingKeys.self)
         try fields.encode(sessionId, forKey: .sessionId)
+        try fields.encode(session, forKey: .session)
         try fields.encode(conversation, forKey: .conversation)
+    }
+}
+
+public struct TranscriptSession: Codable, Equatable, Sendable {
+    public let interactive: Bool
+    public let title: String
+    public let skill: String?
+    public let endedAt: Int64?
+
+    public init(interactive: Bool = false, title: String = "", skill: String? = nil, endedAt: Int64? = nil) {
+        self.interactive = interactive
+        self.title = title
+        self.skill = skill
+        self.endedAt = endedAt
+    }
+
+    private enum CodingKeys: String, CodingKey, CaseIterable { case interactive, title, skill, endedAt = "ended_at" }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        interactive = try fields.decode(Bool.self, forKey: .interactive)
+        title = try fields.decode(String.self, forKey: .title)
+        skill = try fields.decode(String?.self, forKey: .skill)
+        endedAt = try fields.decode(Int64?.self, forKey: .endedAt)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(interactive, forKey: .interactive)
+        try fields.encode(title, forKey: .title)
+        try fields.encode(skill, forKey: .skill)
+        try fields.encode(endedAt, forKey: .endedAt)
     }
 }
 

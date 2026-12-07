@@ -84,3 +84,9 @@ impl From<std::io::Error> for LoadError {
         LoadError::Io(err.to_string())
     }
 }
+
+impl From<crate::work_context::WorkContextError> for LoadError {
+    fn from(err: crate::work_context::WorkContextError) -> Self {
+        Self::InvalidSetting(err.to_string())
+    }
+}

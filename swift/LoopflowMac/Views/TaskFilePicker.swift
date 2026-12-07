@@ -132,6 +132,11 @@ final class TaskFilePicker {
     }
 
     private func ranked(_ candidates: [String]) -> [String] {
+        Self.ranked(candidates, matching: text, preferred: preferred, prioritizeScratch: mode == .files)
+    }
+
+    static func ranked(_ candidates: [String], matching text: String, preferred: Set<String> = [],
+                       prioritizeScratch: Bool = true) -> [String] {
         let needle = text.lowercased()
         return candidates.compactMap { path -> (Int, Int, Int, String)? in
             let lower = path.lowercased()
@@ -143,7 +148,7 @@ final class TaskFilePicker {
                 if i == 0 { start = hit }
                 cursor = scalars.index(after: hit)
             }
-            let scratch = mode == .files && path.hasPrefix(TaskFilesStore.scratchDirectory + "/")
+            let scratch = prioritizeScratch && path.hasPrefix(TaskFilesStore.scratchDirectory + "/")
             let priority = scratch ? 0 : preferred.contains(path) ? 1 : 2
             let name = (lower as NSString).lastPathComponent
             return (priority, name.contains(needle) ? 0 : 1, lower.utf8.distance(from: start, to: cursor), path)

@@ -76,6 +76,31 @@ pub(crate) fn select_in(
     select_in_scope(conn, repository, selector, None)
 }
 
+pub(crate) fn select_personal(
+    conn: &Connection,
+    selector: &WorkSelector<'_>,
+) -> StoreResult<Option<WorkId>> {
+    if let Some(id) = select_exact(conn, None, selector.id())? {
+        return Ok(Some(id));
+    }
+    if let Some(address) = selector.name_address() {
+        let root = WorkId::PERSONAL_ROOT_ID;
+        let selected = if address.contains('/') {
+            select_below(conn, None, root, address)?
+        } else {
+            select_match(conn, address, named_matches(conn, None, address, root)?)?
+        };
+        if selected.is_some() {
+            return Ok(selected);
+        }
+    }
+    select_match(
+        conn,
+        selector.id(),
+        prefix_matches(conn, None, None, selector)?,
+    )
+}
+
 pub(crate) fn select_in_scope(
     conn: &Connection,
     repository: &RepositoryId,
@@ -84,14 +109,14 @@ pub(crate) fn select_in_scope(
 ) -> StoreResult<Option<WorkId>> {
     let repository = repository.as_str();
     let scope = scope.unwrap_or(repository);
-    if let Some(id) = select_exact(conn, repository, selector.id())? {
+    if let Some(id) = select_exact(conn, Some(repository), selector.id())? {
         return Ok(Some(id));
     }
     if let Some(address) = selector.name_address() {
         let selected = if address.contains('/') {
             select_path(conn, repository, address, scope)?
         } else {
-            let matches = named_matches(conn, repository, address, scope)?;
+            let matches = named_matches(conn, Some(repository), address, scope)?;
             select_match(conn, address, matches)?
         };
         if selected.is_some() {
@@ -130,7 +155,7 @@ pub(crate) fn select_in_scope(
     if let [id] = identifier.as_slice() {
         return Ok(Some(id.clone()));
     }
-    let matches = prefix_matches(conn, repository, None, selector)?;
+    let matches = prefix_matches(conn, Some(repository), None, selector)?;
     match matches.as_slice() {
         [] => Ok(None),
         [id] => Ok(Some(id.clone())),
@@ -141,9 +166,13 @@ pub(crate) fn select_in_scope(
     }
 }
 
-fn select_exact(conn: &Connection, repository: &str, id: &str) -> StoreResult<Option<WorkId>> {
+fn select_exact(
+    conn: &Connection,
+    repository: Option<&str>,
+    id: &str,
+) -> StoreResult<Option<WorkId>> {
     Ok(conn
-        .prepare_cached("SELECT id FROM tasks WHERE id=?1 AND repository_id=?2")?
+        .prepare_cached("SELECT id FROM tasks WHERE id=?1 AND repository_id IS ?2")?
         .query_row(params![id, repository], |row| row.get(0))
         .optional()?)
 }
@@ -153,7 +182,7 @@ const OPEN_WORK: &str =
 
 fn named_matches(
     conn: &Connection,
-    repository: &str,
+    repository: Option<&str>,
     name: &str,
     scope: &str,
 ) -> StoreResult<Vec<WorkId>> {
@@ -162,8 +191,8 @@ fn named_matches(
         let mut names = conn.prepare_cached(&format!(
             "{scope_lineage}, ranked AS (
                 SELECT w.id,dense_rank() OVER (ORDER BY COALESCE(s.depth,2147483647)) AS preference
-                FROM tasks w LEFT JOIN lineage s ON s.id=w.parent_task_id AND s.repository=?1
-                WHERE w.repository_id=?1 AND w.short_name IS NOT NULL AND lower(w.short_name)=lower(?2)
+                FROM tasks w LEFT JOIN lineage s ON s.id=w.parent_task_id AND s.repository IS ?1
+                WHERE w.repository_id IS ?1 AND w.short_name IS NOT NULL AND lower(w.short_name)=lower(?2)
                   AND {condition}
              ) SELECT id FROM ranked WHERE preference=1",
         ))?;
@@ -185,7 +214,7 @@ fn select_path(
 ) -> StoreResult<Option<WorkId>> {
     // Printed paths start at the repository. A relative path can still be
     // entered from a checkout when it does not name a repository path.
-    if let Some(id) = select_below(conn, repository, repository, address)? {
+    if let Some(id) = select_below(conn, Some(repository), repository, address)? {
         return Ok(Some(id));
     }
     if scope != repository {
@@ -196,7 +225,7 @@ fn select_path(
         let scopes =
             lineage.query_map(params![scope, repository], |row| row.get::<_, WorkId>(0))?;
         for parent in scopes {
-            if let Some(id) = select_below(conn, repository, parent?.as_str(), address)? {
+            if let Some(id) = select_below(conn, Some(repository), parent?.as_str(), address)? {
                 return Ok(Some(id));
             }
         }
@@ -206,7 +235,7 @@ fn select_path(
 
 fn select_below(
     conn: &Connection,
-    repository: &str,
+    repository: Option<&str>,
     parent: &str,
     address: &str,
 ) -> StoreResult<Option<WorkId>> {
@@ -223,7 +252,7 @@ fn select_below(
 
 fn select_child(
     conn: &Connection,
-    repository: &str,
+    repository: Option<&str>,
     parent: &WorkId,
     segment: &str,
 ) -> StoreResult<Option<WorkId>> {
@@ -233,14 +262,14 @@ fn select_child(
     if let Some(id) = &selector.exact_id {
         if conn
             .prepare_cached(
-                "SELECT 1 FROM tasks WHERE id=?1 AND parent_task_id=?2 AND repository_id=?3",
+                "SELECT 1 FROM tasks WHERE id=?1 AND parent_task_id=?2 AND repository_id IS ?3",
             )?
             .exists(params![id, parent, repository])?
         {
             return Ok(Some(id.clone()));
         }
     }
-    let name = "SELECT id FROM tasks WHERE parent_task_id=?1 AND repository_id=?2
+    let name = "SELECT id FROM tasks WHERE parent_task_id=?1 AND repository_id IS ?2
                 AND short_name IS NOT NULL AND lower(short_name)=lower(?3)";
     let args = params![parent, repository, segment];
     let open = conn
@@ -264,7 +293,7 @@ fn select_child(
 
 fn prefix_matches(
     conn: &Connection,
-    repository: &str,
+    repository: Option<&str>,
     parent: Option<&WorkId>,
     selector: &WorkSelector<'_>,
 ) -> StoreResult<Vec<WorkId>> {
@@ -273,7 +302,7 @@ fn prefix_matches(
     };
     // Seek the two ID ranges before checking repository or parent membership.
     let mut ids = conn.prepare_cached(
-        "SELECT id FROM tasks WHERE +repository_id=?1 AND (?4 IS NULL OR parent_task_id=?4)
+        "SELECT id FROM tasks WHERE +repository_id IS ?1 AND (?4 IS NULL OR parent_task_id=?4)
            AND ((id>=?2 AND id<?2||'~') OR (id>='task_'||?3 AND id<'task_'||?3||'~'))
          LIMIT 2",
     )?;

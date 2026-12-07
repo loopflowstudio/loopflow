@@ -13,7 +13,7 @@ use crate::ops::git_operation::{
 };
 use crate::ops::progress::Progress;
 
-use super::{task::delivery as task_delivery, workspace::Delivery};
+use super::{task::delivery as task_delivery, workspace::WorkspaceDelivery};
 
 #[derive(Debug, Clone)]
 pub struct SyncOptions {
@@ -80,7 +80,7 @@ pub struct SyncRecovery {
     operation: SyncOperation,
     expected: SyncExpectation,
     push: bool,
-    delivery: Delivery,
+    delivery: WorkspaceDelivery,
 }
 
 pub fn plan_sync(
@@ -181,7 +181,7 @@ pub fn sync_with_recovery(
         options,
         None,
         false,
-        &Delivery::resolve(repo, true)?,
+        &WorkspaceDelivery::resolve(repo, true)?,
         progress,
     )
 }
@@ -200,7 +200,7 @@ pub fn sync_with_plan(
         repo,
         options,
         plan,
-        &Delivery::resolve(repo, true)?,
+        &WorkspaceDelivery::resolve(repo, true)?,
         progress,
     )
 }
@@ -209,7 +209,7 @@ pub(super) fn sync_with_plan_for(
     repo: &Path,
     options: &SyncOptions,
     plan: &SyncPlan,
-    delivery: &Delivery,
+    delivery: &WorkspaceDelivery,
     progress: &impl Progress,
 ) -> OpsResult<SyncVerification> {
     start_owned_sync(repo, options, Some(plan), false, delivery, progress)
@@ -219,7 +219,7 @@ pub(super) fn sync_with_plan_for(
 pub(super) fn sync_for_delivery(
     repo: &Path,
     options: &SyncOptions,
-    delivery: &Delivery,
+    delivery: &WorkspaceDelivery,
     progress: &impl Progress,
 ) -> OpsResult<SyncVerification> {
     start_owned_sync(repo, options, None, true, delivery, progress)
@@ -227,10 +227,14 @@ pub(super) fn sync_for_delivery(
 
 /// Continue a local sync after its conflict paths have been resolved.
 pub fn continue_sync_for_resolution(repo: &Path, adopt: bool) -> OpsResult<()> {
-    continue_sync_for(repo, adopt, &Delivery::resolve(repo, true)?)
+    continue_sync_for(repo, adopt, &WorkspaceDelivery::resolve(repo, true)?)
 }
 
-pub(super) fn continue_sync_for(repo: &Path, adopt: bool, delivery: &Delivery) -> OpsResult<()> {
+pub(super) fn continue_sync_for(
+    repo: &Path,
+    adopt: bool,
+    delivery: &WorkspaceDelivery,
+) -> OpsResult<()> {
     let authorization = authorize_sync_control(repo, adopt)?;
     let result = continue_merge(repo, authorization.owner().target_sha.as_deref())?;
     if result.success {
@@ -278,7 +282,7 @@ fn start_owned_sync(
     options: &SyncOptions,
     plan: Option<&SyncPlan>,
     for_delivery: bool,
-    delivery: &Delivery,
+    delivery: &WorkspaceDelivery,
     progress: &impl Progress,
 ) -> OpsResult<SyncVerification> {
     // Fetch and plan before taking the fence: a stalled network fetch must
@@ -364,9 +368,9 @@ fn finish_sync(
     operation: SyncOperation,
     expected: &SyncExpectation,
     push: bool,
-    delivery: &Delivery,
+    delivery: &WorkspaceDelivery,
 ) -> OpsResult<SyncVerification> {
-    delivery.require_live()?;
+    delivery.live_checkout()?;
     let verification = verify_sync(repo, operation.owner(), expected)?;
     if !expected.stacked {
         task_delivery::validate_task_pr_range_for_integration(
@@ -477,7 +481,7 @@ fn verify_integrated_head(
 fn record_control_task_state(
     repo: &Path,
     owner: &GitOperationOwner,
-    delivery: &Delivery,
+    delivery: &WorkspaceDelivery,
 ) -> OpsResult<()> {
     let Some(target_sha) = owner.target_sha.as_deref() else {
         return Ok(());
@@ -515,7 +519,7 @@ fn record_control_task_state(
             &owner.target_ref == parent || owner.target_ref == format!("origin/{parent}")
         });
     if onto_default || onto_stack {
-        delivery.record_unowned_base(target_sha, onto_default)?;
+        delivery.record_base(target_sha, onto_default)?;
     }
     if onto_default {
         crate::git::worktrees::clear_stacked_base(repo, &owner.branch)?;
@@ -1037,7 +1041,7 @@ mod tests {
                 push: false,
                 fork_base: Some(parent_head),
             },
-            &super::Delivery::unmanaged_fixture(),
+            &super::WorkspaceDelivery::unmanaged_fixture(),
             &crate::ops::NullProgress,
         );
         assert!(

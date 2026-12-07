@@ -472,6 +472,106 @@
         }
       ],
       "keys": []
+    },
+    {
+      "name": "chat-find",
+      "title": "Find in transcript",
+      "scope": "pane",
+      "arguments": [],
+      "keys": [
+        "⌘F"
+      ]
+    },
+    {
+      "name": "chat-stash",
+      "title": "Stash or restore draft",
+      "scope": "pane",
+      "arguments": [],
+      "keys": [
+        "⌘S"
+      ]
+    },
+    {
+      "name": "chat-density",
+      "title": "Cycle transcript detail",
+      "scope": "pane",
+      "arguments": [],
+      "keys": [
+        "⇧⌘D",
+        "v"
+      ]
+    },
+    {
+      "name": "chat-commands",
+      "title": "Show Chat commands",
+      "scope": "pane",
+      "arguments": [],
+      "keys": [
+        "?"
+      ]
+    },
+    {
+      "name": "chat-next-turn",
+      "title": "Focus next turn",
+      "scope": "pane",
+      "arguments": [],
+      "keys": [
+        "j"
+      ]
+    },
+    {
+      "name": "chat-previous-turn",
+      "title": "Focus previous turn",
+      "scope": "pane",
+      "arguments": [],
+      "keys": [
+        "k"
+      ]
+    },
+    {
+      "name": "chat-toggle-turn",
+      "title": "Toggle turn disclosures",
+      "scope": "pane",
+      "arguments": [],
+      "keys": [
+        "o"
+      ]
+    },
+    {
+      "name": "chat-cite",
+      "title": "Cite agent reply",
+      "scope": "pane",
+      "arguments": [],
+      "keys": [
+        "c"
+      ]
+    },
+    {
+      "name": "chat-copy-turn",
+      "title": "Copy turn as Markdown",
+      "scope": "pane",
+      "arguments": [],
+      "keys": [
+        "y"
+      ]
+    },
+    {
+      "name": "chat-latest",
+      "title": "Jump to latest",
+      "scope": "pane",
+      "arguments": [],
+      "keys": [
+        "G"
+      ]
+    },
+    {
+      "name": "chat-compose",
+      "title": "Focus composer",
+      "scope": "pane",
+      "arguments": [],
+      "keys": [
+        "/"
+      ]
     }
   ],
   "requests": [

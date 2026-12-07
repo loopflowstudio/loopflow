@@ -953,77 +953,6 @@ pub(crate) fn worktree_remove_owned(
     Ok(())
 }
 
-/// How to set up the branch when creating a worktree.
-#[derive(Debug)]
-pub enum WorktreeBranch<'a> {
-    /// `git worktree add --no-track -b <branch> <path> <start_point>`
-    New { start_point: &'a str },
-    /// `git worktree add --track -b <branch> <path> <remote>`
-    Track { remote: &'a str },
-    /// `git worktree add <path> <branch>`
-    Existing,
-}
-
-/// Create a worktree for a branch.
-pub fn worktree_add(
-    repo: &Path,
-    path: &Path,
-    branch: &str,
-    mode: WorktreeBranch<'_>,
-) -> Result<(), GitError> {
-    let path_str = path.to_string_lossy();
-    let existing_branch = !matches!(mode, WorktreeBranch::New { .. });
-    let args: Vec<&str> = match mode {
-        WorktreeBranch::New { start_point } => {
-            vec![
-                "worktree",
-                "add",
-                "--no-track",
-                "-b",
-                branch,
-                path_str.as_ref(),
-                start_point,
-            ]
-        }
-        WorktreeBranch::Track { remote } => {
-            vec![
-                "worktree",
-                "add",
-                "--track",
-                "-b",
-                branch,
-                path_str.as_ref(),
-                remote,
-            ]
-        }
-        WorktreeBranch::Existing => {
-            vec!["worktree", "add", path_str.as_ref(), branch]
-        }
-    };
-    let output = git_command(repo, &args).output()?;
-    if !output.status.success() {
-        return Err(GitError::CommandFailed {
-            command: format!("git {}", args.join(" ")),
-            stderr: format!(
-                "{}{}{}",
-                if path.join(".git").exists() {
-                    format!("Checkout retained at {}; Git checkout/setup failed. Repair the reported failure before continuing.\n", path.display())
-                } else {
-                    String::new()
-                },
-                String::from_utf8_lossy(&output.stdout),
-                String::from_utf8_lossy(&output.stderr),
-            ),
-        });
-    }
-    mark_lf_created(path);
-    scratch::ensure(path)?;
-    if existing_branch {
-        scratch::restore_if_empty(path, true);
-    }
-    Ok(())
-}
-
 /// Admin-dir file recording that lf created a worktree. Git removes it with
 /// the worktree; the working tree never sees it.
 const LF_CREATED_MARKER: &str = "loopflow-created";
@@ -1856,19 +1785,34 @@ mod tests {
     }
 
     #[test]
-    fn git_worktree_add_creates_branch() {
+    fn materialize_workspace_creates_a_branch_without_tracking_its_base() {
         let repo = init_repo();
         commit_file(repo.path(), "README.md", "hello");
 
         let parent = tempfile::tempdir().unwrap();
         let wt_path = parent.path().join("checkout with a trailing space ");
-        worktree_add(
+        git_stdout(repo.path(), &["config", "branch.autoSetupMerge", "always"]).unwrap();
+        let store = crate::store::opening::open_ephemeral(&parent.path().join("db")).unwrap();
+        let repo_id =
+            crate::repository::location::ensure_repository(&store, repo.path().to_str().unwrap())
+                .unwrap();
+        let workspace = store
+            .reserve_workspace(
+                &repo_id,
+                &wt_path,
+                "new-feature",
+                "main",
+                "new-feature",
+                None,
+            )
+            .unwrap();
+        worktrees::materialize_workspace(
             repo.path(),
-            &wt_path,
-            "new-feature",
-            WorktreeBranch::New {
-                start_point: "HEAD",
+            &workspace,
+            worktrees::WorktreeBranch::New {
+                start_point: "main",
             },
+            worktrees::CheckoutPurpose::Placement,
         )
         .expect("worktree add");
 
@@ -1880,6 +1824,19 @@ mod tests {
         // Verify branch was created
         let branch = current_branch(&wt_path).expect("get branch");
         assert_eq!(branch, Some("new-feature".to_string()));
+        assert_eq!(
+            git_stdout(
+                &wt_path,
+                &[
+                    "for-each-ref",
+                    "--format=%(upstream)",
+                    "refs/heads/new-feature"
+                ],
+            )
+            .unwrap()
+            .trim(),
+            ""
+        );
 
         assert_eq!(
             lf_created_worktree(&wt_path),

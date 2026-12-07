@@ -2163,10 +2163,12 @@ mod tests {
         let (wave, task) = task(&laptop, "Inherit settings");
         exchange(&laptop, &hub);
         let root = laptop
-            .work_settings_lineage(REPO, None)
+            .work_context_walk(Some(REPO), &[], None)
             .unwrap()
+            .nodes
             .pop()
             .unwrap()
+            .settings
             .id;
         let wave = wave.as_str().parse().unwrap();
         for (id, agent) in [(&root, "codex"), (&wave, "claude")] {
@@ -2181,8 +2183,12 @@ mod tests {
         exchange(&laptop, &hub);
         let inherited = |store: &SqliteStore| {
             store
-                .work_settings_lineage(REPO, Some(task.as_str()))
+                .work_context_walk(Some(REPO), &[task.as_str()], None)
                 .unwrap()
+                .nodes
+                .into_iter()
+                .map(|node| node.settings)
+                .collect::<Vec<_>>()
         };
         assert_eq!(inherited(&hub), inherited(&laptop));
         let chain = inherited(&hub);

@@ -398,8 +398,13 @@ def _exercise(fixture: dict, env: dict, server: ThreadingHTTPServer, mode: str) 
             assert not server.state["unexpected"], server.state["unexpected"]
         if not graph:
             planning = Subscription(fixture, env, "work", "list")
-            planning.frame(lambda f: "INF-126" in json.dumps(f["body"]))
-            planning.close()
+            try:
+                # Refresh already committed the new Work before this reader opened.
+                frame = planning.frame(lambda _: True)
+                assert frame["unavailable"] is None, frame["unavailable"]
+                assert any(row["task"]["identifier"] == "INF-126" for row in frame["body"]), frame
+            finally:
+                planning.close()
             task = Subscription(fixture, env, "task", "status", "INF-125")
             task.frame(lambda f: incoming["id"] in json.dumps(f["body"]))
             task.close()

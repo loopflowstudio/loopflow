@@ -1931,6 +1931,9 @@ fn run() -> anyhow::Result<()> {
                 cmd: TaskCommand::Checkout { .. },
             },
         ) => Some("Workspace commands"),
+        Some(Commands::Task {
+            cmd: TaskCommand::List(_) | TaskCommand::ClosedTasks { .. },
+        }) => Some("Work inventory commands"),
         _ => None,
     };
     if let Some(operation) = checkout_required {

@@ -269,9 +269,11 @@ impl SqliteStore {
         let address = named_address();
         let area = crate::work::ancestry::nearest_area("w.id");
         let sql = format!(
-            "{} SELECT {WORK_COLUMNS},{LIST_COLUMNS},{area},{address},w.abandoned_at IS NOT NULL,
-                    parent.id IS NOT NULL AND NOT {parent_open},w.planning_pull_request,
-                    EXISTS(SELECT 1 FROM work_local p WHERE p.work_id=w.id AND p.paused_at IS NOT NULL)
+            "{} SELECT {WORK_COLUMNS},{LIST_COLUMNS},{area},{address} AS named_address,
+                    w.abandoned_at IS NOT NULL AS abandoned,
+                    parent.id IS NOT NULL AND NOT {parent_open} AS ended_parent,
+                    w.planning_pull_request,
+                    EXISTS(SELECT 1 FROM work_local p WHERE p.work_id=w.id AND p.paused_at IS NOT NULL) AS held
              FROM subtree b CROSS JOIN tasks w ON w.id=b.id
              LEFT JOIN tasks parent ON parent.id=w.parent_task_id
              WHERE (b.depth>0 OR ?2) AND w.id<>w.repository_id AND w.planning_deleted_at IS NULL
@@ -302,11 +304,11 @@ impl SqliteStore {
                 |row| {
                     Ok((
                         work_row(row)?,
-                        row.get::<_, Option<String>>(11)?,
-                        row.get::<_, bool>(12)?,
-                        row.get::<_, bool>(13)?,
-                        row.get::<_, Option<String>>(14)?,
-                        row.get::<_, bool>(15)?,
+                        row.get::<_, Option<String>>("named_address")?,
+                        row.get::<_, bool>("abandoned")?,
+                        row.get::<_, bool>("ended_parent")?,
+                        row.get::<_, Option<String>>("planning_pull_request")?,
+                        row.get::<_, bool>("held")?,
                     ))
                 },
             )?

@@ -870,7 +870,8 @@ fn config_matrix_joins_scoped_rollups_and_edits_the_same_route_in_a_terminal() {
             .env("PATH", "/usr/bin:/bin")
             .current_dir(repo.path())
             .args(["config", "--work", id]);
-        // Set the slave size before lf evaluates its TTY mode.
+        // SAFETY: The callback only uses ioctl on the child's PTY stdin with
+        // a valid stack-allocated winsize and returns the OS error on failure.
         unsafe {
             command.pre_exec(|| {
                 let size = libc::winsize {
@@ -898,6 +899,7 @@ fn config_matrix_joins_scoped_rollups_and_edits_the_same_route_in_a_terminal() {
                     events: libc::POLLIN,
                     revents: 0,
                 };
+                // SAFETY: poll points to one initialized pollfd, and pty owns its fd.
                 let ready = unsafe { libc::poll(&mut poll, 1, remaining) };
                 assert!(
                     ready > 0,

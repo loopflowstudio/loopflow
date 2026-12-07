@@ -67,7 +67,7 @@ pub fn run(json: bool, work: Option<&str>) -> Result<()> {
         .settings_lineage()
         .next_back()
         .filter(|work| {
-            !work.id.is_repository()
+            !work.is_repository()
                 && work.short_name.is_none()
                 && work.id != loopflow_model::id::WorkId::personal_root()
         })

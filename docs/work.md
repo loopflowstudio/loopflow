@@ -719,7 +719,8 @@ with `lf work update <address> --name work-tree`. Clear it with `--name none`
 to free the name for a sibling. Paths through that Work then use its ID segment.
 Both edits keep the checkout, Graph, PR, and tracker links on the same Work.
 Use `lf work status <address>` or `lf work show <address>` to read the brief,
-placement, links, and any execution details.
+placement, links, and any execution details. Outside a checkout, `lf work show`
+also reads the title and brief of an Org Area such as `studio`.
 
 In `lf work show --json`, `row.task.parent_id` identifies the direct parent.
 `row.task.rank_area_id` identifies the closest named Work, including the row
@@ -789,8 +790,7 @@ mem_4d8b10e7  inherited  billing  Round line items to minor units before summing
 mem_2f0e6b11  inherited  repository  Run payment fixtures against the local mock port.
 ```
 
-Read, search, update, promote, or retire entries using their full `mem_…` ID or
-any unique prefix:
+Show, edit, promote, or retire a note by its full `mem_…` ID or a unique prefix:
 
 ```bash
 lf memory show mem_4d8b                     # full text, owner, source, and timestamps
@@ -808,6 +808,8 @@ stdin (with no text and an open terminal stdin, they exit with a usage error
 instead of waiting). A note is its text; its first line reads as the heading.
 Editing and promotion require active entries.
 `lf memory show` also reads retired entries.
+Edits, promotions, and retirements look up IDs in the current repository first,
+then in Personal Work. They never look up a note in another repository.
 
 ### Scopes and inheritance
 

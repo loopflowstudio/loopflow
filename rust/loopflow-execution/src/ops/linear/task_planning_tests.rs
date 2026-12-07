@@ -1732,7 +1732,6 @@ fn a_work_project_recovers_its_create_and_admits_a_direct_issue_without_a_projec
             let id = WorkId::new();
             let work = sqlite
                 .save_work(
-                    path,
                     &id,
                     &[
                         PlanField::Parent(Some(root.as_str().parse().unwrap())),

@@ -61,7 +61,7 @@ fn resolved_placement(
     let repo_depth = saved
         .work_machines
         .iter()
-        .find(|work| work.id.is_repository())
+        .find(|work| work.repository_id.is_some())
         .map(|work| work.depth);
     for work in &saved.work_machines {
         let Some(machine) = &work.value else {
@@ -76,7 +76,7 @@ fn resolved_placement(
         } else if repo_depth.is_some_and(|repo| work.depth >= repo) {
             (
                 Position::Work(work.depth, Some(work.id.clone())),
-                if work.id.is_repository() {
+                if work.repository_id.is_some() {
                     SettingScope::Repository
                 } else {
                     SettingScope::Work

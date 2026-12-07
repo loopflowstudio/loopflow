@@ -21070,13 +21070,14 @@
           ]
         },
         "remote_url": {
+          "description": "Optional remote metadata, including on Repository Work.",
           "type": [
             "string",
             "null"
           ]
         },
         "repository_id": {
-          "description": "A Repository node carries both repository identity and its selected remote.",
+          "description": "Present only when this Work is the Repository itself, not on its descendants.",
           "type": [
             "string",
             "null"

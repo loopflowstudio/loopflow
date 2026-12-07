@@ -75,3 +75,17 @@ pub(super) fn last_screen(session: &str) -> Option<Vec<u8>> {
     bytes.drain(..HEADER.len());
     Some(bytes)
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn legacy_preview_reads_as_absent() {
+        let _ledger = crate::journal::TestLedgerGuard::new();
+        let session = "session_9012abcdef9012abcdef9012abcdef00";
+        let path = super::path(session).with_extension("ghostsnp");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, b"legacy preview").unwrap();
+        assert_eq!(super::last_screen(session), None);
+        assert!(path.is_file());
+    }
+}

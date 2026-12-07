@@ -205,12 +205,11 @@ pub fn refusal(line: &[u8], terminal: &TerminalId) -> Result<Option<crate::engin
     })
 }
 
-/// The answer for a terminal whose holder keeps its lock and has not answered
-/// this server: nothing ended, and asking again later attaches.
+/// The answer while the server waits for a holder or rebuilds its terminal.
 pub fn waiting(terminal: &TerminalId) -> crate::engine::Error {
     crate::engine::Error::new(
         crate::engine::ErrorCode::Unavailable,
-        format!("the holder of terminal {terminal} has not answered yet; its agent keeps running"),
+        format!("terminal {terminal} is still being recovered; its agent keeps running"),
     )
     .with(serde_json::json!({ "resource": "holder", "terminal_id": terminal, "retry": true }))
 }
@@ -256,7 +255,7 @@ struct Answer {
 enum Answered {
     /// The viewer protocol follows.
     Hosted,
-    /// Its holder has not answered this server yet; ask again.
+    /// The server is still recovering this terminal; ask again.
     Waiting,
     /// No live or pending holder could hold it.
     Ended,
@@ -281,8 +280,7 @@ struct Entry {
     hosted: Hosted,
     child: Source,
     place: Place,
-    /// A screen rebuilt from the ring asks its program to repaint once the
-    /// replay reaches this position.
+    /// A screen rebuilt from the ring asks its program to repaint.
     nudge: Nudge,
     /// The Program Status last handed to the store.
     reported: Option<Records>,
@@ -292,14 +290,14 @@ struct Entry {
 /// size meanwhile is what the program is narrowed from and returned to.
 enum Nudge {
     Idle,
-    Replaying { until: u64 },
+    Pending,
     Narrowed { restore_at: Instant },
 }
 
 impl Nudge {
-    fn resize(&mut self, position: u64, cols: u16, now: Instant) -> Option<u16> {
+    fn resize(&mut self, replaying: bool, cols: u16, now: Instant) -> Option<u16> {
         match *self {
-            Self::Replaying { until } if position >= until => {
+            Self::Pending if !replaying => {
                 *self = Self::Narrowed {
                     restore_at: now + NUDGE,
                 };
@@ -995,9 +993,7 @@ impl Registry {
             .take_up(held.rows, held.cols, held.ring_start, held.written);
         // The screen is rebuilt from the ring, then the program repaints what
         // the ring no longer holds of the visible screen.
-        entry.nudge = Nudge::Replaying {
-            until: held.written,
-        };
+        entry.nudge = Nudge::Pending;
         Ok(entry)
     }
 }
@@ -1401,21 +1397,24 @@ fn run(
                     // A terminal neither hosted here, settling its exit, nor
                     // kept by a pending holder has ended or was never started.
                     let entry = terminals.get_mut(&terminal);
-                    let answer = wire::line(&Answer {
-                        answer: if entry.is_some() {
-                            Answered::Hosted
-                        } else if settling.contains(&terminal)
+                    let answer = match &entry {
+                        Some(entry) if entry.hosted.replaying() => Answered::Waiting,
+                        Some(_) => Answered::Hosted,
+                        None if settling.contains(&terminal)
                             || unsettled.iter().any(|exit| exit.terminal == terminal)
                             || pending
                                 .lock()
                                 .expect("registry lock poisoned")
                                 .iter()
-                                .any(|holder| holder.terminals.contains(&terminal))
+                                .any(|holder| holder.terminals.contains(&terminal)) =>
                         {
                             Answered::Waiting
-                        } else {
-                            Answered::Ended
-                        },
+                        }
+                        None => Answered::Ended,
+                    };
+                    let admit = matches!(answer, Answered::Hosted) && revision == REVISION;
+                    let answer = wire::line(&Answer {
+                        answer,
                         revision: REVISION,
                     });
                     // A few bytes into an empty socket buffer.
@@ -1423,7 +1422,7 @@ fn run(
                         continue;
                     }
                     // Another build reads the revision and goes its own way.
-                    if let Some(entry) = entry.filter(|_| revision == REVISION) {
+                    if let Some(entry) = entry.filter(|_| admit) {
                         entry.hosted.admit(connection.socket);
                     }
                 }
@@ -1582,12 +1581,13 @@ impl Entry {
         let gap = source.take_gap().is_some();
         let redraw = self.hosted.take_redraw();
         if (gap || redraw) && matches!(self.nudge, Nudge::Idle) {
-            self.nudge = Nudge::Replaying {
-                until: source.position(),
-            };
+            self.nudge = Nudge::Pending;
         }
         let (rows, cols) = self.hosted.size();
-        if let Some(cols) = self.nudge.resize(source.position(), cols, Instant::now()) {
+        if let Some(cols) = self
+            .nudge
+            .resize(self.hosted.replaying(), cols, Instant::now())
+        {
             source.resize(rows, cols);
         }
     }

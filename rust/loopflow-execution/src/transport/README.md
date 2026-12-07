@@ -17,6 +17,7 @@ protocol defines its tags and payload limits in its own `wire.rs`.
 ## PTY & protocol invariants
 
 - Filter fresh-attach snapshots in `loopflow-terminal` (stripping queries, one-shot effects, and stale OSC state) so fresh viewers need no fence; drain stale query replies after continuation catch-up (`from: Some(pos)`) using a `CSI 5 n` barrier.
+- Return the entrance's retryable waiting response until adopted output has reached the holder's recorded position and any withheld native output has been incorporated.
 - Nudge PTY width 1 column narrower for 0.4 s (without mutating viewer size ownership) after server restart adoption or when serving a wrapped-ring snapshot at unchanged dimensions, forcing dimension-caching agent TUIs to repaint.
 - Persist ended Session previews to `<Machine home>/screens/<session>.screen` (`lf-terminal-screen/1\n` + mode header + up to 256 KiB of filtered raw tail); legacy `.ghostsnp` files read as absent and are removed on the next `.screen` write.
 - Close unfinished bracketed paste when a view detaches.

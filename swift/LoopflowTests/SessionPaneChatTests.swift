@@ -104,7 +104,11 @@ struct SessionPaneChatTests {
             #expect(chat.model === model)
             #expect(chat.actions.openTerminal == nil)
             let endedHere = key.sessionId == ended.id
-            _ = try chat.inspect().find(text: endedHere ? "Ended · read-only" : "Steer Session")
+            if endedHere {
+                _ = try chat.inspect().find(text: "Ended · read-only")
+            } else {
+                _ = try chat.inspect().find(ChatComposerControls.self)
+            }
             _ = try chat.inspect().find(text: endedHere ? "Review" : "Implement")
             for identifier in ["session-view-mode", "pane-refresh-session", "pane-reset-session"] {
                 #expect(throws: (any Error).self) { try inspected.find(viewWithAccessibilityIdentifier: identifier) }

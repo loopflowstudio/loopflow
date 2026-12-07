@@ -73,7 +73,6 @@ struct SessionChatViewTests {
         _ = try live.find(text: "implement · Step title")
         _ = try live.find(text: "No conversation yet")
         _ = try live.find(text: "Waiting for this Session to start.")
-        _ = try live.find(text: "Steer Session")
         #expect(!(try live.find(button: "Steer").isDisabled()))
         #expect(throws: InspectionError.self) { try live.find(text: "Waiting in terminal") }
         #expect(throws: InspectionError.self) { try live.find(button: "Open TUI") }
@@ -323,7 +322,6 @@ struct SessionChatViewTests {
         let model = SessionChatModel()
         model.apply(.available(ChatTranscript(source: .read)))
         let view = SessionChatView(model: model, actions: actions())
-        _ = try view.inspect().find(text: "Steer Session")
         model.draft = "sleep awhile"
         let receipt = ChatSteerReceipt(
             steerID: "steer-1", sentence: "Saved to the Session. Delivery waits for the next tool call."
@@ -692,6 +690,44 @@ struct SessionChatViewTests {
         #expect(opened == [web])
         try chat.find(button: "Copy code").tap()
         #expect(copied == ["cat README.md"])
+    }
+
+    @Test func restingComposerFitsOneBandAndGrowsUpToFiveLines() async throws {
+        let model = SessionChatModel()
+        model.apply(.available(ChatTranscript(source: .read)))
+        var height: CGFloat = 0
+        let window = host(VStack(spacing: 0) {
+            Spacer(minLength: 0)
+            ChatComposerView(model: model, isReadOnly: false, actions: actions(), jumpToQuote: { _ in })
+                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height = $0 }
+        })
+        defer { window.contentView = nil }
+        try await settle(window, "empty composer and inline Send") {
+            height > 0 && element("Send", in: window) != nil
+        }
+        let resting = height
+        #expect((44...52).contains(resting), "Empty composer was \(resting) pt")
+        let editor = try #require(descendants(window.contentView, ChatComposerInputMac.Editor.self).first)
+        #expect(editor.accessibilityLabel() == "Message")
+        let scroll = try #require(editor.enclosingScrollView)
+        let layout = try #require(editor.layoutManager)
+        let font = try #require(editor.font)
+        let line = layout.defaultLineHeight(for: font)
+        let inset = editor.textContainerInset.height
+        #expect(scroll.frame.height == ceil(line + 2 * inset))
+
+        model.draft = Array(repeating: "line", count: 5).joined(separator: "\n")
+        try await settle(window, "five-line draft grows the composer") {
+            scroll.frame.height == ceil(5 * line + 2 * inset) && height > resting
+        }
+        let full = height
+        model.draft += "\nsixth line"
+        try await settle(window, "sixth line scrolls inside the composer") {
+            editor.string == model.draft && editor.frame.height > scroll.frame.height
+        }
+        #expect(height == full)
+        model.draft = ""
+        try await settle(window, "clearing the draft restores the resting height") { height == resting }
     }
 
     @Test func nativeEditorCompletesAtTheCaretAndOnlySendsOnPlainEnter() async throws {

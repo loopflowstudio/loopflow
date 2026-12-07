@@ -262,6 +262,9 @@ keystrokes or resizes.
 
 #### Compose, cite, and run local commands
 
+The **Steer session** field grows from one line to five as you type, with the
+submit button beside the draft.
+
 While a turn or headless Session is running, `Enter` submits using your
 configured busy-send mode: **Steer** by default (delivers after a tool call or
 at the next turn) or **Queue** (waits until the current turn finishes). Press

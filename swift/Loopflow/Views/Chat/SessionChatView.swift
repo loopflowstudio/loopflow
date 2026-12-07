@@ -160,7 +160,7 @@ public struct SessionChatView: View {
                              actions: actions, jumpToQuote: jumpToQuote)
                 .overlay(alignment: .top) {
                     let fade = Spacing.sm + Spacing.xxs
-                    LinearGradient(colors: [palette.surfaceMuted.opacity(0), palette.surfaceMuted],
+                        LinearGradient(colors: [palette.background.opacity(0), palette.background],
                                    startPoint: .top, endPoint: .bottom)
                         .frame(height: fade)
                         .offset(y: -fade)

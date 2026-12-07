@@ -25,19 +25,29 @@ struct ChatComposerControls: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             if let trigger, let editor = selection.editor { completionList(for: trigger, editor: editor) }
-            editor.chatComposerField(focused: selection.editor != nil, palette: palette)
-            ChatComposerSubmitBar(title: submitLabel, enabled: canSubmit, submit: { submit() }) {
-                if !model.isRunningShell, model.shellCommand != nil {
-                    if actions.runShell == nil {
-                        Text(verbatim: actions.shellUnavailable)
-                            .font(Typography.meta).foregroundStyle(palette.textSecondary)
-                    } else if let error = model.shellError {
-                        Text(verbatim: error).font(Typography.meta).foregroundStyle(palette.failure)
-                    }
-                } else if model.isBusy, !model.isRunningShell {
-                    Text(verbatim: "↩ \(busySendMode.label) · ⌥↩ \(busySendMode.alternate.label)")
-                        .font(Typography.meta).foregroundStyle(palette.textSecondary)
+            ChatComposerField(title: submitLabel, enabled: canSubmit, focused: selection.editor != nil,
+                              submit: { submit() }) {
+                editor
+            }
+            feedback
+                .font(Typography.meta)
+                .lineLimit(1)
+        }
+    }
+
+    @ViewBuilder
+    private var feedback: some View {
+        if !model.isRunningShell {
+            if model.shellCommand != nil {
+                if actions.runShell == nil {
+                    Text(verbatim: actions.shellUnavailable)
+                        .foregroundStyle(palette.textSecondary)
+                } else if let error = model.shellError {
+                    Text(verbatim: error).foregroundStyle(palette.failure)
                 }
+            } else if model.isBusy {
+                Text(verbatim: "↩ \(busySendMode.label) · ⌥↩ \(busySendMode.alternate.label)")
+                    .foregroundStyle(palette.textSecondary)
             }
         }
     }
@@ -47,7 +57,7 @@ struct ChatComposerControls: View {
                              handleKey: handleKey, attachPaste: { model.composerDraft.attachPaste($0) })
             .overlay(alignment: .topLeading) {
                 if model.draft.isEmpty {
-                    Text("Message")
+                    Text("Steer session")
                         .font(Typography.text)
                         .foregroundStyle(palette.textSecondary)
                         .padding(Spacing.sm)
@@ -288,7 +298,7 @@ struct ChatComposerInputMac: NSViewRepresentable {
         layout.ensureLayout(for: container)
         let line = layout.defaultLineHeight(for: font)
         let bottom = max(layout.usedRect(for: container).maxY, layout.extraLineFragmentRect.maxY)
-        let height = min(max(bottom, line * 2), line * 5)
+        let height = min(max(bottom, line), line * 5)
         return CGSize(width: width, height: ceil(height + 2 * inset.height))
     }
 

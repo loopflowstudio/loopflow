@@ -139,7 +139,7 @@ fn task_status_reads_projectless_planning_without_allocating_execution() {
     assert_eq!(runtime.block_on(store.list_tasks(None)).unwrap().len(), 3);
     assert!(runtime.block_on(store.list_projects()).unwrap().is_empty());
     assert_eq!(
-        loopflow_execution::git::worktrees::list_worktrees(repo.path())
+        loopflow_execution::git::worktrees::list_porcelain(repo.path())
             .unwrap()
             .len(),
         1

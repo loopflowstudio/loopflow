@@ -83,7 +83,6 @@ query = next(arg[6:] for arg in sys.argv if arg.startswith("query="))
 repository = {{}}
 for index, branch in re.findall(r'b(\d+): pullRequests\(first: 100, headRefName: "([^"]+)"', query):
     repository["b" + index] = {{"nodes": pulls.get(branch, [])}}
-    repository["r" + index] = {{"id": "ref"}}
 print(json.dumps({{"data": {{"repository": repository}}}}))
 "#,
         pulls = serde_json::to_string(pulls).unwrap(),
@@ -265,7 +264,6 @@ else:
     repository = {{}}
     for index, branch in re.findall(r'b(\d+): pullRequests\(first: 100, headRefName: "([^"]+)"', query):
         repository["b" + index] = {{"nodes": [{{key: node[key] for key in ("number", "headRefOid", "state")}} for node in pulls.get(branch, [])]}}
-        repository["r" + index] = {{"id": "ref"}}
     print(json.dumps({{"data": {{"repository": repository}}}}))
 json.dump(pulls, open(state_path, "w"))
 "#,
@@ -497,6 +495,29 @@ fn worktree_prune_requires_terminal_evidence_at_the_current_head() {
     let again = run_lf(&repo, &gh, &["wt", "prune"]);
     assert!(again.status.success());
     assert!(String::from_utf8_lossy(&again.stdout).contains("0 removed,"));
+}
+
+#[test]
+fn worktree_prune_keeps_a_commit_made_while_github_answers() {
+    let repo = github_fixture();
+    let checkout = repo.create_named_worktree("moving");
+    let head = git(&checkout, &["rev-parse", "HEAD"]);
+    let mut gh = gh_stub(&HashMap::from([(
+        "moving",
+        serde_json::json!([pull(1, &head, "MERGED")]),
+    )]));
+    gh.push_str(&format!(
+        "import subprocess\nsubprocess.run(['git', '-C', {}, 'commit', '--allow-empty', '-qm', 'new work'], check=True)\n",
+        serde_json::to_string(&checkout).unwrap()
+    ));
+
+    let run = run_lf(&repo, &gh, &["ws", "prune"]);
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert_eq!(git(&checkout, &["log", "-1", "--format=%s"]), "new work");
 }
 
 #[test]

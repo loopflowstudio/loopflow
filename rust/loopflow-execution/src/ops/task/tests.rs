@@ -2453,7 +2453,7 @@ async fn task_preparation_rejects_invalid_inputs_before_allocating_placement() {
         assert!(error.to_string().contains(message), "{error}");
     }
     assert_eq!(
-        crate::git::worktrees::list_worktrees(repo.path())
+        crate::git::worktrees::list_porcelain(repo.path())
             .unwrap()
             .len(),
         1
@@ -2666,7 +2666,7 @@ async fn task_preparation_refuses_an_unresolvable_base_before_allocating_placeme
         "{error}"
     );
     assert_eq!(
-        crate::git::worktrees::list_worktrees(repo.path())
+        crate::git::worktrees::list_porcelain(repo.path())
             .unwrap()
             .len(),
         1

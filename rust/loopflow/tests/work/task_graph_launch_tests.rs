@@ -346,12 +346,12 @@ fn running_graphs_belong_to_the_target_checkout_and_retain_their_caller() {
         task.ok(&["wt", "create", "caller"]);
         // Worktree discovery is read-only and does not select an ambient Home.
         let caller = {
-            loopflow_execution::git::worktrees::list_worktrees(task.repo.path())
+            loopflow_execution::git::worktrees::list_porcelain(task.repo.path())
                 .unwrap()
                 .into_iter()
-                .find(|wt| wt.path != task.repo.path().canonicalize().unwrap())
+                .map(|(path, _)| path)
+                .find(|path| path != &task.repo.path().canonicalize().unwrap())
                 .unwrap()
-                .path
         };
         let alias_root = tempfile::tempdir().unwrap();
         let alias = alias_root.path().join("target");

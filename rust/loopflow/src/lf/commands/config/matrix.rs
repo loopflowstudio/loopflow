@@ -11,7 +11,7 @@ use loopflow_execution::output::{format_cost, truncate};
 use loopflow_execution::repo::discover_repo_root;
 use loopflow_execution::skills::catalog::SkillCatalog;
 use loopflow_execution::work_context::WorkContextWalk;
-use loopflow_model::contract::UsageReport;
+use loopflow_model::contract::{SkillUsage, UsageReport};
 use loopflow_model::id::WorkId;
 use serde::Serialize;
 use time::{Date, Duration, Month, OffsetDateTime};
@@ -235,54 +235,25 @@ impl Matrix {
         )
     }
 
-    fn rows(&self, compact: bool) -> Vec<Row<'_>> {
-        let mut rows: BTreeMap<_, _> = self
+    fn rows(&self) -> Vec<Row<'_>> {
+        let mut skills: BTreeMap<_, _> = self
             .routes
-            .iter()
-            .map(|(name, route)| {
-                let agent = route.agent.as_deref().unwrap_or(if route.error.is_some() {
-                    "Invalid skill"
-                } else {
-                    "Not selected"
-                });
-                (
-                    name.as_str(),
-                    [
-                        safe(name),
-                        safe(agent),
-                        route.source.as_deref().map_or_else(missing, safe),
-                        missing(),
-                        missing(),
-                        missing(),
-                        missing(),
-                        missing(),
-                    ],
-                )
-            })
+            .keys()
+            .map(|skill| (skill.as_str(), None))
             .collect();
-        for usage in &self.usage.skills {
-            let row = rows.entry(&usage.skill).or_insert_with(|| {
-                [
-                    safe(&usage.skill),
-                    "Not in catalog".into(),
-                    missing(),
-                    missing(),
-                    missing(),
-                    missing(),
-                    missing(),
-                    missing(),
-                ]
-            });
-            row[3] = count(usage.turns, compact);
-            row[4] = count(usage.tokens, compact);
-            row[5] = money(usage.cost_usd);
-            row[6] = usage
-                .cost_share
-                .map_or_else(missing, |share| format!("{:.1}%", share * 100.0));
-            row[7] = usage.fallbacks.map_or_else(missing, |n| count(n, compact));
-        }
-        rows.into_iter()
-            .map(|(skill, cells)| Row { skill, cells })
+        skills.extend(
+            self.usage
+                .skills
+                .iter()
+                .map(|usage| (usage.skill.as_str(), Some(usage))),
+        );
+        skills
+            .into_iter()
+            .map(|(skill, usage)| Row {
+                skill,
+                route: self.routes.get(skill),
+                usage,
+            })
             .collect()
     }
 
@@ -306,16 +277,16 @@ impl Matrix {
     }
 
     fn table(&self) -> String {
-        let rows = self.rows(false);
+        let rows: Vec<_> = self.rows().iter().map(|row| row.cells(false)).collect();
         let widths = std::array::from_fn(|index| {
             rows.iter()
-                .map(|row| row.cells[index].chars().count())
+                .map(|row| row[index].chars().count())
                 .fold(HEADERS[index].len(), usize::max)
         });
         let mut lines = vec![self.summary(), String::new(), columns(HEADERS, &widths)];
         lines.extend(
             rows.iter()
-                .map(|row| columns(row.cells.each_ref().map(String::as_str), &widths)),
+                .map(|row| columns(row.each_ref().map(String::as_str), &widths)),
         );
         lines.extend([String::new(), "Top tasks by spend".into()]);
         lines.extend(self.top_tasks());
@@ -362,7 +333,36 @@ fn safe(value: &str) -> String {
 
 struct Row<'a> {
     skill: &'a str,
-    cells: [String; 8],
+    route: Option<&'a Route>,
+    usage: Option<&'a SkillUsage>,
+}
+
+impl Row<'_> {
+    fn cells(&self, compact: bool) -> [String; 8] {
+        let agent = match self.route {
+            None => "Not in catalog",
+            Some(route) => route.agent.as_deref().unwrap_or(if route.error.is_some() {
+                "Invalid skill"
+            } else {
+                "Not selected"
+            }),
+        };
+        let count = |n: Option<u64>| n.map_or_else(missing, |n| count(n, compact));
+        [
+            safe(self.skill),
+            safe(agent),
+            self.route
+                .and_then(|r| r.source.as_deref())
+                .map_or_else(missing, safe),
+            count(self.usage.map(|u| u.turns)),
+            count(self.usage.map(|u| u.tokens)),
+            money(self.usage.and_then(|u| u.cost_usd)),
+            self.usage
+                .and_then(|u| u.cost_share)
+                .map_or_else(missing, |share| format!("{:.1}%", share * 100.0)),
+            count(self.usage.and_then(|u| u.fallbacks)),
+        ]
+    }
 }
 
 const HEADERS: [&str; 8] = [
@@ -447,7 +447,7 @@ fn interactive_matrix(
     let result =
         (|| {
             loop {
-                let rows = report.rows(true);
+                let rows = report.rows();
                 let visible = tty.height().saturating_sub(7).max(1);
                 selected = selected.min(rows.len().saturating_sub(1));
                 first = first
@@ -465,7 +465,10 @@ fn interactive_matrix(
                         let marker = if index == selected { "> " } else { "  " };
                         format!(
                             "{marker}{}",
-                            columns(row.cells.each_ref().map(String::as_str), &SCREEN_WIDTHS)
+                            columns(
+                                row.cells(true).each_ref().map(String::as_str),
+                                &SCREEN_WIDTHS
+                            )
                         )
                     },
                 ));
@@ -523,7 +526,7 @@ fn interactive_matrix(
                         let Some(row) = rows.get(selected) else {
                             continue;
                         };
-                        let Some(route) = report.routes.get(row.skill) else {
+                        let Some(route) = row.route else {
                             message = "This Skill has usage but no current definition".into();
                             continue;
                         };

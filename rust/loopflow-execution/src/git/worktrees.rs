@@ -64,19 +64,6 @@ pub enum PlacementError {
     DotsReserved(String),
 }
 
-#[derive(Debug, Clone, Serialize)]
-pub struct WorktreeState {
-    pub branch: Option<String>,
-    pub path: PathBuf,
-    pub merged: bool,
-    pub squash_merged: bool,
-    /// No commits beyond main and not merged — a brand new worktree.
-    pub fresh: bool,
-    pub dirty: bool,
-    pub remote_gone: bool,
-    pub pull_request: Option<PullRequestState>,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 #[non_exhaustive]
@@ -582,12 +569,10 @@ pub fn github_nwo(url: &str) -> Option<(String, String)> {
     (!name.contains('/')).then(|| (owner.to_string(), name.to_string()))
 }
 
-/// Remote enrichment may be slow or unreachable. It never holds a listing
-/// longer than this; an unanswered remote is reported as unknown.
+/// Maximum wait for a Git or GitHub remote request.
 const REMOTE_LIMIT: Duration = Duration::from_secs(10);
 
-/// Each Git process costs tens of milliseconds to start, so a listing runs its
-/// per-worktree and per-branch commands on this many threads.
+/// Bound parallel Git processes when inspecting checkouts and branches.
 const GIT_WORKERS: usize = 16;
 
 /// Branches asked of GitHub in one request. One request for 53 branches took
@@ -747,163 +732,6 @@ pub(crate) fn branch_heads(repo: &Path) -> HashMap<String, String> {
         .collect()
 }
 
-/// Local branches with no commit beyond `target`, in one Git process.
-///
-/// An unreadable target leaves every branch's own commits unproven absent, so
-/// none is reported as contained.
-fn branches_within(repo: &Path, target: &str) -> HashSet<String> {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(repo)
-        .args([
-            "for-each-ref",
-            "--merged",
-            target,
-            "--format=%(refname)",
-            "refs/heads",
-        ])
-        .output();
-    match output {
-        Ok(output) if output.status.success() => String::from_utf8_lossy(&output.stdout)
-            .lines()
-            .filter_map(|line| line.strip_prefix("refs/heads/"))
-            .map(str::to_string)
-            .collect(),
-        _ => HashSet::new(),
-    }
-}
-
-/// Answers that depend only on a branch commit and the merge target's commit.
-///
-/// Both are immutable, so an answer never goes stale; it stops being asked
-/// when either side moves. The file lives in the Git directory, never in a
-/// checkout, and holds only the current target's answers.
-#[derive(Debug)]
-struct CommitFacts {
-    path: Option<PathBuf>,
-    target: String,
-    target_tree: String,
-    known: HashMap<(String, String), String>,
-    changed: bool,
-}
-
-impl CommitFacts {
-    /// `None` when `target` does not name a commit in this repository.
-    fn load(repo: &Path, target: &str) -> Option<Self> {
-        let resolved = Command::new("git")
-            .arg("-C")
-            .arg(repo)
-            .arg("rev-parse")
-            .arg(format!("{target}^{{commit}}"))
-            .arg(format!("{target}^{{tree}}"))
-            .output()
-            .ok()?;
-        if !resolved.status.success() {
-            return None;
-        }
-        let resolved = String::from_utf8_lossy(&resolved.stdout);
-        let mut ids = resolved.lines();
-        let target = ids.next()?.to_string();
-        let target_tree = ids.next()?.to_string();
-        let git_dir = repo.join(".git");
-        let path = git_dir.is_dir().then(|| git_dir.join("lf-commit-facts"));
-        let known = path
-            .as_ref()
-            .and_then(|path| fs::read_to_string(path).ok())
-            .unwrap_or_default()
-            .lines()
-            .filter_map(|line| {
-                let mut fields = line.splitn(4, '\t');
-                let (fact, on, head, answer) = (
-                    fields.next()?,
-                    fields.next()?,
-                    fields.next()?,
-                    fields.next()?,
-                );
-                (on == target).then(|| ((fact.to_string(), head.to_string()), answer.to_string()))
-            })
-            .collect();
-        Some(Self {
-            path,
-            target,
-            target_tree,
-            known,
-            changed: false,
-        })
-    }
-
-    /// Answer `fact` for each head, computing only the unknown ones.
-    fn answers(
-        &mut self,
-        fact: &str,
-        heads: &[String],
-        compute: impl Fn(&Self, &str) -> Option<String> + Sync,
-    ) -> HashMap<String, String> {
-        let unknown: Vec<&String> = heads
-            .iter()
-            .filter(|head| {
-                !self
-                    .known
-                    .contains_key(&(fact.to_string(), (*head).clone()))
-            })
-            .collect::<HashSet<_>>()
-            .into_iter()
-            .collect();
-        let computed = concurrently(&unknown, |head| compute(self, head));
-        for (head, answer) in unknown.into_iter().zip(computed) {
-            // A failed command is not an answer; ask again next time.
-            if let Some(answer) = answer {
-                self.known.insert((fact.to_string(), head.clone()), answer);
-                self.changed = true;
-            }
-        }
-        heads
-            .iter()
-            .filter_map(|head| {
-                let answer = self.known.get(&(fact.to_string(), head.clone()))?;
-                Some((head.clone(), answer.clone()))
-            })
-            .collect()
-    }
-
-    /// Heads whose changes the target already contains: merging the head into
-    /// the target would leave the target's tree unchanged.
-    fn squash_merged(&mut self, repo: &Path, heads: &[String]) -> HashSet<String> {
-        self.answers("squash-merged", heads, |facts, head| {
-            let output = Command::new("git")
-                .arg("-C")
-                .arg(repo)
-                .args(["merge-tree", "--write-tree", &facts.target, head])
-                .output()
-                .ok()?;
-            // Conflicts mean it is not cleanly merged.
-            let merged = output.status.success()
-                && String::from_utf8_lossy(&output.stdout).trim() == facts.target_tree;
-            Some(if merged { "1" } else { "0" }.to_string())
-        })
-        .into_iter()
-        .filter_map(|(head, answer)| (answer == "1").then_some(head))
-        .collect()
-    }
-
-    /// Keep new answers for the next listing. Losing them only costs time.
-    fn save(&self) {
-        let Some(path) = self.path.as_ref().filter(|_| self.changed) else {
-            return;
-        };
-        let mut lines: Vec<String> = self
-            .known
-            .iter()
-            .map(|((fact, head), answer)| format!("{fact}\t{}\t{head}\t{answer}\n", self.target))
-            .collect();
-        lines.sort();
-        let staged = path.with_extension(format!("{}.tmp", std::process::id()));
-        if fs::write(&staged, lines.concat()).is_ok() && fs::rename(&staged, path).is_err() {
-            let _ = fs::remove_file(&staged);
-        }
-    }
-}
-
 /// One GitHub PR whose head branch has a given name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PullRequestNode {
@@ -929,39 +757,17 @@ pub(crate) fn head_pull_request<'a>(
         .or_else(|| at(PullRequestState::Closed))
 }
 
-/// What GitHub knows about each branch name: every PR with that head branch,
-/// and whether the branch still exists there.
-#[derive(Debug, Default, PartialEq)]
-struct GithubBranches {
-    pull_requests: HashMap<String, Vec<PullRequestNode>>,
-    existing: HashSet<String>,
-}
-
-/// Read every branch's PRs and existence from GitHub.
-///
-/// GitHub's answer time grows with the branches in one query, so the branches
-/// are asked `GITHUB_BRANCHES_PER_REQUEST` at a time, side by side. A failure
-/// means GitHub was unavailable, so callers must not infer that a stale branch
-/// has no open PR.
-fn github_branches(
-    repo: &Path,
-    (owner, name): (String, String),
-    branches: &[String],
-) -> Result<GithubBranches, RemoteFailure> {
-    let requests: Vec<&[String]> = branches.chunks(GITHUB_BRANCHES_PER_REQUEST).collect();
-    whole_github_answer(concurrently(&requests, |branches| {
-        github_request(repo, &owner, &name, branches)
-    }))
-}
-
 /// Every PR GitHub has for each named branch, or why GitHub could not say.
 pub(crate) fn github_pull_requests(
     repo: &Path,
     branches: &[String],
 ) -> Result<HashMap<String, Vec<PullRequestNode>>, RemoteFailure> {
-    let nwo = github_repo_nwo(repo)
+    let (owner, name) = github_repo_nwo(repo)
         .ok_or_else(|| RemoteFailure::unavailable("origin is not a GitHub repository"))?;
-    github_branches(repo, nwo, branches).map(|github| github.pull_requests)
+    let requests: Vec<_> = branches.chunks(GITHUB_BRANCHES_PER_REQUEST).collect();
+    whole_github_answer(concurrently(&requests, |branches| {
+        github_request(repo, &owner, &name, branches)
+    }))
 }
 
 /// GitHub's GraphQL budget for this account; reading it costs none.
@@ -995,19 +801,16 @@ fn parse_graphql_budget(response: &str) -> Option<GraphqlBudget> {
 
 /// Every request's answer as one, or the failure that leaves all of it unknown.
 ///
-/// A partial answer would report the unanswered branches as deleted and
-/// without PRs. A request stopped at its limit has used the whole limit.
+/// A partial answer would make unanswered branches appear to have no PRs.
 fn whole_github_answer(
-    answers: Vec<Result<GithubBranches, RemoteFailure>>,
-) -> Result<GithubBranches, RemoteFailure> {
+    answers: Vec<Result<HashMap<String, Vec<PullRequestNode>>, RemoteFailure>>,
+) -> Result<HashMap<String, Vec<PullRequestNode>>, RemoteFailure> {
     if answers.contains(&Err(RemoteFailure::TimedOut)) {
         return Err(RemoteFailure::TimedOut);
     }
-    let mut whole = GithubBranches::default();
+    let mut whole = HashMap::new();
     for answer in answers {
-        let answer = answer?;
-        whole.pull_requests.extend(answer.pull_requests);
-        whole.existing.extend(answer.existing);
+        whole.extend(answer?);
     }
     Ok(whole)
 }
@@ -1017,14 +820,12 @@ fn github_request(
     owner: &str,
     name: &str,
     branches: &[String],
-) -> Result<GithubBranches, RemoteFailure> {
-    // Build aliased GraphQL query: two fields per branch.
+) -> Result<HashMap<String, Vec<PullRequestNode>>, RemoteFailure> {
     let mut fields = String::new();
     for (i, branch) in branches.iter().enumerate() {
         let escaped = branch.replace('\\', "\\\\").replace('"', "\\\"");
         fields.push_str(&format!(
-            "b{i}: pullRequests(first: 100, headRefName: \"{escaped}\", orderBy: {{ field: UPDATED_AT, direction: DESC }}) {{ nodes {{ number headRefOid state }} }}\n\
-             r{i}: ref(qualifiedName: \"refs/heads/{escaped}\") {{ id }}\n"
+            "b{i}: pullRequests(first: 100, headRefName: \"{escaped}\", orderBy: {{ field: UPDATED_AT, direction: DESC }}) {{ nodes {{ number headRefOid state }} }}\n"
         ));
     }
     let query =
@@ -1041,29 +842,7 @@ fn github_request(
     )?;
 
     parse_pull_request_nodes(&stdout, branches)
-        .zip(parse_existing_branches(&stdout, branches))
-        .map(|(pull_requests, existing)| GithubBranches {
-            pull_requests,
-            existing,
-        })
         .ok_or_else(|| RemoteFailure::classify(Some(0), &stdout, ""))
-}
-
-fn parse_existing_branches(response: &str, branches: &[String]) -> Option<HashSet<String>> {
-    let value = serde_json::from_str::<serde_json::Value>(response).ok()?;
-    let repository = value.pointer("/data/repository")?;
-    branches
-        .iter()
-        .enumerate()
-        .filter_map(
-            |(index, branch)| match repository.get(format!("r{index}")) {
-                // An absent answer is unknown, never a deleted branch.
-                None => Some(None),
-                Some(serde_json::Value::Null) => None,
-                Some(_) => Some(Some(branch.clone())),
-            },
-        )
-        .collect()
 }
 
 /// Every branch's PRs. A branch without an answer leaves the whole answer
@@ -1120,191 +899,6 @@ pub fn remote_heads(repo: &Path) -> Result<HashMap<String, String>, RemoteFailur
             ))
         })
         .collect())
-}
-
-/// Worktree states from local Git alone. No network calls.
-///
-/// `squash_merged` and `fresh` come from local history. `merged` is always
-/// `false` here: a branch already contained in the merge target has no commits
-/// of its own, which the listing calls fresh, so only PR evidence establishes
-/// a merge. `remote_gone` is `false` and `pull_request` is `None` until network
-/// enrichment.
-fn local_states(
-    repo: &Path,
-    default_branch: &str,
-    items: Vec<(PathBuf, Option<String>)>,
-    branches: &HashMap<String, String>,
-) -> Vec<WorktreeState> {
-    let merge_target = format!("origin/{default_branch}");
-    let (dirty, (within, squash_merged)) = thread::scope(|scope| {
-        // A failed cleanliness check is not evidence that removal is safe.
-        let dirty =
-            scope.spawn(|| concurrently(&items, |(path, _)| !is_clean(path).unwrap_or(false)));
-        let within = branches_within(repo, &merge_target);
-        // Only a branch with commits of its own can have been squash-merged.
-        let candidates: Vec<String> = items
-            .iter()
-            .filter_map(|(_, branch)| branch.as_deref())
-            .filter(|branch| *branch != default_branch && !within.contains(*branch))
-            .filter_map(|branch| branches.get(branch).cloned())
-            .collect();
-        let squash_merged = match CommitFacts::load(repo, &merge_target) {
-            Some(mut facts) => {
-                let merged = facts.squash_merged(repo, &candidates);
-                facts.save();
-                merged
-            }
-            None => HashSet::new(),
-        };
-        (
-            dirty.join().expect("listing worker panicked"),
-            (within, squash_merged),
-        )
-    });
-
-    items
-        .into_iter()
-        .zip(dirty)
-        .map(|((path, branch), dirty)| {
-            let known = branch.as_deref().and_then(|branch| branches.get(branch));
-            let is_default = branch.as_deref() == Some(default_branch);
-            let has_commits = is_default || branch.as_deref().is_some_and(|b| !within.contains(b));
-            let squash_merged = !is_default
-                && has_commits
-                && known.is_some_and(|head| squash_merged.contains(head));
-            // "Fresh" means no net content delta against main yet.
-            // This includes newly-rotated branches that were forked from a landed
-            // branch (commit graph differs, but tree is identical to main).
-            let fresh = !is_default && (!has_commits || squash_merged);
-            WorktreeState {
-                branch,
-                path,
-                merged: false,
-                squash_merged,
-                fresh,
-                dirty,
-                remote_gone: false,
-                pull_request: None,
-            }
-        })
-        .collect()
-}
-
-#[derive(Debug, Default)]
-struct RemoteFacts {
-    /// PR evidence matched to the observed local heads.
-    pull_requests: HashMap<String, PullRequestState>,
-    /// A known set may be empty when GitHub confirms every queried ref is gone.
-    branches: Option<HashSet<String>>,
-}
-
-/// Ask GitHub for branch and PR state together, falling back to Git for refs.
-fn remote_facts(repo: &Path, names: &[String], heads: &HashMap<String, String>) -> RemoteFacts {
-    if names.is_empty() {
-        return RemoteFacts::default();
-    }
-    if let Some(nwo) = github_repo_nwo(repo) {
-        match github_branches(repo, nwo, names) {
-            Ok(github) => {
-                let pull_requests = github
-                    .pull_requests
-                    .into_iter()
-                    .filter_map(|(branch, nodes)| {
-                        let node = head_pull_request(&nodes, heads.get(&branch)?)?;
-                        Some((branch, node.state))
-                    })
-                    .collect();
-                return RemoteFacts {
-                    pull_requests,
-                    branches: Some(github.existing),
-                };
-            }
-            // A request that used the whole limit leaves no time for a fallback.
-            Err(RemoteFailure::TimedOut) => return RemoteFacts::default(),
-            Err(_) => {}
-        }
-    }
-    RemoteFacts {
-        // An empty ls-remote has no branch against which to classify a checkout.
-        branches: remote_heads(repo)
-            .ok()
-            .filter(|refs| !refs.is_empty())
-            .map(|refs| refs.into_keys().collect()),
-        ..RemoteFacts::default()
-    }
-}
-
-fn apply_network_enrichment(
-    states: &mut [WorktreeState],
-    default_branch: &str,
-    remote: &RemoteFacts,
-) {
-    for state in states {
-        let Some(branch) = state.branch.as_deref() else {
-            continue;
-        };
-        if branch == default_branch {
-            continue;
-        }
-        state.pull_request = remote.pull_requests.get(branch).copied();
-        if state.pull_request == Some(PullRequestState::Merged) {
-            state.merged = true;
-            state.fresh = false;
-        }
-        state.remote_gone = remote
-            .branches
-            .as_ref()
-            .is_some_and(|refs| !refs.contains(branch));
-    }
-}
-
-/// List local worktrees and read their remote branch and PR state in parallel.
-///
-/// A remote that fails or does not answer leaves `remote_gone` false and
-/// `pull_request` unknown; it never fails or stalls the local listing.
-pub fn worktree_listing(repo: &Path) -> Result<Listing, GitError> {
-    // The remote cannot be asked before all three are read, so they are read
-    // together.
-    let (default_branch, branches, items) = thread::scope(|scope| {
-        let default_branch = scope.spawn(|| get_default_branch(repo));
-        let branches = scope.spawn(|| branch_heads(repo));
-        let items = list_porcelain(repo);
-        (
-            default_branch.join().expect("listing worker panicked"),
-            branches.join().expect("listing worker panicked"),
-            items,
-        )
-    });
-    let (default_branch, items) = (default_branch?, items?);
-    let worktree_branches: Vec<_> = items
-        .iter()
-        .filter_map(|(_, branch)| branch.as_deref())
-        .filter(|&branch| branch != default_branch && branches.contains_key(branch))
-        .map(str::to_owned)
-        .collect();
-    let (remote, mut worktrees) = thread::scope(|scope| {
-        let remote = scope.spawn(|| remote_facts(repo, &worktree_branches, &branches));
-        let worktrees = local_states(repo, &default_branch, items, &branches);
-        (remote.join().expect("listing worker panicked"), worktrees)
-    });
-    apply_network_enrichment(&mut worktrees, &default_branch, &remote);
-    Ok(Listing {
-        default_branch,
-        worktrees,
-    })
-}
-
-/// Worktree states and the default branch used to classify them.
-#[derive(Debug)]
-pub struct Listing {
-    /// The branch every worktree was compared against.
-    pub default_branch: String,
-    pub worktrees: Vec<WorktreeState>,
-}
-
-/// Full worktree listing with all checks (local + network).
-pub fn list_worktrees(repo: &Path) -> Result<Vec<WorktreeState>, GitError> {
-    worktree_listing(repo).map(|listing| listing.worktrees)
 }
 
 fn prune_stale_worktree_metadata(repo: &Path) -> Result<(), GitError> {
@@ -1449,37 +1043,33 @@ enum PruneVerdict {
 }
 
 fn classify(
-    state: &WorktreeState,
+    path: &Path,
+    branch: Option<&str>,
+    pulls: &[PullRequestNode],
     current_path: &Path,
     default_branch: &str,
     ownership: &WorktreeOwnership,
     all: bool,
 ) -> Result<PruneVerdict, GitError> {
     use WorktreeKeepReason as Keep;
-    let branch = state.branch.as_deref();
     // The release registry still lists a departed Task's checkout and branch
     // as unfinished, so departure outranks both.
-    let departed = held_by(&state.path, &ownership.departed_checkouts).cloned();
-    let held = if state.path == current_path {
+    let departed = held_by(path, &ownership.departed_checkouts).cloned();
+    let held = if path == current_path {
         Some(Keep::Current)
     } else if branch == Some(default_branch) {
         Some(Keep::DefaultBranch)
-    } else if is_persistent_worktree(&state.path)? {
+    } else if is_persistent_worktree(path)? {
         Some(Keep::Persistent)
     } else if let Some(task) =
-        held_by(&state.path, &ownership.unfinished_checkouts).filter(|_| departed.is_none())
+        held_by(path, &ownership.unfinished_checkouts).filter(|_| departed.is_none())
     {
         Some(Keep::UnfinishedTask { task: task.clone() })
     } else if departed.is_none()
         && branch.is_some_and(|branch| ownership.live_branches.contains(branch))
     {
         Some(Keep::UnfinishedTaskBranch)
-    } else if held_by(
-        &state.path,
-        ownership.process_paths.iter().map(|path| (path, ())),
-    )
-    .is_some()
-    {
+    } else if held_by(path, ownership.process_paths.iter().map(|path| (path, ()))).is_some() {
         Some(Keep::InUse)
     } else {
         None
@@ -1488,8 +1078,15 @@ fn classify(
         return Ok(PruneVerdict::Keep(reason));
     }
 
-    let source_changes = source_changes(&state.path)?;
-    let finished_task = held_by(&state.path, &ownership.finished_checkouts).cloned();
+    let source_changes = source_changes(path)?;
+    // Match PR evidence against the exact HEAD removal will recheck.
+    let head = rev_parse(path, "HEAD");
+    let pull_request = head
+        .as_ref()
+        .ok()
+        .and_then(|head| head_pull_request(pulls, head))
+        .map(|pr| pr.state);
+    let finished_task = held_by(path, &ownership.finished_checkouts).cloned();
     let finished = finished_task.is_some()
         || branch.is_some_and(|branch| ownership.finished_branches.contains(branch));
     let verdict = if source_changes > 0 {
@@ -1500,18 +1097,18 @@ fn classify(
         Err(Keep::Detached)
     } else if let Some((task, machine)) = departed {
         Ok(WorktreePruneReason::Moved { task, machine })
-    } else if state.pull_request == Some(PullRequestState::Merged) {
+    } else if pull_request == Some(PullRequestState::Merged) {
         Ok(WorktreePruneReason::Merged)
-    } else if state.pull_request == Some(PullRequestState::Closed) {
+    } else if pull_request == Some(PullRequestState::Closed) {
         Ok(WorktreePruneReason::ClosedPullRequest)
     } else if finished {
         Ok(WorktreePruneReason::FinishedTask {
             task: finished_task,
         })
-    } else if state.pull_request == Some(PullRequestState::Open) {
+    } else if pull_request == Some(PullRequestState::Open) {
         Err(Keep::OpenPullRequest)
     } else {
-        match days_since_checkout_changed(&state.path)? {
+        match days_since_checkout_changed(path)? {
             days if days >= STALE_DAYS => Ok(WorktreePruneReason::Stale { days }),
             days => Err(Keep::Recent { days }),
         }
@@ -1522,9 +1119,9 @@ fn classify(
         Err(reason) => return Ok(PruneVerdict::Keep(reason)),
     };
     Ok(PruneVerdict::Remove(WorktreePruneTarget {
-        path: state.path.clone(),
-        branch: state.branch.clone(),
-        head: rev_parse(&state.path, "HEAD")?,
+        path: path.to_owned(),
+        branch: branch.map(str::to_owned),
+        head: head?,
         reason,
         source_changes,
         saved_ref: None,
@@ -1547,19 +1144,37 @@ pub fn prune_worktrees(
     dry_run: bool,
 ) -> Result<WorktreePruneReport, GitError> {
     prune_stale_worktree_metadata(repo)?;
-    let Listing {
-        default_branch,
-        worktrees: states,
-    } = worktree_listing(repo)?;
-    let verdicts = concurrently(&states, |state| {
-        classify(state, current_path, &default_branch, ownership, all)
+    let checkouts = list_porcelain(repo)?;
+    let default_branch = get_default_branch(repo)?;
+    let branches: Vec<_> = checkouts
+        .iter()
+        .filter_map(|(_, branch)| branch.as_ref())
+        .filter(|branch| branch.as_str() != default_branch)
+        .cloned()
+        .collect();
+    let pull_requests = if branches.is_empty() {
+        HashMap::new()
+    } else {
+        github_pull_requests(repo, &branches).unwrap_or_default()
+    };
+    let verdicts = concurrently(&checkouts, |(path, branch)| {
+        let pulls = branch.as_ref().and_then(|branch| pull_requests.get(branch));
+        classify(
+            path,
+            branch.as_deref(),
+            pulls.map_or(&[], Vec::as_slice),
+            current_path,
+            &default_branch,
+            ownership,
+            all,
+        )
     });
     let mut report = WorktreePruneReport::default();
-    for (state, verdict) in states.into_iter().zip(verdicts) {
+    for ((path, branch), verdict) in checkouts.into_iter().zip(verdicts) {
         match verdict? {
             PruneVerdict::Keep(reason) => report.retained.push(WorktreePruneRetained {
-                path: state.path,
-                branch: state.branch,
+                path,
+                branch,
                 reason,
             }),
             PruneVerdict::Remove(target) => report.candidates.push(target),
@@ -1845,14 +1460,12 @@ pub fn push_branch_with_upstream(worktree: &Path, branch: &str) -> Result<(), Gi
 #[cfg(test)]
 mod tests {
     use super::{
-        apply_network_enrichment, git_common_dir, head_pull_request, list_worktrees,
-        parse_existing_branches, parse_graphql_budget, parse_pull_request_nodes,
+        git_common_dir, head_pull_request, parse_graphql_budget, parse_pull_request_nodes,
         plan_branch_placement, remote_stdout, wave_agent_segment, whole_github_answer,
-        GithubBranches, GraphqlBudget, PlacementError, PlacementStrategy, PullRequestNode,
-        PullRequestState, RemoteFacts, RemoteFailure, WorktreePruneReason, WorktreeSegment,
-        WorktreeState,
+        GraphqlBudget, PlacementError, PlacementStrategy, PullRequestNode, PullRequestState,
+        RemoteFailure, WorktreePruneReason, WorktreeSegment,
     };
-    use std::collections::{HashMap, HashSet};
+    use std::collections::HashMap;
     use std::fs;
     use std::path::Path;
     use std::process::Command;
@@ -1927,76 +1540,6 @@ mod tests {
         );
     }
 
-    fn repo_with_origin() -> (tempfile::TempDir, std::path::PathBuf) {
-        let root = tempfile::tempdir().expect("temp root");
-        let repo = root.path().join("repo");
-        let origin = root.path().join("origin.git");
-        std::fs::create_dir_all(&repo).unwrap();
-        std::fs::create_dir_all(&origin).unwrap();
-        git(&repo, &["init", "-b", "main"]);
-        git(&repo, &["config", "user.name", "tester"]);
-        git(&repo, &["config", "user.email", "t@example.com"]);
-        std::fs::write(repo.join("tracked.txt"), "base\n").unwrap();
-        git(&repo, &["add", "."]);
-        git(&repo, &["commit", "-m", "base"]);
-        git(&origin, &["init", "--bare"]);
-        git(
-            &repo,
-            &["remote", "add", "origin", origin.to_str().unwrap()],
-        );
-        git(&repo, &["push", "-u", "origin", "main"]);
-        git(&origin, &["symbolic-ref", "HEAD", "refs/heads/main"]);
-        (root, repo)
-    }
-
-    #[test]
-    fn network_enrichment_keeps_squash_fresh_branch_unprunable() {
-        let mut states = vec![
-            WorktreeState {
-                branch: Some("old".to_string()),
-                path: Path::new("/tmp/repo.old").to_path_buf(),
-                merged: false,
-                squash_merged: true,
-                fresh: true,
-                dirty: false,
-                remote_gone: false,
-                pull_request: None,
-            },
-            WorktreeState {
-                branch: Some("new".to_string()),
-                path: Path::new("/tmp/repo.new").to_path_buf(),
-                merged: false,
-                squash_merged: true,
-                fresh: true,
-                dirty: false,
-                remote_gone: false,
-                pull_request: None,
-            },
-        ];
-
-        let remote = RemoteFacts {
-            pull_requests: HashMap::from([("old".to_string(), PullRequestState::Merged)]),
-            branches: Some(HashSet::new()),
-        };
-        apply_network_enrichment(&mut states, "main", &remote);
-        assert!(states.iter().all(|state| state.remote_gone));
-
-        let old = states
-            .iter()
-            .find(|state| state.branch.as_deref() == Some("old"))
-            .unwrap();
-        assert!(old.merged, "merged PR branch should be marked merged");
-        assert_eq!(old.pull_request, Some(PullRequestState::Merged));
-        assert!(!old.fresh, "merged PR branch should not stay fresh");
-
-        let new = states
-            .iter()
-            .find(|state| state.branch.as_deref() == Some("new"))
-            .unwrap();
-        assert_eq!(new.pull_request, None);
-        assert!(new.fresh, "new branch should remain fresh");
-    }
-
     #[test]
     fn pull_request_state_follows_current_heads() {
         let response = serde_json::json!({
@@ -2061,50 +1604,23 @@ mod tests {
     }
 
     #[test]
-    fn github_reports_deleted_branches_without_guessing_unanswered_ones() {
-        let response = serde_json::json!({
-            "data": {"repository": {"r0": {"id": "ref"}, "r1": null}}
-        })
-        .to_string();
-        let names =
-            |names: &[&str]| -> Vec<String> { names.iter().map(|name| name.to_string()).collect() };
-
-        assert_eq!(
-            parse_existing_branches(&response, &names(&["kept", "deleted"])),
-            Some(HashSet::from(["kept".to_string()]))
-        );
-        assert_eq!(
-            parse_existing_branches(&response, &names(&["kept", "deleted", "unanswered"])),
-            None
-        );
-    }
-
-    #[test]
     fn a_github_request_without_an_answer_leaves_every_branch_unknown() {
         let node = PullRequestNode {
             number: 1,
             head: "head".to_string(),
             state: PullRequestState::Open,
         };
-        let answered = |branch: &str| {
-            Ok(GithubBranches {
-                pull_requests: HashMap::from([(branch.to_string(), vec![node.clone()])]),
-                existing: HashSet::from([branch.to_string()]),
-            })
-        };
+        let answered = |branch: &str| Ok(HashMap::from([(branch.to_string(), vec![node.clone()])]));
         let unavailable = || RemoteFailure::Unavailable {
             detail: "down".to_string(),
         };
 
         assert_eq!(
             whole_github_answer(vec![answered("first"), answered("second")]),
-            Ok(GithubBranches {
-                pull_requests: HashMap::from([
-                    ("first".to_string(), vec![node.clone()]),
-                    ("second".to_string(), vec![node.clone()]),
-                ]),
-                existing: HashSet::from(["first".to_string(), "second".to_string()]),
-            })
+            Ok(HashMap::from([
+                ("first".to_string(), vec![node.clone()]),
+                ("second".to_string(), vec![node.clone()]),
+            ]))
         );
         assert_eq!(
             whole_github_answer(vec![answered("first"), Err(unavailable())]),
@@ -2177,92 +1693,6 @@ mod tests {
                 reset: 1792530300
             })
         );
-    }
-
-    #[test]
-    fn listing_reports_each_worktree_and_leaves_checkouts_untouched() {
-        let (root, repo) = repo_with_origin();
-        let sibling = |name: &str| root.path().join(name);
-        let add = |name: &str| {
-            let path = sibling(name);
-            git(
-                &repo,
-                &[
-                    "worktree",
-                    "add",
-                    "-b",
-                    name,
-                    path.to_str().unwrap(),
-                    "origin/main",
-                ],
-            );
-            path
-        };
-
-        let untouched = add("untouched");
-        fs::write(untouched.join("note.txt"), "uncommitted\n").unwrap();
-
-        let active = add("active");
-        fs::write(active.join("active.txt"), "work\n").unwrap();
-        git(&active, &["add", "."]);
-        git(&active, &["commit", "-m", "active work"]);
-        git(&active, &["push", "-u", "origin", "active"]);
-
-        // The same change reaches main as a different commit, as a squash does.
-        let landed = add("landed");
-        fs::write(landed.join("landed.txt"), "landed\n").unwrap();
-        git(&landed, &["add", "."]);
-        git(&landed, &["commit", "-m", "branch commit"]);
-        fs::write(repo.join("landed.txt"), "landed\n").unwrap();
-        git(&repo, &["add", "."]);
-        git(&repo, &["commit", "-m", "squashed"]);
-        git(&repo, &["push", "origin", "main"]);
-
-        let detached = sibling("detached");
-        git(
-            &repo,
-            &[
-                "worktree",
-                "add",
-                "--detach",
-                detached.to_str().unwrap(),
-                "origin/main",
-            ],
-        );
-
-        let listed = list_worktrees(&repo).unwrap();
-        let state = |branch: Option<&str>| {
-            listed
-                .iter()
-                .find(|state| state.branch.as_deref() == branch)
-                .unwrap()
-        };
-        let flags = |state: &WorktreeState| {
-            (
-                state.squash_merged,
-                state.fresh,
-                state.dirty,
-                state.remote_gone,
-            )
-        };
-        assert_eq!(flags(state(Some("main"))), (false, false, false, false));
-        assert_eq!(flags(state(Some("untouched"))), (false, true, true, true));
-        assert_eq!(flags(state(Some("active"))), (false, false, false, false));
-        assert_eq!(flags(state(Some("landed"))), (true, true, false, true));
-        assert_eq!(flags(state(None)), (false, true, false, false));
-        assert!(listed
-            .iter()
-            .all(|state| !state.merged && state.pull_request.is_none()));
-
-        // Remembered answers change nothing a second listing reports, and
-        // live outside every checkout.
-        assert_eq!(
-            serde_json::to_value(list_worktrees(&repo).unwrap()).unwrap(),
-            serde_json::to_value(&listed).unwrap()
-        );
-        assert!(repo.join(".git/lf-commit-facts").is_file());
-        assert!(crate::git::is_clean(&repo).unwrap());
-        assert!(crate::git::is_clean(&active).unwrap());
     }
 
     #[test]

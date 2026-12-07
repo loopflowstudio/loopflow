@@ -325,16 +325,14 @@ pub(super) fn validate_checkout_restoration(
             worktree.display()
         )));
     }
-    let checkouts = crate::git::worktrees::list_worktrees(repo)?;
     let destination = crate::store::canonicalize_with_missing_tail(worktree)?;
-    for other in checkouts
-        .iter()
-        .filter(|entry| entry.branch.as_deref() == Some(branch))
-    {
-        if crate::store::canonicalize_with_missing_tail(&other.path)? != destination {
+    for (path, at) in crate::git::worktrees::list_porcelain(repo)? {
+        if at.as_deref() == Some(branch)
+            && crate::store::canonicalize_with_missing_tail(&path)? != destination
+        {
             return Err(task_error(format!(
                 "Task branch {branch} is registered at {}; preserve that checkout before restoring {}",
-                other.path.display(),
+                path.display(),
                 worktree.display()
             )));
         }

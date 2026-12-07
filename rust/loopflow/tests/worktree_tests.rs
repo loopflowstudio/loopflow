@@ -5,7 +5,7 @@ use std::process::Command;
 use std::time::{Duration, SystemTime};
 
 use loopflow_execution::git::worktrees::{
-    list_worktrees, main_repo_root, prune_worktrees, schedule_upstream_sync,
+    list_porcelain, main_repo_root, prune_worktrees, schedule_upstream_sync,
     sibling_worktree_name_with_main, Worktree, WorktreeKeepReason, WorktreeOwnership,
     WorktreePruneReason, WorktreePruneReport, WorktreePruneTarget,
 };
@@ -392,10 +392,10 @@ fn worktree_remove_deletes_directory() {
 fn worktree_list_includes_created() {
     let repo = TestRepo::new();
     let result = new_worktree(repo.path(), "feature", None);
-    let worktrees = list_worktrees(repo.path()).expect("list");
+    let worktrees = list_porcelain(repo.path()).expect("list");
     assert!(worktrees
         .iter()
-        .any(|wt| wt.branch.as_deref() == Some(result.branch.as_str())));
+        .any(|(_, branch)| branch.as_deref() == Some(result.branch.as_str())));
 }
 
 #[test]
@@ -593,17 +593,17 @@ fn wt_switch_finds_worktree_by_sibling_name() {
     let repo = TestRepo::new();
     let result = new_worktree(repo.path(), "docs", None);
 
-    let worktrees = list_worktrees(repo.path()).expect("list");
+    let worktrees = list_porcelain(repo.path()).expect("list");
     let name = sibling_worktree_name_with_main(&result.path, repo.path()).expect("sibling name");
 
     let matches: Vec<_> = worktrees
         .iter()
-        .filter(|wt| {
-            sibling_worktree_name_with_main(&wt.path, repo.path()).as_deref() == Some(name.as_str())
+        .filter(|(path, _)| {
+            sibling_worktree_name_with_main(path, repo.path()).as_deref() == Some(name.as_str())
         })
         .collect();
     assert_eq!(matches.len(), 1);
-    assert_eq!(matches[0].path, result.path);
+    assert_eq!(matches[0].0, result.path);
 }
 
 #[test]
@@ -746,109 +746,6 @@ fn nested_worktree_not_recognized_as_wave() {
         result, None,
         "nested worktree should not produce a sibling name"
     );
-}
-
-#[test]
-fn branch_at_main_not_detected_as_squash_merged() {
-    let repo = TestRepo::new();
-    // Create a worktree whose branch points to the same commit as main.
-    let result = new_worktree(repo.path(), "fresh", None);
-    // Make the worktree dirty (simulates lf ingest writing to scratch/).
-    std::fs::write(result.path.join("scratch.txt"), "notes").expect("write");
-
-    let states = list_worktrees(repo.path()).expect("list");
-    let wt = states
-        .iter()
-        .find(|wt| wt.branch.as_deref() == Some(&result.branch))
-        .expect("should find worktree");
-
-    assert!(
-        !wt.squash_merged,
-        "branch at same commit as main should not be squash-merged"
-    );
-    assert!(
-        wt.fresh,
-        "worktree with no commits beyond main should be fresh"
-    );
-}
-
-#[test]
-fn fresh_worktree_is_identified() {
-    let repo = TestRepo::new();
-    let result = new_worktree(repo.path(), "newwave", None);
-
-    let states = list_worktrees(repo.path()).expect("list");
-    let wt = states
-        .iter()
-        .find(|wt| wt.branch.as_deref() == Some(&result.branch))
-        .expect("should find worktree");
-
-    assert!(wt.fresh, "worktree with no commits should be fresh");
-    assert!(!wt.dirty, "clean worktree should not be dirty");
-}
-
-#[test]
-fn fresh_dirty_worktree_is_identified() {
-    let repo = TestRepo::new();
-    let result = new_worktree(repo.path(), "wip", None);
-    std::fs::write(result.path.join("work.txt"), "in progress").expect("write");
-
-    let states = list_worktrees(repo.path()).expect("list");
-    let wt = states
-        .iter()
-        .find(|wt| wt.branch.as_deref() == Some(&result.branch))
-        .expect("should find worktree");
-
-    assert!(wt.fresh, "no commits beyond main means fresh");
-    assert!(wt.dirty, "uncommitted changes means dirty");
-}
-
-#[test]
-fn worktree_with_commits_is_active_not_fresh() {
-    let repo = TestRepo::new();
-    let result = new_worktree(repo.path(), "active", None);
-    std::fs::write(result.path.join("feature.txt"), "work").expect("write");
-    git_stdout(&result.path, &["add", "."]);
-    git_stdout(&result.path, &["commit", "-m", "feature work"]);
-
-    let states = list_worktrees(repo.path()).expect("list");
-    let wt = states
-        .iter()
-        .find(|wt| wt.branch.as_deref() == Some(&result.branch))
-        .expect("should find worktree");
-
-    assert!(!wt.fresh, "worktree with commits beyond main is not fresh");
-    assert!(!wt.merged, "active worktree is not merged");
-}
-
-#[test]
-fn branch_from_squash_merged_parent_stays_fresh() {
-    let repo = TestRepo::new();
-
-    let landed = new_worktree(repo.path(), "rules-old", None);
-    std::fs::write(landed.path.join("rules.txt"), "rule").expect("write");
-    git_stdout(&landed.path, &["add", "."]);
-    git_stdout(&landed.path, &["commit", "-m", "add rule"]);
-
-    // Simulate a squash merge into main.
-    git_stdout(repo.path(), &["merge", "--squash", landed.branch.as_str()]);
-    git_stdout(repo.path(), &["commit", "-m", "land rules"]);
-    git_stdout(repo.path(), &["push", "origin", "main"]);
-
-    // Create the next branch from the landed branch tip (land rotation behavior).
-    let fresh = new_worktree(repo.path(), "rules-new", Some(landed.branch.as_str()));
-
-    let states = list_worktrees(repo.path()).expect("list");
-    let wt = states
-        .iter()
-        .find(|wt| wt.branch.as_deref() == Some(&fresh.branch))
-        .expect("should find fresh worktree");
-
-    assert!(
-        wt.squash_merged,
-        "branch should be tree-equal to main after squash merge"
-    );
-    assert!(wt.fresh, "rotated branch should still be treated as fresh");
 }
 
 // --- Inspection surface is side-effect free (W2-169, R5) ---------------------
@@ -1268,7 +1165,7 @@ fn cli_reuses_dirty_worktree_when_origin_is_unavailable() {
         fs::read_to_string(created.path.join("unfinished.txt")).unwrap(),
         "keep my work"
     );
-    assert_eq!(list_worktrees(repo.path()).unwrap().len(), 2);
+    assert_eq!(list_porcelain(repo.path()).unwrap().len(), 2);
 }
 
 #[test]
@@ -1311,14 +1208,14 @@ fn cli_creation_follows_named_remote_default_and_its_tracking_branch() {
         String::from_utf8_lossy(&result.stderr)
     );
     assert_eq!(repo.head_sha(), expected, "refresh must follow team/trunk");
-    let states = list_worktrees(repo.path()).unwrap();
-    let next = states
+    let states = list_porcelain(repo.path()).unwrap();
+    let (next, _) = states
         .iter()
-        .find(|wt| {
-            wt.branch
+        .find(|(_, branch)| {
+            branch
                 .as_deref()
                 .is_some_and(|branch| branch.ends_with("/next"))
         })
         .unwrap();
-    assert_eq!(git_stdout(&next.path, &["rev-parse", "HEAD"]), expected);
+    assert_eq!(git_stdout(next, &["rev-parse", "HEAD"]), expected);
 }

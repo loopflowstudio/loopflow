@@ -14,6 +14,8 @@ const COALESCE_WINDOW: Duration = Duration::from_millis(60);
 pub struct ObservedScreen {
     pub terminal: TerminalId,
     pub size: (u16, u16),
+    /// Viewer-driven grid changes since this terminal was taken up.
+    pub grid_revision: u64,
     pub rows: Vec<String>,
 }
 
@@ -23,6 +25,7 @@ impl std::fmt::Debug for ObservedScreen {
             .debug_struct("ObservedScreen")
             .field("terminal", &self.terminal)
             .field("size", &self.size)
+            .field("grid_revision", &self.grid_revision)
             .field("row_count", &self.rows.len())
             .finish()
     }
@@ -61,6 +64,7 @@ impl ScreenObserver {
         &mut self,
         terminal: &TerminalId,
         size: (u16, u16),
+        grid_revision: u64,
         output: &Output,
         now: Instant,
     ) {
@@ -86,6 +90,7 @@ impl ScreenObserver {
         let screen = ObservedScreen {
             terminal: terminal.clone(),
             size,
+            grid_revision,
             rows: text.lines().map(str::to_owned).collect(),
         };
         self.sender.send_if_modified(|previous| {
@@ -113,12 +118,13 @@ mod tests {
     fn passive_live_tail_reads_on_both_edges_and_only_between_complete_sequences() {
         let terminal = TerminalId::new();
         let size = (24, 80);
+        let grid_revision = 0;
         let mut output = Output::new(true).unwrap();
         let (sender, mut receiver) = watch::channel(None);
         let mut observer = ScreenObserver::new(sender);
         let start = Instant::now();
         output.process(1, b"leading", false);
-        observer.publish(&terminal, size, &output, start);
+        observer.publish(&terminal, size, grid_revision, &output, start);
         assert_eq!(
             receiver.borrow_and_update().as_ref().unwrap().rows[0],
             "leading"
@@ -127,7 +133,7 @@ mod tests {
         output.process(1, b" and trailing\x1b[", false);
         observer.dirty();
         let trailing = start + COALESCE_WINDOW;
-        observer.publish(&terminal, size, &output, trailing);
+        observer.publish(&terminal, size, grid_revision, &output, trailing);
         assert!(!receiver.has_changed().unwrap());
         assert_eq!(observer.deadline(&output), None);
 
@@ -136,24 +142,37 @@ mod tests {
         observer.publish(
             &terminal,
             size,
+            grid_revision,
             &output,
             trailing - Duration::from_millis(1),
         );
         assert!(!receiver.has_changed().unwrap());
-        observer.publish(&terminal, size, &output, trailing);
+        observer.publish(&terminal, size, grid_revision, &output, trailing);
         assert_eq!(
             receiver.borrow_and_update().as_ref().unwrap().rows[0],
             "leading and trailing"
         );
 
         observer.dirty();
-        observer.publish(&terminal, size, &output, trailing + COALESCE_WINDOW);
+        observer.publish(
+            &terminal,
+            size,
+            grid_revision,
+            &output,
+            trailing + COALESCE_WINDOW,
+        );
         assert!(!receiver.has_changed().unwrap());
         assert_eq!(observer.deadline(&output), None);
 
         drop(receiver);
         observer.dirty();
-        observer.publish(&terminal, size, &output, trailing + COALESCE_WINDOW * 2);
+        observer.publish(
+            &terminal,
+            size,
+            grid_revision,
+            &output,
+            trailing + COALESCE_WINDOW * 2,
+        );
         assert_eq!(observer.last_read, Some(trailing + COALESCE_WINDOW));
         assert_eq!(observer.deadline(&output), None);
     }

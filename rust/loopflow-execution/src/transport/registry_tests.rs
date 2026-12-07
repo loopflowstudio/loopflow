@@ -1395,6 +1395,7 @@ while [ ! -f finish ]; do sleep 0.02; done"#,
         .unwrap();
         assert_eq!(screen.terminal, terminal);
         assert_eq!(screen.size, (24, 80));
+        assert_eq!(screen.grid_revision, 0);
         let mut other = registry.observe_session(&session).await.unwrap();
         assert!(Arc::ptr_eq(&screen, &other.snapshot().unwrap()));
         let viewers = registry.viewers(&session).unwrap().unwrap();
@@ -1419,10 +1420,12 @@ while [ ! -f finish ]; do sleep 0.02; done"#,
 
         let mut viewer = View::attach_sized(&terminal, None, 96);
         viewer.wait_for("tail");
-        screen_matching(&mut watch, |screen| {
+        let resized = screen_matching(&mut watch, |screen| {
             screen.is_some_and(|screen| screen.size == (24, 96))
         })
-        .await;
+        .await
+        .unwrap();
+        assert_eq!(resized.grid_revision, 1);
         let owned = registry.viewers(&session).unwrap().unwrap();
         assert_eq!(owned.viewer_count, 1);
         assert!(owned.size_owner.is_some());

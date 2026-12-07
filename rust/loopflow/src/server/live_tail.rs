@@ -196,8 +196,17 @@ fn read_turn(session: &LfSessionId) -> Result<Option<TranscriptTurn>, Error> {
 struct Preview {
     turn: Option<TranscriptTurn>,
     anchor: Option<String>,
-    baseline: Option<Arc<ObservedScreen>>,
+    baseline: Baseline,
     committed: Vec<String>,
+}
+
+#[derive(Default)]
+enum Baseline {
+    #[default]
+    Joining,
+    Pending,
+    Screen(Arc<ObservedScreen>),
+    Interrupted,
 }
 
 impl Preview {
@@ -206,7 +215,9 @@ impl Preview {
             return Ok(());
         }
         self.anchor = turn.as_ref().map(transcript_anchor).transpose()?;
-        self.baseline = None;
+        if self.turn.is_some() || turn.is_none() {
+            self.baseline = Baseline::Pending;
+        }
         self.committed = turn
             .iter()
             .flat_map(|turn| &turn.items)
@@ -226,17 +237,33 @@ impl Preview {
     }
 
     fn lines(&mut self, screen: Option<Arc<ObservedScreen>>) -> Option<Vec<String>> {
-        let Some(screen) = screen.filter(|_| self.turn.is_some()) else {
-            self.baseline = None;
+        if self.turn.is_none() {
+            self.baseline = Baseline::Pending;
+            return None;
+        }
+        let Some(screen) = screen else {
+            if matches!(self.baseline, Baseline::Screen(_)) {
+                self.baseline = Baseline::Interrupted;
+            }
             return None;
         };
-        let Some(baseline) = self.baseline.as_ref().filter(|baseline| {
-            baseline.terminal == screen.terminal && baseline.size == screen.size
-        }) else {
-            self.baseline = Some(screen);
-            return Some(Vec::new());
-        };
-        Some(new_screen_lines(baseline, &screen, &self.committed))
+        match &self.baseline {
+            // A Chat → TUI → Chat switch can drop the last observer before
+            // the resize. A new observer cannot tell whether the repaint ended.
+            Baseline::Joining if screen.grid_revision != 0 => self.baseline = Baseline::Interrupted,
+            Baseline::Joining | Baseline::Pending => self.baseline = Baseline::Screen(screen),
+            Baseline::Screen(baseline)
+                if baseline.terminal == screen.terminal
+                    && baseline.grid_revision == screen.grid_revision =>
+            {
+                return Some(new_screen_lines(baseline, &screen, &self.committed));
+            }
+            // Rewrapping can arrive over several frames and look like new output.
+            // Wait for the transcript to advance before comparing rows again.
+            Baseline::Screen(_) => self.baseline = Baseline::Interrupted,
+            Baseline::Interrupted => {}
+        }
+        Some(Vec::new())
     }
 }
 
@@ -262,12 +289,31 @@ const MAX_TOTAL_BYTES: usize = 2048;
 // A timer repaint and a different leading spinner glyph leave the row's
 // content in place. Keep the original line when it does carry new content.
 static ELAPSED: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r" \([0-9]+(?:ms|s|m|h)\b[^()]*\)(?: · .*)?$").expect("elapsed-time label pattern")
+    Regex::new(r" \([0-9]+(?:ms|s|m|h)\b[^()]*\)(?: · .*)?$|^Elapsed [0-9]+(?:\.[0-9]+)?s$")
+        .expect("elapsed-time label pattern")
 });
 
-fn row_content(row: &str) -> Cow<'_, str> {
+fn row_content(row: &str) -> Option<Cow<'_, str>> {
+    let row = row.trim_start();
+    // These status rows repaint even when the transcript area stays still.
+    let activity = row.strip_prefix("── ").unwrap_or(row);
+    if activity.starts_with(|ch| ('\u{2800}'..='\u{28ff}').contains(&ch))
+        || row.starts_with("▸ Thought for ")
+        || row == "+ Thought"
+        || row.starts_with("+ Thought · ")
+        || (row.starts_with('┃') && row.ends_with(" Writing command…"))
+        || row.ends_with("  ctrl+p commands")
+        || row == "Press ctrl+b to move running work to the background"
+        || row.split_once("    ").is_some_and(|(usage, model)| {
+            usage.ends_with(" (auto)")
+                && model.trim_start().starts_with('(')
+                && model.contains(" • ")
+        })
+    {
+        return None;
+    }
     let text = row.trim_start_matches(|ch: char| !ch.is_alphanumeric());
-    ELAPSED.replace_all(if text.is_empty() { row.trim() } else { text }, "")
+    Some(ELAPSED.replace_all(if text.is_empty() { row } else { text }, ""))
 }
 
 fn plain_row(row: &str) -> Cow<'_, str> {
@@ -286,20 +332,25 @@ fn status_cells(row: &str) -> Option<(&str, &str)> {
 }
 
 /// Rows new since `baseline`, which is the screen at the last commit or the
-/// first one seen in a turn. A different grid or terminal starts with no tail.
+/// first one seen in a turn. The caller matches the grid and terminal identity.
 fn new_screen_lines(
     baseline: &ObservedScreen,
     screen: &ObservedScreen,
     committed: &[String],
 ) -> Vec<String> {
-    if baseline.terminal != screen.terminal || baseline.size != screen.size {
+    // OpenCode puts its sidebar to the right of the command hint on a wide
+    // grid. Plain VT rows can splice prose and sidebar text together.
+    if baseline.rows.iter().chain(&screen.rows).any(|row| {
+        row.split_once("  ctrl+p commands    ")
+            .is_some_and(|(_, side)| !side.trim().is_empty())
+    }) {
         return Vec::new();
     }
 
     let baseline_rows: Vec<_> = baseline.rows.iter().map(|row| plain_row(row)).collect();
     let previous: BTreeSet<_> = baseline_rows
         .iter()
-        .map(|row| row_content(row.trim_end()))
+        .filter_map(|row| row_content(row.trim_end()))
         .collect();
     let previous_status: BTreeSet<_> = previous
         .iter()
@@ -310,7 +361,9 @@ fn new_screen_lines(
     for row in screen.rows.iter().rev() {
         let row = plain_row(row);
         let row = row.trim_end();
-        let content = row_content(row);
+        let Some(content) = row_content(row) else {
+            continue;
+        };
         // A terminal may repaint the same row a few characters at a time.
         // Compare across the grid: previously seen prose can move when it scrolls.
         if content.is_empty()
@@ -362,7 +415,24 @@ mod tests {
 
     #[derive(Deserialize)]
     struct CapturedScreen {
+        size: Option<(u16, u16)>,
         rows: Vec<String>,
+    }
+
+    fn captured_screens(capture: &str) -> impl FnMut(&str) -> ObservedScreen {
+        let terminal = TerminalId::new();
+        let mut grid = None;
+        let mut frames: HashMap<String, CapturedScreen> = serde_json::from_str(capture).unwrap();
+        move |phase| {
+            let frame = frames.remove(phase).unwrap();
+            let size = frame.size.unwrap_or((34, 100));
+            ObservedScreen {
+                terminal: terminal.clone(),
+                size,
+                grid_revision: u64::from(*grid.get_or_insert(size) != size),
+                rows: frame.rows,
+            }
+        }
     }
 
     #[test]
@@ -400,15 +470,26 @@ mod tests {
                 &["• Running /bin/sleep 6"][..],
                 &["• Ran /bin/sleep 6", "  └ (no output)"][..],
             ),
+            (
+                include_str!("../../tests/fixtures/live_tail/antigravity.json"),
+                4,
+                &["○ Running (/bin/sleep 9) (ctrl+o to expand)"][..],
+                &["● Ran (/bin/sleep 9) (ctrl+o to expand)"][..],
+            ),
+            (
+                include_str!("../../tests/fixtures/live_tail/opencode.json"),
+                5,
+                &["  ┃  ⠋ sleep 9"][..],
+                &["  ┃  (no output)"][..],
+            ),
+            (
+                include_str!("../../tests/fixtures/live_tail/pi.json"),
+                2,
+                &[" $ /bin/sleep 9 (timeout 15s)"][..],
+                &[" (no output)", " Took 9.1s"][..],
+            ),
         ] {
-            let terminal = TerminalId::new();
-            let mut frames: HashMap<String, CapturedScreen> =
-                serde_json::from_str(capture).unwrap();
-            let mut screen = |phase| ObservedScreen {
-                terminal: terminal.clone(),
-                size: (34, 100),
-                rows: frames.remove(phase).unwrap().rows,
-            };
+            let mut screen = captured_screens(capture);
             let before_prose = screen("before_prose");
             let streaming = screen("streaming");
             let committed = screen("committed");
@@ -431,16 +512,88 @@ mod tests {
     }
 
     #[test]
+    fn live_tail_omits_wide_opencode_rows_shared_with_the_sidebar() {
+        let mut screen =
+            captured_screens(include_str!("../../tests/fixtures/live_tail/opencode.json"));
+        let before = screen("wide_before");
+        for phase in ["wide_streaming", "wide_tool_started", "wide_tool_finished"] {
+            assert!(new_screen_lines(&before, &screen(phase), &[]).is_empty());
+        }
+    }
+
+    #[test]
+    fn live_tail_waits_for_a_canonical_advance_through_real_resize_repaints() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../tests/fixtures/dto/session_transcript.json"
+        ))
+        .unwrap();
+        let turn: TranscriptTurn = serde_json::from_value(
+            fixture["pages"][1]["conversation"]["content"]["turns"][0].clone(),
+        )
+        .unwrap();
+        for (capture, phases) in [
+            (
+                include_str!("../../tests/fixtures/live_tail/claude_resize.json"),
+                &["resized", "repaint", "later"][..],
+            ),
+            (
+                include_str!("../../tests/fixtures/live_tail/codex_resize.json"),
+                &["resized", "cleared", "repaint", "later"][..],
+            ),
+        ] {
+            let mut screen = captured_screens(capture);
+            let mut preview = Preview::default();
+            preview.set_turn(Some(turn.clone())).unwrap();
+            let mut joined_during_resize = Preview::default();
+            joined_during_resize.set_turn(Some(turn.clone())).unwrap();
+            let wide = Arc::new(screen("before_resize"));
+            assert_eq!(preview.lines(Some(wide.clone())), Some(vec![]));
+            let mut last = wide.clone();
+            for phase in phases {
+                last = Arc::new(screen(phase));
+                assert_ne!(last.grid_revision, wide.grid_revision);
+                assert_eq!(preview.lines(Some(last.clone())), Some(vec![]), "{phase}");
+                assert_eq!(
+                    joined_during_resize.lines(Some(last.clone())),
+                    Some(vec![]),
+                    "{phase} after Chat rejoined"
+                );
+            }
+            // Even a later screen on the original grid cannot revive that baseline.
+            assert_eq!(preview.lines(Some(wide)), Some(vec![]));
+            assert_eq!(preview.lines(None), None);
+            let mut advanced = turn.clone();
+            advanced.continuation = !advanced.continuation;
+            preview.set_turn(Some(advanced)).unwrap();
+            assert_eq!(preview.lines(Some(last.clone())), Some(vec![]));
+            let mut rows = last.rows.clone();
+            rows.push("Fresh output".into());
+            let fresh = Arc::new(ObservedScreen {
+                terminal: last.terminal.clone(),
+                size: last.size,
+                grid_revision: last.grid_revision,
+                rows,
+            });
+            assert_eq!(
+                preview.lines(Some(fresh)),
+                Some(vec!["Fresh output".into()])
+            );
+        }
+    }
+
+    #[test]
     fn live_tail_bounds_utf8_and_ignores_a_repaint_of_committed_rows() {
         let terminal = TerminalId::new();
         let baseline = ObservedScreen {
             terminal: terminal.clone(),
             size: (40, 500),
+            grid_revision: 0,
             rows: vec!["• Already committed".to_owned(), "footer".to_owned()],
         };
         let mut screen = ObservedScreen {
             terminal,
             size: baseline.size,
+            grid_revision: baseline.grid_revision,
             rows: vec!["footer".to_owned(), "Already comm\u{1b}".to_owned()],
         };
         assert!(new_screen_lines(&baseline, &screen, &[]).is_empty());
@@ -462,11 +615,5 @@ mod tests {
             .iter()
             .all(|line| line.len() <= MAX_LINE_BYTES && line.ends_with('…')));
         assert!(lines.iter().map(String::len).sum::<usize>() <= MAX_TOTAL_BYTES);
-
-        screen.size = (40, 400);
-        assert!(new_screen_lines(&baseline, &screen, &[]).is_empty());
-        screen.size = baseline.size;
-        screen.terminal = TerminalId::new();
-        assert!(new_screen_lines(&baseline, &screen, &[]).is_empty());
     }
 }

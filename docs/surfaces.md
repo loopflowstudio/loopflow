@@ -266,10 +266,13 @@ keystrokes or resizes.
 
   As soon as the canonical transcript flushes those rows—or the turn ends, the
   terminal exits, or the connection drops—**Live tail** clears in place and the
-  committed transcript takes over. Toggle **Live tail** on or off from the pane
-  strip (or run **Toggle live tail** from the Chat command list, `?`). It
-  defaults to on, persists per device, and works in **All**, **Compact**, and
-  **Zen** detail modes. Turning it off clears the preview and stops the stream
+  committed transcript takes over. A terminal resize clears the preview until
+  the transcript advances, including when you switch back from Terminal to
+  Chat mid-turn. In OpenCode's side-by-side layout, Chat shows the committed
+  transcript while the terminal sidebar shares rows with the conversation.
+  Toggle **Live tail** from the pane strip (or run **Toggle live tail** from the
+  Chat command list, `?`). It defaults to on, persists per device, and works in
+  **All**, **Compact**, and **Zen** detail modes. Turning it off clears the preview and stops the stream
   immediately. Live tail never attaches a terminal viewer, changes PTY size,
   sends input, or writes into transcript history, and Find (**⌘F**), Cite, Copy,
   and reading handoffs ignore it. Headless Sessions have no held terminal, so
@@ -802,9 +805,10 @@ and switching Tasks preserve the grid size of the terminal on your Machine.
   further interactive Session history, open the terminal. While an interactive
   Session is mid-turn, **Live tail** previews unflushed terminal lines inline
   at the bottom of the active turn without attaching a terminal or resizing the
-  Machine’s grid, and clears in place as committed transcript rows land. Toggle
-  **Live tail** in the Chat `···` menu (or **Toggle live tail** in **⌘K** with
-  a hardware keyboard); turning it off stops the stream immediately, and
+  Machine’s grid, and clears in place as committed transcript rows land. The
+  preview pauses through a terminal resize or when OpenCode displays its sidebar
+  alongside the conversation. Toggle **Live tail** in the Chat `···` menu
+  (or **Toggle live tail** in **⌘K** with a hardware keyboard). Turning it off stops the stream immediately, and
   live-tail lines are never cached on the phone. [Chat detail
   modes](#chat-and-tui-in-a-session-pane).
 - **Browse details.** Tap a transcript path to see its diff or, for an unchanged

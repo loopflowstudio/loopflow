@@ -103,15 +103,15 @@ public final class SessionLiveTailController {
             clear()
             return
         }
-        if frame.lines?.isEmpty == true, latest?.transcriptAnchor == frame.transcriptAnchor { return }
         latest = frame
         showLatest()
     }
 
     private func showLatest() {
         guard let latest, let anchor, latest.transcriptAnchor == anchor,
-              let lines = latest.lines, !lines.isEmpty else { return }
-        if model?.liveTail != lines { model?.liveTail = lines }
+              let lines = latest.lines else { return }
+        let preview = lines.isEmpty ? nil : lines
+        if model?.liveTail != preview { model?.liveTail = preview }
     }
 
     private func clear() {

@@ -735,13 +735,14 @@ fn headless_session_transcript_and_steering_follow_the_recorded_end() {
 
 #[test]
 fn session_live_tail_tracks_canonical_flushes_on_either_side_of_a_repaint() {
-    use std::io::Write;
+    use std::io::{Read as _, Write};
 
     use loopflow::lf::commands::read::Read;
     use loopflow_execution::engine::{Error, ErrorCode};
     use loopflow_execution::machine::client::Connection;
     use loopflow_execution::terminal_holder::wire::Launch;
-    use loopflow_execution::transport::registry::{Registry, Start};
+    use loopflow_execution::transport::registry::{self, Registry, Start};
+    use loopflow_execution::transport::wire::{self, Incoming, Request, Tag};
     use loopflow_harness::HarnessKind;
     use loopflow_model::id::LfSessionId;
     use serde_json::json;
@@ -803,7 +804,7 @@ fn session_live_tail_tracks_canonical_flushes_on_either_side_of_a_repaint() {
         .nth(1)
         .expect("holder reports its build");
     let registry = Registry::open(build, Default::default()).unwrap();
-    registry
+    let terminal = registry
         .start(Start {
             session: Some(session.clone()),
             request: "live-tail-test".into(),
@@ -949,6 +950,98 @@ while IFS= read -r frame; do printf '\033[2J\033[H%b' "$frame"; done < "$1""#
         r"• The first block is here\r\n• This block is on disk\r\n  before it reaches the screen\r\n• A tool finished",
     );
     assert_eq!(both(json!(["• A tool finished"])), after_second);
+
+    // Attaching a TUI viewer changes the grid while both Chat watches stay live.
+    let mut viewer = registry::connect(&terminal).unwrap();
+    viewer
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let attach = Incoming {
+        id: 1,
+        request: Request::Attach {
+            rows: 34,
+            cols: 63,
+            focused: Some(true),
+            name: Some("TUI".into()),
+            from: Some(0),
+        },
+    };
+    viewer
+        .write_all(&wire::frame(
+            Tag::Request,
+            &serde_json::to_vec(&attach).unwrap(),
+        ))
+        .unwrap();
+    assert_eq!(both(json!([])), after_second);
+    let mut witness = connect();
+    let witness_id = witness.subscribe(&query, None).unwrap();
+    assert_eq!(
+        reading(&mut witness, &witness_id, &json!([]))["lines"],
+        json!([])
+    );
+    let mut checkpoint = 0;
+    for captured in [
+        include_str!("fixtures/live_tail/claude_resize.json"),
+        include_str!("fixtures/live_tail/codex_resize.json"),
+    ] {
+        let capture: Value = serde_json::from_str(captured).unwrap();
+        for phase in ["resized", "repaint", "later"] {
+            checkpoint += 1;
+            let rows = capture[phase]["rows"].as_array().unwrap();
+            let rows: Vec<_> = rows.iter().map(|row| row.as_str().unwrap()).collect();
+            let marker = format!("live-tail-repaint-{checkpoint}");
+            paint(&format!(r"{}\033]0;{marker}\007", rows.join(r"\r\n")));
+            // The marker travels in PTY output and leaves the screen text alone.
+            let mut output = Vec::new();
+            while !output
+                .windows(marker.len())
+                .any(|bytes| bytes == marker.as_bytes())
+            {
+                let mut header = [0; 5];
+                viewer.read_exact(&mut header).unwrap();
+                let size = u32::from_be_bytes(header[1..].try_into().unwrap()) as usize;
+                let mut payload = vec![0; size];
+                viewer.read_exact(&mut payload).unwrap();
+                if header[0] == Tag::Out as u8 {
+                    output.extend(payload);
+                }
+            }
+            witness.checkpoint(&witness_id, checkpoint).unwrap();
+            loop {
+                let frame = witness.reading(&witness_id).unwrap().unwrap();
+                assert_eq!(frame["body"]["lines"], json!([]), "{phase}");
+                assert_eq!(frame["body"]["transcript_anchor"], after_second, "{phase}");
+                if frame["answers"] == checkpoint {
+                    break;
+                }
+            }
+        }
+    }
+    // A checkpoint can run before the observer's trailing coalesced snapshot.
+    // Keep watching the settled grid for an unsolicited repaint frame.
+    witness
+        .set_read_timeout(Some(Duration::from_millis(250)))
+        .unwrap();
+    let quiet = witness.reading(&witness_id).unwrap_err();
+    assert!(
+        quiet.chain().any(|error| {
+            error.downcast_ref::<std::io::Error>().is_some_and(|io| {
+                matches!(
+                    io.kind(),
+                    std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+                )
+            })
+        }),
+        "{quiet:#}"
+    );
+    drop(witness);
+    drop(viewer);
+    flush("third", "Canonical output after the resize");
+    let after_resize = both(json!([]));
+    assert_ne!(after_resize, after_second);
+    assert_eq!(after_resize, canonical().0);
+    paint("• New output after the resize");
+    assert_eq!(both(json!(["• New output after the resize"])), after_resize);
 
     ledger
         .execute(

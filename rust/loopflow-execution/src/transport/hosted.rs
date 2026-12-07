@@ -52,6 +52,7 @@ pub(super) struct Hosted {
     writer: Option<String>,
     sizing: Sizing,
     size: (u16, u16),
+    grid_revision: u64,
     pending_input: PendingInput,
     output: output::Output,
     screen: Option<ScreenObserver>,
@@ -125,6 +126,7 @@ impl Hosted {
             writer: None,
             sizing: Sizing::default(),
             size: (24, 80),
+            grid_revision: 0,
             pending_input: PendingInput::default(),
             output: output::Output::new(true)?,
             screen: None,
@@ -202,7 +204,13 @@ impl Hosted {
             if self.exit.is_some() || child.drained() {
                 screen.clear();
             } else if child.position() >= self.replayed_through {
-                screen.publish(&self.id, self.size, &self.output, Instant::now());
+                screen.publish(
+                    &self.id,
+                    self.size,
+                    self.grid_revision,
+                    &self.output,
+                    Instant::now(),
+                );
             }
         }
     }
@@ -413,6 +421,9 @@ impl Hosted {
             .filter(|_| owner_change || theme_change || !attaching.is_empty())
             .and_then(|viewer| viewer.theme.clone());
         if let Some((rows, cols)) = new_size {
+            if self.size != (rows, cols) {
+                self.grid_revision += 1;
+            }
             self.size = (rows, cols);
             child.resize(rows, cols);
             self.output.resize(rows, cols)?;

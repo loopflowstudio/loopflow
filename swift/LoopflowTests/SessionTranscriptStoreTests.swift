@@ -59,6 +59,11 @@ struct SessionTranscriptStoreTests {
             frames.yield(try previewFrame(["Next block"], after: after))
         }
         try await eventually { store.model.latestKey == key(2) && store.model.liveTail == ["Next block"] }
+        frames.yield(try previewFrame([], after: after))
+        try await eventually { store.model.liveTail == nil }
+        #expect(store.model.latestKey == key(2))
+        frames.yield(try previewFrame(["Fresh screen output"], after: after))
+        try await eventually { store.model.liveTail == ["Fresh screen output"] }
         store.activate(host, visible: false)
         #expect(store.model.liveTail == nil)
         try await eventually { cancellations.withLock { $0 } == 1 }

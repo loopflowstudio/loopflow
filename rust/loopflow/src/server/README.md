@@ -142,13 +142,16 @@ canonical transcript last advanced.
   `unavailable` while that Machine is offline. Unknown Session IDs return
   `not_found`.
 - **Payload semantics.** `lines` is `null` when the Session is idle, ended,
-  headless, or has no held terminal on the answering Machine; `[]` when a turn
-  is running with no new screen lines since the last baseline; and otherwise
-  up to 8 non-empty trailing lines (each capped at 512 bytes, 2,048 UTF-8 bytes
-  total, oldest dropped first). The first observer mid-turn establishes a
+  headless, or has no held terminal on the answering Machine. A running turn
+  on a held terminal returns `[]` when the preview is empty or up to 8 trailing
+  lines (512 bytes per line, 2,048 UTF-8 bytes total, oldest dropped first).
+  The first observer mid-turn establishes a
   baseline. Other observers of the same Session share its current reading.
   A transcript advance resets that baseline. New screen rows that repeat
   text from the bounded canonical turn are skipped if the display repaints late.
+  A grid change or terminal replacement clears the preview until the transcript
+  advances. A first observer joining mid-turn after a viewer resize also waits
+  for that advance. OpenCode's side-by-side layout leaves the preview empty.
 - **Handoff.** `transcript_anchor` is the SHA-256 digest of the bounded running
   turn encoded as sorted, compact JSON. It is `null` when `lines` is `null`.
   Chat uses the anchor to match preview lines to the canonical page when the

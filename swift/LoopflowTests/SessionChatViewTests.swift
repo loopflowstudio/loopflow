@@ -63,14 +63,10 @@ struct SessionChatViewTests {
             }), session: TranscriptSession(interactive: false, title: "Step title", skill: nil, endedAt: nil),
             waitingInTerminal: "A terminal prompt from the host"
         )
-        _ = try view.inspect().find(text: "Step title")
-        _ = try view.inspect().find(text: "Headless")
-
         let running = TranscriptSession(interactive: false, title: "Step title", skill: "implement", endedAt: nil)
         model.apply(.available(ChatTranscript(source: .noConversation, session: running)))
         model.draft = "Use the smaller diff"
         let live = try view.inspect()
-        _ = try live.find(text: "implement · Step title")
         _ = try live.find(text: "No conversation yet")
         _ = try live.find(text: "Waiting for this Session to start.")
         #expect(!(try live.find(button: "Steer").isDisabled()))
@@ -93,7 +89,6 @@ struct SessionChatViewTests {
         model.apply("Already received it", forSteer: "steer-1")
 
         let finished = try view.inspect()
-        _ = try finished.find(text: "Ended")
         _ = try finished.find(text: "This Session ended with no recorded messages.")
         _ = try finished.find(text: "Ended · read-only")
         _ = try finished.find(text: "Already received it")
@@ -203,17 +198,19 @@ struct SessionChatViewTests {
         #expect(model.lastSeenKey == new.key)
     }
 
-    @Test func continuityToolbarSavesTheVisibleItemAndDraftStripTransfersText() async throws {
+    @Test func continuityHeaderSavesTheVisibleItemAndDraftStripTransfersText() async throws {
         let machine = ContinuityMachine()
         let mac = machine.chat("Mac")
         let phone = machine.chat("iPhone")
         defer { mac.controller.stop(); phone.controller.stop() }
         let macView = SessionChatView(model: mac.model, actions: actions())
         let phoneView = SessionChatView(model: phone.model, actions: actions())
+        let macHeader = ChatHeaderControls(model: mac.model)
+        let phoneHeader = ChatHeaderControls(model: phone.model)
         try await eventually("both seats available", timeout: .seconds(3)) {
             mac.controller.isAvailable && phone.controller.isAvailable
         }
-        #expect(try macView.inspect().find(button: "Continue on iPhone").isDisabled())
+        #expect(try macHeader.inspect().find(button: "Continue on iPhone").isDisabled())
 
         let seen = item(1, .message(body: ChatText("Read this")))
         let unseen = item(2, .message(body: ChatText("Not this yet")))
@@ -222,7 +219,7 @@ struct SessionChatViewTests {
         phone.model.apply(reading)
         mac.model.lastVisibleKey = seen.key
         mac.model.draft = "Check this"
-        try macView.inspect().find(button: "Continue on iPhone").tap()
+        try macHeader.inspect().find(button: "Continue on iPhone").tap()
         try await eventually("draft and reading saved", timeout: .seconds(3)) {
             mac.model.continuityNotice != nil && phone.model.readingHandoff != nil
         }
@@ -233,7 +230,8 @@ struct SessionChatViewTests {
         #expect(mac.model.continuityNotice == nil)
         _ = try phoneView.inspect().find(text: "Mac is drafting (10 chars)")
         _ = try phoneView.inspect().find(text: "Read on Mac up to here")
-        _ = try phoneView.inspect().find(button: "Continue on Mac")
+        #expect(try phoneView.inspect().findAll(ChatHeaderControls.self).isEmpty)
+        _ = try phoneHeader.inspect().find(button: "Continue on Mac")
 
         phone.model.draft = "A local draft"
         try phoneView.inspect().find(button: "Continue here").tap()

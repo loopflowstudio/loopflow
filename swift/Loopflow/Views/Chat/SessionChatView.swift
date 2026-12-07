@@ -59,6 +59,29 @@ public struct SessionChatActions {
     }
 }
 
+/// Transcript actions placed by the pane that hosts Chat.
+public struct ChatHeaderControls: View {
+    @Bindable private var model: SessionChatModel
+
+    public init(model: SessionChatModel) { self.model = model }
+
+    public var body: some View {
+        Group {
+            Picker("Transcript detail", selection: $model.density) {
+                ForEach(ChatDensity.allCases, id: \.self) { density in
+                    Text(verbatim: density.rawValue).tag(density)
+                }
+            }
+            if let destination = model.handoffDestination {
+                Button("Continue on \(destination)") {
+                    Task { await model.handoffReading() }
+                }
+                .disabled(!model.canHandoffReading)
+            }
+        }
+    }
+}
+
 /// Renders the window last applied to the host-owned model. The host owns
 /// subscription, paging, and the explicit Session steer write. It applies
 /// receipt and delivery updates to the model separately from transcript pages.
@@ -101,8 +124,6 @@ public struct SessionChatView: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            toolbar
-            Divider()
             if let find = model.find {
                 ChatFindBar(model: model, label: find.label)
                 Divider()
@@ -190,78 +211,6 @@ public struct SessionChatView: View {
     }
 
     private var session: TranscriptSession? { model.session ?? hostSession }
-
-    private var toolbar: some View {
-        @Bindable var model = model
-        let density = Picker("Transcript detail", selection: $model.density) {
-            ForEach(ChatDensity.allCases, id: \.self) { density in
-                Text(verbatim: density.rawValue).tag(density)
-            }
-        }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .fixedSize()
-        let layout = ViewThatFits(in: .horizontal) {
-            HStack(spacing: Spacing.md) {
-                toolbarTitle.fixedSize()
-                Spacer(minLength: 0)
-                handoffButton()
-                density
-            }
-            VStack(alignment: .leading, spacing: Spacing.xs) {
-                if session?.isHeadless == true { toolbarTitle }
-                HStack(spacing: Spacing.sm) {
-                    handoffButton()
-                    Spacer(minLength: 0)
-                    density
-                }
-            }
-        }
-        return layout.padding(.horizontal, Spacing.md).padding(.vertical, Spacing.xs)
-    }
-
-    private var toolbarTitle: some View {
-        let headless = session.flatMap { $0.isHeadless ? $0 : nil }
-        let heading = headless.map { session in
-            if let skill = session.skill, skill != session.title {
-                return "\(skill) · \(session.title)"
-            }
-            return session.title
-        } ?? "Transcript"
-        return VStack(alignment: .leading, spacing: Spacing.xxs) {
-            Text(verbatim: heading)
-                .font(Typography.textStrong)
-                .lineLimit(1)
-                .accessibilityAddTraits(.isHeader)
-            if let headless {
-                HStack(spacing: Spacing.xs) {
-                    badge("Headless")
-                    if headless.isEnded { badge("Ended") }
-                }
-                .fixedSize()
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func handoffButton() -> some View {
-        if let destination = model.handoffDestination {
-            Button("Continue on \(destination)") {
-                Task { await model.handoffReading() }
-            }
-            .buttonStyle(LoopflowButtonStyle())
-            .disabled(!model.canHandoffReading)
-            .fixedSize()
-        }
-    }
-
-    private func badge(_ label: String) -> some View {
-        Text(verbatim: label)
-            .font(Typography.meta)
-            .foregroundStyle(palette.textSecondary)
-            .padding(.horizontal, Spacing.xs)
-            .background(palette.surfaceMuted, in: Capsule())
-    }
 
     @ViewBuilder
     private var transcript: some View {

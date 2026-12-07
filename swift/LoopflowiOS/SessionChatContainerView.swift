@@ -13,26 +13,12 @@ struct SessionChatContainerView: View {
     let directory: String?
     let pullRequest: URL?
     let link: PendingChanges.Link
-    let openTerminal: (() -> Void)?
     let openFile: (String) -> Void
 
     @Environment(\.palette) private var palette
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        VStack(spacing: 0) {
-            if let openTerminal {
-                Button("Use terminal here", action: openTerminal)
-                    .buttonStyle(LoopflowButtonStyle())
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .padding(.horizontal, Spacing.md)
-                Divider()
-            }
-            chat
-        }
-    }
-
-    private var chat: some View {
         VStack(spacing: 0) {
             if stream.sessionMissing {
                 StateView("Session not found", sentence: "The Task’s Machine couldn’t find this conversation.") {
@@ -57,7 +43,7 @@ struct SessionChatContainerView: View {
             Task { await stream.loadEarlier() }
         }, loadMore: { key in
             Task { await stream.loadMore(key) }
-        }, retry: stream.retry, openTerminal: openTerminal, openReference: openReference)
+        }, retry: stream.retry, openReference: openReference)
     }
 
     private func message(_ text: String, ink: Color) -> some View {

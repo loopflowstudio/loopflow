@@ -1569,14 +1569,15 @@ struct TaskFilesTests {
         store.page = .changes
         _ = try view.inspect().find(viewWithAccessibilityIdentifier: "browser-changes")
         store.page = .files
-        try view.inspect().find(viewWithAccessibilityIdentifier: "files-toggle-navigator").button().tap()
+        let header = FileDocumentControls(store: store, docked: false)
+        try header.inspect().find(viewWithAccessibilityIdentifier: "files-toggle-navigator").button().tap()
         #expect(store.browser.showsRail == true)
         #expect(store.selection == "draft.txt")
         store.page = .brief
         // Brief and Diff keep the Files page's navigator and selection.
         store.page = .files
         #expect(store.browser.showsRail == true)
-        try view.inspect().find(viewWithAccessibilityIdentifier: "files-toggle-navigator").button().tap()
+        try header.inspect().find(viewWithAccessibilityIdentifier: "files-toggle-navigator").button().tap()
         #expect(store.browser.showsRail == false)
         #expect(store.selection == "draft.txt")
     }
@@ -2717,7 +2718,7 @@ struct TaskFilesTests {
         store.selection = "scratch/questions.md"
         store.selection = "swift/TaskRow.swift"
         store.selection = "scratch/plan.md"
-        let view = TaskFilesView(store: store, checkoutBase: nil)
+        let view = FileDocumentControls(store: store, docked: false)
         _ = try view.inspect().find(text: "plan.md")
         _ = try view.inspect().find(viewWithAccessibilityIdentifier: "files-open")
     }

@@ -6,6 +6,7 @@ import SwiftUI
 /// and text-selection gestures, even when the sheet is already at the top.
 struct MobileSheetContainerView<Content: View>: View {
     let stack: MobileSheetStack
+    var sessionModel: SessionChatModel? = nil
     @ViewBuilder let content: (MobileSheetStack.Page) -> Content
     @Environment(\.theme) private var theme
 
@@ -31,7 +32,7 @@ struct MobileSheetContainerView<Content: View>: View {
                     .labelStyle(.iconOnly)
                     .frame(minWidth: HitTarget.touch, minHeight: HitTarget.touch)
             }
-            Text(page.title)
+            Text(verbatim: sessionModel?.session?.headlessTitle ?? page.title)
                 .font(Typography.textStrong)
                 .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -39,6 +40,14 @@ struct MobileSheetContainerView<Content: View>: View {
             if case .diff(let path) = page {
                 Button("Whole file") { stack.push(.file(path: path)) }
                     .buttonStyle(LoopflowButtonStyle())
+            }
+            if case .headlessSession = page, let sessionModel {
+                Menu {
+                    ChatHeaderControls(model: sessionModel)
+                } label: {
+                    Label("Chat actions", systemImage: "ellipsis").labelStyle(.iconOnly)
+                }
+                .frame(minWidth: HitTarget.touch, minHeight: HitTarget.touch)
             }
             Button("Close", systemImage: "xmark", action: stack.dismissAll)
                 .labelStyle(.iconOnly)

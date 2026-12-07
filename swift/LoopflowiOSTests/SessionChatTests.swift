@@ -151,7 +151,8 @@ final class SessionChatTests: XCTestCase {
         let root = fixture.root
         try root.inspect().find(button: fixture.task.title).tap()
         let workspace = try root.inspect().find(TaskWorkspaceView.self).actualView()
-        try workspace.inspect().find(button: "Use terminal here").tap()
+        let menu = try workspace.inspect().find(viewWithAccessibilityIdentifier: "task-metadata-menu")
+        try menu.find(button: "Use terminal here").tap()
         try workspace.inspect().find(ViewType.ConfirmationDialog.self).find(button: "Open terminal").tap()
         let terminal = try XCTUnwrap(workspace.terminal.link)
 
@@ -361,7 +362,6 @@ final class SessionChatTests: XCTestCase {
             stream.model.draft = "Keep the smaller diff"
             let live = try workspace.inspect()
             XCTAssertNoThrow(try live.find(text: "implement · Task build worker"))
-            XCTAssertNoThrow(try live.find(text: "Headless"))
             XCTAssertNoThrow(try live.find(text: "Working on it"))
             XCTAssertThrowsError(try live.find(button: "Use terminal here"))
             XCTAssertThrowsError(try live.find(TerminalView.self))
@@ -385,7 +385,6 @@ final class SessionChatTests: XCTestCase {
             try await Self.until { stream.model.session?.isEnded == true }
             let finished = try workspace.inspect()
             XCTAssertNoThrow(try finished.find(text: "Finished the diff"))
-            XCTAssertNoThrow(try finished.find(text: "Ended"))
             XCTAssertNoThrow(try finished.find(text: "Ended · read-only"))
             XCTAssertNoThrow(try finished.find(text: receipt))
             XCTAssertThrowsError(try finished.find(button: "Steer"))
@@ -405,7 +404,6 @@ final class SessionChatTests: XCTestCase {
         try fixture.save(fixture.page(message: "Last recorded reply", session: ended))
         let workspace = try fixture.openWorkspace().inspect()
         XCTAssertNoThrow(try workspace.find(text: "review · Finished review"))
-        XCTAssertNoThrow(try workspace.find(text: "Headless"))
         XCTAssertNoThrow(try workspace.find(text: "Ended · read-only"))
         XCTAssertNoThrow(try workspace.find(text: "Last recorded reply"))
         XCTAssertThrowsError(try workspace.find(button: "Use terminal here"))

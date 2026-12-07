@@ -3017,8 +3017,13 @@ fn waveless_task_lifecycle() {
         &["work", "update", id, "--parent", "none"],
     );
     let detached = lf(repo.path(), home.path(), &["task", "list", "--json"]);
-    assert_eq!(detached[0]["task"]["id"], id);
-    assert_eq!(detached[0]["task"]["parent_id"], created["parent_id"]);
+    let detached = detached
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["task"]["id"] == id)
+        .expect("detached Task remains in the repository list");
+    assert_eq!(detached["task"]["parent_id"], created["parent_id"]);
     lf(repo.path(), home.path(), &["task", "complete", id]);
     assert_eq!(
         lf(repo.path(), home.path(), &["desktop", "task", id, "--json"])["execution"]["status"],

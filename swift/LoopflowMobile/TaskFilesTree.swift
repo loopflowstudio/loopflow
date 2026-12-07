@@ -12,6 +12,7 @@ public final class TaskFilesTree {
     public struct Listing: Equatable {
         public internal(set) var entries: [TaskFileEntry]
         public internal(set) var nextCursor: String?
+        public internal(set) var receivedAt: Date
     }
 
     private let issue: String
@@ -37,12 +38,12 @@ public final class TaskFilesTree {
         do {
             let page = try await client.query.taskFiles(issue: issue, directory: path)
             notStarted = false
-            listings[path] = .value(Listing(entries: page.entries, nextCursor: page.nextCursor))
+            listings[path] = .value(Listing(entries: page.entries, nextCursor: page.nextCursor, receivedAt: .now))
         } catch let refusal as ServerError where refusal.notStarted {
             notStarted = true
             listings[path] = nil
         } catch {
-            listings[path] = .failed(machineConnectionMessage(error))
+            failed(path, error)
         }
     }
 
@@ -55,8 +56,13 @@ public final class TaskFilesTree {
             listing.nextCursor = page.nextCursor
             listings[path] = .value(listing)
         } catch {
-            listings[path] = .failed(machineConnectionMessage(error))
+            failed(path, error)
         }
+    }
+
+    private func failed(_ path: String, _ error: any Error) {
+        if ServerLink.lostLink(error), case .value = listings[path] { return }
+        listings[path] = .failed(machineConnectionMessage(error))
     }
 
     /// Re-read every opened directory, the root first.

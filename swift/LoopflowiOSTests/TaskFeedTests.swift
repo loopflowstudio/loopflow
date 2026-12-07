@@ -1,5 +1,6 @@
 import Foundation
 import Loopflow
+import SwiftUI
 import ViewInspector
 import XCTest
 @testable import LoopflowiOS
@@ -11,8 +12,9 @@ import XCTest
 actor HeldServer: ServerCarrier {
     private nonisolated let machineID: String
     private let plan: Any
-    private var transcript: SessionTranscriptPage?
+    private var transcripts: [String: SessionTranscriptPage] = [:]
     private var supportsContinuity = false
+    private let terminalTicket: Bool
     private var transcriptReaders: [String: String] = [:]
     private var deliveryReaders: [String: String] = [:]
     private var outgoing: [Data] = []
@@ -30,8 +32,9 @@ actor HeldServer: ServerCarrier {
 
     /// `openChildren[i]` open children under `LOO-<i + 1>`.
     init(machineID: String, paused: Bool = false, openChildren: [Int: Int] = [:],
-         placement: WorkViewPlan.Location? = nil) throws {
+         placement: WorkViewPlan.Location? = nil, terminalTicket: Bool = false) throws {
         self.machineID = machineID
+        self.terminalTicket = terminalTicket
         let url = try XCTUnwrap(Bundle(for: TaskFeedTests.self).url(forResource: "task-reading", withExtension: "json"))
         let response = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
         var plan = try XCTUnwrap(response["result"] as? [String: Any])
@@ -50,11 +53,11 @@ actor HeldServer: ServerCarrier {
     }
 
     func refuse(_ message: String) { refusal = message }
-    func showTranscript(_ page: SessionTranscriptPage) { transcript = page }
+    func showTranscript(_ page: SessionTranscriptPage) { transcripts[page.sessionId] = page }
     func enableContinuity() { supportsContinuity = true }
 
     func updateTranscript(_ page: SessionTranscriptPage) throws {
-        transcript = page
+        showTranscript(page)
         try readTranscript(XCTUnwrap(transcriptReaders[page.sessionId]))
     }
 
@@ -64,13 +67,16 @@ actor HeldServer: ServerCarrier {
         ])
     }
 
-    @MainActor func client() -> RemoteMobileClient {
+    @MainActor func client(
+        control: (@Sendable () async throws -> any ServerCarrier)? = nil,
+        openTerminal: @escaping @MainActor (URL, String) async throws -> any TerminalCarrier = MachineSocket.terminal
+    ) -> RemoteMobileClient {
         let endpoint = ServerEndpoint(
             client: ServerClientIdentity(kind: "mobile", platform: "ios", name: "Loopflow", version: "test"),
-            control: { self }, ticketed: { throw RegistryQueryError("No ticketed reads here") })
+            control: control ?? { self }, ticketed: { throw RegistryQueryError("No ticketed reads here") })
         return RemoteMobileClient(
             savedMachine: SavedMachine(endpoint: URL(string: "ws://fixture.invalid")!, machineID: machineID),
-            endpoint: endpoint)
+            endpoint: endpoint, openTerminal: openTerminal)
     }
 
     func send(_ message: Data) async throws {
@@ -134,6 +140,8 @@ actor HeldServer: ServerCarrier {
                 deliver(["type": "error", "id": id as Any, "code": "conflict", "message": refusal,
                          "data": NSNull(), "revisions": NSNull()])
             }
+        case "request" where kind == "session.attach" && terminalTicket:
+            answer(id, result: ["ticket": "fixture-attachment"])
         case "request" where kind == "task.changes":
             answer(id, result: [
                 "issue_identifier": "LOO-1", "task_id": "task_fixture_1", "base_commit": "base", "head_commit": "head",
@@ -172,7 +180,8 @@ actor HeldServer: ServerCarrier {
     }
 
     private func readTranscript(_ id: String) throws {
-        let page = try transcript.map { try JSONSerialization.jsonObject(with: JSONEncoder().encode($0)) }
+        let session = transcriptReaders.first { $0.value == id }?.key
+        let page = try session.flatMap { transcripts[$0] }.map { try JSONSerialization.jsonObject(with: JSONEncoder().encode($0)) }
         reading(id, body: page, unavailable: page == nil ? "Machine offline" : nil)
     }
 
@@ -202,7 +211,7 @@ actor HeldServer: ServerCarrier {
 @MainActor
 final class TaskFeedTests: XCTestCase {
     private func identifiers(_ feed: TaskFeed) -> [String] {
-        feed.shownRepositories.flatMap(\.tasks).compactMap(\.identifier)
+        feed.shownRepositories().flatMap(\.tasks).compactMap(\.identifier)
     }
 
     private func until(_ condition: () async -> Bool) async throws {
@@ -228,10 +237,10 @@ final class TaskFeedTests: XCTestCase {
                                     approve: false, atArrival: nil, decision: nil, reason: nil))
         XCTAssertEqual(feed.pendingChanges.controlRequest(for: "LOO-2"), "Starting…")
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-2", "LOO-3"])
-        XCTAssertTrue(feed.shownRepositories.first?.tasks[1].states.contains(.idle) == true)
+        XCTAssertTrue(feed.shownRepositories().first?.tasks[1].states.contains(.idle) == true)
         try await until { feed.notices.current != nil }
-        XCTAssertEqual(feed.shownRepositories.first?.tasks[1].workingGroup, .active)
-        XCTAssertEqual(feed.shownRepositories.first?.tasks[1].status?.word, "Idle")
+        XCTAssertEqual(feed.shownRepositories().first?.tasks[1].workingGroup, .active)
+        XCTAssertEqual(feed.shownRepositories().first?.tasks[1].status?.word, "Idle")
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-2", "LOO-3"])
     }
 
@@ -239,12 +248,16 @@ final class TaskFeedTests: XCTestCase {
         let id = "HOME_\(UUID().uuidString.lowercased())"
         let server = try HeldServer(machineID: id, paused: true)
         let client = server.client()
-        let feed = TaskFeed(client: client, notices: NoticeCenter())
+        let root = MobileDeckView(client: client, machineTheme: MachineTheme(), onForget: {}, onChangeAddress: {})
+        let feed = try root.inspect().find(TaskListView.self).actualView().feed
         defer { try? feed.forget() }
         await feed.start()
         try await until { feed.loaded }
-        let row = try XCTUnwrap(feed.shownRepositories.first?.tasks.first)
-        let workspace = TaskWorkspaceView(client: client, feed: feed, task: MobileTask(row))
+        let row = try XCTUnwrap(feed.shownRepositories().first?.tasks.first)
+        XCTAssertEqual(feed.shownRepositories(in: row.work.repository), feed.shownRepositories())
+        XCTAssertTrue(feed.shownRepositories(in: "other-repository").isEmpty)
+        try root.inspect().find(button: row.title).tap()
+        let workspace = try root.inspect().find(TaskWorkspaceView.self).actualView()
         XCTAssertNoThrow(try workspace.inspect().find(SessionChatView.self))
         XCTAssertThrowsError(try workspace.inspect().find(TerminalView.self))
 
@@ -280,8 +293,9 @@ final class TaskFeedTests: XCTestCase {
         defer { try? feed.forget() }
         await feed.start()
         try await until { feed.loaded }
-        let task = try XCTUnwrap(feed.shownRepositories.first?.tasks.first)
-        let list = TaskListView(client: client, machineTheme: MachineTheme(), onForget: {}, onChangeAddress: {})
+        let task = try XCTUnwrap(feed.shownRepositories().first?.tasks.first)
+        let list = TaskListView(client: client, feed: feed, onForget: {}, onChangeAddress: {},
+                                open: { _ in }, repository: .constant(""))
         XCTAssertEqual(try list.link(task).inspect().find(text: "review").string(), "review")
     }
 
@@ -292,7 +306,7 @@ final class TaskFeedTests: XCTestCase {
         defer { try? feed.forget() }
         await feed.start()
         try await until { identifiers(feed) == ["LOO-1", "LOO-2", "LOO-3"] }
-        feed.complete(feed.shownRepositories[0].tasks[1]) {}
+        feed.complete(feed.shownRepositories()[0].tasks[1]) {}
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-3"], "gone in the swipe")
         XCTAssertEqual(feed.notices.current?.text, "LOO-2 completed")
         XCTAssertEqual(feed.notices.current?.action?.title, "Undo")
@@ -309,7 +323,7 @@ final class TaskFeedTests: XCTestCase {
         defer { try? feed.forget() }
         await feed.start()
         try await until { identifiers(feed) == ["LOO-1", "LOO-2", "LOO-3"] }
-        let parent = feed.shownRepositories[0].tasks[1]
+        let parent = feed.shownRepositories()[0].tasks[1]
         feed.complete(parent) {}
         XCTAssertEqual(feed.completing?.identifier, "LOO-2")
         XCTAssertEqual(TaskChildPolicy.question(issue: "LOO-2", openChildren: parent.openChildren ?? 0),
@@ -341,7 +355,7 @@ final class TaskFeedTests: XCTestCase {
         defer { try? feed.forget() }
         await feed.start()
         try await until { identifiers(feed).count == 3 }
-        feed.complete(feed.shownRepositories[0].tasks[0]) {}
+        feed.complete(feed.shownRepositories()[0].tasks[0]) {}
         XCTAssertNil(feed.completing)
         try await until { await server.writes.count == 1 }
         let sent = await server.children
@@ -357,7 +371,7 @@ final class TaskFeedTests: XCTestCase {
         await feed.start()
         try await until { identifiers(feed).count == 3 }
         var shown = false
-        feed.complete(feed.shownRepositories[0].tasks[1]) { shown = true }
+        feed.complete(feed.shownRepositories()[0].tasks[1]) { shown = true }
         try await until { feed.notices.current?.text.contains("couldn't be completed") == true }
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-2", "LOO-3"])
         XCTAssertEqual(feed.notices.current?.text, "LOO-2 couldn't be completed: its PR #12 is open")

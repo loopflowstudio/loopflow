@@ -1,6 +1,8 @@
 import GhosttyKit
 import Loopflow
 import XCTest
+import UIKit
+@testable import LoopflowMobile
 @testable import LoopflowiOS
 
 /// A real Ghostty terminal with no Session behind it: bytes in, bytes out.
@@ -42,6 +44,84 @@ final class SessionTerminalTests: XCTestCase {
         terminal.press(usage: key.usage)
         wait("\(key.title) sent nothing") { !written.isEmpty }
         return String(decoding: written, as: UTF8.self)
+    }
+
+    func testClosingBeforeTheFirstGridAttachCancelsTheQueuedOpen() async throws {
+        let (server, client, task) = try await remoteTask()
+        let link = TerminalLink(client: client, task: task, target: .session(try XCTUnwrap(task.primarySession)))
+        link.fit(columns: 46, rows: 40)
+        link.close()
+        // Ghostty can still report layout on the way out and a queued retry can run.
+        link.fit(columns: 47, rows: 40)
+        await link.open()
+        await Task.yield()
+        let operations = await server.terminalOperations
+        XCTAssertEqual(operations, [])
+    }
+
+    func testClosingWhileTheHolderIsStillAttachingClosesTheByteStream() async throws {
+        let carrier = HeldTerminal()
+        let (_, client, task) = try await remoteTask(terminal: carrier)
+        let link = TerminalLink(client: client, task: task, target: .session(try XCTUnwrap(task.primarySession)))
+        defer { link.close() }
+        link.fit(columns: 46, rows: 40)
+        try await until { carrier.waiting }
+        link.close()
+        XCTAssertTrue(carrier.closed)
+    }
+
+    func testTerminalTapCannotFocusWithoutAHardwareKeyboard() async throws {
+        let (_, client, task) = try await remoteTask()
+        let controller = SessionTerminalController(link: TerminalLink(client: client, task: task, target: .shell))
+        let window = UIWindow(frame: UIScreen.main.bounds)
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; controller.terminal.close(); controller.link.close() }
+        controller.loadViewIfNeeded()
+        let scroll = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? UIScrollView }.first)
+        XCTAssertEqual(scroll.keyboardDismissMode, .interactive)
+        controller.focusTerminal()
+        XCTAssertFalse(controller.terminal.isFirstResponder)
+        controller.hardwareKeyboardConnected = true
+        controller.focusTerminal()
+        XCTAssertTrue(controller.terminal.isFirstResponder)
+        controller.hardwareKeyboardConnected = false
+        XCTAssertFalse(controller.terminal.isFirstResponder)
+    }
+
+    private func remoteTask(terminal: HeldTerminal? = nil) async throws -> (HeldServer, RemoteMobileClient, MobileTask) {
+        let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())", terminalTicket: terminal != nil)
+        let client = terminal.map { terminal in server.client(openTerminal: { _, _ in terminal }) } ?? server.client()
+        let feed = TaskFeed(client: client, notices: NoticeCenter())
+        defer { try? feed.forget() }
+        await feed.start()
+        try await until { feed.loaded }
+        return (server, client, MobileTask(try XCTUnwrap(feed.shownRepositories().first?.tasks.first)))
+    }
+
+    private func until(_ condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !condition() {
+            guard ContinuousClock.now < deadline else { throw RegistryQueryError("The terminal fixture did not respond") }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    private final class HeldTerminal: TerminalCarrier {
+        private var receive: CheckedContinuation<Data, any Error>?
+        var waiting: Bool { receive != nil }
+        private(set) var closed = false
+
+        func sendBytes(_ bytes: Data) async throws {}
+        func receiveBytes() async throws -> Data {
+            try await withCheckedThrowingContinuation { receive = $0 }
+        }
+
+        func close() {
+            closed = true
+            receive?.resume(throwing: CancellationError())
+            receive = nil
+        }
     }
 
     func testReportsTheGridThatFitsTheView() throws {

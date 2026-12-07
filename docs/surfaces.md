@@ -705,38 +705,45 @@ For checkpoints addressed to you, use `lf machine ready` on the Machine
 running the Flow. The Atlas Work tree and native checkpoint inbox are still
 planned for iPhone.
 
-Suppose `LOO-12` is running in a wide terminal on your Mac or another Machine —
-in Desktop, Ghostty, Rex, or tmux — and you open it on your iPhone over
-[Tailscale](server.md#phone-access). Once a Task has a conversation, it opens
-on **Session** as a reflowed live transcript rather than a narrow phone
-terminal: your held terminal keeps its full grid width while you read, scroll,
-rotate, load older turns, or send a steer.
+Open a Task on your iPhone or iPad over Tailscale. A Task with a conversation
+opens in **Chat**. Until it has one, it opens in **Changes**. Reading, steering,
+and switching Tasks preserve the grid size of the terminal on your Machine.
+[Connect your phone](server.md#phone-access).
 
-Each Task has four views: **Session**, **Files**, **Changes**, and **Shell**
-(opening on **Changes** until a conversation exists). Open the `···` menu to
-switch between the Task's interactive Sessions and its **Headless Sessions**
-section (running headless Sessions and the five most recently ended, labeled
-with **Headless** or **Ended**, followed by **All Sessions…** for the full
-list).
-
-- **Read and browse history.** **Transcript** streams bounded tail updates and
-  switches detail between **All**, **Compact**, and **Zen**
-  ([same detail modes as Desktop](#chat-and-tui-in-a-session-pane)). Scrolling up pauses
-  auto-follow and shows a **Latest** (or **Latest (*n* new)**) button beside a
-  sticky **Answering** header naming the prompt you are reading under. Tap
-  **Load earlier** to fetch older pages across earlier provider threads (up to
-  8 older pages in memory; backgrounding the app or leaving the Session releases
-  them back to the live tail, and on interactive Sessions a notice points to the
-  terminal if you need further history). Long replies and tool outputs expand in
-  chunks on tap. Tapping a file path in the transcript opens its diff if changed
-  on the branch, or the file itself otherwise.
+- **Move between panels.** From Chat, swipe right to the Task list or left to
+  the checkout (**Changes**, **Files**, **Shell**). From the list, swipe left
+  from the trailing edge to return to the selected Task. Swiping a row keeps
+  its usual actions. Panels keep their scroll positions, and a swipe in
+  progress keeps its place when you rotate.
+- **Switch Tasks.** Tap the Chat title, pinch inward on the transcript, or
+  press **⌘O** to open **Session Overview**. It shows conversations under the
+  list’s current filter, repository, and Wave. Each card shows the Task title
+  and status, with a Machine badge for remote Tasks. An open stream supplies a
+  live snippet. A saved snippet shows its time today or its date on earlier days.
+  Cards without either show the Graph step when available. Tap a card to open its Chat.
+- **Read a conversation.** Switch between **All**, **Compact**, and **Zen**. Scroll
+  up or start a text selection to pause auto-follow. **Answering** shows the prompt for the
+  reply you’re reading. Tap **Latest** to resume following and see new output. Drag down to
+  dismiss the keyboard. Tap a long reply or tool output to expand it.
+  **Load earlier** reads older pages across provider threads. Chat keeps up to
+  eight earlier pages until you leave the Session or background the app. For
+  further interactive Session history, open the terminal. [Chat detail
+  modes](#chat-and-tui-in-a-session-pane).
+- **Browse details.** Tap a transcript path to see its diff or, for an unchanged
+  file, its contents. Files, directories, and diffs from the checkout open in
+  the same sheet. **Whole file** opens the source from a diff. **Back** returns
+  one page. **Close** or a downward drag on the sheet header dismisses it.
+- **Switch Sessions within a Task.** The Chat `···` menu lists interactive
+  Sessions, running headless Sessions, and the five most recently ended.
+  **All Sessions…** opens the full headless list. A headless Session streams
+  in the sheet while the parent Chat keeps its history and scroll position.
 - **Steer without opening a terminal.** Below the transcript, **Steer Session**
   accepts typed or iOS-dictated text and submits an explicit Session steer
   (**Steer** during a turn or for a running headless Session, **Send** when an
   interactive Session is idle). Once the Machine confirms
   it, the steer ID and delivery sentence appear beside the message. The eight
   newest saved steers in the Session update as they are received, keeping
-  their last receipt while offline. Drafts survive tab switches, backgrounding,
+  their last receipt while offline. Drafts survive panel switches, backgrounding,
   and app relaunches. An ended headless Session shows **Ended · read-only**
   and keeps its receipts.
 - **Unconfirmed steers never auto-replay.** Each submission is saved on the
@@ -749,29 +756,44 @@ list).
   Switching to another paired Machine blocks resending steers saved under the
   previous pairing until you reconnect it, and forgetting a Machine deletes its
   cached transcripts, drafts, and unconfirmed steers from the phone.
-- **Offline and missing states stay honest.** The phone caches the last usable
-  tail page, including its headless metadata and ended state. Offline or
-  after a failed read, those rows stay visible with their time and **Retry**.
-  **Send**, **Steer**, and **Resend** are disabled. If no end is recorded,
-  the banner says **Nothing here says it stopped** or **Was working as of
-  HH:MM:SS**. An ended headless Session keeps its badge and read-only footer.
-  Source states never collapse to an empty chat: a running Session with
-  no provider thread yet reads **No conversation yet**, an ended headless
-  Session with no messages reads **This Session ended with no recorded
-  messages.**, an expired or missing provider transcript reports **\<n\>
-  recorded turns**, and an unreadable source shows **Transcript unreadable**
-  with **Retry**.
-- **Use the raw terminal when needed.** On interactive Sessions, tap **Use
-  terminal here** in the Session header when you need direct terminal input, an
-  interactive prompt, or a provider picker. A confirmation notes that opening
-  the terminal takes over the held terminal's grid size while active. Tap **Back
-  to Chat** to return to the transcript and close the phone's terminal view.
-- **Tasks on another Machine.** The paired server routes all four views to the
-  Machine running the Task. When the Task moves, the live transcript follows
-  it. If that Machine is unreachable, **Session** keeps cached rows visible,
-  names the Machine, and offers **Retry**. If the Machine answers that the
-  conversation is missing, **Session** shows **Session not found** with
-  **Retry** (and **Use terminal here** on interactive Sessions).
+- **Read while disconnected.** The line above the panels says **Reconnecting**
+  and shows when the visible data was last read, if known. A longer outage
+  shows **Retry**. Chat and Files keep their cached contents. Chat disables
+  **Send**, **Steer**, and **Resend** until the link returns. If the last
+  reading has no recorded end, Chat says **Was working as of HH:MM:SS** or
+  **Nothing here says it stopped**.
+- **Read a Session with missing history.** A running Session awaiting its
+  provider thread shows **No conversation yet**. An empty ended headless Session
+  says **This Session ended with no recorded messages.** Missing or expired
+  transcripts show the recorded turn count. **Transcript unreadable** offers
+  **Retry**.
+- **Use the raw terminal.** For an interactive prompt or provider picker,
+  choose **Use terminal here** in Chat and confirm the grid takeover. For the
+  checkout’s shell, choose **Shell**. Drag down to dismiss the keyboard.
+  Scrolling keeps it dismissed. Returning to Chat, leaving the terminal’s
+  panel, opening Overview, switching Tasks, or backgrounding the app closes
+  the terminal link.
+- **Tasks on another Machine.** The paired server routes Chat, Changes, Files,
+  and Shell to the Machine running the Task. When the Task moves, the live
+  transcript follows it. If that Machine is unreachable, Chat keeps cached rows
+  visible, names the Machine, and offers **Retry**. If the Machine answers that
+  the conversation is missing, Chat shows **Session not found** with **Retry**
+  (and **Use terminal here** on interactive Sessions).
+- **iPad and hardware keyboards.** On iPad, Loopflow uses the same full-width
+  three-panel deck as iPhone (and Continuity between Mac and iPad labels the
+  device as `iPhone`). Shortcut hints stay hidden on touch-only devices; when a
+  hardware keyboard is connected to iPhone or iPad, hints appear and these
+  shortcuts are active:
+
+  | Key | Does |
+  |---|---|
+  | **⌘[** / **⌘]** | Move left or right across the three panels (Task list · Chat · Checkout) |
+  | **⌘O** | Open the Session Overview grid |
+  | **⌘F** | Find in the loaded transcript |
+  | **⌘⇧D** | Cycle transcript detail (**All**, **Compact**, **Zen**) |
+  | **⌘S** | Stash or restore the current draft |
+  | **⌘K** | Open the Chat command list |
+  | **⌘↩** | Send or steer from the composer |
 
 ### Pick up between Mac and iPhone
 

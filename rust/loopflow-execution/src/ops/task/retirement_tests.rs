@@ -762,7 +762,7 @@ fn retirement_sweep_schedules_finished_checkouts_still_on_disk() {
             ),
             (
                 "planning_state='started', planning_completed_at=NULL, planning_deleted_at=1",
-                true,
+                false,
             ),
         ] {
             let fixture = Workspace::new().await;
@@ -783,6 +783,84 @@ fn retirement_sweep_schedules_finished_checkouts_still_on_disk() {
             fixture.assert_retained();
             assert!(fixture.listed(), "{finish}");
         }
+    });
+}
+
+#[test]
+fn retirement_sweep_preserves_deleted_tasks_open_delivery() {
+    let ledger = crate::journal::TestLedgerGuard::new();
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        let fixture = Workspace::new().await;
+        fixture
+            .sql()
+            .execute_batch(
+                "UPDATE tasks SET planning_state='started',planning_completed_at=NULL;
+                 UPDATE pull_requests SET merge_commit=NULL;",
+            )
+            .unwrap();
+        std::fs::remove_file(fixture.checkout.join("discard-me")).unwrap();
+
+        let bin = ledger.home().join("bin");
+        std::fs::create_dir(&bin).unwrap();
+        let gh = bin.join("gh");
+        let repo = crate::repository::RepoId::discover(fixture.repo.path()).unwrap();
+        std::fs::write(
+            &gh,
+            format!(
+                r#"#!/bin/sh
+case "$1 $2" in
+    'pr list') printf '%s\n' '[{{"number":1,"state":"OPEN","headRepository":{{"nameWithOwner":"{repo}"}}}}]' ;;
+    'pr close') touch "$LF_HOME/pr-closed" ;;
+    *) exit 1 ;;
+esac
+"#
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+        let _environment = crate::test_ambient::EnvGuard::clear(&["PATH"]);
+        std::env::set_var("PATH", path);
+
+        fixture.store.sqlite.delete_task(&fixture.task.id).unwrap();
+        fixture.due();
+        let pending = fixture.store.sqlite.pending_retirements().unwrap();
+        assert_eq!(pending, vec![fixture.task.id.clone()]);
+        let result = sweep(&fixture.store, &pending).await;
+
+        assert!(
+            !ledger.home().join("pr-closed").exists(),
+            "deleted Task's PR was closed"
+        );
+        assert!(fixture.checkout.is_dir());
+        let head = fixture.repo.head_sha();
+        assert_eq!(
+            git(fixture.repo.path(), &["rev-parse", &fixture.branch]),
+            head
+        );
+        assert_eq!(git(&fixture.remote, &["rev-parse", &fixture.branch]), head);
+        assert!(fixture.listed());
+        assert!(fixture
+            .store
+            .sqlite
+            .task_checkout(&fixture.task.id)
+            .unwrap()
+            .is_some());
+        let pr = fixture
+            .store
+            .active_task_pr(&fixture.task.id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(pr.phase(), loopflow_model::delivery::PrPhase::Open);
+        assert!(result
+            .unwrap_err()
+            .to_string()
+            .contains("Delivery is unresolved"));
+        assert_eq!(
+            fixture.diagnostics().0.as_deref(),
+            Some("Delivery is unresolved")
+        );
     });
 }
 

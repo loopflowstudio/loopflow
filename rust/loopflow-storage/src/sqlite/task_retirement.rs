@@ -50,7 +50,7 @@ pub struct TaskRetirement {
     pub due_at: Option<i64>,
     pub phase: String,
     pub retry_at: Option<i64>,
-    pub abandoned_or_deleted: bool,
+    pub abandoned: bool,
 }
 
 fn task_finished_sql(t: &str) -> String {
@@ -205,8 +205,7 @@ impl SqliteStore {
     }
 
     /// Viewing clears the deadline; absence starts one fifteen-minute interval
-    /// that later work completion does not restart. Abandonment and deletion
-    /// need no grace.
+    /// that later work completion does not restart. Only abandonment skips grace.
     pub fn reconcile_task_retirement(
         &self,
         task: &TaskId,
@@ -215,10 +214,10 @@ impl SqliteStore {
     ) -> StoreResult<Option<TaskRetirement>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction()?;
-        let Some(abandoned_or_deleted) = tx
+        let Some(abandoned) = tx
             .query_row(
                 &format!(
-                    "SELECT t.abandoned_at IS NOT NULL OR t.planning_deleted_at IS NOT NULL
+                    "SELECT t.abandoned_at IS NOT NULL
                      FROM tasks t WHERE t.id=?1 AND {}",
                     task_finished_sql("t"),
                 ),
@@ -229,11 +228,7 @@ impl SqliteStore {
         else {
             return Ok(None);
         };
-        let grace = if abandoned_or_deleted {
-            0
-        } else {
-            WORKSPACE_GRACE
-        };
+        let grace = if abandoned { 0 } else { WORKSPACE_GRACE };
         tx.execute(
             "INSERT INTO task_retirements(task_id,completion,checkout,branch,due_at,phase)
             SELECT t.id,COALESCE('abandoned:'||t.abandoned_at, 'deleted:'||t.planning_deleted_at,
@@ -276,7 +271,7 @@ impl SqliteStore {
         Ok(conn
             .query_row(
                 "SELECT r.task_id,r.completion,r.checkout,r.branch,r.due_at,r.phase,r.retry_at,
-                        t.abandoned_at IS NOT NULL OR t.planning_deleted_at IS NOT NULL
+                        t.abandoned_at IS NOT NULL
                  FROM task_retirements r JOIN tasks t ON t.id=r.task_id WHERE r.task_id=?1",
                 [task.as_str()],
                 |r| {
@@ -288,7 +283,7 @@ impl SqliteStore {
                         due_at: r.get(4)?,
                         phase: r.get(5)?,
                         retry_at: r.get(6)?,
-                        abandoned_or_deleted: r.get(7)?,
+                        abandoned: r.get(7)?,
                     })
                 },
             )
@@ -560,8 +555,8 @@ mod tests {
             .reconcile_task_retirement(&task, 101, None)
             .unwrap()
             .unwrap();
-        assert_eq!(deleted.due_at, Some(101));
-        assert!(deleted.abandoned_or_deleted);
+        assert_eq!(deleted.due_at, Some(101 + WORKSPACE_GRACE));
+        assert!(!deleted.abandoned);
         assert!(!store
             .retirement_progress(&completed, "retired", None)
             .unwrap());

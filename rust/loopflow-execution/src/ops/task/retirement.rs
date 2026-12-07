@@ -209,7 +209,7 @@ async fn advance(store: &SharedStore, task: &Task) -> OpsResult<()> {
     if intent.due_at.is_none_or(|due| due > now()) || intent.retry_at.is_some_and(|at| at > now()) {
         return Ok(());
     }
-    if intent.abandoned_or_deleted {
+    if intent.abandoned {
         let repo = super::repository_for_task(store, task)?;
         let cleanup =
             super::lifecycle::cleanup_abandoned(&repo, store, task, Some(&intent), false).await;

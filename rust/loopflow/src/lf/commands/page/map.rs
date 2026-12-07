@@ -5,8 +5,8 @@ use std::fmt::Write;
 
 use anyhow::{bail, Result};
 
-use super::html::{escape_html, escape_single_quoted_attr, tags, Tag};
-use super::panels::{valid_name, Bindings, Site};
+use super::html::{escape_html, escape_single_quoted_attr, tags, Site, Source, Tag};
+use super::panels::{valid_name, Bindings};
 
 mod routing;
 
@@ -15,38 +15,34 @@ mod tests;
 
 const MAP_TAGS: &[&str] = &["lf-map", "lf-node", "lf-lens", "lf-tier", "lf-edge"];
 
-pub(super) fn expand(source: &str, line_for_offset: impl Fn(usize) -> usize) -> Result<String> {
+pub(super) fn expand_and_check_panels(source: &Source) -> Result<String> {
     let mut bindings = Bindings::default();
-    let mut output = String::with_capacity(source.len());
+    let mut output = String::with_capacity(source.text.len());
     let mut tags = tags(source);
     let mut copied = 0;
     while let Some(tag) = tags.next() {
-        if tag.name.eq_ignore_ascii_case("lf-map") && !tag.closing {
+        if tag.site.name.eq_ignore_ascii_case("lf-map") && !tag.closing {
             let mut parser = Parser {
                 source,
                 tags: &mut tags,
                 cursor: tag.end,
-                line_for_offset: &line_for_offset,
             };
             let map = parser.map(tag)?;
-            output.push_str(&source[copied..tag.start]);
+            output.push_str(&source.text[copied..tag.start]);
             map.bind(&mut bindings);
             map.render(&mut output)?;
             copied = parser.cursor;
         } else if MAP_TAGS
             .iter()
-            .any(|name| tag.name.eq_ignore_ascii_case(name))
+            .any(|name| tag.site.name.eq_ignore_ascii_case(name))
         {
-            bail!(
-                "{} must be inside a matching <lf-map> structure",
-                site(tag, &line_for_offset)
-            );
+            bail!("{} must be inside a matching <lf-map> structure", tag.site);
         } else if !tag.closing && tag.may_bind_panels() {
-            bindings.read(tag, site(tag, &line_for_offset))?;
+            bindings.read(tag)?;
         }
     }
     bindings.check()?;
-    output.push_str(&source[copied..]);
+    output.push_str(&source.text[copied..]);
     Ok(output)
 }
 
@@ -103,16 +99,15 @@ impl Edge {
 }
 
 struct Parser<'a, 'tags> {
-    source: &'a str,
+    source: &'a Source,
     tags: &'tags mut dyn Iterator<Item = Tag<'a>>,
     cursor: usize,
-    line_for_offset: &'tags dyn Fn(usize) -> usize,
 }
 
 impl<'a> Parser<'a, '_> {
     fn map(&mut self, tag: Tag<'a>) -> Result<Map<'a>> {
-        let at = self.site(tag);
-        let attrs = attributes(tag, at, &["group", "lens-group"])?;
+        let at = tag.site;
+        let attrs = attributes(tag, &["group", "lens-group"])?;
         let mut map = Map {
             group: name(&attrs, "group", Some("node"), at)?,
             lens_group: name(&attrs, "lens-group", Some("lens"), at)?,
@@ -121,10 +116,10 @@ impl<'a> Parser<'a, '_> {
             edges: Vec::new(),
         };
         while let Some(child) = self.child(tag)? {
-            let at = self.site(child);
-            match child.name.to_ascii_lowercase().as_str() {
+            let at = child.site;
+            match child.site.name.to_ascii_lowercase().as_str() {
                 "lf-node" => {
-                    let attrs = attributes(child, at, &["key", "title", "kicker", "delta"])?;
+                    let attrs = attributes(child, &["key", "title", "kicker", "delta"])?;
                     map.nodes.push(Node {
                         site: at,
                         key: name(&attrs, "key", None, at)?,
@@ -144,8 +139,8 @@ impl<'a> Parser<'a, '_> {
     }
 
     fn lens(&mut self, tag: Tag<'a>) -> Result<Lens<'a>> {
-        let at = self.site(tag);
-        let attrs = attributes(tag, at, &["key", "label", "caption"])?;
+        let at = tag.site;
+        let attrs = attributes(tag, &["key", "label", "caption"])?;
         let mut lens = Lens {
             site: at,
             key: name(&attrs, "key", None, at)?,
@@ -154,11 +149,11 @@ impl<'a> Parser<'a, '_> {
             tiers: Vec::new(),
         };
         while let Some(child) = self.child(tag)? {
-            let at = self.site(child);
-            if !child.name.eq_ignore_ascii_case("lf-tier") {
+            let at = child.site;
+            if !child.site.name.eq_ignore_ascii_case("lf-tier") {
                 bail!("{at} expected <lf-tier> in lens {:?}", lens.key);
             }
-            let attrs = attributes(child, at, &["label"])?;
+            let attrs = attributes(child, &["label"])?;
             let keys: Vec<_> = self.content(child)?.split_ascii_whitespace().collect();
             if keys.is_empty() {
                 bail!("{at} empty tier in lens {:?}", lens.key);
@@ -176,8 +171,8 @@ impl<'a> Parser<'a, '_> {
     }
 
     fn edge(&mut self, tag: Tag<'a>) -> Result<Edge> {
-        let at = self.site(tag);
-        let attrs = attributes(tag, at, &["from", "to", "dir", "style"])?;
+        let at = tag.site;
+        let attrs = attributes(tag, &["from", "to", "dir", "style"])?;
         let direction = match attrs.get("dir").map(String::as_str) {
             None | Some("forward") => Direction::Forward,
             Some("both") => Direction::Both,
@@ -205,11 +200,11 @@ impl<'a> Parser<'a, '_> {
         if parent.self_closing {
             return Ok(None);
         }
-        let at = self.site(parent);
+        let at = parent.site;
         let Some(tag) = self.tags.next() else {
-            bail!("{at} missing closing </{}>", parent.name);
+            bail!("{at} missing closing </{}>", parent.site.name);
         };
-        let mut between = self.source[self.cursor..tag.start].trim();
+        let mut between = self.source.text[self.cursor..tag.start].trim();
         while let Some(comment) = between.strip_prefix("<!--") {
             let Some((_, rest)) = comment.split_once("-->") else {
                 break;
@@ -217,15 +212,15 @@ impl<'a> Parser<'a, '_> {
             between = rest.trim();
         }
         if !between.is_empty() {
-            let line = (self.line_for_offset)(self.cursor);
-            bail!("line {line}: unexpected text inside <{}>", parent.name);
+            let line = self.source.line(self.cursor);
+            bail!("line {line}: unexpected text inside <{}>", parent.site.name);
         }
         self.cursor = tag.end;
         if !tag.closing {
             return Ok(Some(tag));
         }
-        if !tag.name.eq_ignore_ascii_case(parent.name) {
-            bail!("{} expected </{}>", self.site(tag), parent.name);
+        if !tag.site.name.eq_ignore_ascii_case(parent.site.name) {
+            bail!("{} expected </{}>", tag.site, parent.site.name);
         }
         Ok(None)
     }
@@ -234,53 +229,37 @@ impl<'a> Parser<'a, '_> {
         if parent.self_closing {
             return Ok("");
         }
-        let line_for_offset = self.line_for_offset;
         for tag in &mut *self.tags {
-            if tag.closing && tag.name.eq_ignore_ascii_case(parent.name) {
+            if tag.closing && tag.site.name.eq_ignore_ascii_case(parent.site.name) {
                 self.cursor = tag.end;
-                return Ok(&self.source[parent.end..tag.start]);
+                return Ok(&self.source.text[parent.end..tag.start]);
             }
             if MAP_TAGS
                 .iter()
-                .any(|name| tag.name.eq_ignore_ascii_case(name))
+                .any(|name| tag.site.name.eq_ignore_ascii_case(name))
             {
-                bail!(
-                    "{} unexpected inside <{}>",
-                    site(tag, line_for_offset),
-                    parent.name
-                );
+                bail!("{} unexpected inside <{}>", tag.site, parent.site.name);
             }
             if !tag.closing {
                 let attrs = tag.attrs();
                 if attrs.contains_key("data-panel") || attrs.contains_key("data-show") {
                     bail!(
                         "{} focus controls belong outside <{}>",
-                        site(tag, line_for_offset),
-                        parent.name
+                        tag.site,
+                        parent.site.name
                     );
                 }
             }
         }
-        bail!("{} missing closing </{}>", self.site(parent), parent.name)
-    }
-
-    fn site(&self, tag: Tag<'a>) -> Site<'a> {
-        site(tag, self.line_for_offset)
+        bail!("{} missing closing </{}>", parent.site, parent.site.name)
     }
 }
 
-fn site<'a>(tag: Tag<'a>, line_for_offset: &dyn Fn(usize) -> usize) -> Site<'a> {
-    Site {
-        tag: tag.name,
-        line: line_for_offset(tag.start),
-    }
-}
-
-fn attributes(tag: Tag<'_>, at: Site<'_>, allowed: &[&str]) -> Result<BTreeMap<String, String>> {
+fn attributes(tag: Tag<'_>, allowed: &[&str]) -> Result<BTreeMap<String, String>> {
     let attrs = tag.attrs();
     for name in attrs.keys() {
         if !allowed.contains(&name.as_str()) {
-            bail!("{at} unknown attribute {name:?}");
+            bail!("{} unknown attribute {name:?}", tag.site);
         }
     }
     Ok(attrs)

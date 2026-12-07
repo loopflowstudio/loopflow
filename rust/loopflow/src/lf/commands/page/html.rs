@@ -16,100 +16,77 @@ static HTML_TAG_RE: LazyLock<Regex> =
 pub(super) struct ElementMatch {
     pub(super) start: usize,
     pub(super) end: usize,
-    pub(super) inner_start: usize,
     pub(super) attrs: BTreeMap<String, String>,
-    pub(super) inner: String,
+    pub(super) inner: Range<usize>,
 }
 
-/// HTML after template expansion, with byte offsets back to the page source.
-/// Copied slots keep their offsets. Template text points to its invocation.
+/// Each run of bytes maps to one authored line. Template text shares its
+/// invocation's line, even across newlines; copied slots retain their own lines.
 #[derive(Default)]
 pub(super) struct Source {
     pub(super) text: String,
-    spans: Vec<(usize, Origin)>,
-}
-
-#[derive(Clone, Copy)]
-enum Origin {
-    Copied(usize),
-    Component(usize),
-}
-
-impl Origin {
-    fn advance(self, distance: usize) -> Self {
-        match self {
-            Self::Copied(offset) => Self::Copied(offset + distance),
-            Self::Component(_) => self,
-        }
-    }
-
-    fn offset(self) -> usize {
-        match self {
-            Self::Copied(offset) | Self::Component(offset) => offset,
-        }
-    }
+    lines: Vec<(usize, usize)>, // (expanded byte offset, authored line)
 }
 
 impl Source {
     pub(super) fn authored(text: &str) -> Self {
-        let mut source = Self::default();
-        source.push(text, Origin::Copied(0));
-        source
-    }
-
-    pub(super) fn component(text: &str, offset: usize) -> Self {
-        let mut source = Self::default();
-        source.push(text, Origin::Component(offset));
-        source
-    }
-
-    pub(super) fn source_offset(&self, offset: usize) -> usize {
-        match self.spans.partition_point(|(start, _)| *start <= offset) {
-            0 => 0,
-            index => {
-                let (start, origin) = self.spans[index - 1];
-                origin.advance(offset - start).offset()
-            }
+        let mut source = Self::component(text, 1);
+        for (line, (newline, _)) in text.match_indices('\n').enumerate() {
+            source.lines.push((newline + 1, line + 2));
         }
+        source
+    }
+
+    pub(super) fn component(text: &str, line: usize) -> Self {
+        Self {
+            text: text.to_owned(),
+            lines: vec![(0, line)],
+        }
+    }
+
+    pub(super) fn line(&self, offset: usize) -> usize {
+        let next = self.lines.partition_point(|&(start, _)| start <= offset);
+        self.lines[next - 1].1
     }
 
     pub(super) fn append(&mut self, source: &Self, range: Range<usize>) {
-        let index = source
-            .spans
-            .partition_point(|(start, _)| *start <= range.start);
-        for (i, &(start, origin)) in source
-            .spans
-            .iter()
-            .enumerate()
-            .skip(index.saturating_sub(1))
-        {
+        if range.is_empty() {
+            return;
+        }
+        let offset = self.text.len();
+        let next = source
+            .lines
+            .partition_point(|&(start, _)| start <= range.start);
+        self.lines.push((offset, source.lines[next - 1].1));
+        for &(start, line) in &source.lines[next..] {
             if start >= range.end {
                 break;
             }
-            let from = start.max(range.start);
-            let to = source
-                .spans
-                .get(i + 1)
-                .map_or(range.end, |(next, _)| range.end.min(*next));
-            self.push(&source.text[from..to], origin.advance(from - start));
+            self.lines.push((offset + (start - range.start), line));
         }
+        self.text.push_str(&source.text[range]);
     }
 
     pub(super) fn whole(&mut self, source: &Self) {
         self.append(source, 0..source.text.len());
     }
+}
 
-    fn push(&mut self, text: &str, origin: Origin) {
-        if !text.is_empty() {
-            self.spans.push((self.text.len(), origin));
-            self.text.push_str(text);
-        }
+#[derive(Clone, Copy)]
+pub(super) struct Site<'a> {
+    pub(super) name: &'a str,
+    pub(super) line: usize,
+}
+
+impl std::fmt::Display for Site<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "line {}: <{}>", self.line, self.name)
     }
 }
 
 #[derive(Clone, Copy)]
 pub(super) struct Tag<'a> {
-    pub(super) name: &'a str,
+    pub(super) site: Site<'a>,
     pub(super) start: usize,
     pub(super) end: usize,
     pub(super) closing: bool,
@@ -137,7 +114,8 @@ impl Tag<'_> {
 }
 
 /// Scan markup once, leaving examples and inert text out of compiler checks.
-pub(super) fn tags(input: &str) -> impl Iterator<Item = Tag<'_>> {
+pub(super) fn tags(source: &Source) -> impl Iterator<Item = Tag<'_>> {
+    let input = &source.text;
     let mut cursor = 0;
     let mut inert: Option<(&str, usize)> = None;
     std::iter::from_fn(move || {
@@ -193,7 +171,10 @@ pub(super) fn tags(input: &str) -> impl Iterator<Item = Tag<'_>> {
                 }
             }
             return Some(Tag {
-                name,
+                site: Site {
+                    name,
+                    line: source.line(start),
+                },
                 start,
                 end,
                 closing,
@@ -269,9 +250,8 @@ pub(super) fn find_next_element(
         return Ok(Some(ElementMatch {
             start,
             end: open_end,
-            inner_start: open_end,
             attrs,
-            inner: String::new(),
+            inner: open_end..open_end,
         }));
     }
 
@@ -300,9 +280,8 @@ pub(super) fn find_next_element(
                     return Ok(Some(ElementMatch {
                         start,
                         end: c + close_needle.len(),
-                        inner_start: open_end,
                         attrs,
-                        inner: input[open_end..c].to_owned(),
+                        inner: open_end..c,
                     }));
                 }
                 scan = c + close_needle.len();

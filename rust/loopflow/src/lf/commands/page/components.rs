@@ -8,7 +8,7 @@ use anyhow::{bail, Context, Result};
 use loopflow_definitions::builtins::get_builtin_page_component;
 use regex::{Captures, Regex};
 
-use super::html::{escape_html, find_next_element, line_at, Source};
+use super::html::{escape_html, find_next_element, Source};
 
 static PLACEHOLDER_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\{\{\s*([a-zA-Z0-9_-]+)\s*\}\}").expect("static regex"));
@@ -37,8 +37,7 @@ pub(super) fn expand(
         let mut cursor = 0;
         while let Some(tag) = find_next_element(&current.text, cursor, "lf-component")? {
             out.append(&current, cursor..tag.start);
-            let offset = current.source_offset(tag.start);
-            let line = line_at(input, offset);
+            let line = current.line(tag.start);
             let name = tag.attrs.get("name").cloned().ok_or_else(|| {
                 anyhow::anyhow!("line {line}: <lf-component> requires a `name` attribute")
             })?;
@@ -47,8 +46,8 @@ pub(super) fn expand(
                 component_styles.entry(name).or_insert(style);
             }
             let mut inner = Source::default();
-            inner.append(&current, tag.inner_start..tag.inner_start + tag.inner.len());
-            out.whole(&render_component(&template, &tag.attrs, &inner, offset)?);
+            inner.append(&current, tag.inner);
+            out.whole(&render_component(&template, &tag.attrs, &inner, line)?);
             cursor = tag.end;
         }
         if cursor == 0 {
@@ -88,7 +87,7 @@ fn render_component(
     template: &str,
     attrs: &BTreeMap<String, String>,
     inner: &Source,
-    offset: usize,
+    line: usize,
 ) -> Result<Source> {
     let (named_slots, default_slot) = extract_slots(inner)?;
 
@@ -98,7 +97,7 @@ fn render_component(
             .map(|val| escape_html(val))
             .unwrap_or_default()
     });
-    let with_attrs = Source::component(&with_attrs, offset);
+    let with_attrs = Source::component(&with_attrs, line);
     let with_named = fill_slots(&with_attrs, &NAMED_SLOT_RE, |caps| {
         let name = caps
             .get(1)
@@ -139,12 +138,11 @@ fn extract_slots(inner: &Source) -> Result<(BTreeMap<String, Source>, Source)> {
     let mut remaining = Source::default();
     while let Some(el) = find_next_element(&inner.text, cursor, "slot")? {
         remaining.append(inner, cursor..el.start);
-        let range = el.inner_start..el.inner_start + el.inner.len();
-        if let Some(name) = el.attrs.get("name") {
-            named.entry(name.clone()).or_default().append(inner, range);
-        } else {
-            remaining.append(inner, range);
-        }
+        let slot = match el.attrs.get("name") {
+            Some(name) => named.entry(name.clone()).or_default(),
+            None => &mut remaining,
+        };
+        slot.append(inner, el.inner);
         cursor = el.end;
     }
     remaining.append(inner, cursor..inner.text.len());
@@ -167,7 +165,7 @@ fn extract_slots(inner: &Source) -> Result<(BTreeMap<String, Source>, Source)> {
             named
                 .entry(slot_name)
                 .or_default()
-                .append(&remaining, el.inner_start..el.inner_start + el.inner.len());
+                .append(&remaining, el.inner);
             pos = el.end;
         } else {
             default_parts.append(&remaining, pos..start + full.len());
@@ -187,11 +185,14 @@ mod tests {
     fn component_rendering_escapes_attrs_and_fills_default_and_named_slots() {
         let tmpl = "<div data-t=\"{{title}}\"><slot name=\"before\"></slot>|<slot name=\"after\"></slot>|<slot></slot></div>";
         let attrs = BTreeMap::from([("title".into(), "A < B & \"C\"".into())]);
-        let inner = "<div slot=\"before\">old</div><div slot=\"after\">new</div><p>body</p>";
-        let rendered = render_component(tmpl, &attrs, &Source::authored(inner), 0).unwrap();
+        let inner = "\n<div slot=\"before\">old</div>\n<div slot=\"after\">new</div>\n<p>body</p>";
+        let rendered = render_component(tmpl, &attrs, &Source::authored(inner), 1).unwrap();
         assert_eq!(
             rendered.text,
-            "<div data-t=\"A &lt; B &amp; &quot;C&quot;\">old|new|<p>body</p></div>"
+            "<div data-t=\"A &lt; B &amp; &quot;C&quot;\">old|new|\n\n\n<p>body</p></div>"
         );
+        for (fragment, line) in [("old", 2), ("new", 3), ("body", 4), ("</div>", 1)] {
+            assert_eq!(rendered.line(rendered.text.find(fragment).unwrap()), line);
+        }
     }
 }

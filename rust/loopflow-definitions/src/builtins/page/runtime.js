@@ -106,7 +106,6 @@
   }
 
   const panels = new Map();
-  let selectPanels = () => {};
 
   function authoredBindings(attr) {
     return Array.from(mainEl.querySelectorAll("[" + attr + "]")).filter(
@@ -114,13 +113,15 @@
     );
   }
 
+  function isPanel(element) {
+    return panels.get(element.getAttribute("data-panel")) === element;
+  }
+
   function panelScope(node) {
     let element = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
     while (element && element !== mainEl) {
-      const panel = element.closest("[data-panel]");
-      if (!panel || !mainEl.contains(panel)) break;
-      if (panels.get(panel.getAttribute("data-panel")) === panel) return panel;
-      element = panel.parentElement;
+      if (isPanel(element)) return element;
+      element = element.parentElement;
     }
     return mainEl;
   }
@@ -148,9 +149,8 @@
       element,
       keys: element.getAttribute("data-show").trim().split(/\s+/),
     }));
-    let active;
-    function apply(keys, initial) {
-      if (initial) active = new Map(defaults);
+    const active = new Map();
+    function apply(keys) {
       for (const key of keys) {
         if (panels.has(key)) active.set(groupOf(key), key);
       }
@@ -160,8 +160,8 @@
       redrawMaps();
     }
 
-    selectPanels = (keys) => {
-      apply(keys, false);
+    function select(keys) {
+      apply(keys);
       const hash = Array.from(active.values()).filter((key) => key !== defaults.get(groupOf(key))).join("&");
       try {
         if (window.location.hash.slice(1) !== hash) {
@@ -170,13 +170,13 @@
       } catch (_) {
         // Desktop can host a page at about:blank, where history writes may fail.
       }
-    };
+    }
 
     for (const { element, keys } of triggers) {
       element.addEventListener("click", (event) => {
         if (event.target.closest("[data-show]") !== element) return;
         event.preventDefault();
-        selectPanels(keys);
+        select(keys);
       });
       if (element.tagName === "BUTTON") continue;
       element.setAttribute("role", "button");
@@ -186,13 +186,16 @@
         if (event.key !== "Enter" && event.key !== " ") return;
         if (event.metaKey || event.ctrlKey || event.altKey) return;
         event.preventDefault();
-        if (!event.repeat) selectPanels(keys);
+        if (!event.repeat) select(keys);
       });
     }
 
-    const applyHash = () => apply(window.location.hash.slice(1).split("&"), true);
+    function applyHash() {
+      apply([...defaults.values(), ...window.location.hash.slice(1).split("&")]);
+    }
     window.addEventListener("hashchange", applyHash);
     applyHash();
+    return select;
   }
 
   function drawMapWires(stage, svg, nodes, wires) {
@@ -369,17 +372,16 @@
     const start = Number(note.lineStart);
     const end = Number(note.lineEnd || note.lineStart);
     const selector = '.lf-codeblock[data-path="' + CSS.escape(note.path) + '"] tr.lf-code-row[' + attr + ']';
+    function rowsIn(root) {
+      return Array.from(root.querySelectorAll(selector)).filter((row) => {
+        const line = Number(row.getAttribute(attr));
+        return line >= start && line <= end;
+      });
+    }
     const scope = panels.get(note.panel) || mainEl;
-    const matched = Array.from(scope.querySelectorAll(selector)).filter((row) => {
-      const line = Number(row.getAttribute(attr));
-      return line >= start && line <= end && panelScope(row) === scope;
-    });
-    if (matched.length || !panels.size) return matched;
-    // Older drafts have no panel key, and a saved panel can also disappear.
-    return Array.from(mainEl.querySelectorAll(selector)).filter((row) => {
-      const line = Number(row.getAttribute(attr));
-      return line >= start && line <= end;
-    });
+    const scoped = rowsIn(scope).filter((row) => panelScope(row) === scope);
+    // Older drafts or removed panels may only match by path and line.
+    return scoped.length || !panels.size ? scoped : rowsIn(mainEl);
   }
 
   function noteAnchorElement(note) {
@@ -969,16 +971,14 @@
 
   function* scopedTextNodes(scope) {
     for (let ancestor = scope; ancestor; ancestor = ancestor.parentElement) {
-      const isPanel = panels.get(ancestor.getAttribute("data-panel")) === ancestor;
-      if ((ancestor.hasAttribute("hidden") && !isPanel) || ancestor.matches(EXCLUDED_TEXT_SELECTOR)) return;
+      if ((ancestor.hasAttribute("hidden") && !isPanel(ancestor)) || ancestor.matches(EXCLUDED_TEXT_SELECTOR)) return;
     }
     const walker = document.createTreeWalker(scope, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
       acceptNode(node) {
         if (node.nodeType === Node.TEXT_NODE) {
           return node.nodeValue ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
         }
-        const isPanel = panels.get(node.getAttribute("data-panel")) === node;
-        return isPanel || node.matches(EXCLUDED_TEXT_SELECTOR + ", [hidden], .lf-notes-hidden .lf-line-note")
+        return isPanel(node) || node.matches(EXCLUDED_TEXT_SELECTOR + ", [hidden], .lf-notes-hidden .lf-line-note")
           ? NodeFilter.FILTER_REJECT
           : NodeFilter.FILTER_SKIP;
       },
@@ -1974,7 +1974,7 @@
     }
   });
 
-  wirePanels(wireMaps());
+  const selectPanels = wirePanels(wireMaps());
   wireControls();
   wireCodeBlocks();
   wireSelectionNotes();

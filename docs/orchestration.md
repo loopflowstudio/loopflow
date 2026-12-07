@@ -586,44 +586,27 @@ lf arch-map origin/main~38
 lf skill arch-review
 ```
 
-- **Batch range (`<base>..HEAD`).** Because `<lf-file>` reads live files on
-  disk and `lf page build --base` diffs against the working tree, a batch
-  always ends at `HEAD` of the checkout the Skill runs in (check out an older
-  commit in a Workspace to review a past batch). Keep the files shown on the
-  page at that revision. Pass `<base>` directly to
-  `lf arch-map`, or omit it on a Work with delivered children to use the first
-  parent of the earliest child merge commit. With neither, `arch-map` stops and
-  asks for a base.
-- **Stage 1 (`arch-map`).** Diffs the repository's contract and surface files
-  first, derives each node's ownership and cutover seams from code and schema,
-  and audits existing architecture docs for drift. Writes
-  `.lf/scratch/arch-map.page.html` and `.lf/scratch/arch-diff.md` (whose first
-  line records `> Batch: <base-sha>..<head-sha>`), compiles the map with
-  `lf page build --base <base>`, and opens `.lf/scratch/arch-map.html`.
-- **Stage 2 (`arch-review`).** Reads the batch line from `arch-diff.md` and the
-  node keys from `arch-map.page.html` (requiring `arch-map` to have run first).
-  Chooses 2–3 reviewer jobs tailored to what changed in the batch, launches
-  them in parallel as read-only headless Sessions (`lf -b`), verifies every
-  cited claim against the repository, includes material doc drift, and writes
-  `.lf/scratch/arch-topics.page.html` with deep links to
-  `arch-map.html#node:<key>`, updates each node panel's topic links on
-  `arch-map.page.html`, compiles both pages, and opens
-  `.lf/scratch/arch-topics.html`.
-- **Generated files stay out of Git.** Everything is regenerated under
-  `.lf/scratch/` each run. Re-running `arch-map` rebuilds the map fresh without
-  stale topic links.
+Pass a base to `arch-map`. On a Work with delivered children, it can use the
+first parent of their earliest integration commit. Without either, it asks for
+a base. The batch ends at the checkout's `HEAD`. To review an older batch,
+use a Workspace at that revision because page builds read the working tree.
 
-Teach `arch-map` which contract and surface files to diff first in your
-repository by extending the builtin:
+`arch-map` opens `arch-map.html` and writes the resolved range, structural
+changes, and verified documentation drift to `arch-diff.md`.
+`arch-review` uses that diff and the map to choose two or three parallel
+reviewer jobs. It verifies their findings, opens the ranked topics in
+`arch-topics.html`, and links each topic to its map nodes in both directions.
+Both Skills write under `.lf/scratch/`. Rebuilding the map clears its topic
+links until the next review.
+
+List the contract files to diff first in `.lf/skills/arch-map.md`.
 
 ```markdown
-<!-- .lf/skills/arch-map.md -->
 ---
 extends: lf:arch-map
 ---
 ## Surface files
 
-Diff these first before exploring the rest of the batch:
 - `api/schema.json`
 - `db/SCHEMA.md`
 - `src/contract/`

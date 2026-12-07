@@ -2,10 +2,10 @@ use std::collections::HashMap;
 
 use serde_json::Value;
 
-use super::super::html::line_at;
+use super::super::html::Source;
 
 fn expand(source: &str) -> anyhow::Result<String> {
-    super::expand(source, |offset| line_at(source, offset))
+    super::expand_and_check_panels(&Source::authored(source))
 }
 
 fn source(nodes: &[&str], lenses: &[(&str, &[&str])], edges: &[(&str, &str)]) -> String {

@@ -4,19 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use anyhow::{bail, Result};
 
-use super::html::Tag;
-
-#[derive(Clone, Copy)]
-pub(super) struct Site<'a> {
-    pub(super) tag: &'a str,
-    pub(super) line: usize,
-}
-
-impl std::fmt::Display for Site<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "line {}: <{}>", self.line, self.tag)
-    }
-}
+use super::html::{Site, Tag};
 
 #[derive(Default)]
 pub(super) struct Bindings<'a> {
@@ -25,7 +13,8 @@ pub(super) struct Bindings<'a> {
 }
 
 impl<'a> Bindings<'a> {
-    pub(super) fn read(&mut self, tag: Tag<'a>, site: Site<'a>) -> Result<()> {
+    pub(super) fn read(&mut self, tag: Tag<'a>) -> Result<()> {
+        let site = tag.site;
         let attrs = tag.attrs();
         if let Some(key) = attrs.get("data-panel") {
             if !valid_key(key) {

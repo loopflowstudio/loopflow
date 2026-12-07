@@ -329,8 +329,9 @@ pending until delivery is recorded.
   (the default) delivers after a tool call or on the next turn; `after_turn`
   holds delivery until the Session has yielded with no open tool calls.
   Antigravity shows the steer inline in the conversation.
-- **Preview and retraction.** Each steer targets either one Work (flowing down
-  its subtree on the Machine where the steer is saved) or one Session.
+- **Preview and retraction.** Each steer targets one Session or one Work.
+  A Task steer reaches that Task's Sessions. A Wave or repository steer flows
+  down its subtree on the Machine where it is saved.
   `steer.preview` runs the same resolver as delivery on that Machine — for a
   Task running on another Machine, it asks that Machine directly, and an
   unreachable Machine is an error (`unavailable`), never an empty list. An

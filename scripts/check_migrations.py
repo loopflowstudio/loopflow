@@ -100,7 +100,9 @@ class CaptureLookup:
                 f" got {(session_id, seq)!r}"
             )
         if owner is None or current_capture != seq:
-            _fail(f"{failure} broken current_capture: owner {owner!r} points to {current_capture!r}")
+            _fail(
+                f"{failure} broken current_capture: owner {owner!r} points to {current_capture!r}"
+            )
 
 
 # Keep the receipt-key lookup in step with session_for_artifact in

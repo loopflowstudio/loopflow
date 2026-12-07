@@ -396,11 +396,14 @@ INPUTS = """
 EVENTS = """
     CREATE TABLE session_events (seq INTEGER, session_id TEXT, kind TEXT, receipt_key TEXT);
 """
-EXPAND_INPUTS = INPUTS + """
+EXPAND_INPUTS = (
+    INPUTS
+    + """
     INSERT INTO session_inputs(seq, session_id, receipt_key)
     SELECT seq, session_id, receipt_key FROM session_events WHERE kind = 'captured';
     -- leaving: session_events LOO-1
 """
+)
 
 
 @pytest.fixture

@@ -1,40 +1,4 @@
 import SwiftUI
-#if os(macOS)
-import AppKit
-
-private struct TranscriptScrollMarker: NSViewRepresentable {
-    let model: SessionChatModel
-
-    func makeNSView(context: Context) -> NSView { NSView() }
-    func updateNSView(_ view: NSView, context: Context) { model.transcriptScrollMarkers.add(view) }
-}
-
-extension SessionChatModel {
-    /// AppKit sends paging keys to the pane's reading responder, not its sibling scroll view.
-    public func scrollTranscript(for key: NSEvent.SpecialKey?, in window: NSWindow?) -> Bool {
-        guard let window, let marker = transcriptScrollMarkers.allObjects.first(where: { $0.window === window }),
-              let scroll = marker.enclosingScrollView else { return false }
-        let clip = scroll.contentView
-        var bounds = clip.bounds
-        let start = clip.documentRect.minY
-        let end = max(start, clip.documentRect.maxY - bounds.height)
-        let readingDown: CGFloat = clip.isFlipped ? 1 : -1
-        switch key {
-        case .pageUp: bounds.origin.y -= readingDown * bounds.height
-        case .pageDown: bounds.origin.y += readingDown * bounds.height
-        case .home: bounds.origin.y = clip.isFlipped ? start : end
-        case .end: bounds.origin.y = clip.isFlipped ? end : start
-        default: return false
-        }
-        let origin = clip.constrainBoundsRect(bounds).origin
-        let latest = clip.isFlipped ? end : start
-        setFollowingLatest(abs(origin.y - latest) <= Spacing.lg)
-        clip.scroll(to: origin)
-        scroll.reflectScrolledClipView(clip)
-        return true
-    }
-}
-#endif
 
 @MainActor
 public struct SessionChatCommand: Identifiable {
@@ -358,9 +322,7 @@ public struct SessionChatView: View {
             .scrollTargetLayout()
             .padding(.horizontal, Spacing.lg)
             .padding(.vertical, Spacing.md)
-            #if os(macOS)
-            .background(TranscriptScrollMarker(model: model))
-            #endif
+            .background { model.transcriptScroll }
         }
         .chatTranscriptInteraction {
             userScrolling = false

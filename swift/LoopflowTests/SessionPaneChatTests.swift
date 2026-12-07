@@ -450,7 +450,7 @@ struct SessionPaneChatTests {
         try await window.settle { window.firstResponder === stream }
         #expect(!chat.commandListOpen)
         func timeline(in host: NSWindow) -> NSScrollView? {
-            chat.transcriptScrollMarkers.allObjects.first { $0.window === host }?.enclosingScrollView
+            chat.transcriptScroll.scrollView(in: host)
         }
         // A Session reading can feed more than one host. Paging uses the event's window.
         let other = KeyWindow(contentRect: window.frame, styleMask: .titled, backing: .buffered, defer: false)

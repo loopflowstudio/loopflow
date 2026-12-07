@@ -6,13 +6,13 @@ private struct TranscriptScrollMarker: NSViewRepresentable {
     let model: SessionChatModel
 
     func makeNSView(context: Context) -> NSView { NSView() }
-    func updateNSView(_ view: NSView, context: Context) { model.transcriptScrollMarker = view }
+    func updateNSView(_ view: NSView, context: Context) { model.transcriptScrollMarkers.add(view) }
 }
 
 extension SessionChatModel {
     /// AppKit sends paging keys to the pane's reading responder, not its sibling scroll view.
     public func scrollTranscript(for key: NSEvent.SpecialKey?, in window: NSWindow?) -> Bool {
-        guard let marker = transcriptScrollMarker, marker.window != nil, marker.window === window,
+        guard let window, let marker = transcriptScrollMarkers.allObjects.first(where: { $0.window === window }),
               let scroll = marker.enclosingScrollView else { return false }
         let clip = scroll.contentView
         var bounds = clip.bounds

@@ -327,7 +327,8 @@ struct SessionPaneChatTests {
         #expect(chat.focusedTurn == nil)
         let available = DesktopAction.all.filter { $0.name.hasPrefix("chat-") && $0.available(context()) }
         #expect(available.count == 11)
-        let commands = try view.inspect().find(SessionChatView.self).actualView().actions.commands()
+        let chatView = try view.inspect().find(SessionChatView.self).actualView()
+        let commands = chatView.actions.commands()
         #expect(commands.map(\.id) == available.map(\.name))
         #expect(commands.map(\.keys) == available.map { $0.keys.map(\.display).joined(separator: " / ") })
         #expect(try !press("k", 40, .command))  // Navigate keeps ⌘K.
@@ -335,10 +336,21 @@ struct SessionPaneChatTests {
         #expect(try press("\u{1B}", 53))
         try await window.settle { window.firstResponder === stream }
         #expect(!chat.commandListOpen)
-        let scroll = try #require(chat.transcriptScrollMarker?.enclosingScrollView)
+        func timeline(in host: NSWindow) -> NSScrollView? {
+            chat.transcriptScrollMarkers.allObjects.first { $0.window === host }?.enclosingScrollView
+        }
+        // A Session reading can feed more than one host. Paging uses the event's window.
+        let other = KeyWindow(contentRect: window.frame, styleMask: .titled, backing: .buffered, defer: false)
+        other.contentView = NSHostingView(rootView: chatView)
+        defer { other.contentView = nil }
+        try await other.settle { timeline(in: other) != nil }
+        let otherScroll = try #require(timeline(in: other))
+        let otherOffset = otherScroll.contentView.bounds.origin.y
+        let scroll = try #require(timeline(in: window))
         let latest = scroll.contentView.bounds.origin.y
         #expect(try press("\u{F72C}", 116))
         #expect(scroll.contentView.bounds.origin.y != latest)
+        #expect(otherScroll.contentView.bounds.origin.y == otherOffset)
         #expect(!chat.isFollowingLatest)
         #expect(try press("\u{F729}", 115))
         let oldest = scroll.contentView.bounds.origin.y

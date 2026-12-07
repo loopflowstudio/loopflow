@@ -115,7 +115,7 @@ public final class SessionChatModel {
     var citation: ChatCitationSelection?
     public var hasReadingOverlay: Bool { commandListOpen || find != nil }
     #if os(macOS)
-    @ObservationIgnored weak var transcriptScrollMarker: NSView?
+    @ObservationIgnored let transcriptScrollMarkers = NSHashTable<NSView>.weakObjects()
     #endif
     public private(set) var isFollowingLatest = true
     private(set) var latestJump = UUID()

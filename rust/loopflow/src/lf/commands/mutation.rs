@@ -21,6 +21,8 @@ pub fn accepts(cli: &Cli) -> bool {
                 | TaskCommand::Save { .. }
                 | TaskCommand::Abandon { .. }
                 | TaskCommand::Update { .. }
+                | TaskCommand::Open { .. }
+                | TaskCommand::Close { .. }
                 | TaskCommand::Pin { .. }
                 | TaskCommand::Unpin { .. }
                 | TaskCommand::Link { .. }
@@ -32,8 +34,8 @@ pub fn accepts(cli: &Cli) -> bool {
                 }
         ),
         Some(Commands::Session { cmd }) => super::session::is_mutation(cmd),
-        Some(Commands::Graph {
-            cmd: crate::lf::GraphCommand::Customize { .. },
+        Some(Commands::Flow {
+            cmd: crate::lf::FlowCommand::Customize { .. },
         }) => true,
         Some(Commands::Desktop { cmd }) => super::desktop::is_saved_mutation(cmd),
         _ => false,
@@ -53,22 +55,34 @@ pub fn run(cli: &Cli, args: &[String], directory: &Path, io: &mut CommandIo<'_>)
 
 fn execute(cli: &Cli, args: &[String], directory: &Path, io: &mut CommandIo<'_>) -> Result<()> {
     let _settings = loopflow_execution::config::settings::select_invocation(cli.setting_values()?);
-    if let Some(forward) = super::work_route::forward(cli, args, directory)? {
-        return forward.run(cli, directory, io);
+    let machine_local = matches!(
+        cli.command,
+        Some(Commands::Task {
+            cmd: TaskCommand::Open { .. }
+                | TaskCommand::Close { .. }
+                | TaskCommand::Pin { .. }
+                | TaskCommand::Unpin { .. },
+        })
+    );
+    if !machine_local {
+        if let Some(forward) = super::work_route::forward(cli, args, directory)? {
+            return forward.run(cli, directory, io);
+        }
     }
     // Session, auto and arrangement select their own Work. Other
     // commands retain the CLI's explicit Task placement without changing
     // process cwd.
-    let binding = if !matches!(
-        cli.command,
-        Some(
-            Commands::Session { .. }
-                | Commands::Desktop { .. }
-                | Commands::Task {
-                    cmd: TaskCommand::Auto { .. }
-                }
-        )
-    ) {
+    let binding = if !machine_local
+        && !matches!(
+            cli.command,
+            Some(
+                Commands::Session { .. }
+                    | Commands::Desktop { .. }
+                    | Commands::Task {
+                        cmd: TaskCommand::Auto { .. }
+                    }
+            )
+        ) {
         cli.task
             .as_deref()
             .map(|task| {
@@ -139,8 +153,8 @@ fn local(cli: &Cli, directory: &Path, io: &mut CommandIo<'_>) -> Result<()> {
         Commands::Desktop {
             cmd: crate::lf::DesktopCommand::Portfolio { cmd, json },
         } => super::desktop::write_portfolio(cmd.as_ref(), *json, directory, io),
-        Commands::Graph {
-            cmd: crate::lf::GraphCommand::Customize { name, json },
+        Commands::Flow {
+            cmd: crate::lf::FlowCommand::Customize { name, json },
         } => {
             let customized = super::graph::customize(name, directory)?;
             if *json {
@@ -301,8 +315,20 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>) -> Result<()
             *json,
             io,
         ),
-        TaskCommand::Pin { issue } => super::work::pin(repo, issue, true),
-        TaskCommand::Unpin { issue } => super::work::pin(repo, issue, false),
+        TaskCommand::Pin { issue } | TaskCommand::Unpin { issue } => {
+            super::work::set_open(repo, issue, matches!(command, TaskCommand::Pin { .. })).map(drop)
+        }
+        TaskCommand::Open { issue, json } | TaskCommand::Close { issue, json } => {
+            let open = matches!(command, TaskCommand::Open { .. });
+            let at = super::work::set_open(repo, issue, open)?;
+            if *json {
+                writeln!(io.output, "{}", serde_json::to_string(&at)?)?;
+            } else {
+                let state = if open { "open" } else { "closed" };
+                writeln!(io.output, "{issue} is {state} on this Machine.")?;
+            }
+            Ok(())
+        }
         TaskCommand::Update {
             issue,
             title,

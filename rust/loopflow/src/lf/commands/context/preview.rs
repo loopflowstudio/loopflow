@@ -163,6 +163,15 @@ pub struct ContextReference {
 }
 
 impl PromptPreview {
+    pub(crate) fn print(&self, json: bool) -> Result<()> {
+        if json {
+            println!("{}", serde_json::to_string_pretty(self)?);
+        } else {
+            println!("{}", self.render());
+        }
+        Ok(())
+    }
+
     pub fn render(&self) -> String {
         let mut text = format!("{}\n\n{}", self.system_prompt, self.task_prompt);
         if let Some(invocation) = &self.skill_invocation {

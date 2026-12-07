@@ -7,7 +7,9 @@ Turn what people had to say during this Task into durable improvements so nobody
 **Read what people said, not what agents said.** The Task's conversations, review comments on the PR, direction sent while steps ran:
 
 ```bash
-lf work detail <ID>                 # comments, PR, Graphs, current Session
+lf work show <ID> --json            # brief and comments
+lf work show <ID>                   # local Workspace, PR and Sessions
+lf run ls <ID> --json               # Run attempts
 lf session history --work <ID>      # the Task's conversations
 gh pr view --comments
 ```

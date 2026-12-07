@@ -294,7 +294,7 @@ fn write_task(store: &SqliteStore, task: &TaskId) -> StoreResult<()> {
             updates.push((
                 format!("notice:{task}:{key}"),
                 format!(
-                    "{identifier} {:?}, which this conversation conducts, {}. lf task status {identifier}",
+                    "{identifier} {:?}, which this conversation conducts, {}. lf work show {identifier}",
                     row.title,
                     news.join(" and ")
                 ),
@@ -323,9 +323,9 @@ fn write_task(store: &SqliteStore, task: &TaskId) -> StoreResult<()> {
                 text.push(' ');
                 text.push_str(change);
                 if text.len() > UPDATE_BYTES {
-                    let more = "… Read `lf task status` for the full update.";
+                    let more = format!("… Read `lf work show {identifier}` for the full update.");
                     text.truncate(text.floor_char_boundary(UPDATE_BYTES - more.len()));
-                    text.push_str(more);
+                    text.push_str(&more);
                     break;
                 }
             }
@@ -725,7 +725,7 @@ mod tests {
         assert_eq!(
             notices,
             [format!(
-                "{identifier} \"Log each retry\", which this conversation conducts, stopped at ship-review. lf task status {identifier}"
+                "{identifier} \"Log each retry\", which this conversation conducts, stopped at ship-review. lf work show {identifier}"
             )]
         );
         assert!(updates.is_empty(), "a child's updates stay with the child");
@@ -768,7 +768,7 @@ mod tests {
         let (notices, _) = unread(&store, "reader");
         assert_eq!(notices.len(), 1, "{notices:?}");
         assert!(
-            notices[0].contains("conducts, failed at gate. lf task status"),
+            notices[0].contains("conducts, failed at gate. lf work show"),
             "{notices:?}"
         );
     }
@@ -1103,7 +1103,7 @@ mod tests {
         assert_eq!(
             notices,
             [format!(
-                "{identifier} \"Compare layouts\", which this conversation conducts, stopped at after-explore. lf task status {identifier}"
+                "{identifier} \"Compare layouts\", which this conversation conducts, stopped at after-explore. lf work show {identifier}"
             )]
         );
         assert!(updates.is_empty());

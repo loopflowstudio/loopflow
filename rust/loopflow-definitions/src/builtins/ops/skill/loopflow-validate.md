@@ -4,7 +4,7 @@ produces: validation report
 ---
 Validate graphs and skills and report broken references.
 
-1. Inspect every graph in `.lf/graphs/` and builtins.
+1. Inspect every Flow in the active definition directory shown by `lf flow list` and the builtins.
 2. Verify every `step:` or `- skillname` resolves to an existing skill file.
 3. Verify every referenced subgraph exists.
 4. Flag cyclic graph references.

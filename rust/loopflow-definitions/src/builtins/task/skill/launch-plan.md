@@ -16,7 +16,7 @@ Continue the caller's mode. With no Task attached and nobody asking for managed 
   lf work create "<desired experience>" --parent <area> --description - <<'BRIEF'
   <short problem brief; design reference>
   BRIEF
-  lf work run <issue>
+  lf run <issue>
   ```
   Add `--stack-on <current-task>` when building on this branch. Leave work depending on unsettled decisions as named follow-ups in the design.
 - **Write self-contained briefs:** what someone is trying to do, what gets in the way, acceptance bullets with exact numbers and failure cases, possible solutions marked as ideas, architecture in the linked design. Rewrite the description when scope changes; dated progress goes in comments.
@@ -24,7 +24,7 @@ Continue the caller's mode. With no Task attached and nobody asking for managed 
   ```bash
   lf checkout <issue> --json     # prepares worktree, launches nothing
   # copy design into the returned worktree's .lf/scratch/, then:
-  lf work run <issue>
+  lf run <issue>
   ```
   Don't overwrite newer work there or pipe the full design into `work create`. Use `lf work auto on` or `lf -b work run` only when shipping was asked for (they take the proposed continuation at breakpoints and may merge).
 

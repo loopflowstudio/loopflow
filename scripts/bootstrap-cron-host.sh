@@ -33,9 +33,13 @@ fi
 host_path="$(dirname "$lf_bin"):$PATH"
 
 step "placed Machine"
-local_machine="$("$lf_bin" machine id)"
-# A Wave with no Machine default runs on the Machine that reads it.
-placed_machine="$("$lf_bin" wave status "$wave" --json | jq -er '.wave | select(.) | .machine.id // ""')"
+local_machine="$("$lf_bin" machine self)"
+# This is the inherited placement preference, not any existing Task's claim.
+placed_machine="$("$lf_bin" --work "$wave" config explain machine.tasks --json | jq -er '
+  if has("value") and .value == null then ""
+  elif (.value | type) == "string" and (.value | length) > 0 then .value
+  else error("expected a Machine ID or null from config explain machine.tasks") end
+')"
 if [ -z "$placed_machine" ]; then
   printf 'Wave %s has no Machine default; it runs on this Machine\n' "$wave"
 elif [ "$placed_machine" != "$local_machine" ]; then
@@ -83,7 +87,7 @@ cron_env="$(printf '%q ' "${minimal_env[@]}")"
 wrapper="$cron_dir/$wave.telemetry-daily.sh"
 log="$log_dir/telemetry-daily.log"
 write_wrapper() {
-  printf '#!/bin/sh\ncd %q && exec %s%q --wave %q --batch graph telemetry-daily >> %q 2>&1\n' \
+  printf '#!/bin/sh\ncd %q && exec %s%q --work %q -b run standalone telemetry-daily >> %q 2>&1\n' \
     "$repo_root" "$cron_env" "$lf_bin" "$wave" "$log" >"$wrapper"
   chmod 0755 "$wrapper"
 }

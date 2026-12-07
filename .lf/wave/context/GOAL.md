@@ -1,4 +1,4 @@
-# Flow
+# Context
 
 Make submitted context, prompts, and agent traces inspectable and lean without inventing hidden priorities or heuristics.
 

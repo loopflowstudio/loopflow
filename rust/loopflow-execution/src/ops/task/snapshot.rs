@@ -99,7 +99,7 @@ pub(super) async fn snapshot_here(
                         graph.sentence.clone()
                     } else {
                         format!(
-                            "Graph {} stopped at breakpoint {step}; `lf task run {}` continues it",
+                            "Graph {} stopped at breakpoint {step}; `lf run {}` continues it",
                             graph.name, task.identifier
                         )
                     };

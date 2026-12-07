@@ -278,7 +278,7 @@ fn task_adopts_linear_checkout_and_preserves_graph_history() {
             assert_eq!(status, before);
         }
         assert_eq!(
-            loopflow_execution::git::worktrees::list_worktrees(repo.path())
+            loopflow_execution::git::worktrees::list_porcelain(repo.path())
                 .unwrap()
                 .len(),
             2

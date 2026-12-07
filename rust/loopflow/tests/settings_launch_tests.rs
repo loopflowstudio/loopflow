@@ -865,7 +865,7 @@ def run(*args):
 
 def worker(task):
     text = run('task', 'run', task, 'proof', '--from', 'implement')
-    graph = text.split('running as Graph run ')[1].split()[0]
+    graph = Path(text.split('log:    ')[1].splitlines()[0]).stem.removeprefix('graph-')
     deadline = time.monotonic() + 90
     while True:
         done, code = db.execute('SELECT ended_at, exit_code FROM run_attempts WHERE lf_process_id=?', (graph,)).fetchone()
@@ -1344,13 +1344,10 @@ fn work_settings_reach_tasks_and_keep_explicit_local_values_on_the_machine() {
     run(&["--work", "platform", "config", "unset", "agent"]);
     assert_eq!(effective()[0]["settings"]["agent"]["value"], "codex:root");
     run(&["config", "set", "--work", id, "graph", "work-settings"]);
-    let listed: Vec<serde_json::Value> =
-        serde_json::from_slice(&run(&["task", "list", "--json"]).stdout).unwrap();
-    let child = listed
-        .iter()
-        .find(|row| row["task"]["id"] == id)
-        .expect("configured child Work is listed");
-    assert_eq!(child["graph_name"], "work-settings");
+    assert_eq!(
+        effective()[0]["settings"]["graph"]["value"],
+        "work-settings"
+    );
 }
 
 #[test]

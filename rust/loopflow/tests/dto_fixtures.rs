@@ -529,7 +529,7 @@ fn a_died_run_carries_where_it_died_and_the_conversations_outlook() {
     assert_eq!(execution.died.as_ref().unwrap().at_step, "implement");
     let outlook = execution.outlook.as_ref().unwrap();
     assert_eq!(outlook.kind, SessionOutlookKind::WaitingForYou);
-    assert_eq!(outlook.command.as_deref(), Some("lf task run LOO-12"));
+    assert_eq!(outlook.command.as_deref(), Some("lf run LOO-12"));
     for key in ["died", "outlook"] {
         let mut missing = value.clone();
         missing.as_object_mut().unwrap().remove(key);

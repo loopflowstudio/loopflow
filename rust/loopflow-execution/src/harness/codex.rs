@@ -842,12 +842,15 @@ impl Driver {
         let (outbound_tx, mut outbound_rx) = mpsc::channel::<OutboundRpc>(128);
         let authority = owner.clone();
         let writer_events = self.events.clone();
-        let stream = Arc::new(tokio::sync::Mutex::new(CodexStream::new(FactWriter::new(
-            owner.store.clone(),
-            owner.session.clone(),
-            Some(owner.attachment.clone()),
-            Default::default(),
-        ))));
+        let stream = Arc::new(tokio::sync::Mutex::new(CodexStream::new(
+            FactWriter::new(
+                owner.store.clone(),
+                owner.session.clone(),
+                Some(owner.attachment.clone()),
+                Default::default(),
+            )
+            .with_route(launch),
+        )));
         let writer_stream = stream.clone();
         let writer_task = tokio::spawn(async move {
             while let Some(message) = outbound_rx.recv().await {
@@ -1338,9 +1341,17 @@ async fn open_native(
     if opening {
         // Provider history settles on the next read whether it ran, so a
         // broken store cannot stop the turn.
-        codex_connection::start_turn(store, session, attachment, &endpoint, &thread, input)
-            .await
-            .context("Codex first turn was not sent")?;
+        codex_connection::start_turn(
+            store,
+            session,
+            attachment,
+            &endpoint,
+            &thread,
+            input,
+            launch.config,
+        )
+        .await
+        .context("Codex first turn was not sent")?;
     }
     Ok(OpenedCodex {
         thread,

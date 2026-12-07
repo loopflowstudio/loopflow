@@ -516,7 +516,7 @@ pub(crate) fn result_schema(path: &[String]) -> Option<schemars::Schema> {
 
 pub fn require_supported() -> Result<()> {
     if !cfg!(target_os = "macos") {
-        return Err(DesktopError::Unreachable("Loopflow Desktop launching and control require macOS; use `lf task status <task>` or `lf --task <task>` in this terminal instead".into()).into());
+        return Err(DesktopError::Unreachable("Loopflow Desktop launching and control require macOS; use `lf work show <task>` or `lf --task <task>` in this terminal instead".into()).into());
     }
 
     Ok(())
@@ -3136,7 +3136,7 @@ impl DesktopConnection {
         let path = socket_path(bundle);
         let stream = std::os::unix::net::UnixStream::connect(&path).map_err(|error| {
             DesktopError::Unreachable(format!(
-                "Loopflow Desktop ({bundle}) is not running or not serving {} ({error}). Open it with lf open --host desktop, or inspect Work with lf task status <task>.",
+                "Loopflow Desktop ({bundle}) is not running or not serving {} ({error}). Open it with lf open --host desktop, or inspect Work with lf work show <task>.",
                 path.display()
             ))
         })?;
@@ -3241,7 +3241,7 @@ impl DesktopEvents {
 /// A lost reply does not prove the request had no effect. In particular,
 /// repeating `run` allocates another tab; inspect before retrying.
 fn lost_reply(reason: &str) -> anyhow::Error {
-    anyhow::anyhow!("Desktop request failed: {reason}. Inspect again before retrying; `lf task status <task>` remains available in this terminal.")
+    anyhow::anyhow!("Desktop request failed: {reason}. Inspect again before retrying; `lf work show <task>` remains available in this terminal.")
 }
 
 fn reply_failure(error: DesktopReplyError) -> anyhow::Error {

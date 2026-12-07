@@ -26,7 +26,7 @@ through the target.
 - Match PRs to their Loopflow Tasks using links in PR bodies and
   `lf task list --closed --json`. Bound the list by date with `--since`,
   follow each `next` with `--after`, and read relevant Tasks with
-  `lf task status <ID> --json`. Use Tasks for decisions and rollout context.
+  `lf work show <ID> --json`. Use Tasks for decisions and rollout context.
   If the Task store is unavailable or empty, use the Git and GitHub history.
 - Read the prior `release/TAG/NOTES.md` or `gh release view TAG` for the
   project's voice and structure. Use the current range for shipped claims.

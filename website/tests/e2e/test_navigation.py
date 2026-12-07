@@ -4,7 +4,7 @@ from playwright.sync_api import Page, expect
 def test_navbar_links_exist(homepage: Page):
     nav = homepage.locator(".site-header nav")
     assert nav.locator("a", has_text="Docs").is_visible()
-    assert nav.get_by_role("link", name="For you", exact=True).is_visible()
+    expect(nav.get_by_role("link", name="Work and Sessions")).to_have_attribute("href", "/#mac")
 
 
 def test_navbar_docs_link(homepage: Page, base_url: str):

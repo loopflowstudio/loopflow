@@ -182,11 +182,11 @@ pub enum Read {
     #[serde(rename = "session.card")]
     #[schemars(extend("x-result" = generator.subschema_for::<super::screens::SessionCard>()))]
     SessionCard { id: String },
-    /// `lf --cwd <directory> task show <issue>`: the Task pane.
+    /// `lf --cwd <directory> task pane <issue>`: the Task pane.
     #[serde(rename = "task.get")]
     #[schemars(extend("x-result" = generator.subschema_for::<crate::lf::commands::waves::DesktopTaskPane>()))]
     TaskGet { directory: PathBuf, issue: String },
-    /// `lf --cwd <directory> work get <work> --json`: saved planning and local spend.
+    /// `lf --cwd <directory> work show <work> --json`: saved planning and local spend.
     #[serde(rename = "work.get")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::WorkDetail>()))]
     WorkGet { directory: PathBuf, work: String },
@@ -285,7 +285,11 @@ pub enum Read {
     #[serde(rename = "machine.state")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::MachineState>()))]
     MachineStateGet,
-    /// `lf machine run <run_id> --json`: one Run and every step it took or stopped at.
+    /// `lf ws ls --json`: live managed Workspaces on this Machine.
+    #[serde(rename = "workspace.list")]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::WorkspaceList>()))]
+    WorkspaceList,
+    /// `lf run status <run_id> --json`: one Run and every step it took or stopped at.
     #[serde(rename = "run.get")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::Run>()))]
     RunGet { run_id: loopflow_model::id::RunId },
@@ -328,6 +332,15 @@ pub enum Read {
     ConfigGet {
         destination: loopflow_execution::config::files::Destination,
         key: String,
+    },
+    /// Synced per-Skill usage and Task spend, over a half-open UTC date range.
+    #[serde(rename = "usage.report")]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::UsageReport>()))]
+    UsageReport {
+        #[serde(deserialize_with = "Option::deserialize")]
+        work_id: Option<loopflow_model::id::WorkId>,
+        from: String,
+        before: String,
     },
     /// `lf config explain <key> <destination flags> --json`: every source's
     /// candidate and the value a launch there resolves.
@@ -385,8 +398,7 @@ pub enum Read {
     #[serde(rename = "wave.plan")]
     #[schemars(extend("x-result" = generator.subschema_for::<Option<crate::lf::commands::waves::WaveDetailSnapshot>>()))]
     WavePlan { directory: PathBuf, wave: String },
-    /// `lf --cwd <directory> task list --closed --wave <wave> [--after
-    /// <after>]`: one page of a Wave's closed Tasks. Only `closed` lists
+    /// One page of a Wave's closed Tasks for the released Desktop. Only `closed` lists
     /// exist; open Tasks are `plan.list`'s.
     #[serde(rename = "task.list")]
     #[schemars(extend("x-result" = generator.subschema_for::<crate::lf::commands::waves::ClosedTaskPageSnapshot>()))]
@@ -490,6 +502,7 @@ impl Read {
             | Self::WavePlan { .. }
             | Self::WaveGraph { .. }
             | Self::SteerDelivery { .. }
+            | Self::UsageReport { .. }
             | Self::SessionContinuity { .. } => return None,
             Self::SessionHistoryGet { id } => words(&["session", "history", "show", id]),
             Self::SessionTranscript { id, task, before } => {
@@ -562,8 +575,8 @@ impl Read {
                 argv.push("--json".into());
                 argv
             }
-            Self::TaskGet { directory, issue } => at(directory, &["task", "show", issue, "--json"]),
-            Self::WorkGet { directory, work } => at(directory, &["work", "get", work, "--json"]),
+            Self::TaskGet { directory, issue } => at(directory, &["task", "pane", issue, "--json"]),
+            Self::WorkGet { directory, work } => at(directory, &["work", "show", work, "--json"]),
             Self::WorkList => words(&["work", "tree", "--json"]),
             Self::SyncStatus => words(&["work", "sync-status", "--json"]),
             Self::TaskStatus { directory, issue } => {
@@ -645,7 +658,8 @@ impl Read {
             Self::MachineSelf => words(&["machine", "self", "--json"]),
             Self::ReadyList => words(&["machine", "ready", "--json"]),
             Self::MachineStateGet => words(&["machine", "state", "--json"]),
-            Self::RunGet { run_id } => words(&["machine", "run", run_id.as_str(), "--json"]),
+            Self::WorkspaceList => words(&["ws", "ls", "--json"]),
+            Self::RunGet { run_id } => words(&["run", "status", run_id.as_str(), "--json"]),
             Self::DesktopPortfolio => words(&["desktop", "portfolio", "--json"]),
             Self::ConfigCatalog => words(&["config", "catalog", "--json"]),
             Self::ConfigScope {
@@ -705,7 +719,7 @@ impl Read {
                 task,
                 after,
             } => {
-                let mut argv = at(directory, &["task", "runs", task]);
+                let mut argv = at(directory, &["graph", "list", "--runs", "--for-task", task]);
                 argv.extend(optional("--after", after.as_ref()));
                 argv.push("--json".into());
                 argv
@@ -731,10 +745,7 @@ impl Read {
                 after,
                 ..
             } => {
-                let mut argv = at(
-                    directory,
-                    &["work", "list", "--closed", "--work", wave, "--json"],
-                );
+                let mut argv = at(directory, &["work", "closed-tasks", wave, "--json"]);
                 argv.extend(optional("--after", after.as_ref()));
                 argv
             }
@@ -1065,20 +1076,7 @@ impl Read {
             Self::TaskGet { directory, issue } => {
                 value(&super::desktop::read_task_pane(directory, issue)?)
             }
-            Self::WorkGet { directory, work } => {
-                let repo = loopflow_execution::repository::containing(directory)?;
-                let detail = loopflow_execution::ops::work::detail(
-                    repo.as_ref().map(|repo| repo.as_path()),
-                    work,
-                )?
-                .ok_or_else(|| {
-                    not_found(
-                        format!("Work {work:?} was not found"),
-                        serde_json::json!({ "work": work }),
-                    )
-                })?;
-                value(&detail)
-            }
+            Self::WorkGet { directory, work } => value(&super::work::detail(directory, work)?),
             Self::WorkList => value(&loopflow_execution::ops::work::list()?),
             Self::SyncStatus => value(&loopflow_execution::ops::work::sync_status()?),
             Self::TaskStatus { directory, issue } => {
@@ -1132,7 +1130,8 @@ impl Read {
             Self::MachineSelf => value(&block_on(local_machine())??),
             Self::ReadyList => value(&loopflow_execution::ops::machine_state::ready()?),
             Self::MachineStateGet => value(&loopflow_execution::ops::machine_state::machine()?),
-            Self::RunGet { run_id } => value(&loopflow_execution::ops::machine_state::run(run_id)?),
+            Self::WorkspaceList => value(&loopflow_execution::ops::workspace::list()?),
+            Self::RunGet { run_id } => value(&loopflow_execution::ops::run::status(run_id)?),
             Self::DesktopPortfolio => value(&loopflow_execution::portfolio::read()?),
             Self::ConfigSettings {
                 directory,
@@ -1160,6 +1159,27 @@ impl Read {
             Self::ConfigCatalog => value(&loopflow_execution::engine::config::catalog()),
             Self::ConfigGet { destination, key } => {
                 value(&loopflow_execution::engine::config::get(destination, key)?)
+            }
+            Self::UsageReport {
+                work_id,
+                from,
+                before,
+            } => {
+                let format = time::format_description::parse_borrowed::<2>("[year]-[month]-[day]")
+                    .expect("valid date format");
+                let day = |s: &str| {
+                    time::Date::parse(s, &format)
+                        .map_err(|_| invalid("Usage dates must be UTC days in YYYY-MM-DD format"))
+                };
+                let (from, before) = (day(from)?, day(before)?);
+                if from >= before {
+                    return Err(invalid("Usage start day must precede the end day").into());
+                }
+                value(&loopflow_execution::ops::work::usage_report(
+                    work_id.as_ref(),
+                    from,
+                    before,
+                )?)
             }
             Self::ConfigExplain { destination, key } => value(
                 &loopflow_execution::engine::config::explain(destination, key)?,
@@ -1359,10 +1379,12 @@ impl Read {
             | Self::ReadyList
             | Self::RunGet { .. }
             | Self::MachineStateGet
+            | Self::WorkspaceList
             | Self::DesktopPortfolio
             | Self::ConfigCatalog
             | Self::ConfigGet { .. }
             | Self::ConfigExplain { .. }
+            | Self::UsageReport { .. }
             | Self::WorkList
             | Self::SyncStatus
             | Self::GraphRunGet { .. }
@@ -1431,6 +1453,9 @@ impl Read {
             } => super::session::subscribe_list(self.session_filter(directory)?, transport),
             Self::TaskGet { directory, issue } => {
                 super::desktop::subscribe_task_pane(&directory, &issue, transport)
+            }
+            Self::WorkGet { directory, work } => {
+                super::work::subscribe_detail(directory, work, transport)
             }
             Self::TaskStatus { directory, issue } => {
                 super::waves::subscribe_task_status(&directory, issue, transport)

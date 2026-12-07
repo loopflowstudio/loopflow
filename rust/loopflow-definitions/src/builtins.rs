@@ -8,6 +8,9 @@ use crate::name::portable_name;
 /// Launcher guidance every launch carries: driving lf, Tasks, delegation and notes.
 pub const LOOPFLOW_DOC: &str = include_str!("builtins/LOOPFLOW.md");
 
+/// How a standalone chat can become managed Work.
+pub const LOOPFLOW_OUTSIDE_GIT: &str = include_str!("builtins/LOOPFLOW_OUTSIDE_GIT.md");
+
 /// Default engineering principles and voice; repositories and homes may replace or extend it via SOUL.md.
 pub const SOUL_DOC: &str = include_str!("builtins/SOUL.md");
 
@@ -346,7 +349,7 @@ mod tests {
             "gh pr list",
             "gh pr view",
             "lf task list --closed --json",
-            "lf task status <ID> --json",
+            "lf work show <ID> --json",
             "release/vX.Y.Z/NOTES.md",
             "`release/unreleased/` at the target commit",
             "Operational notes",
@@ -367,7 +370,7 @@ mod tests {
             ".github/workflows/release*.yml",
             "stop before dispatching",
             "planned commit",
-            "lf wt create",
+            "lf ws place",
             "lf release-notes VERSION SHA",
             "source-commit input",
             "release/README.md",

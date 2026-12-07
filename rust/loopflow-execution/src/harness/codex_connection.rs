@@ -215,14 +215,18 @@ pub(crate) async fn start_turn(
     endpoint: &Path,
     thread: &AgentSessionId,
     text: &str,
+    config: &crate::agent::AgentConfig,
 ) -> Result<()> {
     let mut upstream = initialized(endpoint, "loopflow_start").await?;
-    let mut history = CodexStream::new(FactWriter::new(
-        store.clone(),
-        session.to_owned(),
-        Some(attachment.clone()),
-        Default::default(),
-    ));
+    let mut history = CodexStream::new(
+        FactWriter::new(
+            store.clone(),
+            session.to_owned(),
+            Some(attachment.clone()),
+            Default::default(),
+        )
+        .with_route(config),
+    );
     let id = format!("lf-initial-{}", uuid::Uuid::new_v4());
     let request = json!({"id":id,"method":"turn/start",
         "params":{"threadId":thread,"input":[{"type":"text","text":text}]}});

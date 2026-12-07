@@ -21,7 +21,7 @@ use crate::store::{RecordingGap, StoreResult};
 use loopflow_harness::fact::{Decoded, ProviderFact, Signal};
 use loopflow_model::chat::types::{ConversationEvent, ConversationItem};
 use loopflow_model::id::AgentSessionId;
-use loopflow_storage::sqlite::SqliteStore;
+use loopflow_storage::{session::TurnRoute, sqlite::SqliteStore};
 
 /// Origins frozen when Loopflow sent each request, keyed by request id. The
 /// sending side fills it; the reader's writer takes each one once.
@@ -34,6 +34,7 @@ pub(super) struct FactWriter {
     /// they retain receipts but say nothing about current availability.
     attachment: Option<SessionAttachment>,
     requests: RequestOrigins,
+    route: Option<TurnRoute>,
     /// The input each turn this writer saw answered, so its end lands on
     /// that input's row. A replayed turn it never saw writes no state.
     answering: HashMap<(AgentSessionId, String), i64>,
@@ -61,10 +62,19 @@ impl FactWriter {
             session,
             attachment,
             requests,
+            route: None,
             answering: HashMap::new(),
             activity: SessionActivityTracker::default(),
             context: TurnContext::default(),
         }
+    }
+
+    pub(super) fn with_route(mut self, config: &crate::agent::AgentConfig) -> Self {
+        self.route = Some(TurnRoute {
+            agent: config.agent.to_string(),
+            fallback_reason: config.fallback_reason,
+        });
+        self
     }
 
     /// Freeze the origin of a request while its attachment still owns dispatch.
@@ -144,7 +154,8 @@ impl FactWriter {
                     }
                     (None, None) => None,
                 };
-                if let Some(origin) = origin {
+                if let Some(mut origin) = origin {
+                    origin.route.clone_from(&self.route);
                     if let Some(captured) = origin.captured_event {
                         self.answering
                             .insert((turn.thread.clone(), turn.turn.clone()), captured);

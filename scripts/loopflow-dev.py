@@ -602,7 +602,7 @@ def cmd_run(repo: Path = REPO_ROOT, debug: bool = False) -> int:
         print("Review checklist:")
         print("  1. Select a Wave: inspect its plan, Tasks and Runs.")
         print("  2. Open a Task Session and check that its terminal survives navigation.")
-        print("  3. Verify Task conditions and PR delivery refresh from lf work status.")
+        print("  3. Verify Task conditions and PR delivery in lf work show.")
         print(f"Stream log: {LOOPFLOW_STREAM_LOG} (Ctrl+C to quit)")
         return run_app_bundle_with_log(open_args, env)
     return subprocess.run(["open", *open_args], env=env).returncode

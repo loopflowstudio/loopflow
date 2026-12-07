@@ -107,11 +107,12 @@ pub fn explain(destination: &Destination, key: &str) -> Result<ConfigExplain> {
     let home = crate::store::lf_home_dir();
     let (preference, skill) = explain_target(repo.as_deref().unwrap_or(&home), key)?;
     let resolved = crate::config::resolved(repo.as_deref(), destination.wave())?;
-    Ok(match skill.as_ref() {
+    let explained = match skill.as_ref() {
         Some(skill) => crate::config::settings::resolve(&resolved.config, Some(skill))?
             .explain(&preference, Some(skill))?,
         None => resolved.explain(&preference, None)?,
-    })
+    };
+    explain_placement(explained, &preference, &home)
 }
 
 /// Resolve the selected Work's lineage and checkout, if this Machine has one.
@@ -136,7 +137,23 @@ pub fn explain_work(
         skill.as_ref(),
     )?
     .explain(&preference, skill.as_ref())?;
-    Ok((explained, missing))
+    Ok((explain_placement(explained, &preference, &home)?, missing))
+}
+
+fn explain_placement(
+    mut explained: ConfigExplain,
+    preference: &str,
+    home: &Path,
+) -> Result<ConfigExplain> {
+    if matches!(preference, "machine.tasks" | "machine.session") {
+        if let Some(reference) = explained.value.as_ref().and_then(serde_json::Value::as_str) {
+            // Keep literal declarations in the layers, but report the same
+            // effective Machine ID as placement.
+            let id = crate::config::placement::machine_id(home, reference)?;
+            explained.value = Some(serde_json::Value::String(id.to_string()));
+        }
+    }
+    Ok(explained)
 }
 
 fn explain_target(directory: &Path, key: &str) -> Result<(String, Option<Skill>)> {
@@ -263,13 +280,18 @@ impl SelectedWork {
     fn load(directory: &Path, address: &str, import_legacy: bool) -> Result<Self> {
         let current = crate::repository::containing(directory)?;
         let channel = current.as_ref().map(ToString::to_string);
+        let checkout = current
+            .as_ref()
+            .and_then(|_| crate::git::worktree_root(directory).ok());
         let select = || -> Result<_> {
             let Some(store) = read_existing_registry()? else {
                 return Ok(None);
             };
-            let id = store
-                .sqlite
-                .select_work_anywhere(channel.as_deref(), address)?;
+            let id = store.sqlite.select_work_anywhere(
+                channel.as_deref(),
+                checkout.as_deref(),
+                address,
+            )?;
             Ok(id.map(|id| (store.sqlite, id)))
         };
         let mut selected = select()?;
@@ -298,7 +320,7 @@ impl SelectedWork {
                 if repository.as_deref() == Some(repo.as_path())
                     && store.repository_id(&repo.to_string())?.as_ref() == repository_id =>
             {
-                Some(directory.to_owned())
+                checkout
             }
             _ => repository.clone(),
         };

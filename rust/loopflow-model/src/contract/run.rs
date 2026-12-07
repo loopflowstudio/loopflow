@@ -52,6 +52,23 @@ pub struct Run {
     pub sentence: String,
 }
 
+/// A bounded inventory of Runs, with no step history.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RunList {
+    pub entries: Vec<ListedRun>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub next: Option<RunId>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ListedRun {
+    pub run_id: RunId,
+    pub state: RunState,
+    pub sentence: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RunStatus {

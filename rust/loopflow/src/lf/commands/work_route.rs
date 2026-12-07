@@ -287,7 +287,7 @@ pub(crate) fn resolve_navigation(cli: &mut Cli, directory: &Path) -> Result<()> 
                 Commands::Open(_)
                     | Commands::Context { .. }
                     | Commands::Steer { .. }
-                    | Commands::Wt { .. }
+                    | Commands::Ws { .. }
             )
         )
     {
@@ -385,7 +385,7 @@ fn launch_task(cli: &Cli) -> Option<&str> {
             | Commands::Eval { .. },
         )
         | Some(Commands::Task {
-            cmd: TaskCommand::Get { .. } | TaskCommand::Location { .. },
+            cmd: TaskCommand::Show { .. } | TaskCommand::Spend { .. } | TaskCommand::Location { .. },
         })
         | Some(Commands::Session {
             cmd: SessionCommand::Transcript { .. },

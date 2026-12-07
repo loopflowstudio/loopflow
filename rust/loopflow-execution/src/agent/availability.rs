@@ -94,6 +94,14 @@ impl MachineAgents {
     }
 }
 
+/// Called after choosing on the execution Machine, before provider effects.
+pub(crate) fn selection_fallback(
+    config: &Config,
+    selected: &Agent,
+) -> Result<Option<&'static str>, LoadError> {
+    Ok((config.resolve_agents()?.0 != *selected).then_some("agent_unavailable"))
+}
+
 fn unavailable(kind: HarnessKind) -> Option<String> {
     if !crate::harness::launcher(kind).installed() {
         return Some(super::missing_agent_message(kind));
@@ -104,7 +112,7 @@ fn unavailable(kind: HarnessKind) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::MachineAgents;
+    use super::{selection_fallback, MachineAgents};
     use crate::config::Config;
     use loopflow_harness::HarnessKind;
 
@@ -133,6 +141,10 @@ mod tests {
         machine.checked.insert(HarnessKind::Claude, None);
         let (agent, fallbacks) = machine.resolve(&config).unwrap();
         assert_eq!(agent.to_string(), "claude:haiku");
+        assert_eq!(
+            selection_fallback(&config, &agent).unwrap(),
+            Some("agent_unavailable")
+        );
         assert_eq!(fallbacks[0].to_string(), "codex:small");
         let outside = Config {
             agents: Vec::new(),

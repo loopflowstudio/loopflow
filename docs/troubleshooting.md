@@ -10,22 +10,22 @@ A crash, a reboot or a closed terminal loses less than it looks like.
 | Survives | Where it lives | Resume with |
 |---|---|---|
 | Conversations (interactive & headless) | `~/.lf/loopflow.db`, `~/.lf/history.db`, and native provider transcripts | `lf resume --work <ID>` or `lf resume <SESSION>` |
-| Task worktree, branch, PR, and thread | Under `~/.lf/workspaces/` (or `workspaces_dir`, and existing paths) and on GitHub/tracker | `lf work run <ID>` |
-| Task work sessions and runs | The server restarts conversations after crashes. Interrupted or paused runs stay stopped. | `lf work status <ID>` |
-| Stopped Graph runs | Recorded as history with per-step exit codes | `lf work runs <ID>` · `lf graph show <RUN_ID>` |
-| Uncommitted files | In the worktree (`lf wt prune` saves unpushed work to `refs/lf/pruned/…` first) | `lf wt list` |
-| Working notes (`.lf/scratch/`) | In the worktree and, with backup enabled, in `refs/lf/scratch/<branch>` on `origin` after an `lf` branch push | `lf work checkout <ID>` or `lf wt create <name>` |
+| Task worktree, branch, PR, and thread | Under `~/.lf/workspaces/` (or `workspaces_dir`, and existing paths) and on GitHub/tracker | `lf run <ID>` |
+| Task work sessions and runs | The server restarts conversations after crashes. Interrupted or paused runs stay stopped. | `lf work show <ID>` |
+| Stopped Runs | Recorded as history with per-step outcomes | `lf run ls <ID>` · `lf run status <RUN_ID>` |
+| Uncommitted files | In the worktree (`lf ws prune` saves unpushed work to `refs/lf/pruned/…` first) | `lf ws ls` |
+| Working notes (`.lf/scratch/`) | In the worktree and, with backup enabled, in `refs/lf/scratch/<branch>` on `origin` after an `lf` branch push | `lf ws place --work <ID>` or `lf ws place <name>` |
 
 ## 2. Diagnose what happened
 
 ```bash
 lf doctor                                    # installation, store, lock contention, PTYs, stray processes
 lf server diagnostics --json                 # server threads, SQLite opens, spawns, and held facts
-lf work status <ID>                          # Graph step, conversation state, and reason
-lf graph show <RUN_ID>                       # per-step status and exit codes
+lf work show <ID>                            # saved plan and local execution
+lf run status <RUN_ID>                       # per-step outcomes
 lf session history show <SESSION_ID> --final # agent's final output
-lf session list                              # live conversations
-lf graph list --runs --state current         # live Graph runs
+lf session ls                                # live conversations
+lf machine state --json                      # primary Runs and Workspaces here
 ```
 
 ## 3. Common fixes
@@ -34,10 +34,10 @@ lf graph list --runs --state current         # live Graph runs
 |---|---|
 | Task is waiting for your input | `lf resume --work <ID>` |
 | Run is heading the wrong way | `lf steer <ID> "address the latest feedback"` |
-| Need to stop it right now | `lf work interrupt <ID>` |
-| Need to hold the Graph and keep talking to the Task | `lf work pause <ID>` (`lf work run <ID>` to resume) |
-| Stopped at a failed step, ready to retry | `lf work run <ID>` |
-| Need to redo an earlier step | `lf work run <ID> --from <step>` |
+| Need to stop it right now | `lf run pause <ID> --stop` |
+| Need to hold the Graph and keep talking to the Task | `lf run pause <ID>` (`lf run <ID>` to resume) |
+| Stopped at a failed step, ready to retry | `lf run <ID>` |
+| Need to redo an earlier step | `lf run <ID> --from <step>` |
 
 ## A Task stopped advancing
 
@@ -45,21 +45,21 @@ lf graph list --runs --state current         # live Graph runs
 exited.
 
 ```bash
-lf work status <ID> --json
+lf work show <ID>
 lf session usage --days 0 --work <ID> --json   # every Session input the Task ever made
-lf session list --work <ID>
+lf session ls --work <ID>
 ```
 
 Dirty files under a live Graph are ongoing progress. An idle Task Graph does not
 prove helper Sessions are idle, and a finished launcher does not prove its
 interactive Session closed: check Sessions separately.
 
-`lf work interrupt <ID>` stops a running Graph. An agent step and jobs in its
+`lf run pause <ID> --stop` stops a running Graph. An agent step and jobs in its
 worker’s OS session exit. A command already in progress finishes, then the run
 exits 130. If nothing is running, interrupt reports that.
 
-`lf work pause <ID>` holds off new Graph runs and worker recovery until you
-the next explicit run. The conversation stays available. If status still reads `Pausing`
+`lf run pause <ID>` holds off new Runs and worker recovery until the next
+explicit run. The conversation stays available. If status still reads `Pausing`
 after an interrupted cleanup, repeat the pause command. See
 [Pause a Task](work.md#pause-a-task).
 
@@ -68,13 +68,14 @@ names the exact path and branch to restore before launching.
 
 ## The Task is idle, but waiting on something
 
-Task state says what the Task is doing (`idle`, `active`, `moving`, `paused`,
-…); whether anyone owns it is separate (`lf work claim`, `lf work unassign`). What it is waiting on (a child Task, review, CI, merge) is its
-`reason`; Desktop's condition, with the evidence behind it, is in `lf work show`:
+Read the Run's state separately from Work ownership (`lf work claim`,
+`lf work unassign`). Start by finding the primary Run and Workspace on this
+Machine. The Work brief and comments are still available when nothing is live.
 
 ```bash
-lf work status <ID> --json
-lf work show <ID> --json
+lf work show WORK
+lf machine state --json
+lf run status RUN_ID --json
 ```
 
 Resolve the named fact: open the conversation, inspect the child, repair CI,
@@ -153,7 +154,7 @@ codex:gpt-6.2-astra: provider usage limit (provider_usage_limit: You’ve hit yo
 codex:gpt-6.2-astra: provider transport after 4 retries (provider_transport: stream disconnected before completion); continuing on claude:fable
 ```
 
-`lf work status` and `lf machine logins` show recorded refusals. Moves after
+`lf machine logins` shows recorded refusals. Moves after
 transient retries appear in the Graph log and `~/.lf/logs/lf.log` without marking the Machine refused.
 
 | Error prefix | Meaning | Graph step behavior |
@@ -173,11 +174,11 @@ request.
 
 ```bash
 lf set --global agents claude,codex
-lf config settings --skill qa --explain
+lf config show --skill qa --explain
 ```
 
 Sign in again natively on the execution Machine if credentials expired, then
-continue with `lf work run <ID>`. See [Native authentication](subscriptions.md).
+continue with `lf run <ID>`. See [Native authentication](subscriptions.md).
 
 ## Agent not found
 
@@ -201,7 +202,7 @@ conversation, or launch with `--yolo`:
 lf -a agy --yolo implement
 ```
 
-Headless steps (`lf work run`, `lf -b`) are not sandboxed.
+Headless steps (`lf run`, `lf -b`) are not sandboxed.
 
 ## Claude refuses to skip permissions
 
@@ -242,8 +243,8 @@ run `lf resume`.
 
 ```bash
 lf server receipt REQUEST_ID --json
-lf work status <ID> --json
-lf work runs <ID>
+lf work show <ID> --json
+lf run ls <ID>
 ```
 
 ## Context too large
@@ -259,13 +260,13 @@ entries with `lf memory retire <id>`, or trim the scratch directory.
 ## Disk filling up, stale worktrees, and branches
 
 ```bash
-lf wt prune --dry-run                        # preview finished worktree cleanup
-lf wt prune                                  # remove finished worktrees and branches
-lf wt prune --branches --dry-run             # preview merged branch cleanup
+lf ws prune --dry-run                        # preview finished worktree cleanup
+lf ws prune                                  # remove finished worktrees and branches
+lf ws prune --branches --dry-run             # preview merged branch cleanup
 lf machine prune                             # prune expired history (>90 days) and compact DBs
 ```
 
-`lf wt prune` never removes unfinished Tasks, active processes, or open PRs,
+`lf ws prune` never removes unfinished Tasks, active processes, or open PRs,
 and saves unpushed commits under `refs/lf/pruned/<branch>/<commit>` first.
 `scripts/disk-cleanup.sh` also reclaims idle build caches (`target`,
 `node_modules`, `.venv`, `DerivedData`) not held by any running process.

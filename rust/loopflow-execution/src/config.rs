@@ -1079,17 +1079,39 @@ pub fn wave_config_keys() -> BTreeSet<String> {
         .collect()
 }
 
-/// The legacy Desktop global file editor remains usable before planning opens.
-pub(crate) fn resolved_global_file() -> Result<Arc<settings::ResolvedSettings>, LoadError> {
+/// A standalone launch reads authored settings without Work or file migration.
+pub fn resolved_standalone(
+    directory: &Path,
+    skill: Option<&crate::graph::Skill>,
+) -> Result<settings::ResolvedSettings, LoadError> {
     let outside = settings::outside()?;
-    let layers = personal_file_layers(
+    let mut layers = global_file_layers(&outside)?;
+    let path = directory.join(files::PRIVATE_FILE);
+    if let Some(value) = load_yaml_file(&path)? {
+        layers.extend(private_repository_layers(
+            &path,
+            value,
+            None,
+            PrivateWaves::Lineage(&[]),
+        )?);
+    }
+    settings::resolve_with(&layers, skill, &outside)
+}
+
+fn global_file_layers(outside: &settings::Outside) -> Result<Vec<ConfigDeclarations>, LoadError> {
+    personal_file_layers(
         None,
         PrivateWaves::Lineage(&[]),
         &outside.home,
         outside.remote.as_deref(),
         &[],
-    )?;
-    settings::resolve_with(&layers, None, &outside).map(Arc::new)
+    )
+}
+
+/// The legacy Desktop global file editor remains usable before planning opens.
+pub(crate) fn resolved_global_file() -> Result<Arc<settings::ResolvedSettings>, LoadError> {
+    let outside = settings::outside()?;
+    settings::resolve_with(&global_file_layers(&outside)?, None, &outside).map(Arc::new)
 }
 
 /// Repository lookup belongs to the selected Machine, never repository config.

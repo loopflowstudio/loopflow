@@ -143,7 +143,7 @@ and exits:
 | --- | --- | --- | --- |
 | **Machine server** (`lf server run`) | Machine | Client sockets (terminal, Desktop, paired phone), `libghostty-vt` screens, active sizing view, hook boundaries, steer delivery | On every `lf install`; OS supervisor keeps it up |
 | **Terminal holder** (`lf holder run`) | `lf` build with live terminals | Held PTYs, child agents, 2 MiB output ring per PTY, crash receipts. Zero database, zero async runtime | Never; exits 60 s after its last terminal ends |
-| **Graph runner** (`lf … graph run`) | Active Graph | Compiled graph, in-memory cursor, step child commands | Never; a stopped Graph is history and `lf work run` launches a fresh one |
+| **Graph runner** (`lf … graph run`) | Active Graph | Compiled graph, in-memory cursor, step child commands | Never; a stopped Graph is history and `lf run` launches a fresh one |
 
 ### Four launch modes
 
@@ -185,7 +185,7 @@ resolve `Work` ancestry, inherited `Settings`, and `Memory`, then pass ordinary
 launch inputs into execution.
 
 - **Graphs:** Taking up a Graph freezes its compiled steps on the `Work`.
-  `lf work run` advances from the saved cursor to the next `interactive:` step
+  `lf run` advances from the saved cursor to the next `interactive:` step
   (such as `ship-review`) unless `auto` is enabled. Mechanical steps create no
   `Session`; routing steps read structured answers from their step `Session`.
 - **Steers:** `lf steer <work> "…"` appends Machine-local ordered imperatives

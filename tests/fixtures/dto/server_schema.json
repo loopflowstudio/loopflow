@@ -2420,7 +2420,7 @@
       "type": "object"
     },
     "Customized": {
-      "description": "What `lf graph customize` wrote.",
+      "description": "What `lf flow customize` wrote.",
       "properties": {
         "path": {
           "description": "The repository file that defines the Graph.",
@@ -8230,7 +8230,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf --cwd <directory> task show <issue>`: the Task pane.",
+          "description": "`lf --cwd <directory> task pane <issue>`: the Task pane.",
           "properties": {
             "directory": {
               "type": "string"
@@ -8255,7 +8255,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf --cwd <directory> work get <work> --json`: saved planning and local spend.",
+          "description": "`lf --cwd <directory> work show <work> --json`: saved planning and local spend.",
           "examples": [
             {
               "directory": "/repo",
@@ -8892,7 +8892,24 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf machine run <run_id> --json`: one Run and every step it took or stopped at.",
+          "description": "`lf ws ls --json`: live managed Workspaces on this Machine.",
+          "properties": {
+            "kind": {
+              "const": "workspace.list",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/WorkspaceList"
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf run status <run_id> --json`: one Run and every step it took or stopped at.",
           "examples": [
             {
               "kind": "run.get",
@@ -9134,6 +9151,51 @@
           "x-result": {
             "$ref": "#/$defs/Declaration"
           }
+        },
+        {
+          "additionalProperties": false,
+          "description": "Synced per-Skill usage and Task spend, over a half-open UTC date range.",
+          "examples": [
+            {
+              "before": "2026-12-08",
+              "from": "2026-12-01",
+              "kind": "usage.report",
+              "work_id": null
+            }
+          ],
+          "properties": {
+            "before": {
+              "type": "string"
+            },
+            "from": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "usage.report",
+              "type": "string"
+            },
+            "work_id": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "work_id",
+            "from",
+            "before"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/UsageReport"
+          },
+          "x-result-example": null
         },
         {
           "additionalProperties": false,
@@ -9399,7 +9461,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf --cwd <directory> task list --closed --wave <wave> [--after\n<after>]`: one page of a Wave's closed Tasks. Only `closed` lists\nexist; open Tasks are `plan.list`'s.",
+          "description": "One page of a Wave's closed Tasks for the released Desktop. Only `closed` lists\nexist; open Tasks are `plan.list`'s.",
           "properties": {
             "after": {
               "type": [
@@ -15081,6 +15143,57 @@
       ],
       "type": "object"
     },
+    "SkillUsage": {
+      "additionalProperties": false,
+      "properties": {
+        "cost_share": {
+          "description": "Fraction of known total spend, absent when it cannot be computed.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "cost_usd": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "fallbacks": {
+          "description": "Null when no turn has a recorded route.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "skill": {
+          "type": "string"
+        },
+        "tokens": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "turns": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "skill",
+        "turns",
+        "tokens",
+        "fallbacks",
+        "cost_usd",
+        "cost_share"
+      ],
+      "type": "object"
+    },
     "Skipped": {
       "properties": {
         "id": {
@@ -18975,6 +19088,9 @@
               "description": "The graph and where the run set out: `code from implement`.",
               "type": "string"
             },
+            "run_id": {
+              "type": "string"
+            },
             "state": {
               "const": "running",
               "type": "string"
@@ -18985,6 +19101,7 @@
             "issue",
             "run",
             "merges",
+            "run_id",
             "graph_process",
             "log"
           ],
@@ -19396,6 +19513,26 @@
         "started_by",
         "auto",
         "stack_parent"
+      ],
+      "type": "object"
+    },
+    "TaskSpend": {
+      "additionalProperties": false,
+      "properties": {
+        "cost_usd": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "work_id": {
+          "$ref": "#/$defs/WorkId"
+        }
+      },
+      "required": [
+        "work_id",
+        "cost_usd"
       ],
       "type": "object"
     },
@@ -20710,6 +20847,58 @@
       ],
       "type": "object"
     },
+    "UsageReport": {
+      "additionalProperties": false,
+      "description": "Aggregates over one scope and time window. Amounts and shares describe\nknown prices only. Missing prices are never counted as zero.",
+      "properties": {
+        "average_task_cost_usd": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "priced_task_count": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "skills": {
+          "items": {
+            "$ref": "#/$defs/SkillUsage"
+          },
+          "type": "array"
+        },
+        "task_count": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "top_tasks": {
+          "description": "At most ten priced Tasks in descending spend order.",
+          "items": {
+            "$ref": "#/$defs/TaskSpend"
+          },
+          "type": "array"
+        },
+        "total_cost_usd": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "skills",
+        "total_cost_usd",
+        "top_tasks",
+        "average_task_cost_usd",
+        "priced_task_count",
+        "task_count"
+      ],
+      "type": "object"
+    },
     "UsageRollupState": {
       "additionalProperties": false,
       "description": "One Machine's measurement for a UTC day, Work, Skill and agent.\nA zero-turn value retracts a bucket whose attributed turns moved.",
@@ -20728,6 +20917,11 @@
             "number",
             "null"
           ]
+        },
+        "fallback_turns": {
+          "default": 0,
+          "format": "int64",
+          "type": "integer"
         },
         "input_tokens": {
           "format": "int64",
@@ -20749,6 +20943,11 @@
           "format": "int64",
           "type": "integer"
         },
+        "routed_turns": {
+          "default": 0,
+          "format": "int64",
+          "type": "integer"
+        },
         "turn_count": {
           "format": "int64",
           "type": "integer"
@@ -20763,7 +20962,9 @@
         "cache_write_tokens",
         "output_tokens",
         "reasoning_tokens",
-        "cost_usd"
+        "cost_usd",
+        "routed_turns",
+        "fallback_turns"
       ],
       "type": "object"
     },
@@ -22303,6 +22504,21 @@
       ],
       "type": "object"
     },
+    "WorkspaceList": {
+      "additionalProperties": false,
+      "properties": {
+        "workspaces": {
+          "items": {
+            "$ref": "#/$defs/Workspace"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "workspaces"
+      ],
+      "type": "object"
+    },
     "Write": {
       "description": "A typed mutation with the same defaults and effects as its CLI spelling.\nOn the wire each write is a resource-named `kind` (`task.complete`);\n`desktop.*` writes are Desktop's own arrangement state.",
       "oneOf": [
@@ -23060,6 +23276,7 @@
             "log": "/Users/maya/.lf/logs/graph-85c31c1e-850c-4821-878d-55527b6dba46.log",
             "merges": false,
             "run": "code from implement",
+            "run_id": "run_12345678901234567890123456789012",
             "state": "running"
           }
         },
@@ -23100,6 +23317,7 @@
             "log": "/Users/maya/.lf/logs/graph-85c31c1e-850c-4821-878d-55527b6dba46.log",
             "merges": true,
             "run": "code from ship-review",
+            "run_id": "run_12345678901234567890123456789012",
             "state": "running"
           }
         },
@@ -24135,7 +24353,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf graph customize <name>`: copies a builtin Graph into the repository,\nrecording nothing.",
+          "description": "Desktop's compatibility RPC for `lf flow customize <name>`.",
           "properties": {
             "directory": {
               "type": "string"
@@ -24302,7 +24520,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf wt create <name> [--plan] [--persistent] [--stack] --json`.",
+          "description": "`lf ws place <name> [--plan] [--persistent] [--stack] --json`.",
           "examples": [
             {
               "directory": "/repo",

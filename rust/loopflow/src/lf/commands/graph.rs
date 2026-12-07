@@ -74,19 +74,19 @@ pub fn run(
 /// at its breakpoint or at `end`.
 pub fn run_task_graph(cli: &Cli, repo: &Path, binding: Option<&WorkBinding>) -> Result<()> {
     let Some(WorkRef::Task(task)) = binding.map(|binding| &binding.work) else {
-        anyhow::bail!("`lf graph run` carries a Task's Graph; `lf task run` starts it");
+        anyhow::bail!("`lf graph run` carries a Task's Graph; `lf run` starts it");
     };
     let store = block_on(open_graph_store())?;
     store.sqlite.require_task_launch(task)?;
     let row = loopflow_execution::store::task_work::task_graph_row(&store.sqlite, task)?;
     let Some((graph, (start, carrier))) = row.and_then(|row| row.run.map(|run| (row.graph, run)))
     else {
-        anyhow::bail!("the Task is not on a run; `lf task run` starts one");
+        anyhow::bail!("the Task is not on a run; `lf run` starts one");
     };
     let parent = journal::current_parent_lf_process_id();
     anyhow::ensure!(
         parent.as_ref() == Some(&carrier.id),
-        "the Task's run is carried by another `lf task run`; read `lf task status`"
+        "the Task's run is carried by another `lf run`; read `lf work show {task}`"
     );
     print_pipeline_header(&graph.name, &graph.steps);
     execute(
@@ -126,7 +126,7 @@ impl StandaloneContinuation {
         let parked = block_on(open_graph_store())?
             .sqlite
             .parked_graph(run)?
-            .with_context(|| format!("Graph run {run} is not parked at a breakpoint"))?;
+            .with_context(|| format!("Run {run} is not parked at a checkpoint"))?;
         if let Some(next) = parked.continued_by {
             anyhow::bail!("Graph run {run} has already been continued by {next}");
         }
@@ -167,14 +167,14 @@ impl StandaloneContinuation {
     }
 }
 
-/// What `lf graph customize` wrote.
+/// What `lf flow customize` wrote.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, schemars::JsonSchema)]
 pub struct Customized {
     /// The repository file that defines the Graph.
     pub path: std::path::PathBuf,
 }
 
-/// `lf graph customize <name>` in `directory`'s repository.
+/// `lf flow customize <name>` in `directory`'s repository.
 pub fn customize(name: &str, directory: &Path) -> Result<Customized> {
     let repo = loopflow_execution::repo::working_directory_in(directory)?;
     Ok(Customized {
@@ -182,22 +182,42 @@ pub fn customize(name: &str, directory: &Path) -> Result<Customized> {
     })
 }
 
-pub fn show(name: &str, repo: &Path) -> Result<()> {
-    let graph = loopflow_execution::graph::load_authored_graph(name, repo)?;
-    let items = compile_graph(&graph, repo)?;
-    for line in render_pipeline_lines(&items) {
-        println!("{line}");
+pub fn show(name: &str, repo: &Path, json: bool) -> Result<()> {
+    use loopflow_execution::error::LoadError;
+    let error = |error| match error {
+        LoadError::GraphNotFound(missing) => {
+            anyhow::anyhow!(
+                "{}",
+                loopflow_execution::task_graph::missing_graph(&missing, repo)
+            )
+        }
+        other => other.into(),
+    };
+    if json {
+        let entry =
+            loopflow_execution::graph::compiled::graph_catalog_entry(name, repo).map_err(error)?;
+        println!("{}", serde_json::to_string(&entry)?);
+    } else {
+        let graph = loopflow_execution::graph::load_authored_graph(name, repo).map_err(error)?;
+        let items = compile_graph(&graph, repo)?;
+        for line in render_pipeline_lines(&items) {
+            println!("{line}");
+        }
     }
     Ok(())
 }
 
-/// `lf graph list [--json]` — Graph definitions with the topology each would capture.
+/// `lf flow list [--json]` — Flow definitions with the topology each would capture.
 pub fn list(repo: &Path, json: bool) -> Result<()> {
     let catalog = loopflow_execution::graph::compiled::graph_catalog(repo)?;
     if json {
         println!("{}", serde_json::to_string(&catalog)?);
         return Ok(());
     }
+    println!(
+        "# reading {}/",
+        loopflow_execution::graph::flow_directory(repo)
+    );
     for line in catalog_lines(&catalog) {
         println!("{line}");
     }
@@ -239,7 +259,7 @@ enum TaskRunStopped {
     #[error("the run of {run} failed {TASK_RUN_ATTEMPTS} times with the same error; this Task run stops here: {cause}")]
     Repeated { run: String, cause: String },
     #[error(
-        "the run of {run} stopped before any agent started, and `lf work run {issue}` starts it again there: {cause}"
+        "the run of {run} stopped before any agent started, and `lf run {issue}` starts it again there: {cause}"
     )]
     Unlaunched {
         issue: String,
@@ -247,7 +267,7 @@ enum TaskRunStopped {
         cause: String,
     },
     #[error(
-        "the run of {run} stopped after a provider refusal at {step}: {cause}; `lf work run {issue}` starts the run again at it"
+        "the run of {run} stopped after a provider refusal at {step}: {cause}; `lf run {issue}` starts the run again at it"
     )]
     Limit {
         issue: String,
@@ -558,6 +578,21 @@ fn carry_placed_task(cli: &Cli, task: Task, start: TaskRunStart, json: bool) -> 
         }
         Ok(())
     };
+    let announce_running = |run, merges, graph_process: LfProcessId, log| {
+        let store = block_on(open_graph_store())?;
+        let run_id = store
+            .sqlite
+            .run_id_for_attempt(&graph_process)?
+            .context("the registered attempt must belong to a Run")?;
+        announce(&TaskRun::Running {
+            issue: issue.clone(),
+            run,
+            merges,
+            run_id,
+            graph_process,
+            log,
+        })
+    };
     let (step, merges, cursor) = match start {
         TaskRunStart::Run {
             step,
@@ -570,28 +605,21 @@ fn carry_placed_task(cli: &Cli, task: Task, start: TaskRunStart, json: bool) -> 
             merges,
             graph_process,
         } => {
-            return announce(&TaskRun::Running {
-                log: Some(loopflow_execution::process::launch_log::graph_log_path(
-                    graph_process.as_str(),
-                )),
-                issue,
-                run,
-                merges,
-                graph_process,
-            })
+            let log =
+                loopflow_execution::process::launch_log::graph_log_path(graph_process.as_str());
+            return announce_running(run, merges, graph_process, Some(log));
         }
         TaskRunStart::Ended => return announce(&TaskRun::Ended { issue }),
     };
     // This process carries the run; its Graph process writes where the
     // Task stopped. A run that never arrives leaves the Task to start it again.
     run_task_graph_for(cli, &task, &step, cursor, &mut |graph, log| {
-        announce(&TaskRun::Running {
-            issue: issue.clone(),
-            run: step.clone(),
+        announce_running(
+            step.clone(),
             merges,
-            graph_process: graph.clone(),
-            log: log.map(Path::to_path_buf),
-        })
+            graph.clone(),
+            log.map(Path::to_path_buf),
+        )
     })?;
     Ok(loopflow_execution::ops::task::task_run_finished(&task)?)
 }
@@ -941,7 +969,7 @@ fn render_pipeline_lines(items: &[ConcreteStep]) -> Vec<String> {
         match item {
             ConcreteStep::Skill(skill) => lines.push(format!("{}{suffix}", skill.skill.name)),
             ConcreteStep::Breakpoint(stop) => {
-                lines.push(format!("breakpoint: {}{suffix}", stop.name))
+                lines.push(format!("checkpoint: {}{suffix}", stop.name))
             }
             ConcreteStep::Command(command) => lines.push(command.item.to_string()),
             ConcreteStep::Xor(branch) => lines.extend(render_branch_lines(branch)),
@@ -1290,7 +1318,7 @@ impl RunningGraph<'_> {
     ) -> Result<(String, String)> {
         let mut text = self.breakpoint_review(step, &cursor)?;
         let (body, leaf) = cursor.current_body(self.steps);
-        text.push_str(&format!("\nPresent the result, links, proposed next action and questions in this conversation. Discuss questions here. When the person chooses, continue with `lf task run --at-arrival {carrier} --reason <their-reply-and-selected-option>`."));
+        text.push_str(&format!("\nPresent the result, links, proposed next action and questions in this conversation. Discuss questions here. When the person chooses, continue with `lf run --at-arrival {carrier} --reason <their-reply-and-selected-option>`."));
         if return_target(body, leaf.index).is_some() {
             text.push_str(
                 " To change the loop decision, include `--decision advance` or `--decision iterate`.",
@@ -1628,7 +1656,7 @@ impl SkillExecutor for &RunningGraph<'_> {
             .sqlite
             .park_graph(&self.process, &serde_json::to_string(&checkpoint)?)?;
         eprintln!("{review}");
-        eprintln!("Continue with `lf graph continue {}`.", self.process);
+        eprintln!("Continue with `lf run continue {}`.", self.process);
         let (body, leaf) = cursor.current_body(self.steps);
         if return_target(body, leaf.index).is_some() {
             eprintln!(
@@ -2114,7 +2142,7 @@ mod tests {
         let items = loopflow_execution::graph::compile_graph(&graph, repo.path()).unwrap();
         assert!(render_pipeline_lines(&items)
             .iter()
-            .any(|line| line.contains("explore → breakpoint: after-review_choice")));
+            .any(|line| line.contains("explore → checkpoint: after-review_choice")));
 
         let research = loopflow_execution::graph::load_graph("research", repo.path()).unwrap();
         let research_items =
@@ -2123,7 +2151,7 @@ mod tests {
             render_pipeline_lines(&research_items),
             vec![
                 "research".to_string(),
-                "breakpoint: after-research (returns to research)".to_string(),
+                "checkpoint: after-research (returns to research)".to_string(),
             ]
         );
     }

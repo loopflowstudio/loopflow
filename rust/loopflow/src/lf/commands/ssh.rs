@@ -90,6 +90,7 @@ pub(super) fn run_with_io(
             cmd: crate::lf::SessionCommand::Card { .. }
                 | crate::lf::SessionCommand::List(_)
                 | crate::lf::SessionCommand::Resume { .. }
+                | crate::lf::SessionCommand::Move { .. }
                 | crate::lf::SessionCommand::New { .. }
                 | crate::lf::SessionCommand::Bind { .. }
         }) | Some(crate::lf::Commands::Task {
@@ -104,6 +105,8 @@ pub(super) fn run_with_io(
                 | crate::lf::TaskCommand::Diff { .. }
                 | crate::lf::TaskCommand::Changes { .. }
                 | crate::lf::TaskCommand::Show { .. }
+                | crate::lf::TaskCommand::Spend { .. }
+                | crate::lf::TaskCommand::Pane { .. }
                 | crate::lf::TaskCommand::Detail { .. }
                 | crate::lf::TaskCommand::Save { .. }
                 | crate::lf::TaskCommand::Create(crate::lf::TaskCreateArgs { run: false, .. })
@@ -257,7 +260,11 @@ pub(super) fn run_with_io(
         .map(|(name, value)| (name.as_str(), value.as_str()))
         .collect();
     let mut cmd = vec!["lf".to_string()];
-    if cli.repository.is_none() {
+    if !lf_args
+        .iter()
+        .take_while(|arg| arg.as_str() != "--")
+        .any(|arg| arg == "--repo-id" || arg.starts_with("--repo-id="))
+    {
         if let Some(repository) = &repository {
             cmd.extend(["--repo-id".into(), repository.to_string()]);
         }

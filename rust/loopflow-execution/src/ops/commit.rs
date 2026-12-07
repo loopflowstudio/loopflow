@@ -326,6 +326,7 @@ pub(crate) fn message_launch(
         cwd: Some(repo.to_path_buf()),
         yolo: config.yolo,
         fallback_agents,
+        fallback_reason: crate::agent::selection_fallback(&config, &agent)?,
         ..AgentConfig::new(agent)
     })
 }

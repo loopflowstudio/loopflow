@@ -85,7 +85,7 @@ struct WorkAdmissionVerticalSliceTests {
                     #expect(error.code == .conflict)
                     if id != request.requestId {
                         #expect(error.message.contains(recovered.runId.rawValue))
-                        #expect(error.message.contains("lf work run"))
+                        #expect(error.message.contains("lf run"))
                     }
                 }
             }

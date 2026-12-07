@@ -787,11 +787,11 @@ fn work_name_sets_area_membership_and_can_be_reused() {
     run(&["work", "update", "platform/sync/check", "--name", "none"]);
     assert_eq!(row(id)["section"], "backlog");
     run(&["work", "checkout", id, "--json"]);
-    let owned = row(id)["runtime"]["owner"].clone();
+    let owned = row(id)["owner"].clone();
     assert!(owned.is_object());
     run(&["work", "update", id, "--name", "check"]);
     assert_eq!(row(id)["section"], "working");
-    assert_eq!(row(id)["runtime"]["owner"], owned);
+    assert_eq!(row(id)["owner"], owned);
     assert!(matches!(
         mirror(id),
         Err(rusqlite::Error::QueryReturnedNoRows)
@@ -859,14 +859,6 @@ fn work_filing_and_checkout_use_work_wording() {
         assert!(
             !output.status.success() && error.contains(expected),
             "{args:?}: {error}"
-        );
-    }
-    let help = run(&["wave", "--help"]);
-    let help = help.as_str().unwrap();
-    for alias in ["list --named", "status", "show", "sync"] {
-        assert!(
-            help.contains(&format!("Alias for `lf work {alias}`")),
-            "{help}"
         );
     }
     let checkout = run(&["work", "checkout", id]);
@@ -1080,7 +1072,7 @@ fn public_local_planning_survives_restart_with_generated_identity() {
     let read_comments = lf(
         repo.path(),
         home.path(),
-        &["task", "show", identity.as_str(), "--json"],
+        &["task", "pane", identity.as_str(), "--json"],
     )["comments"]
         .clone();
     assert_eq!(read_comments, comments);
@@ -1173,10 +1165,10 @@ fn public_local_task_places_and_runs_without_a_planning_provider() {
     let repo = TestRepo::new();
     let home = tempfile::tempdir().unwrap();
     repo.create_file(
-        ".lf/graphs/proof.yaml",
-        "- cmd: graph show proof\n- breakpoint: demo\n- cmd: graph show proof\n",
+        ".lf/flows/proof.yaml",
+        "- cmd: flow show proof\n- checkpoint: demo\n- cmd: flow show proof\n",
     );
-    let definition = repo.path().join(".lf/graphs/proof.yaml");
+    let definition = repo.path().join(".lf/flows/proof.yaml");
     repo.stage_all();
     repo.commit("Fixture graph");
     assert!(Command::new("git")
@@ -1212,9 +1204,9 @@ fn public_local_task_places_and_runs_without_a_planning_provider() {
         .iter()
         .find(|entry| entry["name"] == "proof")
         .unwrap();
-    assert_eq!(committed["source"], ".lf/graphs/proof.yaml");
+    assert_eq!(committed["source"], ".lf/flows/proof.yaml");
     assert!(committed["unavailable"].is_null());
-    let source = lf(repo.path(), home.path(), &["graph", "customize", "proof"]);
+    let source = lf(repo.path(), home.path(), &["flow", "customize", "proof"]);
     assert_eq!(
         Path::new(source.as_str().unwrap().trim())
             .canonicalize()
@@ -2316,7 +2308,7 @@ fn task_selectors_use_repository_scope_and_preserve_exact_identity_through_alias
     let foreign_read = command(
         first.path(),
         home.path(),
-        &["task", "show", foreign, "--json"],
+        &["task", "pane", foreign, "--json"],
     )
     .output()
     .unwrap();
@@ -2350,7 +2342,7 @@ fn task_selectors_use_repository_scope_and_preserve_exact_identity_through_alias
     let missing = command(
         first.path(),
         home.path(),
-        &["task", "show", "MISSING-1", "--json"],
+        &["task", "pane", "MISSING-1", "--json"],
     )
     .output()
     .unwrap();
@@ -2995,7 +2987,7 @@ fn waveless_task_lifecycle() {
     assert_eq!(counts, (1, 0, 0));
     let listed = lf(repo.path(), home.path(), &["task", "list", "--json"]);
     assert_eq!(listed[0]["task"]["id"], id);
-    assert_eq!(listed[0]["graph_name"], "proof");
+    assert!(listed[0]["execution"].is_null());
     let placed = lf(repo.path(), home.path(), &["checkout", id, "--json"]);
     let before = run_until_waiting(repo.path(), home.path(), &["task", "run", id], id);
     assert_eq!(before["position"]["step"], "review");
@@ -3026,7 +3018,7 @@ fn waveless_task_lifecycle() {
     );
     let detached = lf(repo.path(), home.path(), &["task", "list", "--json"]);
     assert_eq!(detached[0]["task"]["id"], id);
-    assert!(detached[0]["task"]["area_id"].is_null());
+    assert_eq!(detached[0]["task"]["parent_id"], created["parent_id"]);
     lf(repo.path(), home.path(), &["task", "complete", id]);
     assert_eq!(
         lf(repo.path(), home.path(), &["desktop", "task", id, "--json"])["execution"]["status"],
@@ -3094,8 +3086,6 @@ fn unconfigured_repository_runs_tasks_on_the_builtin_code_graph() {
     )["task"]
         .clone();
     let id = created["id"].as_str().unwrap();
-    let listed = lf(repo.path(), home.path(), &["task", "list", "--json"]);
-    assert_eq!(listed[0]["graph_name"], "code");
     let shown = run_until_waiting(repo.path(), home.path(), &["task", "run", id], id);
     assert_eq!(shown["name"], "code");
     assert_eq!(shown["position"]["step"], "after-ship-review");

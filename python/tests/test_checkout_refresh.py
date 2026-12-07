@@ -166,7 +166,7 @@ def test_worktree_refresh_preserves_local_main(
     upstream = _advance(author, "upstream.txt")
     output = _run(main, str(LF), "wt", *command, env=env)
     if command[0] == "list":
-        assert isinstance(json.loads(output), list)
+        assert isinstance(json.loads(output)["workspaces"], list)
     for sha in [local, upstream]:
         _run(main, "git", "merge-base", "--is-ancestor", sha, "HEAD")
     assert _run(main, "git", "show", ":local.txt") == "staged"

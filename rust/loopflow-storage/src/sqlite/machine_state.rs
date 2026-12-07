@@ -98,6 +98,15 @@ pub(super) fn workspace_facts_in(
 }
 
 impl SqliteStore {
+    pub fn live_workspace_facts(&self) -> StoreResult<Vec<WorkspaceFacts>> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.savepoint()?;
+        super::workspaces::all_live_workspaces_in(&tx)?
+            .into_iter()
+            .map(|workspace| workspace_facts_in(&tx, workspace))
+            .collect()
+    }
+
     /// `also` adds Works known to the caller, such as those with a live Session.
     pub fn machine_facts(&self, also: &[TaskId]) -> StoreResult<MachineFacts> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
@@ -261,7 +270,22 @@ mod tests {
             Some(7)
         );
         assert!(loose.primary_run_id.is_none());
-        let scans = crate::query_plans::growing_scans(&store, &statements);
+        let mut listed = Vec::new();
+        let list_statements = crate::query_plans::statements(&store, || {
+            listed = store.live_workspace_facts().unwrap();
+        });
+        let [owned, unowned] = listed.as_slice() else {
+            panic!("only live Workspaces should be listed: {listed:?}");
+        };
+        assert_eq!(owned.workspace.id, carried.workspaces[0].workspace.id);
+        assert_eq!(owned.primary_run_id, carried.workspaces[0].primary_run_id);
+        assert_eq!(unowned.workspace.id, loose.workspace.id);
+        assert_eq!(
+            unowned.pr.as_ref().unwrap().id,
+            loose.pr.as_ref().unwrap().id
+        );
+        let scans =
+            crate::query_plans::growing_scans(&store, &[statements, list_statements].concat());
         assert!(scans.is_empty(), "{scans:#?}");
     }
 }

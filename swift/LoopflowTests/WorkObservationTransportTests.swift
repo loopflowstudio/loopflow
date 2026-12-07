@@ -21,8 +21,8 @@ struct WorkObservationTransportTests {
         let printed = try await ServerClient.write(.graphCustomize(directory: repo.path, name: "code"), location: server.location())
         await server.stop()
         let path = try #require(try JSONSerialization.jsonObject(with: Data(printed.utf8)) as? [String: String])["path"]!
-        let graph = try String(contentsOfFile: path, encoding: .utf8)
-        #expect(graph.contains("graph: build"))
+        let flow = try String(contentsOfFile: path, encoding: .utf8)
+        #expect(flow.contains("flow: build"))
     }
 
     @Test("The server serves a read and ends it on cancel")

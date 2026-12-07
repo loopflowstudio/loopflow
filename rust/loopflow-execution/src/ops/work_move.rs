@@ -129,16 +129,12 @@ impl StoppedRun {
                 .map_err(|error| format!("{error:#}"))
         });
         match started {
-            Ok(crate::engine::task::TaskRun::Running {
-                graph_process,
-                merges,
-                ..
-            }) => {
-                eprintln!("Running on {} as Graph run {graph_process}", self.place);
-                eprintln!("  follow: lf task status {name}");
+            Ok(crate::engine::task::TaskRun::Running { run_id, merges, .. }) => {
+                eprintln!("Running on {} as Run {run_id}", self.place);
+                eprintln!("  follow: lf run status {run_id}");
                 if merges {
                     eprintln!(
-                        "  merges: this run may merge the PR; `lf task auto off {name}` stops it"
+                        "  merges: this run may merge the PR; `lf work auto off {name}` stops it"
                     );
                 }
             }
@@ -154,7 +150,7 @@ impl StoppedRun {
                     .map(|step| format!(" --from '{step}'"))
                     .unwrap_or_default();
                 eprintln!(
-                    "{name} moved, but its Graph did not continue: {error}\n  lf task run {name}{from}"
+                    "{name} moved, but its Graph did not continue: {error}\n  lf run {name}{from}"
                 )
             }
         }

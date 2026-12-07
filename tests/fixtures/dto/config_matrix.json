@@ -1,0 +1,40 @@
+{
+  "scope": "Work (00000000-0000-4000-8000-000000000004)",
+  "window": "30d",
+  "routes": {
+    "aaa-matrix": {
+      "agent": "codex",
+      "source": "Shared project"
+    }
+  },
+  "usage": {
+    "skills": [
+      {
+        "skill": "aaa-matrix",
+        "turns": 2,
+        "tokens": 17,
+        "fallbacks": 1,
+        "cost_usd": 2.5,
+        "cost_share": 1.0
+      },
+      {
+        "skill": "retired-skill",
+        "turns": 2,
+        "tokens": 17,
+        "fallbacks": null,
+        "cost_usd": null,
+        "cost_share": null
+      }
+    ],
+    "total_cost_usd": 2.5,
+    "top_tasks": [
+      {
+        "work_id": "00000000-0000-4000-8000-000000000004",
+        "cost_usd": 2.5
+      }
+    ],
+    "average_task_cost_usd": 2.5,
+    "priced_task_count": 1,
+    "task_count": 1
+  }
+}

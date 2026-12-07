@@ -72,22 +72,24 @@ public struct ChatHeaderControls: View {
                     Text(verbatim: density.rawValue).tag(density)
                 }
             }
-            #if os(macOS)
-            .labelsHidden()
-            #endif
-            if model.session?.interactive == true {
-                Toggle("Live tail", isOn: $model.liveTailEnabled)
-                #if os(macOS)
-                .toggleStyle(.checkbox)
-                .font(Typography.meta)
-                #endif
-            }
             if let destination = model.handoffDestination {
                 Button("Continue on \(destination)") {
                     Task { await model.handoffReading() }
                 }
                 .disabled(!model.canHandoffReading)
             }
+        }
+    }
+}
+
+public struct ChatLiveTailToggle: View {
+    @Bindable private var model: SessionChatModel
+
+    public init(model: SessionChatModel) { self.model = model }
+
+    public var body: some View {
+        if model.session?.interactive == true {
+            Toggle("Live tail", isOn: $model.liveTailEnabled)
         }
     }
 }

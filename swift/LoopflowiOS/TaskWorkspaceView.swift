@@ -369,6 +369,7 @@ struct TaskWorkspaceView: View {
         Menu {
             if let chat {
                 ChatHeaderControls(model: chat.model)
+                ChatLiveTailToggle(model: chat.model)
                 if let target = terminalTarget {
                     Button("Use terminal here") {
                         if terminalTarget == target { terminal.confirm(target) }

@@ -63,7 +63,7 @@ struct SessionTranscriptStreamTests {
         try await peer.preview(["Preview before turning off"], after: tail)
         try await eventually("visible preview", timeout: .seconds(2)) { stream.model.liveTail != nil }
 
-        let toggle = try ChatHeaderControls(model: stream.model).inspect().find(ViewType.Toggle.self)
+        let toggle = try ChatLiveTailToggle(model: stream.model).inspect().find(ViewType.Toggle.self)
         try #require(try toggle.isOn())
         // Keep the standard preference changed only during this main-actor segment.
         let defaults = UserDefaults.standard

@@ -26,7 +26,7 @@ struct SessionChatViewTests {
         _ = try transcript.find(ChatLiveTailRow.self)
         _ = try transcript.find(text: "Committed prose")
         #expect(model.timeline.rows.map(\.id) == [.item(reply.key)])
-        _ = try ChatHeaderControls(model: model).inspect().find(ViewType.Toggle.self)
+        _ = try ChatLiveTailToggle(model: model).inspect().find(ViewType.Toggle.self)
 
         model.apply(reading.failed("Machine unavailable"))
         #expect(try view.inspect().findAll(ChatLiveTailRow.self).isEmpty)

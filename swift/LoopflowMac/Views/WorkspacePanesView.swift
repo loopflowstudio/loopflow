@@ -607,10 +607,16 @@ struct SessionPaneView: View {
             if let key = SessionTranscriptKey(pane: pane, workspace: workspace) {
                 let mode = headlessSession == nil ? transcripts.mode(for: key) : .chat
                 if mode == .chat, !(isFocused && peeking == key), let transcript = transcripts.store(for: key) {
-                    ChatHeaderControls(model: transcript.model)
-                        .pickerStyle(.menu).controlSize(.small)
-                        .buttonStyle(LoopflowButtonStyle())
-                        .fixedSize()
+                    Group {
+                        ChatHeaderControls(model: transcript.model)
+                            .pickerStyle(.menu).labelsHidden()
+                        ChatLiveTailToggle(model: transcript.model)
+                            .toggleStyle(.checkbox)
+                            .font(Typography.meta)
+                    }
+                    .controlSize(.small)
+                    .buttonStyle(LoopflowButtonStyle())
+                    .fixedSize()
                 }
                 if item != nil { sessionModeToggle(key, selected: mode) }
             }

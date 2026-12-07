@@ -1,10 +1,12 @@
 #if os(iOS)
 import SwiftUI
+import UIKit
 
 struct ChatComposerControls: View {
     @Bindable var model: SessionChatModel
     let actions: SessionChatActions
     let canSend: Bool
+    @Environment(\.isEnabled) private var enabled
     @Environment(\.palette) private var palette
     @Environment(\.hardwareKeyboardConnected) private var hardwareKeyboardConnected
     @FocusState private var focused: Bool
@@ -34,7 +36,8 @@ struct ChatComposerControls: View {
                 EmptyView()
             }
         }
-        .onChange(of: model.composeFocus) { _, _ in focused = true }
+        .onChange(of: model.composeFocus) { _, _ in if enabled { focused = true } }
+        .onChange(of: enabled) { _, enabled in if !enabled { focused = false } }
         .onChange(of: focused) { _, focused in
             if !focused { model.continuityController?.composerBlurred() }
         }
@@ -43,7 +46,58 @@ struct ChatComposerControls: View {
     private func submit() { Task { await model.submit(using: actions.steer) } }
 }
 
+/// Check native read-only ranges before accepting a gesture that moves Chat.
+@MainActor
+public enum ChatTranscriptSelection {
+    public static func isActive(in view: UIView?) -> Bool {
+        guard let view, !view.isHidden, view.alpha > 0 else { return false }
+        if view.gestureRecognizers?.contains(where: {
+            $0 is TranscriptLongPress && ($0.state == .began || $0.state == .changed)
+        }) == true { return true }
+        if let text = view as? UITextView, !text.isEditable, selected(text) { return true }
+        for case let display as UITextSelectionDisplayInteraction in view.interactions where display.isActivated {
+            if let input = display.textInput, selected(input) { return true }
+        }
+        return view.subviews.contains { isActive(in: $0) }
+    }
+
+    private static func selected(_ input: any UITextInput) -> Bool {
+        if input is UITextField || (input as? UITextView)?.isEditable == true { return false }
+        return input.selectedTextRange?.isEmpty == false
+    }
+}
+
+/// Pause before UIKit presents its selection or copy menu. UIKit retains its
+/// own gesture and range, and ending the press does not resume auto-follow.
+private final class TranscriptLongPress: UILongPressGestureRecognizer {}
+
+private struct TranscriptSelectionPress: UIGestureRecognizerRepresentable {
+    let began: () -> Void
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> TranscriptLongPress {
+        let press = TranscriptLongPress()
+        press.cancelsTouchesInView = false
+        press.delegate = context.coordinator
+        return press
+    }
+
+    func handleUIGestureRecognizerAction(_ press: TranscriptLongPress, context: Context) {
+        if press.state == .began { began() }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizer(_ gesture: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+    }
+}
+
 extension View {
+    func onTranscriptSelectionPress(_ began: @escaping () -> Void) -> some View {
+        gesture(TranscriptSelectionPress(began: began))
+    }
+
     func chatSelectionCitation(source: ChatItemKey, model: SessionChatModel) -> some View { self }
 }
 #endif

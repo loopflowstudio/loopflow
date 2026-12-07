@@ -129,11 +129,18 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
         try await query.taskDetail(issue: task).currentSession?.id
     }
 
-    /// Attaching fits the terminal to `size`. The Machine attaches wherever the Task runs.
-    func attach(_ terminal: TerminalTarget, task: String, size: TerminalGeometry) async throws -> RemoteAttachment {
+    /// Open the byte stream without taking its grid. The view can close it
+    /// while the attachment handshake is still waiting for the holder.
+    func terminalAttachment(_ terminal: TerminalTarget, task: String,
+                            isCurrent: () -> Bool) async throws -> RemoteAttachment {
         let ticket = try await ticket(terminal, task: task)
+        guard isCurrent() else { throw CancellationError() }
         let carrier = try await openTerminal(savedMachine.endpoint, ticket)
-        return try await RemoteAttachment.open(carrier, size: size)
+        guard isCurrent() else {
+            carrier.close()
+            throw CancellationError()
+        }
+        return RemoteAttachment(carrier)
     }
 
     /// A single-use ticket for the running terminal; `SessionNotRunning` when none runs.
@@ -326,28 +333,27 @@ final class RemoteAttachment {
     private var closed = false
     private var attachDeadline: Task<Void, Never>?
 
-    private init(_ connection: any TerminalCarrier) {
+    init(_ connection: any TerminalCarrier) {
         self.connection = connection
         (writes, outgoing) = AsyncStream.makeStream(bufferingPolicy: .bufferingOldest(64))
     }
 
-    static func open(_ connection: any TerminalCarrier, size: TerminalGeometry) async throws -> RemoteAttachment {
-        let link = RemoteAttachment(connection)
+    func attach(size: TerminalGeometry) async throws {
         do {
-            try await connection.sendBytes(link.attachmentRequest(size))
-            while !link.decoder.ready && !link.decoder.ended {
+            try await connection.sendBytes(attachmentRequest(size))
+            while !decoder.ready && !decoder.ended {
                 let bytes = try await connection.receiveBytes()
-                if let failure = link.failure { throw RegistryQueryError(failure) }
-                link.pendingEvents.append(contentsOf: try link.decoder.receive(bytes))
+                guard !closed else { throw CancellationError() }
+                if let failure { throw RegistryQueryError(failure) }
+                pendingEvents.append(contentsOf: try decoder.receive(bytes))
             }
-            link.attachDeadline?.cancel()
+            attachDeadline?.cancel()
             connection.keepAlive()
-            link.startWriter()
-            link.startHeartbeat()
-            return link
+            startWriter()
+            startHeartbeat()
         } catch {
-            link.close()
-            if let failure = link.failure { throw RegistryQueryError(failure) }
+            close()
+            if let failure { throw RegistryQueryError(failure) }
             throw error
         }
     }

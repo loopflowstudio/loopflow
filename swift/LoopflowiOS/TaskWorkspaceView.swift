@@ -1,24 +1,26 @@
 import Loopflow
 import LoopflowMobile
-import Observation
 import SwiftUI
 
-/// One Task on the phone: where it stands on its Graph and which Machine runs
-/// it, then its Session, Files, Changes and Shell on the Task's Machine.
+/// The Task's two panels share one reading, one files tree and one detail sheet.
 struct TaskWorkspaceView: View {
     let client: RemoteMobileClient
     let feed: TaskFeed
     let task: MobileTask
+    let deck: MobilePanelDeck
+    let width: CGFloat
+    let sheet: MobileSheetStack
+    let terminal: MobileTerminal
+    let showPanel: (MobilePanelDeck.Panel) -> Void
     @Environment(\.theme) private var theme
-    @Environment(\.dismiss) private var dismiss
-    /// The pane chosen here; until then the Session, or Changes before there is one.
-    @State private var chosen: Pane?
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.hardwareKeyboardConnected) private var keyboardConnected
     @State private var confirmingAbandon = false
     @State private var selectedSession: TaskSession?
-    @State private var showingAllSessions = false
-    @State private var takeover = TerminalTakeover()
     @State private var terminalDrafts: [String: String] = [:]
     @State private var outline: WorkflowOutline?
+    @State private var checkoutPane = CheckoutPane.changes
+    @State private var openedFiles = false
     @State private var shellDraft = ""
     /// The Task as the Machine last read it.
     @State private var reading = Loaded<Reading>.loading
@@ -26,28 +28,23 @@ struct TaskWorkspaceView: View {
     /// The conversation the Machine running the Task names, when the list's row named none.
     @State private var begun: String?
     @State private var files: TaskFilesTree
-    @Environment(\.scenePhase) private var scenePhase
 
-    init(client: RemoteMobileClient, feed: TaskFeed, task: MobileTask) {
+    init(client: RemoteMobileClient, feed: TaskFeed, task: MobileTask, deck: MobilePanelDeck, width: CGFloat,
+         sheet: MobileSheetStack, terminal: MobileTerminal, showPanel: @escaping (MobilePanelDeck.Panel) -> Void) {
         self.client = client
         self.feed = feed
         self.task = task
+        self.deck = deck
+        self.width = width
+        self.sheet = sheet
+        self.terminal = terminal
+        self.showPanel = showPanel
         _files = State(initialValue: TaskFilesTree(client: client, issue: task.id))
     }
 
-    enum Pane: String, CaseIterable, Identifiable {
-        case session = "Session", files = "Files", changes = "Changes", shell = "Shell"
+    private enum CheckoutPane: String, CaseIterable, Identifiable {
+        case changes = "Changes", files = "Files", shell = "Shell"
         var id: Self { self }
-    }
-
-    @Observable @MainActor fileprivate final class TerminalTakeover {
-        enum Mode: Equatable {
-            case chat
-            case confirming(String)
-            case terminal(String)
-        }
-
-        var mode = Mode.chat
     }
 
     private var primarySession: String? { task.primarySession ?? begun }
@@ -59,71 +56,118 @@ struct TaskWorkspaceView: View {
     private var sessionSeed: TranscriptSession? {
         (taskSessions.first { $0.id == session } ?? selectedSession)?.transcriptSession
     }
-    private var pane: Pane { chosen ?? (session == nil ? .changes : .session) }
     private var sessionStream: SessionTranscriptStream? {
-        guard pane == .session, let session else { return nil }
-        return feed.sessionChats.stream(for: session, task: task.id)
+        session.map { feed.sessionChats.stream(for: $0, task: task.id) }
     }
+
+    private var sheetStream: SessionTranscriptStream? {
+        sheet.shownSession.map { feed.sessionChats.stream(for: $0.id, task: task.id) }
+    }
+
     private var terminalTarget: String? {
         guard let stream = sessionStream, sessionSeed?.isHeadless != true,
               stream.model.session?.isHeadless != true else { return nil }
         return stream.sessionID
     }
-    private var terminalSession: String? {
-        guard let target = terminalTarget, takeover.mode == .terminal(target) else { return nil }
-        return target
-    }
+
+    private var inSheet: Bool { sheet.top != nil }
+    private var checkoutSelection: CheckoutPane { terminal.link?.target == .shell ? .shell : checkoutPane }
 
     var body: some View {
         let current = patchedReading
-        let chat = terminalSession == nil ? sessionStream : nil
-        VStack(spacing: 0) {
-            if let (reading, row, actions) = current, feed.pendingChanges.acceptsChanges {
-                header(reading, row, actions)
+        ZStack {
+            VStack(spacing: 0) {
+                panelHeader(.chat, reading: current)
+                chatPanel
             }
-            Picker("View", selection: Binding(get: { pane }, set: {
-                if $0 != .session { takeover.mode = .chat }
-                chosen = $0
-            })) {
-                ForEach(Pane.allCases) { Text($0.rawValue).tag($0) }
+            .background(theme.palette.background)
+            .mobilePanel(.chat, in: deck, width: width, covered: inSheet)
+
+            VStack(spacing: 0) {
+                panelHeader(.checkout, reading: current)
+                checkoutPanel
             }
-            .pickerStyle(.segmented)
-            .padding(.horizontal, Spacing.lg)
-            .padding(.vertical, Spacing.sm)
-            content
+            .background(theme.palette.background)
+            .mobilePanel(.checkout, in: deck, width: width, covered: inSheet)
         }
-        .background(theme.palette.background)
-        .navigationTitle(task.title)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if let (_, row, actions) = current {
-                ToolbarItem(placement: .topBarTrailing) {
-                    metadata(row, actions)
-                }
+        .sheet(isPresented: Binding(get: { inSheet }, set: { if !$0 { sheet.dismissAll() } })) {
+            MobileSheetContainerView(stack: sheet) { page in
+                sheetPage(page)
             }
         }
-        .sheet(isPresented: $showingAllSessions) { sessionPicker.allSessions }
-        .overlay { NoticeView(center: feed.notices) }
         .confirmationDialog("Use terminal here?", isPresented: confirmingTerminal, titleVisibility: .visible,
-                            presenting: sessionToConfirm) { target in
+                            presenting: terminal.confirming) { target in
             Button("Open terminal") {
-                guard terminalTarget == target else { return }
-                Perf.opening(task.id)
-                takeover.mode = .terminal(target)
+                guard deck.resting == .chat, terminalTarget == target else { return }
+                terminal.open(.session(target), client: client, task: task)
             }
-            Button("Cancel", role: .cancel) { takeover.mode = .chat }
+            Button("Cancel", role: .cancel, action: terminal.close)
         } message: { _ in
             Text("Opening the terminal takes over the held terminal’s grid size while active.")
         }
-        // A file pushed over Chat doesn't change the selected pane.
-        .onChange(of: chat?.sessionID, initial: true) {
-            feed.sessionChats.show(deck: chat, sheet: nil)
+        .confirmationDialog("Abandon \(current?.1.task.identifier ?? task.id)?", isPresented: $confirmingAbandon,
+                            presenting: current?.1) { row in
+            Button("Abandon Task", role: .destructive) {
+                let issue = row.task.identifier
+                feed.change(.abandon(task: issue), issue: issue, verb: "abandoned",
+                            write: .taskAbandon(directory: row.task.repo, issue: issue))
+            }
+        } message: { _ in
+            Text("Cancels the Task, closes its PRs and deletes its branches.")
+        }
+        .onChange(of: [session, sheet.shownSession?.id], initial: true) {
+            feed.sessionChats.show(deck: sessionStream, sheet: sheetStream)
+        }
+        .onChange(of: begun) { _, begun in
+            if begun != nil, deck.allowsHitTesting(.checkout), checkoutSelection == .changes, !inSheet {
+                showPanel(.chat)
+            }
+        }
+        .onChange(of: terminalTarget) { _, target in
+            if case .session(let open) = terminal.link?.target, open != target { terminal.close() }
         }
         .task(id: scenePhase == .active) {
             guard scenePhase == .active else { return }
             async let files: Void = files.follow()
             await watchTask()
             await files
+        }
+        .task(id: current?.0.work.graph == nil ? current?.1.graphName : nil) {
+            outline = nil
+            if let (_, row, _) = current, current?.0.work.graph == nil, let name = row.graphName {
+                let catalog = try? await client.query.graphCatalog(cwd: row.task.repo)
+                if !Task.isCancelled { outline = catalog?.first { $0.name == name }?.workflow }
+            }
+        }
+    }
+
+    private func panelHeader(_ panel: MobilePanelDeck.Panel, reading: (Reading, RoadmapTask, TaskActions)?) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: Spacing.xs) {
+                Button {
+                    showPanel(panel == .chat ? .list : .chat)
+                } label: {
+                    Image(systemName: "chevron.left").frame(minWidth: HitTarget.touch, minHeight: HitTarget.touch)
+                }
+                .accessibilityLabel(panel == .chat ? "Task list" : "Chat")
+                Text(task.title)
+                    .font(Typography.textStrong)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityAddTraits(.isHeader)
+                if panel == .chat {
+                    Button {
+                        showPanel(.checkout)
+                    } label: {
+                        Image(systemName: "folder").frame(minWidth: HitTarget.touch, minHeight: HitTarget.touch)
+                    }
+                    .accessibilityLabel("Checkout")
+                }
+                if let (_, row, actions) = reading { metadata(row, actions) }
+            }
+            .padding(.horizontal, Spacing.xs)
+            Divider()
+            if let (_, row, actions) = reading, feed.pendingChanges.acceptsChanges { header(row, actions) }
         }
     }
 
@@ -135,18 +179,11 @@ struct TaskWorkspaceView: View {
         return (reading, row, actions)
     }
 
-    private var sessionToConfirm: String? {
-        guard let target = terminalTarget, takeover.mode == .confirming(target) else { return nil }
-        return target
-    }
-
     private var confirmingTerminal: Binding<Bool> {
-        Binding(get: { sessionToConfirm != nil }, set: { presented in
-            if !presented, sessionToConfirm != nil { takeover.mode = .chat }
-        })
+        Binding(get: { terminal.confirming != nil }, set: { if !$0, terminal.confirming != nil { terminal.close() } })
     }
 
-    private func header(_ reading: Reading, _ row: RoadmapTask, _ actions: TaskActions) -> some View {
+    private func header(_ row: RoadmapTask, _ actions: TaskActions) -> some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
             if let machine = remoteMachine {
                 Label("On \(machine)", systemImage: "desktopcomputer")
@@ -164,13 +201,6 @@ struct TaskWorkspaceView: View {
         .padding(.horizontal, Spacing.sm)
         .padding(.vertical, Spacing.xs)
         .overlay(alignment: .bottom) { Rectangle().fill(theme.palette.border).frame(height: 1) }
-        .task(id: reading.work.graph == nil ? row.graphName : nil) {
-            outline = nil
-            if reading.work.graph == nil, let name = row.graphName {
-                let catalog = try? await client.query.graphCatalog(cwd: row.task.repo)
-                if !Task.isCancelled { outline = catalog?.first { $0.name == name }?.workflow }
-            }
-        }
     }
 
     /// What a Machine read of one Task: its work (the Graph it took up and
@@ -266,11 +296,6 @@ struct TaskWorkspaceView: View {
                     change(.auto(task: issue, on: true), "put on auto", .taskAutoOn(directory: directory, issue: issue))
                 }
             }, complete: { feed.complete(issue: issue, directory: directory) })
-            .confirmationDialog("Abandon \(issue)?", isPresented: $confirmingAbandon) {
-                Button("Abandon Task", role: .destructive) { change(.abandon(task: issue), "abandoned", .taskAbandon(directory: directory, issue: issue)) }
-            } message: {
-                Text("Cancels the Task, closes its PRs and deletes its branches.")
-            }
     }
 
     private func run(_ row: RoadmapTask, from step: String?, arrival: String? = nil) {
@@ -323,7 +348,7 @@ struct TaskWorkspaceView: View {
                 }
             }
             if let wave = row.task.areaId {
-                Button("Open owning Wave") { feed.wave = wave; dismiss() }
+                Button("Open owning Wave") { feed.wave = wave; showPanel(.list) }
             }
             Button("Copy Task ID") { UIPasteboard.general.string = row.task.identifier }
             if let link = row.reference.issueUrl {
@@ -333,7 +358,7 @@ struct TaskWorkspaceView: View {
                 Button("Copy branch") { UIPasteboard.general.string = branch }
             }
             if let pr = row.pr?.publication?.github { Link("Open PR #\(pr.number)", destination: pr.url) }
-            sessionPicker
+            TaskSessionPicker(sessions: taskSessions, sheet: sheet, open: openSession)
         } label: {
             Image(systemName: "ellipsis")
         }
@@ -342,14 +367,10 @@ struct TaskWorkspaceView: View {
         .accessibilityIdentifier("task-metadata-menu")
     }
 
-    private var sessionPicker: TaskSessionPicker {
-        TaskSessionPicker(sessions: taskSessions, showingAll: $showingAllSessions, open: openSession)
-    }
-
     private func openSession(_ session: TaskSession) {
-        if self.session != session.id { takeover.mode = .chat }
+        if self.session != session.id { terminal.close() }
         selectedSession = session.id == primarySession ? nil : session
-        chosen = .session
+        showPanel(.chat)
     }
 
     private func move(_ row: RoadmapTask, to wave: String?) {
@@ -366,54 +387,113 @@ struct TaskWorkspaceView: View {
         return lastRow?.reference.workspace?.machineLabel ?? id
     }
 
-    @ViewBuilder private var content: some View {
-        switch pane {
-        case .session:
-            if let stream = sessionStream {
-                sessionPane(stream).id(stream.sessionID)
-            } else {
-                StateView("No conversation yet", sentence: "Run the Task to start one.")
+    private var chatPanel: some View {
+        let raw = deck.resting == .chat && terminal.link?.target != .shell ? terminal.link : nil
+        return ZStack {
+            Group {
+                if let stream = sessionStream {
+                    chat(stream, seed: sessionSeed, allowTerminal: true).id(stream.sessionID)
+                } else {
+                    StateView("No conversation yet", sentence: "Run the Task to start one.")
+                }
             }
-        case .files:
-            TaskFilesTreeView(client: client, task: task, tree: files, path: "")
-        case .changes:
-            TaskChangesView(client: client, task: task, machine: workspace?.machineId)
-        case .shell:
-            TerminalView(client: client, task: task, target: .shell, draft: $shellDraft) { chosen = .changes }
+            .opacity(raw == nil ? 1 : 0)
+            .allowsHitTesting(raw == nil)
+            .accessibilityHidden(raw != nil)
+            .disabled(raw != nil || inSheet || deck.resting != .chat)
+            .environment(\.hardwareKeyboardConnected, keyboardConnected && raw == nil && !inSheet && deck.resting == .chat)
+
+            if let raw, case .session(let session) = raw.target {
+                VStack(spacing: 0) {
+                    Button("Back to Chat", action: terminal.close)
+                        .buttonStyle(LoopflowButtonStyle())
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .padding(.horizontal, Spacing.md)
+                    Divider()
+                    TerminalView(link: raw, draft: Binding(
+                        get: { terminalDrafts[session] ?? "" }, set: { terminalDrafts[session] = $0 }
+                    )) {
+                        checkoutPane = .changes
+                        showPanel(.checkout)
+                    }
+                }
+            }
         }
     }
 
-    @ViewBuilder private func sessionPane(_ stream: SessionTranscriptStream) -> some View {
-        if let session = terminalSession {
-            VStack(spacing: 0) {
-                Button("Back to Chat") { takeover.mode = .chat }
-                    .buttonStyle(LoopflowButtonStyle())
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .padding(.horizontal, Spacing.md)
-                Divider()
-                TerminalView(client: client, task: task, target: .session(session), draft: Binding(
-                    get: { terminalDrafts[session] ?? "" }, set: { terminalDrafts[session] = $0 }
-                )) {
-                    takeover.mode = .chat
-                    chosen = .changes
+    private var checkoutPanel: some View {
+        VStack(spacing: 0) {
+            Picker("Checkout", selection: Binding(get: { checkoutSelection }, set: { pane in
+                if pane == .shell { terminal.open(.shell, client: client, task: task) }
+                else {
+                    terminal.close()
+                    checkoutPane = pane
+                    if pane == .files { openedFiles = true }
+                }
+            })) {
+                ForEach(CheckoutPane.allCases) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, Spacing.lg)
+            .padding(.vertical, Spacing.sm)
+
+            ZStack {
+                TaskChangesView(client: client, task: task, machine: workspace?.machineId, sheet: sheet)
+                    .visibleCheckoutPane(checkoutSelection == .changes)
+                if openedFiles {
+                    TaskFilesTreeView(tree: files, path: "", open: sheet.present)
+                        .visibleCheckoutPane(checkoutSelection == .files)
+                }
+                if deck.resting == .checkout, let link = terminal.link, link.target == .shell {
+                    TerminalView(link: link, draft: $shellDraft) {
+                        terminal.close()
+                        checkoutPane = .changes
+                    }
                 }
             }
-        } else {
-            SessionChatContainerView(client: client, task: task, notices: feed.notices,
-                stream: stream, session: sessionSeed, checkout: workspace?.worktree,
-                directory: lastRow?.task.repo ?? workspace?.worktree,
-                pullRequest: lastRow?.pr?.publication?.github?.url ?? lastRow?.reference.pullRequest?.url,
-                openTerminal: terminalTarget.map { target in
-                    { if terminalTarget == target { takeover.mode = .confirming(target) } }
-                })
         }
+    }
+
+    private func chat(_ stream: SessionTranscriptStream, seed: TranscriptSession?, allowTerminal: Bool = false) -> some View {
+        SessionChatContainerView(task: task, notices: feed.notices, stream: stream, session: seed,
+            checkout: workspace?.worktree, directory: lastRow?.task.repo ?? workspace?.worktree,
+            pullRequest: lastRow?.pr?.publication?.github?.url ?? lastRow?.reference.pullRequest?.url,
+            openTerminal: allowTerminal ? terminalTarget.map { target in
+                { if terminalTarget == target { terminal.confirm(target) } }
+            } : nil, openFile: { path in
+                if inSheet { sheet.push(.fileReference(path: path)) }
+                else { sheet.present(.fileReference(path: path)) }
+            })
+    }
+
+    @ViewBuilder private func sheetPage(_ page: MobileSheetStack.Page) -> some View {
+        switch page {
+        case .fileReference(let path):
+            SessionFileReferenceView(client: client, task: task, sheet: sheet, path: path)
+        case .file(let path):
+            TaskFileView(client: client, task: task, path: path)
+        case .diff(let path):
+            TaskDiffView(client: client, task: task, path: path)
+        case .directory(let path):
+            TaskFilesTreeView(tree: files, path: path, open: sheet.push)
+        case .headlessSessions:
+            HeadlessSessionList(sessions: taskSessions, sheet: sheet)
+        case .headlessSession(let session):
+            if let sheetStream { chat(sheetStream, seed: session.transcriptSession).id(session.id) }
+        }
+    }
+}
+
+private extension View {
+    func visibleCheckoutPane(_ visible: Bool) -> some View {
+        opacity(visible ? 1 : 0).allowsHitTesting(visible).accessibilityHidden(!visible)
     }
 }
 
 /// Keep the Task menu short while giving every recorded headless Session a route to Chat.
 struct TaskSessionPicker: View {
     let sessions: [TaskSession]
-    @Binding var showingAll: Bool
+    let sheet: MobileSheetStack
     let open: (TaskSession) -> Void
 
     var body: some View {
@@ -423,31 +503,29 @@ struct TaskSessionPicker: View {
         }
         if !headless.isEmpty {
             Section("Headless Sessions") {
-                ForEach(headless, content: headlessButton)
-                Button("All Sessions…") { showingAll = true }
+                ForEach(headless) { session in
+                    Button(session.headlessLabel) { sheet.present(.headlessSession(session)) }
+                }
+                Button("All Sessions…") { sheet.present(.headlessSessions) }
             }
         }
     }
+}
 
-    var allSessions: some View {
-        NavigationStack {
-            List(sessions.headlessSessions(), rowContent: headlessButton)
-                .navigationTitle("Headless Sessions")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { showingAll = false }
-                    }
-                }
-        }
-    }
+struct HeadlessSessionList: View {
+    let sessions: [TaskSession]
+    let sheet: MobileSheetStack
 
-    private func headlessButton(_ session: TaskSession) -> some View {
-        Button("\(session.title) · \(session.completedAt == nil ? "Headless" : "Ended")") {
-            open(session)
-            showingAll = false
+    var body: some View {
+        List(sessions.headlessSessions()) { session in
+            Button(session.headlessLabel) { sheet.push(.headlessSession(session)) }
         }
+        .listStyle(.plain)
     }
+}
+
+private extension TaskSession {
+    var headlessLabel: String { "\(title) · \(completedAt == nil ? "Headless" : "Ended")" }
 }
 
 /// Files the Task changed from its base, each opening its diff. It reads
@@ -456,6 +534,7 @@ struct TaskChangesView: View {
     let client: RemoteMobileClient
     let task: MobileTask
     let machine: String?
+    let sheet: MobileSheetStack
     @Environment(\.theme) private var theme
     @State private var changes = Loaded<TaskChangesSnapshot>.loading
     @State private var notStarted = false
@@ -476,8 +555,8 @@ struct TaskChangesView: View {
                 StateView("No changes yet")
             case .value(let changes):
                 List(changes.files) { file in
-                    NavigationLink {
-                        TaskDiffView(client: client, task: task, path: file.path)
+                    Button {
+                        sheet.present(.diff(path: file.path))
                     } label: {
                         VStack(alignment: .leading, spacing: Spacing.xs) {
                             Text((file.path as NSString).lastPathComponent)
@@ -565,8 +644,6 @@ struct TaskFileView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(theme.palette.background)
-        .navigationTitle((path as NSString).lastPathComponent)
-        .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
     }
 
@@ -618,13 +695,6 @@ struct TaskDiffView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(theme.palette.background)
-        .navigationTitle((path as NSString).lastPathComponent)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                NavigationLink("Whole file") { TaskFileView(client: client, task: task, path: path) }
-            }
-        }
         .task { await load() }
     }
 

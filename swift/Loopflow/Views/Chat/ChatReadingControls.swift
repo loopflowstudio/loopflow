@@ -4,6 +4,8 @@ struct ChatFindBar: View {
     let model: SessionChatModel
     let label: String
 
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.hardwareKeyboardConnected) private var hardwareKeyboardConnected
     @FocusState private var focused: Bool
     @Environment(\.palette) private var palette
 
@@ -17,12 +19,13 @@ struct ChatFindBar: View {
             .textFieldStyle(.plain)
             .focused($focused)
             .onKeyPress(keys: [.return]) { key in
+                guard hardwareKeyboardConnected else { return .ignored }
                 model.stepFind(key.modifiers.contains(.shift) ? -1 : 1)
                 return .handled
             }
             .onSubmit { model.stepFind(1) }
             .onKeyPress(.escape) {
-                model.dismissReadingLayer() ? .handled : .ignored
+                hardwareKeyboardConnected && model.dismissReadingLayer() ? .handled : .ignored
             }
             Text(verbatim: label)
                 .font(Typography.meta)
@@ -47,7 +50,10 @@ struct ChatFindBar: View {
         .padding(.horizontal, Spacing.md)
         .padding(.vertical, Spacing.xs)
         .background(palette.surface)
-        .task(id: model.findFocus) { focused = true }
+        .task(id: model.findFocus) { if enabled { focused = true } }
+        #if os(iOS)
+        .onChange(of: enabled) { _, enabled in if !enabled { focused = false } }
+        #endif
     }
 }
 
@@ -55,6 +61,7 @@ struct ChatCommandList: View {
     let commands: [SessionChatCommand]
     let close: () -> Void
 
+    @Environment(\.isEnabled) private var enabled
     @State private var query = ""
     @State private var index = 0
     @FocusState private var focused: Bool
@@ -77,9 +84,9 @@ struct ChatCommandList: View {
                     let matches = filtered
                     if matches.indices.contains(index) { run(matches[index]) }
                 }
-                .onKeyPress(.upArrow) { move(-1); return .handled }
-                .onKeyPress(.downArrow) { move(1); return .handled }
-                .onKeyPress(.escape) { close(); return .handled }
+                .onKeyPress(.upArrow) { keyCommand { move(-1) } }
+                .onKeyPress(.downArrow) { keyCommand { move(1) } }
+                .onKeyPress(.escape) { keyCommand(close) }
                 .padding(Spacing.sm)
             Divider()
             if filtered.isEmpty {
@@ -121,7 +128,16 @@ struct ChatCommandList: View {
         .background(palette.surface, in: RoundedRectangle(cornerRadius: CornerRadius.floating))
         .overlay { RoundedRectangle(cornerRadius: CornerRadius.floating).strokeBorder(palette.borderStrong) }
         .accessibilityAddTraits(.isModal)
-        .task { focused = true }
+        .task { if enabled { focused = true } }
+        #if os(iOS)
+        .onChange(of: enabled) { _, enabled in if !enabled { focused = false } }
+        #endif
+    }
+
+    private func keyCommand(_ action: () -> Void) -> KeyPress.Result {
+        guard hardwareKeyboardConnected else { return .ignored }
+        action()
+        return .handled
     }
 
     private func run(_ command: SessionChatCommand) {

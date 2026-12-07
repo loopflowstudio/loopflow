@@ -343,6 +343,10 @@ public struct SessionChatView: View {
         }
         #if os(iOS)
         .scrollDismissesKeyboard(.interactively)
+        .onTranscriptSelectionPress {
+            userScrolling = false
+            model.setFollowingLatest(false)
+        }
         #endif
         .defaultScrollAnchor(.bottom, for: .initialOffset)
         .scrollPosition($position, anchor: .top)

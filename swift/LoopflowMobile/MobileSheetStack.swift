@@ -26,6 +26,10 @@ public final class MobileSheetStack {
 
     public func present(_ page: Page) { pages = [page] }
     public func push(_ page: Page) { pages.append(page) }
+    public func resolveFileReference(_ path: String, changed: Bool) {
+        guard top == .fileReference(path: path) else { return }
+        pages[pages.count - 1] = changed ? .diff(path: path) : .file(path: path)
+    }
     public func pop() { if canGoBack { pages.removeLast() } }
     public func dismissAll() { pages = [] }
 }

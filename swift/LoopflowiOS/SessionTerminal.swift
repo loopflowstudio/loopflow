@@ -73,12 +73,14 @@ struct SessionTerminal: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> SessionTerminalController {
         let controller = SessionTerminalController(link: link)
         actions.controller = controller
+        controller.hardwareKeyboardConnected = context.environment.hardwareKeyboardConnected
         controller.apply(context.environment.theme)
         controller.loadViewIfNeeded()
         return controller
     }
 
     func updateUIViewController(_ controller: SessionTerminalController, context: Context) {
+        controller.hardwareKeyboardConnected = context.environment.hardwareKeyboardConnected
         controller.apply(context.environment.theme)
     }
 
@@ -95,6 +97,11 @@ struct SessionTerminal: UIViewControllerRepresentable {
 final class SessionTerminalController: UIViewController, UIScrollViewDelegate {
     let link: TerminalLink
     let terminal = GhosttySurfaceView(frame: .zero)
+    var hardwareKeyboardConnected = false {
+        didSet {
+            if !hardwareKeyboardConnected && terminal.isFirstResponder { terminal.resignFirstResponder() }
+        }
+    }
     /// Carries the finger: native scrolling over the terminal's rows, which Ghostty draws.
     private let scroller = UIScrollView()
     private let latest = UIButton(type: .system)
@@ -127,7 +134,11 @@ final class SessionTerminalController: UIViewController, UIScrollViewDelegate {
         scroller.contentInsetAdjustmentBehavior = .never
         scroller.scrollsToTop = false
         scroller.showsHorizontalScrollIndicator = false
-        scroller.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(focusTerminal)))
+        scroller.alwaysBounceVertical = true
+        scroller.keyboardDismissMode = .interactive
+        let tap = UITapGestureRecognizer(target: self, action: #selector(focusTerminal))
+        tap.require(toFail: scroller.panGestureRecognizer)
+        scroller.addGestureRecognizer(tap)
 
         var style = UIButton.Configuration.filled()
         style.title = "Latest"
@@ -197,7 +208,10 @@ final class SessionTerminalController: UIViewController, UIScrollViewDelegate {
 
     func press(_ key: DesktopKey) { terminal.press(usage: key.usage) }
 
-    @objc private func focusTerminal() { terminal.becomeFirstResponder() }
+    @objc func focusTerminal() {
+        guard !fingerScrolling, hardwareKeyboardConnected else { return }
+        terminal.becomeFirstResponder()
+    }
 
     private func render(_ bytes: Data, reset: Bool) {
         if reset { terminal.feed(Data("\u{1b}c".utf8)) }

@@ -1,6 +1,7 @@
 import Foundation
 import Loopflow
 import SwiftUI
+import UIKit
 import ViewInspector
 import XCTest
 @testable import LoopflowiOS
@@ -37,14 +38,30 @@ final class SessionChatTests: XCTestCase {
         XCTAssertEqual(terminalOperations, [])
     }
 
+    func testGestureGateSeesTranscriptSelectionButNotAComposerSelection() {
+        let window = UIView()
+        let text = UITextView()
+        text.text = "Selectable transcript"
+        text.selectedRange = NSRange(location: 0, length: 10)
+        window.addSubview(text)
+
+        XCTAssertFalse(ChatTranscriptSelection.isActive(in: window))
+        text.isEditable = false
+        text.selectedRange = NSRange(location: 0, length: 10)
+        XCTAssertTrue(ChatTranscriptSelection.isActive(in: window))
+        text.selectedRange = NSRange(location: 0, length: 0)
+        XCTAssertFalse(ChatTranscriptSelection.isActive(in: window))
+    }
+
     func testTranscriptFileLinksOpenADiffOrTheWholeFile() async throws {
         let fixture = try await Fixture()
         defer { fixture.forget() }
         let changed = "\(Fixture.checkout)/src/changed.swift:42"
         let unchanged = "\(Fixture.checkout)/src/unchanged.swift"
         try fixture.save(fixture.page(message: "\(changed) and \(unchanged)"))
-        let container = try fixture.workspace.inspect().find(SessionChatContainerView.self).actualView()
-        let chat = try container.inspect().find(SessionChatView.self).actualView()
+        let workspace = fixture.workspace
+        let sheet = workspace.sheet
+        let chat = try workspace.inspect().find(SessionChatView.self).actualView()
         let reply = try chat.inspect().find(text: "\(changed) and \(unchanged)").attributedString()
         let urls = reply.runs.compactMap(\.link)
         XCTAssertEqual(urls.compactMap(MarkdownReference.init(url:)), [
@@ -52,21 +69,24 @@ final class SessionChatTests: XCTestCase {
             .file(path: unchanged, line: nil),
         ])
         let openURL = try chat.body.inspect().vStack().environment(\.openURL)
+        let chrome = MobileSheetContainerView(stack: sheet) { _ in EmptyView() }
 
-        openURL(try XCTUnwrap(urls.first))
-        var destination = try container.body.inspect().vStack().navigationDestination()
-        let diffRoute = try destination.find(SessionFileReferenceView.self).actualView()
-        await diffRoute.load()
-        let diff = try diffRoute.inspect().find(TaskDiffView.self).actualView()
-        XCTAssertEqual(diff.path, "src/changed.swift")
+        try await ViewHosting.host(workspace) {
+            openURL(try XCTUnwrap(urls.first))
+            try await Self.until { sheet.top == .diff(path: "src/changed.swift") }
+            try chrome.inspect().find(button: "Whole file").tap()
+            XCTAssertEqual(sheet.pages, [.diff(path: "src/changed.swift"), .file(path: "src/changed.swift")])
+            try chrome.inspect().find(button: "Back").tap()
+            XCTAssertEqual(sheet.top, .diff(path: "src/changed.swift"))
+            try chrome.inspect().find(button: "Close").tap()
+            XCTAssertNil(sheet.top)
 
-        try destination.set(isPresented: false)
-        openURL(try XCTUnwrap(urls.last))
-        destination = try container.body.inspect().vStack().navigationDestination()
-        let fileRoute = try destination.find(SessionFileReferenceView.self).actualView()
-        await fileRoute.load()
-        let file = try fileRoute.inspect().find(TaskFileView.self).actualView()
-        XCTAssertEqual(file.path, "src/unchanged.swift")
+            openURL(try XCTUnwrap(urls.last))
+            try await Self.until { sheet.top == .file(path: "src/unchanged.swift") }
+            XCTAssertEqual(sheet.pages, [.file(path: "src/unchanged.swift")])
+        }
+        let terminalOperations = await fixture.server.terminalOperations
+        XCTAssertEqual(terminalOperations, [])
     }
 
     func testRestoredSteerResendsFromTheSharedComposerOnlyWhenLive() async throws {
@@ -188,23 +208,32 @@ final class SessionChatTests: XCTestCase {
         let interactive = try session("Task chat", interactive: true)
         let running = try session("Build")
         let ended = try (1...6).map { (index: Int) in try session("Run \(index)", ended: index) }
-        var showingAll = false
+        let sheet = MobileSheetStack()
         var opened: [String] = []
         let picker = TaskSessionPicker(sessions: [interactive, running] + ended.reversed(),
-            showingAll: Binding(get: { showingAll }, set: { showingAll = $0 }), open: { opened.append($0.id) })
+            sheet: sheet, open: { opened.append($0.id) })
         let menu = try picker.inspect()
         let labels = try menu.findAll(ViewType.Button.self).map { try $0.labelView().text().string() }
         XCTAssertEqual(labels, ["Open Task chat", "Build · Headless"]
             + (2...6).reversed().map { "Run \($0) · Ended" } + ["All Sessions…"])
+        try menu.find(button: "Open Task chat").tap()
+        XCTAssertEqual(opened, [interactive.id])
+        XCTAssertNil(sheet.top)
         try menu.find(button: "Build · Headless").tap()
+        XCTAssertEqual(sheet.top, .headlessSession(running))
         try menu.find(button: "Run 6 · Ended").tap()
+        XCTAssertEqual(sheet.top, .headlessSession(ended[5]))
         try menu.find(button: "All Sessions…").tap()
-        XCTAssertTrue(showingAll)
-        let fullList = try picker.allSessions.inspect().find(ViewType.List.self)
+        XCTAssertEqual(sheet.top, .headlessSessions)
+        let fullList = try HeadlessSessionList(sessions: picker.sessions, sheet: sheet).inspect()
         XCTAssertThrowsError(try fullList.find(button: "Open Task chat"))
         try fullList.find(button: "Run 1 · Ended").tap()
-        XCTAssertEqual(opened, [running.id, ended[5].id, ended[0].id])
-        XCTAssertFalse(showingAll)
+        XCTAssertEqual(sheet.pages, [.headlessSessions, .headlessSession(ended[0])])
+        let chrome = MobileSheetContainerView(stack: sheet) { _ in EmptyView() }
+        try chrome.inspect().find(button: "Back").tap()
+        XCTAssertEqual(sheet.top, .headlessSessions)
+        try chrome.inspect().find(button: "Close").tap()
+        XCTAssertNil(sheet.top)
     }
 
     func testHeadlessChatSteersThenBecomesReadOnlyWithoutTakingOverTheTerminal() async throws {
@@ -309,7 +338,12 @@ final class SessionChatTests: XCTestCase {
             }
         }
 
-        @MainActor var workspace: TaskWorkspaceView { TaskWorkspaceView(client: client, feed: feed, task: task) }
+        @MainActor var workspace: TaskWorkspaceView {
+            var deck = MobilePanelDeck()
+            deck.selectTask(hasConversation: true)
+            return TaskWorkspaceView(client: client, feed: feed, task: task, deck: deck, width: 390,
+                                     sheet: MobileSheetStack(), terminal: MobileTerminal(), showPanel: { _ in })
+        }
         @MainActor func forget() { try? feed.forget() }
 
         func save(_ page: SessionTranscriptPage, receivedAt: Date = .now) throws {

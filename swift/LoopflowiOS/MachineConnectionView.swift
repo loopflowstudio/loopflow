@@ -16,7 +16,7 @@ struct MachineConnectionView: View {
         let theme = machineTheme.theme(dark: colorScheme == .dark)
         Group {
             if let client {
-                TaskListView(client: client,
+                MobileDeckView(client: client,
                     machineTheme: machineTheme, onForget: forget, onChangeAddress: { changingAddress = true })
                     .id(client.savedMachine.endpoint)
             } else {

@@ -33,6 +33,13 @@ struct MobilePanelDeckTests {
         #expect(deck.allowsHitTesting(.checkout))
     }
 
+    @Test func listRowsKeepTheirSwipeActionExceptAtTheTrailingEdge() {
+        #expect(!MobilePanelDeck.admitsSwipe(from: .list, startX: 200, width: 390, x: -50, y: 4))
+        #expect(MobilePanelDeck.admitsSwipe(from: .list, startX: 380, width: 390, x: -50, y: 4))
+        #expect(!MobilePanelDeck.admitsSwipe(from: .chat, startX: 390, width: 390, x: 30, y: 70))
+        #expect(!MobilePanelDeck.admitsSwipe(from: .checkout, startX: 200, width: 390, x: -50, y: 4))
+    }
+
     @Test func dragClampsAndPredictionCannotSkipAPanel() {
         var deck = MobilePanelDeck()
         deck.selectTask(hasConversation: true)

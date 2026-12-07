@@ -18,6 +18,18 @@ struct MobileSheetStackTests {
         #expect(stack.top == nil)
     }
 
+    @Test func aResolvedReferenceReplacesItsPageWithoutAddingABackStep() {
+        let stack = MobileSheetStack()
+        stack.present(.fileReference(path: "README.md"))
+        stack.resolveFileReference("a different file", changed: true)
+        #expect(stack.top == .fileReference(path: "README.md"))
+        stack.resolveFileReference("README.md", changed: true)
+        #expect(stack.pages == [.diff(path: "README.md")])
+        stack.push(.file(path: "README.md"))
+        stack.pop()
+        #expect(stack.top == .diff(path: "README.md"))
+    }
+
     @Test func onlyTheTopPageShowsAChildConversation() throws {
         let child = try JSONDecoder().decode(TaskSession.self, from: Data("""
             {"id":"child","title":"Review","interactive":false,"graph_lf_process_id":null,"completed_at":null}

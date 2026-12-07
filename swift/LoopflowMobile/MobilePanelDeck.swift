@@ -46,6 +46,15 @@ public struct MobilePanelDeck: Equatable {
         abs(x) > abs(y) * 1.35
     }
 
+    public static func admitsSwipe(from panel: Panel, startX: CGFloat, width: CGFloat, x: CGFloat, y: CGFloat) -> Bool {
+        guard isHorizontal(x: x, y: y) else { return false }
+        switch panel {
+        case .list: return x < 0 && startX >= width - 24
+        case .chat: return true
+        case .checkout: return x > 0
+        }
+    }
+
     /// Positive finger travel reveals panels to the left. Integrate each delta
     /// at its current width so a viewport change never re-scales prior travel.
     public mutating func drag(deltaX: CGFloat, width: CGFloat) {

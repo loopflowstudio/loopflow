@@ -1,5 +1,6 @@
 import Foundation
 import Loopflow
+import SwiftUI
 import ViewInspector
 import XCTest
 @testable import LoopflowiOS
@@ -13,6 +14,7 @@ actor HeldServer: ServerCarrier {
     private let plan: Any
     private var transcript: SessionTranscriptPage?
     private var supportsContinuity = false
+    private let terminalTicket: Bool
     private var transcriptReaders: [String: String] = [:]
     private var deliveryReaders: [String: String] = [:]
     private var outgoing: [Data] = []
@@ -30,8 +32,9 @@ actor HeldServer: ServerCarrier {
 
     /// `openChildren[i]` open children under `LOO-<i + 1>`.
     init(machineID: String, paused: Bool = false, openChildren: [Int: Int] = [:],
-         placement: WorkViewPlan.Location? = nil) throws {
+         placement: WorkViewPlan.Location? = nil, terminalTicket: Bool = false) throws {
         self.machineID = machineID
+        self.terminalTicket = terminalTicket
         let url = try XCTUnwrap(Bundle(for: TaskFeedTests.self).url(forResource: "task-reading", withExtension: "json"))
         let response = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
         var plan = try XCTUnwrap(response["result"] as? [String: Any])
@@ -64,13 +67,15 @@ actor HeldServer: ServerCarrier {
         ])
     }
 
-    @MainActor func client() -> RemoteMobileClient {
+    @MainActor func client(
+        openTerminal: @escaping @MainActor (URL, String) async throws -> any TerminalCarrier = MachineSocket.terminal
+    ) -> RemoteMobileClient {
         let endpoint = ServerEndpoint(
             client: ServerClientIdentity(kind: "mobile", platform: "ios", name: "Loopflow", version: "test"),
             control: { self }, ticketed: { throw RegistryQueryError("No ticketed reads here") })
         return RemoteMobileClient(
             savedMachine: SavedMachine(endpoint: URL(string: "ws://fixture.invalid")!, machineID: machineID),
-            endpoint: endpoint)
+            endpoint: endpoint, openTerminal: openTerminal)
     }
 
     func send(_ message: Data) async throws {
@@ -134,6 +139,8 @@ actor HeldServer: ServerCarrier {
                 deliver(["type": "error", "id": id as Any, "code": "conflict", "message": refusal,
                          "data": NSNull(), "revisions": NSNull()])
             }
+        case "request" where kind == "session.attach" && terminalTicket:
+            answer(id, result: ["ticket": "fixture-attachment"])
         case "request" where kind == "task.changes":
             answer(id, result: [
                 "issue_identifier": "LOO-1", "task_id": "task_fixture_1", "base_commit": "base", "head_commit": "head",
@@ -244,7 +251,10 @@ final class TaskFeedTests: XCTestCase {
         await feed.start()
         try await until { feed.loaded }
         let row = try XCTUnwrap(feed.shownRepositories.first?.tasks.first)
-        let workspace = TaskWorkspaceView(client: client, feed: feed, task: MobileTask(row))
+        var deck = MobilePanelDeck()
+        deck.selectTask(hasConversation: true)
+        let workspace = TaskWorkspaceView(client: client, feed: feed, task: MobileTask(row), deck: deck, width: 390,
+                                          sheet: MobileSheetStack(), terminal: MobileTerminal(), showPanel: { _ in })
         XCTAssertNoThrow(try workspace.inspect().find(SessionChatView.self))
         XCTAssertThrowsError(try workspace.inspect().find(TerminalView.self))
 
@@ -281,7 +291,8 @@ final class TaskFeedTests: XCTestCase {
         await feed.start()
         try await until { feed.loaded }
         let task = try XCTUnwrap(feed.shownRepositories.first?.tasks.first)
-        let list = TaskListView(client: client, machineTheme: MachineTheme(), onForget: {}, onChangeAddress: {})
+        let list = TaskListView(client: client, feed: feed, onForget: {}, onChangeAddress: {},
+                                open: { _ in }, repository: .constant(""))
         XCTAssertEqual(try list.link(task).inspect().find(text: "review").string(), "review")
     }
 

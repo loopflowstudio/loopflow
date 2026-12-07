@@ -33,6 +33,14 @@ public final class SessionContinuityController {
     @ObservationIgnored private var heldDraft = false
     @ObservationIgnored private var recoveryAttempted = false
 
+    public convenience init(model: SessionChatModel, query: RegistryQuery, session: String, task: String?, device: String) {
+        let key = "session-continuity-seat-\(device)"
+        let defaults = UserDefaults.standard
+        let id = defaults.string(forKey: key) ?? UUID().uuidString
+        defaults.set(id, forKey: key)
+        self.init(model: model, query: query, session: session, task: task, seat: ContinuitySeat(id: id, device: device))
+    }
+
     public init(model: SessionChatModel, query: RegistryQuery, session: String, task: String?, seat: ContinuitySeat) {
         self.model = model
         self.query = query

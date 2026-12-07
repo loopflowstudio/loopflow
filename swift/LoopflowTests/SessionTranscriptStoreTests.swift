@@ -8,6 +8,51 @@ import Testing
 
 @MainActor
 struct SessionTranscriptStoreTests {
+    @Test func onlyUnavailableChatCatchesUpAfterReconnectOrSleep() async throws {
+        let (live, frames) = AsyncThrowingStream<Data, any Error>.makeStream()
+        let (waking, afterWake) = AsyncThrowingStream<Data, any Error>.makeStream()
+        let subscriptions = Mutex(0)
+        let reconnect = Mutex<(@Sendable () async -> Void)?>(nil)
+        let checkpoint = Mutex<Int?>(nil)
+        let store = makeStore(registry(subscribe: { _ in
+            let index = subscriptions.withLock { $0 += 1; return $0 }
+            return LineSubscription(lines: index == 1 ? live : waking,
+                                    checkpoint: { number in checkpoint.withLock { $0 = number } },
+                                    cancel: {}, unreadable: { nil }, onReconnect: { notify in
+                reconnect.withLock { $0 = notify }
+            })
+        }))
+        let host = UUID()
+        store.activate(host)
+        defer { store.deactivate(host); frames.finish(); afterWake.finish() }
+        frames.yield(try frame(page(items: [message(1, "Read this")])))
+        try await eventually { store.model.latestKey == key(1) }
+        store.model.setFollowingLatest(false)
+        frames.yield(try frame(page(items: [message(1, "Read this"), message(2, "Live")])))
+        try await eventually { store.model.latestKey == key(2) }
+        #expect(store.model.lastSeenKey == key(1))
+        #expect(store.model.catchUpDigest == nil)
+
+        let recovered = try frame(page(items: [message(2, "Live"), message(3, "Reconnected")]), answers: 1)
+        let notify = try #require(reconnect.withLock { $0 })
+        await notify()
+        #expect(checkpoint.withLock { $0 } == 1)
+        #expect(store.model.reading.current == nil)
+        frames.yield(try frame(page(items: [message(99, "Queued before reconnect")])))
+        frames.yield(recovered)
+        try await eventually { store.model.reading.current != nil }
+        #expect(store.model.catchUpDigest?.anchor == key(2))
+        #expect(store.model.catchUpDigest?.label.hasSuffix("1 transcript item arrived.") == true)
+
+        store.sleep()
+        #expect(store.model.reading.current == nil)
+        store.wake()
+        afterWake.yield(try frame(page(older: "bounded", items: [message(4, "After sleep")])))
+        try await eventually { store.model.latestKey == key(4) }
+        #expect(store.model.catchUpDigest?.anchor == key(3))
+        #expect(store.model.catchUpDigest?.activity == .outsideWindow)
+    }
+
     @Test func tailSettlesToolsInPlaceAndPreservesLastGoodReadingAcrossFailures() async throws {
         let (stream, frames) = AsyncThrowingStream<Data, any Error>.makeStream()
         let cancellations = Mutex(0)
@@ -293,13 +338,23 @@ struct SessionTranscriptStoreTests {
     private func registry(serve: (@Sendable (ServedRead) async throws -> ReadOutput)? = nil,
                           subscribe: (@Sendable (ServedRead) -> LineSubscription)? = nil,
                           change: (@Sendable (ServedWrite, String) async throws -> ServerAnswer)? = nil) -> RegistryQuery {
-        RegistryQuery(serve: serve, change: change, subscribeRead: subscribe) { _, _ in
+        let transcriptReads = subscribe.map { subscribe in
+            let read: @Sendable (ServedRead) -> LineSubscription = { read in
+                if case .sessionContinuity = read {
+                    return LineSubscription(lines: AsyncThrowingStream { $0.finish() }, checkpoint: { _ in },
+                                            cancel: {}, unreadable: { nil })
+                }
+                return subscribe(read)
+            }
+            return read
+        }
+        return RegistryQuery(serve: serve, change: change, subscribeRead: transcriptReads) { _, _ in
             throw RegistryQueryError("Unexpected CLI invocation")
         }
     }
 
-    private func frame(_ body: Data) -> Data {
-        Data("{\"answers\":null,\"unavailable\":null,\"body\":\(String(decoding: body, as: UTF8.self)),\"read_at\":null}".utf8)
+    private func frame(_ body: Data, answers: Int? = nil) -> Data {
+        Data("{\"answers\":\(answers.map(String.init) ?? "null"),\"unavailable\":null,\"body\":\(String(decoding: body, as: UTF8.self)),\"read_at\":null}".utf8)
     }
 
     private func page(gen: String = "gen", thread: String = "thread", older: String? = nil,

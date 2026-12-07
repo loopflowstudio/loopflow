@@ -341,7 +341,12 @@ public actor ServerLink {
                                          connect: @escaping @Sendable () async throws -> ServerLink) -> LineSubscription {
         // The newest link's sentence for a reading this build can't decode; nil before one connects.
         let unreadable = Mutex<String?>(nil)
+        let reconnected = Mutex<(@Sendable () async -> Void)?>(nil)
         let watch = ServerLink.subscribe(query, connect: {
+            if unreadable.withLock({ $0 != nil }) {
+                let notify = reconnected.withLock { $0 }
+                await notify?()
+            }
             let link = try await connect()
             unreadable.withLock { $0 = link.unreadable }
             return link
@@ -352,7 +357,9 @@ public actor ServerLink {
         return LineSubscription(lines: watch.updates, checkpoint: { id in
             guard let number = UInt64(exactly: id) else { watch.cancel(); return }
             watch.checkpoint(number)
-        }, cancel: watch.cancel, unreadable: { unreadable.withLock { $0 } })
+        }, cancel: watch.cancel, unreadable: { unreadable.withLock { $0 } }, onReconnect: { notify in
+            reconnected.withLock { $0 = notify }
+        })
     }
 
     fileprivate func register(_ subscription: ServerSubscription, query: ServedRead, resume: String?) async throws {

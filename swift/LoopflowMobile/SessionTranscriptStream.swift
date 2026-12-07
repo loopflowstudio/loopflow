@@ -28,6 +28,9 @@ public final class SessionTranscriptStream {
     @ObservationIgnored private var pageRead: UUID?
     @ObservationIgnored private var requiredCheckpoint: Int?
     @ObservationIgnored private var forgotten = false
+    @ObservationIgnored private lazy var continuity = SessionContinuityController(
+        model: model, query: client.query, session: sessionID, task: task, device: "iPhone"
+    )
 
     private static let log = Logger(subsystem: "studio.loopflow", category: "SessionChat")
 
@@ -40,6 +43,7 @@ public final class SessionTranscriptStream {
             window.replaceTail(saved.page)
             model.apply(.unavailable(lastGood: window.transcript, reason: "Waiting for a live transcript."),
                         receivedAt: saved.receivedAt)
+            model.markTranscriptGap(since: saved.receivedAt)
         }
         restoreDraft()
     }
@@ -53,6 +57,7 @@ public final class SessionTranscriptStream {
     public func resume() {
         guard active == nil, !forgotten else { return }
         restoreDraft()
+        continuity.start()
         let run = UUID()
         active = run
         sessionMissing = false
@@ -128,12 +133,15 @@ public final class SessionTranscriptStream {
         watch = nil
         delivery = nil
         pageRead = nil
+        continuity.stop()
     }
 
     private func connecting(_ run: UUID) {
         guard active == run else { return }
         if let previous = requiredCheckpoint {
             unavailable("Reconnecting for a live transcript.")
+            continuity.stop()
+            continuity.start()
             // An unchanged subscription can resume silently. Require a fresh acknowledgement.
             let next = previous + 1
             requiredCheckpoint = next
@@ -213,12 +221,12 @@ public final class SessionTranscriptStream {
     private func unavailable(_ reason: String) {
         isLive = false
         pageRead = nil
-        model.apply(.unavailable(lastGood: window.transcript, reason: reason), receivedAt: model.receivedAt)
+        model.apply(.unavailable(lastGood: window.transcript, reason: reason))
     }
 
     private func applyWindow(receivedAt: Date? = nil) {
         guard let transcript = window.transcript else { return }
-        model.apply(.available(transcript), receivedAt: receivedAt ?? model.receivedAt)
+        model.apply(.available(transcript), receivedAt: receivedAt)
     }
 
     public func loadEarlier() async {

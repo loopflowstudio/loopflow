@@ -742,11 +742,12 @@ switch between a Task's interactive Sessions).
 ### Pick up between Mac and iPhone
 
 Suppose you are reading `LOO-12` in Desktop's **Chat** pane and have typed half
-a steer before stepping away from your desk. Press `h` (outside the composer) or
-click **Continue on iPhone** in the toolbar. Desktop flushes your draft to the
-Session's owning Machine, records the bottom-most visible transcript item, and
-confirms the position was saved and the Session keeps running untouched. If
-there's no visible transcript item yet, the handoff button is disabled.
+a steer before stepping away from your desk. Press `h` while the Chat pane has
+focus and you aren't in a text field, or click **Continue on iPhone** in the
+toolbar. Desktop flushes your draft to the Session's owning Machine, records
+the bottom-most visible transcript item, and confirms the position was saved
+and the Session keeps running untouched. If there's no visible transcript
+item yet, the handoff button is disabled.
 
 Open `LOO-12` on your iPhone and **Session** stays in Chat:
 
@@ -784,7 +785,8 @@ terminal, shifts terminal focus, or resizes the held PTY.
   the transcript was out of reach—a dropped connection, Mac sleep, or iPhone
   suspend or cold relaunch—it counts committed activity strictly past the last
   item received before the gap and renders one quiet hairline rule at the resume
-  point:
+  point. On a cold iPhone launch, the cached tail supplies the last received item
+  and the time it was received.
 
   ```text
   While away (4 min): 2 turns finished, 3 commands ran, none failed.

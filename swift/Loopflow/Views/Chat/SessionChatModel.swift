@@ -88,6 +88,7 @@ public final class SessionChatModel {
 
     private(set) var readingHandoff: SessionReadingHandoff?
     public private(set) var catchUpDigest: ChatCatchUpDigest?
+    @ObservationIgnored private var away: AwayCursor?
     private(set) var continuityNotice: String?
     var lastVisibleKey: ChatItemKey?
     private var followHandoff = false
@@ -112,11 +113,18 @@ public final class SessionChatModel {
 
     public init() {}
 
+    /// Seed a gap from a cached tail when Chat opens without a live reading.
+    public func markTranscriptGap(since: Date) {
+        guard away == nil, reading.value?.source == .read, let latestKey else { return }
+        away = AwayCursor(key: latestKey, since: since)
+    }
+
     /// `receivedAt` dates the value, not a failed attempt to replace it.
     public func apply(_ next: Reading<ChatTranscript>, receivedAt: Date? = nil) {
         if next.isLoading { return }
         let wasAvailable = reading.current != nil
         defer {
+            if wasAvailable, reading.current == nil { markTranscriptGap(since: .now) }
             if wasAvailable != (reading.current != nil) { continuityController?.transcriptAvailabilityChanged() }
         }
         lastReadSucceeded = next.current != nil
@@ -131,7 +139,7 @@ public final class SessionChatModel {
 
         let changed = next.value != reading.value
         reading = next
-        if changed || receivedAt != nil { self.receivedAt = receivedAt }
+        if let receivedAt { self.receivedAt = receivedAt }
         if changed {
             presentKeys = Set(next.value?.turns.lazy.flatMap(\.items).map(\.key) ?? [])
             projectTimeline()
@@ -140,6 +148,10 @@ public final class SessionChatModel {
             if let flashedQuote, !presentKeys.contains(flashedQuote) { self.flashedQuote = nil }
             if let citation, !presentKeys.contains(citation.source) { self.citation = nil }
             if isFollowingLatest { lastSeenKey = latestKey }
+        }
+        if let away, let receivedAt, let live = next.current {
+            self.away = nil
+            setCatchUpDigest(ChatCatchUpDigest.compute(after: away, in: live, now: receivedAt))
         }
     }
 

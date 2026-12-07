@@ -12,11 +12,13 @@ actor HeldServer: ServerCarrier {
     private nonisolated let machineID: String
     private let plan: Any
     private var transcript: SessionTranscriptPage?
+    private var supportsContinuity = false
     private var outgoing: [Data] = []
     private var receiving: CheckedContinuation<Data?, any Error>?
     private(set) var writes: [String] = []
     private(set) var sessionSteers: [JSONValue] = []
     private(set) var terminalOperations: [String] = []
+    private(set) var readingHandoffs: [JSONValue] = []
     private(set) var subscriptions: [String] = []
     private(set) var transcriptSubscriptions: [JSONValue] = []
     /// Each write's `children`, `"null"` when it sent none.
@@ -47,6 +49,7 @@ actor HeldServer: ServerCarrier {
 
     func refuse(_ message: String) { refusal = message }
     func showTranscript(_ page: SessionTranscriptPage) { transcript = page }
+    func enableContinuity() { supportsContinuity = true }
 
     @MainActor func client() -> RemoteMobileClient {
         let endpoint = ServerEndpoint(
@@ -88,11 +91,21 @@ actor HeldServer: ServerCarrier {
                 deliver(["type": "reading", "id": id as Any, "checkpoint": "transcript",
                          "frame": ["answers": NSNull(), "read_at": NSNull(), "body": page ?? NSNull(),
                                    "unavailable": page == nil ? "Machine offline" as Any : NSNull()]])
+            case "session.continuity" where supportsContinuity:
+                answer(id, result: NSNull())
+                let body = ["session_id": try XCTUnwrap(operation?["session"] as? String) as Any,
+                            "draft": NSNull(), "handoff": NSNull()]
+                deliver(["type": "reading", "id": id as Any, "checkpoint": "continuity",
+                         "frame": ["answers": NSNull(), "read_at": NSNull(), "body": body, "unavailable": NSNull()]])
             default:
                 notFound(id)
             }
         case "checkpoint":
             deliver(reading(id, answers: json["checkpoint"]))
+        case "request" where kind == "session.reading.handoff" && supportsContinuity:
+            readingHandoffs.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
+            let session = try XCTUnwrap(operation?["session"] as? String)
+            answer(id, result: ["session_id": session as Any, "draft": NSNull(), "handoff": NSNull()])
         case "request" where kind == "session.steer":
             sessionSteers.append(try JSONDecoder().decode(JSONValue.self, from: message))
             let url = try XCTUnwrap(Bundle(for: TaskFeedTests.self)

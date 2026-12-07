@@ -451,8 +451,7 @@ impl Source {
     }
 }
 
-/// The PTY output a view missed, read from the holder's ring on a connection
-/// of its own, so the registry keeps no second ring.
+/// An independent read of the PTY bytes a continuing viewer missed.
 #[derive(Debug)]
 pub(super) struct CatchUp {
     socket: UnixStream,

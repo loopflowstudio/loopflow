@@ -708,7 +708,7 @@ impl Read {
                 task,
                 after,
             } => {
-                let mut argv = at(directory, &["task", "runs", task]);
+                let mut argv = at(directory, &["graph", "list", "--runs", "--for-task", task]);
                 argv.extend(optional("--after", after.as_ref()));
                 argv.push("--json".into());
                 argv

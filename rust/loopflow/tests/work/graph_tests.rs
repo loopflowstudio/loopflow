@@ -223,7 +223,7 @@ fn mechanical_failure_retains_earlier_step_success() {
     );
     assert!(!output.status.success());
     assert!(
-        String::from_utf8_lossy(&output.stderr).contains("graph not found: no-such-graph"),
+        String::from_utf8_lossy(&output.stderr).contains("Flow \"no-such-graph\" was not found"),
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
@@ -2015,7 +2015,7 @@ fn task_graph_read_keeps_captured_topology_and_counts_both_returns() {
     );
     assert!(!ran.status.success(), "the last operation fails");
     assert!(
-        String::from_utf8_lossy(&ran.stderr).contains("graph not found: no-such-graph"),
+        String::from_utf8_lossy(&ran.stderr).contains("Flow \"no-such-graph\" was not found"),
         "{}",
         String::from_utf8_lossy(&ran.stderr)
     );
@@ -2107,7 +2107,9 @@ fn task_graph_read_keeps_captured_topology_and_counts_both_returns() {
         "{status}"
     );
     assert!(
-        status.contains("graph show no-such-graph: command exited with status 2"),
+        status.contains(
+            "latest Graph: graph show no-such-graph: Flow \"no-such-graph\" was not found"
+        ),
         "{status}"
     );
 
@@ -2324,7 +2326,13 @@ fn breakpoint_runs_the_released_pending_worker_once() {
         );
         assert_eq!(step_fields(&previous, "key"), [0, 1]);
         assert_eq!(step_fields(&previous, "label"), ["explore", "explore"]);
-        let runs = || lf_json(checkout, home, &["task", "runs", "INF-123", "--json"]);
+        let runs = || {
+            lf_json(
+                checkout,
+                home,
+                &["graph", "list", "--runs", "--for-task", "INF-123", "--json"],
+            )
+        };
         let waiting_runs = runs();
         let waiting_entries = waiting_runs["entries"].as_array().unwrap();
         let parked = waiting_entries
@@ -2333,7 +2341,12 @@ fn breakpoint_runs_the_released_pending_worker_once() {
             .unwrap();
         let parked_id = parked["id"].as_str().unwrap();
         assert!(parked["continued_by"].is_null());
-        let text = run_lf(checkout, home, &["task", "runs", "INF-123"], Some(&path));
+        let text = run_lf(
+            checkout,
+            home,
+            &["graph", "list", "--runs", "--for-task", "INF-123"],
+            Some(&path),
+        );
         assert!(String::from_utf8_lossy(&text.stdout).contains(&format!("{parked_id}  Breakpoint")));
         let waiting = lf_json(
             checkout,
@@ -2457,26 +2470,15 @@ elif "<lf:skill:kickoff>" in turn:
             assert_eq!(stop.cursor.index, 1);
             assert!(artifact.is_file());
             assert_eq!(received_contexts(home).len(), 1);
-            let status = run_lf(checkout, home, &["task", "status", "INF-123"], Some(&path));
-            assert!(
-                String::from_utf8_lossy(&status.stdout).contains(
-                    "latest Graph: Graph feature stopped at breakpoint after-explore; \
-                     `lf task run INF-123` continues it"
-                ),
-                "{}",
-                String::from_utf8_lossy(&status.stdout)
-            );
             let parked = stop.graph_process.as_ref().unwrap();
-            assert!(String::from_utf8_lossy(&status.stdout)
-                .contains(&format!("Graph: {parked}  feature  Breakpoint")));
-            let status = lf_json(checkout, home, &["task", "status", "INF-123", "--json"]);
-            assert!(status["graph_processes"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|entry| entry["id"] == parked.as_str()
-                    && entry["state"] == "breakpoint"
-                    && entry["continued_by"].is_null()));
+            let detail = lf_json(
+                checkout,
+                home,
+                &["graph", "show", parked.as_str(), "--json"],
+            );
+            assert_eq!(detail["entry"]["name"], "feature");
+            assert_eq!(detail["entry"]["state"], "breakpoint");
+            assert!(detail["entry"]["continued_by"].is_null());
             match choice {
                 LayoutChoice::Reply => check(&[
                     "task",
@@ -2495,7 +2497,11 @@ elif "<lf:skill:kickoff>" in turn:
             home.join("holding").exists()
         });
         if let Some(previous) = continued {
-            let runs = lf_json(checkout, home, &["task", "runs", "INF-123", "--json"]);
+            let runs = lf_json(
+                checkout,
+                home,
+                &["graph", "list", "--runs", "--for-task", "INF-123", "--json"],
+            );
             let entries = runs["entries"].as_array().unwrap();
             let parked = entries
                 .iter()
@@ -2599,7 +2605,7 @@ fn breakpoint_batch_accepts_the_verdict_without_parking() {
     let runs = lf_json(
         &checkout,
         home.path(),
-        &["task", "runs", "INF-123", "--json"],
+        &["graph", "list", "--runs", "--for-task", "INF-123", "--json"],
     );
     let entry = &runs["entries"][0];
     let detail = lf_json(

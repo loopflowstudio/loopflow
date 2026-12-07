@@ -4005,23 +4005,18 @@ mod tests {
             .unwrap()
             .find_subcommand("worktree")
             .is_none());
-        for verb in ["enable", "disable", "serve"] {
-            assert!(Cli::try_parse_from(["lf", "wave", verb, "product"]).is_err());
-        }
+        assert!(command.find_subcommand("wave").is_none());
         for removed in ["start", "stop", "pause", "resume", "chat", "reply"] {
             assert!(command.find_subcommand(removed).is_none());
         }
         assert!(Cli::try_parse_from(["lf", "steer", "session_1", "m", "--repo"]).is_err());
         assert!(Cli::try_parse_from(["lf", "session", "steer", "session_1", "m"]).is_err());
         assert!(Cli::try_parse_from(["lf", "task", "steer", "LOO-1", "m"]).is_err());
-        assert!(Cli::try_parse_from(["lf", "wave", "serve", "product"]).is_err());
-        assert!(Cli::try_parse_from(["lf", "wave", "place", "product", "mini"]).is_err());
         assert!(Cli::try_parse_from(["lf", "task", "admission", "LOO-1"]).is_err());
-        assert!(Cli::try_parse_from(["lf", "wave", "machine", "product", "mini"]).is_err());
         assert!(Cli::try_parse_from(["lf", "task", "handoff", "LOO-1", "mini"]).is_err());
         for args in [
             vec!["lf", "list"],
-            vec!["lf", "wave", "list", "--json"],
+            vec!["lf", "work", "ls", "--named", "--json"],
             vec!["lf", "wt", "publish"],
             vec!["lf", "--wave", "product", "steer", "keep attribution"],
             vec!["lf", "--repo", "loopflow", "steer", "keep attribution"],
@@ -4033,7 +4028,7 @@ mod tests {
             ],
             vec!["lf", "config", "unset", "agent", "--global"],
             vec!["lf", "machine", "doctor", "--plan", "--json"],
-            vec!["lf", "wave", "sync", "product"],
+            vec!["lf", "work", "sync", "product"],
             vec![
                 "lf",
                 "task",
@@ -4056,7 +4051,6 @@ mod tests {
         ] {
             assert!(Cli::try_parse_from(["lf", "task", verb, "LOO-1"]).is_err());
         }
-        assert!(Cli::try_parse_from(["lf", "wave", "status", "--no-sync"]).is_err());
         assert!(Cli::try_parse_from(["lf", "wt", "list", "--full"]).is_err());
     }
 
@@ -4159,11 +4153,11 @@ mod tests {
     }
 
     #[test]
-    fn discovery_and_wave_reads_have_distinct_owners() {
+    fn discovery_and_named_work_reads_have_distinct_owners() {
         let command = Cli::try_parse_from(["lf", "list"]).unwrap();
         assert!(matches!(command.command, Some(Commands::List { .. })));
         assert!(Cli::try_parse_from(["lf", "--list"]).is_err());
-        let waves = Cli::try_parse_from(["lf", "wave", "list", "--json"])
+        let waves = Cli::try_parse_from(["lf", "work", "ls", "--named", "--json"])
             .and_then(Cli::checked)
             .unwrap();
         assert!(matches!(
@@ -4176,7 +4170,7 @@ mod tests {
                 })
             })
         ));
-        assert!(Cli::try_parse_from(["lf", "wave", "probe", "product", "--json"]).is_err());
+        assert!(Cli::command().find_subcommand("wave").is_none());
         assert!(Cli::try_parse_from(["lf", "repo", "ci", "--since", "7d"]).is_ok());
         assert!(Cli::try_parse_from(["lf", "machine", "probe", "product"]).is_err());
         assert!(Cli::try_parse_from(["lf", "wt", "ci"]).is_err());
@@ -4271,7 +4265,7 @@ mod tests {
             .filter(|command| command.is_hide_set())
             .map(|command| command.get_name().to_string())
             .collect::<Vec<_>>();
-        assert_eq!(hidden, ["wave", "__context-block"]);
+        assert_eq!(hidden, ["graph", "__context-block"]);
         fn internal(command: &clap::Command) -> Vec<String> {
             command
                 .get_subcommands()

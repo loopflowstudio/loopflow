@@ -687,7 +687,16 @@ fn bare_connect_in_the_repository_opens_its_session_on_your_session_machine() {
         .position(|arg| *arg == "--repo-id")
         .unwrap();
     assert_eq!(arguments[at + 1], repository);
-    assert!(arguments.contains(&"resume"), "{arguments:?}");
+    assert_eq!(
+        arguments.iter().filter(|arg| **arg == "--repo-id").count(),
+        1
+    );
+    assert!(
+        arguments
+            .windows(2)
+            .any(|pair| pair == ["session", "attach"]),
+        "{arguments:?}"
+    );
 }
 
 #[test]
@@ -3021,9 +3030,14 @@ fn a_published_pull_request_reaches_the_laptop_through_the_hub() {
 
     let shown = |phase| {
         let list: Value = serde_json::from_str(&laptop(&["task", "list", "--json"])).unwrap();
-        assert_eq!(list[0]["task"]["id"], task.as_str());
+        let row = list
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["task"]["id"] == task.as_str())
+            .unwrap_or_else(|| panic!("missing {task} from {list}"));
         assert_eq!(
-            list[0]["pr"],
+            row["pr"],
             serde_json::json!({"number": 42, "url": url, "phase": phase}),
         );
         assert!(laptop(&["task", "list"]).contains(&format!(" · #42 {phase}")));
@@ -3146,9 +3160,14 @@ fn the_last_publication_survives_pairing_with_a_hub_and_changes_on_reconnect() {
     plan.local.insert_task_pr(&draft).unwrap();
     let shown = |number, phase| {
         let list: Value = serde_json::from_str(&laptop(&["task", "list", "--json"])).unwrap();
-        assert_eq!(list[0]["task"]["id"], task.as_str());
+        let row = list
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["task"]["id"] == task.as_str())
+            .unwrap_or_else(|| panic!("missing {task} from {list}"));
         assert_eq!(
-            list[0]["pr"],
+            row["pr"],
             serde_json::json!({
                 "number": number, "url": format!("https://github.com/fixture/repo/pull/{number}"),
                 "phase": phase
@@ -8770,7 +8789,7 @@ fn a_placed_task_releases_only_when_the_owner_confirms_nothing_started() {
     assert!(!failed.status.success(), "{failed:?}");
     let stderr = String::from_utf8_lossy(&failed.stderr);
     assert!(
-        stderr.contains("graph not found: no-such-graph"),
+        stderr.contains("Flow \"no-such-graph\" was not found"),
         "{stderr}"
     );
     let detail = mini_task_status(&fixture, &plan, &task);

@@ -125,7 +125,7 @@ fn task_delivery_works_on_an_ordinary_branch_without_registration() {
     assert_eq!(repo.head_sha(), committed);
     let worktrees: serde_json::Value =
         serde_json::from_slice(&run(&["ws", "ls", "--json"])).unwrap();
-    assert_eq!(worktrees["workspaces"].as_array().unwrap().len(), 1);
+    assert_eq!(worktrees["workspaces"], serde_json::json!([]));
     let receipt = String::from_utf8(run(&[
         "publish",
         "--title",

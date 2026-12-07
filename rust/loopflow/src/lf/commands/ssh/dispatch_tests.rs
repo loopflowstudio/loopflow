@@ -87,7 +87,7 @@ fn the_target_receives_everything_but_the_transport_flags() {
                 "literal --machine is text",
             ],
             "mini",
-            vec!["wt", "commit", "-m", "literal --machine is text"],
+            vec!["ws", "commit", "-m", "literal --machine is text"],
         ),
         (
             vec![

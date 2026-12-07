@@ -85,6 +85,7 @@ pub struct InventoryRow {
     pub execution: Option<WorkState>,
     pub lifecycle: Option<TaskState>,
     pub section: TaskSection,
+    pub moving: Option<String>,
 }
 
 pub fn inventory(repo: &str, query: &WorkListQuery<'_>) -> anyhow::Result<Vec<InventoryRow>> {
@@ -112,48 +113,63 @@ pub fn inventory_in(
             .map(|state| (state.work_id.clone(), state))
             .collect()
     };
-    Ok(rows
-        .into_iter()
-        .filter_map(|planning| {
-            let execution = states.remove(&planning.work.id);
-            let started = execution.as_ref().is_some_and(|state| {
-                !state.workspaces.is_empty()
-                    || !state.sessions.is_empty()
-                    || state.primary_run.is_some()
-            });
-            let run = execution
-                .as_ref()
-                .and_then(|state| state.primary_run.as_ref());
-            let local = match run.map(|run| run.state) {
-                _ if planning.held => TaskState::Idle,
-                Some(RunState::Running) => TaskState::Moving,
-                Some(RunState::Waiting) => TaskState::Active,
-                _ if started => TaskState::Idle,
-                _ => TaskState::Unstarted,
-            };
-            let remote = planning.runs_on.is_some();
-            let lifecycle = planning.closed.or_else(|| (!remote).then_some(local));
-            if query
-                .state
-                .is_some_and(|state| lifecycle.is_none_or(|observed| observed.label() != state))
-            {
-                return None;
+    let names = if rows.iter().any(|row| row.runs_on.is_some()) {
+        crate::store::ownership::machine_names(store)?
+    } else {
+        HashMap::new()
+    };
+    let mut inventory = Vec::with_capacity(rows.len());
+    for mut planning in rows {
+        let execution = states.remove(&planning.work.id);
+        let started = execution.as_ref().is_some_and(|state| {
+            !state.workspaces.is_empty()
+                || !state.sessions.is_empty()
+                || state.primary_run.is_some()
+        });
+        let run = execution
+            .as_ref()
+            .and_then(|state| state.primary_run.as_ref());
+        let local = match run.map(|run| run.state) {
+            _ if planning.held => TaskState::Idle,
+            Some(RunState::Running) => TaskState::Moving,
+            Some(RunState::Waiting) => TaskState::Active,
+            _ if started => TaskState::Idle,
+            _ => TaskState::Unstarted,
+        };
+        let remote = planning.runs_on.is_some();
+        let lifecycle = planning.closed.or_else(|| (!remote).then_some(local));
+        if query
+            .state
+            .is_some_and(|state| lifecycle.is_none_or(|observed| observed.label() != state))
+        {
+            continue;
+        }
+        let section = match TaskSection::of(
+            planning.closed.unwrap_or(local),
+            planning.owner.is_some(),
+            remote,
+            planning.held,
+        ) {
+            TaskSection::Backlog if planning.work.short_name.is_some() => TaskSection::Area,
+            section => section,
+        };
+        let moving = if let Some(runs_on) = &mut planning.runs_on {
+            if let Some(label) = runs_on.machine.id.as_ref().and_then(|id| names.get(id)) {
+                runs_on.machine.label = Some(label.clone());
             }
-            let section = match planning.closed {
-                Some(TaskState::Abandoned) => TaskSection::Abandoned,
-                Some(TaskState::Done) => TaskSection::Done,
-                _ if started || remote || planning.held => TaskSection::Working,
-                _ if planning.work.short_name.is_some() => TaskSection::Area,
-                _ => TaskSection::Backlog,
-            };
-            Some(InventoryRow {
-                planning,
-                execution,
-                lifecycle,
-                section,
-            })
-        })
-        .collect())
+            super::task_ownership::move_line(store, &TaskId::from_raw(planning.work.id.as_str()))?
+        } else {
+            None
+        };
+        inventory.push(InventoryRow {
+            planning,
+            execution,
+            lifecycle,
+            section,
+            moving,
+        });
+    }
+    Ok(inventory)
 }
 
 pub fn sync_status() -> anyhow::Result<SyncStatus> {

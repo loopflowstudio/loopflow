@@ -263,7 +263,7 @@ mod tests {
         .into_iter();
         let error = wait::<String>(
             &path,
-            &["work".into(), "run".into(), "LOO-804".into()],
+            &["run".into(), "LOO-804".into()],
             || ProcessIdentityEvidence::Unknown,
             || times.next().expect("unknown liveness must stop waiting"),
         )

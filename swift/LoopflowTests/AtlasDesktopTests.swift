@@ -323,10 +323,10 @@ struct AtlasDesktopTests {
             _ = try content.find(text: "Average per Task · \(6.0.formatted(.currency(code: "USD"))) · 2 of 3 priced")
             _ = try content.find(text: 12_400.formatted())
             _ = try content.find(text: 0.75.formatted(.percent))
-            _ = try content.find(text: "2")
-            let labels = content.findAll(ViewType.Text.self).compactMap { try? $0.string() }
-            let missingPrices = labels.filter { $0 == "—" }
-            #expect(missingPrices.count == 2)
+            _ = try content.find(viewWithAccessibilityLabel: "2 fallbacks")
+            _ = try content.find(viewWithAccessibilityLabel: "— fallbacks")
+            _ = try content.find(viewWithAccessibilityLabel: "Spend: —")
+            _ = try content.find(viewWithAccessibilityLabel: "Share of spend: —")
             try content.find(button: "Edit…").tap()
             #expect(edited == key)
             try content.find(button: "Fixture Work 4").tap()

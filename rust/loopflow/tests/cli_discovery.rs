@@ -104,7 +104,7 @@ fn inspection_is_identical_across_spellings_and_has_no_launch_side_effects() {
             vec!["help", "graph", "list"],
             vec!["graph", "list", "--help"],
         ],
-        vec![vec!["help", "wt", "create"], vec!["wt", "create", "--help"]],
+        vec![vec!["help", "wt", "create"], vec!["ws", "place", "--help"]],
         vec![vec!["sync", "--help"], vec!["help", "sync"]],
         vec![vec!["help", "land"], vec!["land", "--help"]],
         vec![vec!["self", "install", "--help"], vec!["install", "--help"]],
@@ -841,11 +841,11 @@ fn moved_commands_have_one_owner_and_keep_their_short_names() {
     let home = tempfile::tempdir().unwrap();
     let tree = Cli::command();
     for (short, path) in [
-        (vec!["commit"], vec!["wt", "commit"]),
-        (vec!["sync"], vec!["wt", "sync"]),
-        (vec!["publish"], vec!["wt", "publish"]),
-        (vec!["submit"], vec!["wt", "submit"]),
-        (vec!["land"], vec!["wt", "land"]),
+        (vec!["commit"], vec!["ws", "commit"]),
+        (vec!["sync"], vec!["ws", "sync"]),
+        (vec!["publish"], vec!["ws", "publish"]),
+        (vec!["submit"], vec!["ws", "submit"]),
+        (vec!["land"], vec!["ws", "land"]),
         (vec!["pool"], vec!["machine", "pool"]),
         (vec!["ci"], vec!["repo", "ci"]),
     ] {
@@ -869,7 +869,7 @@ fn moved_commands_have_one_owner_and_keep_their_short_names() {
     // `lf planning` is the plans namespace; its old repository spellings move.
     for (old, path) in [
         (vec!["planning"], vec!["repo", "tracker"]),
-        (vec!["desktop", "task"], vec!["task", "pane"]),
+        (vec!["desktop", "task"], vec!["work", "pane"]),
         (
             vec!["desktop", "view", "--plan"],
             vec!["desktop", "view", "show"],
@@ -938,6 +938,7 @@ fn installation_configuration_and_app_commands_have_distinct_owners() {
             "remove",
             "rename",
             "run",
+            "runs",
             "self",
             "state",
             "status"

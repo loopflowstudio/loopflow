@@ -52,7 +52,7 @@ in `.lf/scratch/flow.yaml` and pass it to `lf run <ID> --flow .lf/scratch/flow.y
 
 A **Task** is one outcome in one repository, with its Workspace, Sessions,
 Runs, and PR. A Flow parks its Run at a `- checkpoint`. `lf machine ready`
-shows what is waiting on you and the exact answer command.
+lists open checkpoints and the exact answer command.
 
 A change that should end in a pull request becomes a Task, one per reviewable
 outcome:

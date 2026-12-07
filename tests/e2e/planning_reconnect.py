@@ -269,7 +269,7 @@ def _exercise(fixture: dict, env: dict, server: ThreadingHTTPServer, mode: str) 
             assert sent == 1, "the offline comment did not leave a sent action"
 
     # Acquire a real baseline before the outage, not an invented provider revision.
-    run("wave", "status", fixture["wave"], "--sync")
+    run("work", "sync", fixture["wave"])
     remote_id = db.execute(
         "SELECT id FROM tasks WHERE external_issue_id=?", (server.state["issues"][2]["id"],)
     ).fetchone()[0]

@@ -90,6 +90,8 @@ struct AtlasRoutingTable: View {
                         let skill = atlasSkillName(key)
                         let route = byKey[key]
                         let stats = bySkill[skill]
+                        let spend = atlasCost(stats?.costUsd)
+                        let share = stats?.costShare.map { $0.formatted(.percent.precision(.fractionLength(0...1))) } ?? "—"
                         GridRow {
                             Text(skill).font(Typography.textStrong)
                             Text(atlasAgent(route?.value)).font(Typography.mono)
@@ -97,8 +99,8 @@ struct AtlasRoutingTable: View {
                                 .map { "Set by \(store.routingSource($0.source))" } ?? "—")
                             Text(stats?.turns.formatted() ?? "—")
                             Text(stats?.tokens.formatted() ?? "—")
-                            Text(atlasCost(stats?.costUsd))
-                            Text(stats?.costShare.map { $0.formatted(.percent.precision(.fractionLength(0...1))) } ?? "—")
+                            Text(spend).accessibilityLabel("Spend: \(spend)")
+                            Text(share).accessibilityLabel("Share of spend: \(share)")
                             Text(stats?.fallbacks?.formatted() ?? "—")
                                 .accessibilityLabel("\(stats?.fallbacks?.formatted() ?? "—") fallbacks")
                             if route != nil {

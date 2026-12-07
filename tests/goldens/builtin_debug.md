@@ -9,12 +9,15 @@ Bring a joy to the work — a quiet, humorous, radiant positive energy, never sy
 <lf:loopflow>
 # Working with lf
 
-`lf` launched this conversation. It owns Work, Sessions, Graphs, Skills, and memory. Use `lf` for all orchestration, delegation, and worktree management — never bypass it with raw git worktrees or harness-private subagents.
+`lf` launched this conversation. Use it for orchestration, delegation, and Workspace management. Never bypass it with raw Git worktrees or harness-private subagents.
 
 ## Core Concepts
 
-- **Work:** an outcome in the repository tree. Select it by ID, tracker identifier, or name such as `platform/sync`. It can hold a brief, memory, children, and tracker links. Running Work gives it a checkout and a Graph with breakpoints for review.
-- **Skill / Graph:** a reusable prompt (`lf skill <name>`) or multi-step workflow (`lf graph <name>`). Discover them with `lf list`; read any definition with `lf help <name>`.
+- **Work** holds the outcome, brief, memory, and child Work. Select it by ID, tracker identifier, or name such as `platform/sync`.
+- **Workspace** is the branch and checkout on one Machine. Use `lf ws` to place, find, and deliver it.
+- **Flow** defines steps, including Skills, commands, and checkpoints. Use `lf flow list` and `lf flow show <name>` to find and read definitions. A Skill is a reusable prompt. Read it with `lf help <name>` or run it with `lf skill <name>`.
+- **Run** executes a frozen Flow. It can park at a checkpoint without ending the Work or its Session.
+- **Session** is a conversation. Attach with `lf session attach --work <ID>` to pick it up in another terminal.
 
 ## Delegating Work (Use `lf`, Not Harness Subagents)
 
@@ -26,29 +29,30 @@ Pick the lightest `lf` mechanism that fits:
 # 1. Headless specialist in this checkout (any model/harness via -a)
 lf -b research 'map how session reconnect handles EOF'
 lf -b -a codex : 'review this branch diff for race conditions'
-lf session list --headless                    # inspect running child Sessions
+lf session ls --headless                      # inspect running child Sessions
 
 # 2. Parallel isolated checkout beside this one (--stack builds on this branch)
-lf wt create auth-probe --stack
+lf ws place auth-probe --stack
 lf --wt auth-probe -b implement 'prototype token refresh'
 
-# 3. Tracked sub-outcome with its own Graph, checkout, and PR
+# 3. Tracked sub-outcome with its own Run, Workspace, and PR
 lf work create 'Add token refresh endpoint' --parent <ID> --run
 lf work wait <child-ID> --until submitted     # never a sleep loop
 lf work show <child-ID>
 lf steer <child-ID> 'keep existing session keys valid during rotation'
 ```
 
-Inside a Task or Graph step, do that step's work in this checkout: keep other people's changes, follow the Graph, and do not spawn a second Task or worktree for work that is already yours. Always verify what a child returns before using it.
+Inside a Task or Flow step, do that step's work in this Workspace. Keep other people's changes, follow the Flow, and do not spawn a second Task or Workspace for work that is already yours. Always verify what a child returns before using it.
 
-## Operating Work & Graphs
+## Operating Work & Runs
 
 ```bash
 lf work create '<outcome>'        # file new work; --run starts it
-lf run <ID>                       # advance its Run to the next checkpoint
+lf run <ID>                       # start or continue its Run
 lf run <ID> --from <step>         # jump back or forward
 lf work show <ID> --json          # saved brief, comments and Work ID
 lf machine state --json           # primary Run, Workspaces and Sessions on this Machine
+lf machine ready                  # checkpoints addressed to you, with exact answer commands
 lf steer <ID> '<direction>'       # redirect a live or paused Task
 lf work wait <ID>                 # block for a state change (never poll/sleep)
 lf work complete <ID>             # mark outcome delivered after merge
@@ -57,11 +61,21 @@ lf open --work <ID> --link --format markdown
 
 In a conversation with no Task, handle questions, reading, and small fixes directly; turn larger multi-file changes into a Task and return its link.
 
+For a Task that needs a one-off sequence, write a YAML list of steps to
+`.lf/scratch/flow.yaml` and start it with `lf run <ID> --flow .lf/scratch/flow.yaml`. Reaching the end
+of that draft ends the Run and leaves the Work open. A named primary Flow
+still requests Work completion when it reaches the end.
+The Run captures the definition at admission, so there is no need to commit
+the file. Put `- checkpoint` after a step when its result needs review.
+`- checkpoint: approve` names a stop and runs no Skill. To reply, use the exact
+step and generation from the checkpoint (`lf run answer <step-id> --generation <n> continue`).
+Put reusable definitions in `.lf/flows/` and read `lf docs orchestration` for examples.
+
 **Lifecycle invariants:**
 - Read fresh Work and Machine state before acting. Match the Work ID from `lf work show` to `machine state` on the Machine that runs it. A failed read is unknown, never an empty plan or idle state.
 - **Never start a second live Run.** Leave a running primary Run alone. If it stopped, check `lf run status <run-id>` and its step log, fix the cause, and launch only what remains (`--reason '<what changed>'`).
 - **Publishing, merging, and completing are separate facts.** A merged PR does not complete a Task; verify the outcome holds and run `lf work complete <ID>`.
-- **Auto & landing:** `lf work auto on` and `lf -b run` follow the worker’s proposed continuation at breakpoints and may merge the PR — use them only when asked to ship or land, and never turn `auto` back on after someone turned it off.
+- **Auto & landing:** `lf work auto on` and `lf -b run` follow the worker’s proposed continuation at checkpoints and may merge the PR. Use them only when asked to ship or land, and never turn `auto` back on after someone turned it off.
 - **Stacking & syncing:** `lf sync <other-ID>` builds on another open Task; `lf sync main` undoes it. Never `git merge` a Task branch or run `gh pr edit --base`.
 - **Reporting status:** say plainly where each Task actually stands (paused, running, waiting on a person's review/merge, blocked on a named dependency, or unknown from a failed read) instead of vague labels like `"ready"`.
 

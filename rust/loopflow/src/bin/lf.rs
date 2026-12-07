@@ -1931,7 +1931,6 @@ fn run() -> anyhow::Result<()> {
                 cmd: TaskCommand::Checkout { .. },
             },
         ) => Some("Workspace commands"),
-        Some(Commands::Task { .. }) if !cli.explain => Some("Work commands"),
         _ => None,
     };
     if let Some(operation) = checkout_required {
@@ -1964,7 +1963,7 @@ fn run() -> anyhow::Result<()> {
                 Some(Commands::Inline { prompt }) => Some(prompt.join(" ")),
                 _ => None,
             };
-            return loopflow::lf::commands::run::outside_git(
+            return finish_command(loopflow::lf::commands::run::outside_git(
                 &cwd,
                 invocation.as_ref().map(|selected| selected.name),
                 invocation
@@ -1972,7 +1971,7 @@ fn run() -> anyhow::Result<()> {
                     .and_then(|selected| selected.message.as_deref())
                     .or(inline.as_deref()),
                 &cli,
-            );
+            ));
         }
     }
     // Read the saved plan before ordinary Work commands reconcile locators or
@@ -3724,7 +3723,6 @@ mod tests {
             matches!(cli.command, Some(Commands::External(parts)) if parts[0] == "serve"),
             "`serve` survives only as an external verb, not a built-in"
         );
-        assert!(Cli::try_parse_from(["lf", "wave", "serve", "goals"]).is_err());
     }
 
     #[test]

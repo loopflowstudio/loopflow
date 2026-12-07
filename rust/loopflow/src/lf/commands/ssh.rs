@@ -260,7 +260,11 @@ pub(super) fn run_with_io(
         .map(|(name, value)| (name.as_str(), value.as_str()))
         .collect();
     let mut cmd = vec!["lf".to_string()];
-    if cli.repository.is_none() {
+    if !lf_args
+        .iter()
+        .take_while(|arg| arg.as_str() != "--")
+        .any(|arg| arg == "--repo-id" || arg.starts_with("--repo-id="))
+    {
         if let Some(repository) = &repository {
             cmd.extend(["--repo-id".into(), repository.to_string()]);
         }

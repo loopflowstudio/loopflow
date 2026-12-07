@@ -294,13 +294,14 @@ fn print_tree(rows: &[work::InventoryRow]) {
             previous_ended = ended;
         }
         let indent = "  ".repeat(depth);
-        let state = match &row.planning.runs_on {
-            Some(remote) => format!(
+        let state = match (&row.moving, &row.planning.runs_on) {
+            (Some(moving), _) => format!(" · {moving}"),
+            (None, Some(remote)) => format!(
                 " · {} (execution unobserved)",
                 loopflow_execution::ops::task_ownership::runs_elsewhere(remote)
             ),
-            None if row.planning.held => " · Held".into(),
-            None => row
+            (None, None) if row.planning.held => " · Held".into(),
+            (None, None) => row
                 .execution
                 .as_ref()
                 .filter(|_| row.section != loopflow_storage::execution::TaskSection::Area)

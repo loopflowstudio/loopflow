@@ -730,21 +730,19 @@ fn explicit_parent_shows_under_parent_and_update_reparents_without_cycles() {
     assert_eq!(status["task"]["parent_id"], parent_id);
     assert_eq!(status["children"], serde_json::json!([]));
 
-    let shown = lf(&["task", "status", &parent_name], None);
+    let shown = lf(&["work", "ls", "--work", &parent_name], None);
+    let mut lines = shown.lines();
     assert!(
-        shown.lines().any(|line| line.split_whitespace().eq([
-            "child:",
-            child_name.as_str(),
-            "Retry",
-            "budget",
-            "per",
-            "host",
-            "unstarted",
-        ])),
+        lines
+            .next()
+            .is_some_and(|line| line.starts_with(&parent_name)),
         "{shown}"
     );
-    let shown = lf(&["task", "status", &child_name], None);
-    assert!(shown.contains(&format!("parent: {parent_name}")), "{shown}");
+    assert!(
+        lines.any(|line| line.starts_with(&format!("  {child_name}"))
+            && line.ends_with("Retry budget per host")),
+        "{shown}"
+    );
 }
 
 #[test]

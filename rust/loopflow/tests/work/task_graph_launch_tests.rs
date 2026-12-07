@@ -4022,7 +4022,7 @@ fn auto_on_at_the_last_breakpoint_completes_without_another_graph_run() {
     assert!(at_breakpoint(&task.graph()["position"], "review"));
     let graphs = support::recorded_graphs(task.home.path()).len();
     let runs = || {
-        let output = task.run(&["task", "runs", "INF-123", "--json"]);
+        let output = task.run(&["graph", "list", "--runs", "--for-task", "INF-123", "--json"]);
         assert!(output.status.success(), "{output:?}");
         let page: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
         page["entries"].as_array().unwrap().to_vec()
@@ -4057,7 +4057,7 @@ fn replacing_a_parked_task_graph_keeps_its_recorded_position() {
         "- graph: proof\n- breakpoint: review\n- graph: proof\n",
     );
     task.task_run_ok(&["task", "run", "INF-123", "original"]);
-    let output = task.run(&["task", "runs", "INF-123", "--json"]);
+    let output = task.run(&["graph", "list", "--runs", "--for-task", "INF-123", "--json"]);
     assert!(output.status.success(), "{output:?}");
     let history: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     let waiting = &history["entries"][0];

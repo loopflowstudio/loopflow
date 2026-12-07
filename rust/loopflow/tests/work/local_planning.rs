@@ -787,11 +787,11 @@ fn work_name_sets_area_membership_and_can_be_reused() {
     run(&["work", "update", "platform/sync/check", "--name", "none"]);
     assert_eq!(row(id)["section"], "backlog");
     run(&["work", "checkout", id, "--json"]);
-    let owned = row(id)["runtime"]["owner"].clone();
+    let owned = row(id)["owner"].clone();
     assert!(owned.is_object());
     run(&["work", "update", id, "--name", "check"]);
     assert_eq!(row(id)["section"], "working");
-    assert_eq!(row(id)["runtime"]["owner"], owned);
+    assert_eq!(row(id)["owner"], owned);
     assert!(matches!(
         mirror(id),
         Err(rusqlite::Error::QueryReturnedNoRows)
@@ -859,14 +859,6 @@ fn work_filing_and_checkout_use_work_wording() {
         assert!(
             !output.status.success() && error.contains(expected),
             "{args:?}: {error}"
-        );
-    }
-    let help = run(&["wave", "--help"]);
-    let help = help.as_str().unwrap();
-    for alias in ["list --named", "status", "show", "sync"] {
-        assert!(
-            help.contains(&format!("Alias for `lf work {alias}`")),
-            "{help}"
         );
     }
     let checkout = run(&["work", "checkout", id]);

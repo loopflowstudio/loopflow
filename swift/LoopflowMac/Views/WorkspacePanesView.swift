@@ -1562,14 +1562,14 @@ struct SessionPanePeekMonitor: NSViewRepresentable {
                 NotificationCenter.default.addObserver(self, selector: #selector(windowInterrupted),
                                                        name: name, object: window)
             }
-            monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self, weak window] event in
-                guard let self, let window else { return event }
-                return self.handle(event, in: window)
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
+                guard let self else { return event }
+                return self.handle(event, from: event.window)
             }
         }
 
-        func handle(_ event: NSEvent, in window: NSWindow) -> NSEvent? {
-            guard window.acceptsPaneEvent(event), !isCovered() else {
+        func handle(_ event: NSEvent, from eventWindow: NSWindow?) -> NSEvent? {
+            guard let window, window.acceptsPaneEvent(from: eventWindow), !isCovered() else {
                 endHold()
                 return event
             }

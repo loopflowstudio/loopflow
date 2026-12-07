@@ -1427,7 +1427,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
               (!requireUnfocused || window.firstResponder !== self),
               let surface, let content = window.contentView,
               event.modifierFlags.contains(.command) || hoveredLink != nil else { return }
-        guard window.acceptsPaneEvent(event) else { return clearLinkHover() }
+        guard window.acceptsPaneEvent(from: event.window) else { return clearLinkHover() }
         let location = window.mouseLocationOutsideOfEventStream
         let windowPoint = content.superview?.convert(location, from: nil) ?? location
         guard let hit = content.hitTest(windowPoint), hit === self || hit.isDescendant(of: self) else {

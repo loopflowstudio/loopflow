@@ -323,7 +323,7 @@ struct WorkPaletteShortcut: NSViewRepresentable {
         context.coordinator.view = view
         context.coordinator.monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { [weak coordinator = context.coordinator] event in
             guard let coordinator, let window = coordinator.view?.window,
-                  window.acceptsPaneEvent(event),
+                  window.acceptsPaneEvent(from: event.window),
                   (window.firstResponder as? NSTextInputClient)?.hasMarkedText() != true
             else { return event }
             if event.type == .flagsChanged {

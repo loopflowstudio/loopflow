@@ -9,8 +9,8 @@ import SwiftUI
 import WebKit
 
 extension NSWindow {
-    func acceptsPaneEvent(_ event: NSEvent) -> Bool {
-        isKeyWindow && event.window === self && attachedSheet == nil
+    func acceptsPaneEvent(from eventWindow: NSWindow?) -> Bool {
+        isKeyWindow && eventWindow === self && attachedSheet == nil
     }
 }
 
@@ -883,16 +883,17 @@ struct DesktopActionMonitor: NSViewRepresentable {
             self.view = view
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 guard let self, let window = self.view?.window,
-                      window.acceptsPaneEvent(event),
+                      window.acceptsPaneEvent(from: event.window),
                       (window.firstResponder as? NSTextInputClient)?.hasMarkedText() != true else {
                     self?.chordTarget = nil
                     return event
                 }
-                return self.handle(event, firstResponder: window.firstResponder) ? nil : event
+                return self.handle(event, in: window) ? nil : event
             }
         }
 
-        func handle(_ event: NSEvent, firstResponder: NSResponder?) -> Bool {
+        func handle(_ event: NSEvent, in window: NSWindow) -> Bool {
+            let firstResponder = window.firstResponder
             let modifiers = event.modifierFlags
             let key = event.charactersIgnoringModifiers
             let flags = modifiers.intersection([.command, .shift, .option, .control])
@@ -914,7 +915,7 @@ struct DesktopActionMonitor: NSViewRepresentable {
                 guard Self.isReading(firstResponder) else { return false }
                 if flags.isEmpty, let chat {
                     if event.keyCode == 53, chat.dismissReadingLayer() { return true }
-                    if chat.scrollTranscript(for: event.specialKey, in: event.window) { return true }
+                    if chat.scrollTranscript(for: event.specialKey, in: window) { return true }
                 }
             }
 

@@ -326,9 +326,11 @@ def generate(spec, dark):
     }
     for status, hue_name in STATUS_HUE.items():
         c = spec["status_c"] * (2.4 if spec.get("loud") == status else 1)
+        if status == "working":
+            c = min(spec["status_c"] * 0.35, 0.045)
         tone = readable(ok(0.80 if dark else 0.50, c, hues[hue_name]), grounds, dark, ratio)
-        # The tint is a saturated version of the hue, thinned: it shows as a color, not a grey.
-        seed = ok(0.50 if dark else 0.72, max(c * 1.6, 0.12), hues[hue_name])
+        fill_chroma = c if status == "working" else max(c * 1.6, 0.12)
+        seed = ok(0.50 if dark else 0.72, fill_chroma, hues[hue_name])
         for step_ in range(45, 0, -1):
             tint = mix(bg, seed, step_ / 100)
             if cr(tone, tint) >= ratio + 0.02 and cr(text, over(tone, 0.26, tint)) >= ratio + 0.02:

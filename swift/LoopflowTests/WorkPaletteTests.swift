@@ -62,9 +62,30 @@ struct WorkPaletteTests {
         #expect(palette.keyboardFocus != palette.failure)
         #expect(WorkTone.failure.ink(in: palette) == palette.failure)
         #expect(WorkTone.warning.ink(in: palette) == palette.warning)
-        #expect(WorkTone.available.ink(in: palette) == palette.available)
+        #expect(WorkTone.available.ink(in: palette) == palette.textSecondary)
         #expect(palette.available != palette.warning, "availability is not a warning")
         #expect(WorkTone.running.ink(in: palette) == palette.working)
+    }
+
+    @Test("Available stays quiet in a theme with vivid availability ink")
+    @MainActor
+    func quietAvailability() throws {
+        let contents = "background=171924\nforeground=CAD2EF\nloopflow-available-ink=#FF8CF0"
+        let palette = try ThemeFile.parse(Data(contents.utf8), name: "Vivid").theme.palette
+        #expect(palette.available != palette.textSecondary)
+        #expect(WorkTone.available.ink(in: palette) == palette.textSecondary)
+
+        let available = try StatusMark("Available", tone: .available).environment(\.palette, palette).inspect()
+        #expect(try available.find(text: "Available").attributes().foregroundColor() == palette.textSecondary)
+        let row = try TaskRow(id: "task", title: "Draft", identifier: nil, status: .program(.idle)) { EmptyView() }
+            .environment(\.palette, palette).inspect()
+        #expect(try row.find(text: "Available").attributes().foregroundColor() == palette.textSecondary)
+        let busy = try StatusMark("Busy", tone: .running).inspect()
+        let lens = try StatusMark(nil, tone: .neutral, detail: "Inactive").inspect()
+        for (view, expected) in [(available, 0), (row, 0), (busy, 1), (lens, 1)] {
+            let dots = view.findAll(ViewType.Shape.self) { (try? $0.fixedWidth()) == Spacing.sm }.count
+            #expect(dots == expected)
+        }
     }
 
     @Test("Status chip colors follow the supplied palette, independently of native appearance")

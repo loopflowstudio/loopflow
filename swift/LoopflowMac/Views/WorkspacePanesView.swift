@@ -582,7 +582,7 @@ struct SessionPaneView: View {
             }
             if let status = _programStatus, let mark = StatusMark(status: status) {
                 mark.frame(maxWidth: 340, alignment: .leading)
-            } else if let tone = programTone {
+            } else if let tone = programTone, !tone.isQuiet {
                 StatusMark(nil, tone: tone)
             }
             if let error = _programStatusSurface?.observationError {

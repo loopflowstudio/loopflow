@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// The one status mark: a flat dot and a sans phrase in the tone's ink, with
-/// the next step beside it as a button where one exists. Without a phrase the
-/// dot stands beside a name that already says what it marks.
+/// A status phrase in the tone's ink, with a dot for active states and a button
+/// for the next step where one exists. Without a phrase, the dot stands beside
+/// a name that already says what it marks.
 public struct StatusMark<Action: View>: View {
     let phrase: String?
     let tone: WorkTone
@@ -22,10 +22,12 @@ public struct StatusMark<Action: View>: View {
         let ink = tone.ink(in: palette)
         HStack(spacing: Spacing.sm) {
             HStack(spacing: Spacing.sm) {
-                Circle().fill(ink).frame(width: Spacing.sm, height: Spacing.sm)
+                if phrase == nil || !tone.isQuiet {
+                    Circle().fill(ink).frame(width: Spacing.sm, height: Spacing.sm)
+                }
                 if let phrase {
                     Text(verbatim: phrase)
-                        .font(Typography.text)
+                        .font(tone.isQuiet ? Typography.meta : Typography.text)
                         .foregroundStyle(ink)
                         .lineLimit(1)
                         .truncationMode(.tail)

@@ -1123,6 +1123,7 @@ mod tests {
                 .set_task_graph_step(&task.id, "review")
                 .unwrap();
             let graph = crate::store::task_work::task_graph(&store.sqlite, &task.id).unwrap();
+            assert!(graph.is_some());
             snapshot.snapshot.items[0].revision = Some("2026-10-05T12:01:00Z".into());
             snapshot.snapshot.items[0].state = None;
             snapshot.snapshot.items[0].completed = true;
@@ -1132,10 +1133,9 @@ mod tests {
                 store.sqlite.task(&task.id).unwrap().unwrap().completed_at,
                 snapshot.snapshot.items[0].completed_at
             );
-            assert_eq!(
-                crate::store::task_work::task_graph(&store.sqlite, &task.id).unwrap(),
-                graph
-            );
+            assert!(crate::store::task_work::task_graph(&store.sqlite, &task.id)
+                .unwrap()
+                .is_none());
             store
                 .complete_task(
                     &task,
@@ -1160,11 +1160,10 @@ mod tests {
                 .sqlite
                 .reopen_task(&task.id, Some("New scope"))
                 .unwrap();
-            store
-                .sqlite
-                .set_task_graph_step(&task.id, "review")
-                .unwrap();
-            let reopened = crate::store::task_work::task_graph(&store.sqlite, &task.id).unwrap();
+            assert_eq!(
+                crate::store::task_work::task_graph(&store.sqlite, &task.id).unwrap(),
+                graph
+            );
             snapshot.snapshot.items[0].state = Some("unstarted".into());
             snapshot.snapshot.items[0].completed = false;
             snapshot.snapshot.items[0].completed_at = None;
@@ -1188,7 +1187,7 @@ mod tests {
             assert_eq!(record.tracker_synced_at, Some(17));
             assert_eq!(
                 crate::store::task_work::task_graph(&store.sqlite, &task.id).unwrap(),
-                reopened
+                graph
             );
         }
     }

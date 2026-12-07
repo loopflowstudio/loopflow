@@ -1,8 +1,18 @@
 # Desktop QA
 
+## Hermetic offscreen screenshots
+
+```bash
+uv run python scripts/loopflow-dev.py screenshots
+```
+
+The harness renders 2x PNGs at narrow and wide Mac sizes with WindowServer and external network denied. Use `.lf/scratch/screenshots/manifest.json` to find the current captures and compare them with the plan's Visual Intent across themes.
+
+Use `--themes "Loopflow Dark,Terracotta"` to select bundled themes, `--output <dir>` for another destination, or `--skip-build` to reuse the Swift test build. Wave-surface fixtures use `uv run python scripts/generate_screenshots.py`.
+
 ## Loopflow Dev on the live Machine
 
-`scripts/loopflow-dev.py` has no isolated mode: `run` and `install` build with `swift build` and replace `~/Applications/Loopflow Dev.app` (bundle ID `com.loopflow.mac.dev`), quitting a running Dev app first. `build` only compiles.
+`run` and `install` in `scripts/loopflow-dev.py` have no isolated mode: they build with `swift build` and replace `~/Applications/Loopflow Dev.app` (bundle ID `com.loopflow.mac.dev`), quitting a running Dev app first. `build` only compiles.
 
 ```bash
 uv run python scripts/loopflow-dev.py build     # compile only

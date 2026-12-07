@@ -1498,8 +1498,8 @@ impl Read {
                         let terminals = terminals.clone();
                         async move {
                             let store = read_stream::require_store(store)?;
-                            Ok(SteerDeliveryContext::Server(terminals.as_deref())
-                                .steer(&store.sqlite, &steer)?)
+                            SteerDeliveryContext::Server(terminals.as_deref())
+                                .steer(&store.sqlite, &steer)
                         }
                     },
                     transport,

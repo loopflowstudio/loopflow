@@ -695,10 +695,3 @@ public final class SteerDeliverySubscriptions {
         }
     }
 }
-
-private extension ChatItem {
-    var isAgentMessage: Bool {
-        if case .message = content { return true }
-        return false
-    }
-}

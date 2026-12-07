@@ -112,6 +112,7 @@ public struct SessionChatView: View {
     @State private var position = ScrollPosition(idType: ChatTimelineProjection.Row.ID.self)
     @State private var visible: Set<ChatTimelineProjection.Row.ID> = []
     @State private var visibleReads: Set<ChatItemKey> = []
+    @State private var turnHover = ChatTurnHover()
     @State private var userScrolling = false
     @State private var collapseRevision: UUID?
     @State private var disclosureBeforePaging: UUID?
@@ -344,7 +345,7 @@ public struct SessionChatView: View {
                                         referencePrefixes: referencePrefixes, loadMore: loadMore,
                                         willToggleDisclosure: { wasExpanded in
                                             collapseRevision = wasExpanded ? model.timelineRevision : nil
-                                        }, model: model,
+                                        }, model: model, hover: turnHover,
                                         readVisibility: updateReadVisibility)
                         .id(row.id)
                 }
@@ -374,6 +375,7 @@ public struct SessionChatView: View {
             position.scrollTo(id: target, anchor: anchor)
         }
         .onScrollPhaseChange { _, phase, context in
+            turnHover.scrolling(phase.isScrolling && phase != .tracking)
             switch phase {
             case .interacting, .decelerating:
                 userScrolling = true
@@ -384,14 +386,20 @@ public struct SessionChatView: View {
                 break
             }
         }
+        .onChange(of: model.commandListOpen) { _, open in
+            if open { turnHover.dismiss() }
+        }
         .onScrollGeometryChange(for: ScrollExtent.self, of: ScrollExtent.init) { old, new in
+            if old.offset != new.offset { turnHover.dismiss() }
+            let resized = old.content != new.content || old.viewport != new.viewport
+            guard resized || old.nearLatest != new.nearLatest else { return }
             let collapsed = old.content >= new.content && old.viewport == new.viewport
                 && collapseRevision == model.timelineRevision
             if userScrolling {
                 collapseRevision = nil
                 if model.isFollowingLatest != new.nearLatest { model.setFollowingLatest(new.nearLatest) }
             } else if model.continuityScrollTarget == nil {
-                if model.isFollowingLatest && (old.content != new.content || old.viewport != new.viewport) {
+                if model.isFollowingLatest && resized {
                     // Size changes include a streamed edit to a row whose key is unchanged.
                     position.scrollTo(edge: .bottom)
                 } else if collapsed && new.nearLatest {
@@ -554,10 +562,12 @@ public struct SessionChatView: View {
         let nearLatest: Bool
         let content: CGFloat
         let viewport: CGFloat
+        let offset: CGFloat
 
         init(_ geometry: ScrollGeometry) {
             content = geometry.contentSize.height
             viewport = geometry.containerSize.height
+            offset = geometry.contentOffset.y
             nearLatest = content - geometry.visibleRect.maxY <= Spacing.lg
         }
     }

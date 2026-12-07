@@ -51,6 +51,7 @@ struct ChatTimelineRowView: View {
     let loadMore: (ChatItemKey) -> Void
     let willToggleDisclosure: (Bool) -> Void
     let model: SessionChatModel
+    let hover: ChatTurnHover
     let readVisibility: (ChatItemKey, Bool) -> Void
 
     @Environment(\.palette) private var palette
@@ -61,14 +62,71 @@ struct ChatTimelineRowView: View {
     }
 
     var body: some View {
-        content.overlay {
-            if let key = row.itemKey, key == model.focusedTurn || key == model.flashedQuote {
-                RoundedRectangle(cornerRadius: CornerRadius.row)
-                    .strokeBorder(palette.keyboardFocus)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
+        let envelope = content
+            .overlay(alignment: .topTrailing) {
+                if let anchor = row.turnAnchor, row.itemKey == anchor, !isRequest {
+                    // Request-less turns already have an inset before the
+                    // first item. Use it without changing the lazy row height.
+                    turnActions(anchor).offset(y: -Spacing.sm)
+                }
+            }
+            .overlay {
+                if let key = row.itemKey, key == model.focusedTurn || key == model.flashedQuote {
+                    RoundedRectangle(cornerRadius: CornerRadius.row)
+                        .strokeBorder(palette.keyboardFocus)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            .onDisappear { hover.exit(row.id) }
+        #if os(macOS)
+        envelope.background {
+            if let anchor = row.turnAnchor, row.itemKey != nil {
+                ChatTurnHoverRegion(enter: { hover.enter(row.id, turn: anchor, moved: $0) },
+                                    exit: { hover.exit(row.id) })
             }
         }
+        #else
+        envelope.onContinuousHover { phase in
+            guard let anchor = row.turnAnchor, row.itemKey != nil else { return }
+            switch phase {
+            case .active: hover.enter(row.id, turn: anchor, moved: true)
+            case .ended: hover.exit(row.id)
+            }
+        }
+        #endif
+    }
+
+    private var isRequest: Bool {
+        if case .item(let item) = row.content, case .request = item.content { return true }
+        return false
+    }
+
+    private func turnActions(_ anchor: ChatItemKey) -> some View {
+        HoverRevealed(when: { hover.turn == anchor }) {
+            HStack(spacing: Spacing.sm) {
+                if let date = turn.startedAt.flatMap(ChatTimestampFormatter.recordedDate) {
+                    Text(verbatim: ChatTimestampFormatter.label(for: date)).monospacedDigit()
+                }
+                Button(action: copyTurn) { turnActionLabel("Copy") }
+                    .accessibilityLabel("Copy turn")
+                if turn.items.contains(where: \.isAgentMessage) {
+                    Button { model.cite(turn: turn) } label: { turnActionLabel("Cite") }
+                        .accessibilityLabel("Cite turn")
+                }
+            }
+            .buttonStyle(.plain)
+            .font(Typography.meta)
+            .foregroundStyle(palette.textSecondary)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .frame(minHeight: HitTarget.minimum)
+        }
+    }
+
+    private func turnActionLabel(_ title: LocalizedStringKey) -> some View {
+        Text(title).frame(minWidth: HitTarget.minimum, minHeight: HitTarget.minimum)
+            .contentShape(Rectangle())
     }
 
     @ViewBuilder
@@ -139,9 +197,13 @@ struct ChatTimelineRowView: View {
         switch item.content {
         case .request(let from, let body):
             VStack(alignment: .leading, spacing: Spacing.xs) {
-                Text(from == .person ? "You" : "Injected request")
-                    .font(Typography.textStrong)
-                    .foregroundStyle(palette.textSecondary)
+                HStack(spacing: Spacing.sm) {
+                    Text(from == .person ? "You" : "Injected request")
+                        .font(Typography.textStrong)
+                        .foregroundStyle(palette.textSecondary)
+                    Spacer(minLength: 0)
+                    if row.turnAnchor == item.key { turnActions(item.key) }
+                }
                 prose(body, key: item.key)
             }
             .padding(.leading, Spacing.md)

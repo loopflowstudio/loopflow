@@ -22,7 +22,10 @@ struct SessionTranscriptWindowTests {
         var window = SessionTranscriptWindow()
         window.replaceTail(try page(before: "same", turns: [turn([item(2, "updated"), item(3, "tail")],
                                                                   key: nil, state: "ended", continuation: true)]))
-        #expect(window.prepend(try page(before: "thread", turns: [turn([item(1, "first"), item(2, "preview")])]),
+        let start = "2026-12-07T01:02:03.456Z"
+        #expect(window.prepend(try page(before: "thread", turns: [
+            turn([item(1, "first"), item(2, "preview")], startedAt: start),
+        ]),
                                before: "same"))
         #expect(window.prepend(try page(generation: "other", thread: "previous",
                                        turns: [turn([item(1, "previous thread", generation: "other")], generation: "other")]),
@@ -31,6 +34,7 @@ struct SessionTranscriptWindowTests {
         #expect(turns.map(\.conversation.agentSessionID) == ["previous", "active"])
         #expect(turns.map(\.state) == [.running, .ended])
         #expect(turns[1].key == chatKey(0))
+        #expect(turns.map(\.startedAt) == [nil, start])
         #expect(rows(window) == ["previous thread", "first", "updated", "tail"])
         #expect(window.transcript?.hasOlder == false)
     }
@@ -285,9 +289,10 @@ private func page(before: String? = nil, generation: String = "gen", thread: Str
 }
 
 private func turn(_ items: [[String: Any]], key: Int? = 0, id: String = "turn", generation: String = "gen",
-                  state: String = "running", continuation: Bool = false) -> [String: Any] {
+                  state: String = "running", continuation: Bool = false,
+                  startedAt: String? = nil) -> [String: Any] {
     ["key": key.map { wireKey($0, generation) } as Any? ?? NSNull(),
-     "id": id, "state": state, "started_at": NSNull(), "ended_at": NSNull(), "model": NSNull(),
+     "id": id, "state": state, "started_at": startedAt as Any? ?? NSNull(), "ended_at": NSNull(), "model": NSNull(),
      "usage": NSNull(), "continuation": continuation, "items": items]
 }
 

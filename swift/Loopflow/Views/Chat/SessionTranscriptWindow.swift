@@ -151,6 +151,7 @@ public struct SessionTranscriptWindow: Sendable {
         let conversation: ChatConversation
         let sourceGen: String
         var state: ChatTurn.State
+        var startedAt: String?
         var items: [ChatItem] = []
     }
 
@@ -196,6 +197,7 @@ public struct SessionTranscriptWindow: Sendable {
                 }
                 if let key { turnIndices[key] = turnIndex }
                 turns[turnIndex].state = fragment.state
+                if let startedAt = fragment.startedAt { turns[turnIndex].startedAt = startedAt }
                 for item in fragment.items {
                     let row = chatItem(item)
                     if let existing = itemIndices[row.key] {
@@ -208,7 +210,8 @@ public struct SessionTranscriptWindow: Sendable {
             }
         }
         return ChatTranscript(source: source, session: tail.session, hasOlder: older != nil, turns: turns.map {
-            ChatTurn(key: $0.key, conversation: $0.conversation, state: $0.state, items: $0.items)
+            ChatTurn(key: $0.key, conversation: $0.conversation, state: $0.state, items: $0.items,
+                     startedAt: $0.startedAt)
         })
     }
 

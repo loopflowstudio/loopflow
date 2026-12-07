@@ -394,6 +394,81 @@ struct SessionChatViewTests {
         _ = try chat.inspect().find(text: "file contents")
     }
 
+    @Test func turnHoverKeepsItsSlotAndClearsWhenTheTranscriptScrolls() async throws {
+        let model = SessionChatModel()
+        let earlier = (1...24).map { item($0, .message(body: ChatText("Earlier \($0)"))) }
+        let prompt = item(25, .request(from: .person, body: ChatText("A prompt")))
+        let reply = item(26, .message(body: ChatText("The reply")))
+        let stamp = "2024-01-05T20:22:00Z"
+        let active = ChatTurn(key: prompt.key, conversation: turn(earlier).conversation, state: .ended,
+                              items: [prompt, reply], startedAt: stamp)
+        model.apply(.available(ChatTranscript(source: .read, turns: [turn(earlier), active])))
+        var copied: [String] = []
+        let window = host(SessionChatView(model: model, actions: actions())
+            .environment(\.copyText, { copied.append($0) }))
+        defer { window.contentView = nil }
+        let label = ChatTimestampFormatter.label(for: try #require(ChatTimestampFormatter.recordedDate(stamp)))
+
+        func field(_ text: String) -> NSTextField? {
+            descendants(window.contentView, NSTextField.self).first { $0.stringValue == text }
+        }
+        func region(at field: NSTextField) throws -> ChatTurnHoverRegion.TrackingView {
+            let center = field.convert(CGPoint(x: field.bounds.midX, y: field.bounds.midY), to: nil)
+            return try #require(descendants(window.contentView, ChatTurnHoverRegion.TrackingView.self)
+                .first { $0.bounds.contains($0.convert(center, from: nil)) })
+        }
+        func pointer(_ type: NSEvent.EventType, on view: NSView) throws -> NSEvent {
+            let location = view.convert(CGPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
+            if type == .mouseMoved {
+                return try #require(NSEvent.mouseEvent(with: type, location: location, modifierFlags: [],
+                    timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                    clickCount: 0, pressure: 0))
+            }
+            return try #require(NSEvent.enterExitEvent(with: type, location: location, modifierFlags: [],
+                timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                trackingNumber: 0, userData: nil))
+        }
+        try await settle(window, "both rows of the turn") {
+            field("A prompt") != nil && field("The reply") != nil && model.lastVisibleKey == reply.key
+        }
+        let promptText = try #require(field("A prompt"))
+        let replyText = try #require(field("The reply"))
+        let promptRegion = try region(at: promptText)
+        let replyRegion = try region(at: replyText)
+        #expect(promptRegion !== replyRegion)
+        #expect(element("Copy turn", in: window) == nil)
+        #expect(element(label, in: window) == nil)
+        let frame = promptText.convert(promptText.bounds, to: nil)
+        let scroll = try #require(descendants(window.contentView, NSScrollView.self)
+            .first { ($0.documentView?.bounds.height ?? 0) > $0.contentSize.height })
+        let offset = scroll.documentVisibleRect.minY
+        replyRegion.mouseMoved(with: try pointer(.mouseMoved, on: replyRegion))
+        try await settle(window, "hovering the reply reveals one action slot beside the prompt") {
+            element("Copy turn", in: window) != nil
+        }
+        #expect(element("Cite turn", in: window) != nil)
+        #expect(element(label, in: window) != nil)
+        #expect(promptText.convert(promptText.bounds, to: nil) == frame)
+        #expect(scroll.documentVisibleRect.minY == offset)
+        replyRegion.mouseExited(with: try pointer(.mouseExited, on: replyRegion))
+        promptRegion.mouseEntered(with: try pointer(.mouseEntered, on: promptRegion))
+        try press("Copy turn", in: window)
+        #expect(copied == ["A prompt\n\nThe reply"])
+
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: offset - 24))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        try await settle(window, "scroll clears the hover controls and timestamp") {
+            scroll.documentVisibleRect.minY < offset
+                && element("Copy turn", in: window) == nil && element(label, in: window) == nil
+        }
+        promptRegion.mouseEntered(with: try pointer(.mouseEntered, on: promptRegion))
+        #expect(element("Copy turn", in: window) == nil)
+        promptRegion.mouseMoved(with: try pointer(.mouseMoved, on: promptRegion))
+        try await settle(window, "deliberate pointer motion reopens the slot") { element("Copy turn", in: window) != nil }
+        try press("Cite turn", in: window)
+        #expect(model.composerDraft.attachments == [.quote(text: "The reply", source: reply.key)])
+    }
+
     enum Disclosure: String, CaseIterable {
         case reads = "8 reads"
         case thought = "Thought"
@@ -807,6 +882,8 @@ struct SessionChatViewTests {
             guard let object = root as? NSObject else { return nil }
             if object.responds(to: NSSelectorFromString("accessibilityLabel")),
                object.value(forKey: "accessibilityLabel") as? String == label { return object }
+            if object.responds(to: NSSelectorFromString("accessibilityValue")),
+               object.value(forKey: "accessibilityValue") as? String == label { return object }
             guard object.responds(to: NSSelectorFromString("accessibilityChildren")),
                   let children = object.value(forKey: "accessibilityChildren") as? [Any] else { return nil }
             return children.lazy.compactMap(find).first

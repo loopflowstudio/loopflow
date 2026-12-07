@@ -45,6 +45,13 @@ public enum ChatSource: Equatable, Sendable {
     case unreadable(reason: String)
 }
 
+extension ChatItem {
+    var isAgentMessage: Bool {
+        if case .message = content { return true }
+        return false
+    }
+}
+
 public struct ChatTurn: Equatable, Sendable {
     public typealias State = TranscriptTurnState
 
@@ -53,12 +60,15 @@ public struct ChatTurn: Equatable, Sendable {
     public let conversation: ChatConversation
     public let state: State
     public let items: [ChatItem]
+    public let startedAt: String?
 
-    public init(key: ChatItemKey?, conversation: ChatConversation, state: State, items: [ChatItem]) {
+    public init(key: ChatItemKey?, conversation: ChatConversation, state: State, items: [ChatItem],
+                startedAt: String? = nil) {
         self.key = key
         self.conversation = conversation
         self.state = state
         self.items = items
+        self.startedAt = startedAt
     }
 }
 

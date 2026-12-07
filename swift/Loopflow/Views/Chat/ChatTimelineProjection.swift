@@ -31,6 +31,7 @@ struct ChatTimelineProjection {
 
         let content: Content
         let turnIndex: Int
+        let turnAnchor: ChatItemKey?
         let followsTool: Bool
 
         var itemKey: ChatItemKey? {
@@ -63,9 +64,6 @@ struct ChatTimelineProjection {
         let label: String
         let durationLabel: String?
 
-        private static let fractionalTimestamp = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
-        private static let wholeTimestamp = Date.ISO8601FormatStyle()
-
         init?(items: [ChatItem]) {
             guard let first = items.first else { return nil }
             id = first.key
@@ -81,8 +79,7 @@ struct ChatTimelineProjection {
             for item in items {
                 guard case .tool(_, _, _, _, _, _, let duration?) = item.content,
                       let at = item.at,
-                      let start = at.wholeMatch(of: fractionalTimestamp)?.output
-                          ?? at.wholeMatch(of: wholeTimestamp)?.output else { return nil }
+                      let start = ChatTimestampFormatter.recordedDate(at) else { return nil }
                 spans.append((start, duration / .seconds(1)))
             }
 
@@ -132,8 +129,14 @@ struct ChatTimelineProjection {
         var turnAnchors: [Row] = []
         for (index, turn) in turns.enumerated() {
             var followsTool = false
+            var turnAnchor: ChatItemKey?
             func append(_ content: Row.Content) {
-                let row = Row(content: content, turnIndex: index, followsTool: followsTool)
+                switch content {
+                case .item(let item): turnAnchor = turnAnchor ?? item.key
+                case .reads(let cluster): turnAnchor = turnAnchor ?? cluster.id
+                default: break
+                }
+                let row = Row(content: content, turnIndex: index, turnAnchor: turnAnchor, followsTool: followsTool)
                 rows.append(row)
                 if row.itemKey != nil && turnAnchors.last?.turnIndex != index { turnAnchors.append(row) }
                 followsTool = content.isTool

@@ -245,9 +245,9 @@ keystrokes or resizes.
   `tools.apply_patch` appear as edits in **Zen** while shell commands stay
   individual rows in **Compact**.
 - The composer’s top fade leaves the transcript’s scroll area unchanged.
-  Hover any turn to reveal its 24-hour timestamp (`HH:MM`, `Yesterday`, or date)
-  beside **Copy** and **Cite** in a fixed slot without shifting text; scrolling
-  clears active hover controls and tooltips immediately.
+  Hover a turn to reveal **Copy**, **Cite** when it has a reply, and its recorded
+  start time (`HH:MM`, `Yesterday`, or date) beside the start of the turn.
+  The slot never shifts the text, and scrolling hides it until you move the pointer.
 - Click a checkout file reference to open **Files** beside the Session at the
   cited line. Remote paths resolve on the Task’s Machine. Safe local documents
   outside the checkout are revealed in Finder. Task links open the Task in Desktop,

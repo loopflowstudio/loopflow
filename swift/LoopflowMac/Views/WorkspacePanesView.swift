@@ -28,7 +28,6 @@ struct PaneContext {
 
     /// Reused only when the actions all capture the same owners.
     var source: Source = .inputs(UUID())
-
 }
 
 /// Render a Work’s retained pane layout and content stores.
@@ -48,7 +47,7 @@ struct WorkspacePanesView: View {
                     workspace: workspace, context: context, onFocus: onFocus, onEnter: onEnter)
             } recovery: {
                 if !workspace.showsConversation(held: Set(sessions.sessions.map(\.id)),
-                                                isHeadless: { workspace.headlessSession($0, inventory: context.taskSessions) != nil }) {
+                                                inventory: context.taskSessions) {
                     ConversationOpenButton(failed: workspace.conversationError != nil, open: context.openConversation)
                 }
             }
@@ -642,7 +641,7 @@ struct SessionPaneView: View {
                         }
                     }
                 }
-                let headless = context.taskSessions(taskId)?.headlessSessions(recentlyEnded: 5) ?? []
+                let headless = context.taskSessions(taskId)?.headlessSessions(forMenu: true) ?? []
                 if !headless.isEmpty {
                     Section("Headless Sessions") {
                         ForEach(headless) { session in
@@ -950,7 +949,7 @@ struct SessionPaneView: View {
 
     private func chat(_ transcript: SessionTranscriptStore, item: SessionItem?, key: SessionTranscriptKey,
                       headless: TranscriptSession?) -> some View {
-        let report = headless == nil ? _programStatus?.summary : nil
+        let report = item?.record.programStatus?.summary
         let taskId = item?.record.workspace?.taskId ?? paneTaskId
         let task = taskId.flatMap(context.task)
         let trackerPrefixes = (task?.task.identifier)

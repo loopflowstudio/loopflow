@@ -145,9 +145,10 @@ final class SessionsWorkspace {
         do { try await open() } catch { if !Task.isCancelled { conversationError = error.localizedDescription } }
     }
 
-    func showsConversation(held: Set<String>, isHeadless: (String) -> Bool = { _ in false }) -> Bool {
+    func showsConversation(held: Set<String> = [], inventory: (String) -> [TaskSession]?) -> Bool {
         multiplexer.layout.allPanes.contains { pane in
-            pane.sessionId.map { held.contains($0) || isHeadless($0) } == true
+            guard let id = pane.sessionId else { return false }
+            return held.contains(id) || headlessSession(id, inventory: inventory) != nil
         }
     }
 
@@ -1652,7 +1653,7 @@ struct SessionsContentView: View {
     }
 
     private func hasHeadlessPane(_ entry: SessionsWorkspace) -> Bool {
-        entry.showsConversation(held: [], isHeadless: { model.headlessSession($0, in: entry) != nil })
+        entry.showsConversation(inventory: model.taskSessionInventory)
     }
     private var fileTask: TaskProjection? {
         // A departing repository view must not mount the next repository's

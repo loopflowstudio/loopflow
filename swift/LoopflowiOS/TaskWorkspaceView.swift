@@ -73,12 +73,10 @@ struct TaskWorkspaceView: View {
         guard let target = terminalTarget, takeover.mode == .terminal(target) else { return nil }
         return target
     }
-    private var chatSession: String? {
-        terminalSession == nil ? sessionStream?.sessionID : nil
-    }
 
     var body: some View {
         let current = patchedReading
+        let chat = terminalSession == nil ? sessionStream : nil
         VStack(spacing: 0) {
             if let (reading, row, actions) = current, feed.pendingChanges.acceptsChanges {
                 header(reading, row, actions)
@@ -118,8 +116,8 @@ struct TaskWorkspaceView: View {
             Text("Opening the terminal takes over the held terminal’s grid size while active.")
         }
         // A file pushed over Chat doesn't change the selected pane.
-        .onChange(of: chatSession, initial: true) { _, session in
-            feed.sessionChats.select(session.map { feed.sessionChats.stream(for: $0, task: task.id) })
+        .onChange(of: chat?.sessionID, initial: true) {
+            feed.sessionChats.select(chat)
         }
         .task(id: scenePhase == .active) {
             guard scenePhase == .active else { return }
@@ -405,7 +403,7 @@ struct TaskWorkspaceView: View {
                 stream: stream, session: sessionSeed, checkout: workspace?.worktree,
                 directory: lastRow?.task.repo ?? workspace?.worktree,
                 pullRequest: lastRow?.pr?.publication?.github?.url ?? lastRow?.reference.pullRequest?.url,
-                requestTerminal: terminalTarget.map { target in
+                openTerminal: terminalTarget.map { target in
                     { if terminalTarget == target { takeover.mode = .confirming(target) } }
                 })
         }
@@ -419,7 +417,7 @@ struct TaskSessionPicker: View {
     let open: (TaskSession) -> Void
 
     var body: some View {
-        let headless = sessions.headlessSessions(recentlyEnded: 5)
+        let headless = sessions.headlessSessions(forMenu: true)
         ForEach(sessions.filter(\.interactive)) { session in
             Button("Open \(session.title)") { open(session) }
         }

@@ -298,26 +298,20 @@ when a Chat-mode Session pane has focus, so **Files** keeps its own **⌘F** and
 
 #### Headless Sessions
 
-Suppose `LOO-12` is running an `implement` Graph step in the background. Open it
-in Desktop from the Task detail page's **Headless Sessions** section (the full
-list, running first then ended newest-first), from the Task actions menu
-(**⌘/**) or Dashboard menu, or from the Session pane switcher (which lists
-running headless Sessions and the five most recently ended alongside the Task's
-interactive conversations):
+Graph steps and standalone batches open directly in **Chat**. Find every
+headless Session in the Task detail page’s **Headless Sessions** section.
+The Task actions menu (**⌘/**), Dashboard menu, and Session pane switcher show
+all running headless Sessions and the five most recently ended.
+Split panes can show different transcripts side by side and restore them after
+a Desktop restart. Choose an interactive Session in the switcher to return to
+its terminal.
 
-- **Chat only, no terminal.** Headless Sessions (Graph steps and standalone
-  batches) open directly in **Chat** with no **Chat | TUI** toggle, no backtick
-  peek, no **⌘⇧G** / `toggle-chat`, and no Refresh, Reset, or agent controls.
-  Opening one starts no terminal. Split panes can view different headless
-  Sessions side by side, a saved layout reopens a headless Session's transcript
-  after a Desktop restart, and switching back to an interactive Session in the
-  same pane restores its terminal without restarting it.
-- **Session title and live steering.** The Chat header shows the Session's title
-  with the skill when it differs (`implement · LOO-12 implement`) beside a
-  **Headless** badge, plus **Ended** once it stops. While running, **Steer
-  Session** stays active and streams live delivery receipts. When the Session ends,
-  the composer switches to **Ended · read-only** while keeping prior receipts
-  visible and dismissible.
+The header shows the title, any distinct skill, and **Headless** (for example,
+**implement · Fix paging**). Use **Steer Session** to send direction and follow its
+delivery receipt. Saved receipts stay visible and dismissible after the Session
+ends.
+
+#### Transcript states
 
 | Condition | Chat shows |
 |---|---|
@@ -732,10 +726,8 @@ list).
   it, the steer ID and delivery sentence appear beside the message. The eight
   newest saved steers in the Session update as they are received, keeping
   their last receipt while offline. Drafts survive tab switches, backgrounding,
-  and app relaunches. On a running headless Session, the header shows its title
-  and any distinct skill with a **Headless** badge. **Steer Session** works the
-  same way until the Session ends. Then the header adds **Ended** and the
-  composer switches to **Ended · read-only**, keeping prior receipts visible.
+  and app relaunches. An ended headless Session shows **Ended · read-only**
+  and keeps its receipts.
 - **Unconfirmed steers never auto-replay.** Each submission is saved on the
   phone with its Task and request ID before sending. If the link drops or a
   reply is lost, it stays marked **Delivery unconfirmed** across reconnects and
@@ -763,8 +755,6 @@ list).
   interactive prompt, or a provider picker. A confirmation notes that opening
   the terminal takes over the held terminal's grid size while active. Tap **Back
   to Chat** to return to the transcript and close the phone's terminal view.
-  Headless Sessions have no terminal to take over, so **Use terminal here** is
-  omitted.
 - **Tasks on another Machine.** The paired server routes all four views to the
   Machine running the Task. When the Task moves, the live transcript follows
   it. If that Machine is unreachable, **Session** keeps cached rows visible,

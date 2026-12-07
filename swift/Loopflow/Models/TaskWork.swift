@@ -123,12 +123,12 @@ public struct TaskOverview: Codable, Sendable, Equatable {
 extension Collection where Element == TaskSession {
     /// Task inventory is in creation order. Show newest active Sessions first,
     /// then ended Sessions by their recorded completion.
-    public func headlessSessions(recentlyEnded limit: Int? = nil) -> [TaskSession] {
+    public func headlessSessions(forMenu: Bool = false) -> [TaskSession] {
         let headless = reversed().filter { !$0.interactive }
         let active = headless.filter { $0.completedAt == nil }
         let ended = headless.compactMap { session in session.completedAt.map { (session, $0) } }
             .sorted { $0.1 > $1.1 }
-        return active + ended.prefix(limit ?? ended.count).map(\.0)
+        return active + ended.prefix(forMenu ? 5 : ended.count).map(\.0)
     }
 }
 

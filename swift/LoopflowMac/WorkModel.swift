@@ -885,7 +885,7 @@ final class WorkModel {
               let workspace = registry.retained(workspaceKey(for: .task(id: task.id), repository: repository))
         else { return false }
         let held = Set(registry.sessionStore(repository: repository, repoPath: repoPath, query: query).sessions.map(\.id))
-        return workspace.showsConversation(held: held) { headlessSession($0, in: workspace) != nil }
+        return workspace.showsConversation(held: held, inventory: taskSessionInventory)
     }
 
     func openPaletteWave(_ id: String) {

@@ -23,23 +23,17 @@ struct ChatComposerView: View {
                     .font(Typography.meta)
                     .foregroundStyle(palette.textSecondary)
             } else {
-                composer
+                Text("Steer Session")
+                    .font(Typography.textStrong)
+                    .accessibilityAddTraits(.isHeader)
+                if model.stash != nil || !model.composerDraft.attachments.isEmpty {
+                    attachments
+                }
+                ChatComposerControls(model: model, actions: actions)
             }
         }
         .padding(Spacing.md)
         .background(palette.surfaceMuted)
-    }
-
-    private var composer: some View {
-        Group {
-            Text("Steer Session")
-                .font(Typography.textStrong)
-                .accessibilityAddTraits(.isHeader)
-            if model.stash != nil || !model.composerDraft.attachments.isEmpty {
-                attachments
-            }
-            ChatComposerControls(model: model, actions: actions)
-        }
     }
 
     private var attachments: some View {

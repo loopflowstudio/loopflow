@@ -240,7 +240,7 @@ private struct TaskMetadataItems: View {
                 Button("Make \(session.title) primary…") { model.beginSessionBinding(session) }
             }
         }
-        let headless = model.taskSessionInventory(task.id)?.headlessSessions(recentlyEnded: 5) ?? []
+        let headless = model.taskSessionInventory(task.id)?.headlessSessions(forMenu: true) ?? []
         if !headless.isEmpty {
             Menu("Headless Sessions") {
                 ForEach(headless) { session in

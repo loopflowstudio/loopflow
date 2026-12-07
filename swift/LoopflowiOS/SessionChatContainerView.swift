@@ -14,7 +14,7 @@ struct SessionChatContainerView: View {
     let checkout: String?
     let directory: String?
     let pullRequest: URL?
-    let requestTerminal: (() -> Void)?
+    let openTerminal: (() -> Void)?
 
     @Environment(\.palette) private var palette
     @Environment(\.openURL) private var openURL
@@ -54,10 +54,6 @@ struct SessionChatContainerView: View {
         }
         .onChange(of: stream.model.draft) { _, _ in stream.persistDraft() }
         .onChange(of: stream.model.submissions.map(\.id)) { _, _ in stream.persistDraft() }
-    }
-
-    private var openTerminal: (() -> Void)? {
-        (stream.model.session ?? session)?.isHeadless == true ? nil : requestTerminal
     }
 
     private var actions: SessionChatActions {

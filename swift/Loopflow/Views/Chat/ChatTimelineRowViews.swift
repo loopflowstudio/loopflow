@@ -212,7 +212,7 @@ struct ChatTimelineRowView: View {
                     #endif
                 }
         case .thought(let body):
-            let showsBody = inBurst || model.density == .all
+            let showsBody = inBurst || model.activity == .full
             let expanded = showsBody || model.isExpanded(item.key)
             VStack(alignment: .leading, spacing: Spacing.xs) {
                 if showsBody {

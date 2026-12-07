@@ -325,7 +325,9 @@ struct DesktopAction {
     private static let chat: [DesktopAction] = [
         chatAction("find", "Find in transcript", keys: [.init(.character("f"), .command)]) { $0.openFind() },
         chatAction("stash", "Stash or restore draft", keys: [.init(.character("s"), .command)]) { $0.toggleStash() },
-        chatAction("density", "Cycle transcript detail", keys: [.init(.character("d"), [.command, .shift]), .init(.character("v"), [])]) { $0.cycleDensity() },
+        chatAction("activity", "Cycle activity", keys: [.init(.character("d"), [.command, .shift]), .init(.character("v"), [])]) { _ in
+            UserDefaults.standard.cycleChatActivity()
+        },
         chatAction("commands", "Show Chat commands", keys: [.init(.character("?"), .shift)]) { $0.openCommandList() },
         chatAction("next-turn", "Focus next turn", keys: [.init(.character("j"), [])]) { $0.focusTurn(1) },
         chatAction("previous-turn", "Focus previous turn", keys: [.init(.character("k"), [])]) { $0.focusTurn(-1) },

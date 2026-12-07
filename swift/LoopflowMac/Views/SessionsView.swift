@@ -33,6 +33,7 @@ struct ConsoleCommands: Commands {
     @Environment(\.undoManager) private var undoManager
     @FocusedValue(\.consoleActions) private var actions
     @AppStorage(UserDefaults.interfaceDensityKey) private var density = InterfaceDensity.compact
+    @AppStorage(UserDefaults.chatActivityKey) private var activity = ChatActivity.grouped
     var body: some Commands {
         CommandGroup(after: .newItem) {
             action("new-task")
@@ -52,6 +53,10 @@ struct ConsoleCommands: Commands {
             Picker("Interface Density", selection: $density) {
                 ForEach(InterfaceDensity.allCases, id: \.self) { Text($0.title).tag($0) }
             }
+            Picker("Activity", selection: $activity) {
+                ForEach(ChatActivity.allCases, id: \.self) { Text(verbatim: $0.rawValue).tag($0) }
+            }
+            action("chat-activity")
             Button("Navigator") { actions?.navigate() }.keyboardShortcut("k")
             Button("Toggle Sidebar") { actions?.toggleSidebar() }.keyboardShortcut("\\")
             Button("Focus Sidebar") { actions?.focusSidebar() }.disabled(actions == nil)
@@ -75,11 +80,12 @@ struct ConsoleCommands: Commands {
         }
     }
 
-    /// One menu item per default key binding, titled and keyed from the registry.
+    /// Reading keys belong to the pane's event monitor.
     @MainActor @ViewBuilder
     private func action(_ name: String) -> some View {
         if let action = try? DesktopAction.named(name) {
-            let bindings: [DesktopKeyBinding?] = action.keys.isEmpty ? [nil] : action.keys
+            let menuKeys = action.keys.filter { !$0.eventModifiers.isEmpty }
+            let bindings: [DesktopKeyBinding?] = menuKeys.isEmpty ? [nil] : menuKeys
             ForEach(Array(bindings.enumerated()), id: \.offset) { _, binding in
                 let args = binding?.args ?? [:]
                 let direction = args["direction"].map { $0.capitalized }

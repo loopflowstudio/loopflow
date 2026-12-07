@@ -59,8 +59,8 @@ public final class SessionChatModel {
     public private(set) var session: TranscriptSession?
     private(set) var lastReadSucceeded = false
     public private(set) var receivedAt: Date?
-    public var density: ChatDensity = .compact {
-        didSet { if density != oldValue { projectTimeline() } }
+    var activity: ChatActivity = .grouped {
+        didSet { if activity != oldValue { projectTimeline() } }
     }
     var composerDraft = ChatDraft() {
         didSet {
@@ -294,7 +294,7 @@ public final class SessionChatModel {
     }
 
     private func projectTimeline() {
-        timeline = ChatTimelineProjection(turns: reading.value?.turns ?? [], density: density,
+        timeline = ChatTimelineProjection(turns: reading.value?.turns ?? [], activity: activity,
                                           handoff: readingHandoff, digest: catchUpDigest)
         timelineRevision = UUID()
         if let focusedTurn, timeline.anchor(for: focusedTurn) == nil { self.focusedTurn = nil }
@@ -374,14 +374,6 @@ public final class SessionChatModel {
 
     func cancelShell() { shellTask?.cancel() }
 
-    public func cycleDensity() {
-        switch density {
-        case .all: density = .compact
-        case .compact: density = .zen
-        case .zen: density = .all
-        }
-    }
-
     public func openFind() {
         if find == nil { find = ChatFindState() }
         findFocus = UUID()
@@ -431,7 +423,7 @@ public final class SessionChatModel {
         var bursts: [ChatTimelineProjection.WorkBurst] = []
         func collect(_ item: ChatItem, inBurst: Bool = false) {
             switch item.content {
-            case .thought where !inBurst && density != .all: items.insert(item.key)
+            case .thought where !inBurst && activity != .full: items.insert(item.key)
             case .tool(let name, let effect, let status, let subject, let input, let output, let duration)
                 where status != .failed:
                 let tool = ChatToolPresentation(name: name, effect: effect, status: status, subject: subject,

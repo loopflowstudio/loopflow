@@ -129,8 +129,22 @@ public struct ChatText: Equatable, Sendable {
     }
 }
 
-public enum ChatDensity: String, CaseIterable, Sendable {
-    case all = "All"
-    case compact = "Compact"
-    case zen = "Zen"
+public enum ChatActivity: String, CaseIterable, Sendable {
+    case grouped = "Grouped"
+    case full = "Full"
+    case essential = "Essential"
+}
+
+public extension UserDefaults {
+    static let chatActivityKey = "chatActivity"
+
+    func cycleChatActivity() {
+        let current = string(forKey: Self.chatActivityKey).flatMap(ChatActivity.init(rawValue:)) ?? .grouped
+        let next: ChatActivity = switch current {
+        case .grouped: .full
+        case .full: .essential
+        case .essential: .grouped
+        }
+        set(next.rawValue, forKey: Self.chatActivityKey)
+    }
 }

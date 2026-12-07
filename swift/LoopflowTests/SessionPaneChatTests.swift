@@ -414,6 +414,11 @@ struct SessionPaneChatTests {
     @Test func hostedChatKeysShareTheRegistryAndLeaveTextAndOtherPanesAlone() async throws {
         _ = NSApplication.shared
         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+        let defaults = UserDefaults.standard
+        let activityKey = UserDefaults.chatActivityKey
+        let previousActivity = defaults.object(forKey: activityKey)
+        defaults.set(ChatActivity.grouped.rawValue, forKey: activityKey)
+        defer { defaults.set(previousActivity, forKey: activityKey) }
         let fixture = try chatFixture(query: RegistryQuery { _, _ in throw RegistryQueryError("Fixture only") })
         let (view, chat, workspace, workspaces, model) = fixture
         let reply = ChatItem(key: .init(sourceGen: "keys", recordLocator: "1", partOrdinal: 0),
@@ -493,11 +498,12 @@ struct SessionPaneChatTests {
         #expect(try press("/", 44))
         try await window.settle { window.firstResponder === composer }
         #expect(try !press("v", 9))
-        #expect(chat.draft == "v" && chat.density == .compact)
+        #expect(chat.draft == "v" && chat.activity == .grouped)
         #expect(try !press("?", 44, .shift))
         #expect(chat.draft == "v?" && !chat.commandListOpen)
         #expect(try press("D", 2, [.command, .shift]))
-        #expect(chat.density == .zen)
+        #expect(defaults.string(forKey: activityKey) == ChatActivity.full.rawValue)
+        try await window.settle { chat.activity == .full }
         #expect(try press("s", 1, .command))
         #expect(chat.draft.isEmpty && chat.stash?.attachments.count == 1)
         #expect(try press("s", 1, .command))
@@ -540,7 +546,7 @@ struct SessionPaneChatTests {
         other.contentView?.addSubview(terminal)
         try #require(other.makeFirstResponder(terminal))
         #expect(try !monitor.handle(terminalKeyEvent("v", 9), in: other))
-        #expect(chat.density == .zen)
+        #expect(chat.activity == .full)
         try workspace.toggleShell()
         #expect(workspace.multiplexer.focusedPane.content.kind == .shell)
         #expect(DesktopAction.chatCommands(in: context()).isEmpty)

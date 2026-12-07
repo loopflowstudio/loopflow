@@ -276,13 +276,13 @@ struct SessionChatViewTests {
 
         let rule = ChatTimelineProjection.Row.ID.handoffRule(anchor.key)
         let digestRule = ChatTimelineProjection.Row.ID.catchUpDigest(anchor.key)
-        let variants: [(ChatDensity, [ChatTimelineProjection.Row.ID])] = [
-            (.all, [.item(first.key), .item(anchor.key), rule, digestRule, .item(next.key), .item(reply.key)]),
-            (.compact, [.item(first.key), rule, digestRule, .item(next.key), .item(reply.key)]),
-            (.zen, [rule, digestRule, .item(reply.key)]),
+        let variants: [(ChatActivity, [ChatTimelineProjection.Row.ID])] = [
+            (.full, [.item(first.key), .item(anchor.key), rule, digestRule, .item(next.key), .item(reply.key)]),
+            (.grouped, [.item(first.key), rule, digestRule, .item(next.key), .item(reply.key)]),
+            (.essential, [rule, digestRule, .item(reply.key)]),
         ]
-        for (density, expected) in variants {
-            phone.model.density = density
+        for (activity, expected) in variants {
+            phone.model.activity = activity
             #expect(phone.model.timeline.rows.map(\.id) == expected)
             _ = try view.inspect().find(text: "Read on Mac up to here")
             _ = try view.inspect().find(text: digest.label)
@@ -341,7 +341,7 @@ struct SessionChatViewTests {
         #expect(model.submissions.map(\.state) == [.saved(ChatSteerReceipt(steerID: receipt.steerID, sentence: delivered))])
     }
 
-    @Test func compactReadsAreLazyAndFailuresStayOpenInZen() throws {
+    @Test func groupedReadsAreLazyAndFailuresStayOpenInEssential() throws {
         let at = "2026-12-06T12:00:00Z"
         let read = item(1, .tool(name: "Read", effect: .reads, status: .completed, input: nil,
                                  output: ChatText("File contents"), duration: .milliseconds(100)), at: at)
@@ -360,12 +360,12 @@ struct SessionChatViewTests {
         try reads.tap()
         try view.inspect().find(button: "Read").tap()
         _ = try view.inspect().find(text: "File contents")
-        model.density = .zen
+        model.activity = .essential
         _ = try view.inspect().find(text: "Error details")
         #expect(throws: InspectionError.self) { try view.inspect().find(button: "Read") }
     }
 
-    @Test func compactDisclosesThoughtAndCommandSummaryWhileShowingTheRunningCommand() throws {
+    @Test func groupedDisclosesThoughtAndCommandSummaryWhileShowingTheRunningCommand() throws {
         let thought = item(1, .thought(body: ChatText("Inspect the current state.")))
         let finished = item(2, .tool(name: "run_command", effect: .runs, status: .completed,
                                      subject: .init(kind: .command, text: "git status --short"),
@@ -386,7 +386,7 @@ struct SessionChatViewTests {
         _ = try view.inspect().find(text: "git status --short")
         try view.inspect().find(button: "manage task").tap()
         _ = try view.inspect().find(text: "manage_task")
-        model.density = .zen
+        model.activity = .essential
         _ = try view.inspect().find(text: "swift test")
         #expect(throws: InspectionError.self) { try view.inspect().find(text: "git status --short") }
     }
@@ -394,7 +394,7 @@ struct SessionChatViewTests {
     @Test(arguments: [false, true])
     func toolChipOpensItsTargetWithoutExpandingAndDisclosureKeepsRawDetails(web: Bool) async throws {
         let model = SessionChatModel()
-        model.density = .all
+        model.activity = .full
         let target = web ? "https://example.com/retry" : "src/parser.rs"
         let title = web ? "Fetched" : "Read"
         let name = web ? "WebFetch" : "read_file"
@@ -831,6 +831,39 @@ struct SessionChatViewTests {
         try press("@first.swift", in: window)
         #expect(model.draft == "@first.swift ")
         #expect(window.firstResponder === editor)
+    }
+
+    @Test func savedActivityUpdatesTwoOpenTranscriptsAndKeepsTheirDrafts() async throws {
+        let suite = "chat-activity-\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(ChatActivity.essential.rawValue, forKey: UserDefaults.chatActivityKey)
+        let first = SessionChatModel()
+        let second = SessionChatModel()
+        let thought = item(1, .thought(body: ChatText("Checking the inputs")))
+        let reply = item(2, .message(body: ChatText("Inputs checked")))
+        for model in [first, second] {
+            model.apply(.available(ChatTranscript(source: .read, turns: [turn([thought, reply])])))
+            model.draft = "Keep this unsent"
+        }
+
+        let window = host(VStack {
+            SessionChatView(model: first, actions: actions())
+            SessionChatView(model: second, actions: actions())
+        }.defaultAppStorage(defaults))
+        defer { window.contentView = nil }
+        try await settle(window, "both transcripts load Essential") {
+            [first, second].allSatisfy { $0.timeline.rows.map(\.id) == [.item(reply.key)] }
+        }
+        defaults.cycleChatActivity()
+        try await settle(window, "both transcripts switch to Grouped") {
+            [first, second].allSatisfy { $0.activity == .grouped }
+        }
+        defaults.cycleChatActivity()
+        try await settle(window, "both transcripts show full activity") {
+            [first, second].allSatisfy { $0.timeline.rows.map(\.id) == [.item(thought.key), .item(reply.key)] }
+        }
+        #expect([first, second].allSatisfy { $0.draft == "Keep this unsent" })
     }
 
     @Test(arguments: SteerDeliveryMode.allCases)

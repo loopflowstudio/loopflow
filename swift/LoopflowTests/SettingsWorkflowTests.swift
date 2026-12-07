@@ -46,7 +46,7 @@ struct SettingsWorkflowTests {
                                     appearance: AppearanceStore(paths: .temporary(), systemDark: false),
                                     checkout: nil, portfolio: PortfolioService())
         let matches: [(String, SettingsMatch)] = [
-            ("automatically", .autosave), ("Queue", .chatBusySendMode), ("theme", .theme),
+            ("automatically", .autosave), ("Queue", .chatBusySendMode), ("Essential", .chatActivity), ("theme", .theme),
             ("comfortable", .interfaceDensity), ("QR", .mobileAccess),
         ]
         for (query, result) in matches {

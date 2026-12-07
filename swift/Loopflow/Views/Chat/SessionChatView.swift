@@ -61,15 +61,16 @@ public struct SessionChatActions {
 
 /// Transcript actions placed by the pane that hosts Chat.
 public struct ChatHeaderControls: View {
-    @Bindable private var model: SessionChatModel
+    @AppStorage(UserDefaults.chatActivityKey) private var activity = ChatActivity.grouped
+    private let model: SessionChatModel
 
     public init(model: SessionChatModel) { self.model = model }
 
     public var body: some View {
         Group {
-            Picker("Transcript detail", selection: $model.density) {
-                ForEach(ChatDensity.allCases, id: \.self) { density in
-                    Text(verbatim: density.rawValue).tag(density)
+            Picker("Activity", selection: $activity) {
+                ForEach(ChatActivity.allCases, id: \.self) { mode in
+                    Text(verbatim: mode.rawValue).tag(mode)
                 }
             }
             if let destination = model.handoffDestination {
@@ -99,6 +100,7 @@ public struct SessionChatView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.copyText) private var copyText
     @Environment(\.openURL) private var openURL
+    @AppStorage(UserDefaults.chatActivityKey) private var activity = ChatActivity.grouped
     @State private var position = ScrollPosition(idType: ChatTimelineProjection.Row.ID.self)
     @State private var visible: Set<ChatTimelineProjection.Row.ID> = []
     @State private var visibleWorkItems: Set<ChatItemKey> = []
@@ -166,6 +168,7 @@ public struct SessionChatView: View {
             }
         }
         .chatReadingShortcuts(model: model)
+        .onChange(of: activity, initial: true) { _, activity in model.activity = activity }
         .task(id: FindScan(query: model.find?.query, revision: model.timelineRevision, prefixes: referencePrefixes)) {
             await model.refreshFind(referencePrefixes: referencePrefixes)
         }

@@ -32,12 +32,12 @@ struct AtlasWorkDetailView: View {
                 }
                 Spacer()
                 if let work {
-                    if store.preferences.openWork.contains(work.id) {
-                        let parent = store.projection.openAncestor(of: work.id, in: store.preferences.openWork)
-                        Button(parent == nil ? "Close" : "Hand back") { store.close(work.id) }
-                    } else {
-                        Button("Open") { store.open(work.id) }
+                    let watching = store.projection.watched.contains(work.id)
+                    let parent = store.projection.openAncestor(of: work.id)
+                    Button(watching ? (parent == nil ? "Close" : "Hand back") : "Open") {
+                        Task { await store.setWatching(work.id, watching: !watching) }
                     }
+                    .disabled(!store.canSetWatching(work.id, watching: !watching))
                 }
             }
             .buttonStyle(.borderless)
@@ -125,7 +125,7 @@ struct AtlasWorkDetailView: View {
         }
     }
 
-    private func runFacet(_ report: AtlasTreeProjection.Report<WorkState>) -> some View {
+    private func runFacet(_ report: AtlasTreeProjection.Report<WorkExecution>) -> some View {
         AtlasFacet("Run") {
             Text(atlasEvidence(report)).font(Typography.meta).foregroundStyle(palette.textSecondary)
             AtlasRunRead(store: store, report: report) { run in
@@ -244,7 +244,7 @@ struct AtlasChildrenView: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        let isOpen = store.preferences.openWork.contains(work)
+        let isOpen = store.projection.watched.contains(work)
         AtlasFacet("Children") {
             if isOpen {
                 Picker("Children scope", selection: $showingAll) {
@@ -255,7 +255,7 @@ struct AtlasChildrenView: View {
                 .pickerStyle(.segmented)
                 .fixedSize()
             }
-            let visible = isOpen && !showingAll ? store.projection.reporting(to: work, open: store.preferences.openWork) : children
+            let visible = isOpen && !showingAll ? store.projection.reporting(to: work) : children
             if visible.isEmpty {
                 Text("No Work reports here.").foregroundStyle(palette.textSecondary)
             } else {

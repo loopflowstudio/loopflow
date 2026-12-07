@@ -26,7 +26,7 @@ struct AtlasSidebarView: View {
                 .padding(.bottom, Spacing.xs)
             ScrollView {
                 LazyVStack(spacing: 0) {
-                    ForEach(store.projection.openEntries(store.preferences.openWork)) { entry in
+                    ForEach(store.projection.openEntries()) { entry in
                         AtlasOpenRow(store: store, entry: entry)
                     }
                 }
@@ -68,12 +68,12 @@ private struct AtlasOpenRow: View {
     @State private var hovering = false
 
     private var parent: Work? {
-        store.projection.openAncestor(of: entry.id, in: store.preferences.openWork)
+        store.projection.openAncestor(of: entry.id)
     }
 
     private var location: String {
         let chain = store.projection.ancestors(of: entry.id)
-            .prefix { !store.preferences.openWork.contains($0.id) }
+            .prefix { !store.projection.watched.contains($0.id) }
             .filter { $0.parentId != nil }
             .reversed()
         return ([entry.work.shortName ?? entry.id.rawValue] + chain.map(\.title)).joined(separator: " · ")
@@ -98,7 +98,7 @@ private struct AtlasOpenRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            Button { store.close(entry.id) } label: {
+            Button { Task { await store.setWatching(entry.id, watching: false) } } label: {
                 Image(systemName: "xmark")
                     .font(Typography.meta)
                     .frame(width: 24, height: 32)
@@ -106,6 +106,7 @@ private struct AtlasOpenRow: View {
                     .opacity(hovering ? 1 : 0)
             }
             .buttonStyle(.plain)
+            .disabled(!store.canSetWatching(entry.id, watching: false))
             .accessibilityLabel(parent == nil ? "Close \(entry.work.title)" : "Hand back \(entry.work.title)")
             .help(parent == nil ? "Close" : "Hand back to \(parent?.title ?? "")")
         }

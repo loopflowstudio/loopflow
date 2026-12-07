@@ -6,6 +6,11 @@ public struct WorkList: Codable, Equatable, Sendable {
         case works, revisions
     }
 
+    public init(works: [Work], revisions: Revisions) {
+        self.works = works
+        self.revisions = revisions
+    }
+
     public init(from decoder: Decoder) throws {
         let fields = try decoder.contractFields(CodingKeys.self)
         works = try fields.decode([Work].self, forKey: .works)

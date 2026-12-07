@@ -4,8 +4,10 @@ import Loopflow
 /// The scenario is made from the strict contract fixtures, with a second
 /// Machine and enough sibling Work to exercise the cached first paint.
 actor AtlasFixtureTransport: AtlasTransport {
-    private let list: WorkList
-    private let works: [WorkId: Work]
+    private var list: WorkList
+    private var works: [WorkId: Work] { Dictionary(uniqueKeysWithValues: list.works.map { ($0.id, $0) }) }
+    private var workFeeds: [UUID: (root: WorkId?, depth: UInt32?, includeEnded: Bool,
+        continuation: AsyncThrowingStream<WorkList, any Error>.Continuation)] = [:]
     private let fixtureDetail: WorkDetail
     private let routingSeed: ConfigExplain
     private let fixtureUsage: UsageReport
@@ -14,10 +16,10 @@ actor AtlasFixtureTransport: AtlasTransport {
     private var runs: [String: [RunId: Run]]
     private var sessions: [String: [String: Session]]
     private var readings: [String: AtlasSnapshotCache.MachineSnapshot]
-    private var feeds: [String: (UUID, AsyncThrowingStream<AtlasMachineUpdate, any Error>.Continuation)] = [:]
+    private var feeds: [String: (UUID, AsyncThrowingStream<MachineReading<MachineState>, any Error>.Continuation)] = [:]
     private var sessionFeeds: [String: [String: [UUID: AsyncThrowingStream<Session, any Error>.Continuation]]] = [:]
-    private var steers: [String: Steer] = [:]
-    private var steerFeeds: [String: [UUID: AsyncStream<Steer>.Continuation]] = [:]
+    private var steers: [String: [String: Steer]] = [:]
+    private var steerFeeds: [String: [String: [UUID: AsyncStream<Steer>.Continuation]]] = [:]
     private(set) var viewerLaunches: [(viewer: AtlasTerminalViewer, argv: [String], machine: String)] = []
     private(set) var callCount = 0
 
@@ -44,29 +46,39 @@ actor AtlasFixtureTransport: AtlasTransport {
         listObject["works"] = nodes
         let workList: WorkList = try Self.decode(listObject)
         list = workList
-        works = Dictionary(uniqueKeysWithValues: workList.works.map { ($0.id, $0) })
         let detail: [String: Any] = try Self.cast(work["detail"])
         fixtureDetail = try Self.decode(detail)
         routingSeed = try Self.decode(object("config_explain"))
         fixtureUsage = try Self.decode(object("usage_report"))
 
+        let readingData = try Data(contentsOf: directory.appendingPathComponent("contract_machine_reading.json"))
+        let machineReadings = try JSONDecoder().decode([MachineReading<MachineState>].self, from: readingData)
+        let laptopReading = try Self.cast(machineReadings.first) as MachineReading<MachineState>
         let overlay = try object("machine_state")
-        let attention = try object("ready_list")
+        let laptopSeed: MachineState = try Self.decode(overlay)
         var laptopFields = overlay
         var laptopUnbound: [[String: Any]] = try Self.cast(overlay["unbound_workspaces"])
         for index in laptopUnbound.indices { laptopUnbound[index]["pull_request"] = NSNull() }
         laptopFields["unbound_workspaces"] = laptopUnbound
+        let rows: [[String: Any]] = try Self.cast(overlay["works"])
+        var first: [String: Any] = try Self.cast(rows.first)
+        var checkpoints: [[String: Any]] = try Self.cast(first["checkpoints"])
+        for index in checkpoints.indices { checkpoints[index]["addressee"] = ["kind": "person"] }
+        first["checkpoints"] = checkpoints
+        var bound: [[String: Any]] = try Self.cast(first["workspaces"])
+        for index in bound.indices {
+            bound[index]["landing"] = NSNull()
+            bound[index]["ci_incident"] = NSNull()
+        }
+        first["workspaces"] = bound
+        laptopFields["works"] = [first] + rows.dropFirst()
         let laptop: MachineState = try Self.decode(laptopFields)
-        let laptopReady: ReadyList = try Self.decode(attention)
-        let laptopId: String = try Self.cast(laptop.machine.id)
+        let laptopId = laptopReading.machine
 
         let secondId = "home_00000000000000000000000000000001"
-        let secondMachine = ["id": secondId, "label": "Studio Mac"]
+        let secondLabel = "Studio Mac"
         var second = overlay
-        second["machine"] = secondMachine
         second["unbound_sessions"] = []
-        let rows: [[String: Any]] = try Self.cast(overlay["works"])
-        let first: [String: Any] = try Self.cast(rows.first)
         let primaryWorkId: String = try Self.cast(first["work_id"])
         var running = first
         running["work_id"] = nodes[4]["id"]
@@ -75,6 +87,7 @@ actor AtlasFixtureTransport: AtlasTransport {
             "state": "running",
             "current_step_id": "step_atlas_fixture",
         ]
+        running["status"] = "running"
         running["checkpoints"] = []
         running["workspaces"] = []
         let studioPresence: [String: Any] = [
@@ -84,22 +97,15 @@ actor AtlasFixtureTransport: AtlasTransport {
         running["sentence"] = "Implement is running."
         let companionId = "session_atlas_companion"
         let companionPresence: [String: Any] = [
-            "id": companionId, "title": "Inspect the checked head", "state": "active", "availability": NSNull(),
+            "id": companionId, "title": "Inspect the checked head", "state": "active", "availability": "available",
         ]
         second["works"] = [running, [
-            "work_id": primaryWorkId, "open": false, "primary_run": NSNull(), "checkpoints": [],
+            "work_id": primaryWorkId, "watching": false, "status": "idle", "primary_run": NSNull(), "checkpoints": [],
             "workspaces": [], "sessions": [companionPresence], "sentence": "A Session is attached.",
         ]]
 
-        var secondAttention = attention
-        secondAttention["machine"] = secondMachine
-        let items: [[String: Any]] = try Self.cast(attention["items"])
-        var blocked: [String: Any] = try Self.cast(items.first { item in
-            (item["kind"] as? [String: Any])?["kind"] as? String == "landing_blocked"
-        })
-        blocked["work_id"] = NSNull()
-        var blockedKind: [String: Any] = try Self.cast(blocked["kind"])
-        var landing: [String: Any] = try Self.cast(blockedKind["landing"])
+        let seedWork = try Self.cast(laptopSeed.works.first) as WorkExecution
+        var landing = try Self.fields(Self.cast(seedWork.workspaces.first?.landing) as Landing)
         let unbound: [[String: Any]] = try Self.cast(overlay["unbound_workspaces"])
         var workspace: [String: Any] = try Self.cast(unbound.first)
         let workspaceId = "ws_atlas_fixture"
@@ -113,17 +119,7 @@ actor AtlasFixtureTransport: AtlasTransport {
             "url": "https://example.com/studio/pull/43", "head_sha": head,
         ]
         second["unbound_workspaces"] = [workspace]
-        blockedKind["workspace_id"] = workspaceId
-        blockedKind["landing"] = landing
-        blocked["kind"] = blockedKind
-        let generation: Int = try Self.cast(landing["generation"])
-        blocked["key"] = "landing:\(landingId):\(generation)"
-        secondAttention["items"] = items.filter { item in
-            (item["kind"] as? [String: Any])?["kind"] as? String == "quota_limit"
-        } + [blocked]
-
         let studio: MachineState = try Self.decode(second)
-        let studioReady: ReadyList = try Self.decode(secondAttention)
         let runObjects: [[String: Any]] = try Self.cast(object("run")["runs"])
         let laptopRun: Run = try Self.decode(Self.cast(runObjects.first))
         var studioRunObject: [String: Any] = try Self.cast(runObjects.first)
@@ -153,10 +149,10 @@ actor AtlasFixtureTransport: AtlasTransport {
             laptopId: Dictionary(uniqueKeysWithValues: laptopSessions.map { ($0.presence.id, $0) }),
             secondId: ["session_atlas_fixture": try Self.decode(studioSession), companionId: try Self.decode(companion)],
         ]
-        machineRefs = [laptop.machine, studio.machine]
+        machineRefs = [MachineRef(id: laptopId, label: laptopReading.label), MachineRef(id: secondId, label: secondLabel)]
         readings = [
-            laptopId: .init(state: laptop, ready: laptopReady),
-            secondId: .init(state: studio, ready: studioReady),
+            laptopId: .init(label: laptopReading.label, state: laptop),
+            secondId: .init(label: secondLabel, state: studio),
         ]
     }
 
@@ -165,9 +161,62 @@ actor AtlasFixtureTransport: AtlasTransport {
         .init(work: list, machines: readings)
     }
 
-    func workList() -> WorkList {
+    func workTree(root: WorkId?, depth: UInt32?, includeEnded: Bool) -> WorkList {
         callCount += 1
-        return list
+        return scopedTree(root: root, depth: depth, includeEnded: includeEnded)
+    }
+
+    func observeWorkTree(root: WorkId?, depth: UInt32?, includeEnded: Bool) -> AsyncThrowingStream<WorkList, any Error> {
+        callCount += 1
+        let (stream, continuation) = AsyncThrowingStream<WorkList, any Error>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let token = UUID()
+        workFeeds[token] = (root, depth, includeEnded, continuation)
+        continuation.yield(scopedTree(root: root, depth: depth, includeEnded: includeEnded))
+        continuation.onTermination = { [weak self] _ in
+            Task { await self?.removeWorkFeed(token) }
+        }
+        return stream
+    }
+
+    func publishWorkTree(_ list: WorkList) {
+        self.list = list
+        for (root, depth, includeEnded, continuation) in workFeeds.values {
+            continuation.yield(scopedTree(root: root, depth: depth, includeEnded: includeEnded))
+        }
+    }
+
+    private func removeWorkFeed(_ token: UUID) { workFeeds.removeValue(forKey: token) }
+
+    private func scopedTree(root: WorkId?, depth: UInt32?, includeEnded: Bool) -> WorkList {
+        let scopedRoot = root ?? list.works.first?.id
+        var distance: [WorkId: UInt32] = [:]
+        let visible = list.works.filter { work in
+            if work.id == scopedRoot {
+                guard work.ended == nil || includeEnded || root != nil else { return false }
+                distance[work.id] = 0
+                return true
+            }
+            guard includeEnded || work.ended == nil,
+                  let parent = work.parentId, let level = distance[parent],
+                  level < min(depth ?? 64, 64) else { return false }
+            distance[work.id] = level + 1
+            return true
+        }
+        return WorkList(works: visible, revisions: list.revisions)
+    }
+
+    func setWorkWatching(_ work: WorkId, watching: Bool, on machine: String) throws -> WorkExecution {
+        callCount += 1
+        guard feeds[machine] != nil, let state = readings[machine]?.state else { throw FixtureError.offline }
+        guard works[work] != nil else { throw FixtureError.missingWork }
+        var body = try Self.fields(state)
+        var rows: [[String: Any]] = try Self.cast(body["works"])
+        let index = Self.executionIndex(for: work, in: &rows)
+        rows[index]["watching"] = watching
+        body["works"] = rows
+        let updated: MachineState = try Self.decode(body)
+        publish(updated, on: machine)
+        return updated.works[index]
     }
 
     func workDetail(_ work: WorkId) throws -> WorkDetail {
@@ -230,30 +279,26 @@ actor AtlasFixtureTransport: AtlasTransport {
         let unbound: [[String: Any]] = try Self.cast(object[unboundKey])
         object[unboundKey] = unbound.filter { $0["id"] as? String != id }
         var rows: [[String: Any]] = try Self.cast(object["works"])
-        let index = rows.firstIndex { $0["work_id"] as? String == work.rawValue } ?? rows.endIndex
-        if index == rows.endIndex {
-            rows.append([
-                "work_id": work.rawValue, "open": false, "primary_run": NSNull(), "checkpoints": [],
-                "workspaces": [], "sessions": [], "sentence": "No Run reported.",
-            ])
-        }
+        let index = Self.executionIndex(for: work, in: &rows)
         let attached: [[String: Any]] = try Self.cast(rows[index][collection])
         rows[index][collection] = attached + [bound]
+        if collection == "workspaces",
+           rows[index]["status"] as? String != "held",
+           (bound["landing"] as? [String: Any])?["state"] as? String == "blocked" {
+            rows[index]["status"] = "ready"
+        }
         object["works"] = rows
         let updated: MachineState = try Self.decode(object)
-        let ready = collection == "workspaces" ? try readyAfterBinding(WorkspaceId(rawValue: id), to: work, on: machine) : nil
-        publish(.state(.live(value: updated)), to: machine)
-        if let ready { publish(.ready(.live(value: ready)), to: machine) }
+        publish(updated, on: machine)
     }
 
-    private func readyAfterBinding(_ workspace: WorkspaceId, to work: WorkId, on machine: String) throws -> ReadyList? {
-        guard let ready = readings[machine]?.ready,
-              let index = ready.items.firstIndex(where: { fixtureLanding($0, matches: workspace) }) else { return nil }
-        var object = try Self.fields(ready)
-        var items: [[String: Any]] = try Self.cast(object["items"])
-        items[index]["work_id"] = work.rawValue
-        object["items"] = items
-        return try Self.decode(object)
+    private static func executionIndex(for work: WorkId, in rows: inout [[String: Any]]) -> Int {
+        if let index = rows.firstIndex(where: { $0["work_id"] as? String == work.rawValue }) { return index }
+        rows.append([
+            "work_id": work.rawValue, "watching": false, "status": "idle", "primary_run": NSNull(),
+            "checkpoints": [], "workspaces": [], "sessions": [], "sentence": "No Run reported.",
+        ])
+        return rows.count - 1
     }
 
     func machines() -> [MachineRef] {
@@ -261,9 +306,11 @@ actor AtlasFixtureTransport: AtlasTransport {
         return machineRefs
     }
 
-    func observeMachine(_ id: String) -> AsyncThrowingStream<AtlasMachineUpdate, any Error> {
+    func observeMachine(_ id: String) -> AsyncThrowingStream<MachineReading<MachineState>, any Error> {
         callCount += 1
-        let (stream, continuation) = AsyncThrowingStream<AtlasMachineUpdate, any Error>.makeStream()
+        let (stream, continuation) = AsyncThrowingStream<MachineReading<MachineState>, any Error>.makeStream(
+            bufferingPolicy: .bufferingNewest(1)
+        )
         guard let reading = readings[id] else {
             continuation.finish(throwing: FixtureError.offline)
             return stream
@@ -274,26 +321,29 @@ actor AtlasFixtureTransport: AtlasTransport {
         continuation.onTermination = { [weak self] _ in
             Task { await self?.removeFeed(id, token: token) }
         }
-        if let state = reading.state { continuation.yield(.state(.live(value: state))) }
-        if let ready = reading.ready { continuation.yield(.ready(.live(value: ready))) }
+        continuation.yield(.init(machine: id, label: reading.label, reading: .live(value: reading.state)))
         return stream
     }
 
     func disconnect(_ id: String) {
         feeds.removeValue(forKey: id)?.1.finish(throwing: FixtureError.offline)
+        for continuations in (steerFeeds.removeValue(forKey: id) ?? [:]).values {
+            for continuation in continuations.values { continuation.finish() }
+        }
         let sessionReaders = sessionFeeds.removeValue(forKey: id) ?? [:]
         for continuations in sessionReaders.values {
             for continuation in continuations.values { continuation.finish(throwing: FixtureError.offline) }
         }
     }
 
-    func publish(_ update: AtlasMachineUpdate, to id: String) {
-        switch update {
-        case .state(.live(let state)): readings[id]?.state = state
-        case .ready(.live(let ready)): readings[id]?.ready = ready
-        default: break
-        }
-        feeds[id]?.1.yield(update)
+    func publish(_ reading: MachineReading<MachineState>) {
+        if case .live(let state) = reading.reading { readings[reading.machine]?.state = state }
+        feeds[reading.machine]?.1.yield(reading)
+    }
+
+    private func publish(_ state: MachineState, on machine: String) {
+        guard let label = readings[machine]?.label else { return }
+        publish(.init(machine: machine, label: label, reading: .live(value: state)))
     }
 
     private func removeFeed(_ id: String, token: UUID) {
@@ -379,38 +429,37 @@ extension AtlasFixtureTransport {
         var rows: [[String: Any]] = try Self.cast(fields["works"])
         rows[index]["primary_run"] = runFields["position"]
         rows[index]["sentence"] = runFields["sentence"]
+        if row.status != .held {
+            let hasOtherCheckpoint = row.checkpoints.contains {
+                $0.stopId != checkpoint.stopId && $0.answeredAt == nil && $0.addressee == .person
+            }
+            let hasBlockedLanding = row.workspaces.contains { $0.landing?.state == .blocked }
+            rows[index]["status"] = hasOtherCheckpoint || hasBlockedLanding ? "ready" : "idle"
+        }
         rows[index]["checkpoints"] = try row.checkpoints.map {
             $0.stopId == checkpoint.stopId ? stop : try Self.fields($0)
         }
         fields["works"] = rows
         fields["observed_at"] = answer.answeredAt
         let updatedState: MachineState = try Self.decode(fields)
-        let updatedReady: ReadyList? = try readings[machine]?.ready.map { ready in
-            var fields = try Self.fields(ready)
-            fields["observed_at"] = answer.answeredAt
-            fields["items"] = try ready.items.filter {
-                guard case .checkpoint(let stop) = $0.kind else { return true }
-                return stop.stopId != checkpoint.stopId || stop.generation != checkpoint.generation
-            }.map(Self.fields)
-            return try Self.decode(fields)
-        }
         runs[machine]?[runId] = updatedRun
-        publish(.state(.live(value: updatedState)), to: machine)
-        if let updatedReady { publish(.ready(.live(value: updatedReady)), to: machine) }
+        publish(updatedState, on: machine)
         return .accepted(answer: answer)
     }
 
-    func sendSteer(_ body: String, to target: SteerTarget) throws -> Steer {
+    func sendSteer(_ body: String, to target: SteerTarget, on machine: String) throws -> AtlasSteerReceipt {
         callCount += 1
-        let reachable = readings.compactMapValues { $0.state }.filter { feeds[$0.key] != nil }
-        let projection = AtlasTreeProjection(works: list.works,
-            machines: reachable.mapValues(\.machine), states: reachable.mapValues { .live(value: $0) }, ready: [:])
+        guard feeds[machine] != nil else { throw FixtureError.offline }
+        let reachable = readings.filter { feeds[$0.key] != nil }.map { id, entry in
+            (id, MachineReading(machine: id, label: entry.label, reading: .live(value: entry.state)))
+        }
+        let projection = AtlasTreeProjection(works: list.works, machines: [:], states: Dictionary(uniqueKeysWithValues: reachable))
         let ids: [String]
         switch target {
         case .work(let work):
             ids = Set(projection.steerReach(for: work).sessions.map(\.value.id)).sorted()
         case .session(let id):
-            ids = reachable.keys.contains { projection.hasLiveSession(.init(machine: $0, id: id)) } ? [id] : []
+            ids = projection.hasLiveSession(.init(machine: machine, id: id)) ? [id] : []
         }
         guard !ids.isEmpty else { throw FixtureError.noRecipients }
         let id = UUID().uuidString
@@ -419,13 +468,14 @@ extension AtlasFixtureTransport {
             "retracted_at": NSNull(), "retractable": true, "sentence": "Saved \(id) · Saved for its next turn.",
             "deliveries": ids.map { ["session": $0, "sentence": "Saved for its next turn."] },
         ])
-        publishSteer(steer)
-        return steer
+        publishSteer(steer, on: machine)
+        return AtlasSteerReceipt(machine: machine, steer: steer)
     }
 
-    func retractSteer(_ id: String) throws -> Steer {
+    func retractSteer(_ id: String, on machine: String) throws -> Steer {
         callCount += 1
-        guard let steer = steers[id] else { throw FixtureError.invalidFixture }
+        guard feeds[machine] != nil else { throw FixtureError.offline }
+        guard let steer = steers[machine]?[id] else { throw FixtureError.invalidFixture }
         guard steer.retractable, steer.retractedAt == nil else { return steer }
         var fields = try Self.fields(steer)
         fields["retractable"] = false
@@ -433,31 +483,31 @@ extension AtlasFixtureTransport {
         fields["retracted_at"] = Int64(Date().timeIntervalSince1970)
         fields["deliveries"] = steer.deliveries.map { ["session": $0.session, "sentence": "Taken back before its next turn."] }
         let updated: Steer = try Self.decode(fields)
-        publishSteer(updated)
+        publishSteer(updated, on: machine)
         return updated
     }
 
-    func observeSteer(_ id: String) -> AsyncStream<Steer> {
+    func observeSteer(_ id: String, on machine: String) -> AsyncStream<Steer> {
         callCount += 1
         let (stream, continuation) = AsyncStream<Steer>.makeStream(bufferingPolicy: .bufferingNewest(1))
-        guard let steer = steers[id] else { continuation.finish(); return stream }
+        guard feeds[machine] != nil, let steer = steers[machine]?[id] else { continuation.finish(); return stream }
         let token = UUID()
-        steerFeeds[id, default: [:]][token] = continuation
+        steerFeeds[machine, default: [:]][id, default: [:]][token] = continuation
         continuation.yield(steer)
         continuation.onTermination = { [weak self] _ in
-            Task { await self?.removeSteerFeed(id, token: token) }
+            Task { await self?.removeSteerFeed(id, on: machine, token: token) }
         }
         return stream
     }
 
-    private func publishSteer(_ steer: Steer) {
-        steers[steer.id] = steer
-        for continuation in steerFeeds[steer.id]?.values ?? [:].values { continuation.yield(steer) }
+    private func publishSteer(_ steer: Steer, on machine: String) {
+        steers[machine, default: [:]][steer.id] = steer
+        for continuation in steerFeeds[machine]?[steer.id]?.values ?? [:].values { continuation.yield(steer) }
     }
 
-    private func removeSteerFeed(_ id: String, token: UUID) {
-        steerFeeds[id]?.removeValue(forKey: token)
-        if steerFeeds[id]?.isEmpty == true { steerFeeds.removeValue(forKey: id) }
+    private func removeSteerFeed(_ id: String, on machine: String, token: UUID) {
+        steerFeeds[machine]?[id]?.removeValue(forKey: token)
+        if steerFeeds[machine]?[id]?.isEmpty == true { steerFeeds[machine]?.removeValue(forKey: id) }
     }
 
     func observeSession(_ id: String, on machine: String) -> AsyncThrowingStream<Session, any Error> {
@@ -555,8 +605,8 @@ extension AtlasFixtureTransport {
             let source = ConfigLayerSource.workSetting(workId: node.id)
             sources.append((source, personal(node.id)))
         }
-        if let repository = chain.first(where: \.isRepository)?.id.rawValue {
-            let source = ConfigLayerSource.repoGitConfig(repositoryId: repository)
+        if let repository = chain.first(where: \.isRepository)?.id {
+            let source = ConfigLayerSource.repoFile(workId: repository)
             // Use the wire fixture's Git example for the Implement row of the matrix.
             sources.append((source, key == "agents.implement" ? declared(source) : .inherited))
         }
@@ -585,7 +635,6 @@ extension AtlasFixtureTransport {
             throw FixtureError.workspaceUnavailable
         }
         var fields = try Self.fields(workspace)
-        var ready: ReadyList?
         switch action {
         case .sync:
             fields["base_commit"] = String(repeating: "c", count: 40)
@@ -611,14 +660,12 @@ extension AtlasFixtureTransport {
                 "sentence": "Watching required checks.",
             ]
             fields["ci_incident"] = NSNull()
-            ready = try changingLandingReady(id, on: machine)
         case .move(let destination):
             return try moveWorkspace(workspace, from: state, on: machine, to: destination)
         }
         let updated: Workspace = try Self.decode(fields)
         let stateUpdate = try replacingWorkspace(id, in: state, with: updated)
-        publish(.state(.live(value: stateUpdate)), to: machine)
-        if let ready { publish(.ready(.live(value: ready)), to: machine) }
+        publish(stateUpdate, on: machine)
         return updated
     }
 
@@ -635,7 +682,7 @@ extension AtlasFixtureTransport {
             throw FixtureError.moveHasExecution
         }
         let occupied = target.works.lazy.flatMap(\.workspaces).contains {
-            workspace.workId != nil && workspace.workId == $0.workId && workspace.repositoryId == $0.repositoryId && $0.endedAt == nil
+            workspace.workId != nil && workspace.workId == $0.workId && workspace.repository == $0.repository && $0.endedAt == nil
         }
         guard self.workspace(workspace.id, in: target) == nil, !occupied else { throw FixtureError.workspaceAlreadyPresent }
 
@@ -644,13 +691,8 @@ extension AtlasFixtureTransport {
         let moved: Workspace = try Self.decode(fields)
         let departed = try replacingWorkspace(workspace.id, in: state, with: nil)
         let arrived = try replacingWorkspace(workspace.id, in: target, with: moved)
-        let blocked = readings[source]?.ready?.items.first { fixtureLanding($0, matches: workspace.id) }
-        let departure = try changingLandingReady(workspace.id, on: source)
-        let arrival = try changingLandingReady(workspace.id, on: destination, adding: blocked)
-        publish(.state(.live(value: departed)), to: source)
-        publish(.state(.live(value: arrived)), to: destination)
-        if let departure { publish(.ready(.live(value: departure)), to: source) }
-        if let arrival { publish(.ready(.live(value: arrival)), to: destination) }
+        publish(departed, on: source)
+        publish(arrived, on: destination)
         return moved
     }
 
@@ -664,32 +706,30 @@ extension AtlasFixtureTransport {
             var workspaces = row.workspaces.filter { $0.id != id }
             if let workspace, workspace.workId == row.workId { workspaces.append(workspace) }
             fields["workspaces"] = try workspaces.map(Self.fields)
+            fields["status"] = Self.statusAfterWorkspaceChange(row, workspaces: workspaces).rawValue
             return fields
         }
         if let workspace, let work = workspace.workId, !state.works.contains(where: { $0.workId == work }) {
-            rows.append([
-                "work_id": work.rawValue, "open": false, "primary_run": NSNull(), "checkpoints": [],
-                "workspaces": [try Self.fields(workspace)], "sessions": [], "sentence": "No Run reported.",
-            ])
+            let index = Self.executionIndex(for: work, in: &rows)
+            rows[index]["workspaces"] = [try Self.fields(workspace)]
+            if workspace.landing?.state == .blocked { rows[index]["status"] = "ready" }
         }
         fields["works"] = rows
         fields["observed_at"] = Int64(Date().timeIntervalSince1970)
         return try Self.decode(fields)
     }
 
-    private func changingLandingReady(_ workspace: WorkspaceId, on machine: String, adding item: ReadyItem? = nil) throws -> ReadyList? {
-        guard let ready = readings[machine]?.ready else { return nil }
-        var items = ready.items.filter { !fixtureLanding($0, matches: workspace) }
-        guard item != nil || items.count != ready.items.count else { return nil }
-        if let item { items.append(item) }
-        var fields = try Self.fields(ready)
-        fields["items"] = try items.map(Self.fields)
-        fields["observed_at"] = Int64(Date().timeIntervalSince1970)
-        return try Self.decode(fields)
-    }
-
-    private func fixtureLanding(_ item: ReadyItem, matches workspace: WorkspaceId) -> Bool {
-        if case .landingBlocked(let id, _) = item.kind { return id == workspace }
-        return false
+    private static func statusAfterWorkspaceChange(_ row: WorkExecution, workspaces: [Workspace]) -> WorkExecutionStatus {
+        guard row.status != .held else { return .held }
+        if workspaces.contains(where: { $0.landing?.state == .blocked }) { return .ready }
+        guard row.workspaces.contains(where: { $0.landing?.state == .blocked }),
+              !row.checkpoints.contains(where: { $0.answeredAt == nil && $0.addressee == .person }) else {
+            return row.status
+        }
+        switch row.primaryRun?.state {
+        case .running: return .running
+        case .waiting: return .waiting
+        default: return .idle
+        }
     }
 }

@@ -28,36 +28,26 @@ struct AtlasTreeProjection {
         var id: WorkId { work.id }
     }
 
-    struct ReadyLine: Identifiable {
-        enum ID: Hashable {
-            case quota(String)
-            case item(machine: String, key: String)
-        }
-
-        let id: ID
-        var reports: [Report<ReadyItem>]
-    }
-
     struct SteerReach {
         let sessions: [Report<SessionStatus>]
         let unconfirmedMachines: [MachineRef]
     }
 
     private let machines: [String: MachineRef]
-    private let machineStates: [String: Remote<MachineState>]
+    private let machineStates: [String: MachineReading<MachineState>]
     private let works: [WorkId: Work]
     private let rootIds: [WorkId]
     private let childIds: [WorkId: [WorkId]]
-    private(set) var states: [WorkId: [Report<WorkState>]] = [:]
-    private(set) var ready: [WorkId: [Report<ReadyItem>]] = [:]
-    private(set) var worklessReady: [ReadyLine] = []
+    private(set) var states: [WorkId: [Report<WorkExecution>]] = [:]
+    private(set) var ready: [WorkId: [Report<WorkExecution>]] = [:]
+    private(set) var watched: Set<WorkId> = []
+    private(set) var providerLimits: [Report<ProviderLimit>] = []
     private(set) var unboundWorkspaces: [Report<Workspace>] = []
     private(set) var unboundSessions: [Report<SessionStatus>] = []
     private var workspaces: [String: [WorkspaceId: Report<Workspace>]] = [:]
 
     init(works: [Work], machines: [String: MachineRef],
-         states machineStates: [String: Remote<MachineState>],
-         ready readyLists: [String: Remote<ReadyList>]) {
+         states machineStates: [String: MachineReading<MachineState>]) {
         self.machines = machines
         self.machineStates = machineStates
         self.works = Dictionary(works.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -73,41 +63,26 @@ struct AtlasTreeProjection {
         rootIds = roots
         childIds = children
 
-        var quotaLines: [String: Int] = [:]
-        for id in machines.keys.sorted() {
-            if let state = Self.report(machineStates[id], machine: machines[id]) {
-                for work in state.value.works {
-                    states[work.workId, default: []].append(state.withValue(work))
-                    for workspace in work.workspaces {
-                        workspaces[id, default: [:]][workspace.id] = state.withValue(workspace)
-                    }
+        for id in machineStates.keys.sorted() {
+            guard let state = Self.report(machineStates[id]) else { continue }
+            for work in state.value.works {
+                let report = state.withValue(work)
+                states[work.workId, default: []].append(report)
+                if self.works[work.workId] != nil {
+                    if work.watching { watched.insert(work.workId) }
+                    if work.status == .ready { ready[work.workId, default: []].append(report) }
                 }
-                for workspace in state.value.unboundWorkspaces {
-                    let report = state.withValue(workspace)
-                    unboundWorkspaces.append(report)
-                    workspaces[id, default: [:]][workspace.id] = report
-                }
-                unboundSessions += state.value.unboundSessions.map(state.withValue)
-            }
-            guard let list = Self.report(readyLists[id], machine: machines[id]) else { continue }
-            for item in list.value.items {
-                let report = list.withValue(item)
-                switch item.kind {
-                case .checkpoint, .landingBlocked:
-                    if let work = item.workId, self.works[work] != nil {
-                        ready[work, default: []].append(report)
-                    } else {
-                        worklessReady.append(ReadyLine(id: .item(machine: id, key: item.key), reports: [report]))
-                    }
-                case .quotaLimit:
-                    if let line = quotaLines[item.key] {
-                        worklessReady[line].reports.append(report)
-                    } else {
-                        quotaLines[item.key] = worklessReady.count
-                        worklessReady.append(ReadyLine(id: .quota(item.key), reports: [report]))
-                    }
+                for workspace in work.workspaces {
+                    workspaces[id, default: [:]][workspace.id] = state.withValue(workspace)
                 }
             }
+            for workspace in state.value.unboundWorkspaces {
+                let report = state.withValue(workspace)
+                unboundWorkspaces.append(report)
+                workspaces[id, default: [:]][workspace.id] = report
+            }
+            unboundSessions += state.value.unboundSessions.map(state.withValue)
+            providerLimits += state.value.providerLimits.map(state.withValue)
         }
     }
 
@@ -139,50 +114,40 @@ struct AtlasTreeProjection {
         return chain
     }
 
-    func openAncestor(of id: WorkId, in open: Set<WorkId>) -> Work? {
-        ancestors(of: id).first { open.contains($0.id) }
+    func openAncestor(of id: WorkId) -> Work? {
+        ancestors(of: id).first { watched.contains($0.id) }
     }
 
-    func reporting(to id: WorkId, open: Set<WorkId>) -> [Work] {
+    func reporting(to id: WorkId) -> [Work] {
         // Do not cross into another open Work's reporting scope.
         var pending = Array((childIds[id] ?? []).reversed())
         var result: [Work] = []
         while let child = pending.popLast(), let work = works[child] {
-            guard !open.contains(child) else { continue }
+            guard !watched.contains(child) else { continue }
             result.append(work)
             pending.append(contentsOf: (childIds[child] ?? []).reversed())
         }
         return result
     }
 
-    func readyReports(for id: WorkId, open: Set<WorkId>) -> [Report<ReadyItem>] {
-        let reports = ready[id] ?? []
-        guard open.contains(id) else { return reports }
-        return reports.filter { $0.value.checkpoint == nil }
-    }
-
     func reportedCheckpoints(for id: WorkId) -> [Report<Checkpoint>] {
-        (ready[id] ?? []).compactMap { report in
-            report.value.checkpoint.map(report.withValue)
+        (states[id] ?? []).flatMap { report in
+            report.value.checkpoints.filter { $0.answeredAt == nil }.map(report.withValue)
         }
     }
 
-    func readyCount(open: Set<WorkId>) -> Int {
-        worklessReady.count + ready.keys.reduce(0) { $0 + readyReports(for: $1, open: open).count }
-    }
-
-    func entries(_ filter: AtlasFilter, open: Set<WorkId> = [], search: String = "") -> [Entry] {
+    func entries(_ filter: AtlasFilter, search: String = "") -> [Entry] {
         let matches: [WorkId]
         switch filter {
         case .notStarted: return []
         case .all: matches = []
-        case .ready: matches = ready.keys.filter { !readyReports(for: $0, open: open).isEmpty }
+        case .ready: matches = Array(ready.keys)
         case .running:
             matches = states.compactMap { id, reports in
-                reports.contains { $0.value.primaryRun?.state == .running } ? id : nil
+                reports.contains { $0.value.status == .running } ? id : nil
             }
         case .active:
-            matches = Array(open) + states.compactMap { id, reports in
+            matches = Array(watched) + states.compactMap { id, reports in
                 reports.contains { report in
                     report.cachedAt == nil && (
                         report.value.primaryRun?.state == .running ||
@@ -215,13 +180,13 @@ struct AtlasTreeProjection {
         return result
     }
 
-    func openEntries(_ open: Set<WorkId>) -> [Entry] {
-        guard !open.isEmpty else { return [] }
+    func openEntries() -> [Entry] {
+        guard !watched.isEmpty else { return [] }
         var result: [Entry] = []
         // Only open Work gets a row. Closed ancestors don't add indentation.
         func collect(_ id: WorkId, at depth: Int) {
             guard let work = works[id] else { return }
-            let isOpen = open.contains(id)
+            let isOpen = watched.contains(id)
             if isOpen { result.append(Entry(work: work, depth: depth)) }
             for child in childIds[id] ?? [] { collect(child, at: depth + (isOpen ? 1 : 0)) }
         }
@@ -232,7 +197,7 @@ struct AtlasTreeProjection {
     func steerReach(for id: WorkId) -> SteerReach {
         let sessions = subtree(id).flatMap(workSessions).filter(Self.liveSession)
         let unconfirmed = machines.keys.sorted().compactMap { id -> MachineRef? in
-            if case .live = machineStates[id] { return nil }
+            if case .live = machineStates[id]?.reading { return nil }
             return machines[id]
         }
         return SteerReach(sessions: sessions, unconfirmedMachines: unconfirmed)
@@ -259,7 +224,7 @@ struct AtlasTreeProjection {
     }
 
     func hasLiveSession(_ address: SessionAddress) -> Bool {
-        guard case .live(let state) = machineStates[address.machine] else { return false }
+        guard case .live(let state) = machineStates[address.machine]?.reading else { return false }
         func matches(_ session: SessionStatus) -> Bool {
             session.id == address.id && Self.isAttachable(session)
         }
@@ -309,21 +274,13 @@ struct AtlasTreeProjection {
         return result
     }
 
-    private static func report<Value: Codable>(
-        _ reading: Remote<Value>?, machine: MachineRef?
-    ) -> Report<Value>? {
-        guard let machine else { return nil }
-        switch reading {
+    private static func report<Value: Codable>(_ reading: MachineReading<Value>?) -> Report<Value>? {
+        guard let reading else { return nil }
+        let machine = MachineRef(id: reading.machine, label: reading.label)
+        switch reading.reading {
         case .live(let value): return Report(machine: machine, cachedAt: nil, value: value)
         case .cached(let at, let value): return Report(machine: machine, cachedAt: at, value: value)
-        case .unreachable, nil: return nil
+        case .unreachable: return nil
         }
-    }
-}
-
-private extension ReadyItem {
-    var checkpoint: Checkpoint? {
-        guard case .checkpoint(let checkpoint) = kind else { return nil }
-        return checkpoint
     }
 }

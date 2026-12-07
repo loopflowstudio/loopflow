@@ -74,13 +74,14 @@ struct AtlasFreshnessStrip: View {
                 HStack(spacing: Spacing.lg) {
                     ForEach(store.machines.keys.sorted(), id: \.self) { id in
                         if let machine = store.machines[id] {
-                            Text("\(atlasMachineName(machine)) · \(status(id))")
+                            Text("\(atlasMachineName(machine)) · \(store.machineFreshness(id))")
                         }
                     }
                 }
             }
             .scrollIndicators(.hidden)
-            if let error = store.workListError { Text("Work list unavailable · \(error)") }
+            if let error = store.workListError { Text("Work tree unavailable · \(error)") }
+            if let error = store.watchingError { Text("Could not update watched Work · \(error)") }
             if let error = store.discoveryError { Text("Machine discovery unavailable · \(error)") }
         }
         .font(Typography.meta)
@@ -89,19 +90,13 @@ struct AtlasFreshnessStrip: View {
         .padding(.vertical, Spacing.sm)
     }
 
-    private func status(_ id: String) -> String {
-        let state = atlasFreshness(store.machineStates[id])
-        let ready = atlasFreshness(store.readyLists[id])
-        return state == ready ? state : "State \(state) · Ready \(ready)"
-    }
-
 }
 
-func atlasFreshness<Value>(_ reading: Remote<Value>?) -> String {
-    switch reading {
+func atlasFreshness<Value>(_ reading: MachineReading<Value>?) -> String {
+    switch reading?.reading {
     case .live: "live"
     case .cached(let at, _): atlasAsOf(at)
-    case .unreachable(_, let at, let reason):
+    case .unreachable(let at, let reason):
         ["unreachable", at.map(atlasAsOf), reason].compactMap { $0 }.joined(separator: " · ")
     case nil: "awaiting report"
     }
@@ -130,7 +125,7 @@ func atlasFlowName(_ run: Run) -> String {
 /// triggers a Run request, and a new position cancels the old request.
 struct AtlasRunRead<Content: View>: View {
     let store: AtlasStore
-    let report: AtlasTreeProjection.Report<WorkState>
+    let report: AtlasTreeProjection.Report<WorkExecution>
     @ViewBuilder let content: (Run?) -> Content
     @State private var run: Run?
 

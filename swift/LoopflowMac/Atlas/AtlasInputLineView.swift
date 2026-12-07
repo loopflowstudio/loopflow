@@ -10,7 +10,7 @@ enum AtlasInputTarget: Equatable {
 final class AtlasComposer {
     enum Receipt {
         case checkpoint(CheckpointReplyResult)
-        case steer(Steer)
+        case steer(AtlasSteerReceipt)
     }
 
     private(set) var draftTarget: AtlasInputTarget?
@@ -19,8 +19,10 @@ final class AtlasComposer {
     private(set) var busy = false
     private(set) var error: String?
 
-    var steer: Steer? {
-        if case .steer(let steer) = receipt { return steer }
+    var steer: Steer? { steerReceipt?.steer }
+
+    var steerReceipt: AtlasSteerReceipt? {
+        if case .steer(let receipt) = receipt { return receipt }
         return nil
     }
 
@@ -50,17 +52,20 @@ final class AtlasComposer {
         }
     }
 
-    func trackSteer(_ id: String, from store: AtlasStore) async {
-        for await update in await store.observeSteer(id) {
-            guard !Task.isCancelled, let current = steer, current.id == id else { return }
+    func trackSteer(_ tracked: AtlasSteerReceipt, from store: AtlasStore) async {
+        for await update in await store.observeSteer(tracked) {
+            guard !Task.isCancelled, let current = steerReceipt,
+                  current.machine == tracked.machine, current.steer.id == tracked.steer.id else { return }
             // The retract reply can arrive ahead of a buffered feed update.
-            if current.retractedAt == nil || update.retractedAt != nil { receipt = .steer(update) }
+            if current.steer.retractedAt == nil || update.retractedAt != nil {
+                receipt = .steer(AtlasSteerReceipt(machine: tracked.machine, steer: update))
+            }
         }
     }
 
     func retract(through store: AtlasStore) async {
-        guard !busy, let steer, steer.retractable, steer.retractedAt == nil else { return }
-        await perform { receipt = .steer(try await store.retractSteer(steer.id)) }
+        guard !busy, let steerReceipt, steerReceipt.steer.retractable, steerReceipt.steer.retractedAt == nil else { return }
+        await perform { receipt = .steer(try await store.retractSteer(steerReceipt)) }
     }
 
     private func perform(_ action: () async throws -> Void) async {
@@ -129,8 +134,8 @@ struct AtlasInputLineView: View {
                 .padding(.vertical, Spacing.sm)
             }
             .background(palette.surface)
-            .task(id: composer.steer?.id) {
-                if let id = composer.steer?.id { await composer.trackSteer(id, from: store) }
+            .task(id: composer.steerReceipt.map { [$0.machine, $0.steer.id] }) {
+                if let receipt = composer.steerReceipt { await composer.trackSteer(receipt, from: store) }
             }
         }
     }
@@ -234,7 +239,8 @@ struct AtlasInputReceiptView: View {
                 Text("Accepted · \(answer.answeredValue)")
             case .checkpoint(.alreadyAnswered(let answer)):
                 Text("Already answered · \(answer.answeredValue) by \(answer.answeredBy.answerer) from \(answer.answeredFrom)")
-            case .steer(let steer):
+            case .steer(let receipt):
+                let steer = receipt.steer
                 HStack {
                     Text(steer.retractedAt == nil ? "Steer receipts" : "Steer taken back")
                     if steer.retractable && steer.retractedAt == nil {

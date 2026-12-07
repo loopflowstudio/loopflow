@@ -2,6 +2,12 @@
 import AppKit
 import SwiftUI
 
+extension SessionChatModel {
+    public static func isComposerResponder(_ responder: NSResponder?) -> Bool {
+        responder is ChatComposerInputMac.Editor
+    }
+}
+
 struct ChatComposerControls: View {
     @Bindable var model: SessionChatModel
     let actions: SessionChatActions

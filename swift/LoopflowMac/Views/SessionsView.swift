@@ -1730,10 +1730,8 @@ struct SessionsContentView: View {
             }
         }
         .overlay {
-            if navigation.palette == nil {
-                DesktopActionMonitor(context: { actionContext }, failed: { actionFailed($0) })
-                    .allowsHitTesting(false).frame(width: 0, height: 0)
-            }
+            DesktopActionMonitor(context: { actionContext }, failed: { actionFailed($0) })
+                .allowsHitTesting(false).frame(width: 0, height: 0)
         }
         .background {
             WorkPaletteShortcut(presented: navigation.palette != nil, restoreFocus: navigation.restorePaletteFocus,

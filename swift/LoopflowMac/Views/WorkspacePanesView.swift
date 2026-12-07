@@ -924,7 +924,7 @@ struct SessionPaneView: View {
                     guard peeking == nil, let model = transcript?.model, model.canHandoffReading else { return false }
                     Task { await model.handoffReading() }
                     return true
-                }).id(key)
+                }, isCovered: { transcript?.model.hasReadingOverlay == true }).id(key)
             }
         }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)) { _ in
@@ -1504,17 +1504,20 @@ struct PaneHoverRegion: NSViewRepresentable {
 struct SessionPanePeekMonitor: NSViewRepresentable {
     let onChange: (Bool) -> Void
     let onHandoff: () -> Bool
+    var isCovered: () -> Bool = { false }
 
     func makeNSView(context: Context) -> TrackingView { TrackingView() }
     func updateNSView(_ view: TrackingView, context: Context) {
         view.onChange = onChange
         view.onHandoff = onHandoff
+        view.isCovered = isCovered
     }
     static func dismantleNSView(_ view: TrackingView, coordinator: ()) { view.stop() }
 
     final class TrackingView: NSView {
         var onChange: ((Bool) -> Void)?
         var onHandoff: (() -> Bool)?
+        var isCovered: () -> Bool = { false }
         private var monitor: Any?
         private var holding = false
 
@@ -1527,12 +1530,16 @@ struct SessionPanePeekMonitor: NSViewRepresentable {
                                                        name: name, object: window)
             }
             monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self, weak window] event in
-                guard let self, let window, event.window === window else { return event }
+                guard let self, let window else { return event }
                 return self.handle(event, in: window)
             }
         }
 
         func handle(_ event: NSEvent, in window: NSWindow) -> NSEvent? {
+            guard window.acceptsPaneEvent(event), !isCovered() else {
+                endHold()
+                return event
+            }
             let isPeekKey = event.keyCode == 0x32
             if event.type == .keyUp {
                 guard isPeekKey, holding else { return event }
@@ -1540,8 +1547,7 @@ struct SessionPanePeekMonitor: NSViewRepresentable {
                 return nil
             }
             if isPeekKey, holding { return nil }
-            guard window.isKeyWindow, window.attachedSheet == nil,
-                  !(window.firstResponder is NSTextView), !(window.firstResponder is NSTextField),
+            guard !(window.firstResponder is NSTextView), !(window.firstResponder is NSTextField),
                   event.modifierFlags.intersection([.shift, .control, .option, .command, .function]).isEmpty
             else { return event }
             if !isPeekKey {
@@ -1582,11 +1588,20 @@ private struct PaneFocusTarget: NSViewRepresentable {
 
     func updateNSView(_ view: FocusView, context: Context) {
         let closedSearch = view.searching && !searching
+        if !view.searching, searching, isFocused,
+           let previous = view.window?.firstResponder, SessionChatModel.isComposerResponder(previous) {
+            view.previousComposer = previous as? NSView
+        }
         view.searching = searching
-        if closedSearch, isFocused {
+        if closedSearch {
             // SwiftUI removes the search field after updating its siblings.
+            let previous = view.previousComposer
+            view.previousComposer = nil
             Task { @MainActor [weak view] in
-                if let view, view.focusRequested, !view.searching { view.applyFocus() }
+                guard let view, view.focusRequested, !view.searching else { return }
+                if let window = view.window, let previous, previous.window === window,
+                   window.makeFirstResponder(previous) { return }
+                view.applyFocus()
             }
         }
         guard view.focusRequested != isFocused else { return }
@@ -1597,6 +1612,7 @@ private struct PaneFocusTarget: NSViewRepresentable {
     final class FocusView: NSView {
         var focusRequested = false
         var searching = false
+        weak var previousComposer: NSView?
         override var acceptsFirstResponder: Bool { focusRequested }
 
         override func viewDidMoveToWindow() {

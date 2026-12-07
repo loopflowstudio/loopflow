@@ -1,4 +1,7 @@
 import Foundation
+#if os(macOS)
+import AppKit
+#endif
 import Observation
 
 extension SteerReceipt {
@@ -111,6 +114,9 @@ public final class SessionChatModel {
     private(set) var flashedQuote: ChatItemKey?
     var citation: ChatCitationSelection?
     public var hasReadingOverlay: Bool { commandListOpen || find != nil }
+    #if os(macOS)
+    @ObservationIgnored weak var transcriptScrollMarker: NSView?
+    #endif
     public private(set) var isFollowingLatest = true
     private(set) var latestJump = UUID()
     private(set) var lastSeenKey: ChatItemKey?
@@ -359,7 +365,10 @@ public final class SessionChatModel {
     }
 
     public func openCommandList() { commandListOpen = true }
-    func closeCommandList() { commandListOpen = false }
+    func closeCommandList() {
+        commandListOpen = false
+        if find != nil { findFocus = UUID() }
+    }
 
     public func focusComposer() { composeFocus = UUID() }
 

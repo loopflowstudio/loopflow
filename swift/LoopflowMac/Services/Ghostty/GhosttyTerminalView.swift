@@ -1423,11 +1423,11 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
     }
 
     private func refreshLinkHover(with event: NSEvent, requireUnfocused: Bool) {
-        guard let window, window.isKeyWindow, event.window === window,
+        guard let window, event.window === window,
               (!requireUnfocused || window.firstResponder !== self),
               let surface, let content = window.contentView,
               event.modifierFlags.contains(.command) || hoveredLink != nil else { return }
-        guard window.attachedSheet == nil else { return clearLinkHover() }
+        guard window.acceptsPaneEvent(event) else { return clearLinkHover() }
         let location = window.mouseLocationOutsideOfEventStream
         let windowPoint = content.superview?.convert(location, from: nil) ?? location
         guard let hit = content.hitTest(windowPoint), hit === self || hit.isDescendant(of: self) else {

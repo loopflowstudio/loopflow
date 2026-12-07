@@ -8,6 +8,12 @@ import Loopflow
 import SwiftUI
 import WebKit
 
+extension NSWindow {
+    func acceptsPaneEvent(_ event: NSEvent) -> Bool {
+        isKeyWindow && event.window === self && attachedSheet == nil
+    }
+}
+
 /// A default key and the arguments pressing it supplies (⌘2 is `goto index=2`).
 struct DesktopKeyBinding: Equatable {
     enum Key: Equatable { case character(Character), `return`, tab, left, right, up, down }
@@ -830,7 +836,7 @@ struct DesktopActionMonitor: NSViewRepresentable {
             self.view = view
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 guard let self, let window = self.view?.window,
-                      event.window === window, window.isKeyWindow, window.attachedSheet == nil,
+                      window.acceptsPaneEvent(event),
                       (window.firstResponder as? NSTextInputClient)?.hasMarkedText() != true else {
                     self?.chordTarget = nil
                     return event
@@ -842,20 +848,30 @@ struct DesktopActionMonitor: NSViewRepresentable {
         func handle(_ event: NSEvent, firstResponder: NSResponder?) -> Bool {
             let modifiers = event.modifierFlags
             let key = event.charactersIgnoringModifiers
+            let flags = modifiers.intersection([.command, .shift, .option, .control])
+            lazy var current = context()
+            lazy var chat = current.chatModel
+            lazy var binding = DesktopAction.binding(characters: key, keyCode: event.keyCode,
+                specialKey: event.specialKey, modifiers: modifiers, context: current)
+            if let chat, chat.hasReadingOverlay {
+                chordTarget = nil
+                if flags.isEmpty, event.keyCode == 53 { return chat.dismissReadingLayer() }
+                // The in-pane overlay owns the keys before its field takes AppKit focus.
+                if SessionChatModel.isComposerResponder(firstResponder) { return true }
+                // Keep registry actions with menu equivalents off the background pane, too.
+                return !flags.subtracting(.shift).isEmpty && binding != nil
+            }
             if handleReadKey(key, modifiers: modifiers, firstResponder: firstResponder) { return true }
 
-            let flags = modifiers.intersection([.command, .shift, .option, .control])
             if flags.subtracting(.shift).isEmpty {
                 guard Self.isReading(firstResponder) else { return false }
-                if flags.isEmpty, event.keyCode == 53, context().chatModel?.dismissReadingLayer() == true {
-                    return true
+                if flags.isEmpty, let chat {
+                    if event.keyCode == 53, chat.dismissReadingLayer() { return true }
+                    if chat.scrollTranscript(for: event.specialKey, in: event.window) { return true }
                 }
             }
 
-            // Resolve the context only for keys that have a registry entry.
-            lazy var current = context()
-            guard let (action, args) = DesktopAction.binding(characters: key, keyCode: event.keyCode,
-                      specialKey: event.specialKey, modifiers: modifiers, context: current) else { return false }
+            guard let (action, args) = binding else { return false }
             do { try action.perform(current.with(args: args)) } catch { failed(error) }
             return true
         }

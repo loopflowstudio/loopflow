@@ -21,7 +21,9 @@ use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::machine::{client, wire::Sender};
 use loopflow_execution::read_stream::Subscription;
 use loopflow_execution::transport::registry::Registry;
-use loopflow_model::contract::{MachineReading, MachineState, WorkExecutionStatus};
+use loopflow_model::contract::{
+    MachineReading, MachineReadingValue, MachineState, WorkExecutionStatus,
+};
 use loopflow_model::durable::{Machine, RepositoryId};
 use loopflow_model::id::LfSessionId;
 use loopflow_storage::sqlite::StoreRevisions;
@@ -145,7 +147,7 @@ impl Subscriptions {
                 let (latest, receiver) = watch::channel(Latest::default());
                 let (events, _) = broadcast::channel(16);
                 let revisions = (key.peer.is_none()
-                    && (query.follows_task() || query.machine_source().is_some()))
+                    && (query.follows_task() || matches!(query, Read::MachinesState { .. })))
                 .then(|| self.revisions(&key.database));
                 let task = tokio::spawn(
                     Producer {
@@ -526,12 +528,12 @@ impl Producer {
         select: Option<Vec<String>>,
         revisions: Option<Arc<watch::Receiver<Option<StoreRevisions>>>>,
     ) {
-        let result = match (revisions, query.machine_source()) {
-            (Some(revisions), Some(source)) => {
-                self.machines(source, revisions.as_ref().clone()).await
+        let result = match revisions {
+            Some(revisions) if matches!(query, Read::MachinesState { .. }) => {
+                self.machines(revisions.as_ref().clone()).await
             }
-            (Some(revisions), None) => self.follow(query, select, revisions.as_ref().clone()).await,
-            (None, _) => self.here(query, select).await,
+            Some(revisions) => self.follow(query, select, revisions.as_ref().clone()).await,
+            None => self.here(query, select).await,
         };
         if let Some(registry) = self.registry.upgrade() {
             registry.retire(&self.key, &self.cancelled);
@@ -542,17 +544,12 @@ impl Producer {
         });
     }
 
-    async fn machines(
-        &self,
-        source: Read,
-        mut revisions: watch::Receiver<Option<StoreRevisions>>,
-    ) -> Result<()> {
-        use super::machines::{local_reading, roster, PeerWatch, Roster, RECONNECT};
+    async fn machines(&self, mut revisions: watch::Receiver<Option<StoreRevisions>>) -> Result<()> {
+        use super::machines::{named, roster, PeerWatch, Roster, RECONNECT};
         use loopflow_execution::observe::Cache;
         use tokio::time::{interval_at, Instant, MissedTickBehavior};
 
         let mut last_planning = revisions.borrow_and_update().map(|rev| rev.planning);
-        let initial = source.clone();
         let wake = self.wake.clone();
         let mut refresh = interval_at(Instant::now() + RECONNECT, RECONNECT);
         refresh.set_missed_tick_behavior(MissedTickBehavior::Skip);
@@ -564,7 +561,9 @@ impl Producer {
             },
         ) = tokio::task::spawn_blocking(move || {
             let machines = Cache::shared().read_once(roster)?;
-            let subscription = initial.subscribe(None, None, move || wake.notify_one())?;
+            let subscription =
+                Read::MachineStateGet { status: None }
+                    .subscribe(None, None, move || wake.notify_one())?;
             anyhow::Ok((Arc::new(Held(Some(subscription))), machines))
         })
         .await??;
@@ -606,10 +605,13 @@ impl Producer {
                 let mut frame = local.clone();
                 if !frame["body"].is_null() {
                     let state = serde_json::from_value(frame["body"].take())?;
-                    let readings = [local_reading(&local_machine, state)]
-                        .into_iter()
-                        .chain(peers.values_mut().map(PeerWatch::reading))
-                        .collect::<Vec<_>>();
+                    let readings = [named(
+                        &local_machine,
+                        MachineReadingValue::Live { value: state },
+                    )]
+                    .into_iter()
+                    .chain(peers.values_mut().map(PeerWatch::reading))
+                    .collect::<Vec<_>>();
                     frame["body"] = serde_json::to_value(readings)?;
                 }
                 self.publish(Some(frame), Vec::new(), generation, room)?;

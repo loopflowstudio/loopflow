@@ -86,7 +86,7 @@ pub(super) fn read(
     } else {
         HashMap::new()
     };
-    let mut readings = vec![local_reading(&local, state)];
+    let mut readings = vec![named(&local, MachineReadingValue::Live { value: state })];
     readings.extend(peers.iter().zip(answers).map(|(machine, answer)| {
         let reading = match answer {
             Ok(value) => MachineReadingValue::Live { value },
@@ -116,24 +116,6 @@ pub(super) fn filter(
     }
 }
 
-pub(super) fn local_reading(
-    machine: &Machine,
-    value: MachineState,
-) -> MachineReading<MachineState> {
-    let mut reading = named(machine, MachineReadingValue::Live { value });
-    if machine
-        .label
-        .as_deref()
-        .is_none_or(|label| label.trim().is_empty())
-    {
-        let host = store::ownership::local_label();
-        if !host.trim().is_empty() {
-            reading.label = host;
-        }
-    }
-    reading
-}
-
 fn unreachable(machine: &Machine, reason: String) -> MachineReadingValue<MachineState> {
     let observed_at = machine.observed_at.unix_timestamp();
     MachineReadingValue::Unreachable {
@@ -149,14 +131,21 @@ fn cached_reading(value: MachineState) -> MachineReadingValue<MachineState> {
     }
 }
 
-fn named(
+pub(super) fn named(
     machine: &Machine,
     reading: MachineReadingValue<MachineState>,
 ) -> MachineReading<MachineState> {
     let label = machine
         .label
-        .clone()
-        .filter(|label| !label.trim().is_empty())
+        .as_ref()
+        .filter(|s| !s.trim().is_empty())
+        .cloned()
+        .or_else(|| {
+            machine
+                .is_local()
+                .then(store::ownership::local_label)
+                .filter(|s| !s.trim().is_empty())
+        })
         .unwrap_or_else(|| machine.id.to_string());
     MachineReading {
         machine: machine.id.clone(),

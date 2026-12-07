@@ -453,7 +453,7 @@ extension AtlasFixtureTransport {
         let reachable = readings.filter { feeds[$0.key] != nil }.map { id, entry in
             (id, MachineReading(machine: id, label: entry.label, reading: .live(value: entry.state)))
         }
-        let projection = AtlasTreeProjection(works: list.works, machines: [:], states: Dictionary(uniqueKeysWithValues: reachable))
+        let projection = AtlasTreeProjection(works: list.works, machines: [], states: Dictionary(uniqueKeysWithValues: reachable))
         let ids: [String]
         switch target {
         case .work(let work):

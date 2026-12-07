@@ -104,18 +104,18 @@ struct AtlasOutlinerView: View {
                 store.projection.unboundSessions.filter { $0.cachedAt == nil && AtlasTreeProjection.isAttachable($0.value) }
             ForEach(workspaces.indices, id: \.self) { index in
                 let report = workspaces[index]
-                if let machine = report.machine.id, matches(report.value.branch, report.value.id.rawValue, report.value.path) {
+                if matches(report.value.branch, report.value.id.rawValue, report.value.path) {
                     let subtitle = ["Unbound Workspace · \(atlasEvidence(report))", report.value.landing?.sentence]
                         .compactMap { $0 }.joined(separator: " · ")
                     unboundRow(report.value.branch, subtitle,
-                               .workspace(machineId: machine, id: report.value.id))
+                               .workspace(machineId: report.machine, id: report.value.id))
                 }
             }
             ForEach(sessions.indices, id: \.self) { index in
                 let report = sessions[index]
-                if let machine = report.machine.id, matches(report.value.title, report.value.id) {
+                if matches(report.value.title, report.value.id) {
                     unboundRow(report.value.title, "Unbound Session · \(atlasEvidence(report))",
-                               .session(machineId: machine, id: report.value.id))
+                               .session(machineId: report.machine, id: report.value.id))
                 }
             }
         }

@@ -35,17 +35,17 @@ struct AtlasStoreTests {
         let runningWork = try #require(studioState.works.first?.workId)
         #expect(store.projection.entries(.running).map(\.id) == store.projection.ancestors(of: runningWork).reversed().map(\.id) + [runningWork])
         #expect(store.projection.states[runningWork]?.first?.cachedAt == studioState.observedAt)
-        #expect(store.projection.states[task]?.first { $0.machine.id == laptop }?.value.sentence == "Waiting for review.")
+        #expect(store.projection.states[task]?.first { $0.machine == laptop }?.value.sentence == "Waiting for review.")
         #expect(store.projection.ready[task]?.count == 1)
-        #expect(Set(store.projection.providerLimits.map(\.machine.label)) == ["Studio Mac", "Laptop"])
-        let unbound = try #require(store.projection.unboundWorkspaces.first { $0.machine.id == studio })
+        #expect(Set(store.projection.providerLimits.map(\.label)) == ["Studio Mac", "Laptop"])
+        let unbound = try #require(store.projection.unboundWorkspaces.first { $0.machine == studio })
         #expect(unbound.value.landing?.state == .blocked)
-        #expect(store.projection.unboundSessions.first?.machine.id == laptop)
+        #expect(store.projection.unboundSessions.first?.machine == laptop)
         let readyIDs = store.projection.entries(.ready).map(\.id)
         #expect(readyIDs == store.projection.ancestors(of: task).reversed().map(\.id) + [task])
         let cachedReach = store.projection.steerReach(for: try #require(readyIDs.first))
         #expect(cachedReach.sessions.isEmpty)
-        #expect(Set(cachedReach.unconfirmedMachines.compactMap(\.id)) == [laptop, studio])
+        #expect(Set(cachedReach.unconfirmedMachines) == [laptop, studio])
 
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask { await store.observe() }
@@ -55,7 +55,7 @@ struct AtlasStoreTests {
             }
             let root = try #require(readyIDs.first)
             let liveReach = store.projection.steerReach(for: root)
-            #expect(Set(liveReach.sessions.compactMap(\.machine.id)) == [laptop, studio])
+            #expect(Set(liveReach.sessions.map(\.machine)) == [laptop, studio])
             #expect(liveReach.unconfirmedMachines.isEmpty)
 
             await fixture.publish(.init(machine: studio, label: "Studio Mac",
@@ -64,7 +64,7 @@ struct AtlasStoreTests {
                 store.projection.states[runningWork]?.first?.cachedAt == studioState.observedAt
             }
             #expect(!store.projection.entries(.running).isEmpty)
-            #expect(store.projection.steerReach(for: root).sessions.compactMap(\.machine.id) == [laptop])
+            #expect(store.projection.steerReach(for: root).sessions.map(\.machine) == [laptop])
 
             await fixture.disconnect(studio)
             try await awaitAtlasChange {
@@ -80,9 +80,9 @@ struct AtlasStoreTests {
             #expect(lastSeenAt == studioState.observedAt)
             #expect(reason == "Fixture Machine is offline.")
             #expect(store.projection.entries(.running).isEmpty)
-            #expect(store.projection.providerLimits.map(\.machine.id) == [laptop])
+            #expect(store.projection.providerLimits.map(\.machine) == [laptop])
             let disconnectedReach = store.projection.steerReach(for: root)
-            #expect(disconnectedReach.unconfirmedMachines.compactMap(\.id) == [studio])
+            #expect(disconnectedReach.unconfirmedMachines == [studio])
 
             let detail = try await store.detail(for: task)
             let unpriced = detail.spend.machines[1]
@@ -134,8 +134,8 @@ struct AtlasStoreTests {
             #expect(watched.status == .ready && watched.watching)
             try await awaitAtlasChange { store.projection.watched == [task] }
             #expect(store.readyCount == 1)
-            #expect(store.projection.ready[task]?.map(\.machine.id) == [laptop])
-            let idle = try #require(store.projection.states[task]?.first { $0.machine.id == studio }?.value)
+            #expect(store.projection.ready[task]?.map(\.machine) == [laptop])
+            let idle = try #require(store.projection.states[task]?.first { $0.machine == studio }?.value)
             #expect(idle.status == .idle)
             #expect(idle.sessions.first?.availability == .available)
             #expect(store.projection.unboundWorkspaces.contains { $0.value.landing?.state == .blocked })

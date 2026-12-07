@@ -883,14 +883,6 @@ impl Read {
         )
     }
 
-    /// The single-Machine read that an aggregate asks here and of every peer.
-    pub(crate) fn machine_source(&self) -> Option<Self> {
-        match self {
-            Self::MachinesState { .. } => Some(Self::MachineStateGet { status: None }),
-            _ => None,
-        }
-    }
-
     pub(crate) fn read_with(
         mut self,
         steering: SteerDeliveryContext<'_>,

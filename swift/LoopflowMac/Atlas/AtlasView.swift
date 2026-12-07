@@ -72,10 +72,8 @@ struct AtlasFreshnessStrip: View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
             ScrollView(.horizontal) {
                 HStack(spacing: Spacing.lg) {
-                    ForEach(store.machines.keys.sorted(), id: \.self) { id in
-                        if let machine = store.machines[id] {
-                            Text("\(atlasMachineName(machine)) · \(store.machineFreshness(id))")
-                        }
+                    ForEach(store.machineLabels.keys.sorted(), id: \.self) { id in
+                        Text("\(store.machineName(id)) · \(store.machineFreshness(id))")
                     }
                 }
             }
@@ -102,16 +100,12 @@ func atlasFreshness<Value>(_ reading: MachineReading<Value>?) -> String {
     }
 }
 
-func atlasMachineName(_ machine: MachineRef) -> String {
-    machine.label ?? machine.id ?? "Unknown Machine"
-}
-
 func atlasAsOf(_ at: Int64) -> String {
     "as of " + Date(timeIntervalSince1970: TimeInterval(at)).formatted(.dateTime.hour().minute())
 }
 
 func atlasEvidence<Value>(_ report: AtlasTreeProjection.Report<Value>) -> String {
-    [atlasMachineName(report.machine), report.cachedAt.map(atlasAsOf)].compactMap { $0 }.joined(separator: " · ")
+    [report.label, report.cachedAt.map(atlasAsOf)].compactMap { $0 }.joined(separator: " · ")
 }
 
 func atlasFlowName(_ run: Run) -> String {
@@ -130,10 +124,10 @@ struct AtlasRunRead<Content: View>: View {
     @State private var run: Run?
 
     var body: some View {
-        if let machine = report.machine.id, report.cachedAt == nil, let position = report.value.primaryRun {
+        if report.cachedAt == nil, let position = report.value.primaryRun {
             content(run?.position == position ? run : nil)
                 .task(id: position) {
-                    let value = try? await store.run(position.id, on: machine)
+                    let value = try? await store.run(position.id, on: report.machine)
                     guard !Task.isCancelled else { return }
                     run = value
                 }

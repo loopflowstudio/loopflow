@@ -920,7 +920,7 @@ impl Start {
                 | Operation::Measured(super::wire::MeasuredOperation::Read { query: read }),
                 ..,
             )
-            | Self::Subscribe(read, ..) => read.machine_source().is_some(),
+            | Self::Subscribe(read, ..) => matches!(read, Read::MachinesState { .. }),
             _ => false,
         }
     }

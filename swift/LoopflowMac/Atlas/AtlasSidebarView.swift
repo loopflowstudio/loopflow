@@ -122,7 +122,7 @@ private struct AtlasOpenRow: View {
         return Group {
             if reports.count == 1, checkpoint.cachedAt == nil,
                let state = store.projection.states[entry.id]?.first(where: {
-                   $0.cachedAt == nil && $0.machine.id == checkpoint.machine.id &&
+                   $0.cachedAt == nil && $0.machine == checkpoint.machine &&
                    $0.value.primaryRun?.currentStepId == checkpoint.value.runStepId
                }) {
                 AtlasRunRead(store: store, report: state) { run in

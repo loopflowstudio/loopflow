@@ -171,8 +171,8 @@ struct AtlasWorkDetailView: View {
         let workspace = report.value
         return AtlasFacet("Workspace") {
             Text(atlasEvidence(report)).font(Typography.meta).foregroundStyle(palette.textSecondary)
-            if case .work = selection, let machine = report.machine.id {
-                Button(workspace.branch) { store.show(.page(.workspace(machineId: machine, id: workspace.id))) }
+            if case .work = selection {
+                Button(workspace.branch) { store.show(.page(.workspace(machineId: report.machine, id: workspace.id))) }
                     .buttonStyle(.borderless).font(Typography.textStrong)
             } else {
                 Text(workspace.branch).font(Typography.textStrong)
@@ -192,9 +192,7 @@ struct AtlasWorkDetailView: View {
                 Text("Failing checks · \(ci.failingChecks.joined(separator: ", "))")
                     .foregroundStyle(palette.textSecondary)
             }
-            if let machine = report.machine.id {
-                AtlasWorkspaceActions(store: store, selection: .workspace(machineId: machine, id: workspace.id))
-            }
+            AtlasWorkspaceActions(store: store, selection: .workspace(machineId: report.machine, id: workspace.id))
         }
     }
 

@@ -141,9 +141,8 @@ struct AtlasInputLineView: View {
     }
 
     private var checkpointTarget: AtlasInputTarget? {
-        guard case .work(let work) = selection, let report = store.projection.checkpoint(for: work),
-              let machine = report.machine.id else { return nil }
-        return .checkpoint(machine: machine, stop: report.value)
+        guard case .work(let work) = selection, let report = store.projection.checkpoint(for: work) else { return nil }
+        return .checkpoint(machine: report.machine, stop: report.value)
     }
 
     private var steerTarget: AtlasInputTarget? {
@@ -179,15 +178,15 @@ struct AtlasInputLineView: View {
             let reach = store.projection.steerReach(for: id)
             let groups = Dictionary(grouping: reach.sessions, by: \.machine)
             let scope = groups.map { machine, sessions in
-                "\(atlasMachineName(machine)) (\(sessions.count))"
+                "\(store.machineName(machine)) (\(sessions.count))"
             }.sorted()
             VStack(alignment: .leading, spacing: Spacing.xxs) {
                 Text("Steer · \(title) and its subtree").font(Typography.textStrong)
                 Text(scope.isEmpty ? "No live Sessions confirmed" : scope.joined(separator: " · "))
-                    .help(reach.sessions.map { "\($0.value.title) · \(atlasMachineName($0.machine))" }.joined(separator: "\n"))
+                    .help(reach.sessions.map { "\($0.value.title) · \($0.label)" }.joined(separator: "\n"))
                 if !reach.unconfirmedMachines.isEmpty {
                     let unknown = reach.unconfirmedMachines.map { machine in
-                        "\(atlasMachineName(machine)) (\(machine.id.map(store.machineFreshness) ?? "awaiting report"))"
+                        "\(store.machineName(machine)) (\(store.machineFreshness(machine)))"
                     }
                     Text("Cannot confirm \(unknown.joined(separator: " · "))")
                 }

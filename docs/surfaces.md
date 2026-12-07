@@ -251,6 +251,29 @@ keystrokes or resizes.
   MCP tools stay `other` (with `mcp__<server>__<verb>` and underscored names
   split with spaces for display), and Codex `exec` calls invoking
   `tools.apply_patch` appear as edits in every detail mode.
+- **Live tail** previews unflushed output inline while an interactive Session is
+  mid-turn. Up to eight quiet monospace lines appear directly beneath the active
+  assistant turn, aligned with the transcript column, showing new lines on the
+  held terminal screen before the provider flushes them to disk:
+
+  ```text
+  Running cargo test -p loopflow-execution
+
+  Live tail
+  test transport::registry::tests::passive_live_tail ... ok
+  test result: ok. 14 passed; 0 failed
+  ```
+
+  As soon as the canonical transcript flushes those rows—or the turn ends, the
+  terminal exits, or the connection drops—**Live tail** clears in place and the
+  committed transcript takes over. Toggle **Live tail** on or off from the pane
+  strip (or run **Toggle live tail** from the Chat command list, `?`). It
+  defaults to on, persists per device, and works in **All**, **Compact**, and
+  **Zen** detail modes. Turning it off clears the preview and stops the stream
+  immediately. Live tail never attaches a terminal viewer, changes PTY size,
+  sends input, or writes into transcript history, and Find (**⌘F**), Cite, Copy,
+  and reading handoffs ignore it. Headless Sessions have no held terminal, so
+  they hide the toggle and stream directly from the transcript.
 - Human prompts sit on a tinted surface, and wide panes center the transcript
   and composer on the same reading column. The composer’s top fade leaves
   the transcript’s scroll area unchanged.
@@ -371,9 +394,9 @@ dismissible after the Session ends.
 | Ended headless Session | **Ended · read-only** footer, with `This Session ended with no recorded messages.` if the ended transcript is empty; prior receipts stay visible |
 | Transcript source missing or expired | **N recorded turns** with the Machine's reason |
 | Transcript unreadable while the Machine answers | Last good rows with **Retry**. **Steer Session** stays available while active |
-| Stream disconnects or Machine unreachable | Last good rows stay visible with their time, the draft is kept, and **Retry** reconnects. Steering is disabled. A recorded **Ended** state stays visible |
+| Stream disconnects or Machine unreachable | Last good rows stay visible with their time (live tail clears), the draft is kept, and **Retry** reconnects. Steering is disabled. A recorded **Ended** state stays visible |
 | Returned after disconnect or Mac sleep | One quiet catch-up hairline summarizing new turns, commands, edits, and failures (silent if nothing landed) |
-| Task runs on another Machine | Live transcript, paging, `@file` completion, steers, drafts, and reading handoffs follow the Task to its Machine. `!cmd` points to the Shell tab (**⌃\`**). **TUI** stays one toggle away for interactive Sessions |
+| Task runs on another Machine | Live transcript, live tail, paging, `@file` completion, steers, drafts, and reading handoffs follow the Task to its Machine. `!cmd` points to the Shell tab (**⌃\`**). **TUI** stays one toggle away for interactive Sessions |
 
 ### Links in terminal panes
 
@@ -776,7 +799,13 @@ and switching Tasks preserve the grid size of the terminal on your Machine.
   dismiss the keyboard. Tap a long reply or tool output to expand it.
   **Load earlier** reads older pages across provider threads. Chat keeps up to
   eight earlier pages until you leave the Session or background the app. For
-  further interactive Session history, open the terminal. [Chat detail
+  further interactive Session history, open the terminal. While an interactive
+  Session is mid-turn, **Live tail** previews unflushed terminal lines inline
+  at the bottom of the active turn without attaching a terminal or resizing the
+  Machine’s grid, and clears in place as committed transcript rows land. Toggle
+  **Live tail** in the Chat `···` menu (or **Toggle live tail** in **⌘K** with
+  a hardware keyboard); turning it off stops the stream immediately, and
+  live-tail lines are never cached on the phone. [Chat detail
   modes](#chat-and-tui-in-a-session-pane).
 - **Browse details.** Tap a transcript path to see its diff or, for an unchanged
   file, its contents. Files, directories, and diffs from the checkout open in
@@ -807,7 +836,8 @@ and switching Tasks preserve the grid size of the terminal on your Machine.
   cached transcripts, drafts, and unconfirmed steers from the phone.
 - **Read while disconnected.** The line above the panels says **Reconnecting**
   and shows when the visible data was last read, if known. A longer outage
-  shows **Retry**. Chat and Files keep their cached contents. Chat disables
+  shows **Retry**. Chat clears any live-tail preview immediately and keeps its
+  cached committed rows alongside Files. Chat disables
   **Send**, **Steer**, and **Resend** until the link returns. If the last
   reading has no recorded end, Chat says **Was working as of HH:MM:SS** or
   **Nothing here says it stopped**.
@@ -825,7 +855,7 @@ and switching Tasks preserve the grid size of the terminal on your Machine.
   the terminal link.
 - **Tasks on another Machine.** The paired server routes Chat, Changes, Files,
   and Shell to the Machine running the Task. When the Task moves, the live
-  transcript follows it. If that Machine is unreachable, Chat keeps cached rows
+  transcript and live tail follow it. If that Machine is unreachable, Chat keeps cached rows
   visible, names the Machine, and offers **Retry**. If the Machine answers that
   the conversation is missing, Chat shows **Session not found** with **Retry**
   (and **Use terminal here** in the Chat `···` menu on interactive Sessions).

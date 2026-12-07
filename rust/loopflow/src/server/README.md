@@ -123,6 +123,41 @@ Drafts accept up to 64 KiB of UTF-8. Seat IDs accept 1–128 bytes, device names
 `invalid`. Writes prune state idle for 24 hours. At 1,024 Sessions, admission
 evicts the oldest unwatched entry or returns `busy` when every entry is watched.
 
+## Session live tail
+
+`session.live_tail` reads or subscribes to ephemeral screen lines from a held
+interactive terminal that are new since the active turn started or since the
+canonical transcript last advanced.
+
+```json
+{"type":"subscribe","id":"lt-1","operation":{"kind":"session.live_tail","session":"session_…","task":"LOO-12"},"select":null,"resume":null,"sender":null}
+```
+
+```json
+{"session_id":"session_…","lines":["test transport::registry::tests::passive_live_tail ... ok","test result: ok. 14 passed; 0 failed"]}
+```
+
+- **Routing & errors.** Pass `task` to route to the Task’s owning Machine; a
+  `null` Task reads locally. Subscriptions follow Task moves and emit
+  `unavailable` while that Machine is offline. Unknown Session IDs return
+  `not_found`.
+- **Payload semantics.** `lines` is `null` when the Session is idle, ended,
+  headless, or has no held terminal on the answering Machine; `[]` when a turn
+  is running (including when first observed mid-turn) with no new screen lines
+  since the last baseline; and otherwise up to 8 non-empty trailing lines (each
+  capped at 512 bytes, 2,048 UTF-8 bytes total, oldest dropped first).
+- **Passive observation & lifecycle.** The owning Machine keeps one shared
+  observer per watched Session (leading-edge immediate snapshot, 60 ms trailing
+  coalesce, zero work when unwatched) and tears it down as soon as the last
+  subscriber drops. Observation reads the held `libghostty-vt` screen read-only
+  and never attaches a viewer, joins PTY sizing, or emits input, focus reports,
+  or terminal query replies. Lines stay strictly in RAM—never logged, persisted
+  to SQLite, or cached on disk.
+- **Compatibility.** Protocol revision 23 adds `session.live_tail` while
+  keeping `MIN_REVISION = 22`. Clients speaking to a revision 22 server ignore
+  the unrecognized-operation error quietly while continuing to read
+  `session.transcript`.
+
 ## Client contract invariants
 
 - `session.open` sends startup updates as `progress` frames with the

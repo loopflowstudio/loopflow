@@ -401,16 +401,35 @@ pub fn load_graph(name: &str, repo: &Path) -> Result<GraphDefinition, LoadError>
     resolve_definition(repo, name, None).map(Target::into_graph)
 }
 
-/// Copy a builtin Graph only when the repository has no local definition.
+pub(crate) const FLOW_DIRECTORY: &str = ".lf/flows";
+// Step 6 (LOO-1279) removes this together with the legacy YAML spellings.
+pub(crate) const LEGACY_FLOW_DIRECTORY: &str = ".lf/graphs";
+
+/// Released lf only reads the old directory. Until it moves, both versions
+/// must resolve exactly the same repository definitions.
+pub fn flow_directory(repo: &Path) -> &'static str {
+    if crate::observe::is_dir(&repo.join(LEGACY_FLOW_DIRECTORY)) {
+        LEGACY_FLOW_DIRECTORY
+    } else {
+        FLOW_DIRECTORY
+    }
+}
+
+/// Copy a builtin Flow only when the repository has no local definition.
 pub fn customize(name: &str, repo: &Path) -> Result<PathBuf, LoadError> {
-    if let Some(path) = find_graph_source_path(name, repo)? {
+    if flow_directory(repo) == LEGACY_FLOW_DIRECTORY {
+        return Err(LoadError::InvalidGraph(
+            "before customizing a Flow, run `git mv .lf/graphs .lf/flows`".into(),
+        ));
+    }
+    if let Some((_, path)) = select_graph_source(name, graph_sources_in(repo)?)? {
         return Ok(path);
     }
     let name = loopflow_definitions::builtins::resolve_builtin_graph(name)
         .ok_or_else(|| LoadError::GraphNotFound(name.to_string()))?;
     let content = loopflow_definitions::builtins::get_builtin_graph(name)
         .ok_or_else(|| LoadError::GraphNotFound(name.to_string()))?;
-    let path = repo.join(format!(".lf/graphs/{name}.yaml"));
+    let path = repo.join(FLOW_DIRECTORY).join(format!("{name}.yaml"));
     std::fs::create_dir_all(path.parent().expect("definition has a parent"))?;
     std::fs::write(&path, content)?;
     Ok(path)
@@ -785,7 +804,7 @@ pub fn load_skill(name: &str, repo: &Path) -> Result<Skill, LoadError> {
 }
 
 pub(crate) fn graph_sources_in(repo: &Path) -> Result<BTreeMap<String, PathBuf>, LoadError> {
-    let root = repo.join(".lf/graphs");
+    let root = repo.join(flow_directory(repo));
     let mut sources = BTreeMap::<String, PathBuf>::new();
     if !crate::observe::is_dir(&root) {
         return Ok(sources);
@@ -800,7 +819,7 @@ pub(crate) fn graph_sources_in(repo: &Path) -> Result<BTreeMap<String, PathBuf>,
         if !crate::observe::is_file(path)
             || !path
                 .extension()
-                .is_some_and(|ext| ext == "yaml" || ext == "yml" || ext == "json")
+                .is_some_and(|ext| ext == "yaml" || ext == "yml")
         {
             continue;
         }
@@ -900,7 +919,13 @@ pub fn find_graph_source_path(name: &str, repo: &Path) -> Result<Option<PathBuf>
 }
 
 fn resolve_graph_source(name: &str, repo: &Path) -> Result<Option<(String, PathBuf)>, LoadError> {
-    let mut sources = graph_sources(repo)?;
+    select_graph_source(name, graph_sources(repo)?)
+}
+
+fn select_graph_source(
+    name: &str,
+    mut sources: BTreeMap<String, PathBuf>,
+) -> Result<Option<(String, PathBuf)>, LoadError> {
     let names = sources
         .keys()
         .map(String::as_str)
@@ -1002,7 +1027,7 @@ fn parse_graph_mapping(
     }
     if map.contains_key(key("human")) {
         return Err(LoadError::InvalidGraph(
-            "`human:` is retired; put `- breakpoint` after the step".to_string(),
+            "`human:` is retired; put `- checkpoint` after the step".to_string(),
         ));
     }
     if map.contains_key(key("id")) {
@@ -1010,8 +1035,13 @@ fn parse_graph_mapping(
             "occurrence metadata are valid only on skill nodes".to_string(),
         ));
     }
-    if let Some(graph_value) = map.get(key("graph")) {
-        return parse_named_target(graph_value, loader);
+    if let Some(name) = flow_reference(map)? {
+        if map.len() != 1 {
+            return Err(LoadError::InvalidGraph(
+                "a flow reference must be the only key in its step".into(),
+            ));
+        }
+        return Ok(Step::new(loader.resolve(name, None)?));
     }
     if let Some(command_value) = map.get(key("cmd")) {
         return parse_command_value(command_value);
@@ -1020,7 +1050,7 @@ fn parse_graph_mapping(
         return parse_xor_value(xor_value, loader);
     }
     Err(LoadError::InvalidGraph(
-        "graph item mapping must include step, breakpoint, loop, cmd, graph, xor, or interactive"
+        "flow item mapping must include step, checkpoint, loop, cmd, flow, xor, or interactive"
             .to_string(),
     ))
 }
@@ -1110,7 +1140,7 @@ fn parse_skill_value(value: &Value, interactive: bool) -> Result<Step, LoadError
             }
             if map.contains_key(key("interactive")) {
                 return Err(LoadError::InvalidGraph(
-                    "put `- breakpoint` after the step to review its result".to_string(),
+                    "put `- checkpoint` after the step to review its result".to_string(),
                 ));
             }
             let mut step: SkillMapping =
@@ -1164,16 +1194,16 @@ fn parse_xor_def(
             LoadError::InvalidGraph(format!("xor path '{key_str}' must be mapping"))
         })?;
 
-        let graph = parse_optional_string(path_map, "graph");
+        let flow = flow_reference(path_map)?;
         let skill = parse_optional_string(path_map, "skill");
         let skills = parse_xor_path_skills(path_map, key_str)?;
 
-        let target_count = usize::from(graph.is_some())
+        let target_count = usize::from(flow.is_some())
             + usize::from(skill.is_some())
             + usize::from(!skills.is_empty());
         if target_count > 1 {
             return Err(LoadError::InvalidGraph(format!(
-                "xor path '{key_str}' cannot have more than one of graph, skill, or steps"
+                "xor path '{key_str}' cannot have more than one of flow, skill, or steps"
             )));
         }
 
@@ -1181,8 +1211,8 @@ fn parse_xor_def(
             LoadError::InvalidGraph(format!("xor path '{key_str}' must have description"))
         })?;
 
-        let steps = if let Some(name) = graph {
-            vec![Step::new(loader.resolve(&name, None)?)]
+        let steps = if let Some(name) = flow {
+            vec![Step::new(loader.resolve(name, None)?)]
         } else if let Some(name) = skill {
             vec![Step::new(Target::Skill(Skill::named(&name)))]
         } else {
@@ -1281,11 +1311,17 @@ fn parse_path_steps(value: &Value, path_name: &str) -> Result<Vec<Step>, LoadErr
         .collect()
 }
 
-fn parse_named_target(value: &Value, loader: &mut DefinitionLoader<'_>) -> Result<Step, LoadError> {
-    let name = value
-        .as_str()
-        .ok_or_else(|| LoadError::InvalidGraph("graph ref must be string".to_string()))?;
-    Ok(Step::new(loader.resolve(name, None)?))
+fn flow_reference(map: &serde_yaml_ng::Mapping) -> Result<Option<&str>, LoadError> {
+    match (map.get(key("flow")), map.get(key("graph"))) {
+        (None, None) => Ok(None),
+        (Some(value), None) | (None, Some(value)) => value
+            .as_str()
+            .map(Some)
+            .ok_or_else(|| LoadError::InvalidGraph("flow reference must be a string".into())),
+        (Some(_), Some(_)) => Err(LoadError::InvalidGraph(
+            "write one flow reference, not both `flow:` and `graph:`".into(),
+        )),
+    }
 }
 
 fn parse_optional_string(map: &serde_yaml_ng::Mapping, field: &str) -> Option<String> {
@@ -1530,7 +1566,7 @@ mod tests {
     #[test]
     fn portable_graph_names_coexist_and_alias_cycles_fail() {
         let repo = TempDir::new().unwrap();
-        let graphs = repo.path().join(".lf/graphs/team");
+        let graphs = repo.path().join(".lf/flows/team");
         fs::create_dir_all(&graphs).unwrap();
         fs::write(graphs.join("ship.yaml"), "- implement\n").unwrap();
         for name in ["team/ship", "team-ship"] {
@@ -1548,7 +1584,7 @@ mod tests {
             .unwrap_err()
             .to_string()
             .contains("cycle detected"));
-        fs::write(repo.path().join(".lf/graphs/team-ship.yml"), "- qa\n").unwrap();
+        fs::write(repo.path().join(".lf/flows/team-ship.yml"), "- qa\n").unwrap();
         let graph = super::load_authored_graph("team/ship", repo.path()).unwrap();
         assert_eq!(graph.name, "team/ship");
         let steps = compile_graph(&graph, repo.path()).unwrap();
@@ -1561,14 +1597,14 @@ mod tests {
         );
         assert_eq!(
             super::customize("team-ship", repo.path()).unwrap(),
-            repo.path().join(".lf/graphs/team-ship.yml")
+            repo.path().join(".lf/flows/team-ship.yml")
         );
     }
 
     #[test]
     fn portable_repository_graph_only_overrides_identical_builtin_name() {
         let repo = TempDir::new().unwrap();
-        let path = repo.path().join(".lf/graphs/task/design.yaml");
+        let path = repo.path().join(".lf/flows/task/design.yaml");
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, "- cmd: sync\n").unwrap();
         assert_eq!(
@@ -1587,7 +1623,7 @@ mod tests {
             super::find_graph_source_path("task-design", repo.path()).unwrap(),
             None
         );
-        let dashed = repo.path().join(".lf/graphs/task-design.yaml");
+        let dashed = repo.path().join(".lf/flows/task-design.yaml");
         fs::write(&dashed, "- cmd: sync\n").unwrap();
         assert_eq!(
             super::customize("task-design", repo.path()).unwrap(),
@@ -1699,7 +1735,7 @@ mod tests {
         assert!(error.to_string().contains("retired"), "{error}");
         fs::write(graphs.join("item.yaml"), "- human: explore\n").unwrap();
         let error = load_graph("item", tmp.path()).unwrap_err();
-        assert!(error.to_string().contains("- breakpoint"), "{error}");
+        assert!(error.to_string().contains("- checkpoint"), "{error}");
     }
 
     #[test]
@@ -2238,7 +2274,7 @@ Design the feature.
         let value: Value = serde_yaml_ng::from_str(yaml).unwrap();
         let error = parse_graph_items(&value).expect_err("and steps are retired");
         assert!(error.to_string().contains(
-            "graph item mapping must include step, breakpoint, loop, cmd, graph, xor, or interactive"
+            "flow item mapping must include step, checkpoint, loop, cmd, flow, xor, or interactive"
         ));
     }
 
@@ -2254,7 +2290,7 @@ Design the feature.
         let value: Value = serde_yaml_ng::from_str(yaml).unwrap();
         let error = parse_graph_items(&value).expect_err("or steps are not supported");
         assert!(error.to_string().contains(
-            "graph item mapping must include step, breakpoint, loop, cmd, graph, xor, or interactive"
+            "flow item mapping must include step, checkpoint, loop, cmd, flow, xor, or interactive"
         ));
     }
 
@@ -2468,7 +2504,7 @@ Design the feature.
 "#;
         let value: Value = serde_yaml_ng::from_str(yaml).unwrap();
         let err = parse_graph_items(&value).unwrap_err().to_string();
-        assert!(err.contains("graph, skill, or steps"));
+        assert!(err.contains("flow, skill, or steps"));
     }
 
     #[test]

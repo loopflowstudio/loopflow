@@ -9,6 +9,9 @@ use super::setting::{self, DestinationArgs};
 use crate::lf::ConfigCommand;
 use loopflow_execution::engine::config::{self, SettingEdit};
 
+mod matrix;
+pub use matrix::{matrix, MatrixOptions};
+
 pub fn declaration(
     command: &ConfigCommand,
     repo: &Path,
@@ -98,16 +101,21 @@ fn print_explanation(
     explained: &loopflow_model::contract::ConfigExplain,
     json: bool,
 ) -> anyhow::Result<()> {
-    use loopflow_model::contract::{ConfigLayerSource, ConfigValue};
     if json {
         println!("{}", serde_json::to_string_pretty(explained)?);
-        return Ok(());
+    } else {
+        print!("{}", render_explanation(explained));
     }
+    Ok(())
+}
+
+fn render_explanation(explained: &loopflow_model::contract::ConfigExplain) -> String {
+    use loopflow_model::contract::{ConfigLayerSource, ConfigValue};
     let effective = explained
         .value
         .as_ref()
         .map_or_else(|| "unset".into(), display_value);
-    println!("{} = {effective}", explained.key);
+    let mut out = format!("{} = {effective}\n", explained.key);
     let host_local = definition(&explained.key).is_some_and(|definition| {
         definition.portability == loopflow_execution::config::catalog::Portability::HostLocal
     });
@@ -127,9 +135,9 @@ fn print_explanation(
             ConfigValue::Set { value } => display_value(value),
             _ => continue,
         };
-        println!("  {source}  {value}");
+        out.push_str(&format!("  {source}  {value}\n"));
     }
-    Ok(())
+    out
 }
 
 #[derive(Debug, clap::Args)]

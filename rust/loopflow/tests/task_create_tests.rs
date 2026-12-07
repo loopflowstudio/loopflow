@@ -396,7 +396,7 @@ fn task_create_takes_the_ready_checkout_and_leaves_another() {
         String::from_utf8_lossy(&pruned.stderr)
     );
     assert!(ready.join(".git").is_file());
-    let listed = task.run(&["wt", "list", "--json"]);
+    let listed = task.run(&["ws", "ls", "--json"]);
     assert!(!String::from_utf8_lossy(&listed.stdout).contains(".ready"));
     // Deleting it by hand leaves Git's registration; the next Start replaces it.
     fs::remove_dir_all(&ready).unwrap();
@@ -493,7 +493,7 @@ fn a_stopped_setup_shows_on_the_task_and_a_reopened_conversation_retries_it() {
             assert!(reason.starts_with("Setup stopped"), "{text}");
             assert!(
                 reason.ends_with(&format!(
-                    "Reopen the conversation or run `lf work run {issue}` to retry."
+                    "Reopen the conversation or run `lf run {issue}` to retry."
                 )),
                 "{text}"
             );
@@ -1116,14 +1116,9 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     let platform = json(&["work", "create", "--name", "platform", "--json"]);
     assert_eq!(platform["task"]["status"], "unstarted");
     let area = json(&["work", "status", "platform", "--json"]);
-    assert_eq!(
-        json(&["wave", "status", "platform", "--json"])["task"],
-        area["task"]
-    );
-    assert_eq!(
-        json(&["wave", "show", "platform", "--json"])["task"],
-        json(&["work", "show", "platform", "--json"])["task"],
-    );
+    let saved_area = json(&["work", "show", "platform", "--json"]);
+    assert_eq!(saved_area["work"]["id"], area["task"]["id"]);
+    assert_eq!(saved_area["work"]["parent_id"], area["task"]["parent_id"]);
     assert_eq!(area["parent"]["id"], platform["task"]["parent_id"]);
     let root = json(&[
         "work",
@@ -1174,7 +1169,7 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     assert_eq!(uuid.to_string(), parent_id);
     let compact = uuid.simple().to_string();
     assert_eq!(
-        json(&["work", "show", &compact[..12], "--json"])["task"]["id"],
+        json(&["work", "show", &compact[..12], "--json"])["work"]["id"],
         parent_id
     );
     let inventory = json(&["work", "list", "--work", "platform/sync", "--json"]);
@@ -1191,7 +1186,6 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
         assert_eq!(&filed["task"][field], value, "{field}");
     }
     assert_eq!(filed["task"]["parent_id"], sync["task"]["id"]);
-    assert_eq!(filed["task"]["area_id"], sync["task"]["id"]);
     run(&["--work", parent_id, "config", "set", "graph", "code"]);
     let child = json(&[
         "task",
@@ -1286,7 +1280,7 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
         "A saved brief",
     ]);
     run(&["work", "pin", "work-tree"]);
-    let detail = json(&["work", "show", "work-tree", "--json"]);
+    let detail = json(&["work", "pane", "work-tree", "--json"]);
     assert_eq!(detail["task"]["description"], "A saved brief");
     assert_eq!(detail["row"]["task"]["area_id"], sync["task"]["id"]);
     assert_eq!(detail["row"]["task"]["short_name"], "work-tree");
@@ -1297,7 +1291,7 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     assert_eq!(detail["links"], detail["row"]["task"]["links"]);
     assert_eq!(detail["links"][0]["work_id"], platform["task"]["id"]);
     assert_eq!(detail["links"][0]["external_id"], "external-project");
-    let child_detail = json(&["work", "show", child_id, "--json"]);
+    let child_detail = json(&["work", "pane", child_id, "--json"]);
     assert_eq!(child_detail["row"]["task"]["parent_id"], parent_id);
     assert_eq!(child_detail["row"]["task"]["area_id"], sync["task"]["id"]);
     assert_eq!(child_detail["row"]["task"]["rank_area_id"], parent_id);
@@ -1431,19 +1425,6 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
         json(&["work", "list", "--pinned", "--json"]),
         serde_json::json!([])
     );
-    assert_eq!(run(&["wave", "list"]), run(&["work", "list", "--named"]));
-    let planning_records = |args: &[&str]| {
-        json(args)
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|row| row["task"].clone())
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(
-        planning_records(&["wave", "list", "--json"]),
-        planning_records(&["work", "list", "--named", "--json"]),
-    );
     assert!(!fixture.run(&["work", "list", "--tree"]).status.success());
     let failed = fixture.run(&["work", "complete", "platform"]);
     assert!(!failed.status.success());
@@ -1495,6 +1476,21 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     ]);
     assert_eq!(closed["tasks"].as_array().unwrap().len(), 1);
     assert_eq!(closed["tasks"][0]["task"]["id"], platform["task"]["id"]);
+    let legacy = json(&[
+        "work",
+        "closed-tasks",
+        platform["task"]["id"].as_str().unwrap(),
+        "--json",
+    ]);
+    let platform_row = legacy["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["task"]["id"] == platform["task"]["id"])
+        .unwrap_or_else(|| panic!("closed Work missing from {legacy}"));
+    assert!(platform_row.get("selection_states").is_some());
+    assert!(closed["tasks"][0].get("selection_states").is_none());
+
     let ended = json(&["work", "create", "--name", "scratch-a", "--json"]);
     let remaining = json(&[
         "work",

@@ -1,4 +1,4 @@
-//! Bulk moves over the Session selector: `lf session move`. Interactive
+//! Bulk moves over the Session selector: `lf session switch`. Interactive
 //! Sessions only. Each selected Session continues on another agent through a
 //! fresh seeded thread, now when idle, after its turn when busy.
 
@@ -13,7 +13,7 @@ use loopflow_model::id::LfSessionId;
 /// The `harness[:model]` a move continues the selected Sessions on.
 pub fn parse_target(agent: Option<&str>) -> Result<String> {
     let Some(agent) = agent else {
-        bail!("a Session move needs a target: -a harness[:model]");
+        bail!("a Session switch needs a target: -a harness[:model]");
     };
     if crate::config::Agent::parse(agent).is_err() {
         bail!("unknown agent {agent}: name harness[:model], such as claude:opus or codex");
@@ -94,7 +94,7 @@ pub async fn move_sessions(
     agent: &str,
 ) -> Result<MoveReport> {
     if filter.on.is_none() {
-        bail!("a Session move needs a selector: --on <harness[:model]>");
+        bail!("a Session switch needs a selector: --on <harness[:model]>");
     }
     let mut selection = filter.clone();
     selection.headless = false;
@@ -104,6 +104,19 @@ pub async fn move_sessions(
     for session in &list(store, &selection).await? {
         move_agent(store, session, agent, &mut report).await;
     }
+    Ok(report)
+}
+
+/// Switch one recorded interactive Session using the same idle/busy decision as bulk switching.
+pub async fn move_session(store: &SharedStore, id: &str, agent: &str) -> Result<MoveReport> {
+    let saved = super::session_by_id(store, id)
+        .await?
+        .ok_or_else(|| super::session_not_found(id))?;
+    anyhow::ensure!(saved.interactive, "Session {id} is headless");
+    let session =
+        super::listed(store, saved.id.as_str())?.ok_or_else(|| super::session_not_found(id))?;
+    let mut report = MoveReport::default();
+    move_agent(store, &session, agent, &mut report).await;
     Ok(report)
 }
 

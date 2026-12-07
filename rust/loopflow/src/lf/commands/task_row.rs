@@ -287,7 +287,7 @@ fn next_command(id: &str, task: &RoadmapTask) -> Option<String> {
             .conducting
             .is_none()
             .then(|| format!("lf work complete {id}")),
-        _ if task.run_control.unavailable.is_none() => Some(format!("lf work run {id}")),
+        _ if task.run_control.unavailable.is_none() => Some(format!("lf run {id}")),
         _ => None,
     }
 }

@@ -5,7 +5,9 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::time::Duration;
 
-use loopflow_model::contract::{MachineSpend, Remote, SpendCompleteness, Usage, WorkSpend};
+use loopflow_model::contract::{
+    MachineSpend, Remote, SkillUsage, SpendCompleteness, TaskSpend, Usage, UsageReport, WorkSpend,
+};
 use loopflow_model::durable::MachineId;
 use loopflow_model::id::WorkId;
 use loopflow_model::plan::{portable_usage_dimension, RollupKey, UsageRollupState};
@@ -21,7 +23,7 @@ use crate::{StoreError, StoreResult};
 pub(super) const TABLE: &str = "usage_daily_rollups";
 
 const COUNTS: &str = "turn_count,priced_turns,metered_turns,input_tokens,cached_input_tokens,
-    cache_write_tokens,output_tokens,reasoning_tokens,cost_usd";
+    cache_write_tokens,output_tokens,reasoning_tokens,cost_usd,routed_turns,fallback_turns";
 const BY_KEY: &str = "machine_id=?1 AND day=?2 AND work_id=?3 AND skill=?4 AND agent=?5";
 
 fn read_state(row: &Row<'_>, i: usize) -> rusqlite::Result<UsageRollupState> {
@@ -35,6 +37,8 @@ fn read_state(row: &Row<'_>, i: usize) -> rusqlite::Result<UsageRollupState> {
         output_tokens: row.get(i + 6)?,
         reasoning_tokens: row.get(i + 7)?,
         cost_usd: row.get(i + 8)?,
+        routed_turns: row.get(i + 9)?,
+        fallback_turns: row.get(i + 10)?,
     })
 }
 
@@ -64,6 +68,9 @@ pub(super) fn save(
         || state.metered_turns < 0
         || state.priced_turns > state.turn_count
         || state.metered_turns > state.turn_count
+        || state.routed_turns > state.turn_count
+        || state.fallback_turns < 0
+        || state.fallback_turns > state.routed_turns
         || tokens
             .iter()
             .any(|&count| count < 0 || (state.metered_turns == 0 && count != 0))
@@ -80,10 +87,10 @@ pub(super) fn save(
     let changed = conn
         .prepare_cached(&format!(
         "INSERT INTO usage_daily_rollups(machine_id,day,work_id,skill,agent,{COUNTS},updated_at)
-         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,unixepoch())
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,unixepoch())
          ON CONFLICT(machine_id,day,work_id,skill,agent) DO UPDATE SET
-            ({COUNTS},updated_at)=(?6,?7,?8,?9,?10,?11,?12,?13,?14,unixepoch())
-         WHERE ({COUNTS}) IS NOT (?6,?7,?8,?9,?10,?11,?12,?13,?14)"
+            ({COUNTS},updated_at)=(?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,unixepoch())
+         WHERE ({COUNTS}) IS NOT (?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)"
     ))?
         .execute(params![
             machine,
@@ -99,7 +106,9 @@ pub(super) fn save(
             state.cache_write_tokens,
             state.output_tokens,
             state.reasoning_tokens,
-            state.cost_usd
+            state.cost_usd,
+            state.routed_turns,
+            state.fallback_turns,
         ])?;
     if changed != 0 {
         // Always mark the field, even on creation. A receipt for a frozen
@@ -126,6 +135,12 @@ fn derive(
     conn: &Connection,
     machine: &MachineId,
 ) -> StoreResult<HashMap<RollupKey, UsageRollupState>> {
+    // Read old files before the first history writer has upgraded them.
+    let routes = if crate::history::has_turn_routes(conn)? {
+        "COUNT(t.routed_agent),COUNT(CASE WHEN t.routed_agent IS NOT NULL THEN t.fallback_reason END)"
+    } else {
+        "0,0"
+    };
     let mut query = conn.prepare(&format!(
         "SELECT date(t.started_at,'unixepoch') AS day,
                 COALESCE(t.task_id,t.wave_id,r.id,'') AS work,
@@ -133,7 +148,7 @@ fn derive(
                 CASE WHEN NULLIF(t.provider,'') IS NULL THEN ''
                      WHEN NULLIF(t.model,'') IS NULL THEN t.provider
                      ELSE t.provider||':'||t.model END AS agent,
-                {HISTORY_COUNTS}
+                {HISTORY_COUNTS},{routes}
          FROM history.turns t LEFT JOIN repository_plans r
              ON t.task_id IS NULL AND t.wave_id IS NULL AND r.repo=t.repository AND r.selected=1
          WHERE t.started_at IS NOT NULL AND day IS NOT NULL
@@ -174,6 +189,8 @@ fn add(total: &mut UsageRollupState, state: &UsageRollupState) {
     total.turn_count += state.turn_count;
     total.priced_turns += state.priced_turns;
     total.metered_turns += state.metered_turns;
+    total.routed_turns += state.routed_turns;
+    total.fallback_turns += state.fallback_turns;
     total.input_tokens += state.input_tokens;
     total.cached_input_tokens += state.cached_input_tokens;
     total.cache_write_tokens += state.cache_write_tokens;
@@ -278,11 +295,17 @@ pub(super) fn live_spend_sql() -> String {
     )
 }
 
+fn unsigned(i: usize, count: i64) -> rusqlite::Result<u64> {
+    u64::try_from(count).map_err(|_| rusqlite::Error::IntegralValueOutOfRange(i, count))
+}
+
+fn count(row: &Row<'_>, i: usize) -> rusqlite::Result<u64> {
+    unsigned(i, row.get(i)?)
+}
+
 fn optional_tokens(row: &Row<'_>, i: usize) -> rusqlite::Result<Option<u64>> {
     row.get::<_, Option<i64>>(i)?
-        .map(|count| {
-            u64::try_from(count).map_err(|_| rusqlite::Error::IntegralValueOutOfRange(i, count))
-        })
+        .map(|value| unsigned(i, value))
         .transpose()
 }
 
@@ -355,59 +378,24 @@ pub(super) fn subtree_spend(
     Ok(saved)
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct Spend {
-    pub totals: UsageRollupState,
-    pub completeness: SpendCompleteness,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct SkillAgentSpend {
-    pub skill: String,
-    pub agent: String,
-    pub spend: Spend,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct TaskSpend {
-    pub work_id: WorkId,
-    pub spend: Spend,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct AverageTaskSpend {
-    pub total_tasks: i64,
-    pub measured_tasks: i64,
-    pub average_cost_usd: Option<f64>,
-    pub spend: Spend,
-}
-
-const SUMS: &str = "COALESCE(SUM(turn_count),0),COALESCE(SUM(priced_turns),0),
-    COALESCE(SUM(metered_turns),0),COALESCE(SUM(input_tokens),0),
-    COALESCE(SUM(cached_input_tokens),0),COALESCE(SUM(cache_write_tokens),0),
-    COALESCE(SUM(output_tokens),0),COALESCE(SUM(reasoning_tokens),0),SUM(cost_usd)";
-
-fn read_spend(row: &Row<'_>, i: usize) -> rusqlite::Result<Spend> {
-    let totals = read_state(row, i)?;
-    Ok(Spend {
-        completeness: completeness(totals.turn_count, totals.priced_turns),
-        totals,
-    })
-}
-
-fn task_totals() -> String {
-    // Keep the Task predicate aligned with planning order. A tracker-linked
-    // Task can have a short name, unlike a plain Area.
-    format!(
-        "WITH task_totals(work_id,{COUNTS}) AS (
-            SELECT u.work_id,{SUMS} FROM usage_daily_rollups u
-            CROSS JOIN tasks t ON t.id=u.work_id
-            WHERE u.day>=?1 AND u.day<?2 AND u.turn_count>0
-              AND t.id<>t.repository_id
-              AND (t.short_name IS NULL OR t.external_issue_id IS NOT NULL)
-            GROUP BY u.work_id
-        )"
-    )
+// One rollup population for both the Skill table and Task rankings. Work
+// scopes seek by Work and day. My Work includes unattributed turns too.
+fn usage_window(scope: Option<&WorkId>) -> String {
+    let range = "u.day>=?1 AND u.day<?2 AND u.turn_count>0";
+    let columns = "u.work_id,u.skill,u.cost_usd,u.turn_count,u.input_tokens,u.output_tokens,
+                   u.cached_input_tokens,u.cache_write_tokens,u.routed_turns,u.fallback_turns";
+    match scope {
+        None => {
+            format!("WITH window AS (SELECT {columns} FROM usage_daily_rollups u WHERE {range})")
+        }
+        Some(_) => format!(
+            "{}, window AS (
+                SELECT {columns} FROM subtree b CROSS JOIN usage_daily_rollups u ON u.work_id=b.id
+                WHERE {range}
+            )",
+            spend_subtree("?3")
+        ),
+    }
 }
 
 impl SqliteStore {
@@ -457,65 +445,104 @@ impl SqliteStore {
         })?;
         Ok(usage.unwrap_or(unreported))
     }
+}
 
-    /// Measured spend across Machines, in the half-open UTC day range.
-    pub fn skill_agent_spend(&self, from: Date, before: Date) -> StoreResult<Vec<SkillAgentSpend>> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        let mut query = conn.prepare_cached(&format!(
-            "SELECT skill,agent,{SUMS} FROM usage_daily_rollups
-             WHERE day>=?1 AND day<?2 AND turn_count>0 GROUP BY skill,agent"
-        ))?;
-        let rows = query
-            .query_map(params![from.to_string(), before.to_string()], |row| {
-                Ok(SkillAgentSpend {
-                    skill: row.get(0)?,
-                    agent: row.get(1)?,
-                    spend: read_spend(row, 2)?,
-                })
-            })?
-            .collect::<rusqlite::Result<_>>()?;
-        Ok(rows)
+/// One snapshot of the synced rollups for a half-open UTC day range.
+/// No history connection or refresh belongs on this read path.
+pub fn usage_report(
+    path: &Path,
+    scope: Option<&WorkId>,
+    from: Date,
+    before: Date,
+) -> StoreResult<UsageReport> {
+    let mut conn = super::open_unmigrated(path)?;
+    usage_report_in(&mut conn, scope, from, before)
+}
+
+fn usage_report_in(
+    conn: &mut Connection,
+    scope: Option<&WorkId>,
+    from: Date,
+    before: Date,
+) -> StoreResult<UsageReport> {
+    let scope = scope.filter(|id| **id != WorkId::personal_root());
+    let snapshot = conn.savepoint()?;
+    let from = from.to_string();
+    let before = before.to_string();
+    let bind: &[&dyn rusqlite::ToSql] = match scope {
+        Some(id) => &[&from, &before, id],
+        None => &[&from, &before],
+    };
+    let window = usage_window(scope);
+    let mut skills: Vec<SkillUsage> = snapshot
+        .prepare_cached(&format!(
+            "{window} SELECT skill,SUM(turn_count),
+                SUM(input_tokens+cached_input_tokens+cache_write_tokens+output_tokens),
+                SUM(routed_turns),SUM(fallback_turns),SUM(cost_usd)
+             FROM window GROUP BY skill ORDER BY skill"
+        ))?
+        .query_map(bind, |row| {
+            Ok(SkillUsage {
+                skill: row.get(0)?,
+                turns: count(row, 1)?,
+                tokens: count(row, 2)?,
+                fallbacks: if row.get::<_, i64>(3)? == 0 {
+                    None
+                } else {
+                    Some(count(row, 4)?)
+                },
+                cost_usd: row.get(5)?,
+                cost_share: None,
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut total_cost_usd = None;
+    for cost in skills.iter().filter_map(|skill| skill.cost_usd) {
+        *total_cost_usd.get_or_insert(0.0) += cost;
+    }
+    if let Some(total) = total_cost_usd.filter(|&total| total > 0.0) {
+        for skill in &mut skills {
+            skill.cost_share = skill.cost_usd.map(|cost| cost / total);
+        }
     }
 
-    /// Rank Tasks by reported cost, with unpriced Tasks after priced ones.
-    pub fn top_task_spend(&self, from: Date, before: Date) -> StoreResult<Vec<TaskSpend>> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        let mut query = conn.prepare_cached(&format!(
-            "{} SELECT work_id,{COUNTS} FROM task_totals
-             ORDER BY cost_usd DESC,work_id LIMIT 10",
-            task_totals()
-        ))?;
-        let rows = query
-            .query_map(params![from.to_string(), before.to_string()], |row| {
-                Ok(TaskSpend {
-                    work_id: row.get(0)?,
-                    spend: read_spend(row, 1)?,
-                })
-            })?
-            .collect::<rusqlite::Result<_>>()?;
-        Ok(rows)
+    // Only Tasks with turns enter the population. Only priced Tasks enter
+    // the ranking and average, even when their cost is partial.
+    let mut query = snapshot.prepare_cached(&format!(
+        "{window}, task_totals AS (
+            SELECT u.work_id,SUM(u.cost_usd) AS cost FROM window u
+            CROSS JOIN tasks t ON t.id=u.work_id
+            WHERE t.id<>t.repository_id
+              AND (t.short_name IS NULL OR t.external_issue_id IS NOT NULL)
+            GROUP BY u.work_id
+        )
+        SELECT work_id,cost,COUNT(*) OVER (),COUNT(cost) OVER (),AVG(cost) OVER ()
+        FROM task_totals ORDER BY cost DESC,work_id LIMIT 10"
+    ))?;
+    let mut costs = query.query(bind)?;
+    let mut report = UsageReport {
+        skills,
+        total_cost_usd,
+        ..UsageReport::empty()
+    };
+    if let Some(first) = costs.next()? {
+        report.task_count = count(first, 2)?;
+        report.priced_task_count = count(first, 3)?;
+        report.average_task_cost_usd = first.get(4)?;
+        let mut next = Some(first);
+        while let Some(row) = next {
+            let cost_usd: Option<f64> = row.get(1)?;
+            if cost_usd.is_none() {
+                break;
+            }
+            report.top_tasks.push(TaskSpend {
+                work_id: row.get(0)?,
+                cost_usd,
+            });
+            next = costs.next()?;
+        }
     }
-
-    /// The population is Tasks with turns in the range. Only Tasks with
-    /// reported cost contribute to the average, even when partially priced.
-    pub fn average_task_spend(&self, from: Date, before: Date) -> StoreResult<AverageTaskSpend> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        Ok(conn.query_row(
-            &format!(
-                "{} SELECT COUNT(*),COUNT(cost_usd),AVG(cost_usd),{SUMS} FROM task_totals",
-                task_totals()
-            ),
-            params![from.to_string(), before.to_string()],
-            |row| {
-                Ok(AverageTaskSpend {
-                    total_tasks: row.get(0)?,
-                    measured_tasks: row.get(1)?,
-                    average_cost_usd: row.get(2)?,
-                    spend: read_spend(row, 3)?,
-                })
-            },
-        )?)
-    }
+    Ok(report)
 }
 
 #[cfg(test)]
@@ -645,6 +672,21 @@ mod tests {
             .unwrap()
             .is_empty());
 
+        // Frozen pages from protocol v3 lack routing fields. v4 must still
+        // retry the same record and sequence, not clear its pending intent.
+        spoke
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE plan_outgoing SET page=json_remove(page,
+                '$.records[0].fields[0].value.routed_turns',
+                '$.records[0].fields[0].value.fallback_turns')
+             WHERE hub_id=?1 AND page IS NOT NULL",
+                [hub_id.as_str()],
+            )
+            .unwrap();
+
         // While the receipt is lost, the provider corrects the same bucket.
         spoke
             .execute_history(
@@ -683,14 +725,11 @@ mod tests {
             .unwrap()
             .is_empty());
         let (from, before) = days();
-        let matrix = hub.skill_agent_spend(from, before).unwrap();
-        assert_eq!(matrix.len(), 2);
-        assert!(matrix
-            .iter()
-            .any(|row| row.agent == key.agent && row.spend.totals.input_tokens == 24));
-        assert!(matrix
-            .iter()
-            .any(|row| row.agent == "codex" && row.spend.totals.cost_usd.is_none()));
+        let matrix = usage_report(&hub.path().unwrap(), None, from, before).unwrap();
+        assert_eq!(matrix.skills[0].turns, 2);
+        assert_eq!(matrix.skills[0].tokens, 44);
+        assert_eq!(matrix.skills[0].fallbacks, None);
+        assert_eq!(matrix.total_cost_usd, Some(1.0));
 
         // If the date changes, the old key must disappear from analytical reads
         // on Machines that already hold it, not just from the originating store.
@@ -719,7 +758,100 @@ mod tests {
             .receive_plan_upload(CH, &moved, &MachineNames::new(), None)
             .unwrap()
             .is_empty());
-        assert_eq!(hub.skill_agent_spend(from, before).unwrap().len(), 1);
+        let report = usage_report(&hub.path().unwrap(), None, from, before).unwrap();
+        assert_eq!(report.skills[0].turns, 1);
+        assert_eq!(report.total_cost_usd, None);
+    }
+
+    #[test]
+    fn usage_rollups_report_synced_routing_without_opening_history() {
+        let root = tempfile::tempdir().unwrap();
+        let spoke = open(root.path(), "spoke");
+        let hub = open(root.path(), "hub");
+        let spoke_path = spoke.path().unwrap();
+        let hub_path = hub.path().unwrap();
+        let history = crate::history::history_path(&spoke_path);
+        let repo = crate::test_fixture::repository(&spoke, REPO);
+        let scope = WorkId::parse(repo.as_str()).unwrap();
+        let (from, before) = days();
+
+        // A v4 copy with a turn but no route columns. The first reader is
+        // refresh, not a writer: it still measures spend from the old file.
+        let old = Connection::open(history).unwrap();
+        old.execute_batch(
+            "ALTER TABLE turns DROP COLUMN fallback_reason;
+             ALTER TABLE turns DROP COLUMN routed_agent;
+             PRAGMA user_version=4;",
+        )
+        .unwrap();
+        old.execute(
+            "INSERT INTO turns(session_id,provider_thread,provider_turn,repository,started_at,skill,cost_usd)
+             VALUES('fixture','native','old',?1,1796428800,'old-skill',1.5)",
+            [REPO],
+        ).unwrap();
+        drop(old);
+        spoke.refresh_local_usage_rollups().unwrap();
+        let old_report = usage_report(&spoke_path, Some(&scope), from, before).unwrap();
+        assert_eq!(old_report.skills[0].fallbacks, None);
+        assert_eq!(old_report.total_cost_usd, Some(1.5));
+
+        turn(&spoke, "moved", None, None);
+        turn(&spoke, "direct", None, Some(0.5));
+        spoke
+            .execute_history(
+                "UPDATE turns SET routed_agent=provider,cached_input_tokens=7,cache_write_tokens=3,
+                fallback_reason=CASE provider_turn WHEN 'moved' THEN 'provider_usage_limit' END,
+                skill=CASE provider_turn WHEN 'direct' THEN 'review' ELSE skill END
+             WHERE provider_turn IN ('moved','direct')",
+                [],
+            )
+            .unwrap();
+        spoke.refresh_local_usage_rollups().unwrap();
+        bootstrap(&spoke, &hub);
+        let hub_id = hub.saved_local_machine().unwrap().id;
+        let (upload, _) = spoke
+            .stage_plan_upload(CH, &SyncScope::personal_root(), hub_id.as_str(), None, 4096)
+            .unwrap()
+            .unwrap();
+        assert!(hub
+            .receive_plan_upload(CH, &upload, &MachineNames::new(), None)
+            .unwrap()
+            .is_empty());
+
+        let history = crate::history::history_path(&hub_path);
+        std::fs::remove_file(&history).unwrap();
+        let report = usage_report(&hub_path, None, from, before).unwrap();
+        let [moved, unknown, direct] = report.skills.as_slice() else {
+            panic!("three distinct skill populations: {report:?}");
+        };
+        assert_eq!(
+            (
+                moved.turns,
+                moved.fallbacks,
+                moved.cost_usd,
+                moved.cost_share
+            ),
+            (1, Some(1), None, None)
+        );
+        assert_eq!(
+            (unknown.fallbacks, unknown.cost_usd, unknown.cost_share),
+            (None, Some(1.5), Some(0.75))
+        );
+        assert_eq!(
+            (direct.fallbacks, direct.cost_usd, direct.cost_share),
+            (Some(0), Some(0.5), Some(0.25))
+        );
+        assert_eq!(moved.tokens, 26);
+        assert_eq!(report.total_cost_usd, Some(2.0));
+        assert_eq!(
+            report,
+            usage_report(&spoke_path, Some(&scope), from, before).unwrap()
+        );
+        assert_eq!(
+            usage_report(&hub_path, None, before, before.next_day().unwrap()).unwrap(),
+            UsageReport::empty()
+        );
+        assert!(!history.exists());
     }
 
     #[test]
@@ -825,7 +957,14 @@ mod tests {
             .transaction_with_behavior(TransactionBehavior::Exclusive)
             .unwrap();
         assert_no_empty_writes(&store, || store.refresh_local_usage_rollups().unwrap());
-        let detail = super::super::work_detail::work_detail(&path, REPO, repo.as_str())
+        let (from, before) = days();
+        assert_eq!(
+            usage_report(&path, None, from, before)
+                .unwrap()
+                .total_cost_usd,
+            Some(1.0)
+        );
+        let detail = super::super::work_detail::work_detail(&path, REPO, None, repo.as_str())
             .unwrap()
             .unwrap();
         assert!(
@@ -847,20 +986,19 @@ mod tests {
         store.refresh_local_usage_rollups().unwrap();
         let (from, before) = days();
         let mut reads = statements(&store, || {
-            assert_eq!(store.skill_agent_spend(from, before).unwrap().len(), 1);
-            assert!(store.top_task_spend(from, before).unwrap().is_empty());
-            assert_eq!(
-                store
-                    .average_task_spend(from, before)
-                    .unwrap()
-                    .average_cost_usd,
-                None
-            );
+            let mut conn = store.conn.lock().unwrap();
+            let scope = WorkId::parse(repo.as_str()).unwrap();
+            for scope in [None, Some(&scope)] {
+                let report = usage_report_in(&mut conn, scope, from, before).unwrap();
+                assert_eq!(report.skills.len(), 1);
+                assert!(report.top_tasks.is_empty());
+                assert_eq!(report.average_task_cost_usd, None);
+            }
         });
         reads.push(machine_spend_sql());
         reads.push(live_spend_sql());
         let id = repo.as_str();
-        let work = super::super::work_detail::work_detail(&store.path().unwrap(), REPO, id)
+        let work = super::super::work_detail::work_detail(&store.path().unwrap(), REPO, None, id)
             .unwrap()
             .unwrap();
         assert_eq!(work.work.id.as_str(), id);

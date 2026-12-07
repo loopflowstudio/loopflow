@@ -4,6 +4,7 @@
 //! supported coding agent. Output can be captured or streamed.
 
 mod availability;
+pub(crate) use availability::selection_fallback;
 pub use availability::MachineAgents;
 
 mod session;
@@ -159,6 +160,8 @@ pub struct AgentConfig {
     /// model or a revoked login refuses `agent`, as `Config::resolve_agents`
     /// gives them. Empty when the agent was an explicit `harness:model`.
     pub fallback_agents: Vec<Agent>,
+    /// Stable cause of selecting this agent instead of the preferred route.
+    pub fallback_reason: Option<&'static str>,
     /// Max turn budget when supported by the harness.
     pub max_turns: Option<u32>,
     /// Retry continuation state, converted to `harness::Start` at the launch boundary.
@@ -190,6 +193,7 @@ impl AgentConfig {
             skill_invocation: None,
             output_schema: None,
             fallback_agents: Vec::new(),
+            fallback_reason: None,
             max_turns: None,
             resume_token: None,
             cwd: None,
@@ -209,6 +213,7 @@ impl AgentConfig {
     pub fn apply_agent_override(&mut self) -> Result<(), crate::error::LoadError> {
         if let Some(agent) = crate::config::agent_override() {
             self.agent = Agent::parse(&agent)?;
+            self.fallback_reason = None;
         }
         Ok(())
     }
@@ -529,6 +534,18 @@ pub enum AgentFailure {
 }
 
 impl AgentFailure {
+    fn route_reason(self) -> &'static str {
+        match self {
+            Self::Capacity => "provider_capacity",
+            Self::RateLimit => "provider_rate_limit",
+            Self::Unavailable => "provider_unavailable",
+            Self::ModelUnavailable => "provider_model_unavailable",
+            Self::Transport => "provider_transport",
+            Self::UsageLimit => "provider_usage_limit",
+            Self::CredentialInvalidated => "provider_credential_invalidated",
+        }
+    }
+
     /// The failure a harness decoder's error code states. `None` for a code
     /// that names no cause (`codex_error`); the provider's words decide then.
     pub(crate) fn from_code(code: &str) -> Option<Self> {
@@ -807,6 +824,7 @@ fn _run_with_retries(
             }
             rung = index;
             attempt = _climb(&attempt, next, process, launch);
+            attempt.fallback_reason = Some(failure.route_reason());
             transient_failures = 0;
             continue;
         }
@@ -824,6 +842,7 @@ fn _run_with_retries(
             if rung > 0 {
                 rung = 0;
                 attempt = _climb(&attempt, &rungs[0], process, launch);
+                attempt.fallback_reason = launch.fallback_reason;
             }
             transient_failures = 0;
             wait(delay);
@@ -1967,6 +1986,15 @@ mod tests {
         assert_eq!(result.exit_code, 0);
         let agents: Vec<_> = attempts.iter().map(|c| c.agent.to_string()).collect();
         assert_eq!(agents, ["codex", "claude:fable", "claude:opus"]);
+        let routes: Vec<_> = attempts.iter().map(|c| c.fallback_reason).collect();
+        assert_eq!(
+            routes,
+            [
+                None,
+                Some("provider_usage_limit"),
+                Some("provider_usage_limit")
+            ]
+        );
         // Another provider starts on the whole task; another model of the
         // same provider keeps the thread.
         assert!(attempts[1].task_prompt.ends_with("compress the diff"));

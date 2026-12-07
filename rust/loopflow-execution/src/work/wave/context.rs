@@ -122,7 +122,7 @@ pub enum WaveResolveError {
     /// `--wave` named a wave this machine's registry has no row for.
     #[error(
         "wave '{0}' is not registered on this machine; \
-         run `lf wave list` to list known waves, or pass --wave <known-name>"
+         run `lf work ls --named` to list named Work, or pass --wave <known-name>"
     )]
     UnknownExplicit(String),
     /// More than one named Work matches the address.

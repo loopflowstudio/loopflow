@@ -136,7 +136,9 @@ fn pty_check(usage: loopflow_execution::transport::PtyUsage) -> Check {
     if left < PTY_HEADROOM.min(max / 10).max(1) {
         Check::warn(
             PTYS,
-            format!("{detail}. A conversation that cannot get one says so in `lf task status`"),
+            format!(
+                "{detail}. A conversation that cannot get one says so in `lf work show <work>`"
+            ),
         )
     } else {
         Check::ok(PTYS, detail)

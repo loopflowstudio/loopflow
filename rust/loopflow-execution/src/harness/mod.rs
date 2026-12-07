@@ -23,6 +23,7 @@ pub mod native_session;
 pub mod opencode;
 pub mod pi;
 pub mod provider_launch;
+pub mod standalone;
 pub mod step_lines;
 pub mod task_updates;
 

@@ -603,7 +603,7 @@ mod tests {
             store
                 .work_list(
                     &store.repository_path(&task.repository_id).unwrap().unwrap(),
-                    &crate::sqlite::children::WorkListQuery {
+                    &crate::sqlite::work_tree::WorkListQuery {
                         scope: Some(wave.as_str()),
                         ..Default::default()
                     },
@@ -791,11 +791,11 @@ mod tests {
             let _ = store.work_at(&repo, "platform/sync").unwrap();
             let work_id = loopflow_model::id::WorkId::parse(task_id.as_str()).unwrap();
             assert_eq!(
-                store.select_work_anywhere(None, "PROBE-1").unwrap(),
+                store.select_work_anywhere(None, None, "PROBE-1").unwrap(),
                 Some(work_id.clone())
             );
             assert!(store
-                .select_work_anywhere(None, "platform/sync")
+                .select_work_anywhere(None, None, "platform/sync")
                 .unwrap()
                 .is_none());
             let _ = store.work_links(&work_id).unwrap();

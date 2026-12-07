@@ -119,7 +119,7 @@ impl Lab {
     }
 
     fn wave_of(&self, task: &str) -> Value {
-        self.lf(&["work", "show", task, "--json"])["row"]["task"]["area_id"].clone()
+        self.lf(&["work", "pane", task, "--json"])["row"]["task"]["area_id"].clone()
     }
 }
 
@@ -203,7 +203,7 @@ fn removing_a_wave_with_work_moves_open_tasks_and_keeps_history() {
     for task in [&unstarted, &started] {
         assert!(lab.wave_of(task).is_null(), "{task} left the Wave");
     }
-    let after = lab.lf(&["work", "show", &started, "--json"]);
+    let after = lab.lf(&["work", "pane", &started, "--json"]);
     assert_eq!(after["execution"]["worktree"], placed["worktree"]);
     assert!(lab.live_waves().is_empty());
 

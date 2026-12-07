@@ -104,7 +104,7 @@ fn inspection_is_identical_across_spellings_and_has_no_launch_side_effects() {
             vec!["help", "graph", "list"],
             vec!["graph", "list", "--help"],
         ],
-        vec![vec!["help", "wt", "create"], vec!["wt", "create", "--help"]],
+        vec![vec!["help", "wt", "create"], vec!["ws", "place", "--help"]],
         vec![vec!["sync", "--help"], vec!["help", "sync"]],
         vec![vec!["help", "land"], vec!["land", "--help"]],
         vec![vec!["self", "install", "--help"], vec!["install", "--help"]],
@@ -191,12 +191,12 @@ fn root_help_shows_worktree_delivery_commands() {
             "{command} missing from {delivery}"
         );
     }
-    assert!(help.contains("lf land → lf wt land"), "{help}");
+    assert!(help.contains("lf land → lf ws land"), "{help}");
 
     for command in ["submit", "land"] {
         let help = String::from_utf8(success(run(repo.path(), home.path(), &[command, "--help"])))
             .unwrap();
-        assert!(help.contains(&format!("Usage: lf wt {command}")), "{help}");
+        assert!(help.contains(&format!("Usage: lf ws {command}")), "{help}");
         assert!(
             help.contains("Deliver from a worktree name or path"),
             "{help}"
@@ -216,20 +216,22 @@ fn retired_launch_flags_are_rejected() {
 }
 
 #[test]
-fn removed_run_dispatch_reports_owners_without_launching() {
+fn run_help_shows_start_and_control_verbs_without_launching() {
     let repo = fixture();
     let home = tempfile::tempdir().unwrap();
-    for args in [["run", "paired"], ["run", "--help"], ["help", "run"]] {
-        let result = run(repo.path(), home.path(), &args);
-        assert_eq!(result.status.code(), Some(2));
-        let error = String::from_utf8_lossy(&result.stderr);
-        assert!(error.contains("ambiguous command 'run'"), "{error}");
-        assert!(error.contains("lf work run"), "{error}");
-        assert!(result.stdout.is_empty());
+    for args in [["run", "--help"], ["help", "run"]] {
+        let help = String::from_utf8(success(run(repo.path(), home.path(), &args))).unwrap();
+        assert!(help.contains("[WORK] [FLOW]"), "{help}");
+        for verb in ["ls", "status", "pause", "resume", "answer"] {
+            assert!(
+                help.lines()
+                    .any(|line| line.split_whitespace().next() == Some(verb)),
+                "{help}"
+            );
+        }
     }
     let overview = String::from_utf8(success(run(repo.path(), home.path(), &["help"]))).unwrap();
-    assert!(overview.contains("lf graph <name>"), "{overview}");
-    assert!(!overview.contains("lf run "), "{overview}");
+    assert!(overview.contains("lf run <work> [flow]"), "{overview}");
     assert!(!home.path().join(".lf").exists());
 }
 
@@ -335,9 +337,7 @@ fn removed_options_and_aliases_report_usage_errors_without_effects() {
         &["--chrome", "invalid"][..],
         &["task", "diff", "INF-123", "--files", "--draft"],
         &["wt", "list", "--full"],
-        &["wave", "status", "--no-sync"],
         &["wt", "list", "--format", "json"],
-        &["wt", "rm", "unused"],
         &["-M", "unused", "skill", "solo"],
         &["-C", "skill", "solo"],
     ] {
@@ -369,7 +369,7 @@ fn list_preserves_kinds_overrides_sources_and_reserved_invocations() {
         .iter()
         .find(|row| row["kind"] == "graph" && row["name"] == "list")
         .unwrap();
-    assert_eq!(reserved["invocation"], "lf graph -- list");
+    assert_eq!(reserved["invocation"], "lf run standalone list");
     assert!(!entries
         .iter()
         .any(|row| row["name"] == "solo" && row["kind"] == "graph"));
@@ -507,7 +507,7 @@ fn command_targets_compose_and_captured_operations_remain_readable() {
         panic!("expected saved command");
     };
     let canonical = normalize_args(captured.item.argv()).unwrap();
-    assert_eq!(canonical, ["lf", "wt", "land", "--no-wait"]);
+    assert_eq!(canonical, ["lf", "ws", "land", "--no-wait"]);
     assert_eq!(serde_json::to_value(restored).unwrap(), saved);
 
     fs::write(repo.path().join(".lf/graphs/commands.yaml"), "- op: land\n").unwrap();
@@ -527,7 +527,7 @@ fn shorthand_stops_at_leaf_and_passthrough_boundaries() {
     );
     assert_eq!(
         normalized(&["lf", "land", "--no-wait"]),
-        ["lf", "wt", "land", "--no-wait"]
+        ["lf", "ws", "land", "--no-wait"]
     );
     assert_eq!(
         normalized(&["lf", "task", "frobnicate", "status"]),
@@ -764,8 +764,19 @@ fn worktree_delivery_help_rejects_retired_pr_wrappers_and_flags() {
     let home = tempfile::tempdir().unwrap();
     let help =
         String::from_utf8(success(run(repo.path(), home.path(), &["wt", "--help"]))).unwrap();
-    for verb in ["commit", "sync", "publish", "submit", "land"] {
+    for verb in [
+        "place", "ls", "rm", "path", "commit", "sync", "publish", "submit", "land",
+    ] {
         assert!(help.split_whitespace().any(|word| word == verb), "{help}");
+    }
+    for old in ["create", "list", "switch", "delete"] {
+        assert!(
+            !help.lines().any(|line| line
+                .trim_start()
+                .split_once(' ')
+                .is_some_and(|(verb, _)| verb == old)),
+            "{help}"
+        );
     }
     let land_help =
         String::from_utf8(success(run(repo.path(), home.path(), &["land", "--help"]))).unwrap();
@@ -830,11 +841,11 @@ fn moved_commands_have_one_owner_and_keep_their_short_names() {
     let home = tempfile::tempdir().unwrap();
     let tree = Cli::command();
     for (short, path) in [
-        (vec!["commit"], vec!["wt", "commit"]),
-        (vec!["sync"], vec!["wt", "sync"]),
-        (vec!["publish"], vec!["wt", "publish"]),
-        (vec!["submit"], vec!["wt", "submit"]),
-        (vec!["land"], vec!["wt", "land"]),
+        (vec!["commit"], vec!["ws", "commit"]),
+        (vec!["sync"], vec!["ws", "sync"]),
+        (vec!["publish"], vec!["ws", "publish"]),
+        (vec!["submit"], vec!["ws", "submit"]),
+        (vec!["land"], vec!["ws", "land"]),
         (vec!["pool"], vec!["machine", "pool"]),
         (vec!["ci"], vec!["repo", "ci"]),
     ] {
@@ -858,8 +869,7 @@ fn moved_commands_have_one_owner_and_keep_their_short_names() {
     // `lf planning` is the plans namespace; its old repository spellings move.
     for (old, path) in [
         (vec!["planning"], vec!["repo", "tracker"]),
-        (vec!["desktop", "task"], vec!["task", "show"]),
-        (vec!["wave", "status", "--sync"], vec!["wave", "sync"]),
+        (vec!["desktop", "task"], vec!["work", "pane"]),
         (
             vec!["desktop", "view", "--plan"],
             vec!["desktop", "view", "show"],
@@ -928,6 +938,7 @@ fn installation_configuration_and_app_commands_have_distinct_owners() {
             "remove",
             "rename",
             "run",
+            "runs",
             "self",
             "state",
             "status"
@@ -1058,6 +1069,7 @@ fn wave_catalog_reads_imported_definitions_and_keeps_empty_goals() {
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0]["name"], "parent");
     assert_eq!(rows[1]["name"], "parent/child");
+    assert_eq!(rows[0]["invocation"], "lf work show parent");
     assert_eq!(rows[0]["description"], "Keep exports reliable.");
     assert_eq!(rows[1]["description"], "No brief saved");
 }

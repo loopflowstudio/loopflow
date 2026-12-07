@@ -93,7 +93,7 @@ fn reads_answer_from_a_store_a_newer_build_migrated() {
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert!(report["store"]["migration_error"].is_null(), "{report}");
 
-    let output = run_lf(home.path(), &["wave", "list"]);
+    let output = run_lf(home.path(), &["work", "ls", "--named"]);
     assert!(
         output.status.success(),
         "{}",

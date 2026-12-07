@@ -36,35 +36,35 @@ DEFAULT_EXECUTABLE = Path("/Applications/Loopflow.app/Contents/MacOS/Loopflow")
 STATUS_TIMEOUT = 10
 
 
+def _read_lf(lf_binary: Path, *args: str) -> dict:
+    result = subprocess.run(
+        [str(lf_binary), *args, "--json"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=STATUS_TIMEOUT,
+    )
+    if result.returncode:
+        raise ValueError(f"lf {' '.join(args)} failed ({result.stderr.strip() or 'no detail'})")
+    payload = json.loads(result.stdout)
+    if not isinstance(payload, dict):
+        raise ValueError(f"lf {' '.join(args)} did not return an object")
+    return payload
+
+
 def _report_wave_status(lf_binary: Path, wave: str) -> None:
     """Informational only: print what live state we know, then capture anyway."""
     try:
-        result = subprocess.run(
-            [str(lf_binary), "work", "status", wave, "--json"],
-            cwd=REPO_ROOT,
-            capture_output=True,
-            text=True,
-            timeout=STATUS_TIMEOUT,
+        work_id = _read_lf(lf_binary, "work", "show", wave)["work"]["id"]
+        state = _read_lf(lf_binary, "machine", "state")
+        sentence = next(
+            (work["sentence"] for work in state["works"] if work["work_id"] == work_id),
+            "No live execution recorded here.",
         )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        print(f"capture: lf work status unavailable ({exc}); capturing anyway")
+    except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError) as exc:
+        print(f"capture: {wave} state unavailable ({exc}); capturing anyway")
         return
-    if result.returncode != 0:
-        detail = result.stderr.strip() or "no detail"
-        print(f"capture: lf work status failed ({detail}); capturing anyway")
-        return
-    try:
-        payload = json.loads(result.stdout)
-    except json.JSONDecodeError:
-        print("capture: lf work status returned invalid JSON; capturing anyway")
-        return
-    record = payload.get("task") if isinstance(payload, dict) else None
-    if not isinstance(record, dict):
-        print(f"capture: {wave} has no registry state; capturing anyway")
-        return
-    state = payload.get("lifecycle") or record.get("status") or "unknown"
-    print(f"capture: {wave} · {state}")
-
+    print(f"capture: {wave} · {sentence}")
 
 
 def main() -> int:

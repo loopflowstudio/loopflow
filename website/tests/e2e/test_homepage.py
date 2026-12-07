@@ -1,8 +1,10 @@
 """Homepage sections, examples, destinations, and capture layout."""
 
+from pathlib import Path
 from urllib.parse import urlsplit
 
 import pytest
+import yaml
 from playwright.sync_api import Page, expect
 
 MAC_DOWNLOAD_URL = (
@@ -10,18 +12,11 @@ MAC_DOWNLOAD_URL = (
 )
 
 
-def test_homepage_names_loopflow_and_coding_agents(homepage: Page) -> None:
-    expect(homepage.locator("h1")).to_have_attribute(
-        "aria-label",
-        "Loopflow is how you design, implement, demo, release and study software in harmony.",
+def test_homepage_leads_with_work_and_terminals(homepage: Page) -> None:
+    expect(homepage).to_have_title("Loopflow — Notion meets Rex for coding agents")
+    expect(homepage.get_by_role("heading", level=1)).to_have_text(
+        "Notion meets Rex for coding agents."
     )
-    expect(homepage.locator("h1 .rotating span")).to_have_count(5)
-    expect(homepage.locator(".home-hero .either")).to_have_text(
-        "Conduct an orchestra that conducts itself, together with your team."
-    )
-    assert homepage.locator("main > section[id]").evaluate_all(
-        "sections => sections.map(section => section.id)"
-    ) == ["mac", "works"]
 
 
 def test_hero_offers_the_mac_app_or_the_cli(homepage: Page) -> None:
@@ -31,7 +26,7 @@ def test_hero_offers_the_mac_app_or_the_cli(homepage: Page) -> None:
     )
     assert "loopflow.studio/install.sh" in hero.locator(".install-row pre").text_content()
     expect(hero.get_by_role("button", name="Copy", exact=True)).to_be_visible()
-    expect(homepage.locator("#mac .dash")).to_be_in_viewport()
+    expect(homepage.locator("#mac .atlas")).to_be_in_viewport()
 
 
 def test_guide_links_resolve(homepage: Page, base_url: str) -> None:
@@ -47,20 +42,61 @@ def test_guide_links_resolve(homepage: Page, base_url: str) -> None:
             expect(homepage.locator(f'[id="{fragment}"]')).to_have_count(1)
 
 
-def test_pictures_and_sections_tell_the_page(homepage: Page) -> None:
-    expect(homepage.locator("#mac .runs > li")).to_have_count(8)
-    expect(homepage.locator("#mac .waves h4")).to_have_text(["Runs", "Evals", "Machines"])
-    expect(homepage.locator("#mac .people li")).to_have_count(4)
-    expect(homepage.locator(".system .wfs > li code")).to_have_text(["feature", "code", "research"])
-    card = homepage.locator('.clihero .term[aria-label="lf commands"]').text_content()
-    for command in (
-        "lf wt create",
-        "--machine mini",
-        "lf publish",
-        "lf land",
-        "lf usage",
-    ):
-        assert command in card
+def test_homepage_separates_live_surfaces_from_previews(homepage: Page) -> None:
+    expect(homepage.locator("#mac figcaption").first).to_contain_text("Desktop preview")
+    expect(homepage.locator("#mac .term")).to_contain_text("lf session attach --work ETU-14")
+    expect(homepage.locator(".system")).to_contain_text(
+        "a Flow-driven checkpoint inbox on iPhone are planned"
+    )
+    expect(homepage.locator(".system")).to_contain_text("reflowed live transcript")
+    expect(homepage.locator(".system")).to_contain_text("lf machine ready")
+
+
+def test_homepage_shows_a_complete_one_off_flow_recipe(homepage: Page) -> None:
+    example = homepage.get_by_label("Run an agent-drafted Flow and find its checkpoint")
+    draft, commands = example.text_content().split("\n\n", 1)
+    assert yaml.safe_load(draft) == [
+        {"cmd": "help work"},
+        {"checkpoint": "approve"},
+        {"cmd": "help ws"},
+    ]
+    assert commands.splitlines() == [
+        "$ lf run ETU-14 --flow .lf/scratch/demo-flow.yaml",
+        "$ lf machine ready",
+    ]
+
+
+FLOWS = Path(__file__).resolve().parents[3] / "rust/loopflow-definitions/src/builtins/task/graph"
+
+
+def _flow_steps(items: list[dict | str]) -> list[tuple[str, bool]]:
+    steps = []
+    for item in items:
+        if isinstance(item, str):
+            steps.append((item, item == "checkpoint"))
+            continue
+        ((kind, value),) = item.items()
+        if kind == "loop":
+            steps += _flow_steps(value)
+        else:
+            steps.append((value, kind == "checkpoint"))
+    return steps
+
+
+@pytest.mark.parametrize("flow", ["feature", "code", "research"])
+def test_flow_card_shows_the_steps_and_checkpoints(homepage: Page, flow: str) -> None:
+    line = homepage.locator(".flow-cards li", has=homepage.locator("code", has_text=flow)).locator(
+        ".line"
+    )
+    shown = line.evaluate(
+        """el => [...el.querySelectorAll('span, b')].map(step =>
+            [step.textContent.replace('→', '').trim(), step.tagName === 'B'])"""
+    )
+    expected = _flow_steps(yaml.safe_load((FLOWS / f"{flow}.yaml").read_text())["steps"])
+    assert [tuple(step) for step in shown] == expected
+
+
+def test_homepage_links_to_integrations_and_download(homepage: Page) -> None:
     expect(homepage.locator("#works li")).to_have_count(5)
     for link in homepage.locator("#works a").all():
         expect(link).to_have_attribute("target", "_blank")

@@ -269,7 +269,7 @@ def _exercise(fixture: dict, env: dict, server: ThreadingHTTPServer, mode: str) 
             assert sent == 1, "the offline comment did not leave a sent action"
 
     # Acquire a real baseline before the outage, not an invented provider revision.
-    run("wave", "status", fixture["wave"], "--sync")
+    run("work", "sync", fixture["wave"])
     remote_id = db.execute(
         "SELECT id FROM tasks WHERE external_issue_id=?", (server.state["issues"][2]["id"],)
     ).fetchone()[0]
@@ -398,8 +398,13 @@ def _exercise(fixture: dict, env: dict, server: ThreadingHTTPServer, mode: str) 
             assert not server.state["unexpected"], server.state["unexpected"]
         if not graph:
             planning = Subscription(fixture, env, "work", "list")
-            planning.frame(lambda f: "INF-126" in json.dumps(f["body"]))
-            planning.close()
+            try:
+                # Refresh already committed the new Work before this reader opened.
+                frame = planning.frame(lambda _: True)
+                assert frame["unavailable"] is None, frame["unavailable"]
+                assert any(row["task"]["identifier"] == "INF-126" for row in frame["body"]), frame
+            finally:
+                planning.close()
             task = Subscription(fixture, env, "task", "status", "INF-125")
             task.frame(lambda f: incoming["id"] in json.dumps(f["body"]))
             task.close()

@@ -7,15 +7,15 @@ A Task is yours when its owner matches `lf config user` or names no person; leav
 
 ## Clear obsolete state
 
-Read `lf work list --json`, `lf session list --json`, and `lf wt list --json`; leave paused Tasks and their branches/checkouts untouched. Check:
+Read `lf work list --json`, `lf session ls --json`, and `lf ws ls --json`; leave paused Tasks and their branches/checkouts untouched. Check:
 - Your open PRs (`gh pr list --author @me --state open --json number,title,headRefName,url,isDraft,mergeStateStatus,updatedAt`)
-- Worktrees (`lf wt prune --dry-run` — inactive is not abandoned; check dirty files, unpushed commits, linked Tasks, and live Sessions)
+- Worktrees (`lf ws prune --dry-run` — inactive is not abandoned; check dirty files, unpushed commits, linked Tasks, and live Sessions)
 - Merged branches with post-merge commits, or stale remote-only branches (>60 days, no worktree/PR)
 
 Clean only what is unambiguously yours (when unsure, leave it):
 - **Ship:** run delivery in the Task checkout.
-- **Abandon:** `lf work abandon <issue>` (or `gh pr close <branch>` + `lf wt delete <branch>` for taskless branches).
-- **Prune:** `lf wt delete <branch>` or `lf wt prune` after checking dry-run.
+- **Abandon:** `lf work abandon <issue>` (or `gh pr close <branch>` + `lf ws rm <branch>` for taskless branches).
+- **Prune:** `lf ws rm <branch>` or `lf ws prune` after checking dry-run.
 
 Never discard dirty files, unpushed commits, or live work; never use raw `git branch -D`, manual worktree removal, or SQLite edits. Reread state afterwards and report actual changes.
 
@@ -27,6 +27,6 @@ Lead with what needs a person's eye, then what's moving, stuck, owned by others,
 
 ## Machine & Session checks
 
-- **Sessions:** `lf session list --available --json`; open via `lf resume <session-id> --prepare --json` (`open_argv`).
-- **Execution:** verify stuck work with `lf session list --json` and `lf graph list --runs --state current --json`; inspect strays with `lf machine doctor` (never kill an unaccounted PID).
+- **Sessions:** `lf session ls --available --json`; open via `lf resume <session-id> --prepare --json` (`open_argv`).
+- **Execution:** verify stuck work with `lf session ls --json` and `lf run ls --json`; inspect strays with `lf machine doctor` (never kill an unaccounted PID).
 - **Machines & logins:** choose the default Tasks Machine with `lf --work <area> config set machine.tasks <machine>` or `lf --repo <repo> config set machine.tasks <machine>` (never committed); operate remote Tasks with `lf --machine <machine-id>`; verify auth via `lf machine logins [<machine>] --json` before proposing `lf machine login <provider> [<machine>]` (never print credentials).

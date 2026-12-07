@@ -50,7 +50,7 @@ pub(super) fn clear_in(conn: &Connection, task: &TaskId) -> StoreResult<bool> {
 }
 
 pub fn paused_sentence(issue: &str) -> String {
-    format!("Task is paused. `lf task run {issue}` continues it.")
+    format!("Task is paused. `lf run {issue}` continues it.")
 }
 
 pub(super) fn is_paused_in(conn: &Connection, task: &TaskId) -> StoreResult<bool> {

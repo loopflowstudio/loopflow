@@ -1,6 +1,6 @@
 {
   "state": "blocked",
-  "reason": "Run died 09:14 at implement · started 5 times; `lf task run LOO-12` starts it again",
+  "reason": "Run died 09:14 at implement · started 5 times; `lf run LOO-12` starts it again",
   "step": "implement",
   "captured": 12,
   "died": {
@@ -11,6 +11,6 @@
     "kind": "waiting_for_you",
     "at": null,
     "reason": "started 5 times",
-    "command": "lf task run LOO-12"
+    "command": "lf run LOO-12"
   }
 }

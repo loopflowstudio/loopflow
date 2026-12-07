@@ -30,9 +30,24 @@ use loopflow_storage::work::task::{
     GithubPr, PrMergeMode, PrPresentation, PrPublication, Task, TaskEventKind, TaskPr, TaskPrId,
 };
 
-use loopflow_model::contract::{CiIncident, Landing, PullRequest, Workspace};
+use loopflow_model::contract::{CiIncident, Landing, PullRequest, Workspace, WorkspaceList};
 use loopflow_model::id::WorkId;
 use loopflow_storage::sqlite::machine_state::WorkspaceFacts;
+
+/// All live managed Workspaces on this Machine. No Git or GitHub reads.
+pub fn list() -> anyhow::Result<WorkspaceList> {
+    let path = crate::store::database_path_from_env()?;
+    let workspaces = if path.try_exists()? {
+        crate::store::opening::open_read_only_validated(&path)?
+            .live_workspace_facts()?
+            .into_iter()
+            .map(project)
+            .collect::<anyhow::Result<_>>()?
+    } else {
+        Vec::new()
+    };
+    Ok(WorkspaceList { workspaces })
+}
 
 /// A live Workspace as the wire shows it.
 pub(super) fn project(facts: WorkspaceFacts) -> anyhow::Result<Workspace> {
@@ -310,16 +325,14 @@ pub(super) fn validate_checkout_restoration(
             worktree.display()
         )));
     }
-    let checkouts = crate::git::worktrees::list_worktrees(repo)?;
     let destination = crate::store::canonicalize_with_missing_tail(worktree)?;
-    for other in checkouts
-        .iter()
-        .filter(|entry| entry.branch.as_deref() == Some(branch))
-    {
-        if crate::store::canonicalize_with_missing_tail(&other.path)? != destination {
+    for (path, at) in crate::git::worktrees::list_porcelain(repo)? {
+        if at.as_deref() == Some(branch)
+            && crate::store::canonicalize_with_missing_tail(&path)? != destination
+        {
             return Err(task_error(format!(
                 "Task branch {branch} is registered at {}; preserve that checkout before restoring {}",
-                other.path.display(),
+                path.display(),
                 worktree.display()
             )));
         }
@@ -566,7 +579,7 @@ fn register_checkout(store: &SqliteStore, main: &Path) -> OpsResult<RepositoryId
     crate::repository::location::ensure_repository(store, &main.to_string_lossy()).map_err(
         |error| {
             task_error(format!(
-                "{error}; see `lf repo path` and `lf wt create <name>`"
+                "{error}; see `lf repo path` and `lf ws place <name>`"
             ))
         },
     )
@@ -599,7 +612,7 @@ fn reject_second_clone(
                 || checkout_origin(&other).as_ref() == Some(&origin))
         {
             return Err(task_error(format!(
-                "{} is a second clone; use the selected checkout at {}. Run `lf repo path` and `lf wt create <name>` there.",
+                "{} is a second clone; use the selected checkout at {}. Run `lf repo path` and `lf ws place <name>` there.",
                 main.display(),
                 other.display(),
             )));

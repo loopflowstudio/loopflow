@@ -133,17 +133,16 @@ os.execv('/usr/bin/git', ['/usr/bin/git', *args])
                 .unwrap(),
         );
         assert!(cwd.starts_with(&managed), "{cwd:?}");
-        let listed = command().args(["wt", "list", "--json"]).output().unwrap();
+        let listed = command().args(["ws", "ls", "--json"]).output().unwrap();
         assert!(listed.status.success(), "{listed:?}");
-        let worktrees: Vec<Value> = serde_json::from_slice(&listed.stdout).unwrap();
-        let workspace = worktrees
+        let reply: Value = serde_json::from_slice(&listed.stdout).unwrap();
+        let workspace = reply["workspaces"]
+            .as_array()
+            .unwrap()
             .iter()
             .find(|row| row["path"] == cwd.to_str().unwrap())
             .unwrap();
-        assert!(workspace["workspace_id"]
-            .as_str()
-            .unwrap()
-            .starts_with("ws_"));
+        assert!(workspace["id"].as_str().unwrap().starts_with("ws_"));
         assert_eq!(repo.head_sha(), upstream);
         assert_eq!(
             fs::read_to_string(cwd.join("ahead.txt")).unwrap(),

@@ -8,7 +8,7 @@ Build on any existing design — don't reopen settled direction or swap in somet
 
 ## Method
 
-1. **Trace the system.** Read the brief, scratch notes, agent guide, and affected code, callers, and tests. For selected Work, also read its brief with `lf work status <work>` and memory with `lf memory list --work <work>`.
+1. **Trace the system.** Read the brief, scratch notes, agent guide, and affected code, callers, and tests. For selected Work, also read its brief with `lf work show <work>` and memory with `lf memory list --work <work>`.
 2. **De-risk with probes.** Answer the biggest unknowns (APIs, schemas, constraints) by reading or running the smallest probe. Return facts, not a worry list; drop attractive approaches that fail a probe.
 3. **Commit to one mechanism.** Compare mechanisms where uncertain, imagine both wild success and six-month regret, then write one design (not a menu). Reshape existing types and paths before adding new ones.
 4. **Name the demo.** State the exact command or interaction that proves the first end-to-end slice works.

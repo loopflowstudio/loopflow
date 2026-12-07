@@ -1036,8 +1036,8 @@ pub fn load_graph(
                 .map(|names| names.join(", "))
                 .unwrap_or_default();
             task_error(format!(
-                "{source}{}. Available: {available}",
-                crate::task_graph::missing_graph(name)
+                "{source}{} Available: {available}",
+                crate::task_graph::missing_graph(name, repo)
             ))
         })
 }
@@ -1077,7 +1077,7 @@ pub(super) fn select_task_run_at<'a>(
             .is_some_and(|(_, carrier)| crate::store::task_work::carrier_may_run(carrier))
         {
             return Err(task_error(format!(
-                "Task {issue} is running graph {} from {}; read `lf work status {issue}`, or `lf work interrupt {issue}` to stop it",
+                "Task {issue} is running graph {} from {}; read `lf work show {issue}`, or `lf run pause {issue} --stop` to stop it",
                 row.graph.name, row.step
             )));
         }
@@ -1174,7 +1174,7 @@ pub(super) fn select_task_run_at<'a>(
         (None, None, None) if step == END && options.auto_on => None,
         (None, None, None) if step == END => {
             return Err(task_error(format!(
-                "Task {issue} is at the end of graph {}; `lf work run {issue} --from <step>` runs part of it again, `lf work run {issue} <graph>` takes up another. Steps: {}",
+                "Task {issue} is at the end of graph {}; `lf run {issue} --from <step>` runs part of it again, `lf run {issue} <graph>` takes up another. Steps: {}",
                 graph.name,
                 graph.describe_steps()
             )))
@@ -1183,7 +1183,7 @@ pub(super) fn select_task_run_at<'a>(
             let pending = row.and_then(|row| row.released_wait.as_ref());
             let place = pending.and_then(|cursor| graph.place_of(cursor))
                 .or_else(|| graph.landing_step(step, merges)).ok_or_else(|| task_error(format!(
-                    "Task {issue} is at {step:?}, which graph {} no longer names; `lf task run {issue} --from <step>` chooses where to go on. Steps: {}",
+                    "Task {issue} is at {step:?}, which graph {} no longer names; `lf run {issue} --from <step>` chooses where to go on. Steps: {}",
                     graph.name, graph.describe_steps()
                 )))?;
             Some(place.into())
@@ -2361,7 +2361,7 @@ pub fn task_worktree_blocker_after(
                 )
             } else {
                 format!(
-                    "Task {} worktree initialization did not complete at {path} on branch {branch:?}; finish or restore that exact path before `lf work run {}`; Task identity and PR history are unchanged",
+                    "Task {} worktree initialization did not complete at {path} on branch {branch:?}; finish or restore that exact path before `lf run {}`; Task identity and PR history are unchanged",
                     task.identifier, task.identifier
                 )
             };
@@ -2378,7 +2378,7 @@ pub fn task_worktree_blocker_after(
     Ok(Some(TaskWorktreeBlocker {
         initializing: false,
         reason: format!(
-            "Task {} worktree {} is missing; restore that exact path{branch} before `lf work run {}`; Task identity and PR history are unchanged",
+            "Task {} worktree {} is missing; restore that exact path{branch} before `lf run {}`; Task identity and PR history are unchanged",
             task.identifier,
             task.worktree()?.display(),
             task.identifier,

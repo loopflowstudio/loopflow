@@ -370,7 +370,9 @@ fn repository_errors_do_not_prevent_home_command_admission() {
     };
     let output = child(&["sync", "--plan"]);
     assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("Run lf sync from a Git repository"));
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("Workspace commands need a Git checkout")
+    );
     let identity = success(child(&["machine", "id"]));
     assert!(!identity.trim().is_empty());
     let output = command(home.path(), cwd.path(), &["set", "agent", "claude"])
@@ -550,7 +552,7 @@ fn desktop_rejects_linux_before_machine_routing_or_work_preparation() {
         assert!(!output.status.success());
         let error = String::from_utf8_lossy(&output.stderr);
         assert!(error.contains("require macOS"), "{error}");
-        assert!(error.contains("lf task status"), "{error}");
+        assert!(error.contains("lf work show"), "{error}");
         assert!(!home.path().join(".lf/loopflow.db").exists());
     }
 }

@@ -1,11 +1,11 @@
 ---
 name: loopflow
-description: Use Loopflow (`lf`) to launch and steer coding agents across Claude Code, Codex, OpenCode, Pi, and Antigravity — run one-off headless subagents (`lf -b`), hand changes off as Tasks with their own worktrees, Graphs, and pull requests, run repository Skills and Graphs, inspect Sessions and usage, manage Waves, stack and land PRs, run work on remote or rented Machines, and inspect or script Loopflow Desktop.
+description: Use Loopflow (`lf`) to launch and steer coding agents across Claude Code, Codex, OpenCode, Pi, and Antigravity. Run Skills and Flows, hand off Tasks with their own Workspaces and pull requests, answer checkpoints, inspect Sessions and usage, stack and land PRs, run Work on remote or rented Machines, and inspect or script Loopflow Desktop.
 ---
 
 # Work through lf
 
-`lf` launches coding agents, keeps their Sessions, and runs Skills, Graphs, and
+`lf` launches coding agents, keeps their Sessions, and runs Skills, Flows, and
 Tasks across Claude Code, Codex, OpenCode, Pi, and Antigravity. Hand work off
 through it and keep this conversation free to talk.
 
@@ -22,12 +22,12 @@ Bring a joy to the work — a quiet, humorous, radiant positive energy, never sy
 | Need | Use |
 |---|---|
 | Focused research, review, second opinion, or scoped edit in this checkout (optionally on another harness or model) | Headless subagent: `lf -b [-a codex] <skill> '<brief>'` or `lf -b : '<prompt>'` |
-| Independent change that should end in its own worktree, branch, and pull request | Task: `lf work create` then `lf work run <ID>` |
-| Multi-step workflow in this checkout without creating a Task | Standalone Graph: `lf graph <name>` (or `lf -b graph <name>` headless) |
-| Interactive conversation here or resuming an existing one | `lf <skill>`, `lf : '<prompt>'`, or `lf resume [--work <ID> \| <SESSION>]` |
+| Independent change that should end in its own Workspace and pull request | Task via `lf work create` then `lf run <ID>` |
+| Multi-step Flow in this checkout without creating a Task | `lf run standalone <flow>` |
+| Interactive conversation here or resuming an existing one | `lf`, `lf <skill>`, `lf : '<prompt>'`, or `lf session attach` |
 | Run on a saved remote host or rented Machine | Add `--machine <label>` (see `lf docs ops`) |
 
-## One-off subagents, Skills and Graphs
+## One-off subagents, Skills and Flows
 
 Use `lf -b` for focused work in the current checkout when no separate PR is
 needed. It runs headless on any harness or model, records a Session, prints the
@@ -36,22 +36,23 @@ result, and exits:
 ```bash
 lf -b -a codex research 'how does src/sync.rs retry? report; edit nothing'
 lf -b : 'review this branch diff for race conditions'
-lf session list --headless             # find a running child's Session ID
+lf session ls --headless               # find a running child's Session ID
 lf steer <SESSION> '<direction>'       # redirect it after its next tool call
 ```
 
 You answer for what a subagent returns; check it before using it.
 
-Repository Skills and Graphs come first when asked for, by name or by what they
-do. Discover them with `lf list`, read one with `lf help <name>`, and say what
-it will do before running it (`lf <skill>` here, `lf graph <name>` here, or
-`lf work run <ID> <graph>` on a Task).
+Prefer repository Skills and Flows when asked for them by name or by what
+they do. Find them with `lf list` or `lf flow list` and inspect them with
+`lf help <skill>` or `lf flow show <flow>`. Use `lf <skill>` here or
+`lf run <ID> <flow>` on a Task. For a Flow needed only once, draft YAML
+in `.lf/scratch/flow.yaml` and pass it to `lf run <ID> --flow .lf/scratch/flow.yaml`.
 
 ## Tasks
 
-A **Task** is one outcome in one repository, with its checkout, conversations,
-Graph, and PR; `interactive:` steps are where a person takes part. A **Wave**
-is a lasting objective with its memory and plan.
+A **Task** is one outcome in one repository, with its Workspace, Sessions,
+Runs, and PR. A Flow parks its Run at a `- checkpoint`. `lf machine ready`
+lists open checkpoints and the exact answer command.
 
 A change that should end in a pull request becomes a Task, one per reviewable
 outcome:
@@ -60,7 +61,7 @@ outcome:
 lf work create <<'EOF'                         # prints the Task ID
 <the outcome in the words you were given: the first line is the title>
 EOF
-lf work run <ID>                               # own worktree and branch; returns once running
+lf run <ID>                                    # place its Workspace and start the Run
 lf open --work <ID> --link --format markdown   # the link to give back
 ```
 
@@ -69,26 +70,27 @@ and small fixes asked for here happen in this checkout without a Task. When
 unsure whether it's one Task or several, propose the split and ask.
 
 ```bash
-lf work list                          # open Tasks
-lf work status <ID> --json            # its run, its PR, what it's waiting on
+lf work ls                            # open Tasks
+lf work show <ID> --json              # saved brief and Work ID
+lf machine state --json               # primary Run, Workspaces and Sessions here
 lf steer <ID> '<direction>'           # redirect running Sessions on the Task
 lf work report <ID> '<progress>'      # post progress without steering
 lf work wait <ID>                     # wait for progress; never a sleep loop
-lf resume --work <ID>                 # open the Task's conversation
+lf session attach --work <ID>         # open the Task's conversation
 lf sync <parent-ID>                   # stack on another open Task (`lf sync main` undoes it)
 lf land                               # only when asked to land
 lf work complete <ID>                 # mark delivered after merge
 ```
 
-- Read `lf work status <ID>` before starting more work; leave a live Graph
-  running (one run per Task at a time).
-- A stopped Graph is history: inspect `lf graph show <RUN_ID> --json`, fix the
-  cause, and continue with `lf work run <ID>`.
+- Read `lf work show <ID>` before starting more work. Check Machine state on
+  the Machine that runs it and leave a live Run alone.
+- A stopped Run is history. Inspect `lf run status <RUN_ID> --json`, fix the
+  cause, and continue with `lf run <ID>`.
 - Publishing (`lf publish`), submitting (`lf submit`), merging
   (`lf land`), and completing (`lf work complete`) are separate facts;
   report what actually happened.
 - A failed read is unknown, not an empty plan.
-- Stack dependent Tasks with `lf work run <ID> --stack-on <parent-ID>` or
+- Stack dependent Tasks with `lf run <ID> --stack-on <parent-ID>` or
   `lf sync <parent-ID>`; never `git merge` a Task's branch or `gh pr edit --base`.
 
 ## Notes and rules
@@ -114,9 +116,9 @@ yet):
 | Area | Command | Covers |
 |---|---|---|
 | Agent API & subagents | `lf docs agent-api` | Headless child agents (`lf -b`), steering, shipping, `--json` / `--subscribe` |
-| Tasks, trackers & Waves | `lf docs work` | Parallel Tasks, steering, shared plans (hub/Linear/Asana), Waves |
-| Sessions & recovery | `lf docs sessions` | Four launch kinds, `lf resume`, switching agents (`lf session move`), recovery |
-| Skills, Graphs & pools | `lf docs orchestration` | Custom Skills/Graphs, loops, `xor`, `interactive:` steps, pools/rentals |
+| Work & trackers | `lf docs work` | Parallel Tasks, steering, shared plans (hub/Linear/Asana) |
+| Sessions & recovery | `lf docs sessions` | Attaching, switching agents (`lf session switch`), recovery |
+| Skills & Flows | `lf docs orchestration` | Custom and one-off Flows, loops, `xor`, checkpoints |
 | PRs, stacking & Machines | `lf docs ops` | `publish`/`submit`/`land`, stacking, releases, SSH & rented Machines, auth |
 | Configuration | `lf docs config` | Settings precedence, harness flags, `yolo`, context docs |
 | Desktop & streaming | `lf docs surfaces` | Desktop pane scripting, `lf open`, `--subscribe --json` |

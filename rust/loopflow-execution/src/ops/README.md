@@ -7,7 +7,7 @@ contracts that span processes, crash boundaries, and shared request budgets.
 ## Workspace and Run admission
 
 `run.admit` and hidden `lf work admit` recover a Run under a request ID.
-`lf work run` and `task.run` can also continue a standing Run. Both paths use
+`lf run` and `task.run` can also continue a standing Run. Both paths use
 `admit_workspace_and_run` to reserve the Workspace and save the primary Run.
 `task.create --run` shares the same `admit_run_in` store writer.
 
@@ -29,7 +29,7 @@ Phase C  realize Git worktree if absent, start the Graph if needed
   a late child cannot start after recovery reattaches the Run.
 - **Standing-Run policy.** `Refuse` (`run.admit`, hidden `lf work admit`) only
   returns a Run it created and rejects any standing primary Run with `conflict`.
-  `Continue` (`lf work run`, `task.run`) preserves existing continue, `--from`,
+  `Continue` (`lf run`, `task.run`) preserves existing continue, `--from`,
   and auto-join semantics without writing a receipt.
 - **Module seams (`OPS_SEAMS`).** `ops/work.rs` reads SQLite/model only (no
   `git/`, no `linear/`). `ops::task::admit_task_run` fetches unknown Work from

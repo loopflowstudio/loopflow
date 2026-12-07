@@ -44,6 +44,28 @@ impl GraphProcessInventoryArgs {
     }
 }
 
+/// Run inventory, shared by the canonical and temporarily retained CLI spellings.
+pub fn list_runs(
+    directory: &Path,
+    work: Option<&str>,
+    after: Option<&str>,
+    json: bool,
+) -> Result<()> {
+    let after = after.map(loopflow_model::id::RunId::parse).transpose()?;
+    let page = loopflow_execution::ops::run::list(directory, work, after.as_ref())?;
+    if json {
+        println!("{}", serde_json::to_string(&page)?);
+    } else {
+        for run in page.entries {
+            println!("{}  {}", run.run_id, run.sentence);
+        }
+        if let Some(next) = page.next {
+            println!("Continue with --after '{next}' and the same filters");
+        }
+    }
+    Ok(())
+}
+
 pub fn list(args: &GraphProcessInventoryArgs, json: bool) -> Result<()> {
     let page = page(&std::env::current_dir()?, args)?;
     if json {
@@ -137,7 +159,7 @@ pub fn show_run(selector: &str, json: bool) -> Result<bool> {
                 .parked_graph(&summary.id.parse()?)?
                 .is_some_and(|run| run.continued_by.is_none())
         {
-            println!("Continue with `lf graph continue {}`.", summary.id);
+            println!("Continue with `lf run continue {}`.", summary.id);
         }
         Ok(true)
     })

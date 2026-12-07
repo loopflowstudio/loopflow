@@ -8,6 +8,8 @@
         "turn_count": 2,
         "priced_turns": 0,
         "metered_turns": 2,
+        "routed_turns": 0,
+        "fallback_turns": 0,
         "input_tokens": 100,
         "cached_input_tokens": 3,
         "cache_write_tokens": 0,

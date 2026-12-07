@@ -691,7 +691,16 @@ fn bare_connect_in_the_repository_opens_its_session_on_your_session_machine() {
         .position(|arg| *arg == "--repo-id")
         .unwrap();
     assert_eq!(arguments[at + 1], repository);
-    assert!(arguments.contains(&"resume"), "{arguments:?}");
+    assert_eq!(
+        arguments.iter().filter(|arg| **arg == "--repo-id").count(),
+        1
+    );
+    assert!(
+        arguments
+            .windows(2)
+            .any(|pair| pair == ["session", "attach"]),
+        "{arguments:?}"
+    );
 }
 
 #[test]
@@ -3025,12 +3034,16 @@ fn a_published_pull_request_reaches_the_laptop_through_the_hub() {
 
     let shown = |phase| {
         let list: Value = serde_json::from_str(&laptop(&["task", "list", "--json"])).unwrap();
-        assert_eq!(list[0]["task"]["id"], task.as_str());
+        let row = list
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["task"]["id"] == task.as_str())
+            .unwrap_or_else(|| panic!("missing {task} from {list}"));
         assert_eq!(
-            list[0]["reference"]["pull_request"],
+            row["pr"],
             serde_json::json!({"number": 42, "url": url, "phase": phase}),
         );
-        assert!(list[0]["pr"].is_null());
         assert!(laptop(&["task", "list"]).contains(&format!(" · #42 {phase}")));
     };
     laptop(&["task", "sync"]);
@@ -3151,9 +3164,14 @@ fn the_last_publication_survives_pairing_with_a_hub_and_changes_on_reconnect() {
     plan.local.insert_task_pr(&draft).unwrap();
     let shown = |number, phase| {
         let list: Value = serde_json::from_str(&laptop(&["task", "list", "--json"])).unwrap();
-        assert_eq!(list[0]["task"]["id"], task.as_str());
+        let row = list
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["task"]["id"] == task.as_str())
+            .unwrap_or_else(|| panic!("missing {task} from {list}"));
         assert_eq!(
-            list[0]["reference"]["pull_request"],
+            row["pr"],
             serde_json::json!({
                 "number": number, "url": format!("https://github.com/fixture/repo/pull/{number}"),
                 "phase": phase
@@ -4137,19 +4155,17 @@ fn resume_moves_a_session_to_another_machine() {
         .env("LF_BIN", env!("CARGO_BIN_EXE_lf"))
         .env("PATH", "/usr/bin:/bin")
         .current_dir(&remote_checkout)
-        .args(["wt", "list", "--json"])
+        .args(["ws", "ls", "--json"])
         .output()
         .unwrap();
     assert_success(&listed);
-    let rows: Vec<Value> = serde_json::from_slice(&listed.stdout).unwrap();
+    let reply: Value = serde_json::from_slice(&listed.stdout).unwrap();
+    let rows = reply["workspaces"].as_array().unwrap();
     let workspace = rows
         .iter()
         .find(|row| row["path"] == arrived.cwd.to_str().unwrap())
         .unwrap();
-    assert!(workspace["workspace_id"]
-        .as_str()
-        .unwrap()
-        .starts_with("ws_"));
+    assert!(workspace["id"].as_str().unwrap().starts_with("ws_"));
     assert_eq!(
         git(&arrived.cwd, &["branch", "--show-current"]),
         "move-demo"
@@ -5840,7 +5856,7 @@ fn task_move_leaves_a_live_graph_running_on_mini() {
         "at `",
         "Committed and pushed",
         "Arrived on mini",
-        "Running on mini as Graph run",
+        "Running on mini as Run",
     ] {
         assert!(stderr.contains(stage), "{stage:?} missing from:\n{stderr}");
     }
@@ -6033,7 +6049,7 @@ fn a_move_killed_while_leaving_shows_in_status_and_the_same_command_carries_it_o
     for stage in [
         "Carrying on".to_string(),
         format!("Arrived on mini (Graph at `{step}`)"),
-        "Running on mini as Graph run".into(),
+        "Running on mini as Run".into(),
     ] {
         assert!(stderr.contains(&stage), "{stage:?} missing from:\n{stderr}");
     }
@@ -6208,7 +6224,7 @@ fn a_moved_task_comes_back_with_the_same_command() {
         format!("Stopped {identifier} at `{step}`"),
         "Committed and pushed".into(),
         format!("Arrived on {laptop} (this Machine) (Graph at `{step}`)"),
-        format!("Running on {laptop} (this Machine) as Graph run"),
+        format!("Running on {laptop} (this Machine) as Run"),
     ] {
         assert!(stderr.contains(&stage), "{stage:?} missing from:\n{stderr}");
     }
@@ -8454,13 +8470,13 @@ fn served_pause_preserves_the_remote_cursor_and_lists_the_task_as_idle() {
     assert_success(&status);
     let status: Value = serde_json::from_slice(&status.stdout).unwrap();
     let issue = status["task"]["identifier"].as_str().unwrap();
-    let held = format!("Task is paused. `lf task run {issue}` continues it.");
+    let held = format!("Task is paused. `lf run {issue}` continues it.");
     assert_eq!(receipt, format!("{issue} paused"));
     assert_eq!(status["lifecycle"], "idle");
     assert_eq!(status["reason"], held);
     assert_eq!(
         status["graph"]["sentence"],
-        "Paused in build at implement. `lf task run` continues it."
+        "Paused in build at implement. `lf run` continues it."
     );
     assert_eq!(status["graph"]["position"]["at"], "implement");
 
@@ -8480,17 +8496,8 @@ fn served_pause_preserves_the_remote_cursor_and_lists_the_task_as_idle() {
         .find(|r| r["task"]["id"] == task.as_str())
         .unwrap();
     assert_eq!(row["section"], "working");
-    assert_eq!(row["working_group"], "active");
-    assert_eq!(row["condition"]["state"], "clear");
-    assert_eq!(row["condition"]["reason"], held);
-    assert_eq!(
-        row["actions"],
-        serde_json::json!({"recommended":"no_action","reason":held})
-    );
-    assert_eq!(
-        row["run_control"],
-        serde_json::json!({"held":true, "pausing":false, "unavailable":null})
-    );
+    assert_eq!(row["lifecycle"], "idle");
+    assert_eq!(row["held"], true);
     assert!(plan.local.task_pause(&task).unwrap().is_none());
 
     let run = Mutation::TaskRun {
@@ -8904,7 +8911,7 @@ fn a_placed_task_releases_only_when_the_owner_confirms_nothing_started() {
     assert!(!failed.status.success(), "{failed:?}");
     let stderr = String::from_utf8_lossy(&failed.stderr);
     assert!(
-        stderr.contains("graph not found: no-such-graph"),
+        stderr.contains("Flow \"no-such-graph\" was not found"),
         "{stderr}"
     );
     let detail = mini_task_status(&fixture, &plan, &task);
@@ -9292,18 +9299,8 @@ fn a_status_read_mini_cannot_answer_says_where_the_task_runs_and_why() {
         .unwrap();
     assert_eq!(listed["runs_on"]["machine"]["id"], owner.as_str());
     assert_eq!(listed["section"], "working", "{listed}");
-    assert!(
-        listed["next_move"]["reason"]
-            .as_str()
-            .unwrap()
-            .starts_with(&format!("Runs on {} since ", owner.as_str())),
-        "{listed}"
-    );
-    assert_eq!(listed["actions"]["recommended"], "no_action");
-    assert_eq!(listed["actions"]["reason"], listed["next_move"]["reason"]);
-    let states = listed["selection_states"].as_array().unwrap();
-    assert!(states.contains(&Value::from("working")));
-    assert!(!states.contains(&Value::from("unstarted")));
+    assert_eq!(listed["execution"], Value::Null, "{listed}");
+    assert_eq!(listed["lifecycle"], Value::Null, "{listed}");
     let unstarted: Vec<Value> =
         serde_json::from_str(&run(&["task", "list", "--state", "unstarted", "--json"])).unwrap();
     assert!(!unstarted
@@ -9573,8 +9570,6 @@ fn a_served_status_for_a_task_mini_runs_is_minis_answer() {
     for line in [
         "At breakpoint after-demo.",
         "manual  Checkout conversation  closed",
-        "parent: LOO-1",
-        "child: LOO-3  Route incoming mail  active at after-demo",
     ] {
         assert!(text.contains(line), "{text}");
     }
@@ -10453,6 +10448,7 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
         repository: None,
         skill: None,
         provider: Some("claude".into()),
+        route: None,
         graph: None,
         step: None,
     };

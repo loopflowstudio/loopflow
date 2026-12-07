@@ -130,7 +130,7 @@ struct WorkCLISubscriptionTests {
         try await fixture.prepare()
         let seed = try await fixture.json(["task", "create", "--wave", "proof", "--title", "Backlog", "--json"])["task"] as! [String: Any]
         let seedID = try #require(seed["id"] as? String)
-        let status = try await fixture.json(["task", "show", seedID, "--json"])
+        let status = try await fixture.json(["task", "pane", seedID, "--json"])
         let waveName = try #require((status["execution"] as? [String: Any])?["wave"] as? String)
         _ = try await fixture.run(["--wave", waveName, "set", "graph", "proof"])
         let query = fixture.lf.query

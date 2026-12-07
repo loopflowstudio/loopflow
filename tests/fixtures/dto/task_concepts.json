@@ -270,7 +270,7 @@
     "tasks": [
       {
         "actions": {
-          "reason": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf task run FIX-2`; Task identity and PR history are unchanged",
+          "reason": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf run FIX-2`; Task identity and PR history are unchanged",
           "recommended": "no_action"
         },
         "condition": {
@@ -278,13 +278,13 @@
           "local_progress": {
             "authored_commits": null,
             "dirty": null,
-            "reason": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf task run FIX-2`; Task identity and PR history are unchanged",
+            "reason": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf run FIX-2`; Task identity and PR history are unchanged",
             "recovery_required": true,
             "state": "missing",
             "unsettled": true
           },
           "observed_at": "2026-11-24T18:27:16.407741Z",
-          "reason": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf task run FIX-2`; Task identity and PR history are unchanged",
+          "reason": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf run FIX-2`; Task identity and PR history are unchanged",
           "state": "blocked",
           "unresolved_execution": true
         },
@@ -332,7 +332,7 @@
         },
         "run_control": {
           "pausing": false,
-          "unavailable": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf task run FIX-2`; Task identity and PR history are unchanged",
+          "unavailable": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf run FIX-2`; Task identity and PR history are unchanged",
           "held": false
         },
         "runs_on": null,
@@ -402,7 +402,7 @@
       },
       {
         "actions": {
-          "reason": "run the next work with `lf task run`; inspect earlier Graphs and independent Sessions first",
+          "reason": "run the next work with `lf run`; inspect earlier Graphs and independent Sessions first",
           "recommended": "run"
         },
         "condition": {
@@ -515,7 +515,7 @@
       },
       {
         "actions": {
-          "reason": "run the next work with `lf task run`; inspect earlier Graphs and independent Sessions first",
+          "reason": "run the next work with `lf run`; inspect earlier Graphs and independent Sessions first",
           "recommended": "run"
         },
         "condition": {
@@ -1013,7 +1013,7 @@
     "tasks": [
       {
         "actions": {
-          "reason": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf task run FIX-1`; Task identity and PR history are unchanged",
+          "reason": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf run FIX-1`; Task identity and PR history are unchanged",
           "recommended": "no_action"
         },
         "condition": {
@@ -1021,13 +1021,13 @@
           "local_progress": {
             "authored_commits": null,
             "dirty": null,
-            "reason": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf task run FIX-1`; Task identity and PR history are unchanged",
+            "reason": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf run FIX-1`; Task identity and PR history are unchanged",
             "recovery_required": true,
             "state": "missing",
             "unsettled": true
           },
           "observed_at": "2026-11-24T18:27:16.482079Z",
-          "reason": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf task run FIX-1`; Task identity and PR history are unchanged",
+          "reason": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf run FIX-1`; Task identity and PR history are unchanged",
           "state": "blocked",
           "unresolved_execution": true
         },
@@ -1064,7 +1064,7 @@
         },
         "run_control": {
           "pausing": false,
-          "unavailable": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf task run FIX-1`; Task identity and PR history are unchanged",
+          "unavailable": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf run FIX-1`; Task identity and PR history are unchanged",
           "held": false
         },
         "runs_on": null,
@@ -1134,7 +1134,7 @@
       },
       {
         "actions": {
-          "reason": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf task run FIX-2`; Task identity and PR history are unchanged",
+          "reason": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf run FIX-2`; Task identity and PR history are unchanged",
           "recommended": "no_action"
         },
         "condition": {
@@ -1142,13 +1142,13 @@
           "local_progress": {
             "authored_commits": null,
             "dirty": null,
-            "reason": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf task run FIX-2`; Task identity and PR history are unchanged",
+            "reason": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf run FIX-2`; Task identity and PR history are unchanged",
             "recovery_required": true,
             "state": "missing",
             "unsettled": true
           },
           "observed_at": "2026-11-24T18:27:16.482083Z",
-          "reason": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf task run FIX-2`; Task identity and PR history are unchanged",
+          "reason": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf run FIX-2`; Task identity and PR history are unchanged",
           "state": "blocked",
           "unresolved_execution": true
         },
@@ -1196,7 +1196,7 @@
         },
         "run_control": {
           "pausing": false,
-          "unavailable": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf task run FIX-2`; Task identity and PR history are unchanged",
+          "unavailable": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf run FIX-2`; Task identity and PR history are unchanged",
           "held": false
         },
         "runs_on": null,
@@ -1267,7 +1267,7 @@
       },
       {
         "actions": {
-          "reason": "run the next work with `lf task run`; inspect earlier Graphs and independent Sessions first",
+          "reason": "run the next work with `lf run`; inspect earlier Graphs and independent Sessions first",
           "recommended": "run"
         },
         "condition": {
@@ -1774,7 +1774,7 @@
     "tasks": [
       {
         "actions": {
-          "reason": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf task run FIX-1`; Task identity and PR history are unchanged",
+          "reason": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf run FIX-1`; Task identity and PR history are unchanged",
           "recommended": "no_action"
         },
         "condition": {
@@ -1782,13 +1782,13 @@
           "local_progress": {
             "authored_commits": null,
             "dirty": null,
-            "reason": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf task run FIX-1`; Task identity and PR history are unchanged",
+            "reason": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf run FIX-1`; Task identity and PR history are unchanged",
             "recovery_required": true,
             "state": "missing",
             "unsettled": true
           },
           "observed_at": "2026-11-24T18:27:17.038338Z",
-          "reason": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf task run FIX-1`; Task identity and PR history are unchanged",
+          "reason": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf run FIX-1`; Task identity and PR history are unchanged",
           "state": "blocked",
           "unresolved_execution": true
         },
@@ -1825,7 +1825,7 @@
         },
         "run_control": {
           "pausing": false,
-          "unavailable": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf task run FIX-1`; Task identity and PR history are unchanged",
+          "unavailable": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf run FIX-1`; Task identity and PR history are unchanged",
           "held": false
         },
         "runs_on": null,
@@ -1895,7 +1895,7 @@
       },
       {
         "actions": {
-          "reason": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf task run FIX-2`; Task identity and PR history are unchanged",
+          "reason": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf run FIX-2`; Task identity and PR history are unchanged",
           "recommended": "no_action"
         },
         "condition": {
@@ -1903,13 +1903,13 @@
           "local_progress": {
             "authored_commits": null,
             "dirty": null,
-            "reason": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf task run FIX-2`; Task identity and PR history are unchanged",
+            "reason": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf run FIX-2`; Task identity and PR history are unchanged",
             "recovery_required": true,
             "state": "missing",
             "unsettled": true
           },
           "observed_at": "2026-11-24T18:27:17.03835Z",
-          "reason": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf task run FIX-2`; Task identity and PR history are unchanged",
+          "reason": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf run FIX-2`; Task identity and PR history are unchanged",
           "state": "blocked",
           "unresolved_execution": true
         },
@@ -1957,7 +1957,7 @@
         },
         "run_control": {
           "pausing": false,
-          "unavailable": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf task run FIX-2`; Task identity and PR history are unchanged",
+          "unavailable": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf run FIX-2`; Task identity and PR history are unchanged",
           "held": false
         },
         "runs_on": null,
@@ -2028,7 +2028,7 @@
       },
       {
         "actions": {
-          "reason": "run the next work with `lf task run`; inspect earlier Graphs and independent Sessions first",
+          "reason": "run the next work with `lf run`; inspect earlier Graphs and independent Sessions first",
           "recommended": "run"
         },
         "condition": {
@@ -2535,7 +2535,7 @@
     "tasks": [
       {
         "actions": {
-          "reason": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf task run FIX-1`; Task identity and PR history are unchanged",
+          "reason": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf run FIX-1`; Task identity and PR history are unchanged",
           "recommended": "no_action"
         },
         "condition": {
@@ -2543,13 +2543,13 @@
           "local_progress": {
             "authored_commits": null,
             "dirty": null,
-            "reason": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf task run FIX-1`; Task identity and PR history are unchanged",
+            "reason": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf run FIX-1`; Task identity and PR history are unchanged",
             "recovery_required": true,
             "state": "missing",
             "unsettled": true
           },
           "observed_at": "2026-11-24T18:27:18.353715Z",
-          "reason": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf task run FIX-1`; Task identity and PR history are unchanged",
+          "reason": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf run FIX-1`; Task identity and PR history are unchanged",
           "state": "blocked",
           "unresolved_execution": true
         },
@@ -2586,7 +2586,7 @@
         },
         "run_control": {
           "pausing": false,
-          "unavailable": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf task run FIX-1`; Task identity and PR history are unchanged",
+          "unavailable": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf run FIX-1`; Task identity and PR history are unchanged",
           "held": false
         },
         "runs_on": null,
@@ -2656,7 +2656,7 @@
       },
       {
         "actions": {
-          "reason": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf task run FIX-2`; Task identity and PR history are unchanged",
+          "reason": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf run FIX-2`; Task identity and PR history are unchanged",
           "recommended": "no_action"
         },
         "condition": {
@@ -2664,13 +2664,13 @@
           "local_progress": {
             "authored_commits": null,
             "dirty": null,
-            "reason": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf task run FIX-2`; Task identity and PR history are unchanged",
+            "reason": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf run FIX-2`; Task identity and PR history are unchanged",
             "recovery_required": true,
             "state": "missing",
             "unsettled": true
           },
           "observed_at": "2026-11-24T18:27:18.353793Z",
-          "reason": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf task run FIX-2`; Task identity and PR history are unchanged",
+          "reason": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf run FIX-2`; Task identity and PR history are unchanged",
           "state": "blocked",
           "unresolved_execution": true
         },
@@ -2688,7 +2688,7 @@
         "lifecycle": "active",
         "next_move": {
           "owner": "user",
-          "reason": "Unassigned; nothing moves it until `lf task claim` or `lf task run`"
+          "reason": "Unassigned; nothing moves it until `lf task claim` or `lf run`"
         },
         "owned_by_you": false,
         "pr": {
@@ -2718,7 +2718,7 @@
         },
         "run_control": {
           "pausing": false,
-          "unavailable": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf task run FIX-2`; Task identity and PR history are unchanged",
+          "unavailable": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf run FIX-2`; Task identity and PR history are unchanged",
           "held": false
         },
         "runs_on": null,
@@ -2780,7 +2780,7 @@
       },
       {
         "actions": {
-          "reason": "run the next work with `lf task run`; inspect earlier Graphs and independent Sessions first",
+          "reason": "run the next work with `lf run`; inspect earlier Graphs and independent Sessions first",
           "recommended": "run"
         },
         "condition": {
@@ -3287,7 +3287,7 @@
     "tasks": [
       {
         "actions": {
-          "reason": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf task run FIX-2`; Task identity and PR history are unchanged",
+          "reason": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf run FIX-2`; Task identity and PR history are unchanged",
           "recommended": "no_action"
         },
         "condition": {
@@ -3295,13 +3295,13 @@
           "local_progress": {
             "authored_commits": null,
             "dirty": null,
-            "reason": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf task run FIX-2`; Task identity and PR history are unchanged",
+            "reason": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf run FIX-2`; Task identity and PR history are unchanged",
             "recovery_required": true,
             "state": "missing",
             "unsettled": true
           },
           "observed_at": "2026-11-24T18:27:18.48894Z",
-          "reason": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf task run FIX-2`; Task identity and PR history are unchanged",
+          "reason": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf run FIX-2`; Task identity and PR history are unchanged",
           "state": "blocked",
           "unresolved_execution": true
         },
@@ -3349,7 +3349,7 @@
         },
         "run_control": {
           "pausing": false,
-          "unavailable": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf task run FIX-2`; Task identity and PR history are unchanged",
+          "unavailable": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf run FIX-2`; Task identity and PR history are unchanged",
           "held": false
         },
         "runs_on": null,
@@ -3422,7 +3422,7 @@
       },
       {
         "actions": {
-          "reason": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf task run FIX-1`; Task identity and PR history are unchanged",
+          "reason": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf run FIX-1`; Task identity and PR history are unchanged",
           "recommended": "no_action"
         },
         "condition": {
@@ -3430,13 +3430,13 @@
           "local_progress": {
             "authored_commits": null,
             "dirty": null,
-            "reason": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf task run FIX-1`; Task identity and PR history are unchanged",
+            "reason": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf run FIX-1`; Task identity and PR history are unchanged",
             "recovery_required": true,
             "state": "missing",
             "unsettled": true
           },
           "observed_at": "2026-11-24T18:27:18.488898Z",
-          "reason": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf task run FIX-1`; Task identity and PR history are unchanged",
+          "reason": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf run FIX-1`; Task identity and PR history are unchanged",
           "state": "blocked",
           "unresolved_execution": true
         },
@@ -3473,7 +3473,7 @@
         },
         "run_control": {
           "pausing": false,
-          "unavailable": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf task run FIX-1`; Task identity and PR history are unchanged",
+          "unavailable": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf run FIX-1`; Task identity and PR history are unchanged",
           "held": false
         },
         "runs_on": null,
@@ -3543,7 +3543,7 @@
       },
       {
         "actions": {
-          "reason": "run the next work with `lf task run`; inspect earlier Graphs and independent Sessions first",
+          "reason": "run the next work with `lf run`; inspect earlier Graphs and independent Sessions first",
           "recommended": "run"
         },
         "condition": {

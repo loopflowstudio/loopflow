@@ -1,18 +1,16 @@
-use crate::lf::{DeliveryArgs, SyncArgs, WtCommand};
+use crate::lf::{DeliveryArgs, SyncArgs, WsCommand};
 use anyhow::{anyhow, Context, Result};
 use loopflow_execution::engine::{pr, Diagnostics};
 use loopflow_execution::git::worktree_name::WorktreeName;
 use loopflow_execution::git::worktrees::{
-    diff_shortstats, list_porcelain, main_repo_root, sibling_worktree_name,
-    sibling_worktree_name_with_main, worktree_listing, Listing, PullRequestState,
-    WorktreeOwnership, WorktreePruneReport, WorktreeState,
+    list_porcelain, main_repo_root, sibling_worktree_name_with_main, WorktreeOwnership,
+    WorktreePruneReport,
 };
 use loopflow_execution::naming::git_user;
 use loopflow_execution::ops::branch_prune::{
     prune_branches, BranchCopy, EntryStatus as BranchPruneStatus, TaskBranches,
 };
 use loopflow_execution::ops::{LandOptions, Progress};
-use loopflow_execution::output::{column_width, Colors};
 use loopflow_execution::repo::find_repo_root;
 use loopflow_execution::skills::SkillSyncOptions;
 use loopflow_execution::skills::{
@@ -296,12 +294,12 @@ fn print_pm_sync_result(result: &loopflow_execution::ops::linear::LinearSyncResu
     }
 }
 
-pub fn run_wt(repo: &Path, cmd: &WtCommand, agent: Option<&str>) -> Result<()> {
+pub fn run_ws(repo: &Path, cmd: &WsCommand, agent: Option<&str>) -> Result<()> {
     match cmd {
-        WtCommand::Commit {
+        WsCommand::Commit {
             step: Some(step), ..
         } => run_step_commit(repo, step, agent),
-        WtCommand::Commit {
+        WsCommand::Commit {
             message,
             no_push,
             no_add,
@@ -320,19 +318,21 @@ pub fn run_wt(repo: &Path, cmd: &WtCommand, agent: Option<&str>) -> Result<()> {
                 *json,
             )
         }
-        WtCommand::Sync(args) => run_sync(repo, args),
-        WtCommand::Publish { title, body, json } => {
+        WsCommand::Sync(args) => run_sync(repo, args),
+        WsCommand::Publish { title, body, json } => {
             run_publish(repo, title.as_deref(), body.as_deref(), agent, *json)
         }
-        WtCommand::Submit(delivery) => run_submit(repo, delivery, agent),
-        WtCommand::Land { delivery, no_wait } => run_land(repo, delivery, *no_wait, agent),
-        WtCommand::Create {
+        WsCommand::Submit(delivery) => run_submit(repo, delivery, agent),
+        WsCommand::Land { delivery, no_wait } => run_land(repo, delivery, *no_wait, agent),
+        WsCommand::Place(crate::lf::WorkspacePlaceArgs {
             name,
             plan,
             persistent,
             stack,
             json,
-        } => {
+            ..
+        }) => {
+            let name = name.as_deref().context("Workspace name is required")?;
             if *json {
                 return print_json(&loopflow_execution::engine::checkout::create(
                     repo,
@@ -354,10 +354,18 @@ pub fn run_wt(repo: &Path, cmd: &WtCommand, agent: Option<&str>) -> Result<()> {
             print_checkout(name, *persistent, &checkout)?;
             Ok(())
         }
-        WtCommand::Switch { name } => wt_switch(name),
-        WtCommand::List { json, sync } => wt_list(*json, *sync),
-        WtCommand::Delete { name, force } => wt_delete(name, *force),
-        WtCommand::Prune {
+        WsCommand::Switch { name } => wt_switch(name),
+        WsCommand::Path { name } => {
+            println!("{}", resolve_worktree_in(repo, name)?.display());
+            Ok(())
+        }
+        WsCommand::Ls { json, sync } => ws_list(repo, *json, *sync),
+        WsCommand::Rm { name, force } => {
+            loopflow_execution::ops::wt::delete_worktree(repo, name, *force, &CliProgress)?;
+            println!("Deleted {name}");
+            Ok(())
+        }
+        WsCommand::Prune {
             all,
             dry_run,
             builds,
@@ -474,184 +482,24 @@ fn cd_directive(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn wt_list(json: bool, sync: bool) -> Result<()> {
-    let repo_root = find_repo_root()?;
-    let main_repo = main_repo_root(&repo_root)?;
-    // `wt list` is an inspection surface and stays side-effect free by default:
-    // merge/fresh flags reflect the last-synced main. `--sync` is the explicit,
-    // self-owned mutation that fetches origin and integrates main first — a
-    // read never fetches, resets, or stashes the canonical checkout behind the
-    // user's back.
+fn ws_list(repo: &Path, json: bool, sync: bool) -> Result<()> {
     if sync {
         loopflow_execution::ops::checkout::refresh_main(
-            &main_repo,
+            &main_repo_root(repo)?,
             &loopflow_execution::ops::NullProgress,
         )?;
     }
-    let Listing {
-        default_branch,
-        worktrees,
-    } = worktree_listing(&main_repo)?;
-
     if json {
-        #[derive(serde::Serialize)]
-        struct ListedWorkspace<'a> {
-            #[serde(flatten)]
-            state: &'a WorktreeState,
-            workspace_id: Option<&'a loopflow_model::id::WorkspaceId>,
-        }
-        let paths: Vec<_> = worktrees.iter().map(|wt| wt.path.clone()).collect();
-        let ids = loopflow_storage::sqlite::workspaces::read_workspace_ids(
-            &loopflow_execution::store::database_path_from_env()?,
-            &paths,
-        )?;
-        let rows: Vec<_> = worktrees
-            .iter()
-            .map(|state| ListedWorkspace {
-                state,
-                workspace_id: ids.get(&state.path),
-            })
-            .collect();
-        let json = serde_json::to_string_pretty(&rows)?;
-        println!("{}", json);
-        return Ok(());
+        return super::screens::print(super::read::Read::WorkspaceList);
     }
-
-    let c = Colors::new();
-    let user = git_user(&main_repo).unwrap_or_else(|_| "user".to_string());
-
-    let branches: Vec<&str> = worktrees
-        .iter()
-        .filter_map(|wt| wt.branch.as_deref())
-        .filter(|branch| *branch != default_branch)
-        .collect();
-    let diff_stats = diff_shortstats(&main_repo, &default_branch, &branches);
-
-    struct Row {
-        label: String,
-        is_main: bool,
-        state: WorktreeState,
+    let list = loopflow_execution::ops::workspace::list()?;
+    if list.workspaces.is_empty() {
+        println!("No managed Workspaces on this Machine.");
     }
-
-    let mut rows: Vec<_> = worktrees
-        .into_iter()
-        .map(|state| {
-            let branch = state.branch.as_deref();
-            let is_main = branch == Some(&default_branch);
-            let label = if is_main {
-                default_branch.clone()
-            } else if let Some(name) = branch.and_then(|b| WorktreeName::parse(b, &user)) {
-                name.name().to_owned()
-            } else {
-                sibling_worktree_name(&state.path).unwrap_or_else(|| {
-                    state
-                        .path
-                        .file_name()
-                        .map(|name| name.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| "?".to_owned())
-                })
-            };
-            Row {
-                label,
-                is_main,
-                state,
-            }
-        })
-        .collect();
-    rows.sort_by(|a, b| {
-        b.is_main
-            .cmp(&a.is_main)
-            .then_with(|| a.label.cmp(&b.label))
-    });
-    let max_name = column_width("", rows.iter().map(|row| &row.label));
-
-    for Row {
-        label,
-        is_main,
-        state,
-    } in rows
-    {
-        let marker = if state.path == repo_root { "*" } else { " " };
-        let any_merged = state.merged || (state.squash_merged && !state.fresh);
-        let landed_dirty = any_merged && state.dirty;
-        let name_color = if is_main || any_merged || state.fresh {
-            c.dim
-        } else {
-            c.bold
-        };
-
-        let (status_label, status_color) = if landed_dirty {
-            ("landed-dirty", c.red)
-        } else if state.merged {
-            ("merged", c.green)
-        } else if state.fresh {
-            ("fresh", c.dim)
-        } else if state.squash_merged {
-            ("squash-merged", c.green)
-        } else if state.remote_gone {
-            ("remote-gone", c.yellow)
-        } else if state.pull_request == Some(PullRequestState::Closed) {
-            ("closed-pr", c.yellow)
-        } else if state.pull_request == Some(PullRequestState::Open) {
-            ("open-pr", c.cyan)
-        } else {
-            ("active", c.cyan)
-        };
-        let status = format!("{status_color}{status_label}{}", c.reset);
-
-        let dirty_flag = if state.dirty && !landed_dirty {
-            format!(" {}dirty{}", c.yellow, c.reset)
-        } else {
-            String::new()
-        };
-
-        let diff = state
-            .branch
-            .as_deref()
-            .and_then(|branch| diff_stats.get(branch))
-            .map(|raw| parse_shortstat(raw))
-            .filter(|stat| !stat.is_empty())
-            .map(|stat| format!("  {}{stat}{}", c.dim, c.reset))
-            .unwrap_or_default();
-
-        println!(
-            "{marker} {name_color}{label:<max_name$}{reset}  {status}{dirty_flag}{diff}",
-            reset = c.reset,
-        );
+    for workspace in list.workspaces {
+        println!("{}  {}", workspace.branch, workspace.path);
     }
     Ok(())
-}
-
-fn wt_delete(name: &str, force: bool) -> Result<()> {
-    loopflow_execution::ops::wt::delete_worktree(&find_repo_root()?, name, force, &CliProgress)?;
-    println!("Deleted {name}");
-    Ok(())
-}
-
-fn parse_shortstat(raw: &str) -> String {
-    if raw.is_empty() {
-        return String::new();
-    }
-    let mut files = "";
-    let mut insertions = "";
-    let mut deletions = "";
-    for part in raw.split(", ") {
-        let part = part.trim();
-        if part.contains("file") {
-            files = part.split_whitespace().next().unwrap_or("0");
-        } else if part.contains("insertion") {
-            insertions = part.split_whitespace().next().unwrap_or("0");
-        } else if part.contains("deletion") {
-            deletions = part.split_whitespace().next().unwrap_or("0");
-        }
-    }
-    let ins = if insertions.is_empty() {
-        "0"
-    } else {
-        insertions
-    };
-    let del = if deletions.is_empty() { "0" } else { deletions };
-    format!("+{ins} -{del} ({files} files)")
 }
 
 fn wt_prune_builds(
@@ -811,7 +659,7 @@ fn print_prune_report(report: &WorktreePruneReport, all: bool, dry_run: bool) {
     if !all && releasable > 0 {
         println!(
             "{releasable} kept only for local changes, open PRs or recent activity; \
-             `lf wt prune --all` removes them and saves unpushed work under refs/lf/pruned/."
+             `lf ws prune --all` removes them and saves unpushed work under refs/lf/pruned/."
         );
     }
 }

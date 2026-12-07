@@ -30,7 +30,7 @@ nc -U ~/.lf/machine.sock
 
 `work.get` returns `WorkDetail` (`work`, root→leaf `lineage`, `brief`,
 `memory`, `settings`, `comments`, `spend`). Its planning facts carry no local
-path, Workspace, or Run. `lf work get --json` and `work.get` return the same
+path, Workspace, or Run. `lf work show --json` and `work.get` return the same
 projection on the same Machine. Spend sums attributed turns for this Work and
 its descendants. It uses live history on the answering Machine and cached
 daily rollups from the Personal channel for other Machines. If local history is

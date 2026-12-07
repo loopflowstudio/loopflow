@@ -605,7 +605,12 @@ final class ServerSubscription: @unchecked Sendable {
             }
         }
         self.finishStream = { continuation.finish(throwing: $0) }
-        continuation.onTermination = { [weak self] _ in self?.stop(nil) }
+        continuation.onTermination = { [weak self] reason in
+            guard case .cancelled = reason else { return }
+            // Cancellation can invoke this while holding a Swift task lock.
+            // A sender holding our lock may be resuming that same task.
+            Task { self?.stop(nil) }
+        }
     }
 
     /// Connect on a task `stop` cancels, so a cancelled watch never opens a link.
@@ -731,11 +736,14 @@ final class ServerSubscription: @unchecked Sendable {
 
     /// The first end wins; the server hears `cancel` once and the stream ends once.
     private func stop(_ error: (any Error)?) {
-        let (first, link): (Bool, ServerLink?) = lock.withLock {
-            defer { stopped = true; recovery?.cancel(); recovery = nil }
-            return (!stopped, self.link)
+        let cleanup: (ServerLink?, Task<Void, Never>?)? = lock.withLock {
+            guard !stopped else { return nil }
+            stopped = true
+            defer { recovery = nil }
+            return (link, recovery)
         }
-        guard first else { return }
+        guard let (link, recovery) = cleanup else { return }
+        recovery?.cancel()
         if let link { Task { [id] in await link.unsubscribe(id) } }
         finishStream(error)
     }

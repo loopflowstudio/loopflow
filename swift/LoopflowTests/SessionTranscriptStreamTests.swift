@@ -356,7 +356,12 @@ struct SessionTranscriptStreamTests {
         let resumed = try #require(await peer.deliverySubscription)
         #expect(resumed["id"] != delivery["id"])
         #expect(resumed["operation"] == delivery["operation"])
+        try await peer.waitForMessages("subscribe", kind: "session.transcript", count: 2)
         try await peer.failDelivery()
+        // Both streams use one link. The following tail confirms the link has
+        // processed the delivery failure before we check the retained receipt.
+        try await peer.reading(tail)
+        try await eventually("live after delivery failure", timeout: .seconds(2)) { stream.isLive }
         #expect(stream.model.submissions.first?.state == .saved(.init(
             steerID: "11111111-1111-4111-8111-111111111111", sentence: sentence)))
     }

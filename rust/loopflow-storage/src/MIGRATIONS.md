@@ -6,13 +6,13 @@ See generated `rust/loopflow-storage/SCHEMA.md` for live tables and leaving memb
 ## Commands
 
 ```bash
-uv run python scripts/new_migration.py <name>                  # one migration per Task; edit in place until merge
-uv run --managed-python python scripts/check_migrations.py     # immutability, staging window, capture probe, SQL hygiene
-uv run python scripts/due_removals.py                          # leaving members ready for contract drop
-uv run python scripts/schema_page.py                           # regenerate SCHEMA.md
+uv run python scripts/new_migration.py <name>   # one migration per Task; edit until merge
+uv run --managed-python python scripts/check_migrations.py
+uv run python scripts/due_removals.py           # leaving members ready for contract drop
+uv run python scripts/schema_page.py            # regenerate SCHEMA.md
 ```
 
-`check_migrations.py` replays `origin/main` whenever it is available, so use `--managed-python` (SQLite 3.48+ for `RAISE` expressions) when the host Python links an older SQLite.
+Managed Python supplies SQLite for the released migrations that use expressions in `RAISE`.
 
 ## Model & safety rules
 
@@ -23,20 +23,12 @@ uv run python scripts/schema_page.py                           # regenerate SCHE
 
 ## Live capture continuity
 
-An upgrade can migrate `~/.lf/loopflow.db` while older Chats are still open. Keeping old table and column shapes is not enough if a migration moves, deletes, duplicates, or renumbers current capture rows.
+An upgrade can migrate the store while older Chats are open. The gate seeds one Session and its current capture on `origin/main`. A successful baseline read prints `capture lookup ok: session_inputs by receipt_key`.
 
-```bash
-$ uv run --managed-python python scripts/check_migrations.py
-capture lookup ok: session_inputs by receipt_key
-no unmerged migration
-```
-
-If a candidate migration strands the supported reader, the check fails with the migration and lookup named:
+After each candidate migration, the same receipt key must resolve to exactly one unchanged Session ID and sequence. The Session must still point to that capture. Moving the row can strand the old reader even when every column survives.
 
 ```text
 migration check failed: move_captures.sql broke capture lookup 'session_inputs by receipt_key': returned no owner row
 ```
 
-- **What runs:** whenever `origin/main` is available, `check_migrations.py` replays `origin/main`, seeds one admitted Session with a current capture at a known `(receipt_key, seq)`, and runs `SUPPORTED_CAPTURE_LOOKUP` (`session_inputs by receipt_key`) before and after each candidate migration. Both reads must resolve the same single `(session_id, seq)` and `agent_sessions.current_capture`.
-- **Expand migrations:** a migration that copies or reshapes captures must keep the supported lookup resolving (keep the existing `session_inputs` rows readable and mark `-- leaving: session_inputs <Task ID>`, or provide an equivalent readable projection). Verify the branch's new reader separately in `rust/loopflow-storage/src/migration_runner.rs`.
-- **Contract migrations:** after `STAGING_DAYS`, the contract migration that drops the old capture relation repins `SUPPORTED_CAPTURE_LOOKUP` (`seed_sql` and `query`) in `scripts/check_migrations.py` to the replacement relation in the same diff. Dropping the relation without repinning fails the probe.
+During expand, keep the old lookup readable and test the replacement reader in `migration_runner.rs`. Mark the old relation leaving. After the staging window, update the seed and query in `scripts/check_migrations.py`'s `SUPPORTED_CAPTURE_LOOKUP` in the same diff as the contract that drops the old relation.

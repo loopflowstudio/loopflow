@@ -68,6 +68,10 @@ MARK = re.compile(
 # exit. The one place this number lives.
 STAGING_DAYS = 30
 
+PROBE_SESSION_ID = "session_0123456789abcdef0123456789abcdef"
+PROBE_RECEIPT_KEY = "migration-probe-capture"
+PROBE_SEQ = 42
+
 
 @dataclass(frozen=True)
 class CaptureLookup:
@@ -75,10 +79,29 @@ class CaptureLookup:
     seed_sql: str
     query: str
 
+    def verify(self, conn: sqlite3.Connection, migration: str) -> None:
+        failure = f"{migration} broke capture lookup {self.name!r}:"
+        try:
+            rows = conn.execute(
+                f"""SELECT c.session_id, c.seq, s.id, s.current_capture
+                    FROM ({self.query}) c LEFT JOIN agent_sessions s ON s.id = c.session_id""",
+                (PROBE_RECEIPT_KEY,),
+            ).fetchmany(2)
+        except sqlite3.Error as error:
+            _fail(f"{failure} the lookup no longer runs: {error}")
+        if not rows:
+            _fail(f"{failure} returned no owner row")
+        if len(rows) > 1:
+            _fail(f"{failure} returned duplicate owner rows")
+        session_id, seq, owner, current_capture = rows[0]
+        if (session_id, seq) != (PROBE_SESSION_ID, PROBE_SEQ):
+            _fail(
+                f"{failure} expected owner and sequence {(PROBE_SESSION_ID, PROBE_SEQ)!r},"
+                f" got {(session_id, seq)!r}"
+            )
+        if owner is None or current_capture != seq:
+            _fail(f"{failure} broken current_capture: owner {owner!r} points to {current_capture!r}")
 
-PROBE_SESSION_ID = "session_0123456789abcdef0123456789abcdef"
-PROBE_RECEIPT_KEY = "migration-probe-capture"
-PROBE_SEQ = 42
 
 # Keep the receipt-key lookup in step with session_for_artifact in
 # rust/loopflow-storage/src/sqlite/sessions.rs. Repin it when a staged contract
@@ -93,11 +116,7 @@ SUPPORTED_CAPTURE_LOOKUP = CaptureLookup(
                 '{{"artifact_key":"{PROBE_RECEIPT_KEY}"}}');
         UPDATE agent_sessions SET current_capture = {PROBE_SEQ} WHERE id = '{PROBE_SESSION_ID}';
     """,
-    query="""
-        SELECT c.session_id, c.seq, s.id, s.current_capture
-        FROM session_inputs c LEFT JOIN agent_sessions s ON s.id = c.session_id
-        WHERE c.receipt_key = ?1
-    """,
+    query="SELECT session_id, seq FROM session_inputs WHERE receipt_key = ?1",
 )
 
 
@@ -436,26 +455,6 @@ def _apply(conn: sqlite3.Connection, name: str, sql: str) -> None:
         )
 
 
-def _verify_capture(conn: sqlite3.Connection, lookup: CaptureLookup, migration: str) -> None:
-    failure = f"{migration} broke capture lookup {lookup.name!r}:"
-    try:
-        rows = conn.execute(lookup.query, (PROBE_RECEIPT_KEY,)).fetchmany(2)
-    except sqlite3.Error as error:
-        _fail(f"{failure} the lookup no longer runs: {error}")
-    if not rows:
-        _fail(f"{failure} returned no owner row")
-    if len(rows) > 1:
-        _fail(f"{failure} returned duplicate owner rows")
-    session_id, seq, owner, current_capture = rows[0]
-    if (session_id, seq) != (PROBE_SESSION_ID, PROBE_SEQ):
-        _fail(
-            f"{failure} expected owner and sequence {(PROBE_SESSION_ID, PROBE_SEQ)!r},"
-            f" got {(session_id, seq)!r}"
-        )
-    if owner is None or current_capture != seq:
-        _fail(f"{failure} broken current_capture: owner {owner!r} points to {current_capture!r}")
-
-
 def _schema(conn: sqlite3.Connection) -> Schema:
     rows = conn.execute(
         "SELECT type, name, tbl_name, sql FROM sqlite_master"
@@ -561,7 +560,7 @@ def _check_staging(local: dict[str, bytes], main: dict[str, bytes], unmerged: li
             conn.executescript(lookup.seed_sql)
         except sqlite3.Error as error:
             _fail(f"origin/main could not seed capture lookup {lookup.name!r}: {error}")
-        _verify_capture(conn, lookup, "origin/main")
+        lookup.verify(conn, "origin/main")
         print(f"capture lookup ok: {lookup.name}")
 
     active = active_leaving_marks(catalog)
@@ -589,7 +588,7 @@ def _check_staging(local: dict[str, bytes], main: dict[str, bytes], unmerged: li
         if drops:
             _check_contract(name, sql, drops, catalog, active)
         if probe_capture:
-            _verify_capture(conn, lookup, name)
+            lookup.verify(conn, name)
 
 
 def _check_contract(

@@ -53,6 +53,7 @@ fn reading(header: &RunHeader) -> anyhow::Result<(RunState, String)> {
     let Name { name } = serde_json::from_str(&header.graph)?;
     Ok(match &header.position {
         RunPosition::Standing(_) => unreachable!("standing Run returned its saved position"),
+        RunPosition::Ended => (RunState::Ended, format!("{name} ended.")),
         RunPosition::Replaced => (RunState::Ended, format!("A later Run replaced {name}.")),
         RunPosition::Standalone { waiting: true, .. } => (
             RunState::Waiting,
@@ -138,6 +139,7 @@ fn run_in(store: &SqliteStore, run_id: &RunId) -> anyhow::Result<Option<Run>> {
                 ),
             };
             let step_state = match (&stop, step.ended, step.exit_code) {
+                (Some(_), false, _) if state == RunState::Ended => RunStepState::Interrupted,
                 (Some(_), false, _) => RunStepState::Waiting,
                 (Some(_), true, _) | (None, true, Some(0)) => RunStepState::Succeeded,
                 (None, true, Some(_)) => RunStepState::Failed,
@@ -193,5 +195,70 @@ fn label_nodes(nodes: &[GraphNode], labels: &mut HashMap<u32, String>) {
         for path in &node.paths {
             label_nodes(&path.steps, labels);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::task_work::{place_moved_task_graph, TaskGraphRecord};
+
+    #[test]
+    fn finished_work_run_reads_as_ended_until_superseded() {
+        let (home, store, work) = loopflow_storage::test_fixture::unowned_task();
+        let graph = CapturedGraph::load("feature", home.path())
+            .unwrap()
+            .unwrap();
+        let step = "after-explore";
+        let arrival = BreakpointArrival {
+            id: LfProcessId::new(),
+            cursor: graph.find(step).unwrap().cursor(),
+            graph_process: None,
+            position: None,
+        };
+        let fresh_capture = serde_json::to_string(&graph).unwrap();
+        place_moved_task_graph(
+            &store,
+            &work,
+            &TaskGraphRecord {
+                graph,
+                step: step.into(),
+                breakpoint: Some(arrival),
+                run_start: None,
+            },
+            None,
+        )
+        .unwrap();
+        let id = store.task_graph_row(&work).unwrap().unwrap().run_id;
+        let waiting = run_in(&store, &id).unwrap().unwrap();
+        assert_eq!(waiting.position.state, RunState::Waiting);
+        let checkpoint = waiting.position.current_step_id.unwrap();
+
+        let task = store.task(&work).unwrap().unwrap();
+        store.complete_task_now(&task, None, None).unwrap();
+
+        let assert_ended = |sentence: &str| {
+            let status = run_in(&store, &id).unwrap().unwrap();
+            assert_eq!(status.position.state, RunState::Ended);
+            assert_eq!(status.sentence, sentence);
+            assert!(status.position.current_step_id.is_none());
+            assert_eq!(status.steps[0].id, checkpoint);
+            assert_eq!(status.steps[0].state, RunStepState::Interrupted);
+            let (headers, _) = store.run_headers(None, None, None, None, 10).unwrap();
+            let listed = headers.iter().find(|header| header.run_id == id).unwrap();
+            assert_eq!(reading(listed).unwrap(), (RunState::Ended, sentence.into()));
+        };
+        assert_ended("feature ended.");
+
+        store.reopen_task(&work, None).unwrap();
+        let restored = run_in(&store, &id).unwrap().unwrap();
+        assert_eq!(restored.position.state, RunState::Waiting);
+        assert_eq!(
+            restored.position.current_step_id.as_ref(),
+            Some(&checkpoint)
+        );
+
+        store.take_up_task_graph(&work, &fresh_capture).unwrap();
+        assert_ended("A later Run replaced feature.");
     }
 }

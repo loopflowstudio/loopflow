@@ -16,7 +16,7 @@
 
 ## Invariants
 
-- Planning mutations (delete, complete, refile, tracker sync) never terminate local execution, delete checkouts, or move a Task's Graph position; started Tasks keep their identity, worktree, and PR across replanning.
+- Planning mutations never signal processes, delete checkouts, or move a Task's Graph cursor. Finishing Work ends its standing Run without changing that cursor or the execution history.
 - An explicit Project request creates the tracker Project synchronously. Wave bootstrap, refresh, and issue delivery use existing links.
 - On lost tracker replies, record uncertainty rather than matching by title; rate-limit cooldowns pause the Home's Linear queue cleanly.
 - Store code never imports tracker types; all planning field writes go through `sqlite/planning_write.rs`.

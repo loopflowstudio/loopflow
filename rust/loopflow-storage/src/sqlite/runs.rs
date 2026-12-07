@@ -255,6 +255,7 @@ pub struct RunHeader {
 #[derive(Debug)]
 pub enum RunPosition {
     Standing(Box<StandingPosition>),
+    Ended,
     Replaced,
     Standalone {
         attempt: crate::graph_process::Execution,
@@ -393,10 +394,14 @@ impl SqliteStore {
 fn run_header_in(conn: &Connection, run_id: &RunId) -> StoreResult<Option<RunHeader>> {
     use super::graph_inventory::{read_run, run_columns};
 
-    let Some((work, workspace_id, graph, replaced, is_primary)) = conn
+    let Some((work, workspace_id, graph, displaced, is_primary, superseded)) = conn
         .prepare_cached(
-            "SELECT task_id,workspace_id,graph,replaced_at IS NOT NULL,is_primary=1
-             FROM runs WHERE run_id=?1",
+            "SELECT r.task_id,r.workspace_id,r.graph,r.replaced_at IS NOT NULL,r.is_primary=1,
+                    r.is_primary=1 AND r.replaced_at IS NOT NULL AND EXISTS(
+                        SELECT 1 FROM runs later
+                        WHERE later.task_id=r.task_id AND later.is_primary=1 AND later.rowid>r.rowid
+                    )
+             FROM runs r WHERE r.run_id=?1",
         )?
         .query_row([run_id.as_str()], |row| {
             Ok((
@@ -405,6 +410,7 @@ fn run_header_in(conn: &Connection, run_id: &RunId) -> StoreResult<Option<RunHea
                 row.get::<_, String>(2)?,
                 row.get::<_, bool>(3)?,
                 row.get::<_, bool>(4)?,
+                row.get::<_, bool>(5)?,
             ))
         })
         .optional()?
@@ -412,8 +418,10 @@ fn run_header_in(conn: &Connection, run_id: &RunId) -> StoreResult<Option<RunHea
         return Ok(None);
     };
     let position = if is_primary {
-        if replaced {
+        if superseded {
             RunPosition::Replaced
+        } else if displaced {
+            RunPosition::Ended
         } else {
             let work = work.as_ref().ok_or(StoreError::NotFound)?;
             let saved = task_work::task_graph_row(conn, work)?.ok_or(StoreError::NotFound)?;
@@ -721,6 +729,281 @@ mod tests {
     use crate::graph_process::{ExecutionStart, GraphContinuation};
     use crate::migration_runner::{apply_before_migration, upgrade_from_migration};
     use crate::test_fixture;
+
+    #[test]
+    fn finished_work_migration_ends_only_live_primaries_and_open_views() {
+        let conn = Connection::open_in_memory().unwrap();
+        let slug = "end_finished_work_state";
+        apply_before_migration(
+            &test_fixture::observers(),
+            &test_fixture::build(),
+            &conn,
+            slug,
+        );
+        conn.execute_batch(
+            "INSERT INTO repository_plans(id,repo,selected) VALUES('repo','/repo',1);
+             INSERT INTO tasks(id,issue_identifier,repository_id,created_at,updated_at,planning_state,short_name,
+                               abandoned_at,planning_deleted_at)
+             VALUES ('done','T-1','repo',1,20,'completed',NULL,NULL,NULL),
+                    ('abandoned','T-2','repo',1,20,'canceled',NULL,21,NULL),
+                    ('deleted','T-3','repo',1,20,'started',NULL,NULL,22),
+                    ('upstream-canceled','T-4','repo',1,20,'canceled',NULL,NULL,NULL),
+                    ('project','T-5','repo',1,20,'completed','project',NULL,NULL),
+                    ('open','T-6','repo',1,20,'started',NULL,NULL,NULL),
+                    ('naturally-ended','T-7','repo',1,20,'completed',NULL,NULL,NULL);
+             INSERT INTO workspaces(id,work_id,repo_id,path) VALUES('ws','done','repo','/repo/done');
+             INSERT INTO runs(run_id,task_id,workspace_id,graph,step,updated_at)
+             SELECT id,id,CASE id WHEN 'done' THEN 'ws' END,'{}',
+                    CASE id WHEN 'naturally-ended' THEN 'end' ELSE 'review' END,3
+             FROM tasks WHERE issue_identifier GLOB 'T-[1-7]';
+             UPDATE runs SET lf_process_id='carrier',run_start='{}',run_pid=7,run_os_started_at=8
+             WHERE run_id='abandoned';
+             INSERT INTO run_steps(run_id,started_at,stop_kind,stop_generation,stop_payload)
+             VALUES('done',3,'checkpoint',1,'{}');
+             INSERT INTO work_local(work_id,open_at) SELECT task_id,4 FROM runs;",
+        )
+        .unwrap();
+        upgrade_from_migration(
+            &test_fixture::observers(),
+            &test_fixture::build(),
+            &conn,
+            slug,
+        );
+
+        let closed: Vec<(String, i64)> = conn
+            .prepare(
+                "SELECT run_id,replaced_at FROM runs WHERE replaced_at IS NOT NULL ORDER BY run_id",
+            )
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(
+            closed,
+            [
+                ("abandoned".into(), 21),
+                ("deleted".into(), 22),
+                ("done".into(), 20)
+            ]
+        );
+        let open: Vec<String> = conn
+            .prepare("SELECT work_id FROM work_local WHERE open_at IS NOT NULL ORDER BY work_id")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(open, ["open", "project", "upstream-canceled"]);
+        assert_eq!(
+            conn.query_row(
+                "SELECT
+                    (SELECT count(*) FROM workspaces WHERE id='ws' AND ended_at IS NULL),
+                    (SELECT count(*) FROM runs WHERE run_id='abandoned' AND run_pid=7 AND run_os_started_at=8),
+                    (SELECT count(*) FROM run_steps WHERE run_id='done' AND ended_at IS NULL
+                     AND stop_kind='checkpoint' AND stop_generation=1 AND stop_payload='{}')",
+                [],
+                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)),
+            )
+            .unwrap(),
+            (1, 1, 1)
+        );
+    }
+
+    #[test]
+    fn finished_work_hides_its_run_and_checkpoint_until_reopened() {
+        use crate::work::edit::WorkEdit;
+        use loopflow_model::durable::WorkRef;
+        use loopflow_model::id::WorkId;
+        use loopflow_model::plan::{Disposition, WorkValue};
+
+        let home = tempfile::tempdir().unwrap();
+        let store = test_fixture::open(&home.path().join("store.db")).unwrap();
+        let repo = test_fixture::repository(&store, "/repo");
+        let finish_from_tracker = |task: &TaskId, value| {
+            let mut conn = store.conn.lock().unwrap();
+            let tx = conn.transaction().unwrap();
+            super::super::planning_write::tracker(
+                &tx,
+                &WorkEdit::for_target(task.as_str(), &[value]),
+            )
+            .unwrap();
+            tx.commit().unwrap();
+        };
+
+        for how in ["complete", "abandon", "delete", "tracker"] {
+            let task = TaskId::new();
+            let work = WorkId::parse(task.as_str()).unwrap();
+            let run = RunId::new();
+            {
+                let conn = store.conn.lock().unwrap();
+                conn.execute(
+                    "INSERT INTO tasks(id,repository_id,created_at,updated_at,issue_identifier,issue_title)
+                     VALUES(?1,?2,1,1,?3,?3)",
+                    params![task.as_str(), repo.as_str(), how],
+                )
+                .unwrap();
+                conn.execute(
+                    "INSERT INTO runs(run_id,task_id,graph,step,updated_at) VALUES(?1,?2,'{}','ship-review',2)",
+                    params![run.as_str(), task.as_str()],
+                )
+                .unwrap();
+                conn.execute(
+                    "INSERT INTO run_steps(run_id,started_at,stop_kind,stop_generation,stop_payload)
+                     VALUES(?1,2,'checkpoint',1,'{}')",
+                    [run.as_str()],
+                )
+                .unwrap();
+            }
+            store.set_work_open(&work, true).unwrap();
+            let waiting = || {
+                store
+                    .waiting_checkpoints()
+                    .unwrap()
+                    .into_iter()
+                    .find(|w| w.work == task)
+            };
+            let checkpoint = waiting().unwrap();
+            assert!(store.require_new_run(&task).is_err());
+
+            match how {
+                "complete" => {
+                    let task = store.task(&task).unwrap().unwrap();
+                    store.complete_task_now(&task, None, None).unwrap();
+                }
+                "abandon" => {
+                    store
+                        .abandon(&WorkRef::Task(task.clone()), "finished")
+                        .unwrap();
+                }
+                "delete" => finish_from_tracker(&task, WorkValue::TaskDeletedAt(Some(20))),
+                "tracker" => finish_from_tracker(
+                    &task,
+                    WorkValue::Disposition(Disposition {
+                        planning_state: Some("completed".into()),
+                        planning_completed: 1,
+                        planning_completed_at: Some("2026-12-06T12:00:00Z".into()),
+                    }),
+                ),
+                _ => unreachable!(),
+            }
+
+            assert!(store.task_open_at(&task).unwrap().is_none(), "{how}");
+            assert!(
+                !store
+                    .machine_facts(&[])
+                    .unwrap()
+                    .works
+                    .iter()
+                    .any(|w| w.work == task),
+                "{how}"
+            );
+            assert!(waiting().is_none(), "{how}");
+            store.require_new_run(&task).unwrap();
+            let ended = store.run(&run).unwrap().unwrap();
+            assert!(matches!(ended.header.position, RunPosition::Ended), "{how}");
+            assert!(!ended.steps[0].ended, "{how}");
+            assert_eq!(
+                ended.steps[0].id, checkpoint.checkpoint.run_step_id,
+                "{how}"
+            );
+
+            if how != "delete" {
+                let reopened = store.reopen_task(&task, None).unwrap();
+                assert_eq!(reopened.state.as_deref(), Some("started"));
+                assert_eq!(waiting(), Some(checkpoint), "{how}");
+                assert!(store.require_new_run(&task).is_err());
+                let RunPosition::Standing(standing) =
+                    store.run(&run).unwrap().unwrap().header.position
+                else {
+                    panic!("reopened Run should be standing ({how})");
+                };
+                assert_eq!(standing.saved.step, "ship-review");
+                assert!(store.task_open_at(&task).unwrap().is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn finished_work_refuses_late_carrier_arrival_and_distinguishes_supersession() {
+        use rusqlite::config::DbConfig::SQLITE_DBCONFIG_TRIGGER_EQP;
+
+        let (_home, store, task) = test_fixture::unowned_task();
+        let run = RunId::new();
+        let carrier = LfProcessId::new();
+        {
+            let conn = store.conn.lock().unwrap();
+            conn.set_db_config(SQLITE_DBCONFIG_TRIGGER_EQP, true)
+                .unwrap();
+            conn.execute(
+                "INSERT INTO runs(run_id,task_id,graph,step,updated_at,run_start,lf_process_id,
+                                  run_pid,run_os_started_at)
+                 VALUES(?1,?2,'{}','start',2,'{}',?3,7,8)",
+                params![run.as_str(), task.as_str(), carrier.as_str()],
+            )
+            .unwrap();
+        }
+        let sql = crate::query_plans::statements(&store, || {
+            store
+                .conn
+                .lock()
+                .unwrap()
+                .execute(
+                    "UPDATE tasks SET planning_state='completed' WHERE id=?1",
+                    [task.as_str()],
+                )
+                .unwrap();
+            let record = store.run(&run).unwrap().unwrap();
+            assert!(matches!(record.header.position, RunPosition::Ended));
+        });
+        let scans = crate::query_plans::growing_scans(&store, &sql);
+        assert!(scans.is_empty(), "{scans:#?}");
+        assert!(!store
+            .arrive_task_graph(&task, &carrier, "end", None)
+            .unwrap());
+        assert!(store.task_completion_pending(&task).unwrap().is_none());
+        assert_eq!(
+            store
+                .conn
+                .lock()
+                .unwrap()
+                .query_row(
+                    "SELECT lf_process_id,step,run_pid,run_os_started_at FROM runs WHERE run_id=?1",
+                    [run.as_str()],
+                    |r| Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, i64>(2)?,
+                        r.get::<_, i64>(3)?
+                    )),
+                )
+                .unwrap(),
+            (carrier.to_string(), "start".into(), 7, 8)
+        );
+
+        // A newer primary, even naturally ended and written in the same
+        // second, wins over the ended Run when the Work reopens.
+        let next = RunId::new();
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "INSERT INTO runs(run_id,task_id,graph,step,updated_at) VALUES(?1,?2,'{}','end',2)",
+                params![next.as_str(), task.as_str()],
+            )
+            .unwrap();
+        assert!(matches!(
+            store.run(&run).unwrap().unwrap().header.position,
+            RunPosition::Replaced
+        ));
+        store.reopen_task(&task, None).unwrap();
+        assert_eq!(store.task_graph_row(&task).unwrap().unwrap().run_id, next);
+        assert!(matches!(
+            store.run(&run).unwrap().unwrap().header.position,
+            RunPosition::Replaced
+        ));
+    }
 
     /// Demo step 2's routing: a closed child's checkpoint is the open parent
     /// Session's until the person opens the child.

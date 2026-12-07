@@ -5023,7 +5023,7 @@ mod tests {
             .unwrap();
         assert_eq!(retry, (None, 0));
         conn.execute(
-            "UPDATE tasks SET planning_completed=0 WHERE id='task_workspace'",
+            "UPDATE tasks SET planning_state='started' WHERE id='task_workspace'",
             [],
         )
         .unwrap();

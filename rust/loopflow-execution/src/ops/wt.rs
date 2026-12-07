@@ -24,6 +24,24 @@ pub(crate) struct BranchDeletion {
 }
 
 impl BranchDeletion {
+    pub(crate) fn require_checkout(&self, branch: &str, checkout: &Path) -> OpsResult<()> {
+        let resolved = match checkout.canonicalize() {
+            Ok(path) => Some(path),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error.into()),
+        };
+        let changed = match self.worktree.as_deref() {
+            Some(path) => path != resolved.as_deref().unwrap_or(checkout),
+            None => resolved.is_some(),
+        };
+        if self.branch != branch || changed {
+            return Err(OpsError::Message(
+                "Task checkout changed; retained resources".into(),
+            ));
+        }
+        Ok(())
+    }
+
     fn require_merged_head(&self, merged_head: &str) -> OpsResult<()> {
         if [&self.local_head, &self.remote_head]
             .into_iter()
@@ -170,22 +188,9 @@ pub(crate) fn prepare_task_retirement(
 ) -> OpsResult<BranchDeletion> {
     let deletion = prepare_delete(repo, branch, true)?;
     deletion.require_merged_head(merged_head)?;
-    let resolved = checkout
-        .exists()
-        .then(|| checkout.canonicalize())
-        .transpose()?;
-    let checkout = resolved.as_deref().unwrap_or(checkout);
-    if checkout.exists() && crate::git::worktrees::is_persistent_worktree(checkout)? {
+    deletion.require_checkout(branch, checkout)?;
+    if checkout.try_exists()? && crate::git::worktrees::is_persistent_worktree(checkout)? {
         return Err(OpsError::Message("Retained persistent checkout".into()));
-    }
-    let changed_checkout = match deletion.worktree.as_deref() {
-        Some(path) => path != checkout,
-        None => checkout.exists(),
-    };
-    if changed_checkout {
-        return Err(OpsError::Message(
-            "Task checkout changed; retained resources".into(),
-        ));
     }
     Ok(deletion)
 }

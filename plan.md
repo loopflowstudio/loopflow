@@ -4,74 +4,89 @@ Builds on `.lf/scratch/session-capture-migration.md` for Task `a56a9f`.
 
 ## Outcome & demo
 
-Candidate migrations checked in CI can no longer silently strand older live Chats by moving, deleting, duplicating, or renumbering current capture rows while keeping the old table and column shapes intact. `scripts/check_migrations.py` seeds one admitted Session, one current capture with a known `(receipt_key, seq)`, and `agent_sessions.current_capture` on the pre-migration schema, applies each candidate migration the way the production runner does (`PRAGMA foreign_keys = OFF` during DDL, `PRAGMA foreign_key_check` after), and requires the supported reader lookup (`session_inputs WHERE receipt_key=?1` joined against `agent_sessions`) to resolve the exact same `(session_id, capture_seq)` pair before and after—unless a valid aged staged contract explicitly retires that lookup path.
+A candidate migration can no longer silently strand older live Chats by moving, deleting, duplicating, or renumbering current capture rows while the old table and column shapes survive. `scripts/check_migrations.py` replays `origin/main`, seeds one admitted Session with one current capture at a known `(receipt_key, seq)`, and runs the supported reader's ownership lookup. It does this on every run that has `origin/main`, and again after each candidate migration. The lookup must resolve the same `(session_id, seq)` each time.
 
 Headless acceptance demo:
 
 ```bash
-uv run python scripts/check_migrations.py --verify-capture-probe && uv run pytest python/tests/test_check_migrations.py
+uv run --managed-python python scripts/check_migrations.py && uv run pytest python/tests/test_check_migrations.py
 ```
 
-Proves on the real repository that:
-1. Committed `single_writer_run_session_steer_move.sql` stays immutable, passes schema-only `_compare` (`drops=[]`, `breaks=[]`, identical `session_events` columns), passes the post-migration `session_inputs` lookup, and fails the pre-December `session_events WHERE kind='captured' AND receipt_key=?1` lookup with both the migration name and lookup named.
-2. An additive candidate migration against current `origin/main` passes the `session_inputs` lookup before and after.
-3. Synthetic tests pass additive changes, preserving expand migrations, equivalent view projections, and aged `-- leaving: session_inputs` contracts, and reject missing, duplicate, changed-owner, changed-sequence, broken-`current_capture`, and premature/unmarked/unrelated contract failures with migration and lookup named.
+1. On this branch (no unmerged migration) the gate prints that the supported capture lookup resolves on `origin/main`'s schema. That is the real canonical triggers accepting the seed, proven on every CI run.
+2. Synthetic tests pass an additive change, a preserving expand, an equivalent view projection, and an aged contract that repins the lookup. They reject a December-shape move, and a missing, duplicate, changed-owner, changed-sequence, or broken-`current_capture` result, each with the migration and the lookup named.
+3. Once, for the PR description: a scratch script replays real history to just before `single_writer_run_session_steer_move.sql`, seeds a `kind='captured'` row in `session_events`, applies the committed migration, and shows `_compare` clean, the pre-December lookup returning no row, and the `session_inputs` lookup returning the seeded pair. Measured during plan review on SQLite 3.50.4: old lookup `[]`, new lookup `(session_…, 42, session_…, 42)`, `drops=[]`, `breaks=[]`.
 
-## Source of truth & affected surfaces
+## Model
 
-- **Canonical gate:** `scripts/check_migrations.py` (stdlib-only Python; owns migration immutability, `origin/main` replay, `_compare`, and `_check_contract` with `STAGING_DAYS = 30`).
-- **Lookup model (one concept, one type):**
-  - `CaptureLookup(name, relation, columns, query, seed_sql)` and `CaptureSeed(session_id, receipt_key, seq)` with canonical probe IDs (`session_0123456789abcdef0123456789abcdef`, `migration-probe-capture`, `42`) accepted by `canonical_agent_sessions_*` and `canonical_session_inputs_*` / `canonical_session_events_*` triggers.
-  - `PRE_DECEMBER_EVENTS_LOOKUP` (`session_events WHERE kind='captured' AND receipt_key=?1`, used for the December negative case) and `SESSION_INPUTS_LOOKUP` (`session_inputs WHERE receipt_key=?1`, pinned for all new migrations).
-  - Ownership query uses `LEFT JOIN agent_sessions s ON s.id = c.session_id` and returns `(c.session_id, c.seq, s.id, s.current_capture)` so every failure mode produces an exact diagnostic naming both the migration and the lookup:
-    - 0 rows → missing owner
-    - >1 rows → duplicate owner
-    - `(c.session_id, c.seq) != (expected_session, expected_seq)` → changed owner or sequence
-    - `s.id is None` or `s.current_capture != expected_seq` → missing Session row or broken `current_capture` pointer
-    - `sqlite3.Error` → lookup SQL error
-- **Staged contract interaction:**
-  - In `_check_staging`, `Catalog.replay()` stays unseeded so `scripts/schema_page.py`, `scripts/due_removals.py`, and `scripts/model_size.py` remain unaffected.
-  - Before applying candidate migrations, if `before` schema has `agent_sessions` and `session_inputs`, seed once on `conn`. (Minimal toy schemas in existing unit tests that lack `agent_sessions`/`session_inputs` skip the capture probe without weakening real-repo enforcement because `origin/main` always carries both tables.)
-  - Before each candidate `_apply`, call `conn.commit()` before `PRAGMA foreign_keys = OFF` (SQLite ignores `PRAGMA foreign_keys` inside Python's implicit DML transaction, which broke table rebuilds in our probe on `single_writer_run_session_steer_move.sql`), apply SQL, restore `PRAGMA foreign_keys = ON`, and fail on any `PRAGMA foreign_key_check` rows.
-  - Run `_compare(before, after)` and `_check_contract(...)` before checking the post-migration lookup. Skip the post-migration `SESSION_INPUTS_LOOKUP` only when `drops` just passed `_check_contract` (valid `-- expand:`, `-- exports:`, `>= STAGING_DAYS`, active `-- leaving:` mark) AND `SESSION_INPUTS_LOOKUP.retired_by(drops)` is true (`table session_inputs`, `view session_inputs`, or `column session_inputs.{session_id,seq,receipt_key}`). Unrelated aged contracts still run the lookup and fail if they break `session_inputs`.
-  - `_compare` keeps requiring a staged contract to replace a table with a view (older writers still `INSERT` into tables); `check_capture_readability` itself runs plain `SELECT` SQL so it accepts either a table or an equivalent readable view projection.
-- **Affected surfaces & consumers:**
-  - `scripts/check_migrations.py` — adds capture-readability contract, wires it into `_check_staging`, adds `--verify-capture-probe` (runs the real committed December negative case + current `origin/main` additive check; fails if `origin/main` is absent).
-  - `.github/workflows/ci.yml` (`migration-check` job, which has `fetch-depth: 0` and `origin/main` and runs stdlib-only Python) — invokes `uv run python scripts/check_migrations.py --verify-capture-probe`.
-  - `python/tests/test_check_migrations.py` (runs in `python-test` CI on shallow checkouts without `origin/main`) — exercises all positive, negative, projection, and staged-contract cases on self-contained temp repos plus `--verify-capture-probe` error handling without `origin/main`.
-  - Unchanged consumers verified compatible: `scripts/schema_page.py`, `scripts/due_removals.py`, `scripts/model_size.py`, `scripts/check_architecture.py`, `scripts/check_repo_rules.py`.
+One concept, one value:
+
+```python
+@dataclass(frozen=True)
+class CaptureLookup:
+    name: str        # what a failure message calls it
+    seed_sql: str    # inserts the Session, its capture, and current_capture
+    query: str       # returns (c.session_id, c.seq, s.id, s.current_capture) for ?1
+
+SUPPORTED_CAPTURE_LOOKUP = CaptureLookup("session_inputs by receipt_key", …)
+```
+
+- `SUPPORTED_CAPTURE_LOOKUP` is the query a released `lf` runs today (`session_for_artifact` in `rust/loopflow-storage/src/sqlite/sessions.rs`). It is the only lookup in the script. The pre-December `session_events WHERE kind='captured'` lookup lives in the test file, where the December-shape case uses it.
+- Probe IDs are module constants accepted by the `canonical_*` triggers: `session_0123456789abcdef0123456789abcdef`, `migration-probe-capture`, `42`.
+- The query uses `LEFT JOIN agent_sessions s ON s.id = c.session_id` so each failure has an exact message naming the migration and the lookup: 0 rows (missing owner), >1 rows (duplicate owner), wrong `(session_id, seq)` (changed owner or sequence), `s.id` NULL or `s.current_capture` wrong (broken pointer), `sqlite3.Error` (the lookup no longer runs).
+- **No retirement rule and no skip-on-missing-relation.** The contract that drops the relation the lookup reads repins `SUPPORTED_CAPTURE_LOOKUP` to the reader that replaced it, in the same diff. `_check_contract` already decides whether that drop is allowed (aged expand, `-- leaving:` mark, `-- exports:`). After a repin the seed writes the new relation, which the expand step created 30 days earlier, so the probe never goes dark. A drop without a repin fails as "the lookup no longer runs".
+- The probe runs when `before` has an `agent_sessions` table. A store with Sessions that cannot take the seed or resolve the lookup fails, naming the lookup. Toy schemas with no `agent_sessions` have no Session to strand and skip.
+- This gate checks the older reader. The branch's own new reader is checked by its Rust migration test in `migration_runner.rs` (`session_inputs_take_the_captures_and_keep_every_reference_to_them` is the December one, which asserted only the new reader).
+
+## Affected surfaces
+
+- `scripts/check_migrations.py`
+  - `_apply` applies the way the production runner does (`_migration_transaction` in `migration_runner.rs`): `conn.commit()`, `PRAGMA foreign_keys = OFF`, run the SQL, then fail on any `PRAGMA foreign_key_check` row. This is the one place, for every replay. Verified in plan review: the replay connection has `foreign_keys = 1` (set by `0.12.4.001_release.sql`), and the December table rebuild fails with `FOREIGN KEY constraint failed` on a seeded store unless it is turned off first. SQLite ignores the pragma inside Python's implicit DML transaction, hence the commit.
+  - `main()` builds the catalog and replays whenever `origin/main` is available, not only when there are unmerged slugs (measured 2.2s). `_check_staging` seeds once after the replay, verifies the lookup, then for each candidate: apply, `_compare`, `_check_contract`, verify the lookup again.
+  - Module docstring gains one bullet for the rule.
+  - No new CLI flag.
+- `python/tests/test_check_migrations.py` (shallow `python-test` CI, self-contained temp repos): the cases in Pass 2.
+- Docs (edited in place before implementation):
+  - `rust/loopflow-storage/src/MIGRATIONS.md`: documents `--managed-python` for the always-on `origin/main` replay, the `capture lookup ok: session_inputs by receipt_key` / failure output contract, and expand/contract repin rules for `SUPPORTED_CAPTURE_LOOKUP`.
+  - `scripts/README.md`: updates the `scripts/check_migrations.py` summary line.
+- `.github/workflows/ci.yml`: unchanged. `migration-check` already runs the script with `origin/main` and managed Python.
+- Unchanged consumers, to confirm still pass: `scripts/schema_page.py --check`, `scripts/due_removals.py`, `scripts/model_size.py` (they read schema from `Catalog.replay()`, which stays unseeded), `scripts/check_architecture.py`, `scripts/check_repo_rules.py`.
 
 ## Boundaries & security
 
-- **Latency:** Replaying the 152 pre-December migrations and 156 head migrations in `--verify-capture-probe` adds ~5s to `migration-check` (currently ~8s inside a 10-minute budget). Shallow `python-test` unit tests stay sub-second per test.
-- **SQLite version:** Matches existing `migration-check` requirement (`UV_PYTHON_PREFERENCE: only-managed`, SQLite 3.50.4 supporting `RAISE` expressions).
-- **Security and privacy:** Pure local in-memory SQLite (`:memory:`) replay of repository SQL migrations using stdlib only; no network, credentials, secrets, or untrusted input. `lf security-review` is not needed.
+- **Latency:** `migration-check` gains the replay on branches without a migration, about 2s inside a 10-minute budget.
+- **SQLite version:** needs the managed Python (3.50.4, `RAISE` expressions), as today.
+- **Security and privacy:** local in-memory SQLite replay of repository SQL, stdlib only. No network, credentials, or untrusted input.
 
 ## What goes
 
-- No files, symbols, tests, or fixtures are deleted in this Task.
-- **Explicit exclusions:** `rust/loopflow-storage/src/migrations/single_writer_run_session_steer_move.sql` stays immutable; the runtime wake fix (Work `830d83`), live promotion rehearsal, and broader schema comparison (such as relaxing `_compare` for table-to-view swaps) are out of scope.
+- Nothing is deleted. Compared with the first draft of this plan, `CaptureSeed`, `CaptureLookup.relation`/`.columns`, `retired_by(drops)`, `--verify-capture-probe`, and the per-run real-history December replay are not built.
+- **Exclusions:** `single_writer_run_session_steer_move.sql` stays immutable. The runtime wake fix (Work `830d83`), live promotion rehearsal, and broader schema comparison (relaxing `_compare` for table-to-view swaps, seeding other row kinds) are out of scope.
 
 ## Passes
 
-### Pass 1: Seeded capture-readability probe in `scripts/check_migrations.py`
+### Pass 1: The probe in `scripts/check_migrations.py`
 
-Proves the core mechanism against the real repository history first (can prove the plan wrong immediately if triggers, FKs, or SQLite transactions misbehave).
+- Add `CaptureLookup`, `SUPPORTED_CAPTURE_LOOKUP`, the probe ID constants, and one `_verify_capture(conn, lookup, migration)` that fails with the migration and lookup named.
+- Move runner-faithful foreign-key handling into `_apply`.
+- Replay and probe on every run with `origin/main`; probe after each candidate in `_check_staging`.
+- Run `uv run --managed-python python scripts/check_migrations.py` on the real repo and keep the 31 existing tests green.
+- Rerun the one-off real-history December script from `.lf/scratch/` and keep its output for the PR description. Do not commit the script.
 
-- Add `CaptureSeed`, `CaptureLookup`, `PRE_DECEMBER_EVENTS_LOOKUP`, `SESSION_INPUTS_LOOKUP`, `seed_session_capture`, `verify_capture_lookup`, `check_capture_readability`, and `_verify_capture_probe` to `scripts/check_migrations.py`.
-- Wire seeded capture verification, transaction-safe `PRAGMA foreign_keys` toggling + `PRAGMA foreign_key_check`, and `retired_by(drops)` contract retirement into `_check_staging`.
-- Add `--verify-capture-probe` CLI flag and update the module docstring concisely.
-- Verify `uv run python scripts/check_migrations.py --verify-capture-probe` passes on the real repo and `uv run pytest python/tests/test_check_migrations.py` keeps all 31 existing tests green.
+### Pass 2: Regression tests
 
-### Pass 2: Full regression test suite and CI wiring
+In `python/tests/test_check_migrations.py`, on temp repos whose `origin/main` carries toy `agent_sessions` and `session_inputs` tables with the seed's columns:
 
-- Add focused tests to `python/tests/test_check_migrations.py`:
-  - December-shape cutover (identical `session_events` columns, `kind='captured'` moved to `session_inputs`): schema diff clean, post-migration `session_inputs` lookup passes, pre-migration `session_events` lookup fails naming migration and lookup.
-  - Unrelated additive migration on `agent_sessions` + `session_inputs` passes end-to-end via CLI.
-  - Preserving expand migration (adds `session_captures`, copies rows, keeps `session_inputs` readable, marks `-- leaving: session_inputs LOO-1`) passes end-to-end via CLI, with both `session_inputs` and `session_captures` lookups resolving `(session_id, seq)`.
-  - Equivalent readable projection (`CREATE VIEW session_inputs AS SELECT ...`) passes `check_capture_readability`.
-  - Failure modes: missing owner, duplicate owner, changed `session_id`, changed `seq`, and broken `agent_sessions.current_capture` each fail with both the migration name and lookup named.
-  - Staged contract retirement: dropping `session_inputs` fails when unaged, unmarked, or missing `-- exports:`; passes when aged `>= STAGING_DAYS` with `-- leaving: session_inputs`, `-- expand:`, and `-- exports:`; an aged unrelated contract (`waves.name`) that breaks `session_inputs` still fails.
-  - `--verify-capture-probe` fails cleanly when `origin/main` is unavailable.
-- Update `.github/workflows/ci.yml` (`migration-check` step) to run `uv run python scripts/check_migrations.py --verify-capture-probe`.
-- Run `uv run python scripts/check_migrations.py --verify-capture-probe`, `uv run pytest python/tests/test_check_migrations.py`, `uv run python scripts/check_repo_rules.py`, and `uv run python scripts/check_architecture.py`.
+- December-shape cutover (a `session_events` table keeps its columns while `kind='captured'` rows move out): `_compare` is clean and the pre-December lookup fails with the migration and lookup named.
+- An unrelated additive migration passes end to end through the CLI.
+- A preserving expand (adds `session_captures`, copies rows, keeps `session_inputs`, marks `-- leaving: session_inputs LOO-1`) passes.
+- `session_inputs` replaced by an equivalent readable view passes `_verify_capture` (called directly, since `_compare` still wants a contract for a table drop).
+- Missing owner, duplicate owner, changed `session_id`, changed `seq`, and broken `current_capture` each fail with the migration and lookup named.
+- Dropping `session_inputs`: fails when unaged, unmarked, or missing `-- exports:` (from `_check_contract`); fails when aged and valid but the lookup still reads `session_inputs`; passes when aged and valid and the lookup is repinned to `session_captures`. An aged unrelated contract that empties `session_inputs` fails.
+- `origin/main` with `agent_sessions` but a seed the schema rejects fails, naming the lookup.
+
+Then run `uv run python scripts/check_repo_rules.py`, `uv run --managed-python python scripts/check_architecture.py`, and `uv run python scripts/schema_page.py --check`.
+
+## Deferred findings
+
+- The pin is a hand copy of Rust SQL. About ten statements in `sqlite/sessions.rs` read captures by `receipt_key`; a reader change with no migration leaves the pin stale. A derived form would keep the lookup in one `.sql` file that Rust includes and the gate reads from every `origin/main` version of the last `STAGING_DAYS`. That removes the pin and the repin. It touches Rust and fits LOO-1264. Separate outcome, about a day.
+- The probe covers capture ownership only. `started` and `observed` rows that move while shapes survive are the same class of miss and stay uncovered.

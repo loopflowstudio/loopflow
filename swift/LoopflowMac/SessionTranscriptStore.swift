@@ -247,8 +247,8 @@ final class SessionTranscriptStore {
         await loadPage(cursor: { window.nextChunk(for: key) }, read: { request in
             try await query.sessionTranscriptChunk(id: sessionID, task: task, more: request.token)
         }) { chunk, request in
-            guard window.append(chunk, for: request) == .applied else { return }
-            publish(readAt: model.reading.readAt)
+            guard window.append(chunk, for: request) == .applied, let transcript = window.transcript else { return }
+            model.applyExpandedContent(.available(transcript, readAt: model.reading.readAt))
         }
     }
 

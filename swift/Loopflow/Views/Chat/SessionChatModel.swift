@@ -98,6 +98,7 @@ public final class SessionChatModel {
 
     private(set) var timeline = ChatTimelineProjection()
     private(set) var timelineRevision = UUID()
+    private(set) var disclosureRevision = UUID()
     private(set) var expandedKeys: Set<ChatItemKey> = []
     private var expandedReadKeys: Set<ChatItemKey> = []
     @ObservationIgnored private var presentKeys: Set<ChatItemKey> = []
@@ -111,6 +112,7 @@ public final class SessionChatModel {
     var citation: ChatCitationSelection?
     public var hasReadingOverlay: Bool { commandListOpen || find != nil }
     public private(set) var isFollowingLatest = true
+    private(set) var latestJump = UUID()
     private(set) var lastSeenKey: ChatItemKey?
 
     public init() {}
@@ -158,6 +160,11 @@ public final class SessionChatModel {
             self.away = nil
             setCatchUpDigest(ChatCatchUpDigest.compute(after: away, in: live, now: receivedAt))
         }
+    }
+
+    public func applyExpandedContent(_ next: Reading<ChatTranscript>) {
+        disclosureRevision = UUID()
+        apply(next)
     }
 
     func replaceDraftFromContinuity(_ text: String) {
@@ -254,7 +261,9 @@ public final class SessionChatModel {
 
     func toggleExpanded(_ key: ChatItemKey) {
         guard presentKeys.contains(key) else { return }
-        if expandedKeys.remove(key) == nil { expandedKeys.insert(key) }
+        disclose {
+            if expandedKeys.remove(key) == nil { expandedKeys.insert(key) }
+        }
     }
 
     func isExpanded(_ cluster: ChatTimelineProjection.ReadCluster) -> Bool {
@@ -267,11 +276,19 @@ public final class SessionChatModel {
 
     func toggleExpanded(_ cluster: ChatTimelineProjection.ReadCluster) {
         let keys = cluster.items.compactMap { presentKeys.contains($0.key) ? $0.key : nil }
-        if keys.contains(where: expandedReadKeys.contains) {
-            expandedReadKeys.subtract(keys)
-        } else {
-            expandedReadKeys.formUnion(keys)
+        disclose {
+            if keys.contains(where: expandedReadKeys.contains) {
+                expandedReadKeys.subtract(keys)
+            } else {
+                expandedReadKeys.formUnion(keys)
+            }
         }
+    }
+
+    private func disclose(_ update: () -> Void) {
+        setFollowingLatest(false)
+        disclosureRevision = UUID()
+        update()
     }
 
     private var newestItemsFirst: some Collection<ChatItem> {
@@ -384,12 +401,14 @@ public final class SessionChatModel {
         let readKeys = Set(reads.flatMap { $0.items.map(\.key) })
         let allOpen = items.isSubset(of: expandedKeys)
             && reads.allSatisfy { $0.items.contains { expandedReadKeys.contains($0.key) } }
-        if allOpen {
-            expandedKeys.subtract(items)
-            expandedReadKeys.subtract(readKeys)
-        } else {
-            expandedKeys.formUnion(items)
-            expandedReadKeys.formUnion(readKeys)
+        disclose {
+            if allOpen {
+                expandedKeys.subtract(items)
+                expandedReadKeys.subtract(readKeys)
+            } else {
+                expandedKeys.formUnion(items)
+                expandedReadKeys.formUnion(readKeys)
+            }
         }
     }
 
@@ -428,6 +447,7 @@ public final class SessionChatModel {
     public func jumpToLatest() {
         focusedTurn = nil
         setFollowingLatest(true)
+        latestJump = UUID()
     }
 
     /// The view inserts the transient editor layers in the same order as they overlap.

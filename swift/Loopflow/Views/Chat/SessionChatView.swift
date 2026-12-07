@@ -77,6 +77,8 @@ public struct SessionChatView: View {
     @State private var visible: Set<ChatTimelineProjection.Row.ID> = []
     @State private var visibleReads: Set<ChatItemKey> = []
     @State private var userScrolling = false
+    @State private var collapseRevision: UUID?
+    @State private var disclosureBeforePaging: UUID?
 
     public init(
         model: SessionChatModel,
@@ -139,8 +141,8 @@ public struct SessionChatView: View {
             guard let key, let row = model.timeline.anchor(for: key), !visible.contains(row.id) else { return }
             position.scrollTo(id: row.id, anchor: .center)
         }
-        .onChange(of: model.isFollowingLatest) { _, following in
-            if following { position.scrollTo(edge: .bottom) }
+        .onChange(of: model.latestJump) {
+            position.scrollTo(edge: .bottom)
         }
         .onKeyPress(.escape) {
             model.dismissReadingLayer() ? .handled : .ignored
@@ -294,7 +296,10 @@ public struct SessionChatView: View {
                 if hasOlder { loadEarlier }
                 ForEach(model.timeline.rows) { row in
                     ChatTimelineRowView(row: row, turn: model.timeline.turns[row.turnIndex],
-                                        referencePrefixes: referencePrefixes, loadMore: actions.loadMore, model: model,
+                                        referencePrefixes: referencePrefixes, loadMore: loadMore,
+                                        willToggleDisclosure: { wasExpanded in
+                                            collapseRevision = wasExpanded ? model.timelineRevision : nil
+                                        }, model: model,
                                         readVisibility: updateReadVisibility)
                         .id(row.id)
                 }
@@ -328,21 +333,26 @@ public struct SessionChatView: View {
             }
         }
         .onScrollGeometryChange(for: ScrollExtent.self, of: ScrollExtent.init) { old, new in
+            let collapsed = old.content >= new.content && old.viewport == new.viewport
+                && collapseRevision == model.timelineRevision
             if userScrolling {
+                collapseRevision = nil
                 if model.isFollowingLatest != new.nearLatest { model.setFollowingLatest(new.nearLatest) }
-            } else if model.continuityScrollTarget == nil && model.isFollowingLatest
-                        && (old.content != new.content || old.viewport != new.viewport) {
-                // Size changes include a streamed edit to a row whose key is unchanged.
-                position.scrollTo(edge: .bottom)
+            } else if model.continuityScrollTarget == nil {
+                if model.isFollowingLatest && (old.content != new.content || old.viewport != new.viewport) {
+                    // Size changes include a streamed edit to a row whose key is unchanged.
+                    position.scrollTo(edge: .bottom)
+                } else if collapsed && new.nearLatest {
+                    // Follow the next live update without moving the trigger now.
+                    collapseRevision = nil
+                    model.setFollowingLatest(true)
+                }
             }
         }
         .overlay(alignment: .topLeading) { answering(hasOlder: hasOlder) }
         .overlay(alignment: .bottomTrailing) {
             if let label = model.latestLabel {
-                Button {
-                    model.jumpToLatest()
-                    position.scrollTo(edge: .bottom)
-                } label: {
+                Button(action: model.jumpToLatest) {
                     Text(verbatim: label)
                         .font(Typography.textStrong)
                         .foregroundStyle(palette.actionInk)
@@ -354,6 +364,13 @@ public struct SessionChatView: View {
                 }
                 .buttonStyle(.plain)
                 .padding(Spacing.sm)
+            }
+        }
+        .transaction {
+            // Keep the current viewport, not SwiftUI's former bottom edge or
+            // focused row, during disclosure. Earlier pages still anchor to a row.
+            if !model.isFollowingLatest && disclosureBeforePaging != model.disclosureRevision {
+                $0.scrollContentOffsetAdjustmentBehavior = .disabled
             }
         }
     }
@@ -427,8 +444,14 @@ public struct SessionChatView: View {
     }
 
     private func loadEarlierPage() {
+        disclosureBeforePaging = model.disclosureRevision
         model.setFollowingLatest(false)
         actions.loadEarlier()
+    }
+
+    private func loadMore(_ key: ChatItemKey) {
+        model.setFollowingLatest(false)
+        actions.loadMore(key)
     }
 
     private var retry: some View {

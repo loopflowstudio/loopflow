@@ -346,6 +346,158 @@ struct SessionChatViewTests {
         #expect(throws: InspectionError.self) { try view.inspect().find(button: "Read") }
     }
 
+    enum Disclosure: String, CaseIterable {
+        case reads = "8 reads"
+        case thought = "Thought"
+        case tool = "Run"
+        case preview = "Load more"
+
+        var items: [ChatItem.Content] {
+            let detail = String(repeating: "A line of detail\n\n", count: 6)
+            switch self {
+            case .reads:
+                return (1...8).map {
+                    .tool(name: "Read file \($0)", effect: .reads, status: .completed,
+                          input: nil, output: nil, duration: nil)
+                }
+            case .thought:
+                return [.thought(body: ChatText(detail))]
+            case .tool:
+                return [.tool(name: "Run", effect: .runs, status: .completed,
+                              input: nil, output: ChatText(detail), duration: nil)]
+            case .preview:
+                return [.message(body: ChatText("Preview", totalBytes: 500, hasMore: true))]
+            }
+        }
+    }
+
+    @Test(arguments: Disclosure.allCases, [true, false])
+    func disclosureHoldsItsTopEdge(_ disclosure: Disclosure, following: Bool) async throws {
+        let model = SessionChatModel()
+        let preceding = (1...18).map { item($0, .message(body: ChatText("Earlier \($0)"))) }
+        let target = disclosure.items.enumerated().map { item(100 + $0.offset, $0.element) }
+        let followingRows = (1...(following ? 2 : 20)).map { item(200 + $0, .message(body: ChatText("Later \($0)"))) }
+        let lead = item(99, .message(body: ChatText("Before the disclosure")))
+        func reading(_ contents: [ChatItem]) -> Reading<ChatTranscript> {
+            .available(ChatTranscript(source: .read, turns: [turn(preceding), turn([lead] + contents), turn(followingRows)]))
+        }
+        model.apply(reading(target))
+        var requested: ChatItemKey?
+        let window = host(SessionChatView(model: model, actions: actions(loadMore: { requested = $0 })))
+        defer { window.contentView = nil }
+        let label = disclosure.rawValue
+        var transcript: NSScrollView?
+        try await settle(window, "the scrollable transcript at its tail") {
+            transcript = descendants(window.contentView, NSScrollView.self)
+                .first { ($0.documentView?.bounds.height ?? 0) > $0.contentSize.height }
+            guard let transcript, let document = transcript.documentView else { return false }
+            return model.lastVisibleKey == followingRows.last?.key
+                && abs(transcript.documentVisibleRect.maxY - document.bounds.maxY) < 1
+        }
+        let scroll = try #require(transcript)
+        if !following {
+            model.focusTurn(-1)
+            model.focusTurn(-1)
+            try await settle(window, "\(label) in the middle of the transcript") {
+                element(label, in: window) != nil
+                    && (scroll.documentView?.bounds.maxY ?? 0) - scroll.documentVisibleRect.maxY > 100
+            }
+        }
+
+        func anchorTop() throws -> CGFloat {
+            if disclosure == .preview {
+                // The button disappears when the last chunk loads. The text
+                // immediately before it must still be at its original Y.
+                let preview = try #require(descendants(window.contentView, NSTextField.self)
+                    .first { $0.stringValue == "Preview" })
+                return window.convertToScreen(preview.convert(preview.bounds, to: nil)).maxY
+            }
+            let button = try #require(element(label, in: window))
+            let frame = try #require(button.value(forKey: "accessibilityFrame") as? NSValue).rectValue
+            #expect(frame.height > 0)
+            return frame.maxY
+        }
+
+        let trigger = try #require(element(label, in: window))
+        let top = try anchorTop()
+        let viewport = window.convertToScreen(scroll.convert(scroll.bounds, to: nil))
+        #expect((viewport.minY...viewport.maxY).contains(top))
+        let collapsedHeight = try #require(scroll.documentView).bounds.height
+        let y = scroll.documentVisibleRect.minY
+        try press(trigger)
+        if disclosure == .preview {
+            #expect(requested == target[0].key)
+            try await settle(window, "the reader detaches before the chunk arrives") { element("Latest", in: window) != nil }
+            #expect(abs(try anchorTop() - top) < 0.5)
+            let extended = item(100, .message(body: ChatText("Preview\n\n" + String(repeating: "Continuation\n\n", count: 6))))
+            model.applyExpandedContent(reading([extended]))
+        }
+        try await settle(window, "expanded \(label) was laid out") {
+            (scroll.documentView?.bounds.height ?? 0) > collapsedHeight + 24
+        }
+        let expandedTop = try anchorTop()
+        #expect(abs(expandedTop - top) < 0.5, "Trigger moved \(expandedTop - top) pt; scroll offset \(y) → \(scroll.documentVisibleRect.minY)")
+        #expect(!model.isFollowingLatest)
+        if disclosure == .preview { return }
+
+        let expandedHeight = try #require(scroll.documentView).bounds.height
+        try press(label, in: window)
+        try await settle(window, "collapsed \(label) was laid out") {
+            (scroll.documentView?.bounds.height ?? 0) < expandedHeight - 24
+        }
+        let collapsedTop = try anchorTop()
+        #expect(abs(collapsedTop - top) < 0.5, "Trigger moved \(collapsedTop - top) pt; scroll offset \(y) → \(scroll.documentVisibleRect.minY)")
+        if following {
+            try await settle(window, "following resumes after collapse at the tail") { model.isFollowingLatest }
+        } else {
+            #expect(!model.isFollowingLatest)
+        }
+    }
+
+    @Test func toolPagingExtendsThePayloadBesideItsButton() throws {
+        let model = SessionChatModel()
+        func reading(input: ChatText) -> Reading<ChatTranscript> {
+            let call = item(1, .tool(name: "Run", effect: .runs, status: .completed, input: input,
+                                     output: ChatText("first output", totalBytes: 100, hasMore: true), duration: nil))
+            return .available(ChatTranscript(source: .read, turns: [turn([call])]))
+        }
+        model.apply(reading(input: ChatText("first input", totalBytes: 100, hasMore: true)))
+        model.toggleExpanded(try #require(model.latestKey))
+        var request: ChatItemKey?
+        let view = SessionChatView(model: model, actions: actions(loadMore: { request = $0 }))
+        func footer(_ label: String) throws -> InspectableView<ViewType.HStack> {
+            try view.inspect().find(ViewType.HStack.self, where: { (try? $0.text(0).string()) == label })
+        }
+        let output = try footer("88 bytes not loaded")
+        #expect(throws: InspectionError.self) { try output.find(button: "Load more") }
+        try footer("89 bytes not loaded").find(button: "Load more").tap()
+        #expect(request == model.latestKey)
+
+        model.applyExpandedContent(reading(input: ChatText("first input plus the rest")))
+        _ = try footer("88 bytes not loaded").find(button: "Load more")
+    }
+
+    @Test func turnEndAndFinalReplyAppearInTheSameFrame() async throws {
+        let model = SessionChatModel()
+        let prompt = item(1, .request(from: .person, body: ChatText("What did you find?")))
+        let reply = item(2, .message(body: ChatText("The final reply")))
+        model.apply(.available(ChatTranscript(source: .read, turns: [turn([prompt], state: .running)])))
+        let window = host(SessionChatView(model: model, actions: actions()))
+        defer { window.contentView = nil }
+        try await settle(window, "running turn") { element("Steer", in: window) != nil }
+
+        model.apply(.available(ChatTranscript(source: .read, turns: [turn([prompt, reply])])))
+        var finalVisible = false
+        var endedVisible = false
+        try await settle(window, "the first frame with the final reply or Send") {
+            finalVisible = descendants(window.contentView, NSTextField.self).contains { $0.stringValue == "The final reply" }
+            endedVisible = element("Send", in: window) != nil
+            return finalVisible || endedVisible
+        }
+        #expect(finalVisible)
+        #expect(endedVisible)
+    }
+
     @Test func findMakesCollapsedReadOutputVisibleAndClosingRestoresTheRows() async throws {
         let model = SessionChatModel()
         let read = item(1, .tool(name: "Read", effect: .reads, status: .completed, input: nil,
@@ -552,7 +704,10 @@ struct SessionChatViewTests {
     }
 
     private func press(_ label: String, in window: NSWindow) throws {
-        let button = try #require(element(label, in: window))
+        try press(try #require(element(label, in: window)))
+    }
+
+    private func press(_ button: NSObject) throws {
         let press = NSSelectorFromString("accessibilityPerformPress")
         try #require(button.responds(to: press))
         button.perform(press)

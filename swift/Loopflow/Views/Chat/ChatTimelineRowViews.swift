@@ -49,6 +49,7 @@ struct ChatTimelineRowView: View {
     let turn: ChatTurn
     let referencePrefixes: Set<String>
     let loadMore: (ChatItemKey) -> Void
+    let willToggleDisclosure: (Bool) -> Void
     let model: SessionChatModel
     let readVisibility: (ChatItemKey, Bool) -> Void
 
@@ -202,10 +203,10 @@ struct ChatTimelineRowView: View {
             }
             if expanded {
                 if let input { payload(input, title: "Input", key: key, field: .input) }
-                if let output { payload(output, title: "Output", key: key, field: .output) }
-                if input?.hasMore == true || output?.hasMore == true {
-                    Button("Load more") { loadMore(key) }
-                        .buttonStyle(LoopflowButtonStyle())
+                if let output {
+                    // The window reads input chunks before output chunks.
+                    payload(output, title: "Output", key: key, field: .output,
+                            canLoadMore: input?.hasMore != true)
                 }
             }
         }
@@ -233,7 +234,10 @@ struct ChatTimelineRowView: View {
     private func disclosure<Label: View>(
         _ expanded: Bool, toggle: @escaping () -> Void, @ViewBuilder label: () -> Label
     ) -> some View {
-        Button(action: toggle) {
+        Button {
+            willToggleDisclosure(expanded)
+            toggle()
+        } label: {
             HStack(spacing: Spacing.sm) {
                 Image(systemName: expanded ? "chevron.down" : "chevron.right")
                     .font(Typography.meta)
@@ -258,11 +262,12 @@ struct ChatTimelineRowView: View {
             } else {
                 markdown
             }
-            if body.hasMore { loadMoreButton(body.omittedBytes, key: key) }
+            if body.hasMore { previewFooter(body, key: key) }
         }
     }
 
-    private func payload(_ body: ChatText, title: String, key: ChatItemKey, field: ChatFindState.Field) -> some View {
+    private func payload(_ body: ChatText, title: String, key: ChatItemKey, field: ChatFindState.Field,
+                         canLoadMore: Bool = true) -> some View {
         VStack(alignment: .leading, spacing: Spacing.xxs) {
             Text(verbatim: title)
                 .font(Typography.meta)
@@ -270,11 +275,7 @@ struct ChatTimelineRowView: View {
             Text(highlighted(body.text, key: key, field: field))
                 .font(Typography.mono)
                 .textSelection(.enabled)
-            if body.hasMore {
-                Text("\(body.omittedBytes) bytes not loaded")
-                    .font(Typography.meta)
-                    .foregroundStyle(palette.textSecondary)
-            }
+            if body.hasMore { previewFooter(body, key: key, canLoadMore: canLoadMore) }
         }
     }
 
@@ -287,13 +288,15 @@ struct ChatTimelineRowView: View {
         return result
     }
 
-    private func loadMoreButton(_ bytes: UInt64, key: ChatItemKey) -> some View {
+    private func previewFooter(_ body: ChatText, key: ChatItemKey, canLoadMore: Bool = true) -> some View {
         HStack(spacing: Spacing.sm) {
-            Text("\(bytes) bytes not loaded")
+            Text("\(body.omittedBytes) bytes not loaded")
                 .font(Typography.meta)
                 .foregroundStyle(palette.textSecondary)
-            Button("Load more") { loadMore(key) }
-                .buttonStyle(LoopflowButtonStyle())
+            if canLoadMore {
+                Button("Load more") { loadMore(key) }
+                    .buttonStyle(LoopflowButtonStyle())
+            }
         }
     }
 }

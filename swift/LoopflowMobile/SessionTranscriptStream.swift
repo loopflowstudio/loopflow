@@ -254,7 +254,8 @@ public final class SessionTranscriptStream {
             try await client.query.sessionTranscriptChunk(id: sessionID, task: task, more: request.token)
         } apply: { chunk in
             switch window.append(chunk, for: request) {
-            case .applied: applyWindow()
+            case .applied:
+                if let transcript = window.transcript { model.applyExpandedContent(.available(transcript)) }
             case .stale: break
             case .invalid: throw RegistryQueryError("The Machine did not return the next part of this item.")
             case .full:

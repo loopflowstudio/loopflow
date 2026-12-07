@@ -143,17 +143,18 @@ matches this digest to the canonical page even when the two streams arrive out
 of order.
 
 The first subscriber sets the screen baseline. A canonical advance resets it,
-and a late repaint skips text already in the committed turn. After a resize or
-terminal replacement, the preview waits for a canonical advance. Joining a
-previously resized terminal mid-turn also waits. OpenCode's wide sidebar shares
-rows with the transcript and yields an empty preview.
+and a late repaint skips text already in the committed turn. After a resize,
+output gap, or terminal replacement, the preview waits for a canonical advance.
+Joining a previously resized terminal mid-turn also waits. OpenCode's wide
+sidebar shares rows with the transcript and yields an empty preview.
 
-All subscribers share one passive libghostty-vt observer. The first change
-after a quiet period publishes immediately and bursts coalesce over 60 ms.
-Dropping the last subscriber releases the observer. Reading the screen leaves
-PTY input, focus, query handling, and viewer sizing to the terminal. Preview
-text stays in memory. Revision 23 adds this operation. Chat on a revision 22
-server continues with the canonical transcript when the preview is unavailable.
+All subscribers share one passive screen observer seeded from the holder's
+retained PTY output. The first change after a quiet period publishes immediately
+and bursts coalesce over 60 ms. Dropping the last subscriber releases the grid.
+Reading the screen leaves PTY input, focus, query handling, and viewer sizing
+to the terminal. Preview text stays in memory. Revision 23 adds this operation.
+Chat on a revision 22 server continues with the canonical transcript when the
+preview is unavailable.
 
 ## Client contract invariants
 

@@ -2,9 +2,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use loopflow_model::id::TerminalId;
+use loopflow_terminal::Terminal;
 use tokio::sync::watch;
-
-use super::output::Output;
 
 const COALESCE_WINDOW: Duration = Duration::from_millis(60);
 
@@ -14,7 +13,7 @@ const COALESCE_WINDOW: Duration = Duration::from_millis(60);
 pub struct ObservedScreen {
     pub terminal: TerminalId,
     pub size: (u16, u16),
-    /// Viewer-driven grid changes since this terminal was taken up.
+    /// Grid changes and output gaps since this terminal was taken up.
     pub grid_revision: u64,
     pub rows: Vec<String>,
 }
@@ -33,30 +32,45 @@ impl std::fmt::Debug for ObservedScreen {
 
 pub(super) type ScreenSender = watch::Sender<Option<Arc<ObservedScreen>>>;
 
-/// The relay gives this observer read-only access to output. It has no holder
-/// connection and takes no part in managing viewers.
+/// A grid reconstructed from the retained output when a watch starts. Further
+/// output updates the grid until the watch ends.
 pub(super) struct ScreenObserver {
     sender: ScreenSender,
+    parser: vt100::Parser,
     dirty: bool,
     last_read: Option<Instant>,
 }
 
 impl ScreenObserver {
-    pub fn new(sender: ScreenSender) -> Self {
+    pub fn new(sender: ScreenSender, size: (u16, u16), terminal: &Terminal) -> Self {
+        let mut parser = vt100::Parser::new(size.0, size.1, 0);
+        parser.process(&terminal.snapshot(&[]));
         Self {
             sender,
+            parser,
             dirty: true,
             last_read: None,
         }
     }
 
-    pub fn dirty(&mut self) {
+    pub fn write(&mut self, bytes: &[u8]) {
+        self.parser.process(bytes);
         self.dirty = true;
     }
 
-    pub fn deadline(&self, output: &Output) -> Option<Instant> {
+    pub fn resize(&mut self, rows: u16, cols: u16) {
+        self.parser.screen_mut().set_size(rows, cols);
+        self.dirty = true;
+    }
+
+    pub fn reset(&mut self, size: (u16, u16)) {
+        self.parser = vt100::Parser::new(size.0, size.1, 0);
+        self.clear();
+    }
+
+    pub fn deadline(&self, at_ground: bool) -> Option<Instant> {
         self.last_read
-            .filter(|_| self.dirty && output.ready() && self.sender.receiver_count() != 0)
+            .filter(|_| self.dirty && at_ground && self.sender.receiver_count() != 0)
             .map(|at| at + COALESCE_WINDOW)
     }
 
@@ -65,33 +79,23 @@ impl ScreenObserver {
         terminal: &TerminalId,
         size: (u16, u16),
         grid_revision: u64,
-        output: &Output,
+        at_ground: bool,
         now: Instant,
     ) {
         if self.sender.receiver_count() == 0
             || !self.dirty
-            || !output.ready()
+            || !at_ground
             || self.last_read.is_some_and(|at| now < at + COALESCE_WINDOW)
         {
             return;
         }
         self.dirty = false;
         self.last_read = Some(now);
-        let Some(terminal_screen) = output.terminal() else {
-            return;
-        };
-        let text = match terminal_screen.text() {
-            Ok(text) => text,
-            Err(error) => {
-                tracing::warn!(%error, "could not read the held terminal screen");
-                return;
-            }
-        };
         let screen = ObservedScreen {
             terminal: terminal.clone(),
             size,
             grid_revision,
-            rows: text.lines().map(str::to_owned).collect(),
+            rows: self.parser.screen().rows(0, size.1).collect(),
         };
         self.sender.send_if_modified(|previous| {
             if previous.as_deref() == Some(&screen) {
@@ -119,61 +123,63 @@ mod tests {
         let terminal = TerminalId::new();
         let size = (24, 80);
         let grid_revision = 0;
-        let mut output = Output::new(true).unwrap();
+        let mut output = Terminal::new(size.0);
+        output.write(b"leading", false);
         let (sender, mut receiver) = watch::channel(None);
-        let mut observer = ScreenObserver::new(sender);
+        let mut observer = ScreenObserver::new(sender, size, &output);
         let start = Instant::now();
-        output.process(1, b"leading", false);
-        observer.publish(&terminal, size, grid_revision, &output, start);
+        observer.publish(&terminal, size, grid_revision, output.at_ground(), start);
         assert_eq!(
             receiver.borrow_and_update().as_ref().unwrap().rows[0],
             "leading"
         );
 
-        output.process(1, b" and trailing\x1b[", false);
-        observer.dirty();
+        let bytes = b" and trailing\x1b[";
+        output.write(bytes, false);
+        observer.write(bytes);
         let trailing = start + COALESCE_WINDOW;
-        observer.publish(&terminal, size, grid_revision, &output, trailing);
+        observer.publish(&terminal, size, grid_revision, output.at_ground(), trailing);
         assert!(!receiver.has_changed().unwrap());
-        assert_eq!(observer.deadline(&output), None);
+        assert_eq!(observer.deadline(output.at_ground()), None);
 
-        output.process(1, b"0m", false);
-        assert_eq!(observer.deadline(&output), Some(trailing));
+        output.write(b"0m", false);
+        observer.write(b"0m");
+        assert_eq!(observer.deadline(output.at_ground()), Some(trailing));
         observer.publish(
             &terminal,
             size,
             grid_revision,
-            &output,
+            output.at_ground(),
             trailing - Duration::from_millis(1),
         );
         assert!(!receiver.has_changed().unwrap());
-        observer.publish(&terminal, size, grid_revision, &output, trailing);
+        observer.publish(&terminal, size, grid_revision, output.at_ground(), trailing);
         assert_eq!(
             receiver.borrow_and_update().as_ref().unwrap().rows[0],
             "leading and trailing"
         );
 
-        observer.dirty();
+        observer.write(b"\x1b[0m");
         observer.publish(
             &terminal,
             size,
             grid_revision,
-            &output,
+            output.at_ground(),
             trailing + COALESCE_WINDOW,
         );
         assert!(!receiver.has_changed().unwrap());
-        assert_eq!(observer.deadline(&output), None);
+        assert_eq!(observer.deadline(output.at_ground()), None);
 
         drop(receiver);
-        observer.dirty();
+        observer.write(b"\x1b[0m");
         observer.publish(
             &terminal,
             size,
             grid_revision,
-            &output,
+            output.at_ground(),
             trailing + COALESCE_WINDOW * 2,
         );
         assert_eq!(observer.last_read, Some(trailing + COALESCE_WINDOW));
-        assert_eq!(observer.deadline(&output), None);
+        assert_eq!(observer.deadline(output.at_ground()), None);
     }
 }

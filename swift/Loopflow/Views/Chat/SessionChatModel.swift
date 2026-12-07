@@ -42,7 +42,8 @@ public final class SessionChatModel {
         }
 
         public let id: String
-        public let body: String
+        let draft: ChatDraft
+        public var body: String { draft.wire }
         public fileprivate(set) var state: State
 
         fileprivate var receipt: ChatSteerReceipt? {
@@ -58,15 +59,39 @@ public final class SessionChatModel {
     public var density: ChatDensity = .compact {
         didSet { if density != oldValue { projectTimeline() } }
     }
-    public var draft = ""
+    var composerDraft = ChatDraft()
+    private(set) var shellError: String?
+    private var shellTask: Task<Void, Never>?
+
+    var isRunningShell: Bool { shellTask != nil }
+    var shellCommand: String? {
+        guard draft.hasPrefix("!") else { return nil }
+        let command = draft.dropFirst()
+        return command.allSatisfy(\.isWhitespace) ? "" : String(command)
+    }
+    /// Mobile's persisted plain-text draft. Attachments belong to the live composer.
+    public var draft: String {
+        get { composerDraft.text }
+        set { composerDraft.text = newValue }
+    }
+    private(set) var stash: ChatDraft?
     public private(set) var submissions: [Submission] = []
     @ObservationIgnored fileprivate weak var delivery: SteerDeliverySubscriptions?
 
     private(set) var timeline = ChatTimelineProjection()
+    private(set) var timelineRevision = UUID()
     private(set) var expandedKeys: Set<ChatItemKey> = []
     private var expandedReadKeys: Set<ChatItemKey> = []
     @ObservationIgnored private var presentKeys: Set<ChatItemKey> = []
 
+    private(set) var find: ChatFindState?
+    private(set) var findFocus = UUID()
+    private(set) var composeFocus = UUID()
+    private(set) var commandListOpen = false
+    private(set) var focusedTurn: ChatItemKey?
+    private(set) var flashedQuote: ChatItemKey?
+    var citation: ChatCitationSelection?
+    public var hasReadingOverlay: Bool { commandListOpen || find != nil }
     public private(set) var isFollowingLatest = true
     private(set) var lastSeenKey: ChatItemKey?
 
@@ -89,16 +114,20 @@ public final class SessionChatModel {
         reading = next
         if changed || receivedAt != nil { self.receivedAt = receivedAt }
         if changed {
+            presentKeys = Set(next.value?.turns.lazy.flatMap(\.items).map(\.key) ?? [])
             projectTimeline()
-            presentKeys = Set(newestItemsFirst.lazy.map(\.key))
             expandedKeys.formIntersection(presentKeys)
             expandedReadKeys.formIntersection(presentKeys)
+            if let flashedQuote, !presentKeys.contains(flashedQuote) { self.flashedQuote = nil }
+            if let citation, !presentKeys.contains(citation.source) { self.citation = nil }
             if isFollowingLatest { lastSeenKey = latestKey }
         }
     }
 
     private func projectTimeline() {
         timeline = ChatTimelineProjection(turns: reading.value?.turns ?? [], density: density)
+        timelineRevision = UUID()
+        if let focusedTurn, timeline.anchor(for: focusedTurn) == nil { self.focusedTurn = nil }
     }
 
     func toggleExpanded(_ key: ChatItemKey) {
@@ -107,12 +136,16 @@ public final class SessionChatModel {
     }
 
     func isExpanded(_ cluster: ChatTimelineProjection.ReadCluster) -> Bool {
-        cluster.items.contains { expandedReadKeys.contains($0.key) }
+        cluster.items.contains { expandedReadKeys.contains($0.key) || find?.reveals($0.key) == true }
+    }
+
+    func isExpanded(_ key: ChatItemKey) -> Bool {
+        expandedKeys.contains(key) || find?.reveals(key) == true
     }
 
     func toggleExpanded(_ cluster: ChatTimelineProjection.ReadCluster) {
         let keys = cluster.items.compactMap { presentKeys.contains($0.key) ? $0.key : nil }
-        if isExpanded(cluster) {
+        if keys.contains(where: expandedReadKeys.contains) {
             expandedReadKeys.subtract(keys)
         } else {
             expandedReadKeys.formUnion(keys)
@@ -124,6 +157,174 @@ public final class SessionChatModel {
     }
 
     private var latestKey: ChatItemKey? { newestItemsFirst.first?.key }
+
+    public func toggleStash() {
+        let previous = stash
+        stash = composerDraft.isEmpty ? nil : composerDraft
+        composerDraft = previous ?? ChatDraft()
+    }
+
+    func removeAttachment(at index: Int) {
+        composerDraft.attachments.remove(at: index)
+    }
+
+    func runShell(using run: @escaping SessionChatActions.RunShell) {
+        guard shellTask == nil, let command = shellCommand, !command.isEmpty else { return }
+        let original = draft
+        shellError = nil
+        shellTask = Task { [weak self] in
+            defer { self?.shellTask = nil }
+            do {
+                try Task.checkCancellation()
+                let attachment = try await run(command)
+                try Task.checkCancellation()
+                guard let self else { return }
+                if draft == original { draft = "" }
+                composerDraft.attachments.append(attachment)
+            } catch {
+                if !Task.isCancelled { self?.shellError = error.localizedDescription }
+            }
+        }
+    }
+
+    func cancelShell() { shellTask?.cancel() }
+
+    public func cycleDensity() {
+        switch density {
+        case .all: density = .compact
+        case .compact: density = .zen
+        case .zen: density = .all
+        }
+    }
+
+    public func openFind() {
+        if find == nil { find = ChatFindState() }
+        findFocus = UUID()
+    }
+
+    func closeFind() { find = nil }
+    func queryFind(_ query: String) { find?.query = query }
+    func stepFind(_ direction: Int) { find?.step(direction) }
+
+    func refreshFind(referencePrefixes: Set<String>) async {
+        guard let query = find?.query, !query.isEmpty else { return }
+        let revision = timelineRevision
+        let rows = timeline.rows
+        let transcript = reading.value
+        let scan = Task.detached(priority: .userInitiated) {
+            ChatFindState.scan(query, rows: rows, transcript: transcript, referencePrefixes: referencePrefixes)
+        }
+        let result = await withTaskCancellationHandler { await scan.value } onCancel: { scan.cancel() }
+        guard !Task.isCancelled, find?.query == query, timelineRevision == revision else { return }
+        find?.receive(result)
+    }
+
+    public func openCommandList() { commandListOpen = true }
+    func closeCommandList() { commandListOpen = false }
+
+    public func focusComposer() { composeFocus = UUID() }
+
+    public func focusTurn(_ direction: Int) {
+        let anchors = timeline.turnAnchors
+        guard let last = anchors.indices.last else { return }
+        let index = anchors.firstIndex { $0.itemKey == focusedTurn }
+            .map { min(max($0 + direction, 0), last) } ?? last
+        setFollowingLatest(false)
+        focusedTurn = anchors[index].itemKey
+    }
+
+    private var focusedAnchor: ChatTimelineProjection.Row? {
+        focusedTurn.flatMap(timeline.anchor(for:))
+    }
+
+    public func toggleFocusedTurnDisclosures() {
+        guard let index = focusedAnchor?.turnIndex else { return }
+        var items: Set<ChatItemKey> = []
+        var reads: [ChatTimelineProjection.ReadCluster] = []
+        func collect(_ item: ChatItem) {
+            switch item.content {
+            case .thought where density != .all: items.insert(item.key)
+            case .tool(_, _, let status, let input, let output, _)
+                where status != .failed && (input != nil || output != nil):
+                items.insert(item.key)
+            default: break
+            }
+        }
+        for row in timeline.rows where row.turnIndex == index {
+            switch row.content {
+            case .seam: break
+            case .item(let item): collect(item)
+            case .reads(let cluster):
+                reads.append(cluster)
+                for item in cluster.items { collect(item) }
+            }
+        }
+        let readKeys = Set(reads.flatMap { $0.items.map(\.key) })
+        let allOpen = items.isSubset(of: expandedKeys)
+            && reads.allSatisfy { $0.items.contains { expandedReadKeys.contains($0.key) } }
+        if allOpen {
+            expandedKeys.subtract(items)
+            expandedReadKeys.subtract(readKeys)
+        } else {
+            expandedKeys.formUnion(items)
+            expandedReadKeys.formUnion(readKeys)
+        }
+    }
+
+    public var focusedTurnMarkdown: String? {
+        focusedAnchor.map { timeline.turns[$0.turnIndex].markdown }
+    }
+
+    public func citeFocusedTurn() {
+        if let focusedAnchor {
+            cite(turn: timeline.turns[focusedAnchor.turnIndex])
+        } else if let turn = timeline.turns.last(where: { $0.items.contains(where: \.isAgentMessage) }) {
+            cite(turn: turn)
+        }
+    }
+
+    func cite(turn: ChatTurn) {
+        let messages = turn.items.filter(\.isAgentMessage)
+        guard let key = messages.first?.key else { return }
+        let text = messages.compactMap { item -> String? in
+            guard case .message(let body) = item.content else { return nil }
+            return body.hasMore ? body.text + "\n\n\(body.omittedBytes) bytes not loaded" : body.text
+        }.joined(separator: "\n\n")
+        cite(text, source: key)
+    }
+
+    func cite(_ text: String, source: ChatItemKey) {
+        guard presentKeys.contains(source), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        composerDraft.attachments.append(.quote(text: text, source: source))
+    }
+
+    func canJumpToQuote(_ key: ChatItemKey) -> Bool { timeline.indexByID[.item(key)] != nil }
+
+    func flashQuote(_ key: ChatItemKey) { flashedQuote = key }
+    func clearQuoteFlash() { flashedQuote = nil }
+
+    public func jumpToLatest() {
+        focusedTurn = nil
+        setFollowingLatest(true)
+    }
+
+    /// The view inserts the transient editor layers in the same order as they overlap.
+    @discardableResult
+    func handleEscape(
+        dismissCompletion: () -> Bool = { false },
+        leaveComposer: () -> Bool = { false }
+    ) -> Bool {
+        if commandListOpen { closeCommandList(); return true }
+        if dismissCompletion() { return true }
+        if find != nil { closeFind(); return true }
+        if citation != nil { citation = nil; return true }
+        if leaveComposer() { return true }
+        if focusedTurn != nil { focusedTurn = nil; return true }
+        return false
+    }
+
+    /// In AppKit, the reading responder can be a native selection field editor.
+    public func dismissReadingLayer() -> Bool { handleEscape() }
 
     public func setFollowingLatest(_ following: Bool) {
         isFollowingLatest = following
@@ -153,13 +354,13 @@ public final class SessionChatModel {
     }
 
     var canSubmit: Bool {
-        canWrite && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        canWrite && composerDraft.hasContent
     }
 
     /// Do not recall an injected request or turn a bounded preview into a draft.
     @discardableResult
     func recallLastPrompt() -> Bool {
-        guard draft.isEmpty else { return false }
+        guard composerDraft.isEmpty else { return false }
         for item in newestItemsFirst {
             if case .request(.person, let body) = item.content {
                 guard !body.hasMore else { return false }
@@ -172,19 +373,22 @@ public final class SessionChatModel {
 
     public func submit(using steer: Steer) async {
         guard canSubmit else { return }
-        let submission = Submission(id: UUID().uuidString, body: draft, state: .submitting)
-        draft = ""
+        let submission = Submission(id: UUID().uuidString, draft: composerDraft, state: .submitting)
+        composerDraft = ChatDraft()
         submissions.append(submission)
         await send(submission, using: steer)
     }
 
     public func restoreUnconfirmed(id: String, body: String, reason: String) {
         guard !submissions.contains(where: { $0.id == id }) else { return }
-        submissions.append(Submission(id: id, body: body, state: .unconfirmed(reason: reason)))
+        submissions.append(Submission(id: id, draft: ChatDraft(text: body), state: .unconfirmed(reason: reason)))
     }
 
     public func resetComposer() {
-        draft = ""
+        cancelShell()
+        shellError = nil
+        composerDraft = ChatDraft()
+        stash = nil
         submissions.removeAll()
         delivery?.refresh()
     }
@@ -240,7 +444,7 @@ public final class SessionChatModel {
             state = .unconfirmed(reason: error.localizedDescription)
         }
         guard let index = submissions.firstIndex(where: { $0.id == submission.id }) else { return }
-        if case .failed = state, draft.isEmpty { draft = submission.body }
+        if case .failed = state, composerDraft.isEmpty { composerDraft = submission.draft }
         submissions[index].state = state
         if case .saved = state { delivery?.refresh() }
     }
@@ -290,5 +494,12 @@ public final class SteerDeliverySubscriptions {
                 if !Task.isCancelled { self?.readers.removeValue(forKey: id) }
             }
         }
+    }
+}
+
+private extension ChatItem {
+    var isAgentMessage: Bool {
+        if case .message = content { return true }
+        return false
     }
 }

@@ -2,11 +2,10 @@ import SwiftUI
 
 struct ChatComposerView: View {
     @Bindable var model: SessionChatModel
-    let steer: SessionChatModel.Steer
+    let actions: SessionChatActions
+    let jumpToQuote: (ChatItemKey) -> Void
 
     @Environment(\.palette) private var palette
-    @FocusState private var messageFocused: Bool
-
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             if !model.submissions.isEmpty {
@@ -21,28 +20,31 @@ struct ChatComposerView: View {
             Text("Steer Session")
                 .font(Typography.textStrong)
                 .accessibilityAddTraits(.isHeader)
-            TextField("Message", text: $model.draft, axis: .vertical)
-                .textFieldStyle(.plain)
-                .font(Typography.text)
-                .lineLimit(2...5)
-                .focused($messageFocused)
-                .onKeyPress(.upArrow) { model.recallLastPrompt() ? .handled : .ignored }
-                .padding(Spacing.sm)
-                .background(palette.surface, in: RoundedRectangle(cornerRadius: CornerRadius.control))
-                .overlay {
-                    RoundedRectangle(cornerRadius: CornerRadius.control)
-                        .strokeBorder(messageFocused ? palette.keyboardFocus : palette.borderStrong)
-                        .allowsHitTesting(false)
-                }
-            HStack(spacing: 0) {
-                Spacer(minLength: 0)
-                Button(model.submitLabel) { Task { await model.submit(using: steer) } }
-                    .buttonStyle(LoopflowButtonStyle(.accent))
-                    .disabled(!model.canSubmit)
+            if model.stash != nil || !model.composerDraft.attachments.isEmpty {
+                attachments
             }
+            ChatComposerControls(model: model, actions: actions)
         }
         .padding(Spacing.md)
         .background(palette.surfaceMuted)
+    }
+
+    private var attachments: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: Spacing.xs) {
+                if model.stash != nil {
+                    Button("Restore stash", action: model.toggleStash)
+                        .buttonStyle(LoopflowButtonStyle())
+                }
+                ForEach(Array(model.composerDraft.attachments.enumerated()), id: \.offset) { index, attachment in
+                    ChatAttachmentChip(
+                        attachment: attachment, canJumpToQuote: model.canJumpToQuote, jumpToQuote: jumpToQuote,
+                        remove: { model.removeAttachment(at: index) }
+                    )
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
     }
 
     private var receipts: some View {
@@ -82,7 +84,7 @@ struct ChatComposerView: View {
             if submission.state != .submitting {
                 HStack(spacing: Spacing.sm) {
                     if case .unconfirmed = submission.state {
-                        Button("Resend") { Task { await model.resend(submission.id, using: steer) } }
+                        Button("Resend") { Task { await model.resend(submission.id, using: actions.steer) } }
                             .buttonStyle(LoopflowButtonStyle())
                             .disabled(!model.canResend(submission))
                     }
@@ -95,5 +97,86 @@ struct ChatComposerView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(Spacing.sm)
         .background(palette.surface, in: RoundedRectangle(cornerRadius: CornerRadius.row))
+    }
+}
+
+extension View {
+    func chatComposerField(focused: Bool, palette: LoopflowPalette) -> some View {
+        background(palette.surface, in: RoundedRectangle(cornerRadius: CornerRadius.control))
+            .overlay {
+                RoundedRectangle(cornerRadius: CornerRadius.control)
+                    .strokeBorder(focused ? palette.keyboardFocus : palette.borderStrong)
+                    .allowsHitTesting(false)
+            }
+    }
+}
+
+struct ChatComposerSubmitBar<Status: View>: View {
+    let title: String
+    let enabled: Bool
+    let submit: () -> Void
+    @ViewBuilder let status: () -> Status
+
+    var body: some View {
+        HStack(spacing: Spacing.sm) {
+            status()
+            Spacer(minLength: 0)
+            Button(title, action: submit)
+                .buttonStyle(LoopflowButtonStyle(.accent))
+                .disabled(!enabled)
+        }
+    }
+}
+
+private struct ChatAttachmentChip: View {
+    let attachment: ChatAttachment
+    let canJumpToQuote: (ChatItemKey) -> Bool
+    let jumpToQuote: (ChatItemKey) -> Void
+    let remove: () -> Void
+
+    @Environment(\.palette) private var palette
+    @State private var showingOutput = false
+
+    var body: some View {
+        HStack(spacing: Spacing.xs) {
+            switch attachment {
+            case .shell(let command, _, let code, _):
+                Button { showingOutput = true } label: {
+                    Text(verbatim: "\(command) · Exit \(code)").font(Typography.mono)
+                        .lineLimit(1)
+                }
+                .popover(isPresented: $showingOutput) {
+                    ScrollView {
+                        Text(verbatim: attachment.wire)
+                            .font(Typography.mono)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(Spacing.md)
+                    }
+                    .frame(idealWidth: 360, idealHeight: 200)
+                }
+            case .quote(let text, let source):
+                let title = text.split(whereSeparator: \.isNewline).first.map { String($0.prefix(48)) } ?? "Quote"
+                if canJumpToQuote(source) {
+                    Button(title) { jumpToQuote(source) }
+                        .accessibilityLabel("Jump to quote: \(title)")
+                } else {
+                    Text(verbatim: title)
+                }
+            case .paste(let text):
+                Text("Paste · \(text.utf8.count.formatted()) bytes").monospacedDigit()
+            }
+            Button(action: remove) {
+                Image(systemName: "xmark").accessibilityHidden(true)
+            }
+            .accessibilityLabel("Remove attachment")
+        }
+        .font(Typography.meta)
+        .lineLimit(1)
+        .buttonStyle(.plain)
+        .padding(.horizontal, Spacing.sm)
+        .frame(maxWidth: 240, minHeight: HitTarget.control)
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: CornerRadius.control))
+        .overlay { RoundedRectangle(cornerRadius: CornerRadius.control).strokeBorder(palette.border) }
     }
 }

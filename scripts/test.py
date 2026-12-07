@@ -690,7 +690,6 @@ SUITES: list[Suite] = [
                 "swift/",
                 "rust/loopflow-storage/src/sqlite/sessions.rs",
                 "rust/loopflow-execution/src/naming.rs",
-                "rust/loopflow-terminal/ghostty-vt",
             )
             or _touches_exact(
                 c,
@@ -700,7 +699,6 @@ SUITES: list[Suite] = [
                 "scripts/loopflow-dev.py",
                 "rust/loopflow/build.rs",
                 "rust/loopflow-execution/build.rs",
-                "rust/loopflow-terminal/build.rs",
             )
         ),
         build=_swift_commands,
@@ -736,7 +734,6 @@ SUITES: list[Suite] = [
                 c,
                 "swift/LoopflowMac/",
                 "swift/LoopflowUITests/",
-                "rust/loopflow-terminal/ghostty-vt",
             )
             or _touches_exact(
                 c,
@@ -744,7 +741,6 @@ SUITES: list[Suite] = [
                 "scripts/loopflow-dev.py",
                 "rust/loopflow/build.rs",
                 "rust/loopflow-execution/build.rs",
-                "rust/loopflow-terminal/build.rs",
             )
         ),
         build=_loopflow_commands,

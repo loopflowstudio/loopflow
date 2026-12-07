@@ -1692,7 +1692,6 @@ dependencies = [
  "loopflow-harness",
  "loopflow-model",
  "loopflow-storage",
- "loopflow-terminal",
  "loopflow-test-support",
  "rcgen",
  "regex",
@@ -1852,9 +1851,6 @@ name = "loopflow-terminal"
 version = "0.0.0"
 dependencies = [
  "loopflow-model",
- "serde",
- "serde_json",
- "sha2",
 ]
 
 [[package]]

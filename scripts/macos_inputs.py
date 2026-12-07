@@ -26,8 +26,6 @@ _DESKTOP_BUILD_INPUTS = (
     "scripts/loopflow-dev.py",
     "rust/loopflow/build.rs",
     "rust/loopflow-execution/build.rs",
-    "rust/loopflow-terminal/build.rs",
-    "rust/loopflow-terminal/ghostty-vt",
 )
 # Protocol owners shared by Desktop and iOS, below the server dispatcher.
 _PROTOCOL_INPUTS = (

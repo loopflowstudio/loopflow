@@ -155,9 +155,17 @@ public struct SessionChatView: View {
                 }
             }
             transcript
-            Divider()
             ChatComposerView(model: model, isReadOnly: session?.isEndedHeadless == true,
                              actions: actions, jumpToQuote: jumpToQuote)
+                .overlay(alignment: .top) {
+                    let fade = Spacing.sm + Spacing.xxs
+                    LinearGradient(colors: [palette.surfaceMuted.opacity(0), palette.surfaceMuted],
+                                   startPoint: .top, endPoint: .bottom)
+                        .frame(height: fade)
+                        .offset(y: -fade)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
         }
         .allowsHitTesting(!model.commandListOpen)
         .overlay(alignment: .top) {

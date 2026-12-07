@@ -37,6 +37,7 @@ struct ChatComposerView: View {
             }
         }
         .padding(Spacing.md)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(palette.surfaceMuted)
     }
 

@@ -244,7 +244,8 @@ keystrokes or resizes.
   and are never folded as reads, and Codex `exec` calls invoking
   `tools.apply_patch` appear as edits in **Zen** while shell commands stay
   individual rows in **Compact**.
-- Hover any turn to reveal its 24-hour timestamp (`HH:MM`, `Yesterday`, or date)
+- The composer’s top fade leaves the transcript’s scroll area unchanged.
+  Hover any turn to reveal its 24-hour timestamp (`HH:MM`, `Yesterday`, or date)
   beside **Copy** and **Cite** in a fixed slot without shifting text; scrolling
   clears active hover controls and tooltips immediately.
 - Click a checkout file reference to open **Files** beside the Session at the

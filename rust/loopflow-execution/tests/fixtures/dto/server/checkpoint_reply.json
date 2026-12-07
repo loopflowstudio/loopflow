@@ -1,1 +1,1 @@
-{"type":"request","id":"reply-1","operation":{"kind":"checkpoint.reply","directory":"/repo","run_step_id":"step_00000000000000000000000000000001","generation":2,"value":"continue","session":null},"select":null,"sender":null,"request_id":null}
+{"type":"request","id":"reply-1","operation":{"kind":"checkpoint.reply","directory":"/repo","work":null,"run_step_id":"step_00000000000000000000000000000001","generation":2,"value":"continue","session":null},"select":null,"sender":null,"request_id":null}

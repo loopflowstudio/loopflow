@@ -210,7 +210,7 @@ fn work_open_close_and_spend_use_the_saved_machine_facts() {
     let opened = open();
     assert!(opened.as_i64().is_some());
     assert_eq!(open(), opened);
-    assert!(state()["works"]
+    assert!(state()[0]["value"]["works"]
         .as_array()
         .unwrap()
         .iter()
@@ -226,7 +226,7 @@ fn work_open_close_and_spend_use_the_saved_machine_facts() {
         "{rendered}"
     );
     assert!(json_cli(path, home, &["work", "close", "viewer", "--json"]).is_null());
-    assert!(state()["works"]
+    assert!(state()[0]["value"]["works"]
         .as_array()
         .unwrap()
         .iter()

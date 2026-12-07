@@ -23,7 +23,7 @@ pub struct SessionTurnOrigin {
     pub step: Option<String>,
 }
 
-/// The selected launch agent, with a reason only when routing moved to it.
+/// The preferred agent, with a reason when the launch used another agent.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TurnRoute {
     pub agent: String,
@@ -391,6 +391,8 @@ pub struct SessionSummary {
     /// Historical attribution: the saved login its conversation last recorded; never the current native login.
     pub account: Option<crate::ProviderAccountId>,
     pub model: Option<String>,
+    pub routed_agent: Option<String>,
+    pub fallback_reason: Option<String>,
     pub node: Option<u32>,
     pub iterations: Option<Vec<Vec<u32>>>,
     pub graph: Option<GraphProcessSummary>,

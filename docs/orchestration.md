@@ -289,22 +289,28 @@ has two such stops.
 ```
 
 A checkpoint's `question` is its name (or the preceding step's name when
-unnamed), and its one option is `continue`. `lf machine ready` lists each
-checkpoint waiting for you with the exact command that answers it:
+unnamed), and its one option is `continue`. `lf machine ready` lists
+checkpoints waiting for you across this Machine and every live registered
+Machine, with the exact command that answers each:
 
 ```bash
-lf run answer <run_step_id> --generation <generation> continue
+lf run answer <run_step_id> --generation <generation> continue --work <ID>
 ```
+
+Passing `--work <ID>` uses the Work route in this Machine's plan to reach the
+Machine running it. Omitting `--work` answers a checkpoint in this Machine's
+local store.
 
 An answer's `value` (`continue`, or a loop decision: `advance`, `iterate`,
 `blocked`) is recorded on the step. It does not select an `xor:` branch.
 
-**Who receives a checkpoint (`open` vs. `closed` Work).** Each Machine tracks
-whether a Work is `open` or `closed` (`lf work open <ID>` / `lf work close <ID>`),
+**Who receives a checkpoint (`open` vs. `closed` Work).** The Machine running
+a Work tracks whether it is `open` or `closed` (`lf work open <ID>` /
+`lf work close <ID>`, forwarded automatically when run from another Machine),
 and derives the checkpoint's addressee when it reads or answers the stop:
 
 - If the Work is `open`, the checkpoint is addressed to you and appears in
-  `lf machine ready` (`ready.list`).
+  `lf machine ready` (`machines.ready` / `ready.list`).
 - If the Work is `closed` under an `open` ancestor that has a live Session on
   the same Machine, the checkpoint routes to that parent Session via a single
   notice steer and stays off `ready.list`. If no `open` ancestor has a live
@@ -316,7 +322,8 @@ and derives the checkpoint's addressee when it reads or answers the stop:
 Replies check `(run_step_id, generation)` atomically so two clients racing on
 the same checkpoint cannot advance the Run twice: one receives `accepted` and
 advances the cursor; the other receives `already_answered` with the winning
-answer (`answered_at`, `answered_value`, `answered_from`, and `answered_by`).
+answer (`answered_at`, `answered_value`, `answered_from` naming the Machine
+that answered, and `answered_by`).
 
 After `ship-review`, the conversation links to `.lf/scratch/ship-review.html`
 and explains what ships and what was left out. If the worker recommends

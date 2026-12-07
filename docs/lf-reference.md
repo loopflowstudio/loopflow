@@ -42,7 +42,7 @@ lf run EXP-12 pursue                                          # admit a named Fl
 lf run EXP-12 --flow .lf/scratch/flow.yaml --request-id r1    # admit an ephemeral Flow Run
 lf run ls EXP-12                                              # list Runs for EXP-12
 lf run status RUN_ID --json                                   # inspect one Run
-lf run answer STEP_ID --generation 1 continue                 # answer a parked checkpoint
+lf run answer STEP_ID --generation 1 continue [--work EXP-12] # answer a parked checkpoint
 lf run pause EXP-12                                           # pause the Run and keep the conversation open
 lf run pause --stop EXP-12                                    # stop the current Run
 lf run EXP-12                                                 # continue the standing Run

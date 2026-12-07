@@ -563,6 +563,14 @@ fn every_harness_runs_all_four_launch_kinds() {
                         }
                     };
                     anyhow::ensure!(thread.is_some(), "{row}: no recorded provider thread");
+                    let session = crate::ops::session::session_get(
+                        &recording.store,
+                        &recording.session,
+                        None,
+                    )?.expect("launched Session is recorded");
+                    assert_eq!(session.routed_agent.as_deref(), Some(harness.as_str()), "{row}");
+                    assert_eq!(session.actual_agent.as_deref(), Some(harness.as_str()), "{row}");
+                    assert_eq!(session.fallback_reason, None, "{row}");
                     anyhow::ensure!(
                         crate::git::git_stdout(cwd, &["check-ignore", ".lf/scratch/plan.md"])?.trim()
                             == ".lf/scratch/plan.md",

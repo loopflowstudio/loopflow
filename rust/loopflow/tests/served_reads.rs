@@ -612,12 +612,24 @@ fn headless_session_transcript_and_steering_follow_the_recorded_end() {
             .result,
     )
     .unwrap();
-    let query = Read::SteerDelivery {
+    let query = Read::SteerGet {
         steer: receipt.steer_id.clone(),
         task: None,
     };
-    let saved = serde_json::to_value(&receipt.delivery).unwrap();
-    assert_eq!(preview["sessions"], saved["sessions"]);
+    assert!(server_read(Read::SteerGet {
+        steer: "11111111-1111-4111-8111-111111111111".parse().unwrap(),
+        task: None,
+    })
+    .is_null());
+    let saved = server_read(query.clone());
+    assert_eq!(saved["id"], receipt.steer_id.to_string());
+    assert_eq!(saved["body"], "Keep it readable");
+    assert_eq!(saved["deliveries"], preview["sessions"]);
+    assert_eq!(
+        saved["deliveries"],
+        serde_json::json!(receipt.delivery.sessions)
+    );
+    assert_eq!(saved["sentence"], receipt.delivery.sentence);
     assert_eq!(
         saved["sentence"],
         format!(
@@ -626,8 +638,7 @@ fn headless_session_transcript_and_steering_follow_the_recorded_end() {
             preview["summary"].as_str().unwrap()
         )
     );
-    assert_eq!(server_read(query.clone()), saved);
-    let id = connection.subscribe(query, None).unwrap();
+    let id = connection.subscribe(query.clone(), None).unwrap();
     let initial = connection.reading(&id).unwrap().unwrap();
     assert_eq!(initial["body"], saved);
     let revisions = store.revisions().unwrap();
@@ -637,7 +648,7 @@ fn headless_session_transcript_and_steering_follow_the_recorded_end() {
     assert_eq!(store.revisions().unwrap(), revisions);
 
     let received = connection.reading(&id).unwrap().unwrap();
-    let reader = &received["body"]["sessions"][0];
+    let reader = &received["body"]["deliveries"][0];
     assert_eq!(reader["session"], session);
     let sentence = reader["sentence"].as_str().unwrap();
     assert!(sentence.ends_with("already received it"), "{received}");
@@ -645,14 +656,41 @@ fn headless_session_transcript_and_steering_follow_the_recorded_end() {
         received["body"]["sentence"],
         format!("Saved {} · {sentence}", receipt.steer_id)
     );
-    let steer = connection
-        .query(ServerOperation::SteerGet {
-            steer: receipt.steer_id,
-            task: None,
+    assert_eq!(connection.query(query).unwrap().result, received["body"]);
+
+    let repository = loopflow_execution::repository::discover(repo.path()).unwrap();
+    let repository_steer = store
+        .save_repository_steer(
+            &repository,
+            "Author",
+            "Hold the release",
+            loopflow_storage::steer::SteerDeliveryMode::Immediate,
+        )
+        .unwrap();
+    let retraction = connection
+        .subscribe(
+            Read::SteerGet {
+                steer: repository_steer.id.clone(),
+                task: None,
+            },
+            None,
+        )
+        .unwrap();
+    let saved = connection.reading(&retraction).unwrap().unwrap();
+    assert_eq!(saved["body"]["body"], "Hold the release");
+    assert_eq!(saved["body"]["target"], Value::Null);
+    connection
+        .request(Write::SteerRetract {
+            directory: repo.path().to_owned(),
+            steer: repository_steer.id.clone(),
         })
-        .unwrap()
-        .result;
-    assert_eq!(steer["deliveries"], received["body"]["sessions"]);
+        .unwrap();
+    let retracted = connection.reading(&retraction).unwrap().unwrap();
+    assert_eq!(retracted["body"]["retractable"], false);
+    assert_eq!(
+        retracted["body"]["sentence"],
+        format!("Retracted {}.", repository_steer.id)
+    );
 
     // There is no new provider output and no Session completion yet. The
     // agent's recorded exit must still wake Chat and stop direct steers.
@@ -2021,6 +2059,8 @@ fn server_operations_match_their_lf_commands() {
         | Read::RunGet { .. }
         // The step 4 demo reads machine.state; Sessions carry live process evidence.
         | Read::MachineStateGet
+        | Read::MachinesState
+        | Read::MachinesReady
         | Read::WorkspaceList
         | Read::DesktopPortfolio
         | Read::ConfigSettings { .. }
@@ -2118,7 +2158,7 @@ fn server_operations_match_their_lf_commands() {
                     show_ignored: false,
                 },
                 Read::MachineSelf,
-                Read::ReadyList,
+                Read::MachinesReady,
                 Read::DesktopPortfolio,
                 Read::ConfigSettings {
                     directory: repo.path().to_owned(),
@@ -2261,7 +2301,7 @@ fn server_operations_match_their_lf_commands() {
                 },
             ],
         ),
-        Read::SteerDelivery { .. } => unreachable!("steer delivery is exercised over the wire"),
+        Read::SteerGet { .. } => unreachable!("steer.get is exercised over the wire"),
         Read::UsageReport { .. } => unreachable!("the Work sync fixture reads usage over the wire"),
         Read::SessionContinuity { .. } => unreachable!("continuity is exercised over the wire"),
         Read::WaveList | Read::WavePlan { .. } | Read::WaveGraph { .. } => {

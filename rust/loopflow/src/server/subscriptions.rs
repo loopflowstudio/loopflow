@@ -1,5 +1,5 @@
 //! One production Subscription per exact demand, with independent delivery.
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
@@ -20,6 +20,7 @@ use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::machine::{client, wire::Sender};
 use loopflow_execution::read_stream::Subscription;
 use loopflow_execution::transport::registry::Registry;
+use loopflow_model::contract::Remote;
 use loopflow_model::durable::{Machine, RepositoryId};
 use loopflow_model::id::LfSessionId;
 use loopflow_storage::sqlite::StoreRevisions;
@@ -100,6 +101,7 @@ pub(super) struct Delivery {
     pending: Arc<Mutex<Pending>>,
     events: broadcast::Receiver<Arc<Events>>,
     delivered_events: u64,
+    select: Option<Vec<String>>,
 }
 
 impl Subscriptions {
@@ -123,12 +125,13 @@ impl Subscriptions {
     ) -> Result<(Member, Delivery)> {
         // Reads are isolated from request attribution. The service's process
         // environment is fixed; paths and all wire arguments distinguish demand.
-        let key = Key {
-            peer,
-            read: serde_json::to_vec(&(&query, &select))?,
-            database: loopflow_execution::store::database_path_from_env()?,
-            directory: std::env::current_dir()?,
+        // Share the full all-Machines reading even when clients select different paths.
+        let (select, delivery_select) = if query.machine_source().is_some() {
+            (None, select)
+        } else {
+            (select, None)
         };
+        let key = Key::new(&query, &select, peer)?;
         let mut entries = lock(&self.demands);
         let demand = entries
             .entry(key.clone())
@@ -138,8 +141,9 @@ impl Subscriptions {
                 let cancelled = Arc::new(AtomicBool::new(false));
                 let (latest, receiver) = watch::channel(Latest::default());
                 let (events, _) = broadcast::channel(16);
-                let revisions = (key.peer.is_none() && query.follows_task())
-                    .then(|| self.revisions(&key.database));
+                let revisions = (key.peer.is_none()
+                    && (query.follows_task() || query.machine_source().is_some()))
+                .then(|| self.revisions(&key.database));
                 let task = tokio::spawn(
                     Producer {
                         registry: Arc::downgrade(self),
@@ -182,6 +186,7 @@ impl Subscriptions {
                 pending: pending.clone(),
                 events: demand.events.subscribe(),
                 delivered_events: latest.events,
+                select: delivery_select,
             }
         };
         Ok((
@@ -193,6 +198,27 @@ impl Subscriptions {
             },
             delivery,
         ))
+    }
+
+    /// Last peer bodies in the full reading held for active subscribers.
+    pub(super) fn held_machines(&self, query: &Read) -> HashMap<String, Value> {
+        let Ok(key) = Key::new(query, &None, None) else {
+            return HashMap::new();
+        };
+        let reading = lock(&self.demands)
+            .get(&key)
+            .and_then(|demand| demand.latest.borrow().reading.clone());
+        let Some(entries) = reading.as_ref().and_then(|r| r.frame["body"].as_array()) else {
+            return HashMap::new();
+        };
+        entries
+            .iter()
+            .skip(1)
+            .filter_map(|entry| {
+                let body = entry.get("value")?;
+                Some((body["machine"]["id"].as_str()?.to_owned(), body.clone()))
+            })
+            .collect()
     }
 
     // Ownership entries and Task moves advance the planning revision. Reuses
@@ -218,6 +244,17 @@ impl Subscriptions {
         {
             entries.remove(key);
         }
+    }
+}
+
+impl Key {
+    fn new(read: &Read, select: &Option<Vec<String>>, peer: Option<RepositoryId>) -> Result<Self> {
+        Ok(Self {
+            peer,
+            read: serde_json::to_vec(&(read, select))?,
+            database: loopflow_execution::store::database_path_from_env()?,
+            directory: std::env::current_dir()?,
+        })
     }
 }
 
@@ -315,14 +352,31 @@ impl Delivery {
                 .as_ref()
                 .is_some_and(|reading| reading.generation >= pending.generation);
             if let Some(reading) = latest.reading {
+                let mut projected = None;
+                let identity = if let Some(paths) = &self.select {
+                    projected = reading
+                        .frame
+                        .get("body")
+                        .filter(|body| !body.is_null())
+                        .map(|body| loopflow_execution::engine::select::select(body, paths));
+                    loopflow_execution::read_stream::identity(
+                        reading.frame["unavailable"].as_str(),
+                        projected.as_ref(),
+                    )?
+                } else {
+                    reading.identity
+                };
                 let unseen_failure = latest.ended.as_ref().is_some_and(Result::is_err)
                     && reading.frame["unavailable"].is_string()
-                    && sent != Some(reading.identity);
-                if (fresh && (answered < pending.generation || sent != Some(reading.identity)))
+                    && sent != Some(identity);
+                if (fresh && (answered < pending.generation || sent != Some(identity)))
                     || unseen_failure
                 {
                     let reservation = outgoing.wait().await?;
                     let mut frame = reading.frame.clone();
+                    if let Some(body) = projected {
+                        frame["body"] = body;
+                    }
                     frame["answers"] = if fresh {
                         pending.checkpoint.map(Value::from).unwrap_or(Value::Null)
                     } else {
@@ -345,7 +399,7 @@ impl Delivery {
                             .await?;
                     }
                     answered = pending.generation;
-                    sent = Some(reading.identity);
+                    sent = Some(identity);
                 }
             }
             // Joins and checkpoints can withhold an admitted reading. Keep its
@@ -453,9 +507,12 @@ impl Producer {
         select: Option<Vec<String>>,
         revisions: Option<Arc<watch::Receiver<Option<StoreRevisions>>>>,
     ) {
-        let result = match revisions {
-            Some(revisions) => self.follow(query, select, revisions.as_ref().clone()).await,
-            None => self.here(query, select).await,
+        let result = match (revisions, query.machine_source()) {
+            (Some(revisions), Some(source)) => {
+                self.machines(source, revisions.as_ref().clone()).await
+            }
+            (Some(revisions), None) => self.follow(query, select, revisions.as_ref().clone()).await,
+            (None, _) => self.here(query, select).await,
         };
         if let Some(registry) = self.registry.upgrade() {
             registry.retire(&self.key, &self.cancelled);
@@ -464,6 +521,91 @@ impl Producer {
         self.latest.send_modify(|latest| {
             latest.ended = Some(result.map_err(|error| Arc::new(unavailable(error))));
         });
+    }
+
+    async fn machines(
+        &self,
+        source: Read,
+        mut revisions: watch::Receiver<Option<StoreRevisions>>,
+    ) -> Result<()> {
+        use super::machines::{roster, PeerWatch, RECONNECT};
+        use loopflow_execution::observe::Cache;
+        use tokio::time::{interval_at, Instant, MissedTickBehavior};
+
+        let mut last_planning = revisions.borrow_and_update().map(|rev| rev.planning);
+        let initial = source.clone();
+        let wake = self.wake.clone();
+        let mut refresh = interval_at(Instant::now() + RECONNECT, RECONNECT);
+        refresh.set_missed_tick_behavior(MissedTickBehavior::Skip);
+        let (subscription, machines) = tokio::task::spawn_blocking(move || {
+            let machines = Cache::shared().read_once(roster)?;
+            let subscription = initial.subscribe(None, None, move || wake.notify_one())?;
+            anyhow::Ok((Arc::new(Held(Some(subscription))), machines))
+        })
+        .await??;
+        let mut peers = BTreeMap::new();
+        PeerWatch::reconcile(&mut peers, machines, &source, &self.wake);
+        self.latest.send_modify(|latest| latest.ready = true);
+
+        // Healthy peers can join the first reading. A slow handshake never holds up local state.
+        let _ = tokio::time::timeout(Duration::from_millis(500), async {
+            while peers.values().any(|peer| !peer.connected_or_failed()) {
+                self.wake.notified().await;
+            }
+        })
+        .await;
+
+        let mut local = None;
+        let mut applied = 0;
+        let mut roster_changed = true;
+        loop {
+            let room = Materializing::reserve().await?;
+            let generation = lock(&self.requested).generation;
+            let pull = subscription.clone();
+            let force = generation > applied;
+            let job = tokio::task::spawn_blocking(move || {
+                if force {
+                    pull.checkpoint(generation);
+                }
+                pull.pull()
+            });
+            let update = AbortOnDropHandle::new(job).await?;
+            applied = generation;
+            let local_changed = update.frame.is_some();
+            if let Some(frame) = update.frame {
+                local = Some(serde_json::from_slice::<Value>(&frame)?);
+            }
+            if let Some(local) = local.as_ref().filter(|_| {
+                local_changed || roster_changed || peers.values().any(PeerWatch::changed)
+            }) {
+                let mut frame = local.clone();
+                if !frame["body"].is_null() {
+                    let readings = [Remote::Live {
+                        value: frame["body"].take(),
+                    }]
+                    .into_iter()
+                    .chain(peers.values_mut().map(PeerWatch::reading))
+                    .collect::<Vec<_>>();
+                    frame["body"] = serde_json::to_value(readings)?;
+                }
+                self.publish(Some(frame), Vec::new(), generation, room)?;
+            } else {
+                drop(room);
+            }
+            roster_changed = false;
+            if subscription.ended() {
+                anyhow::bail!("the local Machine subscription ended");
+            }
+            tokio::select! {
+                _ = self.wake.notified() => continue,
+                changed = wait_planning_change(&mut revisions, &mut last_planning) => changed?,
+                // Machine preferences can change outside the store revision stream.
+                _ = refresh.tick() => {}
+            }
+            let machines =
+                tokio::task::spawn_blocking(|| Cache::shared().read_once(roster)).await??;
+            roster_changed = PeerWatch::reconcile(&mut peers, machines, &source, &self.wake);
+        }
     }
 
     async fn place(&self, query: Read) -> Result<Option<Read>> {
@@ -597,7 +739,8 @@ impl Producer {
         let mut generation = lock(&self.requested).generation;
         let mut asked = generation;
         let placed = query.clone();
-        let mut peer = super::peers::PeerSubscription::open(machine, sender, query, select).await?;
+        let mut peer =
+            super::peers::PeerSubscription::open(machine, Some(sender), query, select).await?;
         self.latest.send_modify(|latest| latest.ready = true);
         loop {
             let requested = lock(&self.requested).generation;
@@ -1046,6 +1189,7 @@ mod tests {
                 })),
                 events: pending_events,
                 delivered_events: 0,
+                select: None,
             };
             // Several publications happen before this consumer can deliver.
             for number in 1..=count {
@@ -1130,6 +1274,7 @@ mod tests {
             pending: pending.clone(),
             events: pending_events,
             delivered_events: 0,
+            select: None,
         };
         let (outgoing, mut messages) = Outbox::new();
         let run = delivery.run("ordered".into(), outgoing, Vec::new(), None);
@@ -1200,6 +1345,7 @@ mod tests {
             latest: receiver,
             events: tokio::sync::broadcast::channel(16).1,
             delivered_events: 0,
+            select: None,
             pending: Arc::new(Mutex::new(Pending {
                 generation: 1,
                 checkpoint: None,
@@ -1275,6 +1421,7 @@ mod tests {
             latest: receiver,
             events: tokio::sync::broadcast::channel(16).1,
             delivered_events: 0,
+            select: None,
             pending: Arc::new(Mutex::new(Pending {
                 generation: 2,
                 checkpoint: Some(9),
@@ -1328,6 +1475,7 @@ mod tests {
                 latest: receiver,
                 events: tokio::sync::broadcast::channel(16).1,
                 delivered_events: 0,
+                select: None,
                 pending: pending.clone(),
             }
             .run("failed".into(), outgoing, Vec::new(), None),

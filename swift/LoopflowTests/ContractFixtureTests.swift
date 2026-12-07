@@ -109,6 +109,8 @@ struct ContractFixtureTests {
         #expect(fixture.steers[0].deliveries.map(\.session) == [bound.presence.id, unbound.presence.id])
         #expect(fixture.steers[1].target == .session(sessionId: unbound.presence.id))
         #expect(fixture.steers[1].retractedAt == 1796507000)
+        #expect(fixture.steers[1].sentence == "Retracted \(fixture.steers[1].id).")
+        #expect(fixture.steers[2].target == nil)
     }
 
     @Test func steerRejectsExtraDeliveryFields() throws {

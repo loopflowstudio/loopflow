@@ -1948,9 +1948,9 @@ pub fn session_get(
         workspace_id,
         interactive: summary.interactive,
         agent_session_id: store.session_thread(&summary.id)?,
-        routed_agent: None,
-        actual_agent: summary.provider.clone(),
-        fallback_reason: None,
+        routed_agent: summary.routed_agent,
+        actual_agent: summary.provider,
+        fallback_reason: summary.fallback_reason,
         viewers,
         usage: store.session_usage(&summary.id)?,
     }))

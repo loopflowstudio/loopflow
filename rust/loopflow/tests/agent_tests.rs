@@ -245,8 +245,9 @@ text = 'Fable 5 is currently unavailable. Switch to another model.' if failed el
             assert_eq!(result.exit_code, 0, "{}", result.stderr);
             assert_eq!(result.stdout, "finished on opus");
             let database = loopflow_execution::store::database_path_from_env().unwrap();
+            let history_path = loopflow_storage::history::history_path(&database);
             let history = rusqlite::Connection::open_with_flags(
-                loopflow_storage::history::history_path(&database),
+                &history_path,
                 rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
             )
             .unwrap();
@@ -267,10 +268,29 @@ text = 'Fable 5 is currently unavailable. Switch to another model.' if failed el
                 [
                     (Some("claude:fable".into()), None),
                     (
-                        Some("claude:opus".into()),
+                        Some("claude:fable".into()),
                         Some("provider_model_unavailable".into())
                     ),
                 ]
+            );
+            let session: String = history
+                .query_row("SELECT session_id FROM turns LIMIT 1", [], |row| row.get(0))
+                .unwrap();
+            drop(history);
+            let store = loopflow_execution::store::open_sqlite(&database).unwrap();
+            assert_eq!(
+                store.session(&session).unwrap().unwrap().model.as_deref(),
+                Some("opus")
+            );
+            std::fs::remove_file(history_path).unwrap();
+            let view = loopflow_execution::ops::session::session_get(&store, &session, None)
+                .unwrap()
+                .unwrap();
+            assert_eq!(view.routed_agent.as_deref(), Some("claude:fable"));
+            assert_eq!(view.actual_agent.as_deref(), Some("claude"));
+            assert_eq!(
+                view.fallback_reason.as_deref(),
+                Some("provider_model_unavailable")
             );
         }
     }

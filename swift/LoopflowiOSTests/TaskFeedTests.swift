@@ -61,9 +61,12 @@ actor HeldServer: ServerCarrier {
         try readTranscript(XCTUnwrap(transcriptReaders[page.sessionId]))
     }
 
-    func updateDelivery(steer: String, sentence: String) throws {
+    func updateDelivery(steer: String, session: String, sentence: String) throws {
         reading(try XCTUnwrap(deliveryReaders[steer]), body: [
-            "reached": "owner", "runs_on": NSNull(), "sentence": sentence, "sessions": [],
+            "id": steer, "origin_id": "origin_00000000000000000000000000000001",
+            "target": ["kind": "session", "session_id": session],
+            "body": "Keep the worker on course", "retracted_at": NSNull(), "retractable": false,
+            "sentence": sentence, "deliveries": [],
         ])
     }
 
@@ -109,7 +112,7 @@ actor HeldServer: ServerCarrier {
                 transcriptReaders[try XCTUnwrap(operation?["id"] as? String)] = id
                 answer(id, result: NSNull())
                 try readTranscript(id)
-            case "steer.delivery":
+            case "steer.get":
                 deliveryReaders[try XCTUnwrap(operation?["steer"] as? String)] = try XCTUnwrap(id)
                 answer(id, result: NSNull())
             case "session.continuity" where supportsContinuity:

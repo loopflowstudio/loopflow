@@ -76,7 +76,7 @@ mod tests {
                 "../../../loopflow-execution/tests/fixtures/dto/server/session_steer.json"
             ),
             include_str!(
-                "../../../loopflow-execution/tests/fixtures/dto/server/steer_delivery.json"
+                "../../../loopflow-execution/tests/fixtures/dto/server/steer_get.json"
             ),
             include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_continuity.json"),
             include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_draft_set.json"),
@@ -101,33 +101,49 @@ mod tests {
     }
 
     #[test]
-    fn steer_delivery_uses_the_same_read_for_requests_and_subscriptions() {
+    fn steer_get_uses_the_same_read_for_requests_and_subscriptions() {
         use super::Operation;
         use crate::lf::commands::read::Read;
         use serde_json::{from_str, from_value, json};
 
-        let request = include_str!(
-            "../../../loopflow-execution/tests/fixtures/dto/server/steer_delivery.json"
-        );
+        let request =
+            include_str!("../../../loopflow-execution/tests/fixtures/dto/server/steer_get.json");
         let ClientMessage::Request {
-            operation: Operation::Read(read @ Read::SteerDelivery { .. }),
+            operation: Operation::Read(read @ Read::SteerGet { .. }),
             ..
         } = from_str(request).unwrap()
         else {
-            panic!("steer.delivery requests must use Read");
+            panic!("steer.get requests must use Read");
         };
         let ClientMessage::Subscribe { operation, .. } = from_value(json!({
             "type": "subscribe",
-            "id": "delivery-1",
+            "id": "steer-get-1",
             "operation": read,
             "select": null,
             "resume": null,
             "sender": null
         }))
         .unwrap() else {
-            panic!("steer.delivery must accept subscribe frames");
+            panic!("steer.get must accept subscribe frames");
         };
         assert_eq!(operation, read);
+    }
+
+    #[test]
+    fn checkpoint_reply_requires_work_and_takes_attribution_from_the_transport() {
+        let raw = include_str!(
+            "../../../loopflow-execution/tests/fixtures/dto/server/checkpoint_reply.json"
+        );
+        let mut value: serde_json::Value = serde_json::from_str(raw).unwrap();
+        let decoded: ClientMessage = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(serde_json::to_value(decoded).unwrap(), value);
+
+        value["operation"].as_object_mut().unwrap().remove("work");
+        assert!(serde_json::from_value::<ClientMessage>(value.clone()).is_err());
+        value["operation"]["work"] = serde_json::Value::Null;
+        value["operation"]["answered_from"] =
+            serde_json::Value::String(loopflow_model::durable::MachineId::new().to_string());
+        assert!(serde_json::from_value::<ClientMessage>(value).is_err());
     }
 
     #[test]

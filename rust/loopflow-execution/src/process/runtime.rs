@@ -321,6 +321,7 @@ impl LfProcessRuntime {
         provider: String,
         model: Option<String>,
         resume_thread: Option<&AgentSessionId>,
+        route: &loopflow_storage::session::TurnRoute,
     ) -> anyhow::Result<()> {
         let mut runtime = self.0.lock().expect("Process runtime mutex poisoned");
         if runtime.settled_outcome.is_some() {
@@ -350,7 +351,8 @@ impl LfProcessRuntime {
             resume_thread,
             || close_session_agent_process(store, session),
         )?;
-        let recorded = store.record_session_agent(session, &next, &provider, model.as_deref());
+        let recorded =
+            store.record_session_agent(session, &next, &provider, model.as_deref(), route);
         // The old attachment is gone either way; a failed write must not
         // leave the runtime holding it.
         runtime.owner = Some(crate::harness::Recording {

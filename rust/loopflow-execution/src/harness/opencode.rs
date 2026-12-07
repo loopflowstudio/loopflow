@@ -219,6 +219,7 @@ impl StreamDriver for Driver {
             context.identify(&owner.store, &owner.session)?;
         }
         let (command, stderr) = self.command(&config, &thread)?;
+        owner.record_agent(&config)?;
         let mut child = super::agent_process::spawn(command, None, &owner, self.kind)?;
         let stopped = self.run.began(child.id());
         let stdin = child.stdin.take().expect("OpenCode stdin was piped");

@@ -26,6 +26,7 @@ const MAX_IDLE: usize = 4;
 const IDLE_TIME: Duration = Duration::from_secs(60);
 // Leave time for the local server to reply before the app's 60s read deadline.
 pub(super) const READ_TIME: Duration = Duration::from_secs(45);
+pub(super) const MACHINE_READ_TIME: Duration = Duration::from_secs(3);
 
 #[derive(Debug, Default)]
 pub(super) struct PeerPool {
@@ -56,7 +57,18 @@ impl PeerPool {
             Some(sender),
             read,
             None,
-            ErrorCode::Unavailable,
+            Some(READ_TIME),
+            &mut |_| {},
+        )
+    }
+
+    pub fn query_resident(&self, machine: &Machine, read: &Read) -> Result<Response> {
+        self.request(
+            machine,
+            None,
+            read,
+            None,
+            Some(MACHINE_READ_TIME),
             &mut |_| {},
         )
     }
@@ -71,20 +83,13 @@ impl PeerPool {
         request_id: Option<String>,
         progress: &mut dyn FnMut(String),
     ) -> Result<Response> {
-        let disconnected = match operation {
+        let read_time = match operation {
             ServerOperation::SessionAttach { .. } | ServerOperation::TaskShellAttach { .. } => {
-                ErrorCode::Unavailable
+                Some(READ_TIME)
             }
-            _ => ErrorCode::OutcomeUnknown,
+            _ => None,
         };
-        self.request(
-            machine,
-            sender,
-            operation,
-            request_id,
-            disconnected,
-            progress,
-        )
+        self.request(machine, sender, operation, request_id, read_time, progress)
     }
 
     pub fn save(
@@ -94,14 +99,14 @@ impl PeerPool {
         change: &Write,
         request_id: Option<String>,
     ) -> Result<Response> {
-        self.request(
-            machine,
-            Some(sender),
-            change,
-            request_id,
-            ErrorCode::OutcomeUnknown,
-            &mut |_| {},
-        )
+        if matches!(change, Write::CheckpointReply { .. }) {
+            // Establish reachability before sending a reply. An idle read pipe
+            // can outlive the peer that supplied a cached checkpoint.
+            return Connection::open_on(machine, sender, None)?
+                .request_as(change, None, request_id, ErrorCode::OutcomeUnknown, None)
+                .map_err(RequestError::into_error);
+        }
+        self.request(machine, Some(sender), change, request_id, None, &mut |_| {})
     }
 
     fn request(
@@ -110,10 +115,15 @@ impl PeerPool {
         sender: Option<Sender>,
         operation: &impl serde::Serialize,
         request_id: Option<String>,
-        disconnected: ErrorCode,
+        read_time: Option<Duration>,
         progress: &mut dyn FnMut(String),
     ) -> Result<Response> {
-        let until = (disconnected == ErrorCode::Unavailable).then(|| Instant::now() + READ_TIME);
+        let until = read_time.map(|time| Instant::now() + time);
+        let disconnected = if read_time.is_some() {
+            ErrorCode::Unavailable
+        } else {
+            ErrorCode::OutcomeUnknown
+        };
         let mut peers = lock(&self.peers);
         let old = if peers
             .get(&machine.id)
@@ -213,7 +223,7 @@ pub(super) struct PeerSubscription {
 impl PeerSubscription {
     pub async fn open(
         machine: &Machine,
-        sender: Sender,
+        sender: Option<Sender>,
         read: Read,
         select: Option<Vec<String>>,
     ) -> Result<Self> {
@@ -252,7 +262,7 @@ impl PeerSubscription {
                 operation: read,
                 select,
                 resume: None,
-                sender: Some(sender),
+                sender,
             })
             .await?;
             anyhow::ensure!(
@@ -494,7 +504,7 @@ while IFS= read -r ignored; do :; done"#,
         let error = loopflow_execution::runtime::block_on(async {
             tokio::time::timeout(
                 Duration::from_secs(60),
-                PeerSubscription::open(&machine(), sender(bin.path()), read(), None),
+                PeerSubscription::open(&machine(), Some(sender(bin.path())), read(), None),
             )
             .await
             .expect("the server diagnoses the missing acknowledgement before the client gives up")
@@ -527,7 +537,7 @@ while IFS= read -r ignored; do :; done"#,
             .unwrap()
             .block_on(PeerSubscription::open(
                 &machine(),
-                sender(bin.path()),
+                Some(sender(bin.path())),
                 read(),
                 None,
             ))

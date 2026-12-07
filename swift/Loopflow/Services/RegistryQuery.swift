@@ -33,7 +33,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case sessionTranscript(id: String, task: String?, before: String?)
     case sessionTranscriptChunk(id: String, task: String?, more: String)
     case sessionContinuity(session: String, task: String?)
-    case steerDelivery(steer: String, task: String?)
+    case steerGet(steer: String, task: String?)
     case creationGet(requestID: String, task: String?)
     case desktopViewList(directory: String)
     case sessionList(directory: String, headless: Bool, after: String?, limit: Int?, task: String?)
@@ -125,7 +125,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .taskFiles(let issue, let path, let cursor, let showIgnored):
             return ["task", "files", issue, path, "--json"] + argument("--cursor", cursor)
                 + (showIgnored ? ["--show-ignored"] : [])
-        case .waveList, .wavePlan, .waveGraph, .steerDelivery, .sessionContinuity:
+        case .waveList, .wavePlan, .waveGraph, .steerGet, .sessionContinuity:
             return nil
         case .machineSelf:
             return ["machine", "self", "--json"]
@@ -204,8 +204,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             TaggedFields("session.transcript.chunk", ["id": id, "task": task, "more": more])
         case .sessionContinuity(let session, let task):
             TaggedFields("session.continuity", ["session": session, "task": task])
-        case .steerDelivery(let steer, let task):
-            TaggedFields("steer.delivery", ["steer": steer, "task": task])
+        case .steerGet(let steer, let task):
+            TaggedFields("steer.get", ["steer": steer, "task": task])
         case .creationGet(let requestID, let task): TaggedFields("creation.get", ["request_id": requestID, "task": task])
         case .desktopViewList(let directory): TaggedFields("desktop.view.list", ["directory": directory])
         case .sessionList(let directory, let headless, let after, let limit, let task):
@@ -1001,13 +1001,13 @@ public struct RegistryQuery: Sendable {
             .result.decode()
     }
 
-    public func steerDelivery(steerID: String, task: String?) async throws -> SteerDelivery {
-        try await serve(.steerDelivery(steer: steerID, task: task)).decode(SteerDelivery.self)
+    public func steer(steerID: String, task: String?) async throws -> Steer? {
+        try await serve(.steerGet(steer: steerID, task: task)).decode(Steer?.self)
     }
 
-    /// Live delivery sentences as `SubscriptionFrame<SteerDelivery>` lines.
-    public func subscribeSteerDelivery(steerID: String, task: String?) throws -> LineSubscription {
-        try subscribe(.steerDelivery(steer: steerID, task: task))
+    /// The saved steer as `SubscriptionFrame<Steer>` lines.
+    public func subscribeSteer(steerID: String, task: String?) throws -> LineSubscription {
+        try subscribe(.steerGet(steer: steerID, task: task))
     }
 
     /// Your registered Machines. This Machine appears only when a default names it.

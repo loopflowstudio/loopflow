@@ -489,22 +489,45 @@ pub fn admit_task_run(cli: &Cli, request: RunAdmitRequest, json: bool) -> Result
     Ok(loopflow_execution::ops::task::task_run_finished(&task)?)
 }
 
+pub(super) const ANSWERED_FROM_ENV: &str = "LF_ANSWERED_FROM";
+
 /// `checkpoint.reply` answers through this process so an advanced run has
 /// its carrier: the winning reply is reported once its Graph registers.
 pub fn reply_checkpoint(
     cli: &Cli,
     directory: &Path,
-    request: loopflow_model::contract::CheckpointReplyRequest,
-    session: Option<loopflow_model::id::LfSessionId>,
-    json: bool,
+    args: &crate::lf::CheckpointAnswerArgs,
 ) -> Result<()> {
     use loopflow_execution::{engine::launch, ops::task};
+    use loopflow_model::{contract::CheckpointReplyRequest, durable::MachineId, id::WorkId};
+
+    let request = CheckpointReplyRequest {
+        run_step_id: args.step.clone(),
+        generation: args.generation,
+        value: args.value.clone(),
+    };
+    let work = args
+        .work
+        .as_deref()
+        .map(|address| -> Result<WorkId> {
+            if let Ok(id) = WorkId::parse(address) {
+                return Ok(id);
+            }
+            let store =
+                loopflow_execution::store::read_existing_registry()?.context("no saved Work")?;
+            let work = super::work::select(&store.sqlite, directory, address, true)?
+                .with_context(|| format!("unknown Work {address:?}"))?;
+            Ok(work.id)
+        })
+        .transpose()?;
+    let session = args.session.clone();
     if !launch::expected() {
         // Asked from inside an agent's conversation, that Session answers.
         let session = session.or_else(loopflow_execution::journal::caller_session_id);
         let super::write::WriteResult::CheckpointReply(reply) =
             super::write::Write::CheckpointReply {
                 directory: directory.to_path_buf(),
+                work,
                 reply: request,
                 session,
             }
@@ -512,7 +535,7 @@ pub fn reply_checkpoint(
         else {
             unreachable!("checkpoint.reply answers with a CheckpointReplyResult")
         };
-        if json {
+        if args.json {
             println!("{}", serde_json::to_string(&reply)?);
         } else {
             use loopflow_model::contract::CheckpointReplyResult::*;
@@ -526,8 +549,15 @@ pub fn reply_checkpoint(
         }
         return Ok(());
     }
+    let from = std::env::var(ANSWERED_FROM_ENV)
+        .ok()
+        .filter(|value| !value.is_empty())
+        .map(|value| MachineId::parse(&value))
+        .transpose()?;
     let reply = task::reply_checkpoint(
         &request,
+        work.as_ref(),
+        from,
         session.as_ref(),
         crate::lf::navigation::command_merges,
     )?;

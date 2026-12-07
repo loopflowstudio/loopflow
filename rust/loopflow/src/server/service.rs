@@ -893,22 +893,36 @@ impl Start {
     fn uses_resident_settings(&self) -> bool {
         matches!(
             self,
+            Self::Request(Operation::Read(Read::MachineStateGet | Read::ReadyList), ..)
+                | Self::Subscribe(Read::MachineStateGet | Read::ReadyList, ..)
+                | Self::Request(
+                    Operation::Server(
+                        ServerOperation::PlanApply(_)
+                            | ServerOperation::PlanChanges(_)
+                            | ServerOperation::PlanTracker { .. }
+                            | ServerOperation::PlanWatch { .. }
+                            | ServerOperation::PlanReplica { .. }
+                            | ServerOperation::RepoCheckout { .. }
+                            | ServerOperation::RentalRent { .. }
+                            | ServerOperation::RentalPlace { .. }
+                            | ServerOperation::RentalRoute { .. }
+                            | ServerOperation::RentalEnd { .. }
+                    ),
+                    ..,
+                )
+        )
+    }
+
+    fn reads_all_machines(&self) -> bool {
+        match self {
             Self::Request(
-                Operation::Server(
-                    ServerOperation::PlanApply(_)
-                        | ServerOperation::PlanChanges(_)
-                        | ServerOperation::PlanTracker { .. }
-                        | ServerOperation::PlanWatch { .. }
-                        | ServerOperation::PlanReplica { .. }
-                        | ServerOperation::RepoCheckout { .. }
-                        | ServerOperation::RentalRent { .. }
-                        | ServerOperation::RentalPlace { .. }
-                        | ServerOperation::RentalRoute { .. }
-                        | ServerOperation::RentalEnd { .. }
-                ),
+                Operation::Read(read)
+                | Operation::Measured(super::wire::MeasuredOperation::Read { query: read }),
                 ..,
             )
-        )
+            | Self::Subscribe(read, ..) => read.machine_source().is_some(),
+            _ => false,
+        }
     }
 }
 
@@ -917,12 +931,22 @@ impl Start {
 enum Origin {
     /// A client on this Machine: a write for Work another Machine runs is
     /// sent there.
-    Local(Arc<PeerPool>),
+    Local {
+        peers: Arc<PeerPool>,
+        subscriptions: Arc<Subscriptions>,
+    },
     /// Another Machine's `lf`: every operation runs here and is never sent
     /// on, in this Machine's checkout of the sender's repository.
     Machine(Box<Sender>),
     /// A peer's Machine operation uses this Machine's settings and credentials.
     ResidentPeer,
+}
+
+fn all_machines_requires_local() -> Error {
+    Error::new(
+        ErrorCode::Invalid,
+        "An all-Machines read needs a local client",
+    )
 }
 
 /// Run a peer's read in this Machine's checkout of the sender's repository.
@@ -1106,6 +1130,14 @@ pub(super) async fn session<C: Carrier>(
             .await?;
             continue;
         }
+        if listed.machine && start.reads_all_machines() {
+            send(
+                lines,
+                &ServerMessage::error(Some(id), all_machines_requires_local()),
+            )
+            .await?;
+            continue;
+        }
         let origin = match (listed.machine, sender) {
             (true, Some(sender)) => Some(Origin::Machine(Box::new(sender))),
             (true, None) if start.uses_resident_settings() => Some(Origin::ResidentPeer),
@@ -1123,11 +1155,14 @@ pub(super) async fn session<C: Carrier>(
                 .await?;
                 continue;
             }
-            (false, _) => Some(Origin::Local(listed.server.peers.clone())),
+            (false, _) => Some(Origin::Local {
+                peers: listed.server.peers.clone(),
+                subscriptions: subscriptions.clone(),
+            }),
         };
         // Where a local client's terminal request is sent on; never a peer's.
         let peers = match &origin {
-            Some(Origin::Local(peers)) => Some(peers.clone()),
+            Some(Origin::Local { peers, .. }) => Some(peers.clone()),
             _ => None,
         };
         if inflight.contains_key(&id) {
@@ -1494,8 +1529,7 @@ pub(super) async fn session<C: Carrier>(
             Start::Subscribe(query, select, resume) => {
                 let peer = match origin.expect("only terminal requests run without an origin") {
                     Origin::Machine(sender) => Some(sender.repository),
-                    Origin::Local(_) => None,
-                    Origin::ResidentPeer => unreachable!("a resident peer sends only requests"),
+                    Origin::Local { .. } | Origin::ResidentPeer => None,
                 };
                 let scope = serde_json::to_vec(&(instance.as_ref(), &peer, &query, &select))?;
                 let (member, delivery) = match subscriptions.join(&id, query, select, peer) {
@@ -1655,7 +1689,7 @@ async fn task_shell(
                 crate::lf::commands::work_route::require_peer_task(&sender.repository, &issue)?;
                 (issue, None)
             }
-            Origin::Local(_) => {
+            Origin::Local { .. } => {
                 let route = match &started_on {
                     Some(machine) => task_on(&issue, machine)?,
                     None => remote_task(&issue, None)?,
@@ -1679,7 +1713,7 @@ async fn task_shell(
     };
     *shell_issue(&mut shell) = task;
     if let Some((machine, sender)) = there {
-        let Origin::Local(peers) = origin else {
+        let Origin::Local { peers, .. } = origin else {
             unreachable!("only a local client's request is sent on")
         };
         if matches!(shell, ServerOperation::TaskShellAttach { .. }) {
@@ -2312,6 +2346,30 @@ async fn operate(
     terminals: Option<Arc<Registry>>,
     continuity: Arc<super::continuity::SessionContinuityStore>,
 ) -> Answer {
+    use crate::lf::commands::write::Write;
+
+    if matches!(
+        operation.write(),
+        Some(Write::CheckpointReply {
+            session: Some(_),
+            ..
+        })
+    ) && (local_authority.is_none() || !matches!(origin, Origin::Local { .. }))
+    {
+        return Answer::read(Err(Write::checkpoint_session_requires_local()));
+    }
+    if local_authority.is_none()
+        && matches!(origin, Origin::Machine(_))
+        && matches!(
+            operation.write(),
+            Some(Write::CheckpointReply { .. } | Write::WorkOpen { .. })
+        )
+    {
+        return Answer::read(Err(Error::new(
+            ErrorCode::Invalid,
+            "A forwarded Work change requires the Machine connection over SSH",
+        )));
+    }
     if request_id.is_some()
         && matches!(
             operation,
@@ -2356,7 +2414,7 @@ async fn operate(
                     use loopflow_execution::engine::steer::SteerDeliveryContext;
                     let steering = SteerDeliveryContext::Server(terminals.as_deref());
                     Ok(serde_json::to_value(match origin {
-                        Origin::Local(peers) => change
+                        Origin::Local { peers, .. } => change
                             .run_with(steering, |machine, sender, write| {
                                 peers.save(machine, sender, write, request_id)
                             })?,
@@ -2448,11 +2506,8 @@ async fn served(
             tokio::task::spawn_blocking(move || {
                 let _held = reservation;
                 let query = match &origin {
-                    Origin::Local(_) => query,
+                    Origin::Local { .. } | Origin::ResidentPeer => query,
                     Origin::Machine(sender) => place_peer_read(query, &sender.repository)?,
-                    Origin::ResidentPeer => {
-                        unreachable!("a resident peer does not send command reads")
-                    }
                 };
                 let steering = loopflow_execution::engine::steer::SteerDeliveryContext::Server(
                     terminals.as_deref(),
@@ -2460,12 +2515,23 @@ async fn served(
                 measured_result(measured, || {
                     loopflow_execution::journal::request::isolate(|| {
                         loopflow_execution::observe::Cache::shared().read_once(|| match origin {
-                            Origin::Local(peers) => query.read_with(
-                                steering,
-                                Some(&continuity),
-                                &|| requester.strong_count() == 0,
-                                |machine, sender, read| peers.query(machine, sender, read),
-                            ),
+                            Origin::Local {
+                                peers,
+                                subscriptions,
+                            } => {
+                                if let Some(source) = query.machine_source() {
+                                    super::machines::read(source, &peers, || {
+                                        subscriptions.held_machines(&query)
+                                    })
+                                } else {
+                                    query.read_with(
+                                        steering,
+                                        Some(&continuity),
+                                        &|| requester.strong_count() == 0,
+                                        |machine, sender, read| peers.query(machine, sender, read),
+                                    )
+                                }
+                            }
                             Origin::Machine(_) | Origin::ResidentPeer => {
                                 query.read_here_until(steering, Some(&continuity), &|| {
                                     requester.strong_count() == 0
@@ -2503,33 +2569,20 @@ async fn served(
         .await
         .map_err(unavailable)?
         .map_err(unavailable),
-        Operation::Server(ServerOperation::SteerGet { steer, task }) => {
-            with_machine_store(reservation, move |store| {
-                if let (Origin::Local(peers), Some(task)) = (origin, task) {
-                    use loopflow_execution::machine::task::remote_task;
-                    if let Some(route) = remote_task(&task, None)? {
-                        let (machine, sender) = crate::lf::commands::read::peer_of(&route)?;
-                        let answer = peers.query(
-                            &machine,
-                            sender,
-                            &ServerOperation::SteerGet { steer, task: None },
-                        )?;
-                        return Ok(answer.result);
-                    }
-                }
-                use loopflow_execution::engine::steer::SteerDeliveryContext;
-                let context = SteerDeliveryContext::Server(terminals.as_deref());
-                Ok(serde_json::to_value(context.steer(store, &steer)?)?)
-            })
-            .await
-        }
         Operation::Server(ServerOperation::SteerPreview { target }) => {
             with_machine_store(reservation, move |store| {
                 use loopflow_model::contract::SteerTarget;
                 // A Task's readers are on the Machine that runs it.
-                if let (Origin::Local(peers), SteerTarget::Work { work_id }) = (origin, &target) {
+                if let (Origin::Local { peers, .. }, SteerTarget::Work { work_id }) =
+                    (origin, &target)
+                {
                     use loopflow_execution::machine::task::remote_task;
-                    if let Some(route) = remote_task(work_id.as_str(), None)? {
+                    let route = store
+                        .steer_preview_task(work_id)?
+                        .map(|task| remote_task(task.as_str(), None))
+                        .transpose()?
+                        .flatten();
+                    if let Some(route) = route {
                         let (machine, sender) = crate::lf::commands::read::peer_of(&route)?;
                         let forwarded = ServerOperation::SteerPreview { target };
                         return Ok(peers.query(&machine, sender, &forwarded)?.result);
@@ -2568,7 +2621,8 @@ async fn served(
             .await
         }
         Operation::Server(ServerOperation::PlanSync { directory }) => {
-            let Some(authority) = local_authority.filter(|_| matches!(origin, Origin::Local(_)))
+            let Some(authority) =
+                local_authority.filter(|_| matches!(origin, Origin::Local { .. }))
             else {
                 return Err(Error::new(
                     ErrorCode::Invalid,
@@ -2663,7 +2717,7 @@ async fn served(
                     "Request a rental through the Machine connection or the local socket",
                 ));
             }
-            let relay = matches!(origin, Origin::Local(_));
+            let relay = matches!(origin, Origin::Local { .. });
             with_machine_store(reservation, move |store| {
                 rental_on_hub(store, relay, operation)
             })
@@ -2819,7 +2873,7 @@ fn continuity_operation(
         | ServerOperation::SessionReadingHandoff { task, .. } => task,
         _ => unreachable!("only Session continuity operations are dispatched here"),
     };
-    if let (Origin::Local(peers), Some(task)) = (origin, task.take()) {
+    if let (Origin::Local { peers, .. }, Some(task)) = (origin, task.take()) {
         use loopflow_execution::machine::task::remote_task;
         if let Some(route) = remote_task(&task, None)? {
             let (machine, sender) = crate::lf::commands::read::peer_of(&route)?;

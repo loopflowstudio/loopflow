@@ -729,7 +729,10 @@ fn work_step2_single_writer_acceptance() {
                 work_id: work_id.clone()
             },
             ConfigLayerSource::WorkSetting { work_id: repo_work },
-            ConfigLayerSource::RepoGitConfig { repository_id },
+            ConfigLayerSource::RepoFile {
+                work_id: WorkId::parse(repository_id.as_str())
+                    .expect("repository plans have Work IDs")
+            },
             ConfigLayerSource::WorkSetting { work_id: org },
             ConfigLayerSource::PersonalGlobal {
                 work_id: WorkId::personal_root()
@@ -1103,8 +1106,8 @@ fn config_explains_the_selected_work_even_outside_its_repository() {
         .unwrap();
         assert_eq!(explained.value, Some("claude:foreign".into()));
         assert!(explained.layers.iter().any(|layer| layer.source
-            == ConfigLayerSource::RepoGitConfig {
-                repository_id: repository.clone()
+            == ConfigLayerSource::RepoFile {
+                work_id: WorkId::parse(repository.as_str()).unwrap()
             }));
     }
     assert_eq!(

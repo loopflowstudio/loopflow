@@ -8,7 +8,7 @@ use loopflow_execution::ops::{planning_sync, tracker, work};
 use loopflow_execution::repository::{discover, location};
 use loopflow_execution::runtime::block_on;
 use loopflow_execution::store::{read_existing_registry, Store};
-use loopflow_model::contract::WorkDetail;
+use loopflow_model::contract::{WorkDetail, WorkExecution};
 use loopflow_model::id::WorkId;
 use loopflow_model::plan::PlanField;
 use loopflow_storage::planning_sync::TrackerKind;
@@ -201,7 +201,7 @@ impl InventoryFilters {
 #[derive(serde::Serialize)]
 struct InventoryItem {
     task: super::task_row::TaskRow,
-    execution: Option<loopflow_model::contract::WorkState>,
+    execution: Option<WorkExecution>,
     lifecycle: Option<loopflow_storage::execution::TaskState>,
     section: loopflow_storage::execution::TaskSection,
     owner: Option<loopflow_model::durable::TaskOwner>,
@@ -675,22 +675,22 @@ pub(crate) fn retire(
     })
 }
 
-pub(crate) fn set_open(directory: &Path, address: &str, open: bool) -> Result<Option<i64>> {
+pub(crate) fn set_open(directory: &Path, address: &str, watching: bool) -> Result<WorkExecution> {
     let repo = discover(directory)?;
     let work = block_on(async {
         let store = planning_sync::planning_store().await?;
         require_work(&store, &repo.to_string(), address)
     })?;
-    let super::write::WriteResult::WorkOpen(opened_at) = (super::write::Write::WorkOpen {
+    let super::write::WriteResult::WorkOpen(execution) = (super::write::Write::WorkOpen {
         directory: directory.to_path_buf(),
         work: work.id,
-        open,
+        watching,
     })
     .run()?
     else {
-        unreachable!("work.open answers with its open time")
+        unreachable!("work.open answers with WorkExecution")
     };
-    Ok(*opened_at)
+    Ok(*execution)
 }
 
 pub(crate) fn print(work: &WorkRow, json: bool, io: &mut CommandIo<'_>) -> Result<()> {

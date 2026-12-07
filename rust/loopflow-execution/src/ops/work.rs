@@ -4,7 +4,9 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 use loopflow_model::comment::TaskComment;
-use loopflow_model::contract::{RunState, SyncStatus, WorkDetail, WorkList, WorkSpend, WorkState};
+use loopflow_model::contract::{
+    RunState, SyncStatus, WorkDetail, WorkExecution, WorkList, WorkSpend,
+};
 use loopflow_model::durable::{MemoryId, RepositoryId, TaskId};
 use loopflow_model::id::WorkId;
 use loopflow_model::plan::PlanField;
@@ -100,7 +102,7 @@ pub fn tree_in(
 #[derive(Debug)]
 pub struct InventoryRow {
     pub planning: ListedWork,
-    pub execution: Option<WorkState>,
+    pub execution: Option<WorkExecution>,
     pub lifecycle: Option<TaskState>,
     pub section: TaskSection,
     pub moving: Option<String>,
@@ -224,8 +226,9 @@ pub fn register_repository(
     store.register_repository(repo, registration, id, bind, remote)
 }
 
-pub fn set_open(store: &SqliteStore, id: &WorkId, open: bool) -> StoreResult<Option<i64>> {
-    store.set_work_open(id, open)
+pub fn set_open(store: &SqliteStore, id: &WorkId, watching: bool) -> anyhow::Result<WorkExecution> {
+    store.set_work_open(id, watching)?;
+    super::machine_state::execution(store, id)
 }
 
 pub fn retire(store: &SqliteStore, id: &WorkId, reason: &str) -> StoreResult<WorkRetirement> {

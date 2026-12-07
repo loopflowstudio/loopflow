@@ -757,11 +757,11 @@ fn exchange(
             return result;
         };
         match result {
-            Err(error) if missing_checkout(&error, repository) => {
+            Err(error) if missing_checkout(&error, &repository) => {
                 let origin = location::clone_origin(Path::new(repo)).ok_or_else(|| {
                     anyhow!("this checkout has no origin; on the hub run `lf config repo --bind {repository}` in its checkout")
                 })?;
-                client.prepare_checkout(repository, origin)?;
+                client.prepare_checkout(&repository, origin)?;
                 exchange_pages(
                     store,
                     repo,
@@ -818,7 +818,7 @@ fn exchange_pages(
     )?);
     if !sent {
         if let Some(repository) = scope.repository_id() {
-            refresh_tracker(store, client, repo, repository, hub);
+            refresh_tracker(store, client, repo, &repository, hub);
         }
     }
     Ok(skipped)
@@ -903,7 +903,7 @@ fn send(
         let applied = client.apply(request)?;
         // Show a new Task in the tracker queue before removing it from "unsent".
         if let Some(repository) = scope.repository_id() {
-            refresh_tracker(store, client, repo, repository, hub);
+            refresh_tracker(store, client, repo, &repository, hub);
         }
         store.acknowledge_plan_upload(repo, scope, hub.as_str(), sequence, &applied.not_taken)?;
         sent = true;
@@ -1002,7 +1002,7 @@ fn checkout(store: &SqliteStore, repository: &RepositoryId) -> Result<String> {
 
 fn channel(store: &SqliteStore, scope: &SyncScope) -> Result<String> {
     if let Some(repository) = scope.repository_id() {
-        checkout(store, repository)
+        checkout(store, &repository)
     } else if scope == &SyncScope::personal_root() {
         Ok(PERSONAL_CHANNEL.into())
     } else {
@@ -2037,7 +2037,7 @@ mod tests {
         let error = changes_here(&store, &unbound).unwrap_err();
         assert!(!super::missing_checkout(
             &error,
-            unbound.scope.repository_id().unwrap()
+            &unbound.scope.repository_id().unwrap()
         ));
         reject(
             error,
@@ -2112,7 +2112,7 @@ mod tests {
 
         let mut cursors = Vec::new();
         let mut client = TestHub(&hub, |hub: &SqliteStore, request: &PlanChangesRequest| {
-            assert_eq!(request.scope.repository_id(), Some(&current));
+            assert_eq!(request.scope.repository_id(), Some(current.clone()));
             cursors.push(request.since);
             changes_here(hub, request)
         });

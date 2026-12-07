@@ -3431,7 +3431,7 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(next.is_none());
-        assert_eq!(upload.scope.repository_id(), Some(repository));
+        assert_eq!(upload.scope.repository_id().as_ref(), Some(repository));
         let wire = serde_json::to_string(&upload).unwrap();
         let mut page: serde_json::Value = serde_json::from_str(&wire).unwrap();
         // The Hub sends PlanField, the portable projection of the store's WorkValue.

@@ -2059,13 +2059,11 @@ fn server_operations_match_their_lf_commands() {
         | Read::TaskFiles { .. }
         | Read::TaskFilesWatch { .. }
         | Read::MachineSelf
-        | Read::ReadyList
         // The step 4 demo compares a served Run with the store it reads.
         | Read::RunGet { .. }
         // The step 4 demo reads machine.state; Sessions carry live process evidence.
-        | Read::MachineStateGet
-        | Read::MachinesState
-        | Read::MachinesReady
+        | Read::MachineStateGet { .. }
+        | Read::MachinesState { .. }
         | Read::WorkspaceList
         | Read::DesktopPortfolio
         | Read::ConfigSettings { .. }
@@ -2163,7 +2161,7 @@ fn server_operations_match_their_lf_commands() {
                     show_ignored: false,
                 },
                 Read::MachineSelf,
-                Read::MachinesReady,
+                Read::MachinesState { status: Some(vec![loopflow_model::contract::WorkExecutionStatus::Ready]) },
                 Read::DesktopPortfolio,
                 Read::ConfigSettings {
                     directory: repo.path().to_owned(),

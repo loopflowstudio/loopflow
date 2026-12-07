@@ -12,89 +12,25 @@ fn fixture(name: &str) -> Value {
 }
 
 #[test]
-fn unreachable_machine_has_no_execution_or_attention_body() {
-    let wire = fixture("remote");
-    let mut execution = wire["overlays"][2].clone();
-    let mut attention = wire["attention"][2].clone();
+fn machine_identity_and_freshness_live_outside_the_execution_body() {
+    let wire = fixture("machine_reading");
+    let mut live = wire[0].clone();
+    assert!(serde_json::from_value::<MachineReading<MachineState>>(live.clone()).is_ok());
+    live["reading"]["value"]["machine"] = live["machine"].clone();
+    assert!(serde_json::from_value::<MachineReading<MachineState>>(live).is_err());
+
+    let mut unreachable = wire[2].clone();
     assert!(matches!(
-        serde_json::from_value::<Remote<MachineState>>(execution.clone()).unwrap(),
-        Remote::Unreachable {
+        serde_json::from_value::<MachineReading<MachineState>>(unreachable.clone())
+            .unwrap()
+            .reading,
+        MachineReadingValue::Unreachable {
             last_seen_at: Some(_),
             ..
         }
     ));
-    assert!(matches!(
-        serde_json::from_value::<Remote<ReadyList>>(attention.clone()).unwrap(),
-        Remote::Unreachable {
-            last_seen_at: None,
-            ..
-        }
-    ));
-
-    execution["value"] = wire["overlays"][0]["value"].clone();
-    attention["value"] = wire["attention"][0]["value"].clone();
-    for result in [
-        serde_json::from_value::<Remote<MachineState>>(execution).unwrap_err(),
-        serde_json::from_value::<Remote<ReadyList>>(attention).unwrap_err(),
-    ] {
-        assert!(
-            result.to_string().contains("unknown field `value`"),
-            "{result}"
-        );
-    }
-}
-
-#[test]
-fn a_reading_nests_freshness_outside_the_machine_payload() {
-    let mut overlay = fixture("machine_state");
-    assert!(serde_json::from_value::<MachineState>(overlay.clone()).is_ok());
-    overlay["revisions"] = json!({"planning": 10});
-    assert!(serde_json::from_value::<MachineState>(overlay).is_err());
-
-    let mut attention = fixture("ready_list");
-    assert!(serde_json::from_value::<ReadyList>(attention.clone()).is_ok());
-    attention["freshness"] = json!("live");
-    assert!(serde_json::from_value::<ReadyList>(attention).is_err());
-}
-
-#[test]
-fn attention_keys_identify_targets_across_readers() {
-    let list: ReadyList = serde_json::from_value(fixture("ready_list")).unwrap();
-    assert_eq!(list.items.len(), 3);
-    for item in list.items {
-        let expected = match item.kind {
-            ReadyItemKind::Checkpoint { checkpoint } => {
-                format!(
-                    "checkpoint:{}:{}",
-                    checkpoint.stop_id, checkpoint.generation
-                )
-            }
-            ReadyItemKind::LandingBlocked { landing, .. } => {
-                format!("landing:{}:{}", landing.id, landing.generation)
-            }
-            ReadyItemKind::QuotaLimit {
-                account_id, limit, ..
-            } => {
-                format!("quota:{account_id}:{limit}")
-            }
-        };
-        assert_eq!(item.key, expected);
-    }
-}
-
-#[test]
-fn a_session_handing_back_its_turn_is_not_readiness() {
-    let mut ready = fixture("ready_list");
-    ready["items"][0]["kind"] = json!({
-        "kind": "available_session",
-        "session": {
-            "id": "session_00000000000000000000000000000001",
-            "title": "Review",
-            "state": "detached",
-            "availability": "available"
-        }
-    });
-    assert!(serde_json::from_value::<ReadyList>(ready).is_err());
+    unreachable["reading"]["value"] = wire[0]["reading"]["value"].clone();
+    assert!(serde_json::from_value::<MachineReading<MachineState>>(unreachable).is_err());
 }
 
 #[test]
@@ -212,16 +148,13 @@ fn contract_session_round_trips_and_requires_keys() {
 }
 
 #[test]
-fn contract_execution_and_attention_round_trip_and_require_keys() {
+fn contract_execution_round_trips_and_requires_keys() {
     assert_contract::<MachineState>(&fixture("machine_state"));
-    assert_contract::<ReadyList>(&fixture("ready_list"));
 }
 
 #[test]
 fn contract_machine_readings_round_trip_and_require_keys() {
-    let fixture = fixture("remote");
-    assert_contract::<Vec<Remote<MachineState>>>(&fixture["overlays"]);
-    assert_contract::<Vec<Remote<ReadyList>>>(&fixture["attention"]);
+    assert_contract::<Vec<MachineReading<MachineState>>>(&fixture("machine_reading"));
 }
 
 #[test]

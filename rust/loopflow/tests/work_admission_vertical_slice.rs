@@ -147,7 +147,7 @@ fn work_show_matches_work_get_without_local_history() {
         detail.lineage[0].id,
         loopflow_model::id::WorkId::personal_root()
     );
-    assert!(detail.lineage[1].repository_id.is_some());
+    assert!(detail.lineage[1].repository.is_some());
     assert_eq!(detail.lineage.last(), Some(&detail.work));
     assert_eq!(detail.brief, "No checkout");
     let [machine] = served["spend"]["machines"].as_array().unwrap().as_slice() else {
@@ -208,13 +208,14 @@ fn work_open_close_and_spend_use_the_saved_machine_facts() {
     let state = || json_cli(path, home, &["machine", "state", "--json"]);
     let open = || json_cli(path, home, &["work", "open", "viewer", "--json"]);
     let opened = open();
-    assert!(opened.as_i64().is_some());
+    assert_eq!(opened["watching"], true);
+    assert_eq!(opened["status"], "idle");
     assert_eq!(open(), opened);
-    assert!(state()[0]["value"]["works"]
+    assert!(state()[0]["reading"]["value"]["works"]
         .as_array()
         .unwrap()
         .iter()
-        .any(|entry| entry["work_id"] == *id && entry["open"] == true));
+        .any(|entry| entry["work_id"] == *id && entry["watching"] == true));
     assert_eq!(
         json_cli(path, home, &["work", "ls", "--pinned", "--json"])[0]["task"]["id"],
         *id,
@@ -222,11 +223,13 @@ fn work_open_close_and_spend_use_the_saved_machine_facts() {
     let rendered = read(path, home, &["work", "show", "viewer"], None);
     assert!(rendered.contains("viewer · viewer"), "{rendered}");
     assert!(
-        rendered.contains("Open here with nothing running."),
+        rendered.contains("Watching here with nothing running."),
         "{rendered}"
     );
-    assert!(json_cli(path, home, &["work", "close", "viewer", "--json"]).is_null());
-    assert!(state()[0]["value"]["works"]
+    let closed = json_cli(path, home, &["work", "close", "viewer", "--json"]);
+    assert_eq!(closed["watching"], false);
+    assert_eq!(closed["status"], "idle");
+    assert!(state()[0]["reading"]["value"]["works"]
         .as_array()
         .unwrap()
         .iter()

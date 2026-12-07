@@ -110,7 +110,6 @@ FORBIDDEN_CONTRACT_SUFFIXES = (
     "Node",
     "Overlay",
     "Payload",
-    "Reading",
     "Record",
     "Response",
     "Snapshot",

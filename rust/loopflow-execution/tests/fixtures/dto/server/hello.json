@@ -1,7 +1,7 @@
 {
   "type": "hello",
-  "revision": 22,
-  "min_revision": 22,
+  "revision": 23,
+  "min_revision": 23,
   "client": {
     "kind": "desktop",
     "platform": "macos",

@@ -91,7 +91,7 @@ forward the reply.
 ```text
 $ lf machine ready
 Laptop
-  LOO-12: ship-review is waiting for your answer.
+  LOO-12 (watching): ship-review is waiting for your answer.
     lf run answer step_00000000000000000000000000000001 --generation 2 continue --work task_00000000000040008000000000000012
 mini
   LOO-15: explore is waiting for your answer.
@@ -181,7 +181,8 @@ delivery. These reads watch the `planning`, `sessions`, `graphs`, and
 - `--subscribe` watches local store revisions and shares one unfiltered
   `machine.state` stream per peer across all subscribers (including filtered
   `lf machine ready` and unfiltered `lf machine state` consumers). Disconnected
-  streams retry every five seconds. Cached checkpoints stay visible with an
+  streams retry every five seconds. Active provider waits expire on a live
+  feed at their retry time. Cached checkpoints stay visible with an
   “as of” time. Answering while their owner is offline returns `unavailable`
   and names the Machine.
 
@@ -225,10 +226,10 @@ removes the checkout, it retires the Workspace at once.
 ```text
 $ lf machine state
 Laptop
-  LOO-12 (open): Waiting at ship-review on feature.
+  LOO-12 (watching): Waiting at ship-review on feature.
   LOO-14: Checked out at /Users/you/.lf/workspaces/app-30115cfb/loo-14.
 mini: as of 14:22
-  LOO-15 (open): Waiting at explore on feature.
+  LOO-15 (watching): Waiting at explore on feature.
 
 $ lf work abandon LOO-12
 $ lf machine state

@@ -19,20 +19,21 @@ impl SyncScope {
     }
 
     pub fn repository(repository_id: RepositoryId) -> Self {
-        Self::Repository { repository_id }
+        Self::Repository {
+            work_id: WorkId::parse(repository_id.as_str()).expect("repository plans have Work IDs"),
+        }
     }
 
-    pub fn repository_id(&self) -> Option<&RepositoryId> {
+    pub fn repository_id(&self) -> Option<RepositoryId> {
         match self {
-            Self::Repository { repository_id } => Some(repository_id),
+            Self::Repository { work_id } => work_id.to_repository_id(),
             Self::PersonalRoot { .. } => None,
         }
     }
 
     pub fn channel_id(&self) -> &str {
         match self {
-            Self::Repository { repository_id } => repository_id.as_str(),
-            Self::PersonalRoot { work_id } => work_id.as_str(),
+            Self::Repository { work_id } | Self::PersonalRoot { work_id } => work_id.as_str(),
         }
     }
 }

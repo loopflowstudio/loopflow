@@ -1,5 +1,6 @@
 //! Every Work this Machine is carrying or showing, read in one snapshot.
 
+use loopflow_model::contract::Checkpoint;
 use loopflow_model::durable::TaskId;
 use loopflow_model::id::{RunId, RunStepId};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -138,11 +139,25 @@ impl SqliteStore {
             .collect()
     }
 
+    pub fn work_execution_facts(&self, work: TaskId) -> StoreResult<(WorkFacts, Vec<Checkpoint>)> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.savepoint()?;
+        let facts = work_facts_in(&tx, work)?;
+        let checkpoints = match &facts.standing {
+            Some((run, _)) => super::runs::waiting_checkpoints_in(&tx, Some(run))?
+                .into_iter()
+                .map(|waiting| waiting.checkpoint)
+                .collect(),
+            None => Vec::new(),
+        };
+        Ok((facts, checkpoints))
+    }
+
     /// `also` adds Works known to the caller, such as those with a live Session.
     pub fn machine_facts(&self, also: &[TaskId]) -> StoreResult<MachineFacts> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.savepoint()?;
-        let checkpoints = super::runs::waiting_checkpoints_in(&tx)?;
+        let checkpoints = super::runs::waiting_checkpoints_in(&tx, None)?;
         let works = tx
             .prepare_cached(
                 "SELECT task_id FROM runs WHERE ended_at IS NULL AND is_primary=1

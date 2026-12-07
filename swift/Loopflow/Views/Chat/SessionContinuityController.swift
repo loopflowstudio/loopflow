@@ -25,6 +25,8 @@ public final class SessionContinuityController {
     @ObservationIgnored private var reader: Task<Void, Never>?
     @ObservationIgnored private var scheduled: Task<Void, Never>?
     @ObservationIgnored private var saving: Task<Void, any Error>?
+    @ObservationIgnored private var transcriptBeforeWatch: Date?
+    @ObservationIgnored private var receivedBaseline = false
     @ObservationIgnored private var readingRevision = 0
     @ObservationIgnored private var editRevision = 0
     @ObservationIgnored private var dirty: Bool
@@ -48,6 +50,10 @@ public final class SessionContinuityController {
 
     public func start() {
         guard reader == nil, let stream = try? query.subscribeSessionContinuity(session: session, task: route) else { return }
+        // Start before the host applies its first fresh tail. The two watches
+        // may deliver in either order, so their current timestamps can't race.
+        transcriptBeforeWatch = model?.receivedAt
+        receivedBaseline = false
         reader = Task { [weak self] in
             do {
                 for try await bytes in stream.lines {
@@ -76,6 +82,11 @@ public final class SessionContinuityController {
     /// Blur or handoff can send a pending edit without waiting for the debounce.
     public func flushDraft() async throws {
         try await savePendingDraft()
+    }
+
+    func composerBlurred() {
+        guard remoteDraft == nil else { return }
+        Task { [weak self] in try? await self?.flushDraft() }
     }
 
     private func savePendingDraft(duringHandoff: Bool = false) async throws {
@@ -139,6 +150,12 @@ public final class SessionContinuityController {
         let previous = continuity
         continuity = next
         if let next {
+            let remoteHandoff = next.handoff.flatMap { $0.from.id == seat.id ? nil : $0 }
+            let shouldFollow = remoteHandoff.map { handoff in
+                receivedBaseline || transcriptBeforeWatch.map { handoff.recordedAt > $0 } ?? true
+            } ?? false
+            model?.applyReadingHandoff(remoteHandoff, follow: shouldFollow)
+            receivedBaseline = true
             let ownsDraft = next.draft?.holder.id == seat.id
             if heldDraft, let draft = next.draft, draft.holder.id != seat.id {
                 model?.replaceDraftFromContinuity("")

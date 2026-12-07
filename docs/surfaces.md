@@ -745,7 +745,8 @@ Suppose you are reading `LOO-12` in Desktop's **Chat** pane and have typed half
 a steer before stepping away from your desk. Press `h` (outside the composer) or
 click **Continue on iPhone** in the toolbar. Desktop flushes your draft to the
 Session's owning Machine, records the bottom-most visible transcript item, and
-confirms the Session keeps running untouched.
+confirms the position was saved and the Session keeps running untouched. If
+there's no visible transcript item yet, the handoff button is disabled.
 
 Open `LOO-12` on your iPhone and **Session** stays in Chat:
 
@@ -758,8 +759,9 @@ Mac is drafting (38 chars) · Continue here
 ```
 
 Tap **Continue here** to move the draft into the phone's composer and clear it
-on the Mac. Going the other way works the same: tap **Continue on Mac** in the
-iPhone toolbar and pick up in Desktop's Chat pane. Neither direction attaches a
+on the Mac. If the phone's composer already has text, confirm before replacing
+it. Going the other way works the same: tap **Continue on Mac** in the iPhone
+toolbar and pick up in Desktop's Chat pane. Neither direction attaches a
 terminal, shifts terminal focus, or resizes the held PTY.
 
 - **One held draft per Session.** Drafting in Chat syncs to the owning Machine

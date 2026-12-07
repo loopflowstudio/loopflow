@@ -74,6 +74,7 @@ public struct SessionChatView: View {
     @Environment(\.openURL) private var openURL
     @State private var position = ScrollPosition(idType: ChatTimelineProjection.Row.ID.self)
     @State private var visible: Set<ChatTimelineProjection.Row.ID> = []
+    @State private var visibleReads: Set<ChatItemKey> = []
     @State private var userScrolling = false
 
     public init(
@@ -102,6 +103,12 @@ public struct SessionChatView: View {
             if let waitingInTerminal, model.lastReadSucceeded {
                 banner("Waiting in terminal", sentence: waitingInTerminal) {
                     Button("Open TUI", action: actions.openTerminal)
+                        .buttonStyle(LoopflowButtonStyle())
+                }
+            }
+            if let notice = model.continuityNotice {
+                banner("Chat continuity", sentence: notice) {
+                    Button("Dismiss", action: model.dismissContinuityNotice)
                         .buttonStyle(LoopflowButtonStyle())
                 }
             }
@@ -163,22 +170,46 @@ public struct SessionChatView: View {
 
     private var toolbar: some View {
         @Bindable var model = model
-        return HStack(spacing: Spacing.md) {
-            Text("Transcript")
-                .font(Typography.textStrong)
-                .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 0)
-            Picker("Transcript detail", selection: $model.density) {
-                ForEach(ChatDensity.allCases, id: \.self) { density in
-                    Text(verbatim: density.rawValue).tag(density)
-                }
+        let density = Picker("Transcript detail", selection: $model.density) {
+            ForEach(ChatDensity.allCases, id: \.self) { density in
+                Text(verbatim: density.rawValue).tag(density)
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
+        let layout = ViewThatFits(in: .horizontal) {
+            HStack(spacing: Spacing.md) {
+                toolbarTitle.fixedSize()
+                Spacer(minLength: 0)
+                handoffButton()
+                density
+            }
+            HStack(spacing: Spacing.sm) {
+                handoffButton()
+                Spacer(minLength: 0)
+                density
+            }
+        }
+        return layout.padding(.horizontal, Spacing.md).padding(.vertical, Spacing.xs)
+    }
+
+    private var toolbarTitle: some View {
+        Text("Transcript")
+            .font(Typography.textStrong)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    @ViewBuilder
+    private func handoffButton() -> some View {
+        if let destination = model.handoffDestination {
+            Button("Continue on \(destination)") {
+                Task { await model.handoffReading() }
+            }
+            .buttonStyle(LoopflowButtonStyle())
+            .disabled(!model.canHandoffReading)
             .fixedSize()
         }
-        .padding(.horizontal, Spacing.md)
-        .padding(.vertical, Spacing.xs)
     }
 
     @ViewBuilder
@@ -190,6 +221,10 @@ public struct SessionChatView: View {
                     : "Send a message or wait for the next reply."
                 StateView(title, sentence: next) {
                     if value.hasOlder { loadEarlier }
+                }
+                if let digest = model.catchUpDigest, digest.activity == .outsideWindow {
+                    ChatContinuityRule(digest.label, dismiss: { model.setCatchUpDigest(nil) })
+                        .padding(.horizontal, Spacing.lg)
                 }
             } else if case .factsOnly(let reason, let count) = value.source {
                 let title = count == 1 ? "1 recorded turn" : "\(count) recorded turns"
@@ -217,7 +252,9 @@ public struct SessionChatView: View {
                 if hasOlder { loadEarlier }
                 ForEach(model.timeline.rows) { row in
                     ChatTimelineRowView(row: row, turn: model.timeline.turns[row.turnIndex],
-                                        referencePrefixes: referencePrefixes, loadMore: actions.loadMore, model: model)
+                                        referencePrefixes: referencePrefixes, loadMore: actions.loadMore, model: model,
+                                        readVisibility: updateReadVisibility)
+                        .id(row.id)
                 }
             }
             .scrollTargetLayout()
@@ -228,6 +265,14 @@ public struct SessionChatView: View {
         .scrollPosition($position, anchor: .top)
         .onScrollTargetVisibilityChange(idType: ChatTimelineProjection.Row.ID.self, threshold: 0.01) {
             visible = Set($0)
+        }
+        .onChange(of: bottomVisibleKey, initial: true) { _, key in model.lastVisibleKey = key }
+        .task(id: model.continuityScrollTarget) { [target = model.continuityScrollTarget] in
+            // The rule and its target are installed by the same view update.
+            // Scroll after that update, not from its synchronous change callback.
+            guard let target, !Task.isCancelled, target == model.continuityScrollTarget else { return }
+            model.followContinuity(to: target)
+            position.scrollTo(id: target, anchor: .top)
         }
         .onScrollPhaseChange { _, phase, context in
             switch phase {
@@ -268,6 +313,20 @@ public struct SessionChatView: View {
                 .padding(Spacing.sm)
             }
         }
+    }
+
+    private var bottomVisibleKey: ChatItemKey? {
+        visible.compactMap { model.timeline.indexByID[$0] }.sorted(by: >).lazy.compactMap { index in
+            let row = model.timeline.rows[index]
+            if case .reads(let cluster) = row.content, model.isExpanded(cluster) {
+                return cluster.items.last { visibleReads.contains($0.key) }?.key ?? cluster.id
+            }
+            return row.lastItemKey
+        }.first
+    }
+
+    private func updateReadVisibility(_ key: ChatItemKey, _ isVisible: Bool) {
+        if isVisible { visibleReads.insert(key) } else { visibleReads.remove(key) }
     }
 
     private func jumpToQuote(_ key: ChatItemKey) {

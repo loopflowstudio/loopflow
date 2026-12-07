@@ -83,8 +83,15 @@ public final class SessionChatModel {
     private(set) var stash: ChatDraft?
     public private(set) var submissions: [Submission] = []
     @ObservationIgnored fileprivate weak var delivery: SteerDeliverySubscriptions?
-    @ObservationIgnored weak var continuityController: SessionContinuityController?
+    weak var continuityController: SessionContinuityController?
     @ObservationIgnored private var applyingContinuityDraft = false
+
+    private(set) var readingHandoff: SessionReadingHandoff?
+    public private(set) var catchUpDigest: ChatCatchUpDigest?
+    private(set) var continuityNotice: String?
+    var lastVisibleKey: ChatItemKey?
+    private var followHandoff = false
+    private var followDigest = false
 
     private(set) var timeline = ChatTimelineProjection()
     private(set) var timelineRevision = UUID()
@@ -142,8 +149,88 @@ public final class SessionChatModel {
         applyingContinuityDraft = false
     }
 
+    var remoteDraft: SessionDraft? {
+        guard continuityController?.isAvailable == true else { return nil }
+        return continuityController?.remoteDraft
+    }
+
+    var handoffDestination: String? {
+        guard let controller = continuityController, controller.isAvailable else { return nil }
+        return controller.seat.device == "Mac" ? "iPhone" : "Mac"
+    }
+
+    public var canHandoffReading: Bool {
+        guard handoffDestination != nil, continuityController?.isTransferring == false,
+              let lastVisibleKey else { return false }
+        return presentKeys.contains(lastVisibleKey)
+    }
+
+    public func handoffReading() async {
+        guard canHandoffReading, let key = lastVisibleKey, let destination = handoffDestination,
+              let controller = continuityController else { return }
+        do {
+            try await controller.handoffReading(at: key)
+            continuityNotice = "Reading position saved for \(destination). This Session keeps running here."
+        } catch {
+            continuityNotice = "Reading handoff not confirmed. \(error.localizedDescription)"
+        }
+    }
+
+    func claimDraft(from holder: ContinuitySeat) async {
+        guard remoteDraft?.holder == holder, let controller = continuityController else { return }
+        do {
+            try await controller.claimDraft()
+        } catch {
+            continuityNotice = "Draft transfer not confirmed. \(error.localizedDescription)"
+        }
+    }
+
+    func dismissContinuityNotice() { continuityNotice = nil }
+
+    func applyReadingHandoff(_ handoff: SessionReadingHandoff?, follow: Bool) {
+        guard handoff != readingHandoff else { return }
+        readingHandoff = handoff
+        followHandoff = handoff != nil && follow
+        projectTimeline()
+    }
+
+    public func setCatchUpDigest(_ digest: ChatCatchUpDigest?) {
+        guard digest != catchUpDigest else { return }
+        catchUpDigest = digest
+        followDigest = digest != nil
+        projectTimeline()
+    }
+
+    var continuityScrollTarget: ChatTimelineProjection.Row.ID? {
+        // A watch can report a handoff before the live tail returns. Wait for
+        // that tail so the gap digest and handoff resolve against the same rows.
+        guard reading.current != nil else { return nil }
+        if followHandoff, let key = readingHandoff?.lastReadKey, timeline.indexByID[.handoffRule(key)] != nil {
+            return .handoffRule(key)
+        }
+        if followDigest, let key = catchUpDigest?.anchor, timeline.indexByID[.catchUpDigest(key)] != nil {
+            return .catchUpDigest(key)
+        }
+        return nil
+    }
+
+    func followContinuity(to target: ChatTimelineProjection.Row.ID) {
+        guard target == continuityScrollTarget else { return }
+        switch target {
+        case .handoffRule(let key):
+            followHandoff = false
+            lastSeenKey = key
+        case .catchUpDigest(let key):
+            lastSeenKey = presentKeys.contains(key) ? key : nil
+        default: return
+        }
+        followDigest = false
+        setFollowingLatest(false)
+    }
+
     private func projectTimeline() {
-        timeline = ChatTimelineProjection(turns: reading.value?.turns ?? [], density: density)
+        timeline = ChatTimelineProjection(turns: reading.value?.turns ?? [], density: density,
+                                          handoff: readingHandoff, digest: catchUpDigest)
         timelineRevision = UUID()
         if let focusedTurn, timeline.anchor(for: focusedTurn) == nil { self.focusedTurn = nil }
     }
@@ -270,7 +357,7 @@ public final class SessionChatModel {
         }
         for row in timeline.rows where row.turnIndex == index {
             switch row.content {
-            case .seam: break
+            case .seam, .handoffRule, .catchUpDigest: break
             case .item(let item): collect(item)
             case .reads(let cluster):
                 reads.append(cluster)

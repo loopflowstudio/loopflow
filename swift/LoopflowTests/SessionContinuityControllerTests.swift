@@ -61,6 +61,40 @@ struct SessionContinuityControllerTests {
         #expect(phone.model.draft.isEmpty)
     }
 
+    @Test func openingUsesThePreWatchReceiptTimeAndLiveChangesFollowOnlyOnce() async throws {
+        let machine = ContinuityMachine()
+        let mac = machine.chat("Mac")
+        defer { mac.controller.stop() }
+        try await until { mac.controller.isAvailable }
+        let key = ChatItemKey(sourceGen: "a", recordLocator: "line:2", partOrdinal: 1)
+        let item = ChatItem(key: key, content: .message(body: ChatText("Visible")))
+        let turn = ChatTurn(key: key, conversation: ChatConversation(harness: "codex", agentSessionID: "a"),
+                            state: .ended, items: [item])
+        let transcript = Reading.available(ChatTranscript(source: .read, turns: [turn]))
+        try await mac.controller.handoffReading(at: key) // 1.002 seconds
+        #expect(mac.model.readingHandoff == nil)
+
+        let opening = machine.chat("iPhone", receivedAt: Date(timeIntervalSince1970: 1.001))
+        defer { opening.controller.stop() }
+        opening.model.apply(transcript, receivedAt: Date())
+        try await until { opening.controller.isAvailable }
+        #expect(opening.model.continuityScrollTarget == .handoffRule(key))
+
+        let later = machine.chat("another install", receivedAt: Date())
+        defer { later.controller.stop() }
+        later.model.apply(transcript)
+        try await until { later.controller.isAvailable }
+        #expect(later.model.readingHandoff?.lastReadKey == key)
+        #expect(later.model.continuityScrollTarget == nil)
+        opening.model.followContinuity(to: .handoffRule(key))
+        try machine.restart() // Same handoff with a new continuity frame.
+        #expect(opening.model.continuityScrollTarget == nil)
+
+        try await mac.controller.handoffReading(at: key)
+        try await until { later.model.continuityScrollTarget == .handoffRule(key) }
+        #expect(opening.model.continuityScrollTarget == .handoffRule(key))
+    }
+
     @Test func aLostClaimReplyRecoversOnceFromTheNewHolderReading() async throws {
         let machine = ContinuityMachine()
         let mac = machine.chat("Mac")
@@ -122,7 +156,7 @@ struct SessionContinuityControllerTests {
 /// Only the control-connection side effects are faked. Requests still traverse
 /// RegistryQuery, and watch frames and replies decode through the real contracts.
 @MainActor
-private final class ContinuityMachine {
+final class ContinuityMachine {
     private let session = "session_00000000000000000000000000000001"
     private let route = "LOO-12"
     private var streams: [AsyncThrowingStream<Data, any Error>.Continuation] = []
@@ -134,8 +168,9 @@ private final class ContinuityMachine {
     private(set) var claims: [ContinuitySeat] = []
     var saveGate: AsyncStream<Void>?
     var loseNextClaim = false
+    private var handedOffAt = 1001
 
-    func chat(_ device: String) -> (model: SessionChatModel, controller: SessionContinuityController) {
+    func chat(_ device: String, receivedAt: Date? = nil) -> (model: SessionChatModel, controller: SessionContinuityController) {
         let stream = AsyncThrowingStream<Data, any Error>.makeStream()
         streams.append(stream.continuation)
         let read = ServedRead.sessionContinuity(session: session, task: route)
@@ -150,7 +185,7 @@ private final class ContinuityMachine {
             throw RegistryQueryError("No CLI")
         }
         let model = SessionChatModel()
-        model.apply(.available(ChatTranscript(source: .read)))
+        model.apply(.available(ChatTranscript(source: .read)), receivedAt: receivedAt)
         let controller = SessionContinuityController(model: model, query: query, session: session, task: route,
                                                      seat: ContinuitySeat(id: device, device: device))
         controller.start()
@@ -196,6 +231,7 @@ private final class ContinuityMachine {
             #expect(id == session && task == route)
             handoffSeat = seat
             handoffKey = key
+            handedOffAt += 1
         default:
             Issue.record("Non-continuity operation on the Chat control connection")
             throw RegistryQueryError("Unexpected operation")
@@ -210,7 +246,7 @@ private final class ContinuityMachine {
         } as Any? ?? NSNull()
         let handoff: Any
         if let key = handoffKey, let seat = handoffSeat {
-            handoff = ["from": ["id": seat.id, "device": seat.device], "handed_off_at": 1002, "last_read_key":
+            handoff = ["from": ["id": seat.id, "device": seat.device], "handed_off_at": handedOffAt, "last_read_key":
                 ["source_gen": key.sourceGen, "record_locator": key.recordLocator, "part_ordinal": key.partOrdinal]]
         } else {
             handoff = NSNull()

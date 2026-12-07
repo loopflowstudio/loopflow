@@ -64,7 +64,7 @@ struct ChatFindState {
         guard !query.isEmpty else { return result }
         for row in rows {
             switch row.content {
-            case .seam: continue
+            case .seam, .handoffRule, .catchUpDigest: continue
             case .item(let item): search(item, row: row.id)
             case .reads(let cluster):
                 for item in cluster.items { search(item, row: row.id) }

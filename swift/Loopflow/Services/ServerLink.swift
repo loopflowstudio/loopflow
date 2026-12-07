@@ -44,6 +44,7 @@ public actor ServerLink {
     private var pending: [String: CheckedContinuation<ServerAnswer, any Error>] = [:]
     private var subscriptions: [String: ServerSubscription] = [:]
     private var failure: (any Error)?
+    private var closeAction: (@Sendable () -> Void)?
     private var unansweredReads = 0
 
     /// How long the server has to welcome a connection or admit a ticket.
@@ -109,6 +110,13 @@ public actor ServerLink {
     }
 
     public var isClosed: Bool { failure != nil }
+
+    /// Observe this control connection itself, before its subscriptions recover.
+    /// A connection that has already ended rejects the observation.
+    public func onClose(_ action: @escaping @Sendable () -> Void) throws {
+        if let failure { throw failure }
+        closeAction = action
+    }
 
     /// What a window says of a reading from this server that this build can't
     /// decode: the two are different builds, and the sentence names both.
@@ -485,6 +493,8 @@ public actor ServerLink {
     private func fail(_ error: any Error, resumable: Bool) {
         guard failure == nil else { return }
         failure = error
+        closeAction?()
+        closeAction = nil
         order = ServerMessageOrder()
         let (waiting, watching) = (pending.values, subscriptions.values)
         pending = [:]

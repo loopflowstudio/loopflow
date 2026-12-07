@@ -369,13 +369,14 @@ public final class SessionTranscriptStream {
     }
 }
 
-/// Keep Chat models across pane switches, with one live transcript per paired Machine.
+/// Keep Chat models across pane switches. Only the deck and the top sheet page stream.
 @MainActor
+@Observable
 public final class SessionChats {
     private let client: RemoteMobileClient
     private let cache: SessionTranscriptCache
-    private var streams: [String: SessionTranscriptStream] = [:]
-    private var selected: SessionTranscriptStream?
+    @ObservationIgnored private var streams: [String: SessionTranscriptStream] = [:]
+    private var shown: [SessionTranscriptStream] = []
     private var foreground = false
 
     public convenience init(client: RemoteMobileClient) {
@@ -394,22 +395,48 @@ public final class SessionChats {
         return stream
     }
 
-    public func select(_ stream: SessionTranscriptStream?) {
-        guard selected !== stream else { return }
-        selected?.suspend()
-        selected = stream
-        if foreground { selected?.resume() }
+    public func show(deck: SessionTranscriptStream?, sheet: SessionTranscriptStream?) {
+        let next = [deck, sheet === deck ? nil : sheet].compactMap { $0 }
+        if foreground {
+            for stream in shown where !next.contains(where: { $0 === stream }) { stream.suspend() }
+            for stream in next where !shown.contains(where: { $0 === stream }) { stream.resume() }
+        }
+        shown = next
     }
 
     public func setForeground(_ foreground: Bool) {
         guard self.foreground != foreground else { return }
         self.foreground = foreground
-        if foreground { selected?.resume() } else { selected?.suspend() }
+        for stream in shown {
+            if foreground { stream.resume() } else { stream.suspend() }
+        }
+    }
+
+    public func retryUnavailable() {
+        for stream in shown where !stream.isLive { stream.retry() }
+    }
+
+    /// Overview is a read of already shown streams, never a reason to start one.
+    public func liveSnippet(for sessionID: String) -> SessionOverviewCard.Snippet {
+        guard let stream = shown.first(where: { $0.sessionID == sessionID }), stream.isLive,
+              let text = stream.model.reading.current?.overviewSnippet else { return .none }
+        return .live(text)
+    }
+
+    public func cachedSnippet(for sessionID: String) async -> SessionOverviewCard.Snippet {
+        let cache = self.cache
+        return await Task.detached(priority: .utility) {
+            guard let saved = cache.loadTail(sessionID), saved.page.sessionId == sessionID else { return .none }
+            var window = SessionTranscriptWindow(earlierLimit: 0, expansionBytes: 0)
+            window.replaceTail(saved.page)
+            guard let text = window.transcript?.overviewSnippet else { return .none }
+            return .cached(text, asOf: saved.receivedAt)
+        }.value
     }
 
     public func forget() throws {
         for stream in streams.values { stream.forget() }
-        selected = nil
+        shown = []
         streams.removeAll()
         try cache.forget()
     }

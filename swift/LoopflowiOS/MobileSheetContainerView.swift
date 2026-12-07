@@ -1,0 +1,66 @@
+import Loopflow
+import LoopflowMobile
+import SwiftUI
+
+/// Only the header can dismiss by dragging. Content keeps its native scroll
+/// and text-selection gestures, even when the sheet is already at the top.
+struct MobileSheetContainerView<Content: View>: View {
+    let stack: MobileSheetStack
+    @ViewBuilder let content: (MobileSheetStack.Page) -> Content
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let page = stack.top {
+                header(page)
+                Divider()
+                content(page)
+                    .id(page)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .background(theme.palette.background)
+        .presentationDragIndicator(.hidden)
+        .interactiveDismissDisabled()
+    }
+
+    private func header(_ page: MobileSheetStack.Page) -> some View {
+        HStack(spacing: Spacing.sm) {
+            if stack.canGoBack {
+                Button("Back", systemImage: "chevron.left", action: stack.pop)
+                    .labelStyle(.iconOnly)
+                    .frame(minWidth: HitTarget.touch, minHeight: HitTarget.touch)
+            }
+            Text(page.title)
+                .font(Typography.textStrong)
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityAddTraits(.isHeader)
+            if case .diff(let path) = page {
+                Button("Whole file") { stack.push(.file(path: path)) }
+                    .buttonStyle(LoopflowButtonStyle())
+            }
+            Button("Close", systemImage: "xmark", action: stack.dismissAll)
+                .labelStyle(.iconOnly)
+                .frame(minWidth: HitTarget.touch, minHeight: HitTarget.touch)
+        }
+        .padding(.horizontal, Spacing.md)
+        .frame(minHeight: HitTarget.touch)
+        .contentShape(Rectangle())
+        .simultaneousGesture(DragGesture().onEnded { drag in
+            let distance = drag.translation
+            if distance.height > 40 && distance.height > abs(distance.width) { stack.dismissAll() }
+        })
+    }
+}
+
+private extension MobileSheetStack.Page {
+    var title: String {
+        switch self {
+        case .fileReference(let path), .file(let path), .diff(let path), .directory(let path):
+            (path as NSString).lastPathComponent
+        case .headlessSessions: "Headless Sessions"
+        case .headlessSession(let session): session.title
+        }
+    }
+}

@@ -5,36 +5,37 @@ import LoopflowMobile
 
 /// The app's root: the paired Machine's Tasks in that Machine's theme, or pairing in Loopflow's.
 struct MachineConnectionView: View {
-    @State private var savedMachine: SavedMachine?
+    @State private var client: RemoteMobileClient?
     @State private var changingAddress = false
     @State private var error: String?
     @State private var machineTheme = MachineTheme()
+    @State private var keyboard = HardwareKeyboardObserver()
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         let theme = machineTheme.theme(dark: colorScheme == .dark)
         Group {
-            if let savedMachine {
-                TaskListView(client: RemoteMobileClient(savedMachine: savedMachine),
+            if let client {
+                MobileDeckView(client: client,
                     machineTheme: machineTheme, onForget: forget, onChangeAddress: { changingAddress = true })
-                    .id(savedMachine.endpoint)
+                    .id(client.savedMachine.endpoint)
             } else {
-                MachineAddressView(replacing: nil) { savedMachine = $0 }
+                MachineAddressView(replacing: nil) { client = RemoteMobileClient(savedMachine: $0) }
             }
         }
         .sheet(isPresented: $changingAddress) {
-            if let savedMachine {
+            if let savedMachine = client?.savedMachine {
                 MachineAddressView(replacing: savedMachine) { replacement in
-                    self.savedMachine = replacement
+                    client = RemoteMobileClient(savedMachine: replacement)
                     changingAddress = false
                 }
             }
         }
         .task {
-            do { savedMachine = try MachineKeychain.load() }
+            do { client = try MachineKeychain.load().map(RemoteMobileClient.init(savedMachine:)) }
             catch { self.error = error.localizedDescription }
         }
-        .onChange(of: savedMachine?.machineID, initial: true) { _, id in machineTheme.show(machineID: id) }
+        .onChange(of: client?.savedMachine.machineID, initial: true) { _, id in machineTheme.show(machineID: id) }
         .alert("Machine connection", isPresented: Binding(
             get: { error != nil },
             set: { if !$0 { error = nil } }
@@ -43,13 +44,14 @@ struct MachineConnectionView: View {
         } message: { Text(error ?? "") }
         .environment(\.theme, theme)
         .environment(\.palette, theme.palette)
+        .environment(\.hardwareKeyboardConnected, keyboard.connected)
         .environment(\.colorScheme, theme.colorScheme)
     }
 
     private func forget() {
         do {
             try MachineKeychain.forget()
-            savedMachine = nil
+            client = nil
         } catch { self.error = error.localizedDescription }
     }
 }

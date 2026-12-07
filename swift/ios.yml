@@ -27,6 +27,7 @@ targets:
       - sdk: Metal.framework
       - sdk: QuartzCore.framework
       - sdk: CoreText.framework
+      - sdk: GameController.framework
       - sdk: IOSurface.framework
       - sdk: libc++.tbd
     postBuildScripts:

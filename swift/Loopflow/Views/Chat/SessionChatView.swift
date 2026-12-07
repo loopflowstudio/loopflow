@@ -68,7 +68,9 @@ public struct SessionChatView: View {
     let waitingInTerminal: String?
     let referencePrefixes: Set<String>
     let hostSession: TranscriptSession?
+    let link: PendingChanges.Link
 
+    @Environment(\.hardwareKeyboardConnected) private var hardwareKeyboardConnected
     @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.copyText) private var copyText
@@ -83,13 +85,15 @@ public struct SessionChatView: View {
         actions: SessionChatActions,
         session: TranscriptSession? = nil,
         waitingInTerminal: String? = nil,
-        referencePrefixes: Set<String> = []
+        referencePrefixes: Set<String> = [],
+        link: PendingChanges.Link = .connected
     ) {
         self.model = model
         self.actions = actions
         self.hostSession = session
         self.waitingInTerminal = waitingInTerminal
         self.referencePrefixes = referencePrefixes
+        self.link = link
     }
 
     public var body: some View {
@@ -100,8 +104,8 @@ public struct SessionChatView: View {
                 ChatFindBar(model: model, label: find.label)
                 Divider()
             }
-            if let reason = model.reading.failure, model.reading.value != nil {
-                banner(staleTitle, sentence: reason) { retry }
+            if link == .connected, let reason = model.reading.failure, model.reading.value != nil {
+                banner(Self.staleTitle(for: model, session: session), sentence: reason) { retry }
             }
             if let waitingInTerminal, let openTerminal = actions.openTerminal,
                model.lastReadSucceeded, session?.isHeadless != true {
@@ -119,14 +123,15 @@ public struct SessionChatView: View {
             transcript
             Divider()
             ChatComposerView(model: model, isReadOnly: session?.isEndedHeadless == true,
-                             actions: actions, jumpToQuote: jumpToQuote)
+                             actions: actions, jumpToQuote: jumpToQuote, canSend: link == .connected)
         }
         .overlay(alignment: .top) {
             if model.commandListOpen {
-                ChatCommandList(commands: actions.commands(), close: model.closeCommandList)
+                ChatCommandList(commands: model.platformReadingCommands + actions.commands(), close: model.closeCommandList)
                     .padding(Spacing.md)
             }
         }
+        .chatReadingShortcuts(model: model)
         .task(id: FindScan(query: model.find?.query, revision: model.timelineRevision, prefixes: referencePrefixes)) {
             await model.refreshFind(referencePrefixes: referencePrefixes)
         }
@@ -143,7 +148,7 @@ public struct SessionChatView: View {
             if following { position.scrollTo(edge: .bottom) }
         }
         .onKeyPress(.escape) {
-            model.dismissReadingLayer() ? .handled : .ignored
+            hardwareKeyboardConnected && model.dismissReadingLayer() ? .handled : .ignored
         }
         .task(id: model.flashedQuote) {
             guard model.flashedQuote != nil else { return }
@@ -273,7 +278,7 @@ public struct SessionChatView: View {
             } else {
                 timeline(hasOlder: value.hasOlder)
             }
-        } else if let reason = model.reading.failure {
+        } else if link == .connected, let reason = model.reading.failure {
             StateView("Transcript unreadable", sentence: reason) { retry }
         } else {
             StateView("Reading transcript")
@@ -302,6 +307,10 @@ public struct SessionChatView: View {
             .scrollTargetLayout()
             .padding(.horizontal, Spacing.lg)
             .padding(.vertical, Spacing.md)
+        }
+        .chatTranscriptInteraction {
+            userScrolling = false
+            model.setFollowingLatest(false)
         }
         .defaultScrollAnchor(.bottom, for: .initialOffset)
         .scrollPosition($position, anchor: .top)
@@ -436,9 +445,10 @@ public struct SessionChatView: View {
             .buttonStyle(LoopflowButtonStyle())
     }
 
-    private var staleTitle: String {
+    @MainActor
+    public static func staleTitle(for model: SessionChatModel, session: TranscriptSession? = nil) -> String {
         let time = model.receivedAt?.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits))
-        if session?.isEndedHeadless == true {
+        if (model.session ?? session)?.isEndedHeadless == true {
             return time.map { "As of \($0)" } ?? "Last good reading"
         }
         if model.reading.value?.turns.last?.state == .running {

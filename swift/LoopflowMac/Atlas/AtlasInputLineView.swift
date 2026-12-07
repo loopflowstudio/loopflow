@@ -90,10 +90,11 @@ struct AtlasInputLineView: View {
     var workspaceSession: (AtlasTreeProjection.SessionAddress, String)? = nil
 
     @Environment(\.palette) private var palette
-    @State private var composer = AtlasComposer()
     @State private var steerOverride: AtlasInputTarget?
     @State private var preview: SteerReaders?
     @State private var previewedTarget: SteerTarget?
+
+    private var composer: AtlasComposer { store.composer(for: selection) }
 
     var body: some View {
         let checkpoint = checkpointTarget

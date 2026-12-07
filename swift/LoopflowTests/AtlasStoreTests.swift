@@ -192,6 +192,40 @@ struct AtlasStoreTests {
         }
     }
 
+    @Test(.timeLimit(.minutes(1)))
+    func firstOpenLearnsItsOwnerWhenACachedOpenReportTurnsLive() async throws {
+        let fixture = try AtlasFixtureTransport()
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let seed = await fixture.snapshot()
+        try seedAtlasCache(seed, in: directory)
+        let initial = try #require(seed.machines.values.first { $0.machine?.label == "Laptop" }?.state)
+        let owner = try #require(initial.machine.id)
+        let work = try #require(initial.works.first?.workId)
+        let opened = try state(initial, open: true, at: initial.observedAt + 1)
+        let closed = try state(initial, open: false, at: initial.observedAt + 2)
+        await fixture.handleOpenWrites { _, _, _ in opened.observedAt }
+        let store = AtlasStore(transport: fixture, directory: directory)
+
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask { await store.observe() }
+            defer { group.cancelAll() }
+            try await awaitAtlasChange { store.isLive(owner) }
+            let opening = try #require(store.open(work))
+            await opening.value
+            #expect(store.openWork.contains(work))
+
+            await fixture.publishState(.cached(at: opened.observedAt, value: opened), to: owner)
+            try await awaitAtlasChange { !store.isLive(owner) && store.machines[owner]?.state == opened }
+            await fixture.publishState(.live(value: opened), to: owner)
+            try await awaitAtlasChange { store.isLive(owner) }
+
+            await fixture.publishState(.cached(at: closed.observedAt, value: closed), to: owner)
+            try await awaitAtlasChange { store.machines[owner]?.state == closed }
+            #expect(!store.openWork.contains(work))
+        }
+    }
+
     private func state(_ state: MachineState, open: Bool, at: Int64) throws -> MachineState {
         let data = try JSONEncoder().encode(state)
         var fields = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])

@@ -21,7 +21,8 @@ final class AtlasStore {
     private var confirmedOpen: [WorkId: Set<String>] = [:]
     private var pendingOpen: [WorkId: OpenChange] = [:]
     private var projectionGeneration = 0
-    private var navigationGeneration = 0
+    private(set) var navigationGeneration = 0
+    @ObservationIgnored private var composers: [AtlasSelection: AtlasComposer] = [:]
     let notices = NoticeCenter()
 
     private struct OpenChange {
@@ -95,6 +96,18 @@ final class AtlasStore {
         navigationGeneration += 1
         self.canvas = canvas
         if case .page(let selection) = canvas { preferences.selection = selection }
+    }
+
+    func composer(for selection: AtlasSelection) -> AtlasComposer {
+        if let composer = composers[selection] { return composer }
+        let composer = AtlasComposer()
+        composers[selection] = composer
+        return composer
+    }
+
+    var selectedOpenWork: WorkId? {
+        guard case .page(.work(let id)) = canvas, openWork.contains(id) else { return nil }
+        return id
     }
 
     var openWork: Set<WorkId> {
@@ -406,9 +419,11 @@ final class AtlasStore {
             let before = confirmedOpen[work] ?? []
             let after = open[work] ?? []
             let transitioned = !fresh.intersection(before.symmetricDifference(after)).isEmpty
-            let ownerReported = !fresh.isDisjoint(with: change.owners)
+            // A first Open can learn its owner when a held open report turns
+            // live, even though the set of Machines reporting open is unchanged.
+            let ownerReported = !fresh.isDisjoint(with: change.owners.isEmpty ? after : change.owners)
             switch change.phase {
-            case .sending where transitioned:
+            case .sending where transitioned || (change.owners.isEmpty && ownerReported):
                 pendingOpen[work]?.phase = .observed
             case .answered where transitioned || ownerReported:
                 pendingOpen[work] = nil
@@ -434,6 +449,20 @@ final class AtlasStore {
     private func persist(_ write: () async throws -> Void) async {
         do { try await write() }
         catch { logger.error("Could not save Atlas snapshot: \(error.localizedDescription)") }
+    }
+}
+
+extension WorkLink.Target {
+    func atlasWorkID(using query: RegistryQuery) async throws -> WorkId {
+        switch kind {
+        case .task:
+            if let taskId { return WorkId(taskId) }
+        case .repository:
+            if let repositoryId { return WorkId(repositoryId) }
+        case .wave:
+            if let wave { return try await query.workDetail(directory: repositoryPath, work: wave).work.id }
+        }
+        throw RegistryQueryError("The link does not name a Work Page.")
     }
 }
 

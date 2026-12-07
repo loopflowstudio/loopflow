@@ -32,11 +32,19 @@ struct ConsoleCommands: Commands {
     let appearance: AppearanceStore
     @Environment(\.undoManager) private var undoManager
     @FocusedValue(\.consoleActions) private var actions
+    @FocusedValue(\.atlasStore) private var atlas
     var body: some Commands {
         CommandGroup(after: .newItem) {
             action("new-task")
             action("run")
-            action("close")
+            if let atlas, let work = atlas.selectedOpenWork {
+                let parent = atlas.projection.openAncestor(of: work, in: atlas.openWork)
+                Button(parent == nil ? "Close Work" : "Hand back") { atlas.close(work) }
+                    .keyboardShortcut("w")
+                    .disabled(!atlas.canSetOpen(work))
+            } else if atlas == nil, actions != nil {
+                action("close")
+            }
             action("reopen")
             Button("Close Window") { NSApp.keyWindow?.performClose(nil) }
                 .keyboardShortcut("w", modifiers: [.command, .shift])
@@ -48,7 +56,9 @@ struct ConsoleCommands: Commands {
                 ForEach(AppearanceMode.allCases, id: \.self) { Text($0.menuTitle).tag($0) }
             }
             .disabled(appearance.saving || appearance.editing)
-            Button("Navigator") { actions?.navigate() }.keyboardShortcut("k")
+            if atlas == nil {
+                Button("Navigator") { actions?.navigate() }.keyboardShortcut("k")
+            }
             Button("Toggle Sidebar") { actions?.toggleSidebar() }.keyboardShortcut("\\")
             Button("Focus Sidebar") { actions?.focusSidebar() }.disabled(actions == nil)
             Button("Focus Terminal") { actions?.focusTerminal?() }.disabled(actions?.focusTerminal == nil)

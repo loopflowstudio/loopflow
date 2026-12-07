@@ -195,7 +195,7 @@ Machine independently as live reports arrive.
 |---|---|
 | **⌘K** | Focus the **All Work** filter by title, ID, or Area |
 | `M` | Switch to **All Work** |
-| **⌘W** | Close the current open Work (or **Hand back** to its open parent) |
+| **⌘W** | Close the current open Work (or **Hand back** to its open parent). On All Work, Ready, or a closed Page, close the window. |
 | `1` / `2` | Choose a discrete Flow Checkpoint option in the input line |
 | `Enter` / **⌘Enter** | Send a Steer immediately (`Enter`) or after the current turn (**⌘Enter**) |
 | **⌘,** | Open [Settings](#settings) |
@@ -409,7 +409,7 @@ strip hidden or while a disconnected terminal shows its last screen.
 | Link | Opens in |
 |---|---|
 | `https://…`, `http://…`, `mailto:…` | Default browser or mail app |
-| A `loopflow://` Work address from `lf open --work LOO-12 --link` | The repository's Desktop window, after Desktop resolves the address |
+| A `loopflow://` Work address from `lf open --work LOO-12 --link` | The Work Page in the primary Desktop window. An address naming an exact Session opens its repository conversation. |
 | A file in the Task's active checkout, such as `file:///…/scripts/test.py#L42` or `#L42-L50` | **Files** in Read mode at the linked line or range |
 | Local folder or local document outside the pane’s active Task checkout | Revealed in Finder on this Mac |
 | Another URL scheme, such as `slack://…` | A confirmation sheet shows the target before opening it |

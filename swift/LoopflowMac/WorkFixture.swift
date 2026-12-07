@@ -44,7 +44,7 @@ enum WorkFixture {
                    let wave = fixture.roadmap.waves.first(where: { $0.wave.name == requested }) {
                     model.select(.wave(id: wave.wave.id))
                 }
-            case .live, .atlas:
+            case .live:
                 break
             }
         } catch {

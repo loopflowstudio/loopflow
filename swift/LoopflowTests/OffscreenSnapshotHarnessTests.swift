@@ -10,14 +10,15 @@ private let snapshotOutputDirectory = ProcessInfo.processInfo.environment["LOOPF
 @MainActor
 @Suite("Offscreen UI snapshots")
 struct OffscreenSnapshotHarnessTests {
-    private enum Scene: String {
+    private enum Scene: String, Sendable {
+        case atlas = "LoopflowMac.AtlasView"
         case navigator = "LoopflowMac.WorkNavigator + LoopflowMac.WorkSurfaceView"
         case chat = "Loopflow.SessionChatView"
         case pane = "LoopflowMac.SessionPaneView"
         case taskRows = "Loopflow.TaskRow + Loopflow.TaskWorkflowControls + Loopflow.StateView"
     }
 
-    private struct Surface {
+    private struct Surface: Sendable {
         let group: String
         let name: String
         let scene: Scene
@@ -26,8 +27,11 @@ struct OffscreenSnapshotHarnessTests {
         var id: String { "\(group)-\(name)" }
 
         static let compact = [(name: "compact", width: 390, height: 844)]
+        static let atlas = Surface(group: "desktop", name: "atlas", scene: .atlas,
+                                   viewports: [("narrow", 900, 720), ("wide", 1440, 900)])
         static let mobileChat = Surface(group: "mobile", name: "chat", scene: .chat, viewports: compact)
         static let all = [
+            atlas,
             Surface(group: "desktop", name: "navigator", scene: .navigator,
                     viewports: [("narrow", 900, 720), ("wide", 1440, 900)]),
             Surface(group: "desktop", name: "chat", scene: .chat,
@@ -53,36 +57,38 @@ struct OffscreenSnapshotHarnessTests {
     private static let defaultThemes = "Loopflow Dark,Loopflow Light,Terracotta"
 
     @Test(.enabled(if: snapshotOutputDirectory != nil))
-    func captureRequestedSnapshots() throws {
+    func captureRequestedSnapshots() async throws {
         let environment = ProcessInfo.processInfo.environment
         let output = try #require(snapshotOutputDirectory)
         let themes = try resolveThemes(environment["LOOPFLOW_SNAPSHOT_THEMES"] ?? Self.defaultThemes)
-        try capture(in: URL(fileURLWithPath: output, isDirectory: true), themes: themes)
+        try await capture(in: URL(fileURLWithPath: output, isDirectory: true), themes: themes)
     }
 
-    @Test func writesDetailedTwoTimesPNGInEachTheme() throws {
+    @Test(arguments: [Surface.mobileChat, Surface.atlas])
+    private func writesDetailedTwoTimesPNGInEachTheme(surface: Surface) async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
 
         let themes = try resolveThemes(Self.defaultThemes)
-        try capture(in: directory, themes: themes, surfaces: [.mobileChat])
+        try await capture(in: directory, themes: themes, surfaces: [surface])
         let manifest = try Data(contentsOf: directory.appendingPathComponent("manifest.json"))
         let snapshots = try JSONDecoder().decode([Snapshot].self, from: manifest)
-        #expect(snapshots.map(\.theme) == themes.map(\.name))
-        var backgrounds = Set<NSColor>()
-        for snapshot in snapshots {
+        let expected = surface.viewports.flatMap { viewport in themes.map { (viewport, $0.name) } }
+        #expect(snapshots.map(\.theme) == expected.map(\.1))
+        var backgrounds: [String: Set<NSColor>] = [:]
+        for (snapshot, (viewport, _)) in zip(snapshots, expected) {
             let png = try Data(contentsOf: directory.appendingPathComponent(snapshot.file))
             #expect(png.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]))
             let bitmap = try #require(NSBitmapImageRep(data: png))
-            #expect(bitmap.pixelsWide == 780 && bitmap.pixelsHigh == 1688)
+            #expect(bitmap.pixelsWide == viewport.width * 2 && bitmap.pixelsHigh == viewport.height * 2)
             #expect(snapshot.width == bitmap.pixelsWide && snapshot.height == bitmap.pixelsHigh)
-            backgrounds.insert(try #require(bitmap.colorAt(x: 20, y: 1000)))
+            backgrounds[viewport.name, default: []].insert(try #require(bitmap.colorAt(x: 20, y: 1000)))
             let colors = Set(stride(from: 0, to: bitmap.pixelsHigh, by: 11).flatMap { y in
                 stride(from: 0, to: bitmap.pixelsWide, by: 11).compactMap { bitmap.colorAt(x: $0, y: y) }
             })
             #expect(colors.count > 16)
         }
-        #expect(backgrounds.count == themes.count)
+        #expect(surface.viewports.allSatisfy { backgrounds[$0.name]?.count == themes.count })
     }
 
     private func resolveThemes(_ names: String) throws -> [ThemeDefinition] {
@@ -95,9 +101,11 @@ struct OffscreenSnapshotHarnessTests {
         }
     }
 
-    private func capture(in directory: URL, themes: [ThemeDefinition], surfaces: [Surface] = Surface.all) throws {
+    private func capture(in directory: URL, themes: [ThemeDefinition], surfaces: [Surface] = Surface.all) async throws {
         bootstrapLoopflowApp()
-        let fixtures = try Fixtures()
+        let cacheDirectory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: cacheDirectory) }
+        let fixtures = try await Fixtures(atlasCacheDirectory: cacheDirectory)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         var snapshots: [Snapshot] = []
         for surface in surfaces {
@@ -150,8 +158,16 @@ struct OffscreenSnapshotHarnessTests {
         let repository: String
         let active: RoadmapTask
         let pane: SessionPaneView
+        let atlas: AtlasStore
 
-        init() throws {
+        init(atlasCacheDirectory: URL) async throws {
+            let fixture = try AtlasFixtureTransport()
+            let snapshot = await fixture.snapshot()
+            let openWork = try #require(snapshot.work?.works.first(where: { $0.title == "Delivery" }))
+            _ = try await fixture.setWorkOpen(openWork.id, open: true, requestID: UUID().uuidString)
+            try seedAtlasCache(await fixture.snapshot(), in: atlasCacheDirectory)
+            atlas = AtlasStore(transport: fixture, directory: atlasCacheDirectory)
+
             let decoder = JSONDecoder()
             roadmap = try decoder.decode(RoadmapSnapshot.self, from: loadFixtureData("roadmap_snapshot.json"))
             tasks = roadmap.tasks.items.filter { !$0.isCompleted }
@@ -192,6 +208,7 @@ struct OffscreenSnapshotHarnessTests {
         @ViewBuilder
         func view(for scene: Scene) -> some View {
             switch scene {
+            case .atlas: AtlasView(store: atlas, deck: AtlasTerminalDeckStore())
             case .navigator: desktopNavigator()
             case .chat: chat()
             case .pane: pane.environment(\.paneWindowVisible, false)

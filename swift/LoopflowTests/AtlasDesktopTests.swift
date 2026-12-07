@@ -25,6 +25,7 @@ struct AtlasDesktopTests {
             try row.inspect().find(button: "Page").tap()
             #expect(store.canvas == .page(.work(task.id)))
             #expect(store.openWork.isEmpty)
+            #expect(store.selectedOpenWork == nil)
 
             let taskPage = AtlasWorkDetailView(store: store, selection: .work(task.id))
             _ = try taskPage.inspect().find(text: "Land the checked head?")
@@ -39,6 +40,7 @@ struct AtlasDesktopTests {
             #expect(throws: (any Error).self) { try sidebar.inspect().find(text: "Studio") }
 
             try row.inspect().find(button: "Open").tap()
+            #expect(store.selectedOpenWork == task.id)
             #expect(store.projection.openEntries(store.openWork).map(\.depth) == [0, 1])
             #expect(store.readyCount == 3)
             let checkpoint = try #require(store.projection.ready[task.id]?.first { $0.value.sentence == sentence })
@@ -48,6 +50,7 @@ struct AtlasDesktopTests {
             try await awaitAtlasChange { store.canSetOpen(task.id) && store.projection.states[task.id]?.contains { $0.value.open } == true }
             try taskPage.inspect().find(button: "Hand back").tap()
             #expect(store.canvas == .page(.work(area.id)))
+            #expect(store.selectedOpenWork == area.id)
             #expect(store.openWork == [area.id])
             #expect(throws: (any Error).self) { try sidebar.inspect().find(text: "Record one Run") }
             #expect(store.readyCount == 4)
@@ -55,6 +58,7 @@ struct AtlasDesktopTests {
             _ = try areaPage.inspect().find(text: sentence)
             try sidebar.inspect().find(button: "Ready").tap()
             #expect(store.canvas == .ready)
+            #expect(store.selectedOpenWork == nil)
             _ = try ready.inspect().find(text: task.work.title)
             _ = try ready.inspect().find(text: sentence)
             try sidebar.inspect().find(button: "All Work").tap()
@@ -232,13 +236,21 @@ struct AtlasDesktopTests {
             let checkpoint = try #require(store.projection.checkpoint(for: work))
             let machine = try #require(checkpoint.machine.id)
             let target = AtlasInputTarget.checkpoint(work: work, machine: machine, stop: checkpoint.value)
-            let composer = AtlasComposer()
+            let selection = AtlasSelection.work(work)
+            store.show(.page(selection))
+            let composer = store.composer(for: selection)
             composer.edit("hold", to: target)
             await fixture.disconnect(machine)
-            await composer.submit(to: store)
-            #expect(composer.draft == "hold")
-            #expect(composer.draftTarget == target)
+            let submission = Task { await composer.submit(to: store) }
+            store.show(.ready)
+            await submission.value
+            #expect(store.canvas == .ready)
             #expect(store.notices.current?.text.contains("offline") == true)
+            #expect(store.composer(for: .work(WorkId("other"))).draft.isEmpty)
+            store.show(.page(selection))
+            let restored = store.composer(for: selection)
+            #expect(restored.draft == "hold")
+            #expect(restored.draftTarget == target)
         }
     }
 

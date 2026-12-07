@@ -3,9 +3,9 @@ import SwiftUI
 
 struct AtlasView: View {
     let store: AtlasStore
+    let deck: AtlasTerminalDeckStore
     @Environment(\.palette) private var palette
     @FocusState private var filterFocused: Bool
-    @State private var deck = AtlasTerminalDeckStore()
 
     var body: some View {
         HStack(spacing: 0) {
@@ -31,8 +31,9 @@ struct AtlasView: View {
         .foregroundStyle(palette.text)
         .frame(minWidth: 840, minHeight: 480)
         .overlay(alignment: .bottom) { NoticeView(center: store.notices) }
+        .focusedSceneValue(\.atlasStore, store)
         .task { await store.observe() }
-        .onChange(of: store.projection.retainedSessions) { _, sessions in deck.retain(sessions) }
+        .onChange(of: store.projection.retainedSessions, initial: true) { _, sessions in deck.retain(sessions) }
     }
 
     private func search() {
@@ -41,29 +42,12 @@ struct AtlasView: View {
     }
 }
 
-struct AtlasFixtureView: View {
-    static var directory: URL {
-        WorkCache.homeDirectory.appendingPathComponent("atlas-fixture", isDirectory: true)
-    }
+private struct AtlasStoreKey: FocusedValueKey { typealias Value = AtlasStore }
 
-    @State private var store: AtlasStore?
-    @State private var error: String?
-
-    var body: some View {
-        Group {
-            if let store { AtlasView(store: store) }
-            else if let error { EmptyState(title: "Could not open Atlas fixtures", machine: error) }
-            else { ProgressView() }
-        }
-        .task {
-            guard store == nil, error == nil else { return }
-            do {
-                let transport = try AtlasFixtureTransport()
-                store = AtlasStore(transport: transport, directory: Self.directory)
-            } catch {
-                self.error = error.localizedDescription
-            }
-        }
+extension FocusedValues {
+    var atlasStore: AtlasStore? {
+        get { self[AtlasStoreKey.self] }
+        set { self[AtlasStoreKey.self] = newValue }
     }
 }
 

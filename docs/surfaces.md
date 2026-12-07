@@ -312,10 +312,10 @@ interactive conversations):
   Sessions side by side, a saved layout reopens a headless Session's transcript
   after a Desktop restart, and switching back to an interactive Session in the
   same pane restores its terminal without restarting it.
-- **Step label and live steering.** The Chat header shows the Session's skill
-  (`implement`, falling back to its title when no skill is recorded) beside a
+- **Session title and live steering.** The Chat header shows the Session's title
+  with the skill when it differs (`implement · LOO-12 implement`) beside a
   **Headless** badge, plus **Ended** once it stops. While running, **Steer
-  Session** stays active and streams live delivery receipts. When the step ends,
+  Session** stays active and streams live delivery receipts. When the Session ends,
   the composer switches to **Ended · read-only** while keeping prior receipts
   visible and dismissible.
 
@@ -732,10 +732,10 @@ list).
   it, the steer ID and delivery sentence appear beside the message. The eight
   newest saved steers in the Session update as they are received, keeping
   their last receipt while offline. Drafts survive tab switches, backgrounding,
-  and app relaunches. On a running headless Session, the header shows its skill
-  (or title) with a **Headless** badge and **Steer Session** works the same way;
-  once it ends, the header adds **Ended** and the composer switches to **Ended ·
-  read-only** while keeping prior receipts visible.
+  and app relaunches. On a running headless Session, the header shows its title
+  and any distinct skill with a **Headless** badge. **Steer Session** works the
+  same way until the Session ends. Then the header adds **Ended** and the
+  composer switches to **Ended · read-only**, keeping prior receipts visible.
 - **Unconfirmed steers never auto-replay.** Each submission is saved on the
   phone with its Task and request ID before sending. If the link drops or a
   reply is lost, it stays marked **Delivery unconfirmed** across reconnects and

@@ -37,17 +37,17 @@ struct SessionChatViewTests {
             model: model, actions: actions(steer: { body, _ in
                 #expect(body == "Use the smaller diff")
                 return receipt
-            }), session: TranscriptSession(title: "Step title"),
+            }), session: TranscriptSession(interactive: false, title: "Step title", skill: nil, endedAt: nil),
             waitingInTerminal: "A terminal prompt from the host"
         )
         _ = try view.inspect().find(text: "Step title")
         _ = try view.inspect().find(text: "Headless")
 
-        let running = TranscriptSession(title: "Step title", skill: "implement")
+        let running = TranscriptSession(interactive: false, title: "Step title", skill: "implement", endedAt: nil)
         model.apply(.available(ChatTranscript(source: .noConversation, session: running)))
         model.draft = "Use the smaller diff"
         let live = try view.inspect()
-        _ = try live.find(text: "implement")
+        _ = try live.find(text: "implement · Step title")
         _ = try live.find(text: "No conversation yet")
         _ = try live.find(text: "Waiting for this Session to start.")
         _ = try live.find(text: "Steer Session")
@@ -61,7 +61,7 @@ struct SessionChatViewTests {
         }
         model.draft = "Keep this unsent draft"
         model.restoreUnconfirmed(id: "unknown", body: "Earlier steer", reason: "Connection lost")
-        let ended = TranscriptSession(title: running.title, skill: running.skill, endedAt: 1_000)
+        let ended = TranscriptSession(interactive: false, title: running.title, skill: running.skill, endedAt: 1_000)
         model.apply(.available(ChatTranscript(source: .unreadable(reason: "Provider busy"), session: ended)))
         let unreadable = try view.inspect()
         _ = try unreadable.find(text: "Ended · read-only")

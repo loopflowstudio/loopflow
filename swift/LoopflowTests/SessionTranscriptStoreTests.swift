@@ -285,15 +285,16 @@ struct SessionTranscriptStoreTests {
         let host = UUID()
         store.activate(host)
         defer { store.deactivate(host) }
-        frames.yield(try frame(page(items: [message(1, "Implementing")], session: .init(title: "Worker", skill: "implement"))))
-        try await eventually { store.model.session?.label == "implement" }
+        frames.yield(try frame(page(items: [message(1, "Implementing")],
+                                    session: .init(interactive: false, title: "Worker", skill: "implement", endedAt: nil))))
+        try await eventually { store.model.session?.skill == "implement" }
         store.model.draft = "Check the fixture"
         #expect(store.model.canSubmit)
         await store.model.submit(using: store.steer)
         #expect(store.model.submissions.first?.state == .saved(saved.chatReceipt(task: Self.task)))
 
         frames.yield(try frame(page(source: ["kind": "unreadable", "reason": "Provider unavailable", "facts": []],
-                                    session: .init(title: "Worker", skill: "implement", endedAt: 42))))
+                                    session: .init(interactive: false, title: "Worker", skill: "implement", endedAt: 42))))
         try await eventually { store.model.session?.endedAt == 42 }
         #expect(store.model.reading.value?.turns.first?.items.first?.key == key(1))
         store.model.draft = "Too late"

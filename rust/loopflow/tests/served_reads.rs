@@ -680,7 +680,7 @@ fn headless_session_transcript_and_steering_follow_the_recorded_end() {
         &["session", "transcript", session],
         None
     )
-    .starts_with("implement · Headless · Ended\n"));
+    .starts_with("implement · Retained · Headless · Ended\n"));
 
     ledger
         .execute(

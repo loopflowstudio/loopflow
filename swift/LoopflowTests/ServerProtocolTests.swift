@@ -26,7 +26,7 @@ struct ServerProtocolTests {
         }
         let transcript = try page.decode(SessionTranscriptPage.self)
         #expect(transcript.sessionId == id)
-        #expect(transcript.session == TranscriptSession(interactive: true, title: "Retained"))
+        #expect(transcript.session == TranscriptSession(interactive: true, title: "Retained", skill: nil, endedAt: nil))
         #expect(try chunk.decode(TranscriptItemChunk.self).text == "🦊")
     }
 

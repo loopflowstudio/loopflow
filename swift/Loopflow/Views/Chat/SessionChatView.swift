@@ -170,9 +170,15 @@ public struct SessionChatView: View {
     private var toolbar: some View {
         @Bindable var model = model
         let headless = session.flatMap { $0.isHeadless ? $0 : nil }
+        let heading = headless.map { session in
+            if let skill = session.skill, skill != session.title {
+                return "\(skill) · \(session.title)"
+            }
+            return session.title
+        } ?? "Transcript"
         return HStack(spacing: Spacing.md) {
             VStack(alignment: .leading, spacing: Spacing.xxs) {
-                Text(verbatim: headless?.label ?? "Transcript")
+                Text(verbatim: heading)
                     .font(Typography.textStrong)
                     .lineLimit(1)
                     .accessibilityAddTraits(.isHeader)

@@ -170,7 +170,8 @@ required-nullable `duration_ms`:
   `"implement"`, or `null` when absent), and required-nullable `ended_at` (Unix
   seconds of recorded Session completion, else the agent's recorded end, or
   `null` before either is recorded). Headless Sessions with a recorded end no
-  longer accept direct steers.
+  longer accept direct steers. Without `--json`, the heading shows the title
+  and any distinct skill, marked **Headless** and, once ended, **Ended**.
 - **Earlier pages.** Pass `conversation.window.older` to `--before` until it is
   `null`. At the start of a provider thread, the next page opens the preceding
   conversation.

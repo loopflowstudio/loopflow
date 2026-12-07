@@ -28,10 +28,9 @@ public struct TranscriptSession: Codable, Equatable, Sendable {
 
     public var isHeadless: Bool { !interactive }
     public var isEnded: Bool { endedAt != nil }
-    public var label: String { skill ?? title }
     var isEndedHeadless: Bool { isHeadless && isEnded }
 
-    public init(interactive: Bool = false, title: String = "", skill: String? = nil, endedAt: Int64? = nil) {
+    public init(interactive: Bool, title: String, skill: String?, endedAt: Int64?) {
         self.interactive = interactive
         self.title = title
         self.skill = skill

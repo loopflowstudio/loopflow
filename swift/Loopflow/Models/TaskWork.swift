@@ -275,7 +275,7 @@ public struct TaskSession: Codable, Sendable, Equatable, Identifiable {
     public let completedAt: Int64?
 
     public var transcriptSession: TranscriptSession {
-        TranscriptSession(interactive: interactive, title: title, endedAt: completedAt)
+        TranscriptSession(interactive: interactive, title: title, skill: nil, endedAt: completedAt)
     }
 
     enum CodingKeys: String, CodingKey {

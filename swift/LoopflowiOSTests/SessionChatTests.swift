@@ -196,7 +196,7 @@ final class SessionChatTests: XCTestCase {
     func testHeadlessChatSteersThenBecomesReadOnlyWithoutTakingOverTheTerminal() async throws {
         let fixture = try await Fixture()
         defer { fixture.forget() }
-        let running = TranscriptSession(title: "Task build worker", skill: "implement")
+        let running = TranscriptSession(interactive: false, title: "Task build worker", skill: "implement", endedAt: nil)
         await fixture.server.showTranscript(try fixture.page(message: "Working on it", session: running))
         fixture.feed.sessionChats.setForeground(true)
         let workspace = fixture.workspace
@@ -206,7 +206,7 @@ final class SessionChatTests: XCTestCase {
             try await Self.until { stream.isLive }
             stream.model.draft = "Keep the smaller diff"
             let live = try workspace.inspect()
-            XCTAssertNoThrow(try live.find(text: "implement"))
+            XCTAssertNoThrow(try live.find(text: "implement · Task build worker"))
             XCTAssertNoThrow(try live.find(text: "Headless"))
             XCTAssertNoThrow(try live.find(text: "Working on it"))
             XCTAssertThrowsError(try live.find(button: "Use terminal here"))
@@ -226,7 +226,7 @@ final class SessionChatTests: XCTestCase {
             XCTAssertEqual(writes.first?["operation"]["session"], .string(fixture.sessionID))
             XCTAssertEqual(writes.first?["operation"]["message"], .string("Keep the smaller diff"))
 
-            let ended = TranscriptSession(title: running.title, skill: running.skill, endedAt: 1_000)
+            let ended = TranscriptSession(interactive: false, title: running.title, skill: running.skill, endedAt: 1_000)
             try await fixture.server.updateTranscript(fixture.page(message: "Finished the diff", session: ended))
             try await Self.until { stream.model.session?.isEnded == true }
             let finished = try workspace.inspect()
@@ -247,10 +247,10 @@ final class SessionChatTests: XCTestCase {
     func testEndedHeadlessChatReopensFromCacheWithoutATerminal() async throws {
         let fixture = try await Fixture()
         defer { fixture.forget() }
-        let ended = TranscriptSession(title: "Finished review", skill: "review", endedAt: 1_000)
+        let ended = TranscriptSession(interactive: false, title: "Finished review", skill: "review", endedAt: 1_000)
         try fixture.save(fixture.page(message: "Last recorded reply", session: ended))
         let workspace = try fixture.workspace.inspect()
-        XCTAssertNoThrow(try workspace.find(text: "review"))
+        XCTAssertNoThrow(try workspace.find(text: "review · Finished review"))
         XCTAssertNoThrow(try workspace.find(text: "Headless"))
         XCTAssertNoThrow(try workspace.find(text: "Ended · read-only"))
         XCTAssertNoThrow(try workspace.find(text: "Last recorded reply"))

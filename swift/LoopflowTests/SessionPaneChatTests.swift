@@ -288,6 +288,112 @@ struct SessionPaneChatTests {
     }
 
     #if canImport(GhosttyKit)
+    @Test func browserTabKeysAndReloadLeaveTheChatComposerTyping() async throws {
+        _ = NSApplication.shared
+        let (view, chat, workspace, workspaces, model) = try chatFixture(
+            query: RegistryQuery { _, _ in throw RegistryQueryError("Fixture only") })
+        let store = workspace.multiplexer
+        let firstURL = try #require(URL(string: "https://first.invalid"))
+        let secondURL = try #require(URL(string: "https://second.invalid"))
+        let first = try #require(BrowserTab.page(firstURL))
+        let second = try #require(BrowserTab.page(secondURL))
+        let html = "<title>Background</title><input autofocus>"
+        let local = try #require(URL(string: "data:text/html;base64," + Data(html.utf8).base64EncodedString()))
+        let firstPage = workspace.pages.view(for: first.id, url: local)
+        let secondPage = workspace.pages.view(for: second.id, url: local)
+        store.showBrowser(first, location: location, focus: false)
+        store.showBrowser(second, focus: false)
+        store.showBrowser(first, focus: false)
+
+        let window = KeyWindow(contentRect: CGRect(x: 0, y: 0, width: 880, height: 540),
+                               styleMask: .titled, backing: .buffered, defer: false)
+        window.contentView = NSHostingView(rootView: WorkspacePanesView(workspace: workspace, isFocused: true,
+            sessions: view.sessions, context: view.context, onFocus: { pane, _ in store.setFocusedPane(pane) }))
+        defer { window.contentView = nil }
+        let monitor = DesktopActionMonitor(context: {
+            DesktopActionContext(model: model, workspaces: workspaces, workspace: workspace, pane: store.focusedPane)
+        }, failed: { Issue.record($0) }).makeCoordinator()
+        func press(_ characters: String, _ code: UInt16, _ modifiers: NSEvent.ModifierFlags) throws -> Bool {
+            monitor.handle(try terminalKeyEvent(characters, code, modifiers, windowNumber: window.windowNumber),
+                           firstResponder: window.firstResponder)
+        }
+
+        try await window.settle {
+            window.descendants(ChatComposerInputMac.Editor.self).first != nil && firstPage.window === window
+        }
+        let composer = try #require(window.descendants(ChatComposerInputMac.Editor.self).first)
+        try #require(window.makeFirstResponder(composer))
+        #expect(try press("\u{F703}", 124, [.command, .control]))
+        try await window.settle { secondPage.window === window && secondPage.title == "Background" }
+        #expect(store.browserPane?.content.selectedTabID == second.id)
+        #expect(composer.window === window)
+        #expect(window.firstResponder === composer)
+        #expect(!secondPage.acceptsFirstResponder)
+        secondPage.reload()
+        try await window.settle { !secondPage.isLoading }
+        #expect(window.firstResponder === composer)
+        composer.keyDown(with: try terminalKeyEvent("x", 7, windowNumber: window.windowNumber))
+        #expect(chat.draft == "x")
+
+        #expect(try press("\u{F702}", 123, [.command, .control]))
+        try await window.settle { firstPage.window === window }
+        #expect(window.firstResponder === composer)
+        #expect(try press("\u{F702}", 123, [.command, .control]))
+        #expect(store.browserPane?.content.selectedBrowserTab == .files && workspace.browserPage == .files)
+        #expect(try press("\u{F702}", 123, [.command, .control]))
+        #expect(workspace.browserPage == .changes)
+        #expect(try press("\u{F703}", 124, [.command, .control]))
+        #expect(workspace.browserPage == .files)
+        #expect(try press("\u{F703}", 124, [.command, .control]))
+        try await window.settle { firstPage.window === window }
+        #expect(window.firstResponder === composer)
+        #expect(try press("l", 37, [.command, .option]))
+        try await window.settle { window.firstResponder === firstPage }
+        #expect(store.focusedPane.kind == .browser)
+        #expect(try press("l", 37, [.command, .option]))
+        try await window.settle { store.focusedPane.kind == .session && window.firstResponder !== firstPage }
+
+        let point = firstPage.convert(CGPoint(x: 25, y: 25), to: nil)
+        let click = try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [],
+            timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        firstPage.mouseDown(with: click)
+        #expect(store.focusedPane.kind == .browser)
+        #expect(window.firstResponder === firstPage)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func renderedTaskHTMLAutofocusAndReloadLeaveExistingEditorAlone() async throws {
+        _ = NSApplication.shared
+        let window = KeyWindow(contentRect: CGRect(x: 0, y: 0, width: 720, height: 430),
+                               styleMask: .titled, backing: .buffered, defer: false)
+        let root = try #require(window.contentView)
+        let editor = NSTextView(frame: CGRect(x: 0, y: 0, width: 300, height: 400))
+        root.addSubview(editor)
+        try #require(window.makeFirstResponder(editor))
+        let (loads, completed) = AsyncStream<Void>.makeStream()
+        var nextLoad = loads.makeAsyncIterator()
+        func page(_ title: String) -> TaskHTMLView {
+            TaskHTMLView(html: """
+                <title>\(title)</title><input autofocus><input id="scripted">
+                <script>window.focus(); document.querySelector("#scripted").focus();</script>
+                """,
+                         baseURL: nil, ready: { completed.yield(()) })
+        }
+        let host = NSHostingView(rootView: page("First"))
+        host.frame = CGRect(x: 350, y: 0, width: 365, height: 400)
+        root.addSubview(host)
+        defer { completed.finish(); window.contentView = nil }
+        window.layoutIfNeeded()
+        try #require(await nextLoad.next() != nil)
+        #expect(window.firstResponder === editor)
+        host.rootView = page("Updated")
+        window.layoutIfNeeded()
+        try #require(await nextLoad.next() != nil)
+        #expect(window.firstResponder === editor)
+        editor.keyDown(with: try terminalKeyEvent("x", 7, windowNumber: window.windowNumber))
+        #expect(editor.string == "x")
+    }
+
     @Test func hostedChatKeysShareTheRegistryAndLeaveTextAndOtherPanesAlone() async throws {
         _ = NSApplication.shared
         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))

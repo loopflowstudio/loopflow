@@ -273,6 +273,7 @@ struct TaskHTMLView: View {
             guard !Task.isCancelled else { return }
             let configuration = WebPage.Configuration()
             configuration.userContentController.add(rules)
+            configuration.userContentController.keepEmbeddedPageFocusLocal()
             if let bridge {
                 configuration.userContentController.addScriptMessageHandler(
                     bridge.makeMessageHandler(), contentWorld: .page, name: TaskHTMLBridge.handlerName)

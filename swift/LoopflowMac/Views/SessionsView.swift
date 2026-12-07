@@ -54,6 +54,8 @@ struct ConsoleCommands: Commands {
             Button("Focus Terminal") { actions?.focusTerminal?() }.disabled(actions?.focusTerminal == nil)
             action("zoom")
             Menu("Focus Pane") { action("focus") }.disabled(actions == nil)
+            action("toggle-split-focus")
+            action("cycle-side-tab")
             action("back")
             action("forward")
             action("next")
@@ -76,7 +78,10 @@ struct ConsoleCommands: Commands {
             let bindings: [DesktopKeyBinding?] = action.keys.isEmpty ? [nil] : action.keys
             ForEach(Array(bindings.enumerated()), id: \.offset) { _, binding in
                 let args = binding?.args ?? [:]
-                let title = args["index"].map { "Task \($0)" } ?? args["direction"]?.capitalized
+                let direction = args["direction"].map { $0.capitalized }
+                let title = args["index"].map { "Task \($0)" }
+                    ?? (action.name == "cycle-side-tab"
+                        ? direction.map { $0 == "Left" ? "Previous Browser Tab" : "Next Browser Tab" } : direction)
                     ?? args["page"]?.capitalized ?? action.title
                 let button = Button(title) {
                     guard let actions else { return }
@@ -111,6 +116,31 @@ extension PaneContent {
         case .session(let id?, let location): location.map { .session(id, machineId: $0.machineId) }
         case .session(nil, _), .browser: nil
         }
+    }
+}
+
+/// The Browser strip includes the pages of Files as peers of retained tabs.
+enum BrowserPaneTab: Equatable, Identifiable {
+    case detail(TaskFilesStore.Page)
+    case retained(BrowserTab)
+
+    var id: String {
+        switch self {
+        case .detail(let page): page.rawValue
+        case .retained(let tab): tab.id
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .detail(let page): page.rawValue
+        case .retained(let tab): tab.title
+        }
+    }
+
+    var accessibilityID: String {
+        if case .detail(let page) = self { return "page-\(page.rawValue.lowercased())" }
+        return id
     }
 }
 
@@ -325,6 +355,25 @@ final class SessionsWorkspace {
 
     func selectFilesPage() {
         taskFiles?.page = .files
+    }
+
+    func browserTabs(in pane: PaneState, task: RoadmapTask?) -> (tabs: [BrowserPaneTab], selected: String?) {
+        guard case .browser(_, let tabs, let selected, _) = pane.content else { return ([], nil) }
+        guard let files = try? files(for: pane.content, task: task, query: retainedStore?.query ?? RegistryQueryLocal.shared,
+                                     follow: false) else { return (tabs.map(BrowserPaneTab.retained), selected) }
+        let details: [TaskFilesStore.Page] = task == nil ? [.changes, .files] : TaskFilesStore.Page.allCases
+        return (details.map(BrowserPaneTab.detail) + tabs.filter { $0 != .files }.map(BrowserPaneTab.retained),
+                selected == BrowserTab.files.id ? files.shownPage(hasTask: task != nil).rawValue : selected)
+    }
+
+    func selectBrowserTab(_ tab: BrowserPaneTab, focus: Bool) {
+        switch tab {
+        case .detail(let page):
+            multiplexer.showBrowser(.files, focus: focus)
+            taskFiles?.page = page
+        case .retained(let tab):
+            multiplexer.showBrowser(tab, focus: focus)
+        }
     }
 
     /// The local server runs the shell wherever the Task runs.

@@ -139,8 +139,9 @@ The native macOS app reads the same local store as `lf`; it keeps no copy of its
   by default, with an in-place [**Chat** toggle](#chat-and-tui-in-a-session-pane)
   on **⌘⇧G**), `shell`
   (at the Task's worktree), and `browser` (**Brief**, **Diff**, **Files**, Graph
-  log, local dev URLs). Use **⌘⌃←** / **⌘⌃→** to cycle side-pane tabs without
-  moving typing focus, and **⌘⌥L** to switch focus across the split. Background
+  log, local dev URLs). Use **⌘⌃←** / **⌘⌃→** to cycle visible Browser tabs
+  without moving typing focus. **⌘⌥L** switches between the Session and the
+  Browser, or the Shell if the Browser is hidden. Background
   **Browser** and HTML review panes never steal typing focus when they load or
   reload; click one to focus it. **Files** opens files read-only by default with one-key
   **Edit** (⌃⌘E), checkout-wide **⌘P** fuzzy find and **⇧⌘F** grep, **⌘F**
@@ -326,7 +327,7 @@ Chat shortcuts (**⌘F**, **⌘S**, **⌘⇧D**, and single-key reading keys) ap
 when a Chat-mode Session pane has focus, so **Files** keeps its own **⌘F** and
 **⌘S**. Sheets, popovers, and **⌘K** capture keyboard input while open so keys
 never reach a background composer or terminal, and closing a sheet restores the
-previous focus. Across split panes, **⌘⌃←** / **⌘⌃→** cycles side-pane tabs
+previous focus. Across split panes, **⌘⌃←** / **⌘⌃→** cycles Browser tabs
 without moving focus and **⌘⌥L** toggles focus across the split. Chat actions
 other than the bare `h` shortcut also appear in **Settings → Shortcuts** and
 `lf desktop actions`.

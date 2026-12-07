@@ -824,27 +824,15 @@ struct SessionPaneView: View {
     /// One row names everything the pane can show: the Task's Brief, Diff and
     /// Files, then whatever else is open beside them.
     @ViewBuilder private var browserTabs: some View {
-        if case .browser(let taskId, let tabs, let selected, _) = pane.content {
+        if case .browser(let taskId, _, _, _) = pane.content {
             let task = context.task(taskId)
-            let files = try? workspace.files(for: pane.content, task: task, query: sessions.query, follow: false)
-            let shownPage = files?.shownPage(hasTask: task != nil)
-            let selectedID = selected == BrowserTab.files.id ? shownPage?.rawValue ?? selected : selected
+            let (tabs, selectedID) = workspace.browserTabs(in: pane, task: task)
             ScrollViewReader { proxy in
                 ScrollView(.horizontal) {
                     HStack(spacing: Spacing.xs) {
-                        if let files {
-                            ForEach(task == nil ? [.changes, .files] : TaskFilesStore.Page.allCases, id: \.self) { page in
-                                browserTab(page.rawValue,
-                                           selected: selectedID == page.rawValue,
-                                           id: "page-\(page.rawValue.lowercased())") {
-                                    workspace.showBrowser(.files, from: pane)
-                                    files.page = page
-                                }.id(page.rawValue)
-                            }
-                        }
-                        ForEach(tabs.filter { $0 != .files || files == nil }) { tab in
-                            browserTab(tab.title, selected: tab.id == selected, id: tab.id) {
-                                workspace.showBrowser(tab, from: pane)
+                        ForEach(tabs) { tab in
+                            browserTab(tab.title, selected: tab.id == selectedID, id: tab.accessibilityID) {
+                                workspace.selectBrowserTab(tab, focus: true)
                             }.id(tab.id)
                         }
                     }.buttonStyle(.plain).font(Typography.meta)
@@ -1132,8 +1120,8 @@ struct SessionPaneView: View {
                 case .task:
                     context.taskContent?(taskId, location)
                 case .url(let id, let url):
-                    BrowserPageView(pages: workspace.pages, id: id, url: url).id(id)
-                        .simultaneousGesture(TapGesture().onEnded { focusPane() })
+                    BrowserPageView(pages: workspace.pages, id: id, url: url,
+                                    isFocused: isFocused, onFocus: focusPane).id(id)
                 case nil:
                     EmptyState(title: "Nothing open", sentence: "Open this Task’s Files or Graph processes.") {
                         Button("Files") { workspace.showBrowser(.files, from: pane) }

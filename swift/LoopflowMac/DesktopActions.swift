@@ -479,6 +479,40 @@ struct DesktopAction {
             if let terminal = try? context.terminal { workspaces.surfaces.focus(terminal) }
             return nil
         },
+        DesktopAction("toggle-split-focus", "Toggle Split Focus", scope: .pane,
+            keys: [.init(.character("l"), [.command, .option])],
+            available: { splitPeer($0) != nil }) { context in
+            let (workspace, _) = try context.addressed
+            guard let peer = splitPeer(context) else {
+                throw DesktopTargetError("No other pane is visible across the split; nothing changed.")
+            }
+            workspace.multiplexer.setFocusedPane(peer.id)
+            return DesktopActionOutcome(pane: peer.id, tab: peer.content.selectedTabID)
+        },
+        DesktopAction("cycle-side-tab", "Cycle Browser Tab", scope: .pane,
+            arguments: [.init(name: "direction", kind: .direction, required: true)],
+            keys: [.init(.left, [.command, .control], args: ["direction": "left"]),
+                   .init(.right, [.command, .control], args: ["direction": "right"])],
+            available: { browserTabs($0).tabs.count > 1 }) { context in
+            let (workspace, _) = try context.addressed
+            let direction = try context.string("direction")
+            guard direction == "left" || direction == "right" else {
+                throw DesktopArgumentError("direction=\(direction) is not left or right; nothing changed.")
+            }
+            let (tabs, selected) = browserTabs(context)
+            guard tabs.count > 1 else {
+                throw DesktopTargetError("No other Browser tab is visible; nothing changed.")
+            }
+            let next: BrowserPaneTab
+            if let index = tabs.firstIndex(where: { $0.id == selected }) {
+                let offset = direction == "left" ? -1 : 1
+                next = tabs[(index + offset + tabs.count) % tabs.count]
+            } else {
+                next = direction == "left" ? tabs[tabs.count - 1] : tabs[0]
+            }
+            workspace.selectBrowserTab(next, focus: false)
+            return browserOutcome(workspace)
+        },
         DesktopAction("zoom", "Zoom Pane", scope: .pane, arguments: [.init(name: "on", kind: .boolean, required: false), part],
             keys: [.init(.return, [.command, .shift])]) { context in
             if let (view, part) = try viewPart(context) {
@@ -567,6 +601,19 @@ struct DesktopAction {
             return nil
         },
     ]
+
+    private static func splitPeer(_ context: DesktopActionContext) -> PaneState? {
+        guard let store = context.workspace?.multiplexer, let pane = context.pane,
+              store.isVisible(pane), let session = store.sessionPane, store.isVisible(session) else { return nil }
+        if pane.kind != .session { return session }
+        return [store.browserPane, store.shellPane].compactMap { $0 }.first(where: store.isVisible)
+    }
+
+    private static func browserTabs(_ context: DesktopActionContext) -> (tabs: [BrowserPaneTab], selected: String?) {
+        guard let workspace = context.workspace, let pane = workspace.multiplexer.browserPane,
+              workspace.multiplexer.isVisible(pane), case .browser(let taskId, _, _, _) = pane.content else { return ([], nil) }
+        return workspace.browserTabs(in: pane, task: context.model.task(id: taskId)?.task)
+    }
 
     private static let tools: [DesktopAction] = [
         // Scripts add a tab without moving focus; ⌘T focuses it.

@@ -8,7 +8,7 @@ use loopflow_execution::ops::{planning_sync, tracker, work};
 use loopflow_execution::repository::{discover, location};
 use loopflow_execution::runtime::block_on;
 use loopflow_execution::store::{read_existing_registry, Store};
-use loopflow_model::contract::{Remote, WorkDetail};
+use loopflow_model::contract::WorkDetail;
 use loopflow_model::id::WorkId;
 use loopflow_model::plan::PlanField;
 use loopflow_storage::planning_sync::TrackerKind;
@@ -390,28 +390,20 @@ pub fn spend(directory: &Path, address: &str, json: bool) -> Result<()> {
     if spend.machines.is_empty() {
         println!("No recorded spend.");
     }
-    for reading in spend.machines {
-        match reading {
-            Remote::Live { value } | Remote::Cached { value, .. } => {
-                let cost = value
-                    .cost_usd
-                    .map_or_else(|| "unpriced".to_owned(), |cost| format!("${cost:.2}"));
-                let tokens = |count: Option<u64>| {
-                    count.map_or_else(|| "unknown".to_owned(), |count| count.to_string())
-                };
-                println!(
-                    "{} · {:?} · {cost} · {} in / {} out",
-                    value.machine_id,
-                    value.completeness,
-                    tokens(value.input_tokens),
-                    tokens(value.output_tokens)
-                );
-            }
-            Remote::Unreachable {
-                machine, reason, ..
-            } => println!("{} · {reason}", machine.name()),
-            other => anyhow::bail!("Unknown spend evidence: {other:?}"),
-        }
+    for value in spend.machines {
+        let cost = value
+            .cost_usd
+            .map_or_else(|| "unpriced".to_owned(), |cost| format!("${cost:.2}"));
+        let tokens = |count: Option<u64>| {
+            count.map_or_else(|| "unknown".to_owned(), |count| count.to_string())
+        };
+        println!(
+            "{} · {:?} · {cost} · {} in / {} out",
+            value.machine_id,
+            value.completeness,
+            tokens(value.input_tokens),
+            tokens(value.output_tokens)
+        );
     }
     Ok(())
 }

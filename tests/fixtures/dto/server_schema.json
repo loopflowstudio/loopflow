@@ -4923,11 +4923,19 @@
             "integer",
             "null"
           ]
+        },
+        "synced_at": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
         }
       },
       "required": [
         "machine_id",
         "completeness",
+        "synced_at",
         "cost_usd",
         "input_tokens",
         "output_tokens"
@@ -9036,7 +9044,7 @@
           "type": "object",
           "x-result": {
             "items": {
-              "$ref": "#/$defs/Remote2"
+              "$ref": "#/$defs/Remote"
             },
             "type": "array"
           },
@@ -9099,7 +9107,7 @@
           "type": "object",
           "x-result": {
             "items": {
-              "$ref": "#/$defs/Remote3"
+              "$ref": "#/$defs/Remote2"
             },
             "type": "array"
           },
@@ -10642,7 +10650,7 @@
               "type": "string"
             },
             "value": {
-              "$ref": "#/$defs/MachineSpend"
+              "$ref": "#/$defs/MachineState"
             }
           },
           "required": [
@@ -10663,7 +10671,7 @@
               "type": "string"
             },
             "value": {
-              "$ref": "#/$defs/MachineSpend"
+              "$ref": "#/$defs/MachineState"
             }
           },
           "required": [
@@ -10705,79 +10713,6 @@
       ]
     },
     "Remote2": {
-      "description": "The reader's knowledge of one Machine, never a statement by that Machine\nabout its own availability.",
-      "oneOf": [
-        {
-          "additionalProperties": false,
-          "properties": {
-            "kind": {
-              "const": "live",
-              "type": "string"
-            },
-            "value": {
-              "$ref": "#/$defs/MachineState"
-            }
-          },
-          "required": [
-            "kind",
-            "value"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "at": {
-              "format": "int64",
-              "type": "integer"
-            },
-            "kind": {
-              "const": "cached",
-              "type": "string"
-            },
-            "value": {
-              "$ref": "#/$defs/MachineState"
-            }
-          },
-          "required": [
-            "kind",
-            "at",
-            "value"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "kind": {
-              "const": "unreachable",
-              "type": "string"
-            },
-            "last_seen_at": {
-              "format": "int64",
-              "type": [
-                "integer",
-                "null"
-              ]
-            },
-            "machine": {
-              "$ref": "#/$defs/MachineRef"
-            },
-            "reason": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "machine",
-            "last_seen_at",
-            "reason"
-          ],
-          "type": "object"
-        }
-      ]
-    },
-    "Remote3": {
       "description": "The reader's knowledge of one Machine, never a statement by that Machine\nabout its own availability.",
       "oneOf": [
         {
@@ -22748,7 +22683,7 @@
       "properties": {
         "machines": {
           "items": {
-            "$ref": "#/$defs/Remote"
+            "$ref": "#/$defs/MachineSpend"
           },
           "type": "array"
         }

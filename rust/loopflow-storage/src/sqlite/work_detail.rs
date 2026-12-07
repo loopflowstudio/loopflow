@@ -358,7 +358,7 @@ mod tests {
     use super::*;
     use crate::sqlite::SqliteStore;
     use loopflow_model::comment::{TaskComment, TaskCommentAuthor};
-    use loopflow_model::contract::{MachineSpend, Remote, SpendCompleteness};
+    use loopflow_model::contract::{MachineSpend, SpendCompleteness};
     use loopflow_model::durable::{MachineId, TaskId};
     use loopflow_model::plan::PlanField;
     use serde_json::{json, Value};
@@ -509,9 +509,10 @@ mod tests {
     }
 
     fn spend(detail: &WorkDetail) -> &MachineSpend {
-        let [Remote::Live { value }] = detail.spend.machines.as_slice() else {
+        let [value] = detail.spend.machines.as_slice() else {
             panic!("one answering Machine");
         };
+        assert_eq!(value.synced_at, None);
         value
     }
 

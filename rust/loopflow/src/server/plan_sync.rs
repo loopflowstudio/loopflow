@@ -1650,7 +1650,7 @@ mod tests {
 
     #[test]
     fn usage_rollups_follow_personal_exchange_and_rental_closeout_without_a_checkout() {
-        use loopflow_model::contract::{Remote, SpendCompleteness};
+        use loopflow_model::contract::SpendCompleteness;
         use loopflow_storage::sqlite::work_detail::work_detail;
 
         let root = tempfile::tempdir().unwrap();
@@ -1745,18 +1745,22 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(detail.spend.machines.len(), 3);
-        assert!(detail.spend.machines.iter().any(|row| matches!(
-            row, Remote::Cached { value, .. }
-                if value.machine_id == rental_id && value.cost_usd == Some(2.0)
-        )));
+        assert!(detail
+            .spend
+            .machines
+            .iter()
+            .any(|value| value.synced_at.is_some()
+                && value.machine_id == rental_id
+                && value.cost_usd == Some(2.0)));
         let personal = hub.work_spend(&WorkId::personal_root()).unwrap();
         assert_eq!(personal.machines.len(), 3);
-        assert!(personal.machines.iter().any(|row| matches!(
-            row, Remote::Cached { value, .. }
-                if value.machine_id == rental_id
-                    && value.completeness == SpendCompleteness::Partial
-                    && value.input_tokens == Some(20)
-        )));
+        assert!(personal
+            .machines
+            .iter()
+            .any(|value| value.synced_at.is_some()
+                && value.machine_id == rental_id
+                && value.completeness == SpendCompleteness::Partial
+                && value.input_tokens == Some(20)));
         assert_eq!(
             hub.work_cost(&WorkId::parse(measured.as_str()).unwrap())
                 .unwrap(),

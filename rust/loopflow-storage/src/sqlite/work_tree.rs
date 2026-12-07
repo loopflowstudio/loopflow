@@ -430,11 +430,7 @@ impl SqliteStore {
             .work_spend(id)?
             .machines
             .into_iter()
-            .filter_map(|row| match row {
-                loopflow_model::contract::Remote::Live { value }
-                | loopflow_model::contract::Remote::Cached { value, .. } => value.cost_usd,
-                _ => None,
-            })
+            .filter_map(|row| row.cost_usd)
             .reduce(|left, right| left + right))
     }
 

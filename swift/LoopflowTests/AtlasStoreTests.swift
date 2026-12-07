@@ -90,12 +90,10 @@ struct AtlasStoreTests {
             #expect(disconnectedReach.unconfirmedMachines.compactMap(\.id) == [studio])
 
             let detail = try await store.detail(for: task)
-            guard case .cached(_, let unpriced) = detail.spend.machines[1],
-                  case .unreachable = detail.spend.machines.last else {
-                Issue.record("Spend freshness should survive the detail read.")
-                return
-            }
+            let unpriced = detail.spend.machines[1]
+            #expect(unpriced.syncedAt != nil)
             #expect(unpriced.costUsd == nil)
+            #expect(detail.spend.machines.last?.completeness == .unavailable)
             let area = try #require(detail.lineage.dropLast().last)
             let areaDetail = try await store.detail(for: area.id)
             #expect(areaDetail.work == area)

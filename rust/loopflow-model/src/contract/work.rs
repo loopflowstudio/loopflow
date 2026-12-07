@@ -2,7 +2,6 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::system::Remote;
 use crate::comment::TaskCommentAuthor;
 use crate::durable::{MachineId, MemoryId};
 use crate::id::WorkId;
@@ -183,7 +182,7 @@ enum CommentAuthorWire {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WorkSpend {
-    pub machines: Vec<Remote<MachineSpend>>,
+    pub machines: Vec<MachineSpend>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -191,6 +190,8 @@ pub struct WorkSpend {
 pub struct MachineSpend {
     pub machine_id: MachineId,
     pub completeness: SpendCompleteness,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub synced_at: Option<i64>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub cost_usd: Option<f64>,
     #[serde(deserialize_with = "Option::deserialize")]

@@ -22,11 +22,8 @@ struct ContractFixtureTests {
         #expect(tombstone.workId == work.detail.work.id)
         #expect(tombstone.value == nil)
         #expect(work.detail.comments[1].author == .person(name: nil))
-        guard case .cached(let at, let spend) = work.detail.spend.machines[1] else {
-            Issue.record("Expected cached spend")
-            return
-        }
-        #expect(at == 1796506980)
+        let spend = work.detail.spend.machines[1]
+        #expect(spend.syncedAt == 1796506980)
         #expect(spend.completeness == .partial)
         #expect(spend.costUsd == nil)
     }

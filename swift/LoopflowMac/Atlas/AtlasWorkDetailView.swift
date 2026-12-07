@@ -296,12 +296,10 @@ struct AtlasPlanningFacets: View {
         }
         if !detail.spend.machines.isEmpty {
             AtlasFacet("Spend by Machine") {
-                ForEach(detail.spend.machines.indices, id: \.self) { index in
-                    switch detail.spend.machines[index] {
-                    case .live(let spend): spendLine(spend.machineId, spend.costUsd)
-                    case .cached(let at, let spend): spendLine("\(spend.machineId) · \(atlasAsOf(at))", spend.costUsd)
-                    case .unreachable(let machine, _, _): spendLine("\(atlasMachineName(machine)) · unreachable", nil)
-                    }
+                ForEach(detail.spend.machines, id: \.machineId) { spend in
+                    let source = [spend.machineId, spend.syncedAt.map(atlasAsOf)]
+                        .compactMap { $0 }.joined(separator: " · ")
+                    spendLine(source, spend.costUsd)
                 }
             }
         }

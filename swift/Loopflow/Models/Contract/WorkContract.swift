@@ -341,7 +341,7 @@ public struct Comment: Codable, Equatable, Sendable {
 }
 
 public struct WorkSpend: Codable, Equatable, Sendable {
-    public let machines: [Remote<MachineSpend>]
+    public let machines: [MachineSpend]
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
         case machines
@@ -349,19 +349,21 @@ public struct WorkSpend: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let fields = try decoder.contractFields(CodingKeys.self)
-        machines = try fields.decode([Remote<MachineSpend>].self, forKey: .machines)
+        machines = try fields.decode([MachineSpend].self, forKey: .machines)
     }
 }
 
 public struct MachineSpend: Codable, Equatable, Sendable {
     public let machineId: String
     public let completeness: SpendCompleteness
+    public let syncedAt: Int64?
     public let costUsd: Double?
     public let inputTokens: UInt64?
     public let outputTokens: UInt64?
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
         case completeness
+        case syncedAt = "synced_at"
         case machineId = "machine_id"
         case costUsd = "cost_usd"
         case inputTokens = "input_tokens"
@@ -372,6 +374,7 @@ public struct MachineSpend: Codable, Equatable, Sendable {
         let fields = try decoder.contractFields(CodingKeys.self)
         machineId = try fields.decode(String.self, forKey: .machineId)
         completeness = try fields.decode(SpendCompleteness.self, forKey: .completeness)
+        syncedAt = try fields.decode(Int64?.self, forKey: .syncedAt)
         costUsd = try fields.decode(Double?.self, forKey: .costUsd)
         inputTokens = try fields.decode(UInt64?.self, forKey: .inputTokens)
         outputTokens = try fields.decode(UInt64?.self, forKey: .outputTokens)
@@ -381,6 +384,7 @@ public struct MachineSpend: Codable, Equatable, Sendable {
         var fields = encoder.container(keyedBy: CodingKeys.self)
         try fields.encode(machineId, forKey: .machineId)
         try fields.encode(completeness, forKey: .completeness)
+        try fields.encode(syncedAt, forKey: .syncedAt)
         try fields.encode(costUsd, forKey: .costUsd)
         try fields.encode(inputTokens, forKey: .inputTokens)
         try fields.encode(outputTokens, forKey: .outputTokens)

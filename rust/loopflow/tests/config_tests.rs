@@ -329,7 +329,7 @@ fn work_step2_single_writer_acceptance() {
     use loopflow_execution::config::files::Destination;
     use loopflow_execution::{ops::work, repository::location, store::opening::open_ephemeral};
     use loopflow_model::contract::{ConfigExplain, ConfigLayerSource, ConfigValue};
-    use loopflow_model::contract::{Remote, SyncStatus, WorkDetail, WorkList};
+    use loopflow_model::contract::{SyncStatus, WorkDetail, WorkList};
     use loopflow_model::id::WorkId;
     use loopflow_model::plan::{PlanField, SyncScope};
     use loopflow_storage::sqlite::{plan_carriers::PERSONAL_CHANNEL, SqliteStore};
@@ -654,10 +654,13 @@ fn work_step2_single_writer_acceptance() {
     let detail: WorkDetail =
         serde_json::from_str(&run(&["work", "get", root.as_str(), "--json"])).unwrap();
     assert_eq!(detail.spend.machines.len(), 3);
-    assert!(detail.spend.machines.iter().any(|row| matches!(
-        row, Remote::Cached { value, .. }
-            if value.machine_id == rental_machine && value.cost_usd == Some(2.0)
-    )));
+    assert!(detail
+        .spend
+        .machines
+        .iter()
+        .any(|value| value.synced_at.is_some()
+            && value.machine_id == rental_machine
+            && value.cost_usd == Some(2.0)));
 
     run(&["config", "unset", "--work", "feature", "agent"]);
     assert_eq!(

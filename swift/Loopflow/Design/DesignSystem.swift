@@ -72,6 +72,17 @@ public extension UserDefaults {
 }
 
 public extension View {
+    func tabSelection(_ selected: Bool, palette: LoopflowPalette) -> some View {
+        let shape = RoundedRectangle(cornerRadius: CornerRadius.control)
+        return foregroundStyle(selected ? palette.text : palette.textSecondary)
+            .background(selected ? palette.selectionFill : .clear)
+            .overlay(alignment: .bottom) {
+                if selected { Rectangle().fill(palette.selectionEdge).frame(height: Mark.spine) }
+            }
+            .clipShape(shape)
+            .contentShape(shape)
+    }
+
     func readingColumn(_ density: InterfaceDensity) -> some View {
         padding(.horizontal, density.columnInset)
             .frame(maxWidth: InterfaceDensity.columnMax)

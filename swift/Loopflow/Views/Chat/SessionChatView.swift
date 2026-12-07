@@ -59,22 +59,27 @@ public struct SessionChatActions {
     }
 }
 
-/// Transcript actions placed by the pane that hosts Chat.
-public struct ChatHeaderControls: View {
+public struct ChatActivityPicker: View {
     @AppStorage(UserDefaults.chatActivityKey) private var activity = ChatActivity.grouped
+
+    public init() {}
+
+    public var body: some View {
+        Picker("Activity", selection: $activity) {
+            ForEach(ChatActivity.allCases, id: \.self) { Text(verbatim: $0.rawValue).tag($0) }
+        }
+    }
+}
+
+/// Transcript actions in the iPhone Chat menu.
+public struct ChatHeaderControls: View {
     private let model: SessionChatModel
 
     public init(model: SessionChatModel) { self.model = model }
 
     public var body: some View {
-        Group {
-            Picker("Activity", selection: $activity) {
-                ForEach(ChatActivity.allCases, id: \.self) { mode in
-                    Text(verbatim: mode.rawValue).tag(mode)
-                }
-            }
-            ChatHandoffButton(model: model)
-        }
+        ChatActivityPicker()
+        ChatHandoffButton(model: model)
     }
 }
 

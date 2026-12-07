@@ -504,17 +504,14 @@ struct WorkspaceSessionLifecycleTests {
         })
         let closed = try #require(records([session(id: "retry", state: "closed")]).first)
         store.reconcile([closed])
-        await store.select(closed.id)
+        let view = recoveryPane(store, session: closed)
+        try view.inspect().find(viewWithAccessibilityIdentifier: "session-mode-tui").button().tap()
+        try await eventually("first opening failed", timeout: .seconds(3)) { store.sessions.first?.error != nil }
         store.reconcile([closed])
-        let failed = try #require(store.sessions.first)
-        #expect(failed.surface == nil)
-        let view = recoveryPane(store)._sessionPlaceholder(failed)
         let button = try view.inspect().find(viewWithAccessibilityIdentifier: "session-open-here-retry").button()
         #expect(try button.labelView().text().string() == closed.action?.label)
         try button.tap()
-        let deadline = ContinuousClock.now + .seconds(3)
-        while store.sessions.first?.state != .prepared, ContinuousClock.now < deadline { await Task.yield() }
-        #expect(store.sessions.first?.state == .prepared)
+        try await eventually("session prepared", timeout: .seconds(3)) { store.sessions.first?.state == .prepared }
     }
 
     @Test("Choosing TUI retries a consumed first launch")
@@ -531,13 +528,9 @@ struct WorkspaceSessionLifecycleTests {
         #expect(pending.state == .pending)
         #expect(await reads.all.isEmpty)
 
-        let view = recoveryPane(store)
-        view.workspace.multiplexer.load(sessionId: consumed.id, location: consumed.workspace?.identity)
-        let pane = try #require(view.workspace.multiplexer.sessionPane)
-        store.showSessionMode(.tui, in: pane, workspace: view.workspace)
-        let deadline = ContinuousClock.now + .seconds(3)
-        while store.sessions.first?.state != .prepared, ContinuousClock.now < deadline { await Task.yield() }
-        #expect(store.sessions.first?.state == .prepared)
+        let view = recoveryPane(store, session: consumed)
+        try view.inspect().find(viewWithAccessibilityIdentifier: "session-mode-tui").button().tap()
+        try await eventually("session prepared", timeout: .seconds(3)) { store.sessions.first?.state == .prepared }
         #expect(await reads.all == [["session", "resume", "consumed", "--prepare", "--json"]])
     }
 
@@ -633,9 +626,10 @@ private actor RecordedArguments {
 }
 
 @MainActor
-private func recoveryPane(_ store: SessionsStore) -> SessionPaneView {
+private func recoveryPane(_ store: SessionsStore, session: SessionRecord) -> SessionPaneView {
     let workspace = SessionsWorkspace(key: .init(repository: "repo", kind: .task, id: "task"),
         title: "Task", location: nil, localMachineId: fixtureMachineId)
+    workspace.multiplexer.load(sessionId: session.id, location: session.workspace?.identity)
     let notices = NoticeCenter()
     return SessionPaneView(pane: workspace.multiplexer.focusedPane, isFocused: true,
         sessions: store, workspace: workspace, context: PaneContext(notices: { notices }), onFocus: { _, _ in })

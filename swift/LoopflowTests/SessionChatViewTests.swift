@@ -224,19 +224,18 @@ struct SessionChatViewTests {
         }
     }
 
-    @Test func continuityHeaderSavesTheVisibleItemAndDraftStripTransfersText() async throws {
+    @Test func composerHandoffSavesTheVisibleItemAndDraftStripTransfersText() async throws {
         let machine = ContinuityMachine()
         let mac = machine.chat("Mac")
         let phone = machine.chat("iPhone")
         defer { mac.controller.stop(); phone.controller.stop() }
         let macView = SessionChatView(model: mac.model, actions: actions())
         let phoneView = SessionChatView(model: phone.model, actions: actions())
-        let macHeader = ChatHeaderControls(model: mac.model)
         let phoneHeader = ChatHeaderControls(model: phone.model)
         try await eventually("both seats available", timeout: .seconds(3)) {
             mac.controller.isAvailable && phone.controller.isAvailable
         }
-        #expect(try macHeader.inspect().find(button: "Continue on iPhone").isDisabled())
+        #expect(try macView.inspect().find(button: "Continue on iPhone").isDisabled())
 
         let seen = item(1, .message(body: ChatText("Read this")))
         let unseen = item(2, .message(body: ChatText("Not this yet")))
@@ -271,7 +270,7 @@ struct SessionChatViewTests {
         #expect(machine.claims == [phone.controller.seat])
     }
 
-    @Test func continuityRulesUseExactAnchorsAtEveryDensityAndHandoffWinsTheScroll() async throws {
+    @Test func continuityRulesUseExactAnchorsAtEveryActivityLevelAndHandoffWinsTheScroll() async throws {
         let machine = ContinuityMachine()
         let mac = machine.chat("Mac")
         let phone = machine.chat("iPhone")

@@ -12,7 +12,6 @@ struct ScopedSettings: View {
     @Environment(\.undoManager) private var undoManager
     @State private var advanced = false
     @AppStorage(UserDefaults.chatBusySendModeKey) private var busySendMode: SteerDeliveryMode = .immediate
-    @AppStorage(UserDefaults.chatActivityKey) private var activity = ChatActivity.grouped
 
     var body: some View {
         Form {
@@ -34,10 +33,8 @@ struct ScopedSettings: View {
                         }
                     }
                     .settingsRow(SettingsMatch.chatBusySendMode.id, highlighted: highlightedKey)
-                    Picker(SettingsMatch.chatActivity.title, selection: $activity) {
-                        ForEach(ChatActivity.allCases, id: \.self) { Text(verbatim: $0.rawValue).tag($0) }
-                    }
-                    .settingsRow(SettingsMatch.chatActivity.id, highlighted: highlightedKey)
+                    ChatActivityPicker()
+                        .settingsRow(SettingsMatch.chatActivity.id, highlighted: highlightedKey)
                 }
             } else if pane == .project {
                 scopeSelector

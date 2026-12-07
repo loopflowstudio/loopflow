@@ -987,22 +987,13 @@ struct SessionPaneView: View {
     }
 
     private func paneTab(_ title: String, selected: Bool, id: String, action: @escaping () -> Void) -> some View {
-        let shape = RoundedRectangle(cornerRadius: CornerRadius.control)
-        return Button(action: action) {
+        Button(action: action) {
             Text(title)
                 .lineLimit(1)
                 .fontWeight(selected ? .semibold : .regular)
-                .foregroundStyle(selected ? theme.palette.text : theme.palette.textSecondary)
                 .padding(.horizontal, Spacing.sm)
                 .frame(height: density.controlHeight)
-                .background(selected ? theme.palette.selectionFill : .clear)
-                .overlay(alignment: .bottom) {
-                    if selected {
-                        Rectangle().fill(theme.palette.selectionEdge).frame(height: Mark.spine)
-                    }
-                }
-                .clipShape(shape)
-                .contentShape(shape)
+                .tabSelection(selected, palette: theme.palette)
         }
         .accessibilityIdentifier(id)
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -1083,8 +1074,16 @@ struct SessionPaneView: View {
     private func sessionTUI(_ item: SessionItem, peeking: Bool) -> some View {
         if let surface = item.surface {
             _terminal(item: item, surface: surface, startsSurface: !peeking, isFocused: isFocused && !peeking)
+        } else if let message = item.error {
+            EmptyState(title: "Session failed to open", machine: message) {
+                if let action = item.record.action {
+                    Button(action.label) { sessions.showSessionMode(.tui, in: pane, workspace: workspace) }
+                        .help(action.help)
+                        .accessibilityIdentifier("session-open-here-\(item.id)")
+                }
+            }
         } else {
-            _sessionPlaceholder(item)
+            SessionOpeningView(screen: item.lastScreen)
         }
     }
 
@@ -1173,15 +1172,11 @@ struct SessionPaneView: View {
         return "Local checkout is unavailable. Use the Shell tab (⌃`)."
     }
 
-    private var conversationPlaceholder: some View {
-        ConversationPlaceholder(workspace: workspace, context: context)
-    }
-
     @ViewBuilder
     private var companionContent: some View {
         switch pane.content {
         case .session:
-            conversationPlaceholder
+            ConversationPlaceholder(workspace: workspace, context: context)
         case .shell where !workspace.canOpenTerminals && pane.content.selectedShell != nil:
             Button("Open shell") {
                 focusPane()
@@ -1270,22 +1265,6 @@ struct SessionPaneView: View {
                     }
                 }
             }
-        }
-    }
-
-    /// The TUI shows progress or the failure from an attempted connection.
-    @ViewBuilder
-    func _sessionPlaceholder(_ item: SessionItem) -> some View {
-        if let message = item.error {
-            EmptyState(title: "Session failed to open", machine: message) {
-                if let action = item.record.action {
-                    Button(action.label) { sessions.openTerminal(item, in: workspace) }
-                        .help(action.help)
-                        .accessibilityIdentifier("session-open-here-\(item.id)")
-                }
-            }
-        } else {
-            SessionOpeningView(screen: item.lastScreen)
         }
     }
 

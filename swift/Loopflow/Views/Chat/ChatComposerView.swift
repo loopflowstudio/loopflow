@@ -231,19 +231,12 @@ struct ChatComposerCard<Input: View, Feedback: View>: View {
         HStack(spacing: 0) {
             ForEach(SteerDeliveryMode.allCases, id: \.self) { mode in
                 let selected = delivery.wrappedValue == mode
-                let shape = RoundedRectangle(cornerRadius: CornerRadius.control)
                 Button { delivery.wrappedValue = mode } label: {
                     Text(verbatim: mode.label)
                         .font(Typography.meta)
-                        .foregroundStyle(selected ? palette.text : palette.textSecondary)
                         .padding(.horizontal, Spacing.sm)
                         .frame(minWidth: buttonTarget, minHeight: buttonTarget)
-                        .background(selected ? palette.selectionFill : .clear)
-                        .overlay(alignment: .bottom) {
-                            if selected { Rectangle().fill(palette.selectionEdge).frame(height: Mark.spine) }
-                        }
-                        .clipShape(shape)
-                        .contentShape(shape)
+                        .tabSelection(selected, palette: palette)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(mode.label) delivery")

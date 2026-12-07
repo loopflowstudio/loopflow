@@ -90,15 +90,10 @@ extension SessionsStore {
         guard let key = SessionTranscriptKey(pane: pane, workspace: workspace),
               let item = interactiveSession(in: pane) else { return }
         SessionTranscriptRegistry.shared.setMode(mode, for: key)
-        if mode == .tui {
-            workspace.visit()
-            if !showsTerminal(in: pane, for: item), item.state != .opening {
-                openTerminal(item, in: workspace)
-            }
-        }
-    }
+        guard mode == .tui else { return }
+        workspace.visit()
+        guard !showsTerminal(in: pane, for: item), item.state != .opening else { return }
 
-    func openTerminal(_ item: SessionItem, in workspace: SessionsWorkspace) {
         Perf.userAction(.taskWorkspaceReady, scenario: "session", id: item.id,
                         repository: repoPath, liveSessions: sessions.count, owner: workspace.performanceOwner) {
             beginPaneLoad(item.id)

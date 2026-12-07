@@ -33,7 +33,6 @@ struct ConsoleCommands: Commands {
     @Environment(\.undoManager) private var undoManager
     @FocusedValue(\.consoleActions) private var actions
     @AppStorage(UserDefaults.interfaceDensityKey) private var density = InterfaceDensity.compact
-    @AppStorage(UserDefaults.chatActivityKey) private var activity = ChatActivity.grouped
     var body: some Commands {
         CommandGroup(after: .newItem) {
             action("new-task")
@@ -53,9 +52,7 @@ struct ConsoleCommands: Commands {
             Picker("Interface Density", selection: $density) {
                 ForEach(InterfaceDensity.allCases, id: \.self) { Text($0.title).tag($0) }
             }
-            Picker("Activity", selection: $activity) {
-                ForEach(ChatActivity.allCases, id: \.self) { Text(verbatim: $0.rawValue).tag($0) }
-            }
+            ChatActivityPicker()
             action("chat-activity")
             Button("Navigator") { actions?.navigate() }.keyboardShortcut("k")
             Button("Toggle Sidebar") { actions?.toggleSidebar() }.keyboardShortcut("\\")

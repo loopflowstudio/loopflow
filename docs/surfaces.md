@@ -207,27 +207,20 @@ Queries support `wave:`, `task:`, `kind:task|wave`, and
 
 ### Chat and TUI in a Session pane
 
-Interactive Session panes with a live terminal on this Mac default to **TUI**.
-When a Session has no live terminal attached here, the pane opens directly in
-**Chat** so you can read the transcript or send immediately. Click **Chat** or
-**TUI** in the pane strip (or press **⌘⇧G**, including from a companion Shell
-or Browser pane) to switch in place.
-Choosing **TUI** when no terminal is running opens and connects it; while a
-terminal is open, switching to **Chat** leaves it running without sending
-keystrokes or resizes. Under **TUI**, the Chat composer hides so there is never
-a competing text input beside the terminal. Your draft is waiting when you
-return to **Chat**.
+An interactive Session opens in **Chat** when it has no terminal on this Mac.
+With a live terminal, the pane restores its saved mode (initially **TUI**).
+Click **Chat** or **TUI** in the pane strip to switch. **⌘⇧G** also works from
+a companion Shell or Browser pane. Choosing **TUI** connects the terminal
+and hides the composer. Returning to **Chat** restores your draft and leaves
+the terminal running at the same size, with keyboard input going to Chat.
 
-The single pane strip shows the Work title on the left and `Chat │ TUI` on the
-right; hovering reveals **Zoom**, **Close**, and **Hide** over the trailing
-edge without shifting controls. Click the title to switch agents, pick another
-Session, open companion panes, **Refresh session**, or **Reset session**.
-Healthy **Available** status stays quiet; only actionable states (**Waiting**,
-**Error**, **Stale**) appear in the strip.
+The strip shows the Work title and the Chat/TUI switch. Hover to reveal
+**Zoom**, **Close**, and **Hide**. Click the title to switch agents or Sessions,
+open a companion pane, or choose **Refresh session** or **Reset session**.
+The strip shows **Waiting**, **Error**, or **Stale** when there is something to act on.
 
-- Hold the backtick key while reading to peek at the terminal. Release it to
-  return to the same scroll position. In the composer, a backtick types normally.
-  Select **TUI** to resume using the terminal (or connect one if none is open).
+- Hold backtick while reading to peek at an open terminal. Release it to return
+  to the same scroll position. In the composer, a backtick types normally.
 - **Load earlier** reads previous pages, including earlier provider threads.
   Expanding or collapsing a work summary, thought, tool row, or **Load more**
   preview keeps everything above the tapped trigger pinned in place—expanding

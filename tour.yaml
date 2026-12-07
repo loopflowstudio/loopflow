@@ -1,0 +1,11 @@
+at: 5a5864a8c3aab240ad3baf889bac0decd12e4779
+first:
+  - path: rust/loopflow-storage/src/MIGRATIONS.md
+    why: the rule the gate enforces
+  - path: scripts/check_migrations.py
+    why: capture-lookup probe on the migrated schema
+  - path: python/tests/test_check_migrations.py
+    why: December-shape and staged retirement cases
+hide:
+  - path: scripts/README.md
+    why: one-line mention

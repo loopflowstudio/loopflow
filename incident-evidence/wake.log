@@ -1,0 +1,3 @@
+2026-12-07T19:00:34.543737Z  INFO loopflow::server::service: Server command finished request=req-1 instance=83190857-8d93-4481-b60e-e39970b24c97 trace_id=f62ee86a-4825-41bb-af4a-e86a7c3d9f1d ok=true pid=38771 lf=0.16.1+a164610bb rev=a164610bb
+2026-12-07T19:00:35.168443Z  WARN loopflow_execution::harness::native_session: agy reported no conversation; it cannot be resumed error=provider history has no admitted Session pid=81346 lf=0.16.1+e7966415a rev=e7966415a
+2026-12-07T19:00:35.203230Z  WARN loopflow::server::wake: idle conversation not woken; its steers wait for its next boundary session=session_460c23650c8a41b5ae35192f6f270f8c error=the provider did not start a turn pid=38771 lf=0.16.1+a164610bb rev=a164610bb

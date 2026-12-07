@@ -1,0 +1,20 @@
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/830d83-immediate-session-steer/rust/loopflow)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.11s
+     Running tests/session_launch_contract.rs (target/debug/deps/session_launch_contract-ba83ab7451045af7)
+
+running 7 tests
+test ctrl_c_ends_an_antigravity_chat_with_an_armed_wake ... ok
+test an_antigravity_chat_with_an_unreadable_capture_keeps_its_provider ... ok
+test an_idle_antigravity_chat_takes_its_named_steer_in_the_same_invocation ... ok
+test an_antigravity_chat_that_exits_143_after_sigterm_is_replaced ... ok
+test an_unviewed_antigravity_checkout_takes_its_steer_in_the_same_terminal ... ok
+test a_reopened_antigravity_task_hears_repository_direction_once ... ok
+test an_antigravity_chat_that_ignores_sigterm_is_replaced_and_can_quit ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 31 filtered out; finished in 27.36s
+

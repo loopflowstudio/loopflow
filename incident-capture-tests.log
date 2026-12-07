@@ -1,0 +1,43 @@
+   Compiling tokio-util v0.7.19
+   Compiling rustls v0.23.37
+   Compiling h2 v0.4.13
+   Compiling hyper v1.8.1
+   Compiling tokio-rustls v0.26.4
+   Compiling rustls-platform-verifier v0.6.2
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/830d83-immediate-session-steer/rust/loopflow-execution)
+   Compiling hyper-util v0.1.20
+   Compiling hyper-rustls v0.27.7
+   Compiling reqwest v0.13.5
+   Compiling axum v0.8.9
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 48.09s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_execution-30df1a5a961bb997)
+
+running 34 tests
+test session_record::activity::tests::a_step_stalls_only_when_a_fresh_sample_and_its_provider_are_both_quiet ... ok
+test session_record::activity::tests::missing_samples_and_reused_pids_have_no_quiet_time ... ok
+test session_record::activity::tests::unchanged_cpu_is_quiet_until_a_tool_or_event_moves ... ok
+test session_record::capture_tests::a_usage_reading_resolves_to_one_turns_counts_by_its_shape ... ok
+test session_record::activity::tests::served_activity_uses_a_deadline_that_passed_during_the_read ... ok
+test session_record::activity::tests::cpu_sampling_keeps_exact_descendants_and_unavailable_values ... ok
+test session_record::activity::tests::real_process_cpu_sampling_reads_this_body ... ok
+test session_record::activity::tests::activity_deadlines_wake_served_reads_without_new_samples ... ok
+test session_record::capture::tests::history_records_a_long_gap_as_a_silence has been running for over 60 seconds
+test session_record::capture_tests::a_failed_terminal_receipt_still_closes_the_provider has been running for over 60 seconds
+test session_record::capture_tests::a_settled_runtime_cannot_launch_another_native_provider has been running for over 60 seconds
+test session_record::capture_tests::agent_session_identity_is_durable_before_the_provider_starts has been running for over 60 seconds
+test session_record::capture_tests::an_input_moved_to_another_provider_is_answered_by_that_provider has been running for over 60 seconds
+test session_record::capture_tests::continuation_publication_failure_keeps_reservation_without_settling_a_turn has been running for over 60 seconds
+test session_record::capture_tests::continuation_resumes_the_saved_thread_on_a_fresh_agent_process has been running for over 60 seconds
+test session_record::capture_tests::dropping_the_last_capture_settles_unexpected_control_flow_as_failed has been running for over 60 seconds
+test session_record::capture_tests::helper_capture_admits_a_headless_conversation_with_its_input_and_outcome has been running for over 60 seconds
+test session_record::capture_tests::history_keeps_only_how_a_turn_ended has been running for over 60 seconds
+test session_record::capture_tests::inherited_capture_requires_a_recorded_owner_and_matching_payload has been running for over 60 seconds
+test session_record::capture_tests::manifest_round_trips_the_exact_prepared_process_without_ambient_authority has been running for over 60 seconds
+test session_record::capture_tests::prepared_run_keeps_its_recorded_pr_instead_of_the_launching_pr has been running for over 60 seconds
+test session_record::capture_tests::prepared_session_run_is_resolvable_and_consumed_once has been running for over 60 seconds
+test session_record::capture_tests::provider_observation_recovers_then_stops_repeating has been running for over 60 seconds
+test session_record::capture_tests::provider_session_preserves_the_selected_account has been running for over 60 seconds
+error: test failed, to rerun pass `-p loopflow-execution --lib`
+
+Caused by:
+  process didn't exit successfully: `/Users/jack/.lf/workspaces/loopflow-306e2db2/830d83-immediate-session-steer/target/debug/deps/loopflow_execution-30df1a5a961bb997 'session_record::'` (signal: 15, SIGTERM: termination signal)

@@ -1,0 +1,4 @@
+old provider 79252, capture 1, socket s
+page receipt: Saved 7c8fb3f5-8825-4d4f-9269-9e4ba4714a3a · "first fixture turn" is set to wake in its terminal
+replacement failed: invalid data: capture does not belong to a recorded Session in this Machine
+private Machine evidence: /tmp/lf-incident-2us_ye9r

@@ -1,0 +1,37 @@
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/830d83-immediate-session-steer/rust/loopflow)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 48.80s
+     Running unittests src/lib.rs (target/debug/deps/loopflow-5d86a191cd2a8d42)
+
+running 24 tests
+test server::wake::tests::a_revision_with_nothing_new_leaves_the_conversation_alone ... ok
+test server::wake::tests::a_finished_batch_says_its_steer_has_no_reader ... ok
+test server::wake::tests::an_antigravity_chat_with_an_old_wake_socket_keeps_its_steer_pending ... ok
+test server::wake::tests::an_idle_task_conversation_wakes_only_when_its_graph_settles ... ok
+test server::wake::tests::a_killed_graph_run_shows_its_ending_in_the_step_file ... ok
+test server::wake::tests::an_unreachable_inbox_leaves_its_news_for_the_next_boundary ... ok
+test server::wake::tests::a_held_task_review_waits_for_its_primarys_next_turn ... ok
+test server::wake::tests::an_unknown_provider_identity_is_never_woken ... ok
+test server::wake::tests::an_idle_chat_hears_task_updates_at_its_next_prompt ... ok
+test server::wake::tests::an_idle_claude_conversation_takes_direction_and_updates_in_its_inbox_once ... ok
+test server::wake::tests::a_denied_wakeup_shows_its_start_failure_until_a_later_steer_starts_it ... ok
+test server::wake::tests::a_restarted_server_still_wakes_a_conversation_idle_since_before ... ok
+test server::wake::tests::a_claude_work_session_keeps_the_newest_step_line_in_its_step_file ... ok
+test server::wake::tests::a_pi_work_session_logs_each_step_and_wakes_once_when_the_run_settles ... ok
+test server::wake::tests::paused_task_delivers_steers_and_child_updates_to_its_idle_conversation ... ok
+test server::wake::tests::repository_steer_receipts_count_sessions_and_keep_each_reading ... ok
+test server::wake::tests::a_work_session_that_starts_no_turn_keeps_its_news_for_the_next_boundary ... ok
+test server::wake::tests::an_idle_opencode_or_pi_work_session_starts_a_turn_on_its_direction_once ... ok
+test server::wake::tests::holder_input_racing_a_wake_keeps_the_steer_pending_without_a_start_failure ... ok
+test server::wake::tests::steers_start_a_stopped_session_once ... ok
+test server::wake::tests::every_harness_wakes_its_idle_work_session ... ok
+test server::wake::tests::reopened_work_sessions_take_waiting_steers ... ok
+test server::wake::tests::breakpoint_delivery_covers_five_harnesses_busy_restart_and_failed_start ... ok
+test server::wake::tests::every_harness_wakes_its_idle_chat_on_named_steers ... ok
+
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 638 filtered out; finished in 5.33s
+

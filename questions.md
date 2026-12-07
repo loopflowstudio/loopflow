@@ -1,0 +1,1 @@
+- Use the existing Desktop to reopen the exact stopped Session and deliver its saved steer. Leave the selected installation in place and exercise the fix in private test homes.

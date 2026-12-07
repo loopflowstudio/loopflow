@@ -58,6 +58,7 @@ struct WorkspacePanesView: View {
 /// content and recovery actions, so Atlas does not prepare legacy records.
 struct WorkspacePaneLayout<Pane: View, Recovery: View>: View {
     @Environment(\.palette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var windowVisible = true
     let workspace: SessionsWorkspace
     let isFocused: Bool
@@ -68,12 +69,10 @@ struct WorkspacePaneLayout<Pane: View, Recovery: View>: View {
 
     var body: some View {
         let store = workspace.multiplexer
+        let solo = face ?? store.zoomedPaneId.flatMap { store.layout.pane(for: $0) }
         Group {
-            if let face { panes(.leaf(face)) }
-            else if let zoom = store.zoomedPaneId, let pane = store.layout.pane(for: zoom) {
-                panes(.leaf(pane))
-            } else if let layout = store.visibleLayout {
-                panes(layout)
+            if let layout = solo.map(LayoutNode.leaf) ?? store.visibleLayout {
+                panes(layout, animateBrowser: solo == nil)
             } else {
                 EmptyState(title: "Panes collapsed", sentence: "Your panes are kept. Show a pane to continue.") {
                     recovery()
@@ -88,9 +87,10 @@ struct WorkspacePaneLayout<Pane: View, Recovery: View>: View {
         .onChange(of: store.collapsedPaneIds) { _, _ in endWorkspaceAction() }
     }
 
-    private func panes(_ layout: LayoutNode) -> some View {
-        MultiplexerNodeView(node: layout,
+    private func panes(_ layout: LayoutNode, animateBrowser: Bool) -> some View {
+        MultiplexerPaneViews(layout: layout,
             focusedPaneId: isFocused ? workspace.multiplexer.focusedPaneId : "",
+            browserAnimation: DesignAnimation.panel(!animateBrowser || reduceMotion || !windowVisible),
             store: workspace.multiplexer, paneContent: paneContent)
             .padding(PaneGeometry.spacing)
             .background(palette.surfaceMuted)
@@ -231,46 +231,86 @@ enum PaneGeometry {
         bottomTrailingRadius: workspaceCornerRadius, topTrailingRadius: 0)
 }
 
-private struct MultiplexerNodeView<Pane: View>: View {
-    let node: LayoutNode
+private struct MultiplexerPaneViews<Pane: View>: View {
+    let layout: LayoutNode
     let focusedPaneId: String
+    let browserAnimation: Animation?
     let store: MultiplexerStore
     @ViewBuilder let paneContent: (PaneState, Bool) -> Pane
 
-    // Structural, not AnyView: SwiftUI diffs panes and splits by their types.
-    @ViewBuilder var body: some View {
-        switch node {
-        case .leaf(let pane):
-            paneContent(pane, pane.id == focusedPaneId).id(pane.id)
-        case .split(let axis, let first, let second, let ratio):
-            GeometryReader { geometry in
-                let vertical = axis == .vertical
-                let extent = vertical ? geometry.size.width : geometry.size.height
-                let firstSize = first.minimumPaneSize
-                let secondSize = second.minimumPaneSize
-                let sizing = SplitSizing(extent: extent,
-                    firstMinimum: vertical ? firstSize.width : firstSize.height,
-                    secondMinimum: vertical ? secondSize.width : secondSize.height)
-                let displayedRatio = sizing.constrain(ratio)
-                let firstExtent = max(0, extent * displayedRatio - sizing.divider / 2)
-                let secondExtent = max(0, extent - firstExtent - sizing.divider)
-                let stack = vertical ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
-                stack {
-                    _child(first)
-                        .frame(width: vertical ? firstExtent : nil, height: vertical ? nil : firstExtent)
+    var body: some View {
+        GeometryReader { geometry in
+            let frames = SplitFrames(layout, size: geometry.size)
+            let browserID = frames.panes.first { $0.pane.kind == .browser }?.pane.id
+            ZStack {
+                // Pane identity stays flat when a split is pruned.
+                ForEach(frames.panes, id: \.pane.id) { entry in
+                    let isBrowser = entry.pane.kind == .browser
+                    paneContent(entry.pane, entry.pane.id == focusedPaneId)
+                        .frame(width: entry.frame.width, height: entry.frame.height)
                         .clipped()
-                    SplitDivider(axis: axis, ratio: displayedRatio, sizing: sizing,
-                        update: { store.updateRatio(between: first.firstPane.id, and: second.firstPane.id, ratio: $0) })
-                    _child(second)
-                        .frame(width: vertical ? secondExtent : nil, height: vertical ? nil : secondExtent)
-                        .clipped()
+                        .position(x: entry.frame.midX, y: entry.frame.midY)
+                        .transaction { $0.animation = nil }
+                        .transition(isBrowser ? .panelSlide(from: .trailing) : .identity)
+                        .zIndex(isBrowser ? 1 : 0)
+                }
+                ForEach(frames.dividers) { divider in
+                    SplitDivider(axis: divider.axis, ratio: divider.ratio, sizing: divider.sizing,
+                        update: { store.updateRatio(between: divider.id.first, and: divider.id.second, ratio: $0) })
+                        .frame(width: divider.frame.width, height: divider.frame.height)
+                        .position(x: divider.frame.midX, y: divider.frame.midY)
+                        .transition(.identity)
+                        .transaction { $0.animation = nil }
                 }
             }
+            .animation(browserAnimation, value: browserID)
+            .clipped()
         }
     }
+}
 
-    private func _child(_ child: LayoutNode) -> MultiplexerNodeView {
-        MultiplexerNodeView(node: child, focusedPaneId: focusedPaneId, store: store, paneContent: paneContent)
+private struct SplitFrames {
+    struct Divider: Identifiable {
+        struct ID: Hashable {
+            let first: String
+            let second: String
+        }
+        let id: ID
+        let axis: SplitAxis
+        let ratio: Double
+        let sizing: SplitSizing
+        let frame: CGRect
+    }
+
+    private(set) var panes: [(pane: PaneState, frame: CGRect)] = []
+    private(set) var dividers: [Divider] = []
+
+    init(_ layout: LayoutNode, size: CGSize) {
+        place(layout, in: CGRect(origin: .zero, size: size))
+    }
+
+    private mutating func place(_ node: LayoutNode, in bounds: CGRect) {
+        switch node {
+        case .leaf(let pane):
+            panes.append((pane, bounds))
+        case .split(let axis, let first, let second, let ratio):
+            let vertical = axis == .vertical
+            let extent = vertical ? bounds.width : bounds.height
+            let firstSize = first.minimumPaneSize
+            let secondSize = second.minimumPaneSize
+            let sizing = SplitSizing(extent: extent,
+                firstMinimum: vertical ? firstSize.width : firstSize.height,
+                secondMinimum: vertical ? secondSize.width : secondSize.height)
+            let displayedRatio = sizing.constrain(ratio)
+            let firstExtent = max(0, extent * displayedRatio - sizing.divider / 2)
+            let edge: CGRectEdge = vertical ? .minXEdge : .minYEdge
+            let (firstFrame, rest) = bounds.divided(atDistance: firstExtent, from: edge)
+            let (divider, secondFrame) = rest.divided(atDistance: sizing.divider, from: edge)
+            dividers.append(Divider(id: .init(first: first.firstPane.id, second: second.firstPane.id),
+                axis: axis, ratio: displayedRatio, sizing: sizing, frame: divider))
+            place(first, in: firstFrame)
+            place(second, in: secondFrame)
+        }
     }
 }
 

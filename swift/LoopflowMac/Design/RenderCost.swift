@@ -1,3 +1,4 @@
+import Loopflow
 import Observation
 import SwiftUI
 
@@ -29,5 +30,11 @@ extension View {
                     .accessibilityHidden(true)
             }
         }
+    }
+}
+
+extension AnyTransition {
+    static func panelSlide(from edge: HorizontalEdge) -> AnyTransition {
+        .offset(x: edge == .leading ? -Spacing.xxxl : Spacing.xxxl).combined(with: .opacity)
     }
 }

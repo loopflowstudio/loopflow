@@ -148,6 +148,9 @@ The native macOS app reads the same local store as `lf`; it keeps no copy of its
   in-file find, **⌘-click** / `gd` jump to definition with **⌘[** / **⌘]** jump
   history, line and review-page comments shared with **Diff** (⌘↩), and quiet
   update notices for writes in the scratch directory.
+- The Sidebar and Browser slide in and out while the conversation takes its
+  new width in one step. In narrow Files panes, the file browser slides over
+  the document. macOS Reduce Motion skips the slides.
 - **Dashboards:** saved side-by-side grids of Tasks selected by query. Each
   tile is headed by the Task's sidebar row, with the sentence saying where its
   workflow stands.

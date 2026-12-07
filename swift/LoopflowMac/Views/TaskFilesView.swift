@@ -28,12 +28,15 @@ struct TaskFilesView: View {
     /// Types into the Task conversation without sending.
     var addToConversation: ((String) -> Bool)? = nil
     @Environment(\.palette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.paneWindowVisible) private var windowVisible
     @FocusState private var treeFocused: Bool
     @State private var treePosition = ScrollPosition()
 
     @State private var paneWidth: CGFloat = 0
     private var docked: Bool { paneWidth >= TaskFileChrome.dockedWidth }
     private var showsRail: Bool { store.browser.showsRail ?? docked }
+    private var showsDrawer: Bool { !docked && showsRail }
 
     private var diffIdentity: String {
         "\(store.selection ?? "")|\(store.workingChanges?.baseCommit ?? "")|\(store.selectedDocument?.editVersion ?? 0)|\(store.mode)|\(store.visit?.visitID?.uuidString ?? "")"
@@ -212,12 +215,19 @@ struct TaskFilesView: View {
                 documentPane
             }
             .overlay(alignment: .leading) {
-                if !docked && showsRail {
-                    ZStack(alignment: .leading) {
-                        Color.black.opacity(0.1).onTapGesture { dismissDrawer() }
+                ZStack(alignment: .leading) {
+                    if showsDrawer {
+                        Color.black.opacity(0.1)
+                            .onTapGesture { dismissDrawer() }
+                            .transition(.opacity)
                         navigator
+                            .transition(.panelSlide(from: .leading))
                     }
                 }
+                .animation(DesignAnimation.panel(reduceMotion || !windowVisible || docked),
+                           value: store.browser.showsRail)
+                .allowsHitTesting(showsDrawer)
+                .accessibilityHidden(!showsDrawer)
             }
         }
         .task(id: "\(store.selection ?? "")|\(store.tree.showIgnored)") {

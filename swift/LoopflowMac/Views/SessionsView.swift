@@ -1599,13 +1599,35 @@ struct SessionsView: View {
 /// Unified Work navigation around the existing retained native workspace.
 /// The sidebar's width, read here so a divider drag re-renders this column
 /// rather than the whole window.
-private struct SidebarColumn<Content: View>: View {
+struct SidebarColumn<Content: View>: View {
     let navigation: WorkNavigation
     let availableWidth: CGFloat
     @ViewBuilder let content: Content
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var windowVisible = true
 
     var body: some View {
-        content.frame(width: min(navigation.sidebarWidth, max(240, availableWidth - 360)))
+        let width = min(navigation.sidebarWidth, max(240, availableWidth - 360))
+        let visible = navigation.showsNavigator
+        // The slot commits its width while the column slides over it.
+        Color.clear
+            .frame(width: visible ? width + SidebarDivider.width : 0)
+            .overlay(alignment: .topLeading) {
+                ZStack(alignment: .topLeading) {
+                    if visible {
+                        HStack(spacing: 0) {
+                            content.frame(width: width)
+                            SidebarDivider(navigation: navigation, availableWidth: availableWidth)
+                        }
+                        .transition(.panelSlide(from: .leading))
+                    }
+                }
+                .animation(DesignAnimation.panel(reduceMotion || !windowVisible), value: visible)
+                .allowsHitTesting(visible)
+                .accessibilityHidden(!visible)
+            }
+            .background { PaneWindowVisibility(visible: $windowVisible) }
+            .zIndex(1)
     }
 }
 
@@ -1735,14 +1757,11 @@ struct SessionsContentView: View {
     var body: some View {
         GeometryReader { geometry in
             HStack(spacing: 0) {
-                if navigation.showsNavigator {
-                    SidebarColumn(navigation: navigation, availableWidth: geometry.size.width) {
-                        WorkNavigator(model: model, onOpenSession: openSession, onNewTaskSession: { id in
-                            model.newTaskSession(id, open: newTaskSession)
-                        })
-                        .equatable()
-                    }
-                    SidebarDivider(navigation: navigation, availableWidth: geometry.size.width)
+                SidebarColumn(navigation: navigation, availableWidth: geometry.size.width) {
+                    WorkNavigator(model: model, onOpenSession: openSession, onNewTaskSession: { id in
+                        model.newTaskSession(id, open: newTaskSession)
+                    })
+                    .equatable()
                 }
                 VStack(spacing: 0) {
                     // The main pane alone: the sidebar stays put when a Task opens.
@@ -2073,17 +2092,24 @@ struct SessionsContentView: View {
 }
 
 private struct SidebarDivider: View {
+    static let width: CGFloat = 5
     let navigation: WorkNavigation
     let availableWidth: CGFloat
     @Environment(\.palette) private var palette
     @State private var start: CGFloat?
+    @State private var hovering = false
 
     var body: some View {
         // A shadow's edge: dark against the sidebar, fading into the workspace.
         LinearGradient(colors: [palette.border, palette.border.opacity(0)], startPoint: .leading, endPoint: .trailing)
-            .frame(width: 5)
+            .frame(width: Self.width)
             .contentShape(Rectangle())
-            .onHover { if $0 { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
+            .onHover { inside in
+                guard hovering != inside else { return }
+                hovering = inside
+                if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
+            }
+            .onDisappear { if hovering { NSCursor.pop(); hovering = false } }
             .gesture(DragGesture(minimumDistance: 0).onChanged { value in
                 if start == nil { start = navigation.sidebarWidth }
                 navigation.resizeSidebar((start ?? navigation.sidebarWidth) + value.translation.width,

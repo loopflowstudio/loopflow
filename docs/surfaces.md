@@ -93,8 +93,9 @@ On the page:
   switch `data-panel` views in place. Active non-default selections sync to the
   URL hash (`#node:work`, `#lens:ux&node:run`), and relative links to sibling
   pages in the same scratch directory (such as `arch-topics.html#topic:1` and
-  `arch-map.html#node:work`) open in Desktop Files and over the loopback server
-  under the same steering session. Prose and line notes stay anchored to their
+  `arch-map.html#node:work`) open in Desktop Files (in a browser, open each
+  page with `lf page open` because each loopback token is scoped to its minted
+  file). Prose and line notes stay anchored to their
   enclosing panel even while hidden; line notes inside a panel include the
   panel heading in `⌘↩` replies (``§ <panel> · <file>:<lines>``), and clicking
   a note in the **Comments** sidebar or a chip in the dock switches panels
@@ -471,14 +472,15 @@ pointer or scrolling dismisses the hint immediately.
   options bind automatically when served. Any unsent composer draft stays intact
   across the swap. Choose **Steer instead** to send direction, or select
   **Answer Checkpoint** from the composer's **+** menu to return to the card.
-  While offline or waking the Machine, the
+  While offline or waking the Machine on Desktop, the
   option reads **Hold answer** (`Held for generation N until Machine answers`
   with **Cancel**) and submits once on the first live reading. If another device
   or Session already settled `(run_step_id, generation)`, the held answer drops
   without retrying and reports the winner
   (`Your held answer was not applied. <answerer> settled generation <n> from <machine>.`).
-  An unconfirmed reply shows **Reply unconfirmed** and never retries
-  automatically.
+  On iPhone, checkpoint replies require a live reading from the owning Machine
+  (no offline hold). An unconfirmed reply shows **Reply unconfirmed** and never
+  retries automatically.
 - **Inline `lf page` cards.** When a turn runs `lf page build` or
   `lf page open` on a compiled `.lf/scratch/*.html` page whose `#lf-page` stamp
   includes `controls`, Chat shows its choices inline as flat selectable rows
@@ -1078,12 +1080,16 @@ Loopflow for iPhone opens on **Working**. The **Show** menu there still offers
 Tap **Ready** beside **Working** for checkpoints addressed to you and blocked
 PR landings across the paired Machine and its registered peers. Tap a row to
 read the question, answer it, or open a reported Session's transcript in Chat.
-Your reply shows as **Sending** immediately. If another device answered first,
-you see its winning answer. A refused reply restores the draft and shows the
-Machine's message.
+Your reply pins the reporting Machine and shows as **Sending** immediately. If
+another device answered first, you see its winning answer. A refused reply
+restores the draft and shows the Machine's message. If a reply drops before
+confirmation, it shows **Reply unconfirmed** with **Check status** and queries
+the origin Machine automatically when the link returns—resolving to the
+recorded answer, clearing if the step moved on, or re-enabling the buttons
+without ever auto-resending.
 
 If a Machine goes offline, Ready keeps its last report with an **as of** time
-and enables replies when it receives a live report again. The Session
+and enables replies only when it receives a live report again. The Session
 transcript in Ready is read-only. Open a Task in Working to use the composer
 or its checkout.
 
@@ -1124,9 +1130,12 @@ and switching Tasks preserve the grid size of the terminal on your Machine.
   one page. **Close** or a downward drag on the sheet header dismisses it.
 - **Checkpoints, review cards, turn diffs, and proof receipts.** Task Chat on
   iPhone renders the same inline Flow Checkpoint card (tap an option or press
-  `1`–`9` with a hardware keyboard, toggle **Steer instead** without losing your
-  draft, or **Hold answer** while offline/waking with the same CAS loser notice
-  if another reply wins), inline `lf page` cards with **Open full page** in an
+  `1`–`9` with a hardware keyboard, or toggle **Steer instead** without losing
+  your draft) gated on the same live Machine report as **Ready**—cached
+  checkpoints are not surfaced for answering while offline or waking, replies
+  pin the reporting Machine, and an unconfirmed reply resolves via **Check
+  status** or automatic reconnect readback without auto-resending. Task Chat
+  also renders inline `lf page` cards with **Open full page** in an
   offline sheet, collapsed per-turn **Checkout changes observed between
   snapshots** diff cards with intraline highlights and line-range notes, and
   collapsed provenance disclosures (**Continued automatically**, **Retried after
@@ -1180,7 +1189,9 @@ and switching Tasks preserve the grid size of the terminal on your Machine.
 - **Use the raw terminal.** For an interactive prompt or provider picker,
   choose **Use terminal here** in the Chat `···` menu and confirm the grid
   takeover. For the
-  checkout’s shell, choose **Shell**. Drag down to dismiss the keyboard.
+  checkout’s shell, choose **Shell**. If a forwarded attach ticket expires in
+  flight, the phone fetches a fresh ticket and retries attach once without
+  starting the Session or replaying input. Drag down to dismiss the keyboard.
   Scrolling keeps it dismissed. Returning to Chat, leaving the terminal’s
   panel, opening Overview, switching Tasks, or backgrounding the app closes
   the terminal link.
@@ -1218,7 +1229,10 @@ and switching Tasks preserve the grid size of the terminal on your Machine.
 
 Open the composer’s **+** menu and choose **Continue on iPhone** on Mac (or
 press `h` with the transcript focused in an interactive Session). Chat saves
-pending draft text before recording the bottom-most visible item. The action
+any pending draft text and records the bottom-most visible item together in one
+atomic request pinned to the owning Machine; if the Task moved or another
+device edited the draft first, the handoff returns a conflict and leaves your
+local draft untouched. The action
 becomes available once an item is visible. To hand off in the other direction,
 choose **Continue on Mac** in the Chat `···` menu or the composer’s **+** menu
 on the phone. Both actions leave the running terminal and its grid untouched.

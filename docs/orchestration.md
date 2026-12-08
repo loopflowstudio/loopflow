@@ -462,6 +462,7 @@ lf page open .lf/scratch/ship-review.html                    # open in browser o
 Source files contain body HTML only—no `<html>`, `<head>`, `<style>`, or
 `<script>`. `lf page build` wraps the body with the theme CSS, runtime script,
 and a `#lf-page` JSON work stamp (work target, checkout, base/head, build hash,
+the validated `data-lf` `operations` authorized for browser loopback grants,
 and a `controls` list describing each `data-choice`, `data-multiselect`, and
 `data-question` control—including controls emitted by `<lf-component
 name="decision">`—so Chat on Mac and iPhone can render inline selectable cards
@@ -502,7 +503,10 @@ and expands:
   included in the `⌘↩` reply.
 - `data-lf='<partial JSON>'`: expands partial JSON into a strict Machine
   `Operation` using the build checkout (injecting `directory` and per-click
-  `request_id` where needed) and validates it at build time.
+  `request_id` where needed), validates it at build time, and records allowed
+  non-privileged operations in `#lf-page` (`operations`) so browser loopback
+  grants authorize only the page's compiled actions (local-socket, terminal or
+  shell, and upload operations are excluded).
 
 Pair `<lf-map>` with `data-panel` inside `.lf-split` (sticky map beside detail
 pane) or `.lf-rail-layout` (persistent topic rail beside content pane); pages

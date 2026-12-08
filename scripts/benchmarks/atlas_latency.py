@@ -96,6 +96,10 @@ NATIVE_METRICS = {
     "chat_to_tui_draw": ("ms", "Chat to TUI shortcut and AppKit layout/draw"),
     "tui_to_chat_action": ("ms", "TUI to Chat shortcut dispatch before layout"),
     "tui_to_chat_layout_display": ("ms", "explicit AppKit layout and display after TUI to Chat"),
+    "tui_to_chat_content_layout": (
+        "ms",
+        "content view layoutSubtreeIfNeeded calls after TUI to Chat",
+    ),
     "tui_to_chat_run_loop": ("ms", "intervening run-loop passes after TUI to Chat"),
     "tui_to_chat_draw": ("ms", "TUI to Chat shortcut and AppKit layout/draw"),
     "loaded_chat_to_tui_action": ("ms", "loaded Chat to TUI shortcut dispatch before layout"),
@@ -104,6 +108,10 @@ NATIVE_METRICS = {
     "loaded_chat_to_tui_draw": ("ms", "loaded Chat to TUI shortcut and AppKit layout/draw"),
     "loaded_tui_to_chat_action": ("ms", "TUI to loaded Chat shortcut dispatch before layout"),
     "loaded_tui_to_chat_layout_display": ("ms", "AppKit layout/draw after TUI to loaded Chat"),
+    "loaded_tui_to_chat_content_layout": (
+        "ms",
+        "content view layoutSubtreeIfNeeded calls after TUI to loaded Chat",
+    ),
     "loaded_tui_to_chat_run_loop": ("ms", "intervening run-loop passes after TUI to loaded Chat"),
     "loaded_tui_to_chat_draw": ("ms", "TUI to loaded Chat shortcut and AppKit layout/draw"),
     "toggle_pty_resizes": ("calls", "Ghostty size calls across both Chat round trips"),

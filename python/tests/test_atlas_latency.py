@@ -135,6 +135,7 @@ def test_native_atlas_trials_keep_route_samples_and_incomplete_observations(tmp_
             tui_to_chat_draw=15.0,
             tui_to_chat_action=1.0,
             tui_to_chat_layout_display=11.0,
+            tui_to_chat_content_layout=9.0,
             tui_to_chat_run_loop=3.0,
             chat_to_tui_draw=10.0,
             chat_to_tui_action=2.0,
@@ -143,6 +144,7 @@ def test_native_atlas_trials_keep_route_samples_and_incomplete_observations(tmp_
             loaded_tui_to_chat_draw=23.0,
             loaded_tui_to_chat_action=1.0,
             loaded_tui_to_chat_layout_display=19.0,
+            loaded_tui_to_chat_content_layout=17.0,
             loaded_tui_to_chat_run_loop=3.0,
             loaded_chat_to_tui_draw=16.0,
             loaded_chat_to_tui_action=2.0,
@@ -156,6 +158,7 @@ def test_native_atlas_trials_keep_route_samples_and_incomplete_observations(tmp_
             del durations["outliner_scroll_run_requests"]
             del durations["open_echo_layout_drain"]
             del durations["tui_to_chat_layout_display"]
+            del durations["loaded_tui_to_chat_content_layout"]
             durations["toggle_pty_resizes"] = 1
         (directory / "result.json").write_text(
             json.dumps(
@@ -230,6 +233,11 @@ def test_native_atlas_trials_keep_route_samples_and_incomplete_observations(tmp_
     layout = rows["tui_to_chat_layout_display_rtt_50ms"]
     assert not layout.values and layout.errors == 2
     assert rows["tui_to_chat_draw_rtt_50ms"].values == [15, 15]
+    assert rows["tui_to_chat_content_layout_rtt_50ms"].values == [9, 9]
+    assert rows["loaded_tui_to_chat_content_layout_local"].values == [17, 17]
+    missing_content_layout = rows["loaded_tui_to_chat_content_layout_rtt_50ms"]
+    assert not missing_content_layout.values and missing_content_layout.errors == 2
+    assert rows["loaded_tui_to_chat_draw_rtt_50ms"].values == [23, 23]
     assert rows["toggle_pty_resizes_local"].values == [0, 0]
     assert rows["toggle_pty_resizes_rtt_50ms"].values == [1, 1]
     assert failures == [

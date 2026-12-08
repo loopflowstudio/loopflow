@@ -376,6 +376,7 @@ struct AtlasLatencyMeasurement {
                 if mode == .chat {
                     let content = try #require(window.contentView)
                     try #require(hasComposer(content))
+                    result.measurements["\(prefix)\(metric)_content_layout"] = timing.contentLayout
                     if loaded {
                         let scroll = try #require(content.tallestScrollView)
                         let document = try #require(scroll.documentView)

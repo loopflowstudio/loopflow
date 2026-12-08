@@ -264,7 +264,9 @@ with 80 loaded messages as separate `loaded_*` samples. The loaded round trip
 also checks that Chat reports the latest message as the reading position.
 Both round trips count toward the zero-resize check.
 The toggle total splits into shortcut dispatch, explicit AppKit layout and
-display calls, and intervening run-loop passes. These are call timings, not
+display calls, and intervening run-loop passes. The `tui_to_chat_content_layout`
+and `loaded_tui_to_chat_content_layout` rows isolate the content view's layout
+calls within the explicit AppKit total. These are call timings, not
 compositor presentation timings.
 
 The Outliner samples move one viewport and edit the filter focused by `⌘K`.

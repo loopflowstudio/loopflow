@@ -73,57 +73,24 @@ public final class MobileReadyFeed {
         }
     }
 
-    public func canReply(to checkpoint: Checkpoint, work: WorkId, machine: String) -> Bool {
-        guard let report = reports[machine], report.stateReach.isLive,
-              let execution = report.state?.works.first(where: { $0.workId == work && $0.status == .ready }) else {
-            return false
-        }
-        return execution.checkpoints.contains {
-            $0.runStepId == checkpoint.runStepId && $0.generation == checkpoint.generation
-                && $0.addressee == .person && $0.answer == nil
-        }
+    public func canReply(to target: ReadyCheckpointTarget) -> Bool {
+        readyTargets(for: target.work, on: target.machine).contains(where: target.matches)
     }
 
-    public func checkpoint(for work: WorkId) -> Checkpoint? {
-        let ordered = reports.keys.sorted()
-        for live in [true, false] {
-            for machine in ordered {
-                guard let report = reports[machine], report.stateReach.isLive == live,
-                      let execution = report.state?.works.first(where: { $0.workId == work && $0.status == .ready }),
-                      let checkpoint = execution.checkpoints.first(where: { $0.addressee == .person && $0.answer == nil })
-                else { continue }
-                return checkpoint
-            }
+    public func readyTarget(for work: WorkId) -> ReadyCheckpointTarget? {
+        for machine in reports.keys.sorted() {
+            if let target = readyTargets(for: work, on: machine).first { return target }
         }
         return nil
     }
-}
 
-/// The reply stays with the opened checkpoint, even when an update removes
-/// its Work from Ready or the same step starts waiting at a new generation.
-@MainActor @Observable
-public final class MobileCheckpointReply {
-    public let checkpoint: Checkpoint
-    public let work: WorkId
-    private let sender = ReplySend()
-
-    public init(checkpoint: Checkpoint, work: WorkId) {
-        self.checkpoint = checkpoint
-        self.work = work
-    }
-
-    public var receipt: ReplySend.Receipt? { sender.receipt }
-
-    public func submit(_ text: String, client: RemoteMobileClient, notices: NoticeCenter) async {
-        await submit(text, notices: notices, reply: client.reply)
-    }
-
-    func submit(_ text: String, notices: NoticeCenter,
-                reply: (CheckpointReplyRequest, WorkId, String) async throws -> CheckpointReplyResult) async {
-        guard receipt == nil, checkpoint.options.contains(where: { $0.value == text }) else { return }
-        _ = await sender.send(text, notices: notices) { requestID in
-            let request = CheckpointReplyRequest(runStepId: checkpoint.runStepId, generation: checkpoint.generation, value: text)
-            return .checkpoint(try await reply(request, work, requestID))
+    private func readyTargets(for work: WorkId, on machine: String) -> [ReadyCheckpointTarget] {
+        guard let report = reports[machine], report.stateReach.isLive,
+              let execution = report.state?.works.first(where: { $0.workId == work && $0.status == .ready })
+        else { return [] }
+        return execution.checkpoints.compactMap { checkpoint in
+            guard checkpoint.addressee == .person, checkpoint.answer == nil else { return nil }
+            return ReadyCheckpointTarget(machine: machine, work: work, checkpoint: checkpoint)
         }
     }
 }

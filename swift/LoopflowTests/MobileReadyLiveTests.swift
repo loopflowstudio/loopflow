@@ -48,34 +48,44 @@ extension MobileReadyTests {
                         && feed.reports[machine]?.state?.works.contains { $0.workId == work && $0.status == .ready } == true
                 }
                 let stop = try #require(feed.reports[machine]?.state?.works.first(where: { $0.workId == work })?.checkpoints.first)
-                #expect(feed.canReply(to: stop, work: work, machine: machine))
+                let target = try #require(feed.readyTarget(for: work))
+                #expect(target.machine == machine && feed.canReply(to: target))
 
-                let phone = MobileCheckpointReply(checkpoint: stop, work: work)
+                let phone = MobileCheckpointReply(target: target)
                 await phone.submit("continue", notices: notices) { request, target, id in
                     guard case .sending("continue") = phone.receipt else {
                         Issue.record("The phone should show the choice while the write runs")
                         throw CancellationError()
                     }
                     #expect(request.runStepId == stop.runStepId && request.generation == stop.generation)
-                    #expect(target == work && !id.isEmpty)
+                    #expect(target.work == work && target.machine == machine && !id.isEmpty)
                     let invalid = CheckpointReplyRequest(runStepId: request.runStepId, generation: request.generation,
                                                          value: "invalid choice")
-                    return try await client.reply(invalid, work: target, requestID: id)
+                    return try await client.reply(invalid, to: target, requestID: id)
                 }
                 #expect(phone.receipt == nil)
                 #expect(notices.current != nil)
-                #expect(feed.canReply(to: stop, work: work, machine: machine))
+                #expect(feed.canReply(to: target))
 
-                let secondPhone = MobileCheckpointReply(checkpoint: stop, work: work)
-                await phone.submit("continue", client: client, notices: notices)
-                guard case .checkpoint(.accepted(let winning)) = phone.receipt else {
-                    Issue.record("Expected the phone to receive the accepted reply: \(notices.current?.text ?? "No refusal")")
+                #expect(try await client.checkpointOutcome(target) == .waiting)
+                await phone.submit("continue", notices: notices) { request, target, id in
+                    guard case .accepted = try await client.reply(request, to: target, requestID: id) else {
+                        Issue.record("Expected the server to accept the first reply")
+                        throw CancellationError()
+                    }
+                    return try await ReplySend.checkpoint { throw URLError(.networkConnectionLost) }
+                }
+                #expect(phone.needsReadback)
+                await phone.checkStatus(notices: notices, read: client.checkpointOutcome)
+                guard case .recorded(let winning) = phone.receipt else {
+                    Issue.record("Expected the phone to read the recorded answer: \(notices.current?.text ?? "No refusal")")
                     return
                 }
                 #expect(winning.answeredBy == .person)
                 #expect(winning.answeredFrom == machine)
                 #expect(winning.generation == stop.generation && winning.runStepId == stop.runStepId)
-                await secondPhone.submit("continue", client: client, notices: notices)
+                let secondPhone = MobileCheckpointReply(target: target)
+                await secondPhone.submit("continue", notices: notices, reply: client.reply)
                 guard case .checkpoint(.alreadyAnswered(let earlier)) = secondPhone.receipt else {
                     Issue.record("Expected the second phone to see the winning reply")
                     return
@@ -84,7 +94,7 @@ extension MobileReadyTests {
                 try await awaitAtlasChange {
                     feed.reports[machine]?.state?.works.contains { $0.workId == work } == false
                 }
-                #expect(!feed.canReply(to: stop, work: work, machine: machine))
+                #expect(!feed.canReply(to: target))
             }
         } catch {
             await server.stop()

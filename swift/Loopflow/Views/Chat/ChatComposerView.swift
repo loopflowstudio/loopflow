@@ -7,6 +7,7 @@ struct ChatComposerView: View {
     let jumpToQuote: (ChatItemKey) -> Void
     var canSend = true
     var checkpoint: Checkpoint?
+    var readyCheckpoint: ReadyCheckpointTarget?
     var checkpointShortcuts = true
 
     @Environment(\.palette) private var palette
@@ -45,14 +46,26 @@ struct ChatComposerView: View {
                 .foregroundStyle(palette.textSecondary)
                 .padding(.horizontal, Spacing.sm)
             }
+            if let reply = model.mobileCheckpointReply, let mobile = actions.mobileCheckpoint {
+                MobileCheckpointReceiptView(reply: reply, connected: canSend, notices: model.checkpointNotices, read: mobile.read)
+                    .padding(.horizontal, Spacing.sm)
+            }
             if isReadOnly {
                 Text("Ended · read-only")
                     .font(Typography.meta)
                     .foregroundStyle(palette.textSecondary)
+            } else if canSend, let target = readyCheckpoint, let mobile = actions.mobileCheckpoint,
+                      let checkpoint = model.openReadyCheckpoint(target), !model.isSteeringInstead(of: checkpoint) {
+                ChatCheckpointCard(checkpoint: checkpoint, model: model, connected: model.lastReadSucceeded,
+                                   shortcuts: checkpointShortcuts && !model.hasReadingOverlay, allowOfflineHold: false) { option in
+                    await model.answerReadyCheckpoint(target, option: option, connected: canSend, using: mobile.submit)
+                }
             } else if let checkpoint = model.openCheckpoint(checkpoint), let reply = actions.checkpointReply,
                       !model.isSteeringInstead(of: checkpoint) {
                 ChatCheckpointCard(checkpoint: checkpoint, model: model, connected: canSend && model.lastReadSucceeded,
-                                   shortcuts: checkpointShortcuts && !model.hasReadingOverlay, reply: reply)
+                                   shortcuts: checkpointShortcuts && !model.hasReadingOverlay) { option in
+                    await model.answerCheckpoint(checkpoint, option: option, connected: canSend && model.lastReadSucceeded, using: reply)
+                }
             } else {
                 if let held = model.heldCheckpoint {
                     HeldCheckpointRow(held: held, cancel: model.cancelHeldCheckpoint)
@@ -81,6 +94,9 @@ struct ChatComposerView: View {
     }
 
     private var canReturnToCheckpoint: Bool {
+        if canSend, actions.mobileCheckpoint != nil, let checkpoint = model.openReadyCheckpoint(readyCheckpoint) {
+            return model.isSteeringInstead(of: checkpoint)
+        }
         guard actions.checkpointReply != nil, let checkpoint = model.openCheckpoint(checkpoint) else { return false }
         return model.isSteeringInstead(of: checkpoint)
     }

@@ -369,6 +369,10 @@ struct AtlasInputReceiptView: View {
                 Text("Accepted · \(answer.answeredValue)")
             case .checkpoint(.alreadyAnswered(let answer)):
                 Text("Already answered · \(answer.answeredValue) by \(answer.answeredBy.answerer) from \(answer.answeredFrom)")
+            case .recorded(let answer):
+                Text("Recorded answer · \(answer.answeredValue)")
+            case .noLongerWaiting:
+                Text("This checkpoint is no longer waiting.")
             case .saved(let saved):
                 Text(saved.delivery.sentence)
             case .steer(let steer):

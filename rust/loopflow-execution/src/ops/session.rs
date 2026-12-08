@@ -1,6 +1,7 @@
 use crate::store::session_projection;
 pub use primary::admit_workspace;
 mod resume_explanation;
+pub mod rollover;
 pub use resume_explanation::explain_resume;
 pub use resume_explanation::{SessionResumeAction, SessionResumeExplanation, SessionResumeIntent};
 
@@ -1660,6 +1661,7 @@ pub async fn prepare_held_input(
     request: &str,
     agent: Option<&str>,
     env: &BTreeMap<String, String>,
+    continuation: Option<String>,
     progress: &(dyn Fn(String) + Sync),
 ) -> Result<SessionInput> {
     use SessionResumeIntent::{NewThread, TakeOver};
@@ -1679,7 +1681,7 @@ pub async fn prepare_held_input(
     };
     let summary = current_summary(store, &session.id)?;
     let intent = invocation_intent(&session, &summary, false, false);
-    if intent == NewThread {
+    if intent == NewThread || continuation.is_some() {
         switch::pending_input_agent(&store.sqlite, &session.id)?;
         let request = uuid::Uuid::new_v4().to_string();
         let identity = crate::engine::creation::identity(
@@ -1688,7 +1690,7 @@ pub async fn prepare_held_input(
             &serde_json::json!({"id":session.id,"agent":agent}),
             false,
         )?;
-        let next = create_thread(store, session, agent, &request, &identity).await?;
+        let next = create_thread(store, session, agent, &request, &identity, continuation).await?;
         return Ok(SessionInput::Fresh(next));
     }
     if intent == TakeOver {
@@ -1776,7 +1778,7 @@ pub async fn new_thread(
         .await?
         .ok_or_else(|| session_not_found(id))?;
     let session = primary::admit_workspace(store, session).await?;
-    let next = create_thread(store, session, agent, request_id, &identity).await?;
+    let next = create_thread(store, session, agent, request_id, &identity, None).await?;
     drop(launch_lock);
     let launch = match launch {
         true => open_prepared(store, &next.id, viewer).await?,
@@ -1791,21 +1793,23 @@ async fn create_thread(
     agent: Option<&str>,
     request_id: &str,
     identity: &loopflow_storage::sqlite::creation::CreationIdentity,
+    continuation: Option<String>,
 ) -> Result<LfSession> {
     let from = session.provider.clone().unwrap_or_default();
     if let Some(refusal) = run_refusal(&store.sqlite, &session)? {
         bail!(refusal);
     }
-    let threaded = match session.artifact_key.as_deref() {
-        Some(key) => saved_thread(store, key, &from, None, &resume_diagnostic)?.is_some(),
-        None => false,
+    let threaded = match (continuation.is_some(), session.artifact_key.as_deref()) {
+        (true, _) => true,
+        (false, Some(key)) => saved_thread(store, key, &from, None, &resume_diagnostic)?.is_some(),
+        (false, None) => false,
     };
     // A conversation with no provider history, or whose transcript is gone,
     // carries its original first prompt.
-    let request = if threaded {
-        Some(conversation_log::continuation(&store.sqlite, &session)?)
-    } else {
-        session.request.clone()
+    let request = match continuation {
+        Some(request) => Some(request),
+        None if threaded => Some(conversation_log::continuation(&store.sqlite, &session)?),
+        None => session.request.clone(),
     };
     let lineage = threaded
         .then(|| session_projection::provider_lineage(&store.sqlite, &session))
@@ -1823,11 +1827,7 @@ async fn create_thread(
     if let Some(agent) = agent {
         set_input_agent(&mut next, agent);
     }
-    // The skill ran in the earlier conversation and is in its log. The
-    // continuation is stored so a relaunch after a failed start still carries it.
-    if threaded {
-        next.skill = None;
-    }
+    // Store the continuation so a relaunch after a failed start still carries it.
     next.request = request;
     next.artifact_key = Some(artifact);
     next.input_published = false;

@@ -86,6 +86,7 @@ pub struct ConversationCandidate {
     pub provider: Option<String>,
     pub endpoints: Endpoints,
     pub identity: Option<(u32, i64)>,
+    pub attached_pid: Option<u32>,
 }
 
 /// Where code the provider loads takes a message for an idle conversation,

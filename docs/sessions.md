@@ -275,7 +275,7 @@ A provider keeps the start of a conversation cached for about an hour. After
 that, the next turn on a big thread pays to read all of it again. When a
 Session's last turn peaked at **150k tokens or more** and ended **an hour or
 more** ago, `lf resume` and wake start a fresh thread on the same harness
-instead. The Session keeps its ID, title, Task, and terminal. The new thread
+instead. The Session keeps its ID, title, Task, skill, and terminal. The new thread
 opens with the last messages from `conversation.md`, its full path (the agent
 reads more with its own tools), and the usual plan and memory. Opened with no
 message, the agent says what it picked up and waits for you.
@@ -294,11 +294,12 @@ Running clients are not restarted on a timer. A held `claude`, `codex`, `pi`, or
 `opencode` pane keeps its thread until something wakes it: when `lf steer` (or a
 Task update) reaches a cold, large Session with no unsent draft, its client
 restarts in the same pane on a fresh thread with the steer as its first request.
-A Session with a draft in its terminal keeps its live client and takes the steer
-in place. A pane you type into after a long break replays its full context once,
-since Loopflow sits outside that keystroke path; the next wake or `lf resume`
-rolls it. Reopening a Session whose fresh thread has not finished a turn reuses
-that thread; it never starts a third.
+A Session with a draft in its terminal keeps its live client. The steer arrives
+in place through an available inbox. In Antigravity, it waits for the next turn.
+A pane you type into after a long break replays its full context for that turn.
+Loopflow checks the idle time when a steer wakes it or you run `lf resume`.
+Reopening a Session whose fresh thread has yet to finish a turn reuses that
+thread.
 
 `lf usage --weekly` bands turns by the largest single request in the turn for
 `claude`, `codex`, `agy`, `pi`, and `opencode`; a turn without usage reads

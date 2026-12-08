@@ -2030,6 +2030,12 @@ impl SqliteStore {
         replace_input_in(&tx, &mut session, caller)?;
         let session = session_in(&tx, &session.id)?.ok_or(StoreError::NotFound)?;
         if let Some(id) = creation {
+            // An explicit new thread starts with no native selection, even
+            // when it uses the same provider. The old input keeps its link.
+            tx.execute(
+                "UPDATE agent_sessions SET provider_thread=NULL WHERE id=?1",
+                [&session.id],
+            )?;
             let changed = tx.execute("UPDATE creation_receipts SET milestone='admitted',updated_at=?3 WHERE request_id=?1 AND artifact_key=?2 AND milestone='stopping'",
                 params![id,session.artifact_key,crate::rows::now_unix()])?;
             if changed != 1 {

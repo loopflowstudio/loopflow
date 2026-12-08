@@ -284,6 +284,20 @@ fn write_completion_in(tx: &Transaction<'_>, id: i64, at: i64, detail: &Value) -
 }
 
 impl SqliteStore {
+    /// Latest turn of the thread this input resumes, by provider time.
+    /// Transcript backfill can insert an older turn after its successors.
+    pub fn latest_input_thread_turn(&self, input: &str) -> StoreResult<Option<Turn>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut query = conn.prepare_cached(&format!(
+            "SELECT {} FROM session_inputs i CROSS JOIN history.turns t
+                 ON t.session_id=i.session_id AND t.provider_thread=i.provider_thread
+             WHERE i.receipt_key=?1
+             ORDER BY COALESCE(t.started_at,t.ended_at,t.usage_at) DESC,t.id DESC LIMIT 1",
+            turn_columns("t")
+        ))?;
+        query.query_row([input], read_turn).optional()?.transpose()
+    }
+
     /// Record that `turn` of `thread` started at `at`.
     pub fn record_turn_start(&self, session: &str, thread: &AgentSessionId, turn: &str, at: i64) {
         self.write_history("turn start", |tx| {

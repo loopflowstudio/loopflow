@@ -414,9 +414,15 @@ fn read_news(
     if unrecorded && matches!(boundary, NativeBoundary::Select { .. }) {
         store.with_provider_context(adapter, thread, boundary, || Ok(()))?;
     }
-    let opening = prompt
-        .then(|| std::env::var(loopflow_execution::steer::LAUNCH_STEERS_ENV).ok())
-        .flatten();
+    // The prompt hook or the extension's first in-turn read confirms the
+    // provider took its launch input. A SessionStart alone cannot do so.
+    let opening = (prompt
+        || matches!(
+            event,
+            "UserPromptSubmit" | "PiSteer" | "OpenCodeMessagesTransform"
+        ))
+    .then(|| std::env::var(loopflow_execution::steer::LAUNCH_STEERS_ENV).ok())
+    .flatten();
     let started =
         opening.is_none() && matches!(boundary, NativeBoundary::Select { source: "startup" });
     if let Err(error) = loopflow_execution::harness::task_updates::write(&store, &adapter.session)
@@ -443,7 +449,10 @@ fn read_news(
         let ids: Vec<loopflow_model::id::SteerId> = serde_json::from_str(&ids)?;
         store.with_provider_context(adapter, thread, boundary, || {
             store.deliver_session_steers(&adapter.session, &ids)?;
-            store.record_woken(adapter)
+            if prompt {
+                store.record_woken(adapter)?;
+            }
+            Ok(())
         })?;
     }
     let steers =

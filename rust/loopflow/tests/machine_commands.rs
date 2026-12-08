@@ -6858,7 +6858,11 @@ fn session_switch_is_superseded_by_an_explicit_agent_on_open() {
     let home = fixture.root.path().join("local");
     support::install_native_codex(&fixture.root.path().join("bin"));
     let repo = loopflow_test_support::TestRepo::new();
-    let id = claude_conversation(&fixture, repo.path(), "0199a213-81c0-7800-8aa1-bbab2a035a62");
+    let id = claude_conversation(
+        &fixture,
+        repo.path(),
+        "0199a213-81c0-7800-8aa1-bbab2a035a62",
+    );
     let (_server, socket) = served(&fixture);
     let _ended = EndRecorded(vec![home.clone()]);
     let mut client = Connection::open_at(Path::new(&socket)).unwrap();

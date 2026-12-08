@@ -53,7 +53,7 @@ struct ServerProtocolTests {
         let catalogEntry = try encoder.encode(JSONValue.object(entry))
         let switchResult = try encoder.encode(JSONValue.object(switched))
         #expect(throws: DecodingError.self) {
-            try JSONDecoder().decode(HarnessCatalogEntry.self, from: catalogEntry)
+            try JSONDecoder().decode(HarnessDetail.self, from: catalogEntry)
         }
         #expect(throws: DecodingError.self) {
             try JSONDecoder().decode(SessionSwitchResult.self, from: switchResult)

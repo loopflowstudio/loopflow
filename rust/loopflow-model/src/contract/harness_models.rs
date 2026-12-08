@@ -19,7 +19,7 @@ pub struct HarnessModelOption {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct HarnessCatalogEntry {
+pub struct HarnessDetail {
     pub harness: String,
     pub label: String,
     pub installed: bool,
@@ -32,6 +32,6 @@ pub struct HarnessCatalogEntry {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HarnessCatalog {
-    pub harnesses: Vec<HarnessCatalogEntry>,
+    pub harnesses: Vec<HarnessDetail>,
     pub observed_at: i64,
 }

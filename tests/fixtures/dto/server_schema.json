@@ -4082,7 +4082,7 @@
       "properties": {
         "harnesses": {
           "items": {
-            "$ref": "#/$defs/HarnessCatalogEntry"
+            "$ref": "#/$defs/HarnessDetail"
           },
           "type": "array"
         },
@@ -4097,7 +4097,7 @@
       ],
       "type": "object"
     },
-    "HarnessCatalogEntry": {
+    "HarnessDetail": {
       "additionalProperties": false,
       "properties": {
         "harness": {

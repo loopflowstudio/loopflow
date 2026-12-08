@@ -6,7 +6,7 @@ const ROADMAP: &str = include_str!("../../../tests/fixtures/dto/roadmap_snapshot
 #[test]
 fn harness_catalog_requires_fields_and_keeps_the_discovery_error_nullable() {
     use loopflow::lf::commands::read::Read;
-    use loopflow_model::contract::{HarnessCatalog, HarnessCatalogEntry};
+    use loopflow_model::contract::{HarnessCatalog, HarnessDetail};
     use serde_json::{from_str, from_value, to_value, Value};
 
     let catalog: Value = from_str(include_str!(
@@ -25,10 +25,7 @@ fn harness_catalog_requires_fields_and_keeps_the_discovery_error_nullable() {
     for field in ["model_switch", "models_error"] {
         let mut missing = catalog["harnesses"][0].clone();
         missing.as_object_mut().unwrap().remove(field);
-        assert!(
-            from_value::<HarnessCatalogEntry>(missing).is_err(),
-            "{field}"
-        );
+        assert!(from_value::<HarnessDetail>(missing).is_err(), "{field}");
     }
     let request: Value = from_str(include_str!(
         "../../loopflow-execution/tests/fixtures/dto/server/harness_catalog.json"

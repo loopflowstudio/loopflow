@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use anyhow::{ensure, Context, Result};
 use loopflow_harness::HarnessKind;
-use loopflow_model::contract::{HarnessCatalog, HarnessCatalogEntry, HarnessModelOption};
+use loopflow_model::contract::{HarnessCatalog, HarnessDetail, HarnessModelOption};
 use serde::Deserialize;
 
 use super::codex_rpc::Connection;
@@ -28,8 +28,8 @@ pub(crate) async fn discover() -> HarnessCatalog {
     }
 }
 
-async fn discover_harness(kind: HarnessKind) -> HarnessCatalogEntry {
-    let mut entry = HarnessCatalogEntry {
+async fn discover_harness(kind: HarnessKind) -> HarnessDetail {
+    let mut entry = HarnessDetail {
         harness: kind.as_str().to_owned(),
         label: kind.display_name().to_owned(),
         installed: false,

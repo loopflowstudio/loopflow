@@ -14,7 +14,7 @@ mod work;
 mod workspace;
 
 pub use harness_models::{
-    HarnessCatalog, HarnessCatalogEntry, HarnessModelOption, ModelSwitchCapability,
+    HarnessCatalog, HarnessDetail, HarnessModelOption, ModelSwitchCapability,
 };
 pub use machine_state::{MachineState, ProviderLimit, WorkExecution, WorkExecutionStatus};
 pub use run::{

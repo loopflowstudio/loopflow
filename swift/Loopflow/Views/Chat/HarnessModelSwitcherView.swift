@@ -157,7 +157,7 @@ struct HarnessModelChoice: Identifiable, Equatable {
     }
 }
 
-extension HarnessCatalogEntry {
+extension HarnessDetail {
     func choices(matching query: String) -> [HarnessModelChoice] {
         guard installed else { return [] }
         let choices = models.isEmpty
@@ -201,7 +201,7 @@ struct HarnessModelPicker: View {
 
     private enum Focus { case filter, list }
 
-    private var harnesses: [HarnessCatalogEntry] { catalog.value?.harnesses ?? [] }
+    private var harnesses: [HarnessDetail] { catalog.value?.harnesses ?? [] }
     private var hasFilter: Bool { harnesses.reduce(0) { $0 + $1.models.count } > 16 }
     private var query: String { filter.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var rows: [HarnessModelChoice] { harnesses.flatMap { $0.choices(matching: query) } }
@@ -275,7 +275,7 @@ struct HarnessModelPicker: View {
         }
     }
 
-    private func group(_ entry: HarnessCatalogEntry, choices: [HarnessModelChoice]) -> some View {
+    private func group(_ entry: HarnessDetail, choices: [HarnessModelChoice]) -> some View {
         VStack(alignment: .leading, spacing: Spacing.xxs) {
             HStack {
                 Text(verbatim: entry.label).font(Typography.textStrong)
@@ -291,7 +291,7 @@ struct HarnessModelPicker: View {
         }
     }
 
-    private func caption(for entry: HarnessCatalogEntry) -> String? {
+    private func caption(for entry: HarnessDetail) -> String? {
         guard entry.installed else { return "Not installed" }
         switch session.switchCapability(for: entry.harness) {
         case .liveModelSwitch: return "live · same process"

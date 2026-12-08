@@ -22,7 +22,7 @@ public struct HarnessModelOption: Codable, Equatable, Sendable {
     }
 }
 
-public struct HarnessCatalogEntry: Codable, Equatable, Sendable {
+public struct HarnessDetail: Codable, Equatable, Sendable {
     public let harness: String
     public let label: String
     public let installed: Bool
@@ -56,7 +56,7 @@ public struct HarnessCatalogEntry: Codable, Equatable, Sendable {
 }
 
 public struct HarnessCatalog: Codable, Equatable, Sendable {
-    public let harnesses: [HarnessCatalogEntry]
+    public let harnesses: [HarnessDetail]
     public let observedAt: Int64
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
@@ -65,7 +65,7 @@ public struct HarnessCatalog: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let fields = try decoder.contractFields(CodingKeys.self)
-        harnesses = try fields.decode([HarnessCatalogEntry].self, forKey: .harnesses)
+        harnesses = try fields.decode([HarnessDetail].self, forKey: .harnesses)
         observedAt = try fields.decode(Int64.self, forKey: .observedAt)
     }
 }

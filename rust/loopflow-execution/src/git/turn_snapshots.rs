@@ -808,7 +808,6 @@ mod tests {
         let repo = repo();
         let cwd = repo.path();
         let session = LfSessionId::from("session_fork");
-        let head = git_stdout(cwd, &["rev-parse", "HEAD"]).unwrap();
         fs::write(cwd.join("gone"), "deleted later\n").unwrap();
         git_mutation(cwd, &["add", "gone"]).unwrap();
         git_mutation(

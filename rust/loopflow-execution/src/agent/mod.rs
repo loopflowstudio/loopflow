@@ -777,8 +777,7 @@ fn _run_with_retries(
     let mut launched = false;
     let mut transient_failures = 0;
     let mut usage_waits = 0;
-    let mut refusal_waits: std::collections::BTreeMap<loopflow_harness::HarnessKind, usize> =
-        std::collections::BTreeMap::new();
+    let mut refusal_waits: BTreeMap<loopflow_harness::HarnessKind, usize> = BTreeMap::new();
     loop {
         let agent = &attempt.agent;
         let provider = agent.harness.as_str();
@@ -1328,12 +1327,6 @@ mod tests {
         }
     }
 
-    /// A Graph step in a test of routing: it moves through its agents without
-    /// the minute-scale refusal waits.
-    fn routing_process() -> ProcessConfig {
-        ProcessConfig::default()
-    }
-
     fn assert_arg_pair(args: &[String], flag: &str, value: &str) {
         let idx = args
             .iter()
@@ -1504,7 +1497,7 @@ mod tests {
         let mut attempts = Vec::new();
         let result = _run_with_retries(
             &launch,
-            &routing_process(),
+            &ProcessConfig::default(),
             |config, _| {
                 attempts.push(config.agent.to_string());
                 Ok(if config.agent.to_string() == "codex" {
@@ -1863,7 +1856,7 @@ mod tests {
                 let mut waits = Vec::new();
                 let result = _run_with_retries(
                     &launch,
-                    &routing_process(),
+                    &ProcessConfig::default(),
                     |attempt, _| {
                         Ok(if attempt.agent == launch.agent {
                             codex_calls += 1;
@@ -2032,7 +2025,7 @@ mod tests {
         let mut attempts = Vec::new();
         let result = _run_with_retries(
             &launch,
-            &routing_process(),
+            &ProcessConfig::default(),
             |config, _| {
                 attempts.push(config.clone());
                 Ok(scripted.next().expect("scripted attempt"))

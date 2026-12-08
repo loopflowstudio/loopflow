@@ -344,6 +344,8 @@ definitions! {
     graph: Option<String> = "null", General, Replace, Portable, NextLaunch, Agents, "Graph new Tasks take up";
     auto: Option<super::AutoDefault> = "null", General, Replace, Portable, NextLaunch, Agents, "on: a Task turns auto on as it takes up its Graph, unless someone set it first", unset "Off";
     supported_harnesses: Vec<String> = "[]", General, AppendReset, Portable, NextRead, Agents, "Harnesses offered by model selection";
+    rollover_tokens: u64 = "150000", General, Replace, Portable, NextRead, Agents, "Minimum peak request size for a cold Session to start a fresh thread; 0 disables rollover";
+    rollover_idle_seconds: u64 = "3600", General, Replace, Portable, NextRead, Agents, "Minimum seconds idle before a large Session thread is eligible for rollover";
     automation: AutomationConfig = "{retries: 1}", General, Merge, Portable, NextRead, Agents, "Automatic retry count";
     pools: BTreeMap<String, placement::PoolDeclaration> = "{}", Personal, Merge, HostLocal, NextLaunch, Machines, "Local pools accepting new work; held work stays";
     forward: ForwardConfig = "{}", Personal, Merge, HostLocal, NextLaunch, Machines, "What a remote launch carries from this Machine";

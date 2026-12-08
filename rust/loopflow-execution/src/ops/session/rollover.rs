@@ -1,17 +1,14 @@
 use anyhow::Result;
 use loopflow_storage::sqlite::SqliteStore;
 
-use crate::session::LfSession;
+use crate::session::{LfSession, SessionSummary};
 
 use super::conversation_log;
-
-const TOKENS: u64 = 150_000;
-const IDLE_SECONDS: i64 = 3600;
 
 #[derive(Debug)]
 pub struct ColdThread {
     tokens: u64,
-    idle: i64,
+    idle: u64,
 }
 
 pub fn due(store: &SqliteStore, session: &LfSession, now: i64) -> Result<Option<ColdThread>> {
@@ -28,28 +25,64 @@ pub fn due(store: &SqliteStore, session: &LfSession, now: i64) -> Result<Option<
     ) else {
         return Ok(None);
     };
-    let idle = now.saturating_sub(ended);
-    if tokens < TOKENS || idle < IDLE_SECONDS {
+    let Ok(idle) = u64::try_from(now.saturating_sub(ended)) else {
+        return Ok(None);
+    };
+    let settings = crate::config::for_session(store, session)?;
+    let config = &settings.config;
+    if config.rollover_tokens == 0
+        || tokens < config.rollover_tokens
+        || idle < config.rollover_idle_seconds
+    {
+        return Ok(None);
+    }
+    // A queued agent switch already owns the next launch.
+    if store.pending_session_move(&session.id)?.is_some() {
         return Ok(None);
     }
     Ok(Some(ColdThread { tokens, idle }))
 }
 
+/// Opening a running held terminal adds a view. Its wake path owns replacement.
+pub(super) fn on_open(
+    store: &SqliteStore,
+    session: &LfSession,
+    summary: &SessionSummary,
+    now: i64,
+) -> Result<Option<ColdThread>> {
+    if summary.held || !summary.has_provider_history || super::handoff_agent(session).is_some() {
+        return Ok(None);
+    }
+    due(store, session, now)
+}
+
 impl ColdThread {
-    /// Prepare the continuation before ending a live client.
-    pub fn opening(&self, store: &SqliteStore, session: &LfSession) -> Result<String> {
+    pub(super) fn evidence(&self, session: &LfSession) -> String {
         let provider = session.provider.as_deref().unwrap_or("provider");
-        let lead = format!(
-            "This is a restart of the same Session. The earlier {provider} thread was set aside after {}h{}m idle. Its largest request used {} tokens.",
+        format!(
+            "The earlier {provider} thread was idle for {}h{}m and its largest request used {} tokens.",
             self.idle / 3600,
             self.idle % 3600 / 60,
             self.tokens,
-        );
+        )
+    }
+
+    /// A missing log leaves the native thread available to the caller.
+    pub fn prepare(&self, store: &SqliteStore, session: &LfSession) -> Option<String> {
+        self.opening(store, session)
+            .inspect_err(|error| tracing::warn!(%error, session = %session.id, "could not prepare the cold thread's conversation log"))
+            .ok()
+    }
+
+    fn opening(&self, store: &SqliteStore, session: &LfSession) -> Result<String> {
         conversation_log::opening(
             session,
             &conversation_log::read(store, session)?,
-            &lead,
-            "Review the work already done in the log and workspace when acting on a new request. If there is no new request, say what context you recovered and wait for the next message.",
+            &format!(
+                "This is a restart of the same Session. The earlier thread was set aside. {}",
+                self.evidence(session)
+            ),
+            "Review the work already done in the log and workspace when acting on a new request. If there is no new request, tell the person why the thread was set aside, where to find its log and what context you recovered, then wait for the next message.",
         )
     }
 }

@@ -22,7 +22,7 @@ pub enum SessionResumeIntent {
     View,
     /// A client lf can't share runs it; that client ends and it continues here.
     TakeOver,
-    /// Another harness starts a new thread seeded from the conversation log.
+    /// A harness handoff or cold-cache rollover starts from the conversation log.
     NewThread,
 }
 
@@ -215,7 +215,30 @@ async fn read_resume(
         report.resolution.observed_at,
     )?
     .ok_or_else(|| super::session_not_found(&session.id))?;
-    let intent = super::invocation_intent(&session, &metadata, fork, prepare_only);
+    let cold = if refusal.is_none() && !fork && !prepare_only {
+        super::rollover::on_open(
+            &store.sqlite,
+            &session,
+            &metadata,
+            report.resolution.observed_at,
+        )
+        .and_then(|cold| {
+            // Read the source that opening would use without writing conversation.md.
+            if cold.is_some() {
+                super::conversation_log::read(&store.sqlite, &session)?;
+            }
+            Ok(cold)
+        })
+        .unwrap_or_else(|error| {
+            report
+                .unavailable
+                .push(format!("Cold-cache rollover: {error}"));
+            None
+        })
+    } else {
+        None
+    };
+    let intent = super::invocation_intent(&session, &metadata, fork, prepare_only, cold.is_some());
     match refusal {
         Some(refusal) => report.impediments.push(refusal),
         None => {
@@ -254,6 +277,13 @@ async fn read_resume(
         );
     }
     report.state = Some(super::session_state(&metadata));
-    report.opening = super::session_action(&metadata);
+    report.opening = match intent {
+        SessionResumeIntent::NewThread => super::opening(intent, &metadata),
+        _ => super::session_action(&metadata),
+    };
+    if let (Some(action), Some(cold)) = (&mut report.opening, cold) {
+        action.help.push_str(". ");
+        action.help.push_str(&cold.evidence(&session));
+    }
     Ok(())
 }

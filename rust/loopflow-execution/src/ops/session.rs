@@ -326,9 +326,8 @@ pub(crate) fn resume_intent(session: &crate::session::SessionSummary) -> Session
     }
 }
 
-/// How `intent` reads on this Session. A Run opens nowhere, since `lf resume`
-/// takes only Sessions; another harness's new thread is chosen per invocation,
-/// so no record reads as one.
+/// How `intent` reads on this Session, including a fresh thread chosen by the
+/// invocation. A Run opens nowhere, since `lf resume` takes only Sessions.
 pub(crate) fn opening(
     intent: SessionResumeIntent,
     session: &crate::session::SessionSummary,
@@ -358,7 +357,10 @@ pub(crate) fn opening(
             "Start conversation",
             "No saved provider history; this starts it".into(),
         ),
-        SessionResumeIntent::NewThread => return None,
+        SessionResumeIntent::NewThread => (
+            "Open here",
+            "Open this Session in a fresh thread seeded from its conversation log".into(),
+        ),
     };
     Some(SessionAction {
         label: label.to_string(),
@@ -1157,9 +1159,9 @@ fn work_selector(session: &LfSession) -> Option<String> {
     }
 }
 
-/// `lf resume`: open a Session here, doing what `resume_intent` says. A live
+/// `lf resume`: open a Session here, doing what `invocation_intent` says. A live
 /// held terminal gains a view; a provider running in a client lf can't share
-/// ends and continues here; an ended one resumes its provider from history.
+/// ends and continues here; a cold, large thread continues from its log.
 /// A Task that never ran its Graph is set up first, unless another terminal
 /// holds its conversation. With `fork`, the holder keeps it and a new Session
 /// continues from its log. A Run is refused; it is never taken over or
@@ -1193,8 +1195,13 @@ pub async fn open(
         return self::fork(store, &target, resume, viewer).await;
     }
     if !resume {
-        if invocation_intent(&target, &current_summary(store, &target.id)?, false, false)
-            == NewThread
+        if invocation_intent(
+            &target,
+            &current_summary(store, &target.id)?,
+            false,
+            false,
+            false,
+        ) == NewThread
         {
             conversation_log::read(&store.sqlite, &target)?;
         }
@@ -1211,6 +1218,10 @@ pub async fn open(
     let id = target.id.clone();
     let launch_lock =
         crate::journal::request::spawn_blocking(move || lock_session_process(&id)).await??;
+    let target = store
+        .session(&target.id)
+        .await?
+        .ok_or_else(|| session_not_found(&target.id))?;
     // A viewer of a held terminal attaches; the holder does the setup.
     let held_elsewhere = target.interactive && store.sqlite.session_terminal(&target.id)?.is_some();
     let session = match setup::owed(store, &target)? {
@@ -1224,29 +1235,21 @@ pub async fn open(
         _ => primary::admit_workspace(store, target).await?,
     };
     let summary = current_summary(store, &session.id)?;
-    let intent = invocation_intent(&session, &summary, false, false);
+    let cold = rollover::on_open(&store.sqlite, &session, &summary, loopflow_storage::rows::now_unix())
+        .inspect_err(|error| tracing::warn!(%error, session = %session.id, "could not check the thread's age and size"))
+        .unwrap_or_default();
+    let continuation = cold
+        .as_ref()
+        .and_then(|cold| cold.prepare(&store.sqlite, &session));
+    let intent = invocation_intent(&session, &summary, false, false, continuation.is_some());
+    let kind = crate::transport::session_kind(&session.id);
     drop(progress);
-    // Another harness starts a new thread from the log.
     if intent == NewThread {
-        switch::pending_input_agent(&store.sqlite, &session.id)?;
-        drop(launch_lock);
-        let (_, launch) = new_thread(
-            store,
-            &session.id,
-            handoff_agent(&session).as_deref(),
-            true,
-            viewer,
-            &uuid::Uuid::new_v4().to_string(),
-        )
-        .await?;
-        let session = store
-            .session(&session.id)
-            .await?
-            .ok_or_else(|| session_not_found(&session.id))?;
-        return Ok(match launch {
-            Some(launch) => Opening::Launch(launch),
-            None => Opening::Done(surface(store, &session).await?),
-        });
+        let agent = handoff_agent(&session);
+        let next = replace_thread(store, session, agent.as_deref(), continuation).await?;
+        return fresh_launch(store, &next, launch_lock, kind)
+            .await
+            .map(Opening::Launch);
     }
     // A held terminal is attached while its child runs, answering or
     // not: a stopped server never means a second agent for the Session.
@@ -1258,7 +1261,6 @@ pub async fn open(
         }
     }
     let result = surface(store, &session).await?;
-    let kind = crate::transport::session_kind(&session.id);
     // Opening takes over a client lf can't share, `lf <skill>`'s own
     // terminal included, and a held terminal whose view ended under it.
     if intent == TakeOver {
@@ -1309,16 +1311,20 @@ fn current_summary(store: &SharedStore, id: &str) -> Result<crate::session::Sess
         .ok_or_else(|| session_not_found(id))
 }
 
-/// What this invocation of `lf resume` does with `session`: another harness
-/// starts a new thread from its log, and preparation alone launches nothing,
-/// so it never views or takes over a running holder.
+/// A harness handoff or prepared rollover starts from the conversation log.
+/// Preparation alone never views or takes over a running holder.
 pub(super) fn invocation_intent(
     session: &LfSession,
     summary: &crate::session::SessionSummary,
     fork: bool,
     prepare_only: bool,
+    rollover: bool,
 ) -> SessionResumeIntent {
-    if !fork && !prepare_only && summary.has_provider_history && handoff_agent(session).is_some() {
+    if !fork
+        && !prepare_only
+        && summary.has_provider_history
+        && (rollover || handoff_agent(session).is_some())
+    {
         return SessionResumeIntent::NewThread;
     }
     match resume_intent(summary) {
@@ -1680,18 +1686,11 @@ pub async fn prepare_held_input(
         None => primary::admit_workspace(store, session).await?,
     };
     let summary = current_summary(store, &session.id)?;
-    let intent = invocation_intent(&session, &summary, false, false);
-    if intent == NewThread || continuation.is_some() {
-        switch::pending_input_agent(&store.sqlite, &session.id)?;
-        let request = uuid::Uuid::new_v4().to_string();
-        let identity = crate::engine::creation::identity(
-            "session.new",
-            &request,
-            &serde_json::json!({"id":session.id,"agent":agent}),
-            false,
-        )?;
-        let next = create_thread(store, session, agent, &request, &identity, continuation).await?;
-        return Ok(SessionInput::Fresh(next));
+    let intent = invocation_intent(&session, &summary, false, false, continuation.is_some());
+    if intent == NewThread {
+        return replace_thread(store, session, agent, continuation)
+            .await
+            .map(SessionInput::Fresh);
     }
     if intent == TakeOver {
         crate::harness::agent_process::stop_session_agent(
@@ -1705,6 +1704,25 @@ pub async fn prepare_held_input(
         ));
     }
     prepare_input(store, session, Some(env), progress).await
+}
+
+/// Automatic replacements use the caller's Session launch lock, from
+/// selection through capture and launch.
+async fn replace_thread(
+    store: &SharedStore,
+    session: LfSession,
+    agent: Option<&str>,
+    continuation: Option<String>,
+) -> Result<LfSession> {
+    switch::pending_input_agent(&store.sqlite, &session.id)?;
+    let request = uuid::Uuid::new_v4().to_string();
+    let identity = crate::engine::creation::identity(
+        "session.new",
+        &request,
+        &serde_json::json!({"id":session.id,"agent":agent}),
+        false,
+    )?;
+    create_thread(store, session, agent, &request, &identity, continuation).await
 }
 
 /// The other harness the invocation selected for a recorded conversation; it

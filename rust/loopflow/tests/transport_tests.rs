@@ -4714,10 +4714,21 @@ fn held_inbox_providers_roll_over_cold_threads_and_keep_drafts() {
                     Err(error) => panic!("{error}"),
                 }
             };
-            peer.set_nonblocking(false).unwrap();
-            peer.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
-            let mut message = String::new();
-            peer.read_to_string(&mut message).unwrap();
+            // The sender writes and closes without waiting for an ack. macOS
+            // can reject SO_RCVTIMEO once that peer has already disconnected.
+            peer.set_nonblocking(true).unwrap();
+            let mut message = Vec::new();
+            loop {
+                match peer.read_to_end(&mut message) {
+                    Ok(_) => break,
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        assert!(Instant::now() < deadline, "inbox message did not finish");
+                        std::thread::sleep(Duration::from_millis(20));
+                    }
+                    Err(error) => panic!("{error}"),
+                }
+            }
+            let message = String::from_utf8(message).unwrap();
             assert!(message.contains("use the other table"), "{message}");
             assert_eq!(fixture.launches(1), [first]);
             assert_eq!(fixture.terminal_of(&session), terminal);

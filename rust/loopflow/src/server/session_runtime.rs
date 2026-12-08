@@ -147,11 +147,7 @@ pub(super) fn wake(
     {
         return Ok(false);
     }
-    let continuation = cold.and_then(|cold| {
-        cold.opening(store, &snapshot)
-            .inspect_err(|error| tracing::warn!(%error, %session, "could not prepare the cold thread's conversation log"))
-            .ok()
-    });
+    let continuation = cold.and_then(|cold| cold.prepare(store, &snapshot));
     if continuation.is_none() && !restarts_to_wake {
         return Ok(false);
     }
@@ -252,11 +248,20 @@ fn start_locked(
     }
     let machine = loopflow_execution::os_process::execution_context()?;
     let env = terminals.machine_environment(&machine);
-    let rolls_over = wake
-        .as_ref()
-        .is_some_and(|wake| wake.continuation.is_some());
-    let (steers, continuation) =
-        wake.map_or((None, None), |wake| (Some(wake.steers), wake.continuation));
+    let (steers, continuation) = match wake {
+        Some(wake) => (Some(wake.steers), wake.continuation),
+        None if session::handoff_agent(&snapshot).is_none() => {
+            let cold = session::rollover::due(&store.sqlite, &snapshot, loopflow_storage::rows::now_unix())
+                .inspect_err(|error| tracing::warn!(%error, session = %snapshot.id, "could not check the thread's age and size"))
+                .unwrap_or_default();
+            (
+                None,
+                cold.and_then(|cold| cold.prepare(&store.sqlite, &snapshot)),
+            )
+        }
+        None => (None, None),
+    };
+    let rolls_over = continuation.is_some();
     let input = loopflow_execution::runtime::block_on(session::prepare_held_input(
         &store,
         snapshot,

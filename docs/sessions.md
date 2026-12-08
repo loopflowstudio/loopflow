@@ -290,14 +290,15 @@ lf set --global rollover_tokens 0  # never roll over
 lf set --global rollover_idle_seconds 1800   # for a 30-minute cache
 ```
 
-Running clients are not restarted on a timer. A held `claude`, `codex`, `pi`, or
-`opencode` pane keeps its thread until something wakes it: when `lf steer` (or a
-Task update) reaches a cold, large Session with no unsent draft, its client
-restarts in the same pane on a fresh thread with the steer as its first request.
+Opening a running held terminal adds a view. Running clients are not
+restarted on a timer. When `lf steer` or a Task update reaches a cold, large
+held Session with no unsent draft, its client restarts in the same pane on a
+fresh thread with the steer as its first request.
 A Session with a draft in its terminal keeps its live client. The steer arrives
 in place through an available inbox. In Antigravity, it waits for the next turn.
-A pane you type into after a long break replays its full context for that turn.
-Loopflow checks the idle time when a steer wakes it or you run `lf resume`.
+A pane or foreground conversation you type into after a long break replays
+its full context for that turn. Loopflow checks the idle time when a steer
+wakes a held terminal or `lf resume` needs to launch a client.
 Reopening a Session whose fresh thread has yet to finish a turn reuses that
 thread.
 

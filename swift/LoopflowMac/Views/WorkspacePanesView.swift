@@ -129,6 +129,9 @@ private struct PaneStage: ViewModifier {
                     .animation(animation, value: focused)
                     .allowsHitTesting(false)
             }
+            .onChange(of: focused) { _, focused in
+                if focused && windowVisible { MacHaptics.paneStageFocused.play(reduceMotion: reduceMotion) }
+            }
     }
 }
 
@@ -512,6 +515,7 @@ struct SessionPaneView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onGeometryChange(for: Bool.self) { $0.size.width >= TaskFileChrome.dockedWidth } action: { filesDocked = $0 }
         .paneStage(focused: isFocused)
+        .ghostHintSurface()
         .renderFlash()
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(_title), \(isFocused ? "active" : "open")")
@@ -694,12 +698,13 @@ struct SessionPaneView: View {
                 let zoomed = store.zoomedPaneId == pane.id
                 stripButton(zoomed ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                             label: zoomed ? "Zoom out" : "Zoom pane", id: "pane-zoom",
-                            help: zoomed ? "Return to the layout (⌘⇧↩)" : "Fill the view with this pane (⌘⇧↩)",
+                            shortcut: DesktopAction.shortcut("zoom"),
                             disabled: !store.canClose) {
                     workspace.toggleFocus(pane.id)
                 }
                 if isFocused, pane.content.selectedTabID != nil {
-                    stripButton("xmark", label: "Close tab", id: "pane-close", help: closeHelp, disabled: !store.canClose) {
+                    stripButton("xmark", label: "Close tab", id: "pane-close",
+                                shortcut: DesktopAction.shortcut("close"), disabled: !store.canClose) {
                         closePane()
                     }
                 }
@@ -725,7 +730,7 @@ struct SessionPaneView: View {
         }
         .buttonStyle(.plain).font(Typography.meta)
         .fixedSize()
-        .help("Switch between Chat and TUI (⌘⇧G)")
+        .ghostHint("Switch between Chat and TUI", shortcut: DesktopAction.shortcut("toggle-chat"))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Session view")
         .accessibilityIdentifier("session-view-mode")
@@ -861,28 +866,24 @@ struct SessionPaneView: View {
 
     @ViewBuilder
     private var paneActions: some View {
-        Button(store.zoomedPaneId == pane.id ? "Exit zoom (⌘⇧↩)" : "Zoom pane (⌘⇧↩)") { store.toggleZoom(pane.id) }
+        Button(store.zoomedPaneId == pane.id ? "Exit zoom" : "Zoom pane") { store.toggleZoom(pane.id) }
         Divider()
-        Button("Close view (⌘W)") { closePane() }.disabled(!store.canClose)
+        Button("Close view") { closePane() }.disabled(!store.canClose)
         if pane.content.kind == .browser {
             Divider()
             paneContentChoices
         }
     }
 
-    private var closeHelp: String {
-        if case .shell = pane.content { return "Close this shell (⌘W)" }
-        return "Close this tab (⌘W)"
-    }
-
     private func closePane() { workspace.closePane(pane.id) }
 
     /// One strip glyph with a hit target larger than its symbol.
+    @ViewBuilder
     private func stripButton(
-        _ systemImage: String, label: String, id: String, help: String,
+        _ systemImage: String, label: String, id: String, help: String? = nil, shortcut: String? = nil,
         disabled: Bool = false, action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
+        let button = Button(action: action) {
             Image(systemName: systemImage)
                 .font(Typography.meta)
                 .foregroundStyle(theme.palette.textSecondary)
@@ -890,10 +891,13 @@ struct SessionPaneView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(disabled)
-        .help(help)
         .accessibilityLabel(label)
         .accessibilityIdentifier(id)
+        if let help {
+            button.help(help).disabled(disabled)
+        } else {
+            button.ghostHint(label, shortcut: shortcut).disabled(disabled)
+        }
     }
 
     private var paneSessions: [SessionItem] {
@@ -959,9 +963,16 @@ struct SessionPaneView: View {
                 ScrollView(.horizontal) {
                     HStack(spacing: Spacing.xs) {
                         ForEach(tabs) { tab in
+                            let shortcut: String? = if case .detail(let page) = tab {
+                                DesktopAction.shortcut("details", args: ["page": page.rawValue.lowercased()])
+                            } else {
+                                nil
+                            }
                             paneTab(tab.title, selected: tab.id == selectedID, id: "browser-tab-\(tab.accessibilityID)") {
                                 workspace.selectBrowserTab(tab, focus: true)
-                            }.id(tab.id)
+                            }
+                            .ghostHint(tab.title, shortcut: shortcut)
+                            .id(tab.id)
                         }
                     }.buttonStyle(.plain).font(Typography.meta)
                 }.fixedSize(horizontal: false, vertical: true)
@@ -970,7 +981,6 @@ struct SessionPaneView: View {
                     if let selectedID { proxy.scrollTo(selectedID) }
                 }
             }
-            .help("Brief ⌥⌘1 · Diff ⌥⌘2 · Files ⌥⌘3")
             // Files follows this window's reading of the Task when it changes.
             .onChange(of: try? workspace.filesPlace(for: pane.content, task: task), initial: true) { _, place in
                 if let place { workspace.follow(place) }
@@ -1012,6 +1022,9 @@ struct SessionPaneView: View {
         let task = taskId.flatMap(context.task)
         let checkout = chatCheckout(item?.record, task: task)
         let machine = checkout?.machineId ?? key.machineId
+        let owner = key.task == nil ? key.machineId : task?.ownerMachineId ?? workspace.owner
+            ?? machine ?? pane.content.location?.machineId ?? workspace.location?.machineId
+        let remote = owner.map { $0 != workspace.localMachineId } ?? false
         let hostSession = headless ?? item.map { item in
             let record = item.record
             let held = record.state == .active || record.state == .detached
@@ -1039,7 +1052,8 @@ struct SessionPaneView: View {
                     .allowsHitTesting(showsChat)
                     .accessibilityHidden(!showsChat)
             } else if showsChat && windowVisible {
-                ProgressView().accessibilityLabel("Reading transcript")
+                if remote { StateView("Waking Machine…") }
+                else { ProgressView().accessibilityLabel("Reading transcript") }
             }
             if !showsChat, let item {
                 VStack(spacing: 0) {
@@ -1075,15 +1089,18 @@ struct SessionPaneView: View {
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) { _ in
             transcript?.wake()
         }
-        .onChange(of: key, initial: true) { _, key in
+        .task(id: key) {
             peeking = nil
-            transcripts.open(key, in: sessions)
+            await transcripts.open(key, in: sessions)
         }
         .background {
             if let transcript {
                 Color.clear
-                    .onChange(of: presentation, initial: true) { _, presentation in
-                        transcript.activate(chatHost, as: presentation)
+                    .onChange(of: presentation, initial: true) {
+                        transcript.activate(chatHost, as: presentation, remote: remote)
+                    }
+                    .onChange(of: remote) {
+                        transcript.activate(chatHost, as: presentation, remote: remote)
                     }
                     .onDisappear { transcript.deactivate(chatHost) }
                     .id(key)
@@ -1136,25 +1153,46 @@ struct SessionPaneView: View {
             .flatMap { $0.split(separator: "-").first }.map { Set([String($0)]) } ?? []
         let referencePlace = item?.record.workspace?.identity ?? pane.content.location ?? checkout
         let directory = localChatDirectory(checkout)
+        // The Session or Work owner can change while this draft is open.
+        func currentLocalDirectory() -> String? {
+            let record = sessions.sessions.first(where: { $0.id == key.sessionId })?.record
+            guard hostSession?.isHeadless == true || record != nil else { return nil }
+            return localChatDirectory(chatCheckout(hostSession?.isHeadless == true ? nil : record,
+                                                    task: taskId.flatMap(context.task)))
+        }
+
+        let attachImage: SessionChatActions.AttachImage?
         let runShell: SessionChatActions.RunShell?
         if let directory {
+            attachImage = { payload in
+                guard currentLocalDirectory() == directory else {
+                    throw RegistryQueryError("Image paste needs a local checkout.")
+                }
+                let attachment = try await payload.save(in: directory)
+                guard currentLocalDirectory() == directory else {
+                    throw RegistryQueryError("The Session’s local checkout changed while saving the image.")
+                }
+                return attachment
+            }
             runShell = { command in
-                // The Session or Work owner can change while this draft is open.
-                let record = sessions.sessions.first(where: { $0.id == key.sessionId })?.record
-                guard (hostSession?.isHeadless == true || record != nil),
-                      localChatDirectory(chatCheckout(hostSession?.isHeadless == true ? nil : record,
-                                                     task: taskId.flatMap(context.task))) == directory else {
+                guard currentLocalDirectory() == directory else {
                     throw RegistryQueryError("The Session’s local checkout changed. Use the Shell tab (⌃`).")
                 }
                 return try await ChatShellRunner.run(command, directory: directory)
             }
-        } else { runShell = nil }
+        } else {
+            attachImage = nil
+            runShell = nil
+        }
         return VStack(spacing: 0) {
             if let failure = transcript.pagingFailure {
                 FailureLine("Could not load more transcript.", machine: failure).padding(Spacing.sm)
             }
             SessionChatView(model: transcript.model, actions: SessionChatActions(
-                steer: transcript.steer,
+                steer: { [weak transcript] body, requestID, delivery in
+                    guard let transcript else { throw SessionChatModel.SteerRejected("The Session closed.") }
+                    return try await transcript.steer(body: body, requestID: requestID, delivery: delivery)
+                },
                 loadEarlier: { Task { await transcript.loadEarlier() } },
                 loadMore: { key in Task { await transcript.loadMore(key) } },
                 retry: transcript.retry,
@@ -1176,6 +1214,7 @@ struct SessionPaneView: View {
                     }
                 },
                 completionCheckout: checkout,
+                attachImage: attachImage,
                 runShell: runShell,
                 shellUnavailable: chatShellUnavailable(checkout, task: task),
                 modelSwitcher: switcher

@@ -70,7 +70,7 @@ struct SessionTranscriptStreamTests {
         try await eventually("preview follows canonical page", timeout: .seconds(2)) {
             rows(stream).last == "Committed block" && stream.model.liveTail == ["Next block"]
         }
-        #expect(fixture.cache.loadTail(sessionID)?.page == after)
+        #expect(fixture.cache.tails.load(sessionID)?.page == after)
         let id = try #require(await peer.liveTailSubscription)
         chats.show(deck: stream, sheet: nil)
         #expect(stream.model.liveTail == nil)
@@ -214,10 +214,13 @@ struct SessionTranscriptStreamTests {
         defer { stream.suspend() }
         stream.model.draft = "Try the smaller diff"
         stream.resume()
-        try await peer.waitForMessages("subscribe")
+        try await peer.waitForMessages("subscribe", kind: "session.transcript")
         let items = [item(1, "latest")]
         try await peer.reading(try page(items: items, interactive: false))
-        try await eventually("running headless Chat", timeout: .seconds(2)) { stream.model.canSubmit }
+        try await eventually("running headless Chat", timeout: .seconds(2)) {
+            stream.isLive && stream.model.awaitingFirstLive == nil
+        }
+        #expect(stream.model.canSubmit)
         #expect(stream.model.session?.isHeadless == true)
         await stream.model.submit { body, requestID, delivery in
             try await stream.steer(body: body, requestID: requestID, delivery: delivery, directory: "/repo")
@@ -318,6 +321,40 @@ struct SessionTranscriptStreamTests {
         try chats.forget()
         #expect(fixture.stream().model.reading.isLoading)
         #expect(fixture.stream().model.draft == "")
+    }
+
+    @Test func wakingPhoneKeepsHeldTextAsDraftUntilTheFirstLiveAnswer() async throws {
+        let peer = TranscriptPeer()
+        let fixture = try Fixture(peers: [peer])
+        let stream = fixture.stream()
+        defer { stream.suspend(); peer.close(); fixture.remove() }
+        stream.resume()
+        try await peer.waitForMessages("subscribe", kind: "session.transcript")
+        #expect(stream.model.awaitingFirstLive != nil)
+        stream.model.draft = "Held on iPhone"
+        await stream.model.submit { [weak stream] body, requestID, delivery in
+            let stream = try #require(stream)
+            return try await stream.steer(body: body, requestID: requestID, delivery: delivery, directory: "/repo")
+        }
+        let submission = try #require(stream.model.submissions.first)
+        stream.model.draft = "Still editing"
+        stream.persistDraft()
+        #expect(submission.state == .held)
+        #expect(try fixture.cache.loadDraft(sessionID) == .init(text: "Held on iPhone\n\nStill editing"))
+        #expect(fixture.stream().model.draft == "Held on iPhone\n\nStill editing")
+        #expect(fixture.stream().model.submissions.isEmpty)
+        #expect(await peer.steerWrites.isEmpty)
+
+        try await peer.reading(page(items: [item(1, "Back online")]))
+        try await eventually("held steer saved", timeout: .seconds(2)) {
+            if case .saved = stream.model.submissions.first?.state { return true }
+            return false
+        }
+        try await peer.reading(page(items: [item(2, "Still online")]))
+        try await eventually("second live tail", timeout: .seconds(2)) { rows(stream) == ["Still online"] }
+        let writes = await peer.steerWrites
+        #expect(writes.map { $0["request_id"] } == [.string(submission.id)])
+        #expect(try fixture.cache.loadDraft(sessionID) == .init(text: "Still editing"))
     }
 
     @Test func showingAndClosingAChildChatKeepsTheDeckTranscriptLive() async throws {

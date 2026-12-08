@@ -23,6 +23,7 @@ final class FileFind {
 
     var query = "" { didSet { if oldValue != query { reset() } } }
     var focusRequest = UUID()
+    @ObservationIgnored private var pasteboardChange: Int?
     private(set) var matches: [Match] = []
     private(set) var index = 0
     private(set) var searching = false
@@ -36,6 +37,20 @@ final class FileFind {
         guard !query.isEmpty else { return "" }
         if searching { return "Searching…" }
         return matches.isEmpty ? "No matches" : "\(index + 1) of \(matches.count)"
+    }
+
+    func open(using pasteboard: SharedFindPasteboard) {
+        refresh(using: pasteboard)
+        focusRequest = UUID()
+    }
+
+    func refresh(using pasteboard: SharedFindPasteboard) {
+        if let query = pasteboard.prefill(since: &pasteboardChange) { self.query = query }
+    }
+
+    func edit(_ query: String, using pasteboard: SharedFindPasteboard) {
+        self.query = query
+        pasteboardChange = pasteboard.publish(query)
     }
 
     func reset() {
@@ -128,7 +143,7 @@ extension MarkdownBlocks.Block {
 }
 
 struct FileFindBar: View {
-    @Bindable var find: FileFind
+    let find: FileFind
     let store: TaskFilesStore
     let focused: Bool
     @Environment(\.palette) private var palette
@@ -136,7 +151,8 @@ struct FileFindBar: View {
     var body: some View {
         HStack(spacing: Spacing.sm) {
             SearchBox {
-                PaletteSearchField(text: $find.query, placeholder: "Find in file", identifier: "files-find-field",
+                PaletteSearchField(text: Binding(get: { find.query }, set: { find.edit($0, using: .shared) }),
+                                   placeholder: "Find in file", identifier: "files-find-field",
                                    move: find.step, submit: { find.step(1) },
                                    cancel: { store.find = nil }, focusOnMount: focused, submitBackwards: { find.step(-1) })
                     .id(find.focusRequest)

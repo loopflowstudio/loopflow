@@ -16,7 +16,7 @@ struct ChatComposerView: View {
     private var modelSwitcher: HarnessModelSwitcherView? {
         guard let session, let switcher = actions.modelSwitcher else { return nil }
         return HarnessModelSwitcherView(model: model, session: session, switcher: switcher,
-                                       connected: canSend, compact: compactSwitcher)
+                                       connected: canSend && model.awaitingFirstLive == nil, compact: compactSwitcher)
     }
 
     var body: some View {
@@ -80,6 +80,9 @@ struct ChatComposerView: View {
                 .lineLimit(2)
                 .textSelection(.enabled)
             switch submission.state {
+            case .held:
+                Text("Held until the Machine answers")
+                    .foregroundStyle(palette.textSecondary)
             case .submitting:
                 Text(verbatim: submission.delivery.pendingLabel)
                     .foregroundStyle(palette.textSecondary)
@@ -108,7 +111,7 @@ struct ChatComposerView: View {
                             .buttonStyle(LoopflowButtonStyle())
                             .disabled(!canSend || !model.canResend(submission))
                     }
-                    Button("Dismiss") { model.dismiss(submission.id) }
+                    Button(submission.state == .held ? "Cancel" : "Dismiss") { model.dismiss(submission.id) }
                         .buttonStyle(LoopflowButtonStyle())
                 }
             }
@@ -170,8 +173,8 @@ struct ChatComposerCard<Input: View, Feedback: View>: View {
     var canRunShell = false
     var delivery: Binding<SteerDeliveryMode>?
     var symbol = "arrow.up"
-    var shortcut: KeyboardShortcut?
     var modelSwitcher: HarnessModelSwitcherView?
+    var stashShortcut: String?
     @ViewBuilder let input: () -> Input
     @ViewBuilder let feedback: () -> Feedback
     @Environment(\.palette) private var palette
@@ -193,11 +196,10 @@ struct ChatComposerCard<Input: View, Feedback: View>: View {
                     .multilineTextAlignment(.trailing)
                 if let delivery { deliveryPicker(delivery) }
                 Button(action: submit) {
-                    Label(title, systemImage: symbol)
-                        .labelStyle(.iconOnly)
+                    if title == "Hold" { Text("Hold").padding(.horizontal, Spacing.xs) }
+                    else { Label(title, systemImage: symbol).labelStyle(.iconOnly) }
                 }
                 .buttonStyle(SubmitStyle(target: buttonTarget))
-                .keyboardShortcut(shortcut)
                 .disabled(!enabled)
             }
             .padding(.horizontal, Spacing.xs)
@@ -220,7 +222,8 @@ struct ChatComposerCard<Input: View, Feedback: View>: View {
                     .disabled(!model.draft.isEmpty)
             }
             if let restoreStash = model.restoreStash {
-                Button("Restore stash", action: restoreStash)
+                let title = stashShortcut.map { "Restore stash (\($0))" } ?? "Restore stash"
+                Button(title, action: restoreStash)
             }
             ChatHandoffButton(model: model)
         } label: {
@@ -283,12 +286,12 @@ struct ChatComposerCard<Input: View, Feedback: View>: View {
             configuration.label
                 .font(Typography.meta)
                 .foregroundStyle(enabled ? palette.accentText : palette.textSecondary)
-                .frame(width: face, height: face)
+                .frame(minWidth: face, minHeight: face)
                 .background(enabled ? (configuration.isPressed ? palette.accentPressed : palette.accent)
                             : .clear, in: shape)
                 .overlay { if !enabled { shape.strokeBorder(palette.borderStrong) } }
                 .keyboardFocusRing(focused, cornerRadius: CornerRadius.control)
-                .frame(width: target, height: target)
+                .frame(minWidth: target, minHeight: target)
                 .contentShape(Rectangle())
         }
     }
@@ -331,6 +334,11 @@ private struct ChatAttachmentChip: View {
                 }
             case .paste(let text):
                 Text("Paste · \(text.utf8.count.formatted()) bytes").monospacedDigit()
+            case let .image(path, byteCount):
+                Image(systemName: "photo").accessibilityHidden(true)
+                Text(verbatim: URL(filePath: path).lastPathComponent).truncationMode(.middle)
+                Text(ByteCountFormatter.string(fromByteCount: Int64(byteCount), countStyle: .file))
+                    .monospacedDigit().fixedSize()
             }
             Button(action: remove) {
                 Image(systemName: "xmark").accessibilityHidden(true)

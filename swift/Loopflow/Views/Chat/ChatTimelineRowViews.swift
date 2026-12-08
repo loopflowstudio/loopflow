@@ -52,6 +52,8 @@ struct ChatTimelineRowView: View {
     let willToggleDisclosure: (Bool) -> Void
     let model: SessionChatModel
     let hover: ChatTurnHover
+    let copyShortcut: String?
+    let citeShortcut: String?
     let workItemVisibility: (ChatItemKey, Bool) -> Void
 
     @Environment(\.palette) private var palette
@@ -111,9 +113,11 @@ struct ChatTimelineRowView: View {
                 }
                 Button(action: copyTurn) { turnActionLabel("Copy") }
                     .accessibilityLabel("Copy turn")
+                    .ghostHint("Copy turn", shortcut: copyShortcut)
                 if turn.items.contains(where: \.isAgentMessage) {
                     Button { model.cite(turn: turn) } label: { turnActionLabel("Cite") }
                         .accessibilityLabel("Cite turn")
+                        .ghostHint("Cite turn", shortcut: citeShortcut)
                 }
             }
             .buttonStyle(.plain)

@@ -18,6 +18,7 @@ public struct SessionChatCommand: Identifiable {
 @MainActor
 public struct SessionChatActions {
     public typealias Complete = @MainActor (ChatCompletionTrigger) async -> ChatCompletions
+    public typealias AttachImage = @MainActor (ChatImagePayload) async throws -> ChatAttachment
     public typealias RunShell = @MainActor (String) async throws -> ChatAttachment
 
     public typealias ModelSwitcher = (machine: String, load: HarnessCatalogStore.Load, switchAgent: SessionChatModel.SwitchModel)
@@ -31,6 +32,7 @@ public struct SessionChatActions {
     let commands: () -> [SessionChatCommand]
     let completions: Complete?
     let completionCheckout: WorkspaceIdentity?
+    let attachImage: AttachImage?
     let runShell: RunShell?
     let shellUnavailable: String
     let modelSwitcher: ModelSwitcher?
@@ -45,6 +47,7 @@ public struct SessionChatActions {
         commands: @escaping () -> [SessionChatCommand] = { [] },
         completions: Complete? = nil,
         completionCheckout: WorkspaceIdentity? = nil,
+        attachImage: AttachImage? = nil,
         runShell: RunShell? = nil,
         shellUnavailable: String = "Local checkout unavailable. Use the Shell tab (⌃`).",
         modelSwitcher: ModelSwitcher? = nil
@@ -58,6 +61,7 @@ public struct SessionChatActions {
         self.commands = commands
         self.completions = completions
         self.completionCheckout = completionCheckout
+        self.attachImage = attachImage
         self.runShell = runShell
         self.shellUnavailable = shellUnavailable
         self.modelSwitcher = modelSwitcher
@@ -129,6 +133,7 @@ public struct SessionChatView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.copyText) private var copyText
     @Environment(\.openURL) private var openURL
+    @Environment(\.dismissGhostHint) private var dismissGhostHint
     @AppStorage(UserDefaults.chatActivityKey) private var activity = ChatActivity.grouped
     @State private var position = ScrollPosition(idType: ChatTimelineProjection.Row.ID.self)
     @State private var visible: Set<ChatTimelineProjection.Row.ID> = []
@@ -158,11 +163,9 @@ public struct SessionChatView: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            if let find = model.find {
-                ChatFindBar(model: model, label: find.label)
-                Divider()
-            }
-            if link == .connected, let reason = model.reading.failure, model.reading.value != nil {
+            if link == .connected, let started = model.awaitingFirstLive, model.reading.value != nil {
+                wakeNotice(started: started, inTranscript: true)
+            } else if link == .connected, let reason = model.reading.failure, model.reading.value != nil {
                 banner(Self.staleTitle(for: model, session: session), sentence: reason) { retry }
             }
             if let waitingInTerminal, let openTerminal = actions.openTerminal,
@@ -178,7 +181,12 @@ public struct SessionChatView: View {
                         .buttonStyle(LoopflowButtonStyle())
                 }
             }
-            transcript
+            VStack(spacing: 0) { transcript }
+                .overlay {
+                    if let find = model.find {
+                        ChatFindBar(model: model, label: find.label)
+                    }
+                }
             if showsComposer {
                 ChatComposerView(model: model, session: session,
                                  actions: actions, jumpToQuote: jumpToQuote, canSend: link == .connected)
@@ -269,6 +277,8 @@ public struct SessionChatView: View {
             } else {
                 timeline(hasOlder: value.hasOlder)
             }
+        } else if link == .connected, let started = model.awaitingFirstLive {
+            wakeNotice(started: started, inTranscript: false)
         } else if link == .connected, let reason = model.reading.failure {
             StateView("Transcript unreadable", sentence: reason) { retry }
         } else {
@@ -288,7 +298,13 @@ public struct SessionChatView: View {
     }
 
     private func timeline(hasOlder: Bool) -> some View {
-        ScrollView {
+        // A remounted lazy stack reports its visible rows after laying out its
+        // document. Wait for that before comparing its size to the saved one.
+        let target = model.chatViewport != nil && visible.isEmpty ? nil : model.continuityScrollTarget
+        return ScrollView {
+            let commands = actions.commands()
+            let copyShortcut = commands.first { $0.id == "chat-copy-turn" }?.keys
+            let citeShortcut = commands.first { $0.id == "chat-cite" }?.keys
             LazyVStack(alignment: .leading, spacing: 0) {
                 if hasOlder { loadEarlier }
                 if model.timeline.turns.isEmpty, let digest = model.catchUpDigest, digest.activity == .outsideWindow {
@@ -300,6 +316,7 @@ public struct SessionChatView: View {
                                         willToggleDisclosure: { wasExpanded in
                                             collapseRevision = wasExpanded ? model.timelineRevision : nil
                                         }, model: model, hover: turnHover,
+                                        copyShortcut: copyShortcut, citeShortcut: citeShortcut,
                                         workItemVisibility: updateWorkItemVisibility)
                         .id(row.id)
                 }
@@ -324,12 +341,19 @@ public struct SessionChatView: View {
         .onScrollTargetVisibilityChange(idType: ChatTimelineProjection.Row.ID.self, threshold: 0.01) {
             visible = Set($0)
         }
-        .onChange(of: bottomVisibleKey, initial: true) { _, key in model.lastVisibleKey = key }
-        .task(id: model.continuityScrollTarget) { [target = model.continuityScrollTarget] in
+        .onChange(of: bottomVisibleKey) { _, key in model.lastVisibleKey = key }
+        .task(id: target) {
             // The rule and its target are installed by the same view update.
             // Scroll after that update, not from its synchronous change callback.
             guard let target, !Task.isCancelled, target == model.continuityScrollTarget else { return }
+            let savedOffset: CGFloat?
+            if case .item = target { savedOffset = model.takeChatOffset() }
+            else { savedOffset = nil }
             model.followContinuity(to: target)
+            if let savedOffset {
+                position.scrollTo(y: savedOffset)
+                return
+            }
             let anchor: UnitPoint = switch target {
             case .item: .bottom
             default: .top
@@ -337,7 +361,9 @@ public struct SessionChatView: View {
             position.scrollTo(id: target, anchor: anchor)
         }
         .onScrollPhaseChange { _, phase, context in
-            turnHover.scrolling(phase.isScrolling && phase != .tracking)
+            let scrolling = phase.isScrolling && phase != .tracking
+            turnHover.scrolling(scrolling)
+            if scrolling { dismissGhostHint() }
             switch phase {
             case .interacting, .decelerating:
                 userScrolling = true
@@ -349,10 +375,16 @@ public struct SessionChatView: View {
             }
         }
         .onChange(of: model.commandListOpen) { _, open in
-            if open { turnHover.dismiss() }
+            if open {
+                turnHover.dismiss()
+                dismissGhostHint()
+            }
         }
         .onScrollGeometryChange(for: ScrollExtent.self, of: ScrollExtent.init) { old, new in
-            if old.offset != new.offset { turnHover.dismiss() }
+            if old.offset != new.offset {
+                turnHover.dismiss()
+                dismissGhostHint()
+            }
             let resized = old.content != new.content || old.viewport != new.viewport
             guard resized || old.nearLatest != new.nearLatest else { return }
             let collapsed = old.content >= new.content && old.viewport == new.viewport
@@ -482,6 +514,28 @@ public struct SessionChatView: View {
             .buttonStyle(LoopflowButtonStyle())
     }
 
+    private func wakeNotice(started: Date, inTranscript: Bool) -> some View {
+        let deadline = started.addingTimeInterval(30)
+        return TimelineView(.explicit([started, deadline])) { context in
+            let timedOut = max(context.date, .now) >= deadline
+            let title = timedOut ? "Machine is still waking" : "Waking Machine…"
+            if inTranscript {
+                banner(title) { wakeRetry(timedOut) }
+            } else {
+                StateView(title) { wakeRetry(timedOut) }
+            }
+        }
+        .id(started)
+    }
+
+    @ViewBuilder
+    private func wakeRetry(_ timedOut: Bool) -> some View {
+        if timedOut {
+            Button("Try again", action: actions.retry)
+                .buttonStyle(LoopflowButtonStyle())
+        }
+    }
+
     @MainActor
     public static func staleTitle(for model: SessionChatModel, session: TranscriptSession? = nil) -> String {
         let time = model.receivedAt?.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits))
@@ -495,7 +549,7 @@ public struct SessionChatView: View {
     }
 
     private func banner<Actions: View>(
-        _ title: String, sentence: String, @ViewBuilder actions: () -> Actions
+        _ title: String, sentence: String? = nil, @ViewBuilder actions: () -> Actions
     ) -> some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: Spacing.sm) {
@@ -515,10 +569,12 @@ public struct SessionChatView: View {
         .overlay(alignment: .bottom) { Divider() }
     }
 
-    private func bannerText(_ title: String, sentence: String) -> some View {
+    private func bannerText(_ title: String, sentence: String?) -> some View {
         VStack(alignment: .leading, spacing: Spacing.xxs) {
             Text(verbatim: title).font(Typography.textStrong)
-            Text(verbatim: sentence).font(Typography.meta).foregroundStyle(palette.textSecondary)
+            if let sentence {
+                Text(verbatim: sentence).font(Typography.meta).foregroundStyle(palette.textSecondary)
+            }
         }
     }
 

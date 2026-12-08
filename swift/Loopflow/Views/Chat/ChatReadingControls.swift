@@ -6,15 +6,58 @@ struct ChatFindBar: View {
 
     @Environment(\.isEnabled) private var enabled
     @Environment(\.hardwareKeyboardConnected) private var hardwareKeyboardConnected
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.layoutDirection) private var layoutDirection
     @FocusState private var focused: Bool
     @Environment(\.palette) private var palette
+    @AppStorage("chatFindCorner") private var corner = ChatFindCorner.topTrailing
+    @GestureState private var drag: CGSize? = nil
+    @State private var viewport: CGSize = .zero
+    @State private var pillSize: CGSize = .zero
+
+    private let inset = Spacing.sm
+    private var rightToLeft: Bool { layoutDirection == .rightToLeft }
+    private var center: CGPoint { corner.center(in: viewport, pill: pillSize, inset: inset, rightToLeft: rightToLeft) }
 
     private var query: Binding<String> {
-        Binding(get: { model.find?.query ?? "" }, set: { model.queryFind($0) })
+        Binding(get: { model.find?.query ?? "" }, set: {
+            #if os(macOS)
+            model.editFind($0, using: .shared)
+            #else
+            model.queryFind($0)
+            #endif
+        })
+    }
+
+    private func draggedCenter(_ translation: CGSize) -> CGPoint {
+        let topLeft = ChatFindCorner.topLeading.center(in: viewport, pill: pillSize, inset: inset, rightToLeft: false)
+        return CGPoint(x: min(max(center.x + translation.width, topLeft.x), viewport.width - topLeft.x),
+                       y: min(max(center.y + translation.height, topLeft.y), viewport.height - topLeft.y))
     }
 
     var body: some View {
+        let moved = draggedCenter(drag ?? .zero)
         HStack(spacing: Spacing.sm) {
+            Image(systemName: "line.3.horizontal")
+                .foregroundStyle(palette.textSecondary)
+                .frame(width: HitTarget.control, height: HitTarget.control)
+                .contentShape(Rectangle())
+                .accessibilityLabel("Move Find")
+                .accessibilityAction(named: Text("Move Find to opposite corner")) {
+                    withAnimation(DesignAnimation.standard(reduceMotion)) {
+                        corner = ChatFindCorner.nearest(
+                            to: CGPoint(x: viewport.width - center.x, y: viewport.height - center.y),
+                            in: viewport, rightToLeft: rightToLeft)
+                    }
+                }
+                .gesture(DragGesture(minimumDistance: Spacing.xs, coordinateSpace: .global)
+                    .updating($drag) { value, drag, _ in drag = value.translation }
+                    .onEnded { value in
+                        withAnimation(DesignAnimation.standard(reduceMotion)) {
+                            corner = ChatFindCorner.nearest(to: draggedCenter(value.translation),
+                                                            in: viewport, rightToLeft: rightToLeft)
+                        }
+                    })
             TextField("Find in transcript", text: query)
             .textFieldStyle(.plain)
             .focused($focused)
@@ -31,25 +74,36 @@ struct ChatFindBar: View {
                 .font(Typography.meta)
                 .foregroundStyle(palette.textSecondary)
                 .monospacedDigit()
-                .fixedSize()
+                .lineLimit(1)
             Button { model.stepFind(-1) } label: {
                 Image(systemName: "chevron.up")
             }
             .accessibilityLabel("Previous match")
+            .ghostHint("Previous match", shortcut: "⇧↩")
             Button { model.stepFind(1) } label: {
                 Image(systemName: "chevron.down")
             }
             .accessibilityLabel("Next match")
+            .ghostHint("Next match", shortcut: "↩")
             Button(action: model.closeFind) {
                 Image(systemName: "xmark")
             }
             .accessibilityLabel("Close Find")
+            .ghostHint("Close Find", shortcut: "Esc")
         }
         .buttonStyle(.plain)
         .font(Typography.text)
         .padding(.horizontal, Spacing.md)
         .padding(.vertical, Spacing.xs)
-        .background(palette.surface)
+        .frame(maxWidth: 320)
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: CornerRadius.floating))
+        .overlay { RoundedRectangle(cornerRadius: CornerRadius.floating).strokeBorder(palette.borderStrong, lineWidth: Mark.hairline) }
+        .onGeometryChange(for: CGSize.self, of: \.size) { pillSize = $0 }
+        .offset(x: moved.x - center.x, y: moved.y - center.y)
+        .padding(inset)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: corner.alignment)
+        .onGeometryChange(for: CGSize.self, of: \.size) { viewport = $0 }
+        .animation(drag == nil ? DesignAnimation.standard(reduceMotion) : nil, value: drag != nil)
         .task(id: model.findFocus) { if enabled { focused = true } }
         .releaseChatReadingFocus($focused, whenDisabled: !enabled)
     }

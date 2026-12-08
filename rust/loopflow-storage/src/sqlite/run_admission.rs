@@ -538,6 +538,19 @@ mod tests {
         store
             .take_up_task_graph(&task.id, r#"{"name":"other","steps":[]}"#)
             .unwrap();
+        let traced = statements(&store, || {
+            assert_eq!(
+                store
+                    .creation_receipt("original")
+                    .unwrap()
+                    .unwrap()
+                    .disposition,
+                RecoveryDisposition::Complete
+            );
+        });
+        let scans = growing_scans(&store, &traced);
+        assert!(scans.is_empty(), "{scans:#?}");
+        store.advance_creation("original", "placed", None).unwrap();
         assert_eq!(
             store
                 .creation_receipt("original")

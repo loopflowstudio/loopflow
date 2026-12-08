@@ -191,47 +191,63 @@ fn recovery_in(
     match receipt.kind.as_str() {
         super::run_admission::KIND => {
             use super::run_admission::{ids_in, RunAdmissionIds};
-            let current = match receipt.task_id.as_deref() {
-                Some(task) => ids_in(conn, task)?,
-                None => None,
-            };
             let recorded: Option<RunAdmissionIds> = receipt
                 .result
                 .as_ref()
                 .map(RunAdmissionIds::deserialize)
                 .transpose()?;
-            if current.is_none() || current != recorded {
+            let (Some(task), Some(recorded)) = (receipt.task_id.as_deref(), recorded) else {
+                return Ok((Inspect, "Run admission is missing its recorded IDs"));
+            };
+            // A completed receipt names historical rows directly. A pending
+            // admission still needs the current slot to resume its carrier.
+            if receipt.milestone == "complete" {
+                let exists: bool = conn.query_row(
+                    "SELECT EXISTS(
+                        SELECT 1 FROM workspaces w JOIN runs r ON r.run_id=?2
+                        WHERE w.id=?1 AND w.work_id=?3 AND r.task_id=?3
+                    )",
+                    params![
+                        recorded.workspace_id.as_str(),
+                        recorded.run_id.as_str(),
+                        task
+                    ],
+                    |row| row.get(0),
+                )?;
+                return Ok(if exists {
+                    (Complete, "Run admitted")
+                } else {
+                    (Inspect, "The admitted Workspace or Run was removed")
+                });
+            }
+            if ids_in(conn, task)?.as_ref() != Some(&recorded) {
                 return Ok((
                     Inspect,
                     "The admitted Workspace or Run was removed or replaced",
                 ));
             }
-            if let (Some(task), Some(launch)) = (receipt.task_id.as_ref(), receipt.launch.as_ref())
-            {
-                if receipt.milestone != "complete" {
-                    let carrier = super::run_admission::AdmissionCarrier::deserialize(launch)?;
-                    let still_carried: bool = conn.query_row(
-                        "SELECT EXISTS(SELECT 1 FROM primary_runs WHERE task_id=?1 AND lf_process_id=?2)",
-                        params![task, carrier.carrier_id],
-                        |row| row.get(0),
-                    )?;
-                    if !still_carried
-                        && !super::run_admission::registered_in(
-                            conn,
-                            &loopflow_model::durable::TaskId::from_raw(task.as_str()),
-                            &carrier.carrier_id,
-                        )?
-                    {
-                        return Ok((
-                            Inspect,
-                            "The admitted carrier changed before registration could be confirmed",
-                        ));
-                    }
+            if let Some(launch) = &receipt.launch {
+                let carrier = super::run_admission::AdmissionCarrier::deserialize(launch)?;
+                let still_carried: bool = conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM primary_runs WHERE task_id=?1 AND lf_process_id=?2)",
+                    params![task, carrier.carrier_id],
+                    |row| row.get(0),
+                )?;
+                if !still_carried
+                    && !super::run_admission::registered_in(
+                        conn,
+                        &loopflow_model::durable::TaskId::from_raw(task),
+                        &carrier.carrier_id,
+                    )?
+                {
+                    return Ok((
+                        Inspect,
+                        "The admitted carrier changed before registration could be confirmed",
+                    ));
                 }
             }
             Ok(match receipt.milestone.as_str() {
                 "admitted" | "placed" => (Continue, "Run admitted; startup pending"),
-                "complete" => (Complete, "Run admitted"),
                 _ => (Inspect, "Run admission needs inspection"),
             })
         }

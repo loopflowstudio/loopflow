@@ -24,6 +24,25 @@ struct AtlasStoreTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
+    func machineFrameCarriesWorkTreeEntryListsButRewalksStateFilters() async throws {
+        let fixture = try AtlasFixtureTransport()
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try seedAtlasCache(await fixture.snapshot(), in: directory)
+        let store = AtlasStore(transport: fixture, directory: directory)
+        let first = store.projection
+        let works = Array(first.entries(.all).map(\.work))
+        _ = first.entries(.all)
+        _ = first.entries(.running)
+
+        let next = AtlasTreeProjection(works: works, machines: first.machines, carrying: first)
+        _ = next.entries(.all)
+        #expect(next.entryWalks == 0)
+        _ = next.entries(.running)
+        #expect(next.entryWalks == 1)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
     func cachedTreePaintsBeforeAnyTransportCallAndMachinesChangeIndependently() async throws {
         let fixture = try AtlasFixtureTransport()
         let directory = try temporaryDirectory()

@@ -393,8 +393,9 @@ final class AtlasStore {
         let generation = projectionGeneration
         let works = workList?.works ?? []
         let machines = fleet
+        let previous = projection
         let next = await Task.detached(priority: .userInitiated) {
-            AtlasTreeProjection(works: works, machines: machines)
+            AtlasTreeProjection(works: works, machines: machines, carrying: previous)
         }.value
         guard generation == projectionGeneration else { return }
         reconcileOpen(with: next)

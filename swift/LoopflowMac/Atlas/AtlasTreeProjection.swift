@@ -46,6 +46,14 @@ struct AtlasTreeProjection: Sendable {
         private var lists: [EntryKey: [Entry]] = [:]
         private(set) var walks = 0
 
+        init(carrying lists: [EntryKey: [Entry]] = [:]) { self.lists = lists }
+
+        /// Lists that read only the Work tree, so a Machine frame leaves them valid.
+        var machineIndependent: [EntryKey: [Entry]] {
+            lock.lock(); defer { lock.unlock() }
+            return lists.filter { $0.key.filter == nil || $0.key.filter == .all }
+        }
+
         func entries(_ key: EntryKey, compute: () -> [Entry]) -> [Entry] {
             lock.lock(); defer { lock.unlock() }
             if let list = lists[key] { return list }
@@ -56,7 +64,8 @@ struct AtlasTreeProjection: Sendable {
         }
     }
 
-    private let memo = EntryMemo()
+    private let memo: EntryMemo
+    private let sourceWorks: [Work]
     let machines: [String: MachineReport]
     private var sessionStatuses: [SessionAddress: Report<SessionStatus>] = [:]
     var retainedSessions: Set<SessionAddress> { Set(sessionStatuses.keys) }
@@ -72,8 +81,12 @@ struct AtlasTreeProjection: Sendable {
     private(set) var unboundSessions: [Report<SessionStatus>] = []
     private var workspaces: [String: [WorkspaceId: Report<Workspace>]] = [:]
 
-    init(works: [Work], machines: [String: MachineReport]) {
+    /// `carrying` names the previous projection; when it was built from the same
+    /// Works, its Work-tree-only entry lists are reused instead of re-walked.
+    init(works: [Work], machines: [String: MachineReport], carrying previous: AtlasTreeProjection? = nil) {
         self.machines = machines
+        self.sourceWorks = works
+        memo = EntryMemo(carrying: previous?.sourceWorks == works ? previous!.memo.machineIndependent : [:])
         self.works = Dictionary(works.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var roots: [WorkId] = []
         var children: [WorkId: [WorkId]] = [:]

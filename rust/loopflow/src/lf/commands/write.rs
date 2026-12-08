@@ -473,6 +473,16 @@ writes! {
         })
     })?,
 
+    /// Fork a Session's turn into a child Work whose checkout holds the turn's
+    /// captured tree as uncommitted changes (`after_oid` from `session.turn_diffs`).
+    #[serde(rename = "session.turn_fork")]
+    SessionTurnFork {
+        directory: PathBuf,
+        session: LfSessionId,
+        after_oid: String,
+    } => loopflow_execution::ops::turn_fork::TurnFork;
+    { session, after_oid, .. } => loopflow_execution::ops::turn_fork::turn_fork(session, after_oid)?,
+
     /// `lf session rename --json -- <id> <name>`.
     #[serde(rename = "session.rename")]
     SessionRename {
@@ -1039,6 +1049,7 @@ macro_rules! directory_of {
             | Write::CheckpointReply { directory, .. }
             | Write::WorkOpen { directory, .. }
             | Write::SessionRename { directory, .. }
+            | Write::SessionTurnFork { directory, .. }
             | Write::SessionBind { directory, .. }
             | Write::SessionStatus { directory, .. }
             | Write::SessionResume { directory, .. }

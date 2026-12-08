@@ -18,9 +18,9 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 27 adds image uploads to a Session's checkout.
-pub const REVISION: u32 = 27;
-pub const MIN_REVISION: u32 = 27;
+/// Revision 28 carries turn provenance and command exit evidence.
+pub const REVISION: u32 = 28;
+pub const MIN_REVISION: u32 = 28;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);

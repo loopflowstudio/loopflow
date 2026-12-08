@@ -18,6 +18,10 @@ struct OffscreenSnapshotHarnessTests {
         case tui = "LoopflowMac.WorkspacePanesView · TUI"
         case picker = "Loopflow.HarnessModelPicker"
         case taskRows = "Loopflow.TaskRow + Loopflow.TaskWorkflowControls + Loopflow.StateView"
+        case checkpoint = "Loopflow.SessionChatView · Checkpoint"
+        case pageCard = "Loopflow.SessionChatView · Review page"
+        case pinnedDiff = "Loopflow.SessionChatView · Pinned range note"
+        case provenance = "Loopflow.SessionChatView · Turn provenance"
     }
 
     private struct Surface: Sendable {
@@ -32,6 +36,13 @@ struct OffscreenSnapshotHarnessTests {
         static let mobileChat = Surface(group: "mobile", name: "chat", scene: .chat, viewports: phoneViewport)
         static let atlas = Surface(group: "desktop", name: "atlas", scene: .atlas,
                                    viewports: [("narrow", 900, 720), ("wide", 1440, 900)])
+        static let cards: [Surface] = [
+            (Scene.checkpoint, "checkpoint"), (.pageCard, "page-card"),
+            (.pinnedDiff, "pinned-diff"), (.provenance, "provenance"),
+        ].flatMap { scene, name in
+            [Surface(group: "desktop", name: name, scene: scene, viewports: [("narrow", 520, 720)]),
+             Surface(group: "mobile", name: name, scene: scene, viewports: phoneViewport)]
+        }
         static let all = [
             atlas,
             Surface(group: "desktop", name: "navigator", scene: .navigator,
@@ -45,7 +56,7 @@ struct OffscreenSnapshotHarnessTests {
             Surface(group: "mobile", name: "switcher", scene: .picker, viewports: phoneViewport),
             mobileChat,
             Surface(group: "mobile", name: "task-rows", scene: .taskRows, viewports: phoneViewport)
-        ]
+        ] + cards
     }
 
     private struct Snapshot: Codable {
@@ -72,7 +83,7 @@ struct OffscreenSnapshotHarnessTests {
         try await capture(in: URL(fileURLWithPath: output, isDirectory: true), themes: themes, density: density)
     }
 
-    @Test(arguments: [Surface.mobileChat, Surface.atlas])
+    @Test(arguments: [Surface.mobileChat, Surface.atlas] + Surface.cards)
     private func writesDetailedTwoTimesPNGInEachTheme(surface: Surface) async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -195,7 +206,13 @@ struct OffscreenSnapshotHarnessTests {
                     let name = theme.name.lowercased().replacingOccurrences(of: " ", with: "-")
                     let file = "\(surface.id)-\(viewport.name)-\(name).png"
                     let size = NSSize(width: viewport.width, height: viewport.height)
-                    let bitmap = try render(fixtures.view(for: surface.scene, atlas: atlas), size: size, theme: theme, density: density)
+                    let bitmap: NSBitmapImageRep
+                    if let card = try Fixtures.card(for: surface.scene) {
+                        bitmap = try await renderCard(card, size: size, theme: theme, density: density)
+                    } else {
+                        bitmap = try render(fixtures.view(for: surface.scene, atlas: atlas), size: size,
+                                            theme: theme, density: density)
+                    }
                     let png = try #require(bitmap.representation(using: .png, properties: [:]))
                     try png.write(to: directory.appendingPathComponent(file), options: .atomic)
                     snapshots.append(Snapshot(file: file, surface: surface.id, group: surface.group,
@@ -212,6 +229,11 @@ struct OffscreenSnapshotHarnessTests {
 
     private func render<V: View>(_ view: V, size: NSSize, theme: ThemeDefinition,
                                  density: InterfaceDensity) throws -> NSBitmapImageRep {
+        try snapshot(hostingView(view, size: size, theme: theme, density: density))
+    }
+
+    private func hostingView<V: View>(_ view: V, size: NSSize, theme: ThemeDefinition,
+                                      density: InterfaceDensity) -> NSView {
         let host = NSHostingView(rootView: view
             .frame(width: size.width, height: size.height)
             .background(theme.palette.background)
@@ -221,6 +243,11 @@ struct OffscreenSnapshotHarnessTests {
             .environment(\.colorScheme, theme.colorScheme))
         host.appearance = NSAppearance(named: theme.isDark ? .darkAqua : .aqua)
         host.frame = NSRect(origin: .zero, size: size)
+        return host
+    }
+
+    private func snapshot(_ host: NSView) throws -> NSBitmapImageRep {
+        let size = host.bounds.size
         host.layoutSubtreeIfNeeded()
 
         let bitmap = try #require(NSBitmapImageRep(
@@ -231,6 +258,52 @@ struct OffscreenSnapshotHarnessTests {
         bitmap.size = size
         host.cacheDisplay(in: host.bounds, to: bitmap)
         return bitmap
+    }
+
+    private struct CardFixture {
+        let view: SessionChatView
+        let press: String?
+        let visible: String
+    }
+
+    private func renderCard(_ fixture: CardFixture, size: NSSize, theme: ThemeDefinition,
+                            density: InterfaceDensity) async throws -> NSBitmapImageRep {
+        NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+        // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+                              backing: .buffered, defer: false)
+        let host = hostingView(fixture.view, size: size, theme: theme, density: density)
+        window.contentView = host
+        defer { window.contentView = nil }
+
+        func element(_ label: String, in root: NSObject) -> NSObject? {
+            for name in ["accessibilityLabel", "accessibilityValue"] where root.responds(to: NSSelectorFromString(name)) {
+                if root.value(forKey: name) as? String == label { return root }
+            }
+            guard root.responds(to: NSSelectorFromString("accessibilityChildren")),
+                  let children = root.value(forKey: "accessibilityChildren") as? [NSObject] else { return nil }
+            return children.lazy.compactMap { element(label, in: $0) }.first
+        }
+
+        func visible(_ label: String) async throws -> NSObject {
+            var found: NSObject?
+            try await eventually("snapshot shows \(label)", timeout: .seconds(5)) {
+                window.layoutIfNeeded()
+                _ = try? snapshot(host)
+                found = element(label, in: host)
+                return found != nil
+            }
+            return try #require(found)
+        }
+
+        if let label = fixture.press {
+            let button = try await visible(label)
+            let press = NSSelectorFromString("accessibilityPerformPress")
+            try #require(button.responds(to: press))
+            button.perform(press)
+        }
+        _ = try await visible(fixture.visible)
+        return try snapshot(host)
     }
 
     @MainActor
@@ -331,6 +404,122 @@ struct OffscreenSnapshotHarnessTests {
             case .pane: pane
             case .tui: tui
             case .taskRows: mobileTaskRows()
+            case .checkpoint, .pageCard, .pinnedDiff, .provenance: EmptyView()
+            }
+        }
+
+        static func card(for scene: Scene) throws -> CardFixture? {
+            let model = SessionChatModel()
+            let comments = ReviewComments()
+            let conversation = ChatConversation(harness: "pi", agentSessionID: "snapshot-card")
+            func item(_ number: Int, _ content: ChatItem.Content) -> ChatItem {
+                ChatItem(key: .init(sourceGen: "snapshot", recordLocator: String(number), partOrdinal: 0),
+                         content: content)
+            }
+            let request = item(0, .request(from: .person, body: ChatText("Review the waiting status on the Task row.")))
+            func make(_ items: [ChatItem], checkpoint: Checkpoint? = nil, provenance: TranscriptTurnProvenance? = nil,
+                      page: TaskFileSnapshot? = nil, interval: SessionTurnDiff? = nil, patch: TaskDiffSnapshot? = nil,
+                      press: String? = nil, visible: String) -> CardFixture {
+                let turn = ChatTurn(key: request.key, conversation: conversation, state: .ended,
+                                    items: items, provenance: provenance)
+                let session = TranscriptSession(interactive: true, title: "Roadmap review", skill: nil,
+                                                endedAt: nil, harness: "pi", model: "anthropic/opus", modelSwitch: nil)
+                model.apply(.available(ChatTranscript(source: .read, session: session, turns: [turn])))
+                let actions = SessionChatActions(
+                    steer: { _, _, _ in throw CancellationError() },
+                    loadEarlier: {}, loadMore: { _ in }, retry: {}, openReference: { _ in },
+                    reviewComments: comments,
+                    readPage: page.map { file in
+                        { path, maxBytes in
+                            #expect(path == file.path && maxBytes == 262_144)
+                            return file
+                        }
+                    },
+                    openPage: { _ in },
+                    readTurnDiffs: interval.map { interval in { [interval] } },
+                    readPatch: patch.map { patch in { _, _ in patch } },
+                    checkpointReply: { _, _ in throw CancellationError() }
+                )
+                return CardFixture(view: SessionChatView(model: model, actions: actions, checkpoint: checkpoint),
+                                   press: press, visible: visible)
+            }
+
+            let decoder = JSONDecoder()
+            switch scene {
+            case .checkpoint:
+                let state = try decoder.decode(MachineState.self, from: loadFixtureData("contract_machine_state.json"))
+                let existing = try #require(state.works.first?.checkpoints.first)
+                var fields = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(existing)) as? [String: Any])
+                fields["addressee"] = ["kind": "person"]
+                fields["answer"] = NSNull()
+                fields["question"] = "Continue to ship review?"
+                fields["options"] = [["value": "continue", "label": "Continue"]]
+                let checkpoint = try decoder.decode(Checkpoint.self, from: JSONSerialization.data(withJSONObject: fields))
+                model.draft = "Keep the waiting reason beside the title."
+                let message = item(1, .message(body: ChatText("The status is visible beside the Task title.")))
+                return make([request, message], checkpoint: checkpoint, visible: "Steer instead")
+
+            case .pageCard:
+                let path = ".lf/scratch/explore.html"
+                let html = ReviewPageBridge.stamp + """
+                    {"path":"\(path)","build_id":"snapshot","controls":[{
+                        "kind":"choice","id":"status","label":"Where should the reason appear?",
+                        "reference":"\(path) Status: ","options":[
+                            {"value":"row","label":"Beside the Task title","reply":"Beside the Task title"},
+                            {"value":"pane","label":"In the Task detail","reply":"In the Task detail"}
+                        ]
+                    }]}
+                    </script>
+                    """
+                let file = TaskFileSnapshot(recoveries: [], issueIdentifier: "LOO-1", taskId: "snapshot",
+                                            path: path, content: html, data: nil, state: .text,
+                                            revision: "snapshot", readOnlyReason: nil, sizeBytes: UInt64(html.utf8.count))
+                let page = try #require(ReviewPage.read(file))
+                comments.select(["row"], for: try #require(page.controls.first), on: page)
+                let command = item(1, .tool(name: "exec", effect: .runs, status: .completed,
+                    subject: .init(kind: .command, text: "lf page open \(path)"),
+                    input: nil, output: nil, duration: nil))
+                return make([request, command], page: file, visible: "Open full page")
+
+            case .pinnedDiff:
+                let path = "TaskRow.swift"
+                let rawPatch = """
+                    diff --git a/TaskRow.swift b/TaskRow.swift
+                    --- a/TaskRow.swift
+                    +++ b/TaskRow.swift
+                    @@ -24,2 +24,3 @@
+                    -let subtitle = task.status
+                    +let subtitle = task.waitingReason
+                    +let color = palette.textSecondary
+                     Text(subtitle)
+                    """
+                let patchData = try JSONSerialization.data(withJSONObject: [
+                    "base_commit": "before", "head_commit": "after", "issue_identifier": "LOO-1",
+                    "task_id": "snapshot", "path": path, "patch": rawPatch, "binary": false, "truncated": false,
+                ])
+                let patch = try decoder.decode(TaskDiffSnapshot.self, from: patchData)
+                let key = try JSONSerialization.jsonObject(with: JSONEncoder().encode(request.key))
+                let intervalData = try JSONSerialization.data(withJSONObject: [
+                    "before_oid": "before", "after_oid": "after", "recorded_at": 1796507000,
+                    "files": 1, "added": 2, "removed": 1, "missed_reason": NSNull(), "turn": key,
+                ])
+                let interval = try decoder.decode(SessionTurnDiff.self, from: intervalData)
+                let source = ReviewSelection.Source.diff(side: .new, revision: "after")
+                comments.select(path: path, source: source, line: 24, extend: false)
+                comments.select(path: path, source: source, line: 25, extend: true)
+                comments.draft = "Keep the existing color when the Task is waiting."
+                comments.add(anchor: ["let subtitle = task.waitingReason", "let color = palette.textSecondary"])
+                return make([request], interval: interval, patch: patch,
+                            press: ChatTurnDiffCard.summary(interval), visible: "Remove note")
+
+            case .provenance:
+                let provenance = TranscriptTurnProvenance.retried(step: "review", reason: "The previous check exited 1.")
+                let continued = item(1, .message(body: ChatText("The waiting reason now appears next to the title.")))
+                return make([request, continued], provenance: provenance, press: provenance.chatLabel,
+                            visible: "review · The previous check exited 1.")
+
+            default:
+                return nil
             }
         }
 

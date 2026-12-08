@@ -154,24 +154,15 @@ private struct ReadyCheckpointView: View {
     }
 
     var body: some View {
-        @Bindable var reply = reply
         if let receipt = reply.receipt {
             Text(receiptText(receipt))
                 .foregroundStyle(palette.textSecondary)
                 .accessibilityIdentifier("ready-checkpoint-receipt")
         } else {
-            if reply.checkpoint.options.isEmpty {
-                TextField("Reply", text: $reply.draft, axis: .vertical)
+            ForEach(reply.checkpoint.options, id: \.value) { option in
+                Button(option.label) { submit(option.value) }
+                    .buttonStyle(LoopflowButtonStyle(reply.checkpoint.options.count == 1 ? .accent : .neutral))
                     .disabled(!canReply)
-                Button("Answer") { submit(reply.draft) }
-                    .buttonStyle(LoopflowButtonStyle(.accent))
-                    .disabled(!canReply || reply.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            } else {
-                ForEach(reply.checkpoint.options, id: \.value) { option in
-                    Button(option.label) { submit(option.value) }
-                        .buttonStyle(LoopflowButtonStyle(reply.checkpoint.options.count == 1 ? .accent : .neutral))
-                        .disabled(!canReply)
-                }
             }
             if !canReply {
                 let live = ready.reports[entry.machine]?.stateReach.isLive == true

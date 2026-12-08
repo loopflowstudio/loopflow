@@ -266,8 +266,20 @@ fn session_transcript_round_trips_and_requires_exact_fields() {
         .clone();
     tool["subject"] = Value::Null;
     assert_exact::<TranscriptItemContent>(&tool);
-    tool.as_object_mut().unwrap().remove("subject");
-    assert!(serde_json::from_value::<TranscriptItemContent>(tool).is_err());
+    for key in ["subject", "exit_code"] {
+        let mut missing = tool.clone();
+        missing.as_object_mut().unwrap().remove(key);
+        assert!(serde_json::from_value::<TranscriptItemContent>(missing).is_err());
+    }
+    let mut turn = wire["pages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find_map(|page| page.pointer("/conversation/content/turns/0"))
+        .unwrap()
+        .clone();
+    turn.as_object_mut().unwrap().remove("provenance");
+    assert!(serde_json::from_value::<TranscriptTurn>(turn).is_err());
 
     for content in [
         json!({"kind": "read", "turns": [], "reason": "unexpected"}),

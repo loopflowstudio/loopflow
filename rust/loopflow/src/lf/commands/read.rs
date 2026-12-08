@@ -37,7 +37,8 @@ use loopflow_execution::read_stream::{Subscription, Transport};
 use loopflow_execution::session::SessionFilter;
 use loopflow_execution::transport::registry::Registry;
 use loopflow_model::contract::{
-    MachineReading, MachineState, SessionContinuity, SessionLiveTail, WorkExecutionStatus,
+    MachineReading, MachineState, SessionContinuity, SessionLiveTail, SessionTurnDiff,
+    WorkExecutionStatus,
 };
 use loopflow_model::durable::{Machine, MachineId, RepositoryId};
 use loopflow_model::id::{LfSessionId, SteerId, WorkId};
@@ -132,6 +133,20 @@ pub enum Read {
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<MachineId>,
     },
+    /// Checkout changes observed between the Session's turn boundaries.
+    #[serde(rename = "session.turn_diffs")]
+    #[schemars(extend("x-result" = generator.subschema_for::<Vec<SessionTurnDiff>>()))]
+    SessionTurnDiffs {
+        session: LfSessionId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        work: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
+    },
+    /// Recent verification receipts recorded on the Work's Machine.
+    #[serde(rename = "work.proof")]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::WorkProof>()))]
+    WorkProof { work: String },
     /// The held draft's metadata and last reading handoff. Never draft text.
     #[serde(rename = "session.continuity")]
     #[schemars(extend("x-result" = generator.subschema_for::<SessionContinuity>()))]
@@ -268,6 +283,9 @@ pub enum Read {
         issue: String,
         path: String,
         at: Option<String>,
+        /// Return metadata only when the file exceeds this many bytes.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        max_bytes: Option<usize>,
     },
     /// Find declarations of a name in the Task checkout.
     #[serde(rename = "task.files.symbols")]
@@ -490,9 +508,9 @@ pub enum Read {
     #[schemars(extend("x-result" = generator.subschema_for::<memory::MemoryReading>()))]
     MemoryList { directory: PathBuf, args: ListArgs },
     /// `lf --cwd <directory> open <url> --link`: what a Work address opens.
-    #[serde(rename = "work.resolve")]
+    #[serde(rename = "work.link")]
     #[schemars(extend("x-result" = generator.subschema_for::<Vec<crate::lf::commands::open::WorkLink>>()))]
-    WorkResolve { directory: PathBuf, url: String },
+    WorkLink { directory: PathBuf, url: String },
     /// `lf --repo-id <id> repo path`: a repository plan's
     /// checkout on this Machine.
     #[serde(rename = "repo.path")]
@@ -553,6 +571,8 @@ impl Read {
             | Self::SteerGet { .. }
             | Self::UsageReport { .. }
             | Self::SessionContinuity { .. }
+            | Self::SessionTurnDiffs { .. }
+            | Self::WorkProof { .. }
             | Self::SessionLiveTail { .. } => return None,
             Self::SessionHistoryGet { id } => words(&["session", "history", "show", id]),
             Self::SessionTranscript {
@@ -678,9 +698,15 @@ impl Read {
                 }
                 argv
             }
-            Self::TaskFile { issue, path, at } => {
+            Self::TaskFile {
+                issue,
+                path,
+                at,
+                max_bytes,
+            } => {
                 let mut argv = words(&["task", "file", issue, path, "--json"]);
                 argv.extend(optional("--at", at.as_ref()));
+                argv.extend(optional("--max-bytes", *max_bytes));
                 argv
             }
             Self::TaskSymbols { issue, name, path } => {
@@ -867,9 +893,7 @@ impl Read {
                 }
                 argv
             }
-            Self::WorkResolve { directory, url } => {
-                at(directory, &["open", url, "--link", "--json"])
-            }
+            Self::WorkLink { directory, url } => at(directory, &["open", url, "--link", "--json"]),
             Self::RepoPath { id } => words(&["--repo-id", &id.to_string(), "repo", "path"]),
             Self::SessionRetention => words(&["session", "retention", "--json"]),
             Self::MachineDoctor => words(&["machine", "doctor", "--json"]),
@@ -1017,6 +1041,7 @@ impl Read {
             | Self::SessionTranscript { machine, .. }
             | Self::SessionTranscriptChunk { machine, .. }
             | Self::SessionContinuity { machine, .. }
+            | Self::SessionTurnDiffs { machine, .. }
             | Self::SessionLiveTail { machine, .. }
             | Self::SteerGet { machine, .. } => machine.take(),
             _ => None,
@@ -1055,7 +1080,8 @@ impl Read {
 
     pub(crate) fn workspace_task_mut(&mut self) -> Option<&mut String> {
         match self {
-            Self::TaskGet { issue, .. }
+            Self::WorkProof { work: issue }
+            | Self::TaskGet { issue, .. }
             | Self::TaskDetail { issue, .. }
             | Self::TaskRuns { task: issue, .. }
             | Self::SessionList {
@@ -1065,6 +1091,9 @@ impl Read {
                 work: Some(issue), ..
             }
             | Self::SessionContinuity {
+                work: Some(issue), ..
+            }
+            | Self::SessionTurnDiffs {
                 work: Some(issue), ..
             }
             | Self::HarnessCatalog {
@@ -1158,6 +1187,38 @@ impl Read {
             Self::SessionTranscriptChunk {
                 session: id, more, ..
             } => value(&super::session_transcript::chunk(id, more)?),
+            Self::SessionTurnDiffs { session, .. } => {
+                use loopflow_execution::{git::turn_snapshots, store::read_existing_registry};
+                let missing = || {
+                    not_found(
+                        format!("Session {session} was not found"),
+                        serde_json::json!({"id": session}),
+                    )
+                };
+                let store = read_existing_registry()?.ok_or_else(missing)?;
+                let _snapshot = store.sqlite.read_snapshot()?;
+                let record = store
+                    .sqlite
+                    .session(session.as_str())?
+                    .ok_or_else(missing)?;
+                value(&turn_snapshots::session_turn_diffs(&store.sqlite, &record)?)
+            }
+            Self::WorkProof { work } => {
+                use loopflow_execution::{store, transcript::proof};
+                let missing = || {
+                    not_found(
+                        format!("Work {work} was not found"),
+                        serde_json::json!({"id": work}),
+                    )
+                };
+                let store = store::read_existing_registry()?.ok_or_else(missing)?;
+                let _snapshot = store.sqlite.read_snapshot()?;
+                let work = store
+                    .sqlite
+                    .resolve_task_id(work, None)?
+                    .ok_or_else(missing)?;
+                value(&proof::work_proof(&store.sqlite, &work)?)
+            }
             Self::SessionContinuity { session, .. } => {
                 let hosted = hosted
                     .ok_or_else(|| invalid("Session continuity requires the Machine server"))?;
@@ -1238,9 +1299,12 @@ impl Read {
                 head.as_deref(),
                 draft.as_deref(),
             )?),
-            Self::TaskFile { issue, path, at } => {
-                value(&task_file(issue, path, at.as_deref(), false)?)
-            }
+            Self::TaskFile {
+                issue,
+                path,
+                at,
+                max_bytes,
+            } => value(&task_file(issue, path, at.as_deref(), *max_bytes, false)?),
             Self::TaskFind {
                 issue,
                 query,
@@ -1432,7 +1496,7 @@ impl Read {
             Self::MemoryList { directory, args } => {
                 value(&memory::read_list(directory, args.clone())?)
             }
-            Self::WorkResolve { directory, url } => value(&super::open::url_links(directory, url)?),
+            Self::WorkLink { directory, url } => value(&super::open::url_links(directory, url)?),
             // The command prints the path alone.
             Self::RepoPath { id } => {
                 let checkout = super::work_route::repository_path(id)?;
@@ -1504,7 +1568,7 @@ impl Read {
             | Self::PlanList { directory, .. }
             | Self::RepoTracker { directory }
             | Self::MemoryList { directory, .. }
-            | Self::WorkResolve { directory, .. }
+            | Self::WorkLink { directory, .. }
             | Self::WaveGraph { directory, .. }
             | Self::SkillList { directory, .. } => Some(directory),
             Self::ConfigScope { directory, .. } => directory.as_mut(),
@@ -1513,6 +1577,8 @@ impl Read {
             | Self::SessionTranscript { .. }
             | Self::SessionTranscriptChunk { .. }
             | Self::SessionContinuity { .. }
+            | Self::SessionTurnDiffs { .. }
+            | Self::WorkProof { .. }
             | Self::SessionLiveTail { .. }
             | Self::SteerGet { .. }
             | Self::CreationGet { .. }
@@ -1835,6 +1901,20 @@ mod tests {
     #[test]
     fn desktop_encodings_name_their_reads() {
         let read = |json: &str| serde_json::from_str::<Read>(json).unwrap().argv().unwrap();
+        assert_eq!(
+            read(
+                r#"{"kind":"task.file","issue":"FIX-1","path":".lf/scratch/explore.html","at":null,"max_bytes":262144}"#
+            ),
+            [
+                "task",
+                "file",
+                "FIX-1",
+                ".lf/scratch/explore.html",
+                "--json",
+                "--max-bytes",
+                "262144"
+            ]
+        );
         assert_eq!(
             read(
                 r#"{"kind":"session.history","since":"7d","limit":50,"wave":null,"project":"p","task":null}"#

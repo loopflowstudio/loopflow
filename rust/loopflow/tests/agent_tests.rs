@@ -445,6 +445,7 @@ while read -r line; do :; done
     );
     let claude = claude_script("text = 'unexpected fallback'");
     let home = TempDir::new().unwrap();
+    support::seed_store(home.path());
     let _env = EnvGuard::with_lf_home(&[("codex", &codex), ("claude", &claude)], home.path());
     let _directory = support::InDirectory::enter(home.path());
     let launch = AgentConfig {
@@ -496,7 +497,34 @@ while read -r line; do :; done
 }
 
 #[test]
-fn codex_graph_retries_disconnects_without_recording_a_usage_refusal() {
+fn codex_graph_recovers_from_codex_disconnect_without_recording_a_usage_refusal() {
+    check_codex_graph_recovery(
+        "recovers",
+        1,
+        "finished on Codex",
+        "codex_disconnected: codex app-server disconnected",
+        None,
+    );
+}
+
+#[test]
+fn codex_graph_persistent_disconnect_moves_after_retries_without_recording_a_usage_refusal() {
+    check_codex_graph_recovery(
+        "persistent",
+        4,
+        "finished on Claude",
+        "provider_transport: stream disconnected before completion",
+        Some("provider transport after 4 retries"),
+    );
+}
+
+fn check_codex_graph_recovery(
+    case: &str,
+    retries: usize,
+    answer: &str,
+    evidence: &str,
+    move_line: Option<&str>,
+) {
     let codex = support::codex_socket_script(
         r#"#!/bin/sh
 read -r initialize
@@ -531,110 +559,89 @@ while read -r line; do :; done
     let claude = claude_script(
         "with open(os.path.join(os.environ['LF_HOME'], 'launches'), 'a') as launches:\n    launches.write('claude\\n')\ntext = 'finished on Claude'",
     );
-    for (case, retries, answer, evidence, move_line) in [
-        (
-            "recovers",
-            1,
-            "finished on Codex",
-            "codex_disconnected: codex app-server disconnected",
-            None,
-        ),
-        (
-            "persistent",
-            4,
-            "finished on Claude",
-            "provider_transport: stream disconnected before completion",
-            Some("provider transport after 4 retries"),
-        ),
-    ] {
-        let home = TempDir::new().unwrap();
-        let _env = EnvGuard::with_lf_home(&[("codex", &codex), ("claude", &claude)], home.path());
-        let repo = loopflow_test_support::TestRepo::new();
-        repo.create_file(".lf/graphs/recover.yaml", "- recover-turn\n");
-        repo.create_file(".lf/skills/recover-turn.md", "Finish the fixture turn.\n");
-        repo.stage_all();
-        repo.commit("Define the recovery fixture Graph");
-        fs::write(
-            home.path().join("config.yaml"),
-            "agents: [codex:gpt-6.2-astra, claude:fable]\n",
-        )
+    let home = TempDir::new().unwrap();
+    support::seed_store(home.path());
+    let _env = EnvGuard::with_lf_home(&[("codex", &codex), ("claude", &claude)], home.path());
+    let repo = loopflow_test_support::TestRepo::new();
+    repo.create_file(".lf/graphs/recover.yaml", "- recover-turn\n");
+    repo.create_file(".lf/skills/recover-turn.md", "Finish the fixture turn.\n");
+    repo.stage_all();
+    repo.commit("Define the recovery fixture Graph");
+    fs::write(
+        home.path().join("config.yaml"),
+        "agents: [codex:gpt-6.2-astra, claude:fable]\n",
+    )
+    .unwrap();
+    fs::write(home.path().join(case), "").unwrap();
+
+    let output = Command::new(loopflow_test_support::lf_binary())
+        .current_dir(repo.path())
+        .args(["graph", "recover", "--batch"])
+        .env_remove("RUST_LOG")
+        .output()
         .unwrap();
-        fs::write(home.path().join(case), "").unwrap();
-
-        let output = Command::new(loopflow_test_support::lf_binary())
-            .current_dir(repo.path())
-            .args(["graph", "recover", "--batch"])
-            .env_remove("RUST_LOG")
-            .output()
-            .unwrap();
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert!(output.status.success(), "{case}: {stdout}\n{stderr}");
-        assert!(stdout.contains(answer), "{case}: {stdout}\n{stderr}");
-        let move_evidence = if case == "persistent" {
-            "codex_disconnected: codex app-server disconnected"
-        } else {
-            evidence
-        };
-        let mut launches = format!("codex start\n{}", "codex resume\n".repeat(retries));
-        if let Some(move_line) = move_line {
-            launches.push_str("claude\n");
-            assert!(
-                stderr.contains(&format!(
-                    "codex:gpt-6.2-astra: {move_line} ({move_evidence}); continuing on claude:fable"
-                )),
-                "{stderr}"
-            );
-        } else {
-            assert!(!stderr.contains("continuing on"), "{stderr}");
-        }
-        assert_eq!(
-            fs::read_to_string(home.path().join("launches")).unwrap(),
-            launches
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{case}: {stdout}\n{stderr}");
+    assert!(stdout.contains(answer), "{case}: {stdout}\n{stderr}");
+    let move_evidence = "codex_disconnected: codex app-server disconnected";
+    let mut launches = format!("codex start\n{}", "codex resume\n".repeat(retries));
+    if let Some(move_line) = move_line {
+        launches.push_str("claude\n");
+        assert!(
+            stderr.contains(&format!(
+                "codex:gpt-6.2-astra: {move_line} ({move_evidence}); continuing on claude:fable"
+            )),
+            "{stderr}"
         );
-        assert!(!stderr.contains("provider usage limit"), "{stderr}");
-
-        let log = fs::read_to_string(home.path().join("logs/lf.log")).unwrap();
-        let retry_lines = log
-            .lines()
-            .filter(|line| line.contains("retrying the same agent"));
-        let mut attempts = 0;
-        for line in retry_lines {
-            assert!(line.contains("agent=codex:gpt-6.2-astra"), "{line}");
-            assert!(
-                line.contains("failure=provider transport") && line.contains(evidence),
-                "{line}"
-            );
-            attempts += 1;
-        }
-        assert_eq!(attempts, retries, "{log}");
-        if move_line.is_some() {
-            let moved = log
-                .lines()
-                .find(|line| line.contains("moving to the next agent"));
-            assert!(
-                moved.is_some_and(|line| {
-                    line.contains(move_evidence) && line.contains("next=claude:fable")
-                }),
-                "{log}"
-            );
-        }
-        if case == "persistent" {
-            let history = rusqlite::Connection::open(home.path().join("history.db")).unwrap();
-            let status: Option<String> = history
-                .query_row(
-                    "SELECT status FROM turns WHERE provider = 'codex' AND provider_turn = '5'",
-                    [],
-                    |row| row.get(0),
-                )
-                .unwrap();
-            assert_eq!(status.as_deref(), Some("interrupted"));
-        }
-        let store =
-            loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();
-        let refusal = store.unanswered_refusal("codex").unwrap();
-        assert!(refusal.is_none(), "{refusal:?}");
+    } else {
+        assert!(!stderr.contains("continuing on"), "{stderr}");
     }
+    assert_eq!(
+        fs::read_to_string(home.path().join("launches")).unwrap(),
+        launches
+    );
+    assert!(!stderr.contains("provider usage limit"), "{stderr}");
+
+    let log = fs::read_to_string(home.path().join("logs/lf.log")).unwrap();
+    let retry_lines = log
+        .lines()
+        .filter(|line| line.contains("retrying the same agent"));
+    let mut attempts = 0;
+    for line in retry_lines {
+        assert!(line.contains("agent=codex:gpt-6.2-astra"), "{line}");
+        assert!(
+            line.contains("failure=provider transport") && line.contains(evidence),
+            "{line}"
+        );
+        attempts += 1;
+    }
+    assert_eq!(attempts, retries, "{log}");
+    if move_line.is_some() {
+        let moved = log
+            .lines()
+            .find(|line| line.contains("moving to the next agent"));
+        assert!(
+            moved.is_some_and(|line| {
+                line.contains(move_evidence) && line.contains("next=claude:fable")
+            }),
+            "{log}"
+        );
+    }
+    if case == "persistent" {
+        let history = rusqlite::Connection::open(home.path().join("history.db")).unwrap();
+        let status: Option<String> = history
+            .query_row(
+                "SELECT status FROM turns WHERE provider = 'codex' AND provider_turn = '5'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(status.as_deref(), Some("interrupted"));
+    }
+    let store = loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();
+    let refusal = store.unanswered_refusal("codex").unwrap();
+    assert!(refusal.is_none(), "{refusal:?}");
 }
 
 #[test]

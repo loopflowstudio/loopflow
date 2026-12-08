@@ -137,6 +137,10 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_transcript.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_continuity.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_live_tail.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_turn_diffs.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_turn_fork.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/task_file_capped.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_proof.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_switch.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_image_save.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_draft_set.json"),
@@ -166,6 +170,23 @@ const RESPONSES: &[(&str, &str, &str)] = &[
         "session_switch_answer",
         "session.switch",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_switch_answer.json"),
+    ),
+    (
+        "session_turn_forked",
+        "session.turn_fork",
+        include_str!(
+            "../../../loopflow-execution/tests/fixtures/dto/server/session_turn_forked.json"
+        ),
+    ),
+    (
+        "session_turn_diffs_answer",
+        "session.turn_diffs",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_turn_diffs_answer.json"),
+    ),
+    (
+        "work_proof_answer",
+        "work.proof",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_proof_answer.json"),
     ),
     (
         "session_image_save_answer",
@@ -668,6 +689,38 @@ mod tests {
             };
             assert!(embedded, "{name} is not embedded in server::schema");
         }
+    }
+
+    #[test]
+    fn turn_diffs_round_trip_patch_and_skipped_receipts() {
+        use loopflow_model::contract::SessionTurnDiff;
+
+        let fixture = fixtures().remove("session_turn_diffs_answer").unwrap();
+        let diffs: Vec<SessionTurnDiff> =
+            serde_json::from_value(fixture["result"].clone()).unwrap();
+        assert_eq!(serde_json::to_value(&diffs).unwrap(), fixture["result"]);
+        assert!(diffs[0].turn.is_some());
+        assert!(diffs[1].after_oid.is_none());
+        let mut missing = fixture["result"][1].clone();
+        missing.as_object_mut().unwrap().remove("after_oid");
+        assert!(serde_json::from_value::<SessionTurnDiff>(missing).is_err());
+    }
+
+    #[test]
+    fn work_proof_round_trips_partial_receipts() {
+        use loopflow_model::contract::{ProofOutcome, WorkProof};
+
+        let fixture = fixtures().remove("work_proof_answer").unwrap();
+        let proof: WorkProof = serde_json::from_value(fixture["result"].clone()).unwrap();
+        assert_eq!(serde_json::to_value(&proof).unwrap(), fixture["result"]);
+        assert!(proof.receipts[0].stale_after_edits);
+        assert_eq!(proof.receipts[1].outcome, ProofOutcome::Unknown);
+        let mut missing = fixture["result"].clone();
+        missing["receipts"][1]
+            .as_object_mut()
+            .unwrap()
+            .remove("duration_ms");
+        assert!(serde_json::from_value::<WorkProof>(missing).is_err());
     }
 
     #[test]

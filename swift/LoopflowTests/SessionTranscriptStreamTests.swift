@@ -825,7 +825,7 @@ private func page(session: String = sessionID, generation: String = "gen", befor
     } else {
         content = ["kind": "read", "turns": [["key": items[0]["key"] as Any,
                    "id": "turn", "state": "running", "started_at": NSNull(), "ended_at": NSNull(),
-                   "model": NSNull(), "usage": NSNull(), "continuation": false, "items": items]]]
+                   "model": NSNull(), "usage": NSNull(), "provenance": NSNull(), "items": items]]]
     }
     let page: [String: Any] = [
         "session_id": session,

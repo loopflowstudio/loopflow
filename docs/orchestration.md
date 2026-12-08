@@ -429,10 +429,8 @@ without moving its cursor. Continue a parked standalone Run with
 
 ### Build and customize review pages
 
-Review skills (`ship-review`, `explore`, `concept-review`, `qa`, `demo`,
-`arch-map`, `arch-review`) write body-only HTML fragments under
-`.lf/scratch/<name>.page.html` and compile them into self-contained pages with
-`lf page build`:
+Review skills write body-only HTML under `.lf/scratch/<name>.page.html` and
+compile it into a self-contained page with `lf page build`.
 
 ```html
 <!-- .lf/scratch/ship-review.page.html -->
@@ -464,8 +462,12 @@ lf page open .lf/scratch/ship-review.html                    # open in browser o
 
 Source files contain body HTML only—no `<html>`, `<head>`, `<style>`, or
 `<script>`. `lf page build` wraps the body with the theme CSS, runtime script,
-and a JSON work stamp (work target, checkout, base/head, build hash), and
-expands:
+and a `#lf-page` JSON work stamp (work target, checkout, base/head, build hash,
+and a `controls` list describing each `data-choice`, `data-multiselect`, and
+`data-question` control—including controls emitted by `<lf-component
+name="decision">`—so Chat on Mac and iPhone can render inline selectable cards
+without parsing HTML; pages built earlier appear as plain links until rebuilt),
+and expands:
 
 - `<lf-diff path="…" [lines="40-68"]>`: real hunks from Loopflow's diff engine
   (including untracked files and renames; omit `lines` for every hunk in the
@@ -568,10 +570,8 @@ Customize review pages for your repository without forking builtins:
 - **Components:** add `.lf/components/<name>/template.html` (and optional
   `style.css`) to define new `<lf-component>` blocks or override `decision` /
   `before-after`.
-- **Skill rules:** extend a built-in review skill with `extends: lf:ship-review`
-  (or `explore`, `concept-review`, `qa`, `demo`, `arch-map`, `arch-review`) in
-  `.lf/skills/` to add repository-specific sections or checks while keeping the
-  base skill.
+- **Skill rules:** use `extends: lf:<name>` in `.lf/skills/<name>.md` to add
+  repository-specific checks to a built-in review skill.
 
 Run `lf help page` for the full authoring contract, and see
 [Review pages](surfaces.md#review-pages) for how pages behave in browsers,
@@ -624,6 +624,75 @@ extends: lf:arch-map
 - `src/contract/`
 ```
 
+### Public interface maps and reviews (`surface-review`)
+
+Review a whole CLI, HTTP or RPC API, or GUI at `HEAD` with no diff base.
+
+```bash
+lf run LOO-42 surface-review
+```
+
+At the first checkpoint, explore **Surface Structure** or **Who Calls It** in
+`.lf/scratch/surface-map.html`. The badges show current interface size or
+pressure. The adjacent `surface-inventory.md` records the counts, how to
+reproduce them, and where documentation or help differs from the definitions.
+
+Continue to launch three parallel reviewers. Grammarian checks names and verbs,
+Journeys follows human and programmatic callers from one step to the next,
+and Boundaries checks which public entry points callers still rely on. At the
+second checkpoint, `surface-topics.html` links each ranked decision to its map
+nodes and back. Rebuilding a map clears its topic links until the next review.
+
+You can also map a named interface and review it directly.
+
+```bash
+lf surface-map cli
+lf skill surface-review
+```
+
+Declare surfaces and their sources in `.lf/skills/surface-map.md`. Without an
+explicit selection, the map covers interfaces touched by a current architecture
+batch, then falls back to the Work's relevant interfaces, all that fit, or the
+primary interface. The inventory names any omissions.
+
+```markdown
+---
+extends: lf:surface-map
+---
+## Public surfaces
+
+- **CLI** (`cli`). Count commands in `src/cli/mod.rs` and check `mycli help --all --json` and `docs/cli.md`.
+- **HTTP API** (`api`). Compare `openapi.json` with handlers in `src/http/` and callers in `clients/`.
+```
+
+### Unified technical reviews (`tech-review`)
+
+Use `tech-review` when a decision spans an internal seam and a public interface.
+When the Work has no delivered children, add `--reason "base origin/main~38"`
+with the desired base revision.
+
+```bash
+lf run LOO-42 tech-review
+```
+
+At `after-maps`, inspect `arch-map.html` for changes over `<base>..HEAD` and
+`surface-map.html` for the affected interfaces in full at `HEAD`. Continue to
+run one parallel review across both maps. At the final checkpoint, answer the
+ranked decisions in `tech-topics.html` in one ⌘↩ reply. Each topic links back
+to the relevant nodes in either map. Continuing past the final checkpoint in
+either review Flow requests Work completion.
+
+The same stages can run as individual Skills.
+
+```bash
+lf arch-map origin/main~38
+lf surface-map
+lf skill tech-review
+```
+
+If a map is stale or omits an affected interface, the review identifies which
+map to rebuild.
+
 ### Built-in Flows
 
 ```bash
@@ -639,6 +708,8 @@ lf run LOO-13 quick         # builds from the brief, runs qa, and lands when CI 
 | `research` | Review the findings after each research pass and decide whether to investigate further |
 | `optimize` | Iterative measure → change → keep/revert loop |
 | `arch-review` | Park at the architecture map and structural diff (`arch-map`), then park again at the discussion topics (`arch-review`). Continuing past the final checkpoint requests Work completion. |
+| `surface-review` | Review a public interface at `HEAD`, then decide its ranked topics. |
+| `tech-review` | Review both maps at `after-maps`, then decide topics that span internal seams and public interfaces. |
 
 `quick` takes a small, clear change straight from the brief to a merged PR with
 no checkpoint. Desktop's Start menu marks it **merges without asking**, and

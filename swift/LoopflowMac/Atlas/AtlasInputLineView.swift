@@ -286,20 +286,22 @@ struct AtlasInputLineView: View {
 
     @ViewBuilder private func field(for target: AtlasInputTarget) -> some View {
         let value = Binding(get: { composer.draft }, set: { composer.edit($0, to: target) })
-        if case .checkpoint(_, _, let stop) = target, !stop.options.isEmpty {
+        if case .checkpoint(_, _, let stop) = target {
             HStack(spacing: Spacing.xs) {
                 ForEach(Array(stop.options.enumerated()), id: \.element.value) { index, option in
+                    let key = checkpointOptionKey(at: index)
+                    let prefix = key.map { "\($0.character) " } ?? ""
                     let button = Button {
                         value.wrappedValue = option.value
                     } label: {
-                        Text(index < 2 ? "\(index + 1) \(option.label)" : option.label)
+                        Text(prefix + option.label)
                             .foregroundStyle(value.wrappedValue == option.value ? palette.accentInk : palette.text)
                     }
                     .buttonStyle(LoopflowButtonStyle())
-                    if index == 0 {
-                        button.keyboardShortcut("1", modifiers: []).focused($composerFocused)
-                    } else if index == 1 {
-                        button.keyboardShortcut("2", modifiers: [])
+                    if let key, index == 0 {
+                        button.keyboardShortcut(key, modifiers: []).focused($composerFocused)
+                    } else if let key {
+                        button.keyboardShortcut(key, modifiers: [])
                     } else {
                         button
                     }
@@ -307,8 +309,7 @@ struct AtlasInputLineView: View {
             }
             .disabled(!canSend(target))
         } else {
-            let prompt = actionLabel(target) == "Answer" ? "Write an answer…" : "Write a Steer…"
-            TextField(actionLabel(target), text: value, prompt: Text(prompt))
+            TextField("Steer", text: value, prompt: Text("Write a Steer…"))
                 .textFieldStyle(.roundedBorder)
                 .focused($composerFocused)
                 .onSubmit { if canSend(target) { Task { await composer.submit(to: store) } } }

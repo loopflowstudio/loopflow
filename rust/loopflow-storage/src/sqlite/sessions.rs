@@ -1327,17 +1327,11 @@ impl SqliteStore {
             };
         };
         let subtree = crate::work::ancestry::subtree("?1");
-        let mut query =
-            conn.prepare_cached(&format!("{subtree} SELECT id,depth,parent FROM subtree"))?;
-        let mut rows = query.query([root])?;
-        let mut members = HashSet::new();
-        let mut root_repository = None;
-        while let Some(row) = rows.next()? {
-            members.insert(row.get(0)?);
-            if row.get::<_, i64>(1)? == 0 && row.get::<_, Option<String>>(2)?.is_none() {
-                root_repository = Some(repo.to_owned());
-            }
-        }
+        let root_repository = root.to_repository_id().map(|_| repo.to_owned());
+        let mut query = conn.prepare_cached(&format!("{subtree} SELECT id FROM subtree"))?;
+        let members = query
+            .query_map([root], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
         Ok(WorkHistoryScope {
             members,
             root_repository,
@@ -1426,16 +1420,23 @@ impl SqliteStore {
                 UNION SELECT +ran.captured_event FROM agent_sessions exited INDEXED BY agent_sessions_agent_ended
                     CROSS JOIN history.turns ran ON ran.lf_process_id=exited.agent_launcher_lf_process_id
                     WHERE ?7 IS NULL AND ?3 IS NULL AND ?5>0 AND ?6 AND exited.agent_ended_at>=?5),
-            -- Turns no input started: one that started or ended in the window,
-            -- or whose launcher's agent ended in it, though it started earlier.
+            -- Turns no input started. The usage arm uses turns_usage instead
+            -- of walking every NULL start in turns_started.
             turns(id) AS (
                 SELECT id FROM history.turns
                     WHERE ?7 IS NULL AND ?3 IS NULL AND started_at>=?5 AND +captured_event IS NULL
                 UNION SELECT id FROM history.turns
                     WHERE ?7 IS NULL AND ?3 IS NULL AND ended_at>=?5 AND +captured_event IS NULL
+                UNION SELECT +id FROM history.turns
+                    WHERE ?7 IS NULL AND ?3 IS NULL AND usage_at>=?5
+                      AND captured_event IS NULL AND +started_at IS NULL
                 UNION SELECT +ran.id FROM agent_sessions exited INDEXED BY agent_sessions_agent_ended
                     CROSS JOIN history.turns ran ON ran.lf_process_id=exited.agent_launcher_lf_process_id
                     WHERE ?7 IS NULL AND ?3 IS NULL AND ?5>0 AND ?6 AND exited.agent_ended_at>=?5 AND ran.captured_event IS NULL
+                UNION SELECT +ran.id FROM agent_sessions exited INDEXED BY agent_sessions_agent_ended
+                    CROSS JOIN history.turns ran ON ran.session_id=exited.id
+                    WHERE ?7 IS NULL AND ?3 IS NULL AND ?5>0 AND ?6 AND exited.agent_ended_at>=?5
+                      AND ran.captured_event IS NULL AND ran.lf_process_id IS NULL AND ran.ended_at IS NULL
                 UNION SELECT id FROM history.turns
                     WHERE ?7 IS NULL AND task_id=?3 AND captured_event IS NULL),
             copies AS NOT MATERIALIZED ({}),
@@ -1553,7 +1554,10 @@ impl SqliteStore {
                         AND origin.captured_event=i.seq))
                 UNION ALL
                 SELECT NULL,NULL,t.session_id,NULL,COALESCE(t.started_at,t.usage_at,t.ended_at),t.task_id,t.wave_id,
-                    COALESCE(CASE WHEN t.lf_process_id IS NULL THEN NULL
+                    COALESCE(CASE WHEN t.lf_process_id IS NULL THEN
+                        COALESCE(t.ended_at,
+                            CASE WHEN ts.agent_started_at>COALESCE(t.started_at,t.usage_at)
+                                 THEN ts.agent_started_at ELSE ts.agent_ended_at END)
                         WHEN ts.agent_launcher_lf_process_id IS t.lf_process_id THEN ts.agent_ended_at
                         ELSE ts.agent_started_at END,t.ended_at),t.provider_thread,t.provider_turn,
                     MAX(COALESCE(t.started_at,0),COALESCE(t.usage_at,0),COALESCE(t.ended_at,0)),t.repository

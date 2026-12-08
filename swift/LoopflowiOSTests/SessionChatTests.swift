@@ -37,7 +37,7 @@ final class SessionChatTests: XCTestCase {
         defer { fixture.forget() }
         let page = try fixture.page()
         let receivedAt = Date(timeIntervalSince1970: 1_796_508_000)
-        try fixture.save(page, receivedAt: receivedAt)
+        fixture.save(page, receivedAt: receivedAt)
         let stream = fixture.feed.sessionChats.stream(for: fixture.sessionID, task: fixture.task.id)
         stream.model.draft = "Keep this draft"
         stream.resume()
@@ -62,6 +62,26 @@ final class SessionChatTests: XCTestCase {
         XCTAssertEqual(reads.count, 2)
         let terminalOperations = await fixture.server.terminalOperations
         XCTAssertEqual(terminalOperations, [])
+    }
+
+    func testWakingChatShowsCachedRowsAndHoldsAnUnsentDraft() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.forget() }
+        fixture.save(try fixture.page())
+        let stream = fixture.feed.sessionChats.stream(for: fixture.sessionID, task: fixture.task.id)
+        stream.model.beginWaking(at: .now.addingTimeInterval(-31))
+        stream.model.draft = "Hold until live"
+        let workspace = try fixture.openWorkspace()
+        XCTAssertNoThrow(try workspace.inspect().find(text: "Check the retry"))
+        XCTAssertNoThrow(try workspace.inspect().find(text: "Machine is still waking"))
+        XCTAssertNoThrow(try workspace.inspect().find(button: "Try again"))
+        try workspace.inspect().find(button: "Hold").tap()
+        try await Self.until { stream.model.submissions.first?.state == .held }
+        stream.persistDraft()
+        XCTAssertEqual(try fixture.cache.loadDraft(fixture.sessionID), .init(text: "Hold until live"))
+        try workspace.inspect().find(button: "Cancel").tap()
+        XCTAssertEqual(stream.model.draft, "Hold until live")
+        XCTAssertTrue(stream.model.submissions.isEmpty)
     }
 
     func testGestureGateSeesTranscriptSelectionButNotAComposerSelection() {
@@ -231,7 +251,7 @@ final class SessionChatTests: XCTestCase {
         let fixture = try await Fixture(remoteMachine: "mini")
         defer { fixture.forget() }
         let page = try fixture.page()
-        try fixture.save(page)
+        fixture.save(page)
         let pending = try fixture.savePendingSteer(directory: "/original/checkout")
         let stream = fixture.feed.sessionChats.stream(for: fixture.sessionID, task: fixture.task.id)
         let workspace = try fixture.openWorkspace()
@@ -286,7 +306,7 @@ final class SessionChatTests: XCTestCase {
         let stream = fixture.feed.sessionChats.stream(for: fixture.sessionID, task: fixture.task.id)
         stream.model.draft = "An unsent message"
         stream.persistDraft()
-        XCTAssertNotNil(fixture.cache.loadTail(fixture.sessionID))
+        XCTAssertNotNil(fixture.cache.tails.load(fixture.sessionID))
         XCTAssertEqual(try fixture.cache.loadDraft(fixture.sessionID).text, "An unsent message")
         XCTAssertEqual(stream.model.submissions.map(\.id), [pending.id])
 
@@ -294,7 +314,7 @@ final class SessionChatTests: XCTestCase {
         stream.suspend() // Dismissing the old pane must not recreate its draft.
         XCTAssertTrue(stream.model.submissions.isEmpty)
         XCTAssertTrue(stream.model.draft.isEmpty)
-        XCTAssertNil(fixture.cache.loadTail(fixture.sessionID))
+        XCTAssertNil(fixture.cache.tails.load(fixture.sessionID))
         XCTAssertEqual(try fixture.cache.loadDraft(fixture.sessionID), SessionTranscriptCache.Draft())
         XCTAssertNil(fixture.feed.sessionChats.stream(for: fixture.sessionID, task: fixture.task.id).model.reading.value)
     }
@@ -499,9 +519,8 @@ final class SessionChatTests: XCTestCase {
         }
         @MainActor func forget() { try? feed.forget() }
 
-        func save(_ page: SessionTranscriptPage, receivedAt: Date = .now) throws {
-            let tail = SessionTranscriptCache.Tail(receivedAt: receivedAt, page: page)
-            try cache.saveTail(JSONEncoder().encode(tail), sessionID: sessionID)
+        func save(_ page: SessionTranscriptPage, receivedAt: Date = .now) {
+            cache.tails.save(.init(receivedAt: receivedAt, page: page))
         }
 
         func savePendingSteer(directory: String = Fixture.checkout) throws -> PendingSessionSteer {

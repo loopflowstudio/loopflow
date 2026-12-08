@@ -237,6 +237,32 @@ struct SessionChatViewTests {
         #expect(try view.inspect().find(button: "Send").isDisabled())
     }
 
+    @Test(arguments: [false, true])
+    func wakingChatShowsTheCachedReplyOrEmptyCanvasAndOffersRetryAfterThirtySeconds(cached: Bool) throws {
+        let model = SessionChatModel()
+        if cached {
+            let reply = item(1, .message(body: ChatText("Last good reply")))
+            model.apply(.unavailable(lastGood: ChatTranscript(source: .read, turns: [turn([reply])]),
+                                     reason: "Waiting for a fresh transcript"))
+        }
+        model.draft = "Hold me"
+        let started = Date.now
+        model.beginWaking(at: started)
+        let view = SessionChatView(model: model, actions: actions(retry: { model.beginWaking() }))
+        let waking = try view.inspect()
+        if cached { _ = try waking.find(text: "Last good reply") }
+        #expect(!(try waking.find(button: "Hold").isDisabled()))
+        let notice = try waking.find(ViewType.TimelineView.self)
+        let before = try notice.contentView(.init(date: started.addingTimeInterval(29)))
+        _ = try before.find(text: "Waking Machine…")
+        #expect(throws: InspectionError.self) { try before.find(button: "Try again") }
+        let after = try notice.contentView(.init(date: started.addingTimeInterval(30)))
+        _ = try after.find(text: "Machine is still waking")
+        try after.find(button: "Try again").tap()
+        #expect(try #require(model.awaitingFirstLive) > started)
+        #expect(model.draft == "Hold me")
+    }
+
     @Test func waitingAndPagingInvokeTheirOwnHostActions() throws {
         let model = SessionChatModel()
         let prompt = item(1, .request(from: .person, body: ChatText("Read that file")))

@@ -120,12 +120,50 @@ struct SessionTranscriptStoreTests {
         let reopened = SessionTranscriptRegistry(directory: directory)
         #expect(reopened.mode(for: identity) == .chat)
         let model = reopened.open(identity, in: sessions).model
-        model.apply(store.model.reading.value.map { .available($0) } ?? .loading)
+        #expect(model.reading.current == nil)
+        #expect(model.receivedAt == store.model.receivedAt)
         #expect(model.continuityScrollTarget == .item(key(1)))
         model.followContinuity(to: .item(key(1)))
         #expect(!model.isFollowingLatest)
         #expect(model.lastSeenKey == key(1))
         #expect(model.latestLabel == "Latest (1 new)")
+    }
+
+    @Test func remoteWakeRetryKeepsTheHeldMessageAndFirstLiveTailSendsItOnce() async throws {
+        let (first, initialFrames) = AsyncThrowingStream<Data, any Error>.makeStream()
+        let (second, retryFrames) = AsyncThrowingStream<Data, any Error>.makeStream()
+        defer { initialFrames.finish(); retryFrames.finish() }
+        let reads = Mutex([first, second])
+        let writes = Mutex<[String]>([])
+        let receipt = try loadFixtureData("task_steer_receipt.json")
+        let store = makeStore(registry(subscribe: { read in
+            let frames = if case .sessionTranscript = read { reads.withLock { $0.removeFirst() } }
+            else { AsyncThrowingStream<Data, any Error> { $0.finish() } }
+            return LineSubscription(lines: frames, checkpoint: { _ in }, cancel: {}, unreadable: { nil })
+        }, change: { write, id in
+            #expect(write == .sessionSteer(directory: "/checkout", session: Self.session, wave: nil, task: Self.task,
+                                           message: "After the Machine wakes", delivery: .afterTurn))
+            writes.withLock { $0.append(id) }
+            return ServerAnswer(result: RawJSON(receipt), revisions: nil)
+        }))
+        let host = UUID()
+        store.activate(host, remote: true)
+        defer { store.deactivate(host) }
+        try await eventually { reads.withLock { $0.count } == 1 }
+        let began = try #require(store.model.awaitingFirstLive)
+        store.model.draft = "After the Machine wakes"
+        await store.model.submit(delivery: .afterTurn, using: store.steer)
+        let id = try #require(store.model.submissions.first?.id)
+        store.retry()
+        #expect(try #require(store.model.awaitingFirstLive) > began)
+        #expect(store.model.submissions.first?.state == .held)
+        #expect(writes.withLock { $0.isEmpty })
+        retryFrames.yield(try frame(page(items: [message(1, "Working")])))
+        try await eventually { writes.withLock { $0 } == [id] }
+        retryFrames.yield(try frame(page(items: [message(2, "Still working")])))
+        try await eventually { store.model.latestKey == key(2) }
+        #expect(store.model.awaitingFirstLive == nil)
+        #expect(writes.withLock { $0 } == [id])
     }
 
     @Test func missingPlaceAndCorruptFileHaveDifferentRecovery() throws {

@@ -4,6 +4,29 @@ import Testing
 
 @MainActor
 struct SessionChatModelTests {
+    @Test(arguments: [true, false])
+    func cancellingHoldOrAnExplicitWakeFailureReturnsTheDraftAndAttachments(cancel: Bool) async throws {
+        let model = SessionChatModel()
+        let attachment = ChatAttachment.paste("Attached before the Machine answered")
+        model.composerDraft = ChatDraft(text: "First", attachments: [attachment])
+        model.beginWaking()
+        await model.submit { _, _, _ in
+            Issue.record("A held draft was sent without a live answer")
+            throw CancellationError()
+        }
+        let held = try #require(model.submissions.first)
+        #expect(held.state == .held)
+        model.draft = "Second"
+        model.composerDraft.attachments = [.paste("Attached after Hold")]
+        #expect(!model.canSubmit)
+        if cancel { model.dismiss(held.id) }
+        else { model.stopWaitingForMachine() }
+        #expect(model.submissions.isEmpty)
+        #expect(model.draft == "First\n\nSecond")
+        #expect(model.composerDraft.attachments == [attachment, .paste("Attached after Hold")])
+        #expect(model.canSubmit == cancel)
+    }
+
     @Test func movingInTerminalRestoresAMatchingChatPassageOrLatest() {
         let model = SessionChatModel()
         let original = item(1, .request(from: .person, body: ChatText("Review the detached reading position.")))

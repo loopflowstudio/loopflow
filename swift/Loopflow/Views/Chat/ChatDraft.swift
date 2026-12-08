@@ -16,6 +16,17 @@ struct ChatDraft: Equatable, Sendable {
         return sections.joined(separator: "\n\n")
     }
 
+    mutating func prepend(_ earlier: ChatDraft) {
+        text = Self.join(earlier.text, text)
+        attachments.insert(contentsOf: earlier.attachments, at: 0)
+    }
+
+    static func join(_ earlier: String, _ later: String) -> String {
+        if earlier.isEmpty { return later }
+        if later.isEmpty { return earlier }
+        return earlier + "\n\n" + later
+    }
+
     mutating func attachPaste(_ text: String) -> Bool {
         guard text.utf8.count > 32_768 else { return false }
         attachments.append(.paste(text))

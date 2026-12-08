@@ -41,6 +41,7 @@ public final class SessionChatModel {
 
     public struct Submission: Identifiable, Equatable, Sendable {
         public enum State: Equatable, Sendable {
+            case held
             case submitting
             case saved(ChatSteerReceipt)
             case unconfirmed(reason: String)
@@ -48,7 +49,7 @@ public final class SessionChatModel {
         }
 
         public let id: String
-        let delivery: SteerDeliveryMode
+        fileprivate(set) var delivery: SteerDeliveryMode
         let draft: ChatDraft
         public var body: String { draft.wire }
         public fileprivate(set) var state: State
@@ -68,6 +69,9 @@ public final class SessionChatModel {
     @ObservationIgnored private var switchReceiptExpiry: Task<Void, Never>?
     private(set) var lastReadSucceeded = false
     public private(set) var receivedAt: Date?
+    public private(set) var awaitingFirstLive: Date?
+    let wakeTimeout: TimeInterval = 30
+    @ObservationIgnored private var heldSteer: Steer?
     var activity: ChatActivity = .grouped {
         didSet { if activity != oldValue { projectTimeline() } }
     }
@@ -94,6 +98,13 @@ public final class SessionChatModel {
     }
     private(set) var stash: ChatDraft?
     public private(set) var submissions: [Submission] = []
+    private var heldSubmission: Submission? { submissions.first { $0.state == .held } }
+
+    /// A held message remains an unsent draft on disk until its write begins.
+    public var draftTextForPersistence: String {
+        guard let heldSubmission else { return draft }
+        return ChatDraft.join(heldSubmission.body, draft)
+    }
     @ObservationIgnored fileprivate weak var delivery: SteerDeliverySubscriptions?
     weak var continuityController: SessionContinuityController?
     @ObservationIgnored weak var liveTailController: SessionLiveTailController?
@@ -147,6 +158,40 @@ public final class SessionChatModel {
     private(set) var lastSeenKey: ChatItemKey?
 
     public init() {}
+
+    public func beginWaking(at date: Date = .now) {
+        awaitingFirstLive = date
+    }
+
+    public func stopWaitingForMachine() {
+        awaitingFirstLive = nil
+        if heldSteer != nil, let heldSubmission { dismiss(heldSubmission.id) }
+    }
+
+    /// Called only for a fresh answer from the Session's route, including an
+    /// answer whose provider history is unreadable.
+    public func machineAnswered(_ page: SessionTranscriptPage) {
+        guard awaitingFirstLive != nil else { return }
+        awaitingFirstLive = nil
+        guard heldSteer != nil, let heldSubmission else { return }
+        if page.session.isEndedHeadless {
+            dismiss(heldSubmission.id)
+            return
+        }
+        let busy = page.session.isHeadless || page.conversation?.readTurns.last?.state == .running
+        let id = heldSubmission.id
+        Task { [weak self] in await self?.sendHeld(id, busy: busy) }
+    }
+
+    private func sendHeld(_ id: String, busy: Bool) async {
+        guard awaitingFirstLive == nil, let steer = heldSteer,
+              let index = submissions.firstIndex(where: { $0.id == id && $0.state == .held }) else { return }
+        heldSteer = nil
+        if !busy { submissions[index].delivery = .immediate }
+        let held = submissions[index]
+        submissions[index].state = .submitting
+        await send(held, using: steer)
+    }
 
     func switchAgent(_ agent: String, label: String, confirmed: Bool, session shown: TranscriptSession,
                      using write: SwitchModel) async {
@@ -332,16 +377,16 @@ public final class SessionChatModel {
     }
 
     var continuityScrollTarget: ChatTimelineProjection.Row.ID? {
-        // A watch can report a handoff before the live tail returns. Wait for
-        // that tail so the gap digest and handoff resolve against the same rows.
-        guard reading.current != nil else { return nil }
-        if followHandoff, let key = readingHandoff?.lastReadKey, timeline.indexByID[.handoffRule(key)] != nil {
+        // Handoffs and gap digests resolve against the fresh tail. A saved
+        // reading place can already point into the cached rows.
+        let live = reading.current != nil
+        if live, followHandoff, let key = readingHandoff?.lastReadKey, timeline.indexByID[.handoffRule(key)] != nil {
             return .handoffRule(key)
         }
         if let restoringPlace {
             return timeline.rowContaining(restoringPlace)?.id
         }
-        if followDigest, let key = catchUpDigest?.anchor, timeline.indexByID[.catchUpDigest(key)] != nil {
+        if live, followDigest, let key = catchUpDigest?.anchor, timeline.indexByID[.catchUpDigest(key)] != nil {
             return .catchUpDigest(key)
         }
         return nil
@@ -611,15 +656,22 @@ public final class SessionChatModel {
     }
 
     func submitLabel(busyMode: SteerDeliveryMode = .immediate) -> String {
-        isBusy ? busyMode.label : "Send"
+        if awaitingFirstLive != nil { return "Hold" }
+        return isBusy ? busyMode.label : "Send"
     }
 
     private var canWrite: Bool {
-        lastReadSucceeded && session?.isEndedHeadless != true && !submissions.contains { $0.state == .submitting }
+        awaitingFirstLive == nil && lastReadSucceeded && session?.isEndedHeadless != true
+            && !submissions.contains { $0.state == .submitting || $0.state == .held }
     }
 
     var canSubmit: Bool {
-        canWrite && composerDraft.hasContent
+        guard composerDraft.hasContent else { return false }
+        if awaitingFirstLive != nil {
+            return session?.isEndedHeadless != true && heldSubmission == nil
+                && !submissions.contains { $0.state == .submitting }
+        }
+        return canWrite
     }
 
     /// Do not recall an injected request or turn a bounded preview into a draft.
@@ -636,13 +688,15 @@ public final class SessionChatModel {
         return false
     }
 
-    public func submit(delivery: SteerDeliveryMode = .immediate, using steer: Steer) async {
+    public func submit(delivery: SteerDeliveryMode = .immediate, using steer: @escaping Steer) async {
         guard canSubmit else { return }
-        let submission = Submission(id: UUID().uuidString, delivery: isBusy ? delivery : .immediate,
-                                    draft: composerDraft, state: .submitting)
+        let hold = awaitingFirstLive != nil
+        let submission = Submission(id: UUID().uuidString, delivery: hold || isBusy ? delivery : .immediate,
+                                    draft: composerDraft, state: hold ? .held : .submitting)
         composerDraft = ChatDraft()
         submissions.append(submission)
-        await send(submission, using: steer)
+        if hold { heldSteer = steer }
+        else { await send(submission, using: steer) }
     }
 
     public func restoreUnconfirmed(id: String, body: String, reason: String, delivery: SteerDeliveryMode = .immediate) {
@@ -656,6 +710,7 @@ public final class SessionChatModel {
         shellError = nil
         composerDraft = ChatDraft()
         stash = nil
+        heldSteer = nil
         submissions.removeAll()
         delivery?.refresh()
     }
@@ -676,6 +731,10 @@ public final class SessionChatModel {
     }
 
     public func dismiss(_ id: String) {
+        if let heldSubmission, heldSubmission.id == id {
+            heldSteer = nil
+            composerDraft.prepend(heldSubmission.draft)
+        }
         submissions.removeAll { $0.id == id && $0.state != .submitting }
         delivery?.refresh()
     }
@@ -711,7 +770,9 @@ public final class SessionChatModel {
             state = .unconfirmed(reason: error.localizedDescription)
         }
         guard let index = submissions.firstIndex(where: { $0.id == submission.id }) else { return }
-        if case .failed = state, composerDraft.isEmpty { composerDraft = submission.draft }
+        if case .failed = state, submission.state == .held || composerDraft.isEmpty {
+            composerDraft.prepend(submission.draft)
+        }
         submissions[index].state = state
         if case .saved = state { delivery?.refresh() }
     }

@@ -1012,6 +1012,9 @@ struct SessionPaneView: View {
         let task = taskId.flatMap(context.task)
         let checkout = chatCheckout(item?.record, task: task)
         let machine = checkout?.machineId ?? key.machineId
+        let owner = key.task == nil ? key.machineId : task?.ownerMachineId ?? workspace.owner
+            ?? machine ?? pane.content.location?.machineId ?? workspace.location?.machineId
+        let remote = owner.map { $0 != workspace.localMachineId } ?? false
         let hostSession = headless ?? item.map { item in
             let record = item.record
             let held = record.state == .active || record.state == .detached
@@ -1039,7 +1042,8 @@ struct SessionPaneView: View {
                     .allowsHitTesting(showsChat)
                     .accessibilityHidden(!showsChat)
             } else if showsChat && windowVisible {
-                ProgressView().accessibilityLabel("Reading transcript")
+                if remote { StateView("Waking Machine…") }
+                else { ProgressView().accessibilityLabel("Reading transcript") }
             }
             if !showsChat, let item {
                 VStack(spacing: 0) {
@@ -1082,8 +1086,11 @@ struct SessionPaneView: View {
         .background {
             if let transcript {
                 Color.clear
-                    .onChange(of: presentation, initial: true) { _, presentation in
-                        transcript.activate(chatHost, as: presentation)
+                    .onChange(of: presentation, initial: true) {
+                        transcript.activate(chatHost, as: presentation, remote: remote)
+                    }
+                    .onChange(of: remote) {
+                        transcript.activate(chatHost, as: presentation, remote: remote)
                     }
                     .onDisappear { transcript.deactivate(chatHost) }
                     .id(key)
@@ -1154,7 +1161,10 @@ struct SessionPaneView: View {
                 FailureLine("Could not load more transcript.", machine: failure).padding(Spacing.sm)
             }
             SessionChatView(model: transcript.model, actions: SessionChatActions(
-                steer: transcript.steer,
+                steer: { [weak transcript] body, requestID, delivery in
+                    guard let transcript else { throw SessionChatModel.SteerRejected("The Session closed.") }
+                    return try await transcript.steer(body: body, requestID: requestID, delivery: delivery)
+                },
                 loadEarlier: { Task { await transcript.loadEarlier() } },
                 loadMore: { key in Task { await transcript.loadMore(key) } },
                 retry: transcript.retry,

@@ -27,6 +27,24 @@ struct SessionPaneChatTests {
         #expect(key == SessionTranscriptKey(pane: second, workspace: workspace))
     }
 
+    @Test func taskPaneStartsWithAWakeNoticeWhenTheOwnerIsRemote() throws {
+        let workspace = SessionsWorkspace(key: .init(repository: "repo", kind: .task, id: "task"),
+            title: "Task", location: location, localMachineId: location.machineId)
+        workspace.follow(owner: "home_remote")
+        let record = try session("chat-\(UUID())", at: location)
+        let query = RegistryQuery { _, _ in throw CancellationError() }
+        let sessions = workspace.sessionStore(repoPath: location.worktree, query: query)
+        sessions.reconcile([record])
+        workspace.multiplexer.load(sessionId: record.id, location: location)
+        let pane = try #require(workspace.multiplexer.sessionPane)
+        let key = try #require(SessionTranscriptKey(pane: pane, workspace: workspace))
+        #expect(key.machineId == nil)
+        let notices = NoticeCenter()
+        let view = SessionPaneView(pane: pane, isFocused: true, sessions: sessions, workspace: workspace,
+                                   context: PaneContext(notices: { notices }), onFocus: { _, _ in })
+        _ = try view.inspect().find(text: "Waking Machine…")
+    }
+
     @Test func keyboardAndDesktopActionToggleTheSessionFromCompanionPanes() async throws {
         let workspaces = SessionsWorkspaceRegistry(localMachineId: location.machineId, opensUnvisitedWork: false)
         let workspace = workspaces.workspace(for: .init(repository: "repo", kind: .task, id: "task"),

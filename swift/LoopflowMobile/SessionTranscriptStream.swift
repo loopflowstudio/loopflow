@@ -47,7 +47,7 @@ public final class SessionTranscriptStream {
         self.task = task
         self.client = client
         self.cache = cache
-        if let saved = cache.loadTail(sessionID), saved.page.sessionId == sessionID {
+        if let saved = cache.tails.load(sessionID) {
             window.replaceTail(saved.page)
             model.apply(.unavailable(lastGood: window.transcript, reason: "Waiting for a live transcript."),
                         receivedAt: saved.receivedAt)
@@ -65,6 +65,7 @@ public final class SessionTranscriptStream {
     public func resume() {
         guard active == nil, !forgotten else { return }
         restoreDraft()
+        model.beginWaking()
         continuity.start()
         liveTail.setVisible(liveTailVisible)
         let run = UUID()
@@ -109,6 +110,7 @@ public final class SessionTranscriptStream {
 
     public func suspend() {
         if forgotten { return }
+        model.stopWaitingForMachine()
         persistDraft()
         let wasLive = isLive
         stop()
@@ -129,6 +131,7 @@ public final class SessionTranscriptStream {
         stop()
         draft = nil
         model.resetComposer()
+        model.stopWaitingForMachine()
     }
 
     private func stop() {
@@ -169,6 +172,8 @@ public final class SessionTranscriptStream {
 
     private func ended(_ error: any Error) {
         stop()
+        model.stopWaitingForMachine()
+        persistDraft()
         sessionMissing = (error as? ServerError)?.code == .notFound
         unavailable(error.localizedDescription)
     }
@@ -178,6 +183,8 @@ public final class SessionTranscriptStream {
         deadline?.cancel()
         deadline = nil
         if let reason = update.unavailable {
+            model.stopWaitingForMachine()
+            persistDraft()
             unavailable(reason)
             return
         }
@@ -197,13 +204,11 @@ public final class SessionTranscriptStream {
                 notice = "The live transcript moved past the loaded history. Load earlier to read it again."
             }
             if sourceChanged { pageRead = nil }
-            if let bytes = update.cacheBytes {
-                do { try cache.saveTail(bytes, sessionID: sessionID) }
-                catch { Self.log.error("Couldn't cache a Session transcript") }
-            }
+            cache.tails.save(.init(receivedAt: update.receivedAt, page: page))
             applyWindow(receivedAt: update.receivedAt)
             liveTail.setTranscriptAnchor(update.anchor)
         }
+        model.machineAnswered(page)
     }
 
     private struct TailUpdate: Sendable {
@@ -212,7 +217,6 @@ public final class SessionTranscriptStream {
         let unavailable: String?
         let page: SessionTranscriptPage?
         let anchor: String?
-        let cacheBytes: Data?
 
         init(_ raw: RawJSON) throws {
             receivedAt = .now
@@ -221,13 +225,6 @@ public final class SessionTranscriptStream {
             unavailable = frame.unavailable
             page = frame.body
             anchor = page?.liveTailAnchor
-            if let page, unavailable == nil, case .unreadable = page.conversation?.content {
-                cacheBytes = nil
-            } else if let page, unavailable == nil {
-                cacheBytes = try? JSONEncoder().encode(SessionTranscriptCache.Tail(receivedAt: receivedAt, page: page))
-            } else {
-                cacheBytes = nil
-            }
         }
     }
 
@@ -322,7 +319,7 @@ public final class SessionTranscriptStream {
         guard !forgotten, var saved = draft else { return }
         let visible = Set(model.submissions.map(\.id))
         saved.pending.removeAll { !visible.contains($0.id) }
-        saved.text = model.draft
+        saved.text = model.draftTextForPersistence
         if saved != draft || draftWarning != nil { saveDraft(saved) }
     }
 
@@ -453,7 +450,7 @@ public final class SessionChats {
     public func cachedSnippet(for sessionID: String) async -> SessionOverviewCard.Snippet {
         let cache = self.cache
         return await Task.detached(priority: .utility) {
-            guard let saved = cache.loadTail(sessionID), saved.page.sessionId == sessionID else { return .none }
+            guard let saved = cache.tails.load(sessionID) else { return .none }
             var window = SessionTranscriptWindow(earlierLimit: 0, expansionBytes: 0)
             window.replaceTail(saved.page)
             guard let text = window.transcript?.overviewSnippet else { return .none }

@@ -162,7 +162,9 @@ public struct SessionChatView: View {
                 ChatFindBar(model: model, label: find.label)
                 Divider()
             }
-            if link == .connected, let reason = model.reading.failure, model.reading.value != nil {
+            if link == .connected, let started = model.awaitingFirstLive, model.reading.value != nil {
+                wakeNotice(started: started, inTranscript: true)
+            } else if link == .connected, let reason = model.reading.failure, model.reading.value != nil {
                 banner(Self.staleTitle(for: model, session: session), sentence: reason) { retry }
             }
             if let waitingInTerminal, let openTerminal = actions.openTerminal,
@@ -269,6 +271,8 @@ public struct SessionChatView: View {
             } else {
                 timeline(hasOlder: value.hasOlder)
             }
+        } else if link == .connected, let started = model.awaitingFirstLive {
+            wakeNotice(started: started, inTranscript: false)
         } else if link == .connected, let reason = model.reading.failure {
             StateView("Transcript unreadable", sentence: reason) { retry }
         } else {
@@ -489,6 +493,28 @@ public struct SessionChatView: View {
             .buttonStyle(LoopflowButtonStyle())
     }
 
+    private func wakeNotice(started: Date, inTranscript: Bool) -> some View {
+        let deadline = started.addingTimeInterval(model.wakeTimeout)
+        return TimelineView(.explicit([started, deadline])) { context in
+            let timedOut = max(context.date, .now) >= deadline
+            let title = timedOut ? "Machine is still waking" : "Waking Machine…"
+            if inTranscript {
+                banner(title) { wakeRetry(timedOut) }
+            } else {
+                StateView(title) { wakeRetry(timedOut) }
+            }
+        }
+        .id(started)
+    }
+
+    @ViewBuilder
+    private func wakeRetry(_ timedOut: Bool) -> some View {
+        if timedOut {
+            Button("Try again", action: actions.retry)
+                .buttonStyle(LoopflowButtonStyle())
+        }
+    }
+
     @MainActor
     public static func staleTitle(for model: SessionChatModel, session: TranscriptSession? = nil) -> String {
         let time = model.receivedAt?.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits))
@@ -502,7 +528,7 @@ public struct SessionChatView: View {
     }
 
     private func banner<Actions: View>(
-        _ title: String, sentence: String, @ViewBuilder actions: () -> Actions
+        _ title: String, sentence: String? = nil, @ViewBuilder actions: () -> Actions
     ) -> some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: Spacing.sm) {
@@ -522,10 +548,12 @@ public struct SessionChatView: View {
         .overlay(alignment: .bottom) { Divider() }
     }
 
-    private func bannerText(_ title: String, sentence: String) -> some View {
+    private func bannerText(_ title: String, sentence: String?) -> some View {
         VStack(alignment: .leading, spacing: Spacing.xxs) {
             Text(verbatim: title).font(Typography.textStrong)
-            Text(verbatim: sentence).font(Typography.meta).foregroundStyle(palette.textSecondary)
+            if let sentence {
+                Text(verbatim: sentence).font(Typography.meta).foregroundStyle(palette.textSecondary)
+            }
         }
     }
 

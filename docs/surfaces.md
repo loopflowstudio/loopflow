@@ -487,7 +487,7 @@ ends.
 | Transcript unreadable while the Machine answers | Last good rows with **Retry**. The composer stays available while active |
 | Stream disconnects or Machine unreachable | Last good rows stay visible with their time and the live tail clears. The draft is kept and **Retry** reconnects. Steering is disabled. A recorded **Ended** state stays visible |
 | Returned after disconnect or Mac sleep | One quiet catch-up hairline summarizing new turns, commands, edits, and failures (silent if nothing landed) |
-| Opening a Session on another Machine (before first live reading) | Cached last-known transcript immediately under a quiet **Waking Machine…** notice (or **Waking Machine…** in the empty canvas if no tail is cached yet). The send button reads **Hold**: submitting holds one message in the submissions list with **Cancel** (returning the draft and attachments to the composer) and sends it once as soon as the first live reading arrives. After 30 seconds the notice switches to **Machine is still waking** with **Try again**; an explicit error falls back to the stale/offline notice with **Retry** |
+| Opening a Session on another Machine (before first live reading) | The cached transcript appears under **Waking Machine…**. With no cache, the notice appears in the empty canvas. **Hold** queues one message to send on the first live reading. **Cancel** returns the text and attachments to the composer. After 30 seconds, **Machine is still waking** offers **Try again** and keeps the message held. If the read fails, the message returns to the composer and the stale notice offers **Retry** |
 | Task runs on another Machine | Live transcript, cached instant open, live tail, paging, `@file` completion, steers, drafts, and reading handoffs follow the Task to its Machine. `!cmd` points to the Shell tab (**⌃\`**), and image paste requires a local checkout. **TUI** stays one toggle away for interactive Sessions |
 
 ### Links in terminal panes
@@ -952,14 +952,14 @@ and switching Tasks preserve the grid size of the terminal on your Machine.
   the terminal link.
 - **Tasks on another Machine.** The paired server routes Chat, Changes, Files,
   and Shell to the Machine running the Task. When the Task moves, the live
-  transcript and live tail follow it. While waiting for the first live reading,
-  Chat paints its cached tail immediately under **Waking Machine…** and labels
-  the submit button **Hold**: submitting holds one message in the submissions
-  list with **Cancel** and sends it once when the live reading arrives (if the
-  app relaunches before the Machine answers, the held text returns as a draft
-  rather than an unconfirmed steer). After 30 seconds the notice offers
-  **Machine is still waking** with **Try again**. If that Machine is unreachable, Chat keeps
-  cached rows visible, names the Machine, and offers **Retry**. If the Machine
+  transcript and live tail follow it. While waiting for the first live reading
+  over a connected link, Chat shows its cached tail under **Waking Machine…**.
+  **Hold** queues one message to send when the live reading arrives. **Cancel**
+  returns it to the composer. After 30 seconds, **Machine is still waking** offers
+  **Try again** and keeps the message held. If the read fails, Chat keeps its
+  cached rows, returns the message to the composer, and offers **Retry**.
+  Relaunching the app before the Machine answers restores the text as a draft.
+  If the Machine
   answers that the conversation is missing, Chat shows **Session not found** with **Retry**
   (and **Use terminal here** in the Chat `···` menu on interactive Sessions).
 - **iPad and hardware keyboards.** On iPad, Loopflow uses the same full-width

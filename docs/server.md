@@ -423,8 +423,9 @@ the local Unix socket to mint a per-page 32-byte random capability URL
 active grants per server lifetime) and opens it in your browser so `⌘↩` and
 declared action buttons speak directly to `lf server` over WebSocket.
 
-- Each page token serves only its minted HTML file over HTTP (`404` for any
-  other path) and restricts its WebSocket to the page's stamped dock steer
+- Each page token serves only its minted HTML build over HTTP (`404` for any
+  other path or changed file). Run `lf page open` again after rebuilding. The
+  token restricts its WebSocket to the page's stamped dock steer
   target and the non-privileged `data-lf` operations compiled into `#lf-page`
   (pages without `#lf-page` receive zero WebSocket operations).
 - `lf server status` never prints tokens, and tokens are never written to disk.

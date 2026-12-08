@@ -109,7 +109,7 @@ loopback browser pages receive a per-page scoped capability instead.
   `Referrer-Policy: no-referrer` and `Cache-Control: no-store`. Open trusted
   content using `lf page open`. Each per-page grant restricts HTTP file reads
   (`/<token>/f/<path>`) strictly to the canonical minted HTML file (`404` for
-  any other path on disk) and restricts WebSocket requests (`/<token>/machine`)
+  any other path or changed file) and restricts WebSocket requests (`/<token>/machine`)
   to the page's stamped dock steer target and the exact non-privileged
   `data-lf` operations compiled into its `#lf-page` stamp by `lf page build`.
   Subscriptions, local-socket operations, terminal or shell operations,
@@ -123,7 +123,8 @@ loopback browser pages receive a per-page scoped capability instead.
   runtime counters (`server.diagnostics`), and managing phone access
   (`mobile.*`) are permitted only over the local Unix socket and refused on
   Tailscale or loopback connections. Treat a printed loopback URL like a
-  capability for that page's declared actions until the server restarts.
+  capability for that page's declared actions until it is evicted or the
+  server restarts.
 - **Checkpoint reply boundaries:** `checkpoint.reply` accepts `session` only
   over the local Unix socket (for a live Session addressed by that checkpoint).
   Tailscale mobile, loopback review pages, and forwarded SSH peer connections

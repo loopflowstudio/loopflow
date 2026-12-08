@@ -7,8 +7,7 @@ use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use loopflow::server::wire::{
-    ClientIdentity, ClientMessage, Hello, Operation, ServerMessage, ServerOperation, MIN_REVISION,
-    REVISION,
+    ClientIdentity, ClientMessage, Hello, ServerMessage, MIN_REVISION, REVISION,
 };
 use loopflow_test_support::{MachineServer, TestRepo};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
@@ -68,13 +67,20 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
         .expect("task create JSON includes task.identifier")
         .to_owned();
 
-    // Write a compiled page and a raw `.page.html` source.
+    // Build a page with a dock target and a declared action.
     let scratch = repo.path().join("scratch");
     fs::create_dir_all(&scratch).unwrap();
     let page = scratch.join("ship-review.html");
-    fs::write(&page, "<!doctype html><h1>Ship review</h1>").unwrap();
     let source = scratch.join("ship-review.page.html");
-    fs::write(&source, "<h1>Raw source</h1>").unwrap();
+    fs::write(&source, r#"<h1>Ship review</h1>
+<button data-lf='{"kind":"task.create","title":"Declared follow-up"}'>File follow-up</button>
+<button data-lf='{"kind":"server.diagnostics"}'>Diagnostics</button>
+<button data-lf='{"kind":"machine.self"}'>Machine</button>
+<button data-lf='{"kind":"session.attach","session":"session_fixture"}'>Terminal</button>
+<button data-lf='{"kind":"request.upload","bytes":65536}'>Upload</button>
+<button data-lf='{"kind":"task.create","directory":"/other","title":"Different repository"}'>Other repo</button>
+<!-- <button data-lf='{"kind":"task.create","title":"Commented action"}'>Inert</button> -->
+"#).unwrap();
 
     // Passing `.page.html` to `lf page open` exits non-zero naming `lf page build`.
     let rejected_source = lf_cmd(repo.path(), home.path())
@@ -87,6 +93,29 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
         stderr.contains("lf page build"),
         "expected build hint in stderr, got: {stderr}"
     );
+
+    let built = lf_cmd(repo.path(), home.path())
+        .args([
+            "--task",
+            &issue,
+            "page",
+            "build",
+            "scratch/ship-review.page.html",
+            "--base",
+            "HEAD",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    let page_html = fs::read_to_string(&page).unwrap();
+    let repository = repo.path().canonicalize().unwrap();
+    let sibling = scratch.join("unrelated.html");
+    fs::write(&sibling, "<h1>Unrelated</h1>").unwrap();
+    symlink(&sibling, scratch.join("unrelated-link.html")).unwrap();
 
     // `lf page open --print` returns the loopback capability URL.
     let printed = lf_cmd(repo.path(), home.path())
@@ -129,7 +158,8 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
         .unwrap()
         .trim()
         .to_owned();
-    assert_eq!(headless_url, url);
+    assert_ne!(headless_url, url);
+    assert!(headless_url.ends_with("/scratch/ship-review.html"));
     assert!(
         !opener_marker.exists(),
         "headless lf page open must never invoke OS browser opener"
@@ -168,10 +198,13 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
             response.headers().get("x-content-type-options").unwrap(),
             "nosniff"
         );
-        assert_eq!(
-            response.text().await.unwrap(),
-            "<!doctype html><h1>Ship review</h1>"
-        );
+        assert_eq!(response.text().await.unwrap(), page_html);
+        for name in ["unrelated.html", "unrelated-link.html"] {
+            let sibling_url = parsed_url.join(name).unwrap();
+            let response = client.get(sibling_url).send().await.unwrap();
+            assert_eq!(response.status(), reqwest::StatusCode::NOT_FOUND);
+            assert!(response.text().await.unwrap().is_empty());
+        }
 
         // Admission checks: missing Origin, foreign Origin, wrong Host, wrong token → 404.
         let ws_url = format!("ws://127.0.0.1:{port}/{token}/machine");
@@ -237,34 +270,45 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
             ServerMessage::Welcome(_)
         ));
 
-        // `page.url` is local-Unix-socket-only and refused over loopback.
-        let mint_req = ClientMessage::Request {
-            id: "mint-loopback".into(),
-            operation: Operation::Server(ServerOperation::PageUrl { path: page.clone() }),
-            select: None,
-            sender: None,
-            request_id: None,
-        };
-        ws.send(Message::Text(
-            serde_json::to_string(&mint_req).unwrap().into(),
-        ))
-        .await
-        .unwrap();
-        let mint_reply = tokio::time::timeout(Duration::from_secs(5), ws.next())
-            .await
-            .unwrap()
-            .unwrap()
-            .unwrap();
-        let Message::Text(text) = mint_reply else {
-            panic!("expected error text frame");
-        };
-        assert!(matches!(
-            serde_json::from_str::<ServerMessage>(&text).unwrap(),
-            ServerMessage::Error {
-                id: Some(ref id),
-                ..
-            } if id == "mint-loopback"
-        ));
+        let request = |operation| serde_json::json!({
+            "type": "request", "id": "page-action", "operation": operation,
+            "select": null, "sender": null, "request_id": null,
+        });
+        let declared = |title, directory, request_id| serde_json::json!({
+            "kind": "task.create", "directory": directory, "request_id": request_id, "title": title,
+            "request": null, "wave": null, "parent": null, "graph": null, "session": null, "run": false,
+        });
+        for denied in [
+            request(serde_json::json!({"kind": "page.url", "path": page})),
+            request(serde_json::json!({"kind": "server.diagnostics"})),
+            request(serde_json::json!({"kind": "session.attach", "session": "session_fixture", "work": null, "machine": null})),
+            request(serde_json::json!({"kind": "request.upload", "bytes": 65536})),
+            request(serde_json::json!({"kind": "task.steer", "directory": repository, "issue": "another-task", "message": "note"})),
+            request(declared("Changed title", repository.to_str().unwrap(), "create-1")),
+            request(declared("Commented action", repository.to_str().unwrap(), "create-1")),
+            request(declared("Different repository", "/other", "create-1")),
+            serde_json::json!({
+                "type": "subscribe", "id": "page-action", "operation": {"kind": "machine.self"},
+                "select": null, "sender": null, "resume": null,
+            }),
+        ] {
+            ws.send(Message::Text(denied.to_string().into())).await.unwrap();
+            let reply = tokio::time::timeout(Duration::from_secs(5), ws.next())
+                .await.unwrap().unwrap().unwrap();
+            let reply: ServerMessage = serde_json::from_str(reply.to_text().unwrap()).unwrap();
+            assert!(matches!(
+                &reply, ServerMessage::Error {
+                    id: Some(id), code: loopflow_execution::engine::ErrorCode::Invalid, message, ..
+                } if id == "page-action" && message.contains("page grant")
+            ), "{reply:?}");
+        }
+
+        let create = request(declared("Declared follow-up", repository.to_str().unwrap(), "create-1"));
+        ws.send(Message::Text(create.to_string().into())).await.unwrap();
+        let reply = tokio::time::timeout(Duration::from_secs(5), ws.next())
+            .await.unwrap().unwrap().unwrap();
+        let reply: ServerMessage = serde_json::from_str(reply.to_text().unwrap()).unwrap();
+        assert!(matches!(&reply, ServerMessage::Response { result, .. } if result["task"]["title"] == "Declared follow-up"), "{reply:?}");
 
         // `task.steer` saves the steer on the Task and returns `delivery.sentence`.
         let steer_msg = serde_json::json!({
@@ -272,7 +316,7 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
             "id": "steer-1",
             "operation": {
                 "kind": "task.steer",
-                "directory": repo.path(),
+                "directory": repository,
                 "issue": issue,
                 "message": "(1) `scratch/ship-review.html` § Overview › \"Ship review\" Looks solid"
             },
@@ -652,6 +696,10 @@ fn page_build_expands_diffs_components_data_lf_and_rejects_broken_references() {
     assert_eq!(stamp["build_id"].as_str().unwrap().len(), 16);
     assert_eq!(stamp["protocol"]["revision"], REVISION);
     assert_eq!(stamp["protocol"]["min_revision"], MIN_REVISION);
+    assert_eq!(stamp["operations"].as_array().unwrap().len(), 1);
+    assert_eq!(stamp["operations"][0]["kind"], "task.create");
+    assert_eq!(stamp["operations"][0]["title"], "Prune retry log");
+    assert_eq!(stamp["operations"][0]["request_id"], "__LF_REQUEST_ID__");
     assert_eq!(
         stamp["controls"],
         serde_json::json!([
@@ -865,11 +913,12 @@ fn page_open_routes_interactive_plain_terminal_to_browser_and_headless_worker_qu
         .unwrap()
         .trim()
         .to_owned();
-    assert_eq!(interactive_url, expected_url);
+    assert_ne!(interactive_url, expected_url);
+    assert!(interactive_url.ends_with("/scratch/explore.html"));
     assert_eq!(
         fs::read_to_string(&opener_marker)
             .expect("interactive plain-terminal session should invoke OS browser opener")
             .trim(),
-        expected_url
+        interactive_url
     );
 }

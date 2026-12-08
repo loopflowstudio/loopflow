@@ -686,7 +686,7 @@ async fn connection(
     // enforced per message in `session`.
     let mut lines = Framed::new(socket, LinesCodec::new_with_max_length(MAX_BULK));
     lines.read_buffer_mut().extend_from_slice(&[first]);
-    match welcome(&mut lines, server).await? {
+    match welcome(&mut lines, server, &Admission::Local).await? {
         Greeting::Ended => {
             let mut socket = lines.into_inner();
             let _ = socket.shutdown().await;
@@ -699,6 +699,7 @@ async fn connection(
                 &listed,
                 local_authority,
                 Admission::Local,
+                None,
                 queue,
             )
             .await
@@ -727,6 +728,7 @@ pub(super) enum Greeting<'a> {
 pub(super) async fn welcome<'a, C: Carrier>(
     carrier: &mut C,
     server: &'a Server,
+    admission: &Admission,
 ) -> Result<Greeting<'a>> {
     let first = tokio::time::timeout(FIRST_MESSAGE, carrier.next())
         .await
@@ -738,8 +740,10 @@ pub(super) async fn welcome<'a, C: Carrier>(
     }
     let hello = match serde_json::from_str::<ClientMessage>(&first) {
         Ok(ClientMessage::Hello(hello)) => hello,
-        Ok(ClientMessage::Attach { ticket }) => return Ok(Greeting::Ticket(ticket)),
-        Ok(ClientMessage::Status) => {
+        Ok(ClientMessage::Attach { ticket }) if admission != &Admission::Page => {
+            return Ok(Greeting::Ticket(ticket));
+        }
+        Ok(ClientMessage::Status) if admission != &Admission::Page => {
             send(
                 carrier,
                 &ServerMessage::Status(Status {
@@ -999,6 +1003,7 @@ pub(super) async fn session<C: Carrier>(
     listed: &Listed<'_>,
     local_authority: Option<LocalAuthority>,
     admission: Admission,
+    page: Option<std::sync::Weak<super::loopback::PageGrant>>,
     mut queue: mpsc::Receiver<super::outbox::Frame>,
 ) -> Result<()> {
     let Server {
@@ -1158,6 +1163,22 @@ pub(super) async fn session<C: Carrier>(
             )
             .await?;
             continue;
+        }
+        if let Some(page) = &page {
+            let allowed = matches!(&start, Start::Request(operation, None, _)
+                if sender.is_none() && !listed.machine && page.upgrade().is_some_and(|grant| grant.allows(operation)));
+            if !allowed {
+                send(
+                    lines,
+                    &error(
+                        Some(id),
+                        ErrorCode::Invalid,
+                        "Request is outside this page grant",
+                    ),
+                )
+                .await?;
+                continue;
+            }
         }
         if listed.machine && start.reads_all_machines() {
             send(
@@ -2592,6 +2613,12 @@ async fn served(
             serde_json::to_value(result.await.map_err(unavailable)?).map_err(unavailable)
         }
         Operation::Server(ServerOperation::ServerDiagnostics) => {
+            if local_authority.is_none() {
+                return Err(Error::new(
+                    ErrorCode::Invalid,
+                    "Server diagnostics require the local socket",
+                ));
+            }
             let diagnostics = super::wire::ServerDiagnostics {
                 threads: loopflow_execution::process::OsProcess::current_thread_count(),
                 store_opens: loopflow_storage::instrumentation::opened_connections(),
@@ -2626,7 +2653,8 @@ async fn served(
             let url = authority
                 .loopback
                 .map_err(|error| Error::new(ErrorCode::Unavailable, error))?
-                .url(&path)?;
+                .url(&path)
+                .await?;
             serde_json::to_value(super::wire::PageUrl { url }).map_err(unavailable)
         }
 

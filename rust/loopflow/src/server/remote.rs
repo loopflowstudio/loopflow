@@ -352,7 +352,7 @@ where
     .await??;
     let admission = admission.expect("the handshake refused an unadmitted peer");
     let mut messages = Messages(socket);
-    let ended = match service::welcome(&mut messages, server).await? {
+    let ended = match service::welcome(&mut messages, server, &admission).await? {
         Greeting::Ended => Ok(()),
         Greeting::Ticket(ticket) if ticket_path => {
             match service::ticketed(&mut messages, &ticket, &admission, &server.tickets).await {
@@ -365,7 +365,7 @@ where
         Greeting::Session(..) if ticket_path => Ok(()),
         // Remote connections never configure mobile access.
         Greeting::Session(listed, queue) => {
-            service::session(&mut messages, &listed, None, admission, queue).await
+            service::session(&mut messages, &listed, None, admission, None, queue).await
         }
     };
     // The control connection ends with a close frame, not a reset.
@@ -884,6 +884,7 @@ mod tests {
             // carrier answers it as an ordinary error and keeps the connection.
             for (id, operation) in [
                 ("status", ServerOperation::MobileStatus),
+                ("diagnostics", ServerOperation::ServerDiagnostics),
                 (
                     "configure",
                     ServerOperation::MobileConfigure {
@@ -910,7 +911,7 @@ mod tests {
                     .unwrap();
                 let answer = receive(&mut client).await.unwrap();
                 assert!(
-                    matches!(&answer, ServerMessage::Error { id: Some(of), .. } if of == id),
+                    matches!(&answer, ServerMessage::Error { id: Some(of), code: ErrorCode::Invalid, .. } if of == id),
                     "{answer:?}"
                 );
             }

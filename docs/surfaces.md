@@ -127,7 +127,8 @@ On the page:
   clipboard copy.
 
 Drafts are keyed by file path and build hash: reloading the page keeps them,
-and rebuilding the page starts clean. In **Chat** on Mac and iPhone, a compiled
+and rebuilding the page starts clean. In a browser, run `lf page open` again
+after rebuilding. In **Chat** on Mac and iPhone, a compiled
 page referenced by a turn's `lf page build` or `lf page open` call renders as an
 inline card built from the page's `#lf-page` stamp (`controls`) without parsing
 HTML. Picking an option in the card writes to the same saved selection state as

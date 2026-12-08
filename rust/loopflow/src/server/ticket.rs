@@ -26,6 +26,8 @@ const MAX_EXPIRED: usize = 4096;
 pub(super) enum Admission {
     /// The Machine's own user over the private socket.
     Local,
+    /// Browser control connections never redeem tickets.
+    Page,
     /// The owner's other Tailscale device, by node and user.
     Remote { node: String, user: u64 },
 }

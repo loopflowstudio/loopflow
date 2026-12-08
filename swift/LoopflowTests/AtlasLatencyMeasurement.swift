@@ -88,19 +88,21 @@ struct AtlasLatencyMeasurement {
         // Time the same action that the Open button and Close command run.
         // The fixture Work has no real Session, checkout or checkpoint.
         for open in [true, false] {
-            var write: Task<Void, Never>?
+            var write: Task<Bool, Never>?
             var echoed = false
             let elapsed = window.measureFrame {
                 write = open ? store.open(trial.work) : store.close(trial.work)
                 echoed = store.isOpen(trial.work) == open
             }
             try #require(echoed)
-            await (try #require(write)).value
+            let receipt = try #require(write)
+            try #require(await receipt.value)
             try await wait(for: "committed Open/Close in the Machine reading") {
                 (store.projection.openOwners[trial.work] != nil) == open
             }
             if open {
-                try #require(DesktopPreferencesStore(directory: directory).load().selection == .work(trial.work))
+                let saved = DesktopPreferencesStore(directory: directory).load().visits.current
+                try #require(saved.canvas == .page(.work(trial.work)))
                 try await wait(for: "persisted Atlas cache") {
                     cacheModified(at: snapshot.url).map { $0 > seeded } == true
                 }

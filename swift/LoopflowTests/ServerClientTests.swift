@@ -11,6 +11,7 @@ struct ServerClientTests {
     func sixAtlasPanesUseOneFleetSubscription() async throws {
         let peer = try ServerPeer()
         let fleet = try loadFixtureData("contract_machine_reading.json")
+        let machine = try #require(try JSONDecoder().decode([MachineReading<MachineState>].self, from: fleet).first?.machine)
         let work = try JSONSerialization.data(withJSONObject: #require(loadFixture("contract_work.json")["list"]))
         let sessions = try loadFixture("contract_session.json")["sessions"] as? [[String: Any]]
         let session = try JSONSerialization.data(withJSONObject: #require(sessions?.first))
@@ -46,8 +47,13 @@ struct ServerClientTests {
                 respond(["type": "reading", "id": id, "resume": "baseline",
                          "frame": ["answers": NSNull(), "unavailable": NSNull(), "body": body, "read_at": NSNull()]])
             case "request":
-                Issue.record("A mounted Atlas pane issued a one-shot read")
-                return false
+                let operation = message["operation"] as? [String: Any]
+                guard operation?["kind"] as? String == "machine.self" else {
+                    Issue.record("A mounted Atlas pane issued a one-shot read")
+                    return false
+                }
+                respond(["type": "response", "revisions": NSNull(), "id": message["id"]!,
+                         "trace_id": "trace", "result": ["id": machine]])
             default: break
             }
             return true
@@ -55,7 +61,6 @@ struct ServerClientTests {
         let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = AtlasStore(transport: LiveAtlasTransport(location: peer.location), directory: directory)
-        let machine = try #require(try JSONDecoder().decode([MachineReading<MachineState>].self, from: fleet).first?.machine)
         let ids = (1...6).map { "session_atlas_\($0)" }
         let (read, received) = AsyncStream<String>.makeStream()
         try await withThrowingTaskGroup(of: Void.self) { group in
@@ -73,7 +78,7 @@ struct ServerClientTests {
                 }
             }
             defer { group.cancelAll() }
-            try await awaitAtlasChange { store.isLive(machine) }
+            try await awaitAtlasChange { store.isLive(machine) && store.localMachineId == machine }
             var responses = read.makeAsyncIterator()
             var mounted: Set<String> = []
             for _ in ids { mounted.insert(try #require(await responses.next())) }

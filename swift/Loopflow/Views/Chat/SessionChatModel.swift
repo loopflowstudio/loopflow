@@ -230,6 +230,13 @@ public final class SessionChatModel {
         steerInsteadOf = checkpoint
     }
 
+    public func stageDraft(_ text: String, beside checkpoint: Checkpoint?) {
+        if draft != text { draft = ChatDraft.join(draft, text) }
+        if let checkpoint, checkpoint.addressee == .person, checkpoint.answer == nil {
+            steerInstead(of: checkpoint)
+        }
+    }
+
     func cancelHeldCheckpoint() {
         pendingCheckpoint = nil
     }

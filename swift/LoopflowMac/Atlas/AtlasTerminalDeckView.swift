@@ -20,6 +20,7 @@ final class AtlasTerminalDeckStore {
     private var sessionAddresses: Set<Address> = []
     private var statusSurfaces: [Address: ProgramStatusSurface] = [:]
     private var attachments: [Address: AtlasTerminalAttachment] = [:]
+    @ObservationIgnored private var comments: [WorkId: ReviewComments] = [:]
 
     init(query: RegistryQuery = RegistryQueryLocal.shared, transcripts: SessionTranscriptRegistry = .shared) {
         self.query = query
@@ -31,6 +32,13 @@ final class AtlasTerminalDeckStore {
         let owner = work.flatMap { projection.work($0)?.owner?.machineId }
         return SessionTranscriptKey(machineId: owner == address.machine ? nil : address.machine,
                                     sessionId: address.id, task: work?.rawValue)
+    }
+
+    func reviewComments(for work: WorkId) -> ReviewComments {
+        if let existing = comments[work] { return existing }
+        let review = ReviewComments()
+        comments[work] = review
+        return review
     }
 
     func presentation(for address: AtlasTreeProjection.SessionAddress, reading: Session?,
@@ -132,6 +140,7 @@ struct AtlasPage: View {
     @State private var layout: AtlasPageLayout = .both
     @State private var pendingTerminalFocus: Address?
     @State private var wantsPageFocus = false
+    @State private var dropHost = UUID()
 
     var body: some View {
         let candidates = store.projection.chatSessions(for: selection)
@@ -149,6 +158,11 @@ struct AtlasPage: View {
             return multiplexer.isVisible(pane) && presentations[address]?.hasEditableChatComposer == true
         }
         let composer = store.composer(for: selection)
+        let chatDropTarget = editable.first { $0 == focused } ?? editable.first
+        let dropPane = composer.pendingDrop.flatMap { drop in
+            if let session = drop.session { return editable.first { $0 == session } }
+            return chatDropTarget
+        }
         let checkpoint = store.projection.workID(for: selection).flatMap { store.projection.checkpoint(for: $0) }
         let checkpointPane = checkpoint.flatMap { report in
             editable.first { $0 == focused && $0.machine == report.machine }
@@ -173,7 +187,7 @@ struct AtlasPage: View {
                 if !sessions.isEmpty, layout != .page, let workspace {
                     AtlasTerminalDeckView(store: store, deck: deck, selection: selection, workspace: workspace,
                         presentations: presentations, sessions: sessions, checkpoint: checkpoint?.value,
-                        checkpointPane: checkpointPane, composerFocus: composerFocus, layout: $layout,
+                        checkpointPane: checkpointPane, dropPane: dropPane, composerFocus: composerFocus, layout: $layout,
                         wantsPageFocus: wantsPageFocus, onTerminalFocus: { wantsPageFocus = false })
                         .frame(minWidth: 280)
                 }
@@ -205,6 +219,10 @@ struct AtlasPage: View {
         .onChange(of: composerFocus, initial: true) { _, address in
             if let address { workspace?.multiplexer.setFocusedPane(address.paneId) }
         }
+        .onChange(of: chatDropTarget, initial: true) { _, address in
+            composer.offerChatDropTarget(address, host: dropHost)
+        }
+        .onDisappear { composer.offerChatDropTarget(nil, host: dropHost) }
         .onChange(of: store.navigationGeneration, initial: true) { _, _ in
             guard store.canvas.selection == selection else { return }
             let focus = store.restoringVisit.focus
@@ -272,6 +290,7 @@ struct AtlasTerminalDeckView: View {
     let sessions: [AtlasTreeProjection.SessionAddress]
     let checkpoint: Checkpoint?
     let checkpointPane: AtlasTreeProjection.SessionAddress?
+    let dropPane: AtlasTreeProjection.SessionAddress?
     let composerFocus: AtlasTreeProjection.SessionAddress?
     @Binding var layout: AtlasPageLayout
     let wantsPageFocus: Bool
@@ -296,7 +315,8 @@ struct AtlasTerminalDeckView: View {
                     if let address = byPane[pane.id], let presentation = presentations[address] {
                         AtlasSessionPane(store: store, deck: deck, workspace: workspace, address: address,
                             presentation: presentation, checkpoint: address == checkpointPane ? checkpoint : nil,
-                            work: store.projection.workID(for: selection), layout: $layout,
+                            work: store.projection.workID(for: selection),
+                            dropComposer: address == dropPane ? store.composer(for: selection) : nil, layout: $layout,
                             focused: focused, terminalFocused: focused && !wantsPageFocus,
                             composerFocus: address == composerFocus ? store.navigationGeneration : nil,
                             focus: { terminal in focus(address, terminal: terminal) })
@@ -323,6 +343,7 @@ private struct AtlasSessionPane: View {
     let presentation: AtlasSessionPresentation
     let checkpoint: Checkpoint?
     let work: WorkId?
+    let dropComposer: AtlasComposer?
     @Binding var layout: AtlasPageLayout
     let focused: Bool
     let terminalFocused: Bool
@@ -335,6 +356,8 @@ private struct AtlasSessionPane: View {
     @State private var attachment: AtlasTerminalAttachment?
     @State private var readingAttachment = true
     @State private var message: String?
+    @State private var completions = SessionChatCompletions()
+    @State private var reviewPage: AtlasReviewPageSheet.Page?
 
     var body: some View {
         let key = deck.transcriptKey(for: address, in: store.projection)
@@ -375,6 +398,10 @@ private struct AtlasSessionPane: View {
                 terminal(transcript)
             } else if let transcript {
                 chat(transcript)
+                    .task(id: dropComposer?.busy == false ? dropComposer?.pendingDrop : nil) {
+                        guard dropComposer?.busy == false else { return }
+                        await dropComposer?.consumePendingDrop(into: transcript.model, at: address, beside: checkpoint)
+                    }
                     .onChange(of: composerFocus, initial: true) { _, request in
                         if request != nil { transcript.model.focusComposer() }
                     }
@@ -408,6 +435,14 @@ private struct AtlasSessionPane: View {
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) { _ in
             transcript?.wake()
         }
+        .sheet(item: $reviewPage) { page in
+            AtlasReviewPageSheet(page: page, query: deck.query, comments: deck.reviewComments(for: page.work),
+                baseURL: localDirectory.map { URL(fileURLWithPath: $0).appending(path: page.path) },
+                openDeepLink: { url in
+                    reviewPage = nil
+                    openDeepLink(url)
+                })
+        }
     }
 
     private var switcher: SessionChatActions.ModelSwitcher {
@@ -421,11 +456,56 @@ private struct AtlasSessionPane: View {
     }
 
     private func chat(_ transcript: SessionTranscriptStore) -> some View {
+        let query = deck.query
+        let key = deck.transcriptKey(for: address, in: store.projection)
+        let remote = address.machine != store.localMachineId
+        // Task-file reads follow the Work's checkout. A companion Session's
+        // transcript and turn snapshots still belong to its reporting Machine.
+        let filesWork: WorkId? = if key.machineId == nil || (!remote && checkout?.workId == work
+            && work.flatMap({ store.projection.work($0)?.owner }) == nil) {
+            key.task.map(WorkId.init)
+        } else {
+            nil
+        }
+        let directory = localDirectory
+        let checkout = self.checkout.map { WorkspaceIdentity(machineId: address.machine, worktree: $0.path) }
+        let comments = filesWork.map { deck.reviewComments(for: $0) }
+        let prefixes = work.flatMap { store.projection.work($0)?.tracker?.identifier }
+            .flatMap { $0.split(separator: "-").first }.map { Set([String($0)]) } ?? []
         let reply: SessionChatActions.CheckpointReply?
         if let work {
             reply = { request, requestID in try await store.reply(request, work: work, requestID: requestID) }
         } else {
             reply = nil
+        }
+        let attachImage: SessionChatActions.AttachImage = { payload in
+            if let directory {
+                guard localDirectory == directory else {
+                    throw RegistryQueryError("The Session’s local checkout changed.")
+                }
+                return try await payload.save(in: directory)
+            }
+            guard transcript.model.awaitingFirstLive == nil else {
+                throw RegistryQueryError("Wait for the Machine to wake before attaching images.")
+            }
+            return try await payload.upload(session: key.sessionId, task: key.task, machine: key.machineId, using: query)
+        }
+        let runShell: SessionChatActions.RunShell?
+        if let directory {
+            runShell = { command in
+                guard localDirectory == directory else {
+                    throw RegistryQueryError("The Session’s local checkout changed.")
+                }
+                return try await ChatShellRunner.run(command, directory: directory)
+            }
+        } else {
+            runShell = nil
+        }
+        let fork: SessionChatActions.ForkTurn?
+        if remote {
+            fork = nil
+        } else {
+            fork = { afterOID in try await query.forkTurn(session: key.sessionId, afterOID: afterOID) }
         }
         return VStack(spacing: 0) {
             if let failure = transcript.pagingFailure {
@@ -433,7 +513,13 @@ private struct AtlasSessionPane: View {
             }
             SessionChatView(model: transcript.model, actions: SessionChatActions(
                 steer: { body, requestID, delivery in
-                    try await transcript.steer(body: body, requestID: requestID, delivery: delivery)
+                    let route: String? = if remote, key.task == nil, let repository {
+                        try await query.repoPath(id: repository.rawValue)
+                    } else {
+                        nil
+                    }
+                    return try await transcript.steer(body: body, requestID: requestID, delivery: delivery,
+                                                      directoryOverride: route)
                 },
                 loadEarlier: { Task { await transcript.loadEarlier() } },
                 loadMore: { key in Task { await transcript.loadMore(key) } },
@@ -442,12 +528,110 @@ private struct AtlasSessionPane: View {
                     deck.setMode(.tui, for: address, model: transcript.model)
                     focus(true)
                 } : nil,
-                openReference: { _ in },
+                openReference: openReference,
+                openDeepLink: openDeepLink,
+                reviewComments: comments,
+                readPage: filesWork.map { work in
+                    { path, maxBytes in try await query.taskFile(issue: work.rawValue, path: path, maxBytes: maxBytes) }
+                },
+                openPage: filesWork.map { work in
+                    { path in
+                        reviewPage = .init(work: work, path: path, remote: remote, repository: repository)
+                    }
+                },
+                readTurnDiffs: {
+                    try await query.sessionTurnDiffs(session: key.sessionId, task: key.task, machine: key.machineId)
+                },
+                readPatch: filesWork.map { work in
+                    { before, after in
+                        try await query.taskDiff(issue: work.rawValue, path: nil, base: before, head: after)
+                    }
+                },
+                completions: { trigger in
+                    switch trigger.kind {
+                    case .file:
+                        return await completions.files(matching: trigger.query, task: filesWork?.rawValue,
+                                                       checkout: checkout, query: query)
+                    case .work:
+                        return SessionChatCompletions.atlasWork(matching: trigger.query,
+                            works: store.projection.entries(.all).lazy.map(\.work), pullRequest: self.checkout?.pullRequest)
+                    case .skill:
+                        guard let checkout, directory != nil else {
+                            return ChatCompletions([], note: "Skill completion needs a local checkout.")
+                        }
+                        return await completions.skills(matching: trigger.query, checkout: checkout)
+                    }
+                },
+                completionCheckout: checkout,
+                attachImage: attachImage,
+                runShell: runShell,
+                shellUnavailable: remote
+                    ? "Shell commands run locally. This Session is on \(store.machineName(address.machine))."
+                    : "Shell commands need this Session’s local checkout.",
                 modelSwitcher: switcher,
-                checkpointReply: reply
-            ), showsComposer: !presentation.isEndedHeadless, checkpoint: checkpoint, checkpointShortcuts: focused)
+                checkpointReply: reply,
+                forkTurn: fork
+            ), referencePrefixes: prefixes, showsComposer: !presentation.isEndedHeadless, checkpoint: checkpoint,
+                checkpointShortcuts: focused)
+            .environment(\.extendsDiffSelection, { NSEvent.modifierFlags.contains(.shift) })
         }
         .simultaneousGesture(TapGesture().onEnded { focus(false) })
+    }
+
+    private var checkout: Workspace? {
+        guard let id = presentation.reading?.workspaceId,
+              let report = store.projection.workspace(.workspace(machineId: address.machine, id: id)),
+              report.value.endedAt == nil else { return nil }
+        return report.value
+    }
+
+    private var repository: WorkId? {
+        checkout?.repository ?? work.flatMap { id in
+            if store.projection.work(id)?.isRepository == true { return id }
+            return store.projection.ancestors(of: id).first(where: \.isRepository)?.id
+        }
+    }
+
+    private var localDirectory: String? {
+        guard address.machine == store.localMachineId, let path = checkout?.path,
+              path.hasPrefix("/") else { return nil }
+        var directory = ObjCBool(false)
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &directory), directory.boolValue else { return nil }
+        return path
+    }
+
+    private func openDeepLink(_ url: URL) {
+        Task {
+            do { try await store.openChatLink(url, using: deck.query) }
+            catch is CancellationError { }
+            catch { store.notices.post(Notice(error.localizedDescription)) }
+        }
+    }
+
+    private func openReference(_ reference: MarkdownReference) {
+        switch reference {
+        case .task(let id):
+            var link = URLComponents()
+            link.scheme = "loopflow"
+            link.host = "work"
+            link.path = "/task/\(id)"
+            link.queryItems = repository.map { [URLQueryItem(name: "repository", value: $0.rawValue)] }
+            if let url = link.url { openDeepLink(url) }
+        case .pullRequest(let number):
+            if let pr = checkout?.pullRequest, pr.number.map(UInt64.init) == number,
+               let url = pr.url.flatMap(URL.init(string:)) {
+                NSWorkspace.shared.open(url)
+            } else {
+                store.notices.post(Notice("No pull request link is available for #\(number)."))
+            }
+        case .file(let path, _):
+            guard address.machine == store.localMachineId else {
+                store.notices.post(Notice("This file is on \(store.machineName(address.machine))."))
+                return
+            }
+            do { try AtlasStore.revealChatFile(path, relativeTo: localDirectory) }
+            catch { store.notices.post(Notice(error.localizedDescription)) }
+        }
     }
 
     private func terminal(_ transcript: SessionTranscriptStore?) -> some View {
@@ -491,6 +675,69 @@ private struct AtlasSessionPane: View {
             }
         }
         .onDisappear { message = nil }
+    }
+}
+
+private struct AtlasReviewPageSheet: View {
+    struct Page: Hashable, Identifiable {
+        let work: WorkId
+        let path: String
+        let remote: Bool
+        let repository: WorkId?
+        var id: Self { self }
+    }
+
+    let page: Page
+    let query: RegistryQuery
+    let comments: ReviewComments
+    let baseURL: URL?
+    let openDeepLink: @MainActor (URL) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.palette) private var palette
+    @State private var html: String?
+    @State private var failure: String?
+    @State private var attempt = 0
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text(verbatim: (page.path as NSString).lastPathComponent).font(Typography.textStrong)
+                Spacer()
+                Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            .padding(Spacing.sm)
+            Divider()
+            if let html {
+                let bridge = html.contains(ReviewPageBridge.stamp)
+                    ? TaskHTMLBridge(comments: comments, path: page.path, localDirectoryOverride: {
+                        guard page.remote else { return nil }
+                        guard let repository = page.repository else {
+                            throw RegistryQueryError("This operation needs a local repository checkout.")
+                        }
+                        return try await query.repoPath(id: repository.rawValue)
+                    }) : nil
+                TaskHTMLView(html: html, baseURL: baseURL, bridge: bridge, onOpenDeepLink: openDeepLink)
+            } else if let failure {
+                StateView("Review page unavailable", sentence: failure) {
+                    Button("Retry") { attempt += 1 }
+                }
+            } else {
+                ProgressView("Reading review page…").frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .frame(minWidth: 640, idealWidth: 960, minHeight: 460, idealHeight: 700)
+        .background(palette.stage)
+        .task(id: attempt) {
+            failure = nil
+            do {
+                let snapshot = try await query.taskFile(issue: page.work.rawValue, path: page.path)
+                try Task.checkCancellation()
+                guard let content = snapshot.content else { throw RegistryQueryError("The page has no readable HTML.") }
+                html = content
+            } catch {
+                if !Task.isCancelled { failure = error.localizedDescription }
+            }
+        }
     }
 }
 

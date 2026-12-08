@@ -156,7 +156,9 @@ struct SessionTranscriptStoreTests {
         try await eventually { reads.withLock { $0.count } == 1 }
         let began = try #require(store.model.awaitingFirstLive)
         store.model.draft = "After the Machine wakes"
-        await store.model.submit(delivery: .afterTurn, using: store.steer)
+        await store.model.submit(delivery: .afterTurn) { body, id, delivery in
+            try await store.steer(body: body, requestID: id, delivery: delivery)
+        }
         let id = try #require(store.model.submissions.first?.id)
         store.retry()
         #expect(try #require(store.model.awaitingFirstLive) > began)
@@ -168,6 +170,19 @@ struct SessionTranscriptStoreTests {
         try await eventually { store.model.latestKey == key(2) }
         #expect(store.model.awaitingFirstLive == nil)
         #expect(writes.withLock { $0 } == [id])
+    }
+
+    @Test func unboundPeerSteerUsesTheResolvedLocalRepository() async throws {
+        let receipt = try loadFixtureData("task_steer_receipt.json")
+        let query = registry(change: { write, id in
+            #expect(write == .sessionSteer(directory: "/local/repository", session: Self.session, wave: nil, task: nil,
+                                           message: "Check this", delivery: .immediate, machine: "home_peer"))
+            #expect(id == "peer-steer")
+            return ServerAnswer(result: RawJSON(receipt), revisions: nil)
+        })
+        let store = SessionTranscriptStore(sessionID: Self.session, task: nil, directory: "/", query: query, machine: "home_peer")
+        _ = try await store.steer(body: "Check this", requestID: "peer-steer", delivery: .immediate,
+                                  directoryOverride: "/local/repository")
     }
 
     @Test func missingPlaceAndCorruptFileHaveDifferentRecovery() throws {
@@ -478,7 +493,9 @@ struct SessionTranscriptStoreTests {
         try await eventually { store.model.reading.current != nil }
 
         store.model.draft = "Check the second case"
-        let steer: SessionChatModel.Steer = store.steer
+        let steer: SessionChatModel.Steer = { body, id, delivery in
+            try await store.steer(body: body, requestID: id, delivery: delivery)
+        }
         await store.model.submit(delivery: .afterTurn, using: steer)
         let submission = try #require(store.model.submissions.first)
         guard case .unconfirmed = submission.state else {
@@ -580,7 +597,9 @@ struct SessionTranscriptStoreTests {
         try await eventually { store.model.session?.skill == "implement" }
         store.model.draft = "Check the fixture"
         #expect(store.model.canSubmit)
-        await store.model.submit(using: store.steer)
+        await store.model.submit { body, id, delivery in
+            try await store.steer(body: body, requestID: id, delivery: delivery)
+        }
         #expect(store.model.submissions.first?.state == .saved(saved.chatReceipt(task: Self.task)))
 
         frames.yield(try frame(page(source: ["kind": "unreadable", "reason": "Provider unavailable", "facts": []],

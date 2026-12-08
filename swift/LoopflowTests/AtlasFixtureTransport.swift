@@ -21,7 +21,7 @@ actor AtlasFixtureTransport: AtlasTransport {
     private var openWrite: (@Sendable (WorkId, Bool, String) async throws -> WorkExecution)?
     private var triageWrite: (@Sendable (String, WorkId) throws -> Void)?
     private(set) var triageWrites: [(action: String, work: WorkId)] = []
-    private let draftUpdates = AsyncStream.makeStream(of: (session: String, text: String).self)
+    private let draftUpdates = AsyncStream.makeStream(of: (session: String, text: String, seat: ContinuitySeat).self)
     private var sessionFeeds: [String: [String: [UUID: AsyncThrowingStream<Session, any Error>.Continuation]]] = [:]
     private(set) var attachmentCalls = 0
     private var attachmentFailures: [ServerError] = []
@@ -202,10 +202,10 @@ actor AtlasFixtureTransport: AtlasTransport {
 
     func stageSessionDraft(session: String, work: WorkId, machine: String, seat: ContinuitySeat, text: String) throws {
         guard let target = sessions[machine]?[session], target.workId == work else { throw FixtureError.missingWork }
-        draftUpdates.continuation.yield((session, text))
+        draftUpdates.continuation.yield((session, text, seat))
     }
 
-    func observeDraftUpdates() -> AsyncStream<(session: String, text: String)> { draftUpdates.stream }
+    func observeDraftUpdates() -> AsyncStream<(session: String, text: String, seat: ContinuitySeat)> { draftUpdates.stream }
 
     func setWorkOpen(_ work: WorkId, open: Bool, requestID: String) async throws -> WorkExecution {
         callCount += 1

@@ -909,6 +909,10 @@ public struct RegistryQuery: Sendable {
         return try await serve(.machineSelf).decode(MachineIdentity.self).id
     }
 
+    public func repoPath(id: String) async throws -> String {
+        try await serve(.repoPath(id: id)).decode(String.self)
+    }
+
     /// Whether this transport keeps a workspace current by itself. Without one,
     /// a caller reads once and shows that reading until it asks again.
     public var streamsWork: Bool { observeWork != nil }

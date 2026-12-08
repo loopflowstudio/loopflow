@@ -522,7 +522,9 @@ pointer or scrolling dismisses the hint immediately.
   **Diff** and review pages. After the Machine saves the message, the note
   shows **Sent HH:MM**. If a snapshot was skipped (non-Git directory, missing checkout,
   or untracked budget exceeded), the card reads **Snapshot skipped: \<reason\>**.
-  Sessions without a Task show the summary header only.
+  Sessions without a Task checkout show the summary header only. In the
+  primary Desktop window, this also applies to companion Sessions on a
+  Machine other than the Work’s checkout Machine.
 - **Fork a turn.** An expanded card with a captured end snapshot offers
   **Fork**. It files a child Work of the Session's Work, starts its checkout at
   the HEAD the turn was captured on, and restores the captured tree there as
@@ -562,9 +564,11 @@ Each completed reference stays editable at the caret and travels as typed.
   Press it on an empty marker to leave the list or quote, or after an opening
   code fence to insert its closing fence and type between them.
 - **Complete a reference.** `@` searches files in a local or remote Task checkout
-  with the same ranking as **⌘P**. `#` searches Work and PRs in the loaded
-  roadmap. `$` searches Skills in a local checkout. You can type any reference
-  by hand. Use `↑` and `↓` to choose, `Tab` or `Enter` to accept, and `Esc`
+  with the same ranking as **⌘P**. `#` searches Work and pull requests in
+  repository windows. In the primary Desktop window, it searches tracked
+  Work and the Session checkout’s pull request. `$` searches Skills in a local
+  checkout. You can type any reference by hand. Use `↑` and `↓` to choose,
+  `Tab` or `Enter` to accept, and `Esc`
   to dismiss.
 - **Attach command output.** Start the draft with `!`, for example `!git status`.
   `Enter` runs the command in the Session’s local checkout without spending an

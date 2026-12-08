@@ -82,6 +82,9 @@ destination Machine on the gateway before dispatch: retrying `run.admit` or
 checking `creation.get` after a dropped reply stays pinned to that original
 Machine (reporting an unknown outcome if it is unreachable rather than
 admitting a duplicate Run on a Machine the Work moved to later).
+Use `lf server receipt <request-id> --json` on the gateway to look up that
+receipt without retrying. If you already know its execution Machine ID,
+`--origin-machine <id>` reads only that Machine.
 
 - **Task created; start unconfirmed:** the Task exists, but launch confirmation
   was lost. Inspect its status and Graph history before starting anything.

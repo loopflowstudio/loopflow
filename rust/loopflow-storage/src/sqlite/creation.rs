@@ -1,4 +1,5 @@
 //! Receipts outlive their resources: deleting work never makes an identity reusable.
+use loopflow_model::durable::{MachineId, RepositoryId, TaskId};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
@@ -37,6 +38,15 @@ pub struct CreationIdentity {
     pub kind: &'static str,
     pub fingerprint: String,
     pub run: bool,
+}
+
+/// A gateway's address for a forwarded creation, not evidence of admission.
+#[derive(Debug)]
+pub struct CreationDispatch {
+    pub fingerprint: String,
+    pub destination: MachineId,
+    pub repository: RepositoryId,
+    pub task: TaskId,
 }
 
 /// A Task creation's receipt, written in the transaction that files the Task.
@@ -124,6 +134,46 @@ impl SqliteStore {
             Ok(receipt)
         })
         .transpose()
+    }
+
+    pub fn creation_dispatch(&self, id: &str) -> StoreResult<Option<CreationDispatch>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        Ok(conn
+            .query_row(
+                "SELECT fingerprint,destination_machine_id,repository_id,task_id
+             FROM creation_dispatches WHERE request_id=?1",
+                [id],
+                |row| {
+                    Ok(CreationDispatch {
+                        fingerprint: row.get(0)?,
+                        destination: MachineId::from_raw(row.get::<_, String>(1)?),
+                        repository: RepositoryId::from_raw(row.get::<_, String>(2)?),
+                        task: TaskId::from_raw(row.get::<_, String>(3)?),
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    pub fn record_creation_dispatch(
+        &self,
+        id: &str,
+        dispatch: &CreationDispatch,
+    ) -> StoreResult<()> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        conn.execute(
+            "INSERT INTO creation_dispatches
+             (request_id,fingerprint,destination_machine_id,repository_id,task_id)
+             VALUES (?1,?2,?3,?4,?5)",
+            params![
+                id,
+                dispatch.fingerprint,
+                dispatch.destination.as_str(),
+                dispatch.repository.as_str(),
+                dispatch.task.as_str()
+            ],
+        )?;
+        Ok(())
     }
 
     pub fn check_creation(&self, identity: &CreationIdentity) -> StoreResult<()> {

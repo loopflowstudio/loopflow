@@ -1643,9 +1643,12 @@ pub enum ServerCommand {
     /// Look up a submitted creation without retrying it
     Receipt {
         request_id: String,
-        /// The Task the creation was for, read where that Task runs
+        /// The Task the creation was for, when its origin is unknown
         #[arg(long)]
         task: Option<String>,
+        /// Read only this Machine's receipt, without following Work moves
+        #[arg(long)]
+        origin_machine: Option<loopflow_model::durable::MachineId>,
         #[arg(long)]
         json: bool,
     },

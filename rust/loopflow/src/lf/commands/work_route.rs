@@ -86,6 +86,18 @@ pub(super) fn owner_machine(id: &MachineId) -> Result<Machine> {
     ))
 }
 
+pub(super) fn creation_outcome_unknown(
+    id: &MachineId,
+    error: &anyhow::Error,
+) -> loopflow_execution::engine::Error {
+    use loopflow_execution::engine::{Error, ErrorCode};
+    Error::new(
+        ErrorCode::OutcomeUnknown,
+        format!("Cannot confirm creation on its origin Machine {id}: {error:#}"),
+    )
+    .with(serde_json::json!({ "machine_id": id }))
+}
+
 /// Resolve an explicit destination. Naming this Machine executes locally.
 pub(crate) fn explicit_peer(id: &MachineId) -> Result<Option<Machine>> {
     if let Some(store) = read_registry()? {
@@ -399,6 +411,10 @@ fn launch_task(cli: &Cli) -> Option<&str> {
         })
         | Some(Commands::Session {
             cmd: SessionCommand::Transcript { .. },
+        })
+        // Admission chooses and freezes its own destination by request ID.
+        | Some(Commands::Task {
+            cmd: TaskCommand::Admit { .. },
         }) => None,
         Some(Commands::Task {
             cmd:

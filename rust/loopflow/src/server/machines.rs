@@ -14,7 +14,9 @@ use serde_json::Value;
 use tokio::sync::{watch, Notify};
 use tokio_util::task::AbortOnDropHandle;
 
-use super::peers::{wrong_machine, PeerPool, PeerSubscription, MACHINE_READ_TIME};
+use loopflow_execution::machine::client::wrong_machine;
+
+use super::peers::{PeerPool, PeerSubscription, MACHINE_READ_TIME};
 use super::wire::ServerMessage;
 use crate::lf::commands::read::Read;
 

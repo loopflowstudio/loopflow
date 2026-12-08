@@ -38,7 +38,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case sessionContinuity(session: String, task: String?, machine: String? = nil)
     case sessionLiveTail(session: String, task: String?, machine: String? = nil)
     case steerGet(steer: String, task: String?, machine: String? = nil)
-    case creationGet(requestID: String, task: String?)
+    case creationGet(requestID: String, task: String?, machine: String? = nil)
     case desktopViewList(directory: String)
     case sessionList(directory: String, headless: Bool, after: String?, limit: Int?, task: String?)
     case taskGet(directory: String, issue: String)
@@ -98,8 +98,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             return argument("--machine", machine) + argument("--work", task) + ["session", "transcript", id, "--json"] + argument("--before", before)
         case .sessionTranscriptChunk(let id, let task, let more, let machine):
             return argument("--machine", machine) + argument("--work", task) + ["session", "transcript", id, "--json", "--more", more]
-        case .creationGet(let requestID, let task):
-            return ["server", "receipt", requestID] + (task.map { ["--task", $0] } ?? []) + ["--json"]
+        case .creationGet(let requestID, let task, let machine):
+            return ["server", "receipt", requestID] + argument("--task", task) + argument("--origin-machine", machine) + ["--json"]
         case .desktopViewList:
             return ["desktop", "view", "list", "--json"]
         case .sessionList(_, let headless, let after, let limit, let task):
@@ -234,7 +234,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             TaggedFields("session.live_tail", ["session": session, "work": task, "machine": machine])
         case .steerGet(let steer, let task, let machine):
             TaggedFields("steer.get", ["steer": steer, "work": task, "machine": machine])
-        case .creationGet(let requestID, let task): TaggedFields("creation.get", ["request_id": requestID, "work": task])
+        case .creationGet(let requestID, let task, let machine): TaggedFields("creation.get", ["request_id": requestID, "work": task, "machine": machine])
         case .desktopViewList(let directory): TaggedFields("desktop.view.list", ["directory": directory])
         case .sessionList(let directory, let headless, let after, let limit, let task):
             TaggedFields("session.list", ["directory": directory, "headless": headless, "after": after, "limit": limit, "task": task])
@@ -427,6 +427,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
         case .taskClaim(_, let issue): return ["task", "claim", issue, "--json"]
         case .taskUnassign(_, let issue): return ["task", "unassign", issue, "--json"]
         case .runAdmit(let request):
+            guard request.machine == nil else { return nil }
             var argv = request.approve ? ["--batch"] : []
             argv += argument("--agent", request.agent) + ["work", "admit", "--json", "--request-id=\(request.requestId)"]
             if let from = request.from { argv.append("--from=\(from)") }
@@ -562,7 +563,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
             TaggedFields("task.unassign", ["directory": directory, "issue": issue])
         case .runAdmit(let request):
             TaggedFields("run.admit", ["directory": request.directory, "request_id": request.requestId,
-                "work": request.work, "flow": request.flow, "from": request.from, "agent": request.agent,
+                "work": request.work, "machine": request.machine, "flow": request.flow, "from": request.from, "agent": request.agent,
                 "approve": request.approve])
         case .taskRun(let directory, let issue, let graph, let from, let agent, let approve, let arrival, let decision, let reason):
             TaggedFields("task.run", ["directory": directory, "issue": issue, "graph": graph, "from": from, "agent": agent,

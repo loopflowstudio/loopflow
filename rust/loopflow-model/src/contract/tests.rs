@@ -121,6 +121,10 @@ fn contract_admission_round_trips_and_names_its_primary_run() {
     assert_contract::<RunAdmitResult>(&fixture["result"]);
     let request: RunAdmitRequest = serde_json::from_value(fixture["request"].clone()).unwrap();
     let result: RunAdmitResult = serde_json::from_value(fixture["result"].clone()).unwrap();
+    assert_eq!(
+        request.machine.as_ref().unwrap().as_str(),
+        "home_00000000000000000000000000000002"
+    );
     assert_eq!(result.request_id, request.request_id);
     assert_eq!(result.workspace.work_id, Some(result.work_id));
     assert_eq!(result.workspace.primary_run_id, Some(result.run_id));

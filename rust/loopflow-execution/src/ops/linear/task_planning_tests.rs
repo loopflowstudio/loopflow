@@ -31,6 +31,7 @@ fn unknown_work_admission(repo: &Path, provider: &mut PlanningState) -> RunAdmit
         directory: repo.to_owned(),
         request_id: "import-run".into(),
         work: "FIX-2".into(),
+        machine: None,
         flow: Some(FlowSelector::Named {
             name: "proof".into(),
         }),

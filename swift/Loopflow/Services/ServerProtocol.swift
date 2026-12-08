@@ -4,9 +4,9 @@ import Foundation
 /// and requests multiplexed by id. Mirrors `rust/loopflow-execution/src/machine/wire.rs`;
 /// carriers add no Work authority.
 public enum ServerProtocol {
-    /// Carries turn provenance and command exit evidence.
-    public static let revision = 28
-    public static let minRevision = 28
+    /// Pins Run admissions and creation recovery to their origin.
+    public static let revision = 29
+    public static let minRevision = 29
     static func compatibleRevision(_ revision: Int, minimum: Int) throws -> Int {
         let selected = min(Self.revision, revision)
         guard selected >= minRevision, selected >= minimum else {

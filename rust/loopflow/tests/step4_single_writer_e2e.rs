@@ -101,6 +101,7 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
             directory: path.to_owned(),
             request_id: "req-2".into(),
             work: work.clone(),
+            machine: None,
             flow: Some(FlowSelector::Named {
                 name: "proof".into(),
             }),
@@ -626,6 +627,7 @@ fn a_checkpoint_free_ephemeral_flow_runs_to_ended() {
             directory: path.to_owned(),
             request_id: "flow-1".into(),
             work: work.clone(),
+            machine: None,
             flow: Some(FlowSelector::Inline { yaml: yaml.into() }),
             from: None,
             agent: None,

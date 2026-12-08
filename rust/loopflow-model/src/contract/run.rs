@@ -15,6 +15,8 @@ pub struct RunAdmitRequest {
     pub request_id: String,
     pub work: String,
     #[serde(deserialize_with = "Option::deserialize")]
+    pub machine: Option<MachineId>,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub flow: Option<FlowSelector>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub from: Option<String>,

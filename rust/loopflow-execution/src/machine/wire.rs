@@ -18,9 +18,9 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 28 carries turn provenance and command exit evidence.
-pub const REVISION: u32 = 28;
-pub const MIN_REVISION: u32 = 28;
+/// Revision 29 pins Run admissions and creation recovery to their origin.
+pub const REVISION: u32 = 29;
+pub const MIN_REVISION: u32 = 29;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);

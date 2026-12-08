@@ -900,6 +900,7 @@ impl Start {
                     | Read::SessionContinuity { .. }
                     | Read::SessionLiveTail { .. }
                     | Read::SteerGet { .. }
+                    | Read::CreationGet { .. }
             )
         };
         match self {
@@ -1716,7 +1717,7 @@ async fn task_shell(
             }
             Origin::Local { .. } => {
                 let route = match &started_on {
-                    Some(machine) => task_on(&issue, machine)?,
+                    Some(machine) => task_on(&issue, None, machine)?,
                     None => remote_task(&issue, None)?,
                 };
                 match route {

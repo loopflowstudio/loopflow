@@ -43,6 +43,7 @@ fn change(repo: &Path, work: &str, id: &str, from: Option<&str>) -> Write {
         directory: repo.to_owned(),
         request_id: id.to_owned(),
         work: work.to_owned(),
+        machine: None,
         flow: Some(FlowSelector::Named {
             name: "proof".into(),
         }),

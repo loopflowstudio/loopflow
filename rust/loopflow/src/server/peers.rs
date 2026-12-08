@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use futures_util::StreamExt;
-use loopflow_execution::engine::{Error, ErrorCode};
+use loopflow_execution::engine::ErrorCode;
 use loopflow_execution::machine::client::{self, Connection, RequestError, Response};
 use loopflow_execution::machine::ssh::Pipe;
 use loopflow_execution::machine::wire::Sender;
@@ -17,7 +17,7 @@ use tokio_util::codec::{FramedRead, LinesCodec};
 
 use super::service::lock;
 use super::wire::{
-    ClientMessage, Hello, ServerMessage, ServerOperation, Welcome, MACHINE_CLIENT, MAX_MESSAGE,
+    ClientMessage, Hello, ServerMessage, ServerOperation, MACHINE_CLIENT, MAX_MESSAGE,
     MIN_REVISION, REVISION,
 };
 use crate::lf::commands::{read::Read, write::Write};
@@ -105,7 +105,6 @@ impl PeerPool {
                 sender.expect("a forwarded checkpoint carries its repository"),
                 None,
             )?;
-            verify_welcome(machine, connection.welcome())?;
             return connection
                 .request_as(change, None, request_id, ErrorCode::OutcomeUnknown, None)
                 .map_err(RequestError::into_error);
@@ -164,13 +163,13 @@ impl PeerPool {
         let reused = warm.is_some();
         let mut connection = match warm {
             Some(warm) => warm.connection,
-            None => open_verified(machine, until)?,
+            None => Connection::open_peer(machine, until)?,
         };
         let mut answer = send(&mut connection);
         let retry = request_id.is_some() || (reused && disconnected == ErrorCode::Unavailable);
         if retry && matches!(answer, Err(RequestError::Disconnected(_))) {
             drop(connection);
-            connection = match open_verified(machine, until) {
+            connection = match Connection::open_peer(machine, until) {
                 Ok(fresh) => fresh,
                 Err(_) if disconnected == ErrorCode::OutcomeUnknown => {
                     return answer.map_err(RequestError::into_error)
@@ -213,46 +212,6 @@ impl PeerPool {
     }
 }
 
-fn open_verified(machine: &Machine, until: Option<Instant>) -> Result<Connection> {
-    let connection = Connection::open_peer(machine, until)?;
-    verify_welcome(machine, connection.welcome())?;
-    Ok(connection)
-}
-
-fn verify_welcome(machine: &Machine, welcome: &Welcome) -> Result<()> {
-    if welcome
-        .machine
-        .as_ref()
-        .and_then(|value| value["id"].as_str())
-        == Some(machine.id.as_str())
-    {
-        return Ok(());
-    }
-    Err(Error::new(
-        ErrorCode::Unavailable,
-        format!(
-            "{} is unavailable: the peer welcome did not identify Machine {}",
-            machine.name(),
-            machine.id
-        ),
-    )
-    .with(serde_json::json!({
-        "resource": "machine",
-        "machine_id": machine.id,
-        "machine_label": machine.label,
-        "machine_name": machine.name(),
-        "identity_mismatch": true,
-    }))
-    .into())
-}
-
-pub(super) fn wrong_machine(error: &anyhow::Error) -> bool {
-    error
-        .downcast_ref::<Error>()
-        .and_then(|error| error.data.as_ref())
-        .is_some_and(|data| data["identity_mismatch"] == true)
-}
-
 fn take_expired(idle: &mut Vec<Idle>) -> Vec<Idle> {
     let expired = idle.partition_point(|entry| entry.since.elapsed() >= IDLE_TIME);
     idle.drain(..expired).collect()
@@ -290,7 +249,7 @@ impl PeerSubscription {
                 anyhow::bail!("expected peer welcome");
             };
             client::require_compatible(&welcome)?;
-            verify_welcome(machine, &welcome)?;
+            client::verify_welcome(machine, &welcome)?;
             anyhow::Ok(peer)
         };
         let subscribe = async {
@@ -377,7 +336,7 @@ impl PeerSubscription {
 
 #[cfg(test)]
 mod tests {
-    use super::{PeerPool, PeerSubscription, READ_TIME};
+    use super::{client, PeerPool, PeerSubscription, READ_TIME};
     use crate::lf::commands::read::Read;
     use crate::server::wire::{
         Limits, Selection, Sender, ServerMessage, ServerOperation, Welcome, MIN_REVISION, REVISION,
@@ -491,7 +450,7 @@ printf '%s\n' '{}'
     }
 
     #[test]
-    fn a_welcome_without_the_registered_identity_cannot_supply_a_machine_reading() {
+    fn protocol_p1_rejects_wrong_identity_on_direct_pooled_and_subscription_peers() {
         let _env = loopflow_test_support::env_lock().lock().unwrap();
         let bin = tempfile::tempdir().unwrap();
         let machine = machine();
@@ -503,10 +462,15 @@ printf '%s\n' '{}'
                 identity,
                 "while IFS= read -r ignored; do :; done",
             );
+            // Direct forwarded controls (including run.admit) use open_on.
+            let direct = client::Connection::open_on(&machine, sender(bin.path()), None)
+                .err()
+                .expect("a direct control must not dispatch to this peer");
+            assert!(client::wrong_machine(&direct), "{direct:#}");
             let pooled = PeerPool::default()
                 .query_resident(&machine, &read, READ_TIME)
                 .unwrap_err();
-            assert!(super::wrong_machine(&pooled), "{pooled:#}");
+            assert!(client::wrong_machine(&pooled), "{pooled:#}");
             assert!(unavailable_peer(pooled).contains("did not identify Machine"));
             let subscription = loopflow_execution::runtime::block_on(PeerSubscription::open(
                 &machine,
@@ -516,7 +480,7 @@ printf '%s\n' '{}'
             ))
             .err()
             .expect("an unverified welcome must be rejected");
-            assert!(super::wrong_machine(&subscription), "{subscription:#}");
+            assert!(client::wrong_machine(&subscription), "{subscription:#}");
             assert!(unavailable_peer(subscription).contains("did not identify Machine"));
         }
     }

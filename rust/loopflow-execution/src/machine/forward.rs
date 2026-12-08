@@ -156,7 +156,17 @@ fn transfer(
     if forwarded.env.is_empty() && forwarded.files.is_empty() && forwarded.task_scratch.is_empty() {
         return Ok(None);
     }
-    let mut script = vec!["set -e".to_owned(), "umask 077".to_owned()];
+    // Check the identity on the SSH connection that receives the files.
+    let mut script = vec![
+        "set -e".to_owned(),
+        "umask 077".to_owned(),
+        crate::machine::ssh::lf_remote_path(),
+        format!(
+            "{}={} lf machine self </dev/null >/dev/null",
+            crate::machine::ssh::EXPECTED_MACHINE_ID_ENV,
+            sh_quote(machine.id.as_str())
+        ),
+    ];
     let mode = match delivery {
         FileDelivery::Keep => {
             script.push(format!(
@@ -164,16 +174,7 @@ fn transfer(
             ));
             "keep"
         }
-        FileDelivery::Replace => {
-            // Verify the registered identity on the connection that replaces the login.
-            script.push(crate::machine::ssh::lf_remote_path());
-            script.push(format!(
-                "{}={} lf machine self </dev/null >/dev/null",
-                crate::machine::ssh::EXPECTED_MACHINE_ID_ENV,
-                sh_quote(machine.id.as_str())
-            ));
-            "replace"
-        }
+        FileDelivery::Replace => "replace",
     };
     script.push(include_str!("forward.sh").into());
     let mut input = Vec::new();

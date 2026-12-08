@@ -3,11 +3,9 @@ description: Turn a mapped public interface into ranked discussion topics.
 requires: surface-map's .lf/scratch/surface-inventory.md and surface-map.page.html
 produces: .lf/scratch/surface-topics.page.html and topic links in the map
 ---
-Review the interface callers actually use and bring its most consequential decisions into one discussion page.
-
 ## Read the map
 
-Read `.lf/scratch/surface-inventory.md` and `.lf/scratch/surface-map.page.html`. Match the inventory's first line (`> Surface: <surface> @ <head-sha>`) to `git rev-parse HEAD` and the snapshot labeled in the map. If either artifact is missing, stale, or disagrees with its pair, ask for `surface-map` to run first or report that requirement and stop when headless. Use the map's actual node keys for links.
+Read `.lf/scratch/surface-inventory.md` and `.lf/scratch/surface-map.page.html`. Both must name the same surface at `git rev-parse HEAD`. If either is missing, stale, or inconsistent, request a fresh `surface-map` and stop when headless.
 
 ## Reviewer jobs
 

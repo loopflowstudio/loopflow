@@ -426,10 +426,8 @@ without moving its cursor. Continue a parked standalone Run with
 
 ### Build and customize review pages
 
-Review skills (`ship-review`, `explore`, `concept-review`, `qa`, `demo`,
-`arch-map`, `arch-review`, `surface-map`, `surface-review`, `tech-review`)
-write body-only HTML fragments under `.lf/scratch/<name>.page.html` and compile
-them into self-contained pages with `lf page build`:
+Review skills write body-only HTML under `.lf/scratch/<name>.page.html` and
+compile it into a self-contained page with `lf page build`.
 
 ```html
 <!-- .lf/scratch/ship-review.page.html -->
@@ -569,10 +567,8 @@ Customize review pages for your repository without forking builtins:
 - **Components:** add `.lf/components/<name>/template.html` (and optional
   `style.css`) to define new `<lf-component>` blocks or override `decision` /
   `before-after`.
-- **Skill rules:** extend a built-in review skill with `extends: lf:ship-review`
-  (or `explore`, `concept-review`, `qa`, `demo`, `arch-map`, `arch-review`,
-  `surface-map`, `surface-review`, `tech-review`) in `.lf/skills/` to add
-  repository-specific sections or checks while keeping the base skill.
+- **Skill rules:** use `extends: lf:<name>` in `.lf/skills/<name>.md` to add
+  repository-specific checks to a built-in review skill.
 
 Run `lf help page` for the full authoring contract, and see
 [Review pages](surfaces.md#review-pages) for how pages behave in browsers,
@@ -627,49 +623,34 @@ extends: lf:arch-map
 
 ### Public interface maps and reviews (`surface-review`)
 
-Audit a repository's living public interface at `HEAD`—a CLI, HTTP or RPC API,
-or GUI—without needing a diff base. These are the interfaces a repository
-exposes to callers, distinct from the host surfaces (Desktop, browsers, Rex,
-tmux) where Loopflow itself opens in [Surfaces](surfaces.md).
+Review a whole CLI, HTTP or RPC API, or GUI at `HEAD` with no diff base.
 
 ```bash
 lf run LOO-42 surface-review
 ```
 
-The Run builds `.lf/scratch/surface-map.html` and
-`.lf/scratch/surface-inventory.md`, parks at a checkpoint with the map open,
-and then fans out three parallel read-only reviewers into ranked discussion
-topics before parking a second time. Continuing past the final checkpoint ends
-the Flow and requests completion of the Work.
+At the first checkpoint, explore **Surface Structure** or **Who Calls It** in
+`.lf/scratch/surface-map.html`. The badges show current interface size or
+pressure. The adjacent `surface-inventory.md` records the counts, how to
+reproduce them, and where documentation or help differs from the definitions.
 
-Run the two Skills directly to inspect a surface without starting a Run:
+Continue to launch three parallel reviewers. Grammarian checks names and verbs,
+Journeys follows human and programmatic callers from one step to the next,
+and Boundaries checks which public entry points callers still rely on. At the
+second checkpoint, `surface-topics.html` links each ranked decision to its map
+nodes and back. Rebuilding a map clears its topic links until the next review.
+
+You can also map a named interface and review it directly.
 
 ```bash
 lf surface-map cli
 lf skill surface-review
 ```
 
-`surface-map` maps the whole living interface at the checkout's `HEAD`. It
-writes `.lf/scratch/surface-map.html` with two `<lf-map>` lenses (**Surface
-Structure** and **Who Calls It**), static `delta` badges showing per-node
-weight or pressure behind a show/hide toggle, and `<lf-file>` definition
-excerpts. Alongside the map it writes `.lf/scratch/surface-inventory.md`
-(headed `> Surface: <surface> @ <head-sha>`) with machine-verified counts
-cross-checked against `HEAD` source and verified doc or help drift.
-
-`surface-review` verifies that `surface-inventory.md` and
-`surface-map.page.html` describe the same snapshot at `HEAD`, then launches
-three parallel headless reviewers—**Grammarian** (naming, verbs, flag and schema consistency),
-**Journeys** (end-to-end tasks, surprises, missing escape hatches), and
-**Boundaries** (ownership across interfaces, thin vs. leaky adapters)—with
-instructions to use read-only probes, skip builds, and write only their own
-reports. It verifies their citations, opens the ranked topics in
-`.lf/scratch/surface-topics.html`, and links topics and
-map nodes in both directions. Rebuilding the map clears its topic links until
-the next review.
-
-Declare a repository's public surfaces, definition files, read-only probes, and
-caller or doc boundaries in `.lf/skills/surface-map.md`:
+Declare surfaces and their sources in `.lf/skills/surface-map.md`. Without an
+explicit selection, the map covers interfaces touched by a current architecture
+batch, then falls back to the Work's relevant interfaces, all that fit, or the
+primary interface. The inventory names any omissions.
 
 ```markdown
 ---
@@ -677,46 +658,28 @@ extends: lf:surface-map
 ---
 ## Public surfaces
 
-- **CLI** (`cli`): definitions in `src/cli/mod.rs`; probe `mycli help --all --json` (cross-checked against `HEAD`); docs in `docs/cli.md`
-- **HTTP API** (`api`): schema in `openapi.json`, handlers in `src/http/`; docs in `docs/api.md`
+- **CLI** (`cli`). Count commands in `src/cli/mod.rs` and check `mycli help --all --json` and `docs/cli.md`.
+- **HTTP API** (`api`). Compare `openapi.json` with handlers in `src/http/` and callers in `clients/`.
 ```
-
-When a repository declares multiple surfaces and none is named, `surface-map`
-checks `.lf/scratch/arch-diff.md` for `HEAD` first and picks the surface(s)
-touched by that batch. If there is no matching batch or no public interface
-moved, it maps the surface(s) relevant to the current Work, all declared
-surfaces when they fit in one map, or the primary surface. The inventory names
-any omitted interfaces.
 
 ### Unified technical reviews (`tech-review`)
 
-Review internal architecture seams (`<base>..HEAD`) and public interfaces
-(`HEAD`) together when a batch shifts both backend contracts and external APIs:
+Use `tech-review` when a decision spans an internal seam and a public interface.
+When the Work has no delivered children, add `--reason "base origin/main~38"`
+with the desired base revision.
 
 ```bash
 lf run LOO-42 tech-review
 ```
 
-`tech-review` runs `arch-map` and then `surface-map` before parking once at
-`after-maps` with both `.lf/scratch/arch-map.html` and
-`.lf/scratch/surface-map.html` ready. Because `arch-diff.md` already exists for
-`HEAD`, `surface-map` selects the batch-touched public surface(s), notes
-batch-touched nodes in their detail panes while keeping static `delta` weight
-badges, and links directly to `arch-map.html`.
+At `after-maps`, inspect `arch-map.html` for changes over `<base>..HEAD` and
+`surface-map.html` for the affected interfaces in full at `HEAD`. Continue to
+run one parallel review across both maps. At the final checkpoint, answer the
+ranked decisions in `tech-topics.html` in one ⌘↩ reply. Each topic links back
+to the relevant nodes in either map. Continuing past the final checkpoint in
+either review Flow requests Work completion.
 
-Continuing past `after-maps` runs the `tech-review` Skill: one parallel wave of
-read-only reviewers covering both changed internal seams and affected public
-interfaces. Decisions that span a backend seam and a public verb or RPC merge
-into a single ranked `.lf/scratch/tech-topics.html` bidirectionally linked into
-both `arch-map.html` and `surface-map.html`, then the Run parks at its final
-checkpoint so every choice travels in one `⌘↩` reply.
-
-On a Work without delivered children, supply an explicit base for `arch-map`—or
-run the three Skills directly:
-
-```bash
-lf run LOO-42 tech-review --reason "base origin/main~38"
-```
+The same stages can run as individual Skills.
 
 ```bash
 lf arch-map origin/main~38
@@ -724,11 +687,8 @@ lf surface-map
 lf skill tech-review
 ```
 
-If `arch-diff.md` is missing or either map's recorded `HEAD` SHA is stale,
-`tech-review` names the map that needs to run first (for example,
-`lf run LOO-42 --from arch-map --reason "base <sha>"`). If the batch touched a
-declared public surface not covered by `surface-inventory.md`, `tech-review`
-flags that gap explicitly instead of skipping it.
+If a map is stale or omits an affected interface, the review identifies which
+map to rebuild.
 
 ### Built-in Flows
 
@@ -745,8 +705,8 @@ lf run LOO-13 quick         # builds from the brief, runs qa, and lands when CI 
 | `research` | Review the findings after each research pass and decide whether to investigate further |
 | `optimize` | Iterative measure → change → keep/revert loop |
 | `arch-review` | Park at the architecture map and structural diff (`arch-map`), then park again at the discussion topics (`arch-review`). Continuing past the final checkpoint requests Work completion. |
-| `surface-review` | Park at the living public-interface map and inventory at `HEAD` (`surface-map`), then park again at the discussion topics (`surface-review`). Continuing past the final checkpoint requests Work completion. |
-| `tech-review` | Build `arch-map` (`<base>..HEAD`) and `surface-map` (`HEAD`), park once at `after-maps`, then park again at unified discussion topics (`tech-review`) linked into both maps. Continuing past the final checkpoint requests Work completion. |
+| `surface-review` | Review a public interface at `HEAD`, then decide its ranked topics. |
+| `tech-review` | Review both maps at `after-maps`, then decide topics that span internal seams and public interfaces. |
 
 `quick` takes a small, clear change straight from the brief to a merged PR with
 no checkpoint. Desktop's Start menu marks it **merges without asking**, and

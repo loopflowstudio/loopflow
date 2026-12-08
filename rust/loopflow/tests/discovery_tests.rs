@@ -6,9 +6,10 @@ use std::fs;
 use std::sync::{Mutex, OnceLock};
 
 use loopflow_definitions::builtins::{
-    builtin_graph_names, builtin_skill_description, builtin_skill_names, BUILTIN_GRAPH_CATEGORIES,
-    BUILTIN_SKILL_CATEGORIES,
+    builtin_graph_names, builtin_skill_description, builtin_skill_names, get_builtin_skill,
+    BUILTIN_GRAPH_CATEGORIES, BUILTIN_SKILL_CATEGORIES,
 };
+use loopflow_definitions::text::split_frontmatter;
 use loopflow_execution::definition::{resolve_definition, DefinitionKind, Target};
 use loopflow_execution::graph::{compile_graph, load_graph, load_skill, ConcreteStep};
 use loopflow_execution::skills::catalog::SkillCatalog;
@@ -305,21 +306,19 @@ fn review_flows_compile_extended_maps_before_the_checkpoint() {
     let repo = TempDir::new().expect("repo");
     let skills = repo.path().join(".lf/skills");
     fs::create_dir_all(&skills).unwrap();
-    fs::write(
-        skills.join("arch-map.md"),
-        include_str!("../../../.lf/skills/arch-map.md"),
-    )
-    .unwrap();
-    fs::write(
-        skills.join("surface-map.md"),
+    let arch = ("arch-map", include_str!("../../../.lf/skills/arch-map.md"));
+    let surface = (
+        "surface-map",
         include_str!("../../../.lf/skills/surface-map.md"),
-    )
-    .unwrap();
+    );
+    for (name, extension) in [arch, surface] {
+        fs::write(skills.join(format!("{name}.md")), extension).unwrap();
+    }
 
     for (flow, expected_maps) in [
-        ("arch-review", &["arch-map"][..]),
-        ("surface-review", &["surface-map"][..]),
-        ("tech-review", &["arch-map", "surface-map"][..]),
+        ("arch-review", &[arch][..]),
+        ("surface-review", &[surface][..]),
+        ("tech-review", &[arch, surface][..]),
     ] {
         let graph = load_graph(flow, repo.path()).unwrap();
         let steps = compile_graph(&graph, repo.path()).unwrap();
@@ -329,25 +328,15 @@ fn review_flows_compile_extended_maps_before_the_checkpoint() {
             panic!("{flow}: expected maps, checkpoint, review, checkpoint; got {steps:?}");
         };
         assert_eq!(maps.len(), expected_maps.len(), "{flow}");
-        for (step, expected_map) in maps.iter().zip(expected_maps) {
+        for (step, &(name, extension)) in maps.iter().zip(expected_maps) {
             let ConcreteStep::Skill(map) = step else {
-                panic!("{flow}: expected {expected_map}, got {step:?}");
+                panic!("{flow}: expected {name}, got {step:?}");
             };
-            assert_eq!(map.skill.name, *expected_map, "{flow}");
+            assert_eq!(map.skill.name, name);
             let content = map.skill.content.as_deref().unwrap();
-            let expected_content: &[&str] = match *expected_map {
-                "arch-map" => &["Core → Out", "tests/fixtures/dto/server_schema.json"],
-                "surface-map" => &[
-                    "Surface Structure",
-                    "Who Calls It",
-                    "rust/loopflow/src/lf/mod.rs",
-                    "tests/fixtures/dto/server_schema.json",
-                    "swift/LoopflowMac/DesktopActions.swift",
-                ],
-                _ => unreachable!(),
-            };
-            for entry in expected_content {
-                assert!(content.contains(entry), "{flow}: missing {entry}");
+            for source in [get_builtin_skill(name).unwrap(), extension] {
+                let (_, body) = split_frontmatter(source).unwrap();
+                assert!(content.contains(body.trim()), "{flow}: incomplete {name}");
             }
         }
 

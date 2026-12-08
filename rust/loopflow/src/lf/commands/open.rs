@@ -249,7 +249,7 @@ impl Resolved {
             let mut argv = vec![
                 "lf".into(),
                 "open".into(),
-                "--task".into(),
+                "--work".into(),
                 task.id.to_string(),
             ];
             if let Some(session) = &self.url.session {

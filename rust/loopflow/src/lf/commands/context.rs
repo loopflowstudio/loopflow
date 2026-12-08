@@ -1,6 +1,5 @@
 //! Inspect Wave memory size targets without restricting launch input.
 
-pub mod preview;
 pub use loopflow_execution::ops::session::{
     SessionResumeAction, SessionResumeExplanation, SessionResumeIntent,
 };

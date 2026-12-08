@@ -147,7 +147,10 @@ pub fn steer(
     json: bool,
 ) -> anyhow::Result<()> {
     use loopflow_execution::engine::session::SteerScope;
-    let directory = std::env::current_dir()?;
+    let directory = match &cli.repository {
+        Some(id) => super::work_route::repository_path(id)?,
+        None => std::env::current_dir()?,
+    };
     let (store, session) = loopflow_execution::runtime::block_on(async {
         let store = open_shared_store().await?;
         let session = match target {
@@ -192,10 +195,10 @@ pub fn steer(
             return Ok(());
         }
         (None, None, Some(wave)) => SteerScope::Wave(wave),
-        // Global `--repo` has already entered the selected repository.
+        // Repository broadcast uses the selected Work root.
         (None, None, None) if cli.selects_repository() => SteerScope::Repository,
         (None, None, None) => anyhow::bail!(
-            "name who to steer: a Session ID, a Work selector, `--work SELECTOR` or `--repo NAME_OR_PATH`"
+            "name who to steer: a Session ID, a Work selector, or the repository’s Work ID via `--work`"
         ),
     };
     let receipt =

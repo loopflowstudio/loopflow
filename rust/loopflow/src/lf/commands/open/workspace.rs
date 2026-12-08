@@ -193,7 +193,7 @@ impl Native {
         content: &ViewContent,
     ) -> Result<String> {
         let cwd = tool_cwd(content, repo);
-        let argv = lf_argv(cwd, &["--task", content.work.id.as_str(), "open", "--here"])?;
+        let argv = lf_argv(cwd, &["--work", content.work.id.as_str(), "open", "--here"])?;
         let layout = self.block("Conversation", cwd, argv);
         self.add_tab(container, &content.title, cwd, layout)
     }
@@ -368,8 +368,6 @@ fn remote_open(
         .find(|entry| entry.id.as_str() == machine)
         .context("Task execution Machine has no configured route")?;
     let mut argv = vec![
-        "--repo-id".into(),
-        repository.into(),
         "open".into(),
         "--workspace".into(),
         "--host".into(),
@@ -378,7 +376,7 @@ fn remote_open(
         "--json".into(),
     ];
     match &selection.expression {
-        SelectionExpression::Wave { wave } => argv.extend(["--wave".into(), wave.to_string()]),
+        SelectionExpression::Wave { wave } => argv.extend(["--work".into(), wave.to_string()]),
         SelectionExpression::Repository => {}
         _ => bail!("This workspace selection cannot be routed"),
     }
@@ -388,9 +386,14 @@ fn remote_open(
     if args.no_focus {
         argv.push("--no-focus".into());
     }
-    let bytes = loopflow_execution::runtime::block_on(loopflow_execution::machine::ssh::request(
-        &machine, &argv, None,
-    ))?;
+    let bytes =
+        loopflow_execution::runtime::block_on(loopflow_execution::machine::ssh::request_with_env(
+            &machine,
+            &argv,
+            None,
+            &[(loopflow_execution::machine::ssh::REPO_ID_ENV, repository)],
+            false,
+        ))?;
     serde_json::from_slice(&bytes)
         .context("Remote workspace receipt is unavailable; creation may have succeeded")
 }

@@ -1253,7 +1253,7 @@ fn place_on_hub(
     }
     let RentalPlaced { label } = result?;
     eprintln!(
-        "Running {} on {label} through {}; `lf resume --task {}` opens its Session",
+        "Running {} on {label} through {}; `lf resume --work {}` opens its Session",
         task.id,
         hub.name(),
         task.id

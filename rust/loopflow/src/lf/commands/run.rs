@@ -1,4 +1,3 @@
-use crate::lf::commands::context::preview::PromptPreview;
 use crate::lf::Cli;
 use anyhow::{anyhow, Result};
 use loopflow_execution::agent::run_agent;
@@ -23,7 +22,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 use tracing::{debug, info, instrument, trace};
 
-/// Build the same input for standalone launch and preview without Work settings
+/// Build input for a standalone launch without Work settings
 /// or context capture. Skill bodies travel as text, so no capture is needed to
 /// install a provider-native skill.
 pub fn outside_git(cwd: &Path, name: Option<&str>, message: Option<&str>, cli: &Cli) -> Result<()> {
@@ -95,25 +94,15 @@ pub fn outside_git(cwd: &Path, name: Option<&str>, message: Option<&str>, cli: &
         prompt::render_user_context(config.user.name.as_deref()),
         who.into(),
     ];
-    let input = PromptPreview {
-        checkout: cwd.to_owned(),
-        system_prompt: system
-            .into_iter()
-            .filter(|section| !section.is_empty())
-            .collect::<Vec<_>>()
-            .join("\n\n"),
-        task_prompt: prompt::format_first_turn(&components),
-        skill_invocation: None,
-        references: Vec::new(),
-    };
-    if cli.context {
-        return input.print(cli.json);
-    }
     let (agent, _) = config.resolve_agents()?;
     let mut launch = AgentConfig::new(agent);
-    launch.cwd = Some(input.checkout);
-    launch.system_prompt = input.system_prompt;
-    launch.task_prompt = input.task_prompt;
+    launch.cwd = Some(cwd.to_owned());
+    launch.system_prompt = system
+        .into_iter()
+        .filter(|section| !section.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    launch.task_prompt = prompt::format_first_turn(&components);
     launch.chrome = config.chrome;
     launch.codex_service_tier = config.codex.service_tier;
     launch.output_schema = cli.output_schema.clone();
@@ -167,51 +156,6 @@ pub fn run(
 
     print_context_header(&built, cli);
     run_prompt(built, cli, kind, launch_lock)
-}
-
-pub(crate) fn preview_prompt(
-    cwd: &Path,
-    skill: Option<&str>,
-    message: Option<&str>,
-    cli: &Cli,
-    binding: Option<&loopflow_execution::ops::WorkBinding>,
-    captured: bool,
-) -> Result<PromptPreview> {
-    anyhow::ensure!(
-        operator_scope(skill, cli, cwd, binding)?.is_none(),
-        "context unavailable before the operator's scope checkout is prepared; preview from its existing checkout"
-    );
-    let mode = loopflow_execution::transport::LaunchInput {
-        batch: cli.batch,
-        interactive: cli.interactive,
-        has_prompt: skill.is_some() || message.is_some(),
-    }
-    .mode();
-    let built = match binding {
-        Some(binding) => build_bound_prompt(mode, skill, message, cli, binding)?,
-        None => build_prompt_at(mode, skill, message, cli, cwd.to_path_buf(), None, captured)?,
-    };
-    Ok(PromptPreview {
-        checkout: built.repo_root,
-        system_prompt: loopflow_execution::agent::system_prompt_with_structured_replies(
-            &built.agent_config,
-        ),
-        task_prompt: built.agent_config.task_prompt,
-        skill_invocation: built.agent_config.skill_invocation,
-        references: built
-            .components
-            .docs
-            .iter()
-            .chain(&built.components.summaries)
-            .filter(|doc| doc.source != loopflow_execution::prompt::DocumentSource::Docs)
-            .map(
-                |doc| crate::lf::commands::context::preview::ContextReference {
-                    path: doc.path.clone(),
-                    content: doc.content.clone(),
-                },
-            )
-            .collect(),
-    })
 }
 
 /// Whether this process is the Graph that ran `session` as its step: a Graph
@@ -453,7 +397,7 @@ fn operator_scope(
     use loopflow_execution::session::PrimaryScope;
     use loopflow_model::durable::WorkRef;
 
-    if cli.cwd.is_some() || cli.task.is_some() || cli.wt.is_some() {
+    if cli.cwd.is_some() || cli.task.is_some() || cli.ws.is_some() {
         return Ok(None);
     }
     let skill = resolve_skill(skill, cli, cwd)?;
@@ -505,7 +449,7 @@ fn build_bound_prompt_at(
         )),
         cli.skill_input.is_some(),
     )?;
-    if message != arguments && !cli.context {
+    if message != arguments {
         let path = loopflow_execution::prompt::write_prompt_log(
             repo_root,
             message,
@@ -515,16 +459,6 @@ fn build_bound_prompt_at(
         if let Some(context) = &mut built.agent_config.conversation_context {
             context.references.push(path);
         }
-    }
-    if message != arguments && cli.context {
-        built
-            .components
-            .summaries
-            .push(loopflow_execution::prompt::Document {
-                path: "work-direction (saved at launch)".into(),
-                content: message.into(),
-                source: loopflow_execution::prompt::DocumentSource::Summary,
-            });
     }
     Ok(built)
 }
@@ -539,15 +473,12 @@ fn prepare_task_input(
 > {
     let Some(id) = &cli.task else { return Ok(None) };
     loopflow_execution::runtime::block_on(async {
-        let store = std::sync::Arc::new(if cli.context {
-            loopflow_execution::store::read_existing_registry()?
-                .ok_or_else(|| anyhow!("Task input unavailable: no local registry"))?
-        } else {
+        let store = std::sync::Arc::new(
             loopflow_execution::store::open_store(
                 &loopflow_execution::store::storage_config_from_env()?,
             )
-            .await?
-        });
+            .await?,
+        );
         // The launch reads local state; each turn end's planning refresh
         // syncs this Task with its tracker.
         let task = store
@@ -646,12 +577,7 @@ fn build_prompt_at(
                 source.dialect != loopflow_execution::skills::catalog::SkillDialect::Loopflow
             })
         });
-    let prepare = if cli.context {
-        loopflow_execution::prompt::process::preview_process_prompt
-    } else {
-        prepare_process_prompt
-    };
-    let prepared = prepare(
+    let prepared = prepare_process_prompt(
         &config,
         ProcessPromptInput {
             repo_root: repo_root.clone(),

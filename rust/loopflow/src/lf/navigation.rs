@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::LazyLock;
 
 use anyhow::Result;
-use clap::{Command, CommandFactory, Parser};
+use clap::{Command, CommandFactory};
 
 use crate::lf::{Cli, Commands, FlowCommand, GraphCommand, SkillCommand};
 use loopflow_execution::definition::{resolve_definition, DefinitionKind, Target};
@@ -167,65 +167,6 @@ fn takes_separate_value(tree: &Command, current: &Command, value: &str, boundary
         .is_some_and(|arg| arg.get_action().takes_values())
 }
 
-/// Remove only transport options; the target owns command parsing and placement.
-pub fn machine_invocation(args: &[String]) -> Result<Option<(Cli, Vec<String>)>, clap::Error> {
-    let tree = &*COMMAND_TREE;
-    let mut current = tree;
-    let mut path = Vec::new();
-    let mut boundary = false;
-    let mut transport = vec!["lf".to_string()];
-    let mut remote = Vec::new();
-    let mut index = 1;
-    while index < args.len() {
-        let value = &args[index];
-        if value == "--" {
-            remote.extend_from_slice(&args[index..]);
-            break;
-        }
-        if value.starts_with('-') {
-            let name = value.split('=').next().expect("split has a first item");
-            // A command that names its own `--machine` (`lf task move`) keeps it.
-            let is_transport = matches!(name, "--machine" | "--forward-agent")
-                && (path.is_empty() || flag(current, name).is_none());
-            let start = index;
-            if takes_separate_value(tree, current, value, boundary) && index + 1 < args.len() {
-                index += 1;
-            }
-            let tokens = &args[start..=index];
-            if is_transport {
-                transport.extend_from_slice(tokens);
-            } else {
-                remote.extend_from_slice(tokens);
-            }
-        } else {
-            if !boundary {
-                if let Some(expansion) = resolve_child(current, value, &path).ok().flatten() {
-                    for owner in &expansion {
-                        current = current
-                            .find_subcommand(owner)
-                            .expect("resolved child exists");
-                    }
-                    // Local flag routing must see the alias's canonical owner.
-                    remote.extend(expansion.clone());
-                    path.extend(expansion);
-                    index += 1;
-                    continue;
-                } else {
-                    boundary = true;
-                }
-            }
-            remote.push(value.clone());
-        }
-        index += 1;
-    }
-    // Open always presents on the caller. Its Machine selects the Session.
-    if path.first().is_some_and(|command| command == "open") {
-        return Ok(None);
-    }
-    let cli = Cli::try_parse_from(transport)?;
-    Ok(cli.machine.is_some().then_some((cli, remote)))
-}
-
 /// Expand command owners and route help before execution or account selection.
 pub fn normalize_args(args: Vec<String>) -> Result<Vec<String>, clap::Error> {
     if args.len() < 2 {
@@ -265,7 +206,7 @@ pub fn normalize_args(args: Vec<String>) -> Result<Vec<String>, clap::Error> {
         }
         if value.starts_with('-') {
             let output_start = output.len();
-            let selects_location = matches!(value.split('=').next(), Some("--task" | "--wt"))
+            let selects_location = matches!(value.split('=').next(), Some("--ws"))
                 && (path.is_empty() || flag(current, value).is_none());
             output.push(value.clone());
             if takes_separate_value(tree, current, value, boundary) && index + 1 < args.len() {
@@ -511,7 +452,9 @@ pub fn resolve_path<'a>(tree: &'a Command, path: &[String]) -> Result<(&'a Comma
 /// from Desktop/Work; this read opens neither a store nor a native application.
 pub fn describe_command(path: &[String], recursive: bool) -> Result<serde_json::Value> {
     fn describe(command: &Command, canonical: &[String], recursive: bool) -> serde_json::Value {
-        let arguments = command.get_arguments().filter(|arg| !arg.is_hide_set()).map(|arg| {
+        let arguments = command.get_arguments().filter(|arg| {
+            !arg.is_hide_set() && !matches!(arg.get_action(), clap::ArgAction::Help | clap::ArgAction::Version)
+        }).map(|arg| {
             let arity = arg.get_num_args().unwrap_or_else(|| clap::builder::ValueRange::new(usize::from(arg.get_action().takes_values())));
             serde_json::json!({
                 "name": arg.get_id().as_str(),
@@ -596,7 +539,7 @@ pub fn render_help(path: &[String], repo: &Path, all: bool) -> Result<String> {
                     .trim_end()
             ));
         }
-        output.push_str("\nSelect: --repo <name-or-path>, --machine <label-or-id>, --work <selector>, --wt <name>, --cwd <path>\n--repo resolves names under repo_root (default ~/src) on the selected Machine.\n--machine otherwise uses its saved remote repository.\nWith --machine: --forward-agent\nAgent selection: -a, --agent <harness[:model]> selects this invocation and its Graph steps; unrelated child work keeps its own preferences\n");
+        output.push_str("\nSelect: --work <selector>, --ws <name>, --cwd <path>\nTarget a Machine: lf on <machine> [--forward-agent] [--repo <name-or-path>] <cmd…>\nAgent selection: -a, --agent <harness[:model]> selects this invocation and its Graph steps; unrelated child work keeps its own preferences\n");
         output.push_str("\nOmit owners when a command is unique: lf land → lf ws land.\nCommands take precedence; lf skill NAME runs a Skill and lf flow show NAME inspects a Flow.\n");
         return Ok(output);
     }

@@ -20,9 +20,9 @@ use self::judge::{apply_winning_config, format_markdown_report, grade_and_report
 use self::model::{
     allocate_run_dir, build_vs_configs, build_working_tree_config, discover_all_evals,
     discover_all_experiments, experiment_from_manifest, load_eval_defaults, load_experiment,
-    merge_configs, now_unix_secs, parse_cli_setting, read_run_manifest, resolve_eval_spec,
-    resolve_experiment_path, resolve_run_dir, validate_homogeneous_scales, write_run_manifest,
-    Config, Eval, EvalScale, Experiment, RunManifest, WinRule,
+    merge_configs, now_unix_secs, read_run_manifest, resolve_eval_spec, resolve_experiment_path,
+    resolve_run_dir, validate_homogeneous_scales, write_run_manifest, Config, Eval, EvalScale,
+    Experiment, RunManifest, WinRule,
 };
 use self::sandbox::{reprobe_replicate, run_replicate, validate_eval};
 
@@ -98,14 +98,10 @@ fn build_cli_override_config(
     graph: Option<&str>,
     skill: Option<&str>,
 ) -> Result<Option<Config>> {
-    if cli.agent.is_none() && cli.settings.is_empty() && graph.is_none() && skill.is_none() {
+    if cli.agent.is_none() && graph.is_none() && skill.is_none() {
         return Ok(None);
     }
     let mut cfg = Config::empty("cli", repo.to_path_buf());
-    for raw in &cli.settings {
-        let (k, v) = parse_cli_setting(raw)?;
-        cfg.settings.insert(k, v);
-    }
     if let Some(ref agent) = cli.agent {
         cfg.settings
             .insert("agent".to_string(), YamlValue::String(agent.clone()));

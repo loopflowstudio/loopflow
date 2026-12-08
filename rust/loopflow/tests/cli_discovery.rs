@@ -1075,49 +1075,6 @@ fn wave_catalog_reads_imported_definitions_and_keeps_empty_goals() {
 }
 
 #[test]
-fn remote_selection_preserves_command_arguments_and_literal_boundaries() {
-    use loopflow::lf::navigation::machine_invocation;
-    let args = [
-        "lf",
-        "--machine=mini",
-        "--forward-agent",
-        "--task",
-        "LOO-123",
-        "implement",
-        "--",
-        "--machine",
-        "literal",
-    ]
-    .map(String::from);
-    let (cli, command) = machine_invocation(&args).unwrap().unwrap();
-    assert_eq!(cli.machine.as_deref(), Some("mini"));
-    assert!(cli.forward_agent);
-    assert_eq!(
-        command,
-        [
-            "--task",
-            "LOO-123",
-            "implement",
-            "--",
-            "--machine",
-            "literal"
-        ]
-    );
-    for args in [
-        vec!["lf", "commit", "-m", "--machine"],
-        vec!["lf", "--docs", "--machine", "status"],
-        vec!["lf", "skill", "--", "--machine", "literal"],
-    ] {
-        assert!(
-            machine_invocation(&args.iter().map(|s| (*s).to_string()).collect::<Vec<_>>())
-                .unwrap()
-                .is_none()
-        );
-    }
-    assert!(machine_invocation(&["lf", "--machine"].map(String::from)).is_err());
-}
-
-#[test]
 fn native_skill_help_and_graph_capture_keep_the_selected_source_and_declarations() {
     let repo = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();

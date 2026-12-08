@@ -74,7 +74,7 @@ pub(crate) fn destination_argv(
         None => words(command),
     };
     if let Some(wave) = wave {
-        argv.splice(0..0, ["--wave".to_owned(), wave.to_owned()]);
+        argv.splice(0..0, ["--work".to_owned(), wave.to_owned()]);
     }
     argv.push(flag.to_owned());
     argv
@@ -511,7 +511,7 @@ pub enum Read {
     #[serde(rename = "work.link")]
     #[schemars(extend("x-result" = generator.subschema_for::<Vec<crate::lf::commands::open::WorkLink>>()))]
     WorkLink { directory: PathBuf, url: String },
-    /// `lf --repo-id <id> repo path`: a repository plan's
+    /// `lf repo path <id>`: a repository plan's
     /// checkout on this Machine.
     #[serde(rename = "repo.path")]
     #[schemars(extend("x-result" = generator.subschema_for::<String>()))]
@@ -894,7 +894,7 @@ impl Read {
                 argv
             }
             Self::WorkLink { directory, url } => at(directory, &["open", url, "--link", "--json"]),
-            Self::RepoPath { id } => words(&["--repo-id", &id.to_string(), "repo", "path"]),
+            Self::RepoPath { id } => words(&["repo", "path", &id.to_string()]),
             Self::SessionRetention => words(&["session", "retention", "--json"]),
             Self::MachineDoctor => words(&["machine", "doctor", "--json"]),
             Self::RepoCi { since, wave, repo } => {

@@ -95,9 +95,9 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         switch self {
         case .sessionHistoryGet(let id): return ["session", "history", "show", id]
         case .sessionTranscript(let id, let task, let before, let machine):
-            return argument("--machine", machine) + argument("--work", task) + ["session", "transcript", id, "--json"] + argument("--before", before)
+            return (machine.map { ["on", $0] } ?? []) + argument("--work", task) + ["session", "transcript", id, "--json"] + argument("--before", before)
         case .sessionTranscriptChunk(let id, let task, let more, let machine):
-            return argument("--machine", machine) + argument("--work", task) + ["session", "transcript", id, "--json", "--more", more]
+            return (machine.map { ["on", $0] } ?? []) + argument("--work", task) + ["session", "transcript", id, "--json", "--more", more]
         case .creationGet(let requestID, let task):
             return ["server", "receipt", requestID] + (task.map { ["--task", $0] } ?? []) + ["--json"]
         case .desktopViewList:
@@ -123,7 +123,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .machinesState(nil): return ["machine", "state", "--json"]
         case .machinesState: return nil
         case .workspaceList: return ["ws", "ls", "--json"]
-        case .runGet(let id, let machine): return argument("--machine", machine) + ["run", "status", id.rawValue, "--json"]
+        case .runGet(let id, let machine): return (machine.map { ["on", $0] } ?? []) + ["run", "status", id.rawValue, "--json"]
         case .syncStatus: return ["work", "sync-status", "--json"]
         case .usageReport, .configExplain: return nil
         case .taskChanges(let issue, let base, let head):
@@ -188,7 +188,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .workLink(_, let url):
             return ["open", url, "--link", "--json"]
         case .repoPath(let id):
-            return ["--repo-id", id, "repo", "path"]
+            return ["repo", "path", id]
         case .sessionRetention:
             return ["session", "retention", "--json"]
         case .machineDoctor:
@@ -443,7 +443,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
             if let graph { argv.append(graph) }
             argv += argument("--from", from) + argument("--at-arrival", arrival)
             return argv + argument("--decision", decision) + argument("--reason", reason) + ["--json"]
-        case .taskAutoOn(_, let issue): return ["--task", issue, "task", "auto", "on", "--json"]
+        case .taskAutoOn(_, let issue): return ["--work", issue, "task", "auto", "on", "--json"]
         case .taskAutoOff(_, let issue): return ["task", "auto", "off", issue, "--json"]
         case .taskPause(_, let issue): return ["task", "pause", issue, "--json"]
         case .taskInterrupt(_, let issue): return ["task", "interrupt", issue, "--json"]
@@ -458,12 +458,13 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
                     "--sequence", String(sequence)] + argument("--agent-process", agentProcess)
         case .sessionBind(_, let id, let task, let preview):
             return ["session", "bind", "--json", "--task", task] + (preview ? ["--dry-run"] : []) + ["--", id]
-        case .sessionResume(let directory, let id, let task, let wave, let agent):
-            return Self.prepared(agent, ["session", "resume"] + [id].compactMap { $0 }
-                + argument("--task", task) + argument("--wave", wave),
-                repo: id == nil && task == nil && wave == nil ? directory : nil)
+        case .sessionResume(_, let id, let task, let wave, let agent):
+            let repoPrimary = id == nil && task == nil && wave == nil
+            return argument("--agent", agent) + ["session", "resume"] + [id].compactMap { $0 }
+                + argument("--work", task ?? wave) + (repoPrimary ? ["--repository"] : [])
+                + ["--prepare", "--json"]
         case .sessionNew(_, let requestID, let id, _, let agent):
-            return Self.prepared(agent, ["session", "new", id, "--request-id", requestID], repo: nil)
+            return argument("--agent", agent) + ["session", "new", id, "--request-id", requestID, "--prepare", "--json"]
         case .sessionSteer, .waveRename, .waveRemove, .waveMachine, .waveCreate, .waveSync: return nil
         case .graphCustomize(_, let name): return ["graph", "customize", name, "--json"]
         case .desktopPortfolioSet(let change): return ["desktop", "portfolio"] + change + ["--json"]
@@ -500,11 +501,6 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
         default: break
         }
         return .object(fields)
-    }
-
-    /// `lf [--repo <repo>] [--agent <agent>] <command> --prepare --json`.
-    private static func prepared(_ agent: String?, _ command: [String], repo: String?) -> [String] {
-        argument("--repo", repo) + argument("--agent", agent) + command + ["--prepare", "--json"]
     }
 
     /// The directory `argv` runs in; Rust's `--cwd`.

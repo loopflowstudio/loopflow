@@ -1,6 +1,4 @@
-//! `lf --machine M resume <session>` moves the conversation before resuming
-//! it there; `lf task move X --machine M`, `lf --machine M resume --task X`
-//! and resuming a Task's conversation on M move a Task with its conversation.
+//! Explicit Work moves carry the Task and its conversation to the destination.
 //! `send` runs where the work lives and `receive` on M, each locally when that
 //! side is this Machine, otherwise over one SSH request, so laptop → mini,
 //! rental → laptop and rental → mini are the same relay. Every request names
@@ -11,72 +9,11 @@ use anyhow::{anyhow, bail, Context, Result};
 
 pub mod packet;
 
-use crate::session::LfSession;
 use crate::store::SharedStore;
 use loopflow_model::durable::{Machine, MachineId, RepositoryId, TaskOwnership};
 use loopflow_storage::sqlite::work_moves::ArrivalReceipt;
 use loopflow_storage::work::task::Task;
 use packet::Move;
-
-/// `lf --machine M resume <session>`: move the Session, if this Machine knows
-/// it, to `target` unless it is already there. A Task's conversation moves only
-/// with its Task, as `lf task move` moves it, and is the conversation the Task
-/// carries, its Graph continuing through `run`.
-pub fn move_session(id: &str, target: &str, run: ContinueRun) -> Result<()> {
-    let task = crate::runtime::block_on(async {
-        let Some(store) = crate::store::open_existing_store().await? else {
-            return Ok(None);
-        };
-        let store: SharedStore = std::sync::Arc::new(store);
-        let Some(session) = crate::ops::session::session_by_id(&store, id).await? else {
-            return Ok(None);
-        };
-        let target = crate::machine::connection::find_registered_machine(target).await?;
-        if let Some(task) = packet::conversation_task(&store.sqlite, &session.id)? {
-            let route = store.task_execution_route(&task).await?;
-            return Ok((route.machine_id != target.id).then_some((task, session.id)));
-        }
-        relay(&store, &session, &target).await.map(|()| None)
-    })?;
-    if let Some((task, session)) = task {
-        move_task(task.as_str(), target, Some(session.as_str()), run)?;
-    }
-    Ok(())
-}
-
-/// Move a conversation outside any Task to `target` unless it is already there.
-async fn relay(store: &SharedStore, session: &LfSession, target: &Machine) -> Result<()> {
-    let id = session.id.to_string();
-    let moved_to = store.sqlite.session_moved_to(&id)?;
-    if moved_to.as_ref() == Some(&target.id) {
-        return Ok(());
-    }
-    ready(store, target, None, &format!("Session {}", session.title)).await?;
-    let moved = match moved_to {
-        Some(machine) => {
-            let source = registered(store, &machine)?;
-            let bytes = crate::machine::ssh::request(
-                &source,
-                &[
-                    "session".into(),
-                    "send".into(),
-                    id.clone(),
-                    "--to".into(),
-                    target.id.to_string(),
-                ],
-                None,
-            )
-            .await?;
-            Move::decode(&bytes).context("read the moved Session")?
-        }
-        None => packet::send(store, &id, &target.id).await?,
-    };
-    receive(store, &moved, Some(target))
-        .await
-        .map_err(|error| retry_session(error, &id, target))?;
-    eprintln!("Moved {} to {}", session.title, target.name());
-    Ok(())
-}
 
 /// How a moved Task's Graph continues: `task.run` from a checkout of its
 /// repository, sent to the Machine that now runs it.
@@ -426,8 +363,6 @@ async fn send_from(
 ) -> Result<Vec<u8>> {
     let source = crate::machine::connection::find_registered_machine(source.as_str()).await?;
     let mut args = vec![
-        "--repo-id".to_string(),
-        repository.to_string(),
         "session".into(),
         "send".into(),
         "--task".into(),
@@ -436,7 +371,14 @@ async fn send_from(
         to.to_string(),
     ];
     args.extend(last.map(str::to_string));
-    crate::machine::ssh::request(&source, &args, input).await
+    crate::machine::ssh::request_with_env(
+        &source,
+        &args,
+        input,
+        &[(crate::machine::ssh::REPO_ID_ENV, repository.as_str())],
+        false,
+    )
+    .await
 }
 
 /// Before anything is committed, pushed, stopped or handed off, `target`
@@ -543,16 +485,6 @@ async fn receive_here(args: &[String], input: &[u8]) -> Result<Vec<u8>> {
     Ok(output.stdout)
 }
 
-/// A Session sent by hand is received by hand.
-fn retry_session(error: anyhow::Error, id: &str, target: &Machine) -> anyhow::Error {
-    anyhow!(
-        "{error:#}\nSession {id} was sent but did not arrive on {}; where it lived, retry with\n  lf session send {id} --to {} | lf --machine {} session receive",
-        target.name(),
-        target.id,
-        target.name(),
-    )
-}
-
 /// A Task's move is recorded as sent, so the same move delivers it again.
 fn retry_task(error: anyhow::Error, name: &str, target: &Machine) -> anyhow::Error {
     let place = target.name();
@@ -560,11 +492,6 @@ fn retry_task(error: anyhow::Error, name: &str, target: &Machine) -> anyhow::Err
         "{error:#}\n{name} was sent but did not arrive on {place}\n{}",
         crate::ops::task_ownership::ways_out(name, &place),
     )
-}
-
-fn registered(store: &SharedStore, machine: &MachineId) -> Result<Machine> {
-    crate::store::machines::machine_by_id(&store.sqlite, machine)?
-        .ok_or_else(|| anyhow!("Machine {machine} is not registered here"))
 }
 
 fn describe(machine: Option<&Machine>) -> String {

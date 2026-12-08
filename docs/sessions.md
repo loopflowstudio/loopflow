@@ -138,7 +138,8 @@ Launch flags (`-a`, `--yolo`, `--browser`, `--docs`, `--clipboard`) apply
 when the open starts a provider, and `--docs` and `--clipboard` shape the first
 turn if that open prepares one. Joining a running terminal does not change it.
 To continue on a different harness, choose it with `-a`. Recovery and idle wake
-use the Machine's configuration again.
+use the Machine's configuration again. To open the repository's own Session from a Work checkout,
+use `lf session resume --repository`.
 
 ## Survive updates without interrupting work
 

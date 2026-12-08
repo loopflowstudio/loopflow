@@ -615,7 +615,7 @@ fn headless_launch_and_graph_keep_current_options() {
     fixture.repo.stage_all();
     fixture.repo.commit("Define the probe skill");
     fixture.create_wave();
-    let first = fixture.run(&["-b", "--wave", "fixture", "probe", "first turn"]);
+    let first = fixture.run(&["-b", "--work", "fixture", "probe", "first turn"]);
     pair(&first, "--input-format", "stream-json");
     assert!(first["input"].to_string().contains("INITIAL_SKILL_ONLY"));
     fixture.settings("claude:haiku", false, false);
@@ -627,7 +627,7 @@ fn headless_launch_and_graph_keep_current_options() {
     let flowed = fixture.run(&[
         "--verbose",
         "--yolo",
-        "--chrome",
+        "--browser",
         "on",
         "graph",
         "launch-probe",
@@ -637,15 +637,14 @@ fn headless_launch_and_graph_keep_current_options() {
 }
 
 #[test]
-fn previews_do_not_start_a_provider() {
+fn retired_root_context_preview_does_not_start_a_provider() {
     let fixture = Fixture::new("claude");
-    success(
-        &fixture
-            .command()
-            .args(["--context", ":", "preview"])
-            .output()
-            .unwrap(),
-    );
+    let output = fixture
+        .command()
+        .args(["--context", ":", "preview"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
     assert!(!fixture.home.path().join("received.json").exists());
 }
 
@@ -802,8 +801,7 @@ fn machine_dispatch_resolves_destination_policy_and_forwards_launch_and_resume_o
     success(
         &local
             .command()
-            .args(["machine", "add", "fixture", "--repo"])
-            .arg(remote.repo.path())
+            .args(["machine", "add", "fixture"])
             .output()
             .unwrap(),
     );
@@ -811,7 +809,8 @@ fn machine_dispatch_resolves_destination_policy_and_forwards_launch_and_resume_o
         success(
             &local
                 .command()
-                .args(["--machine", "fixture"])
+                .args(["on", "fixture", "--repo"])
+                .arg(remote.repo.path())
                 .args(arguments)
                 .output()
                 .unwrap(),
@@ -845,7 +844,7 @@ fn machine_dispatch_resolves_destination_policy_and_forwards_launch_and_resume_o
     assert!(args(&resumed).contains(&"--no-chrome"));
     let explicit = dispatch(&[
         "--yolo",
-        "--chrome",
+        "--browser",
         "on",
         "-a",
         "claude:haiku",
@@ -889,8 +888,7 @@ fn remote_machine(local: &Fixture, remote: &Fixture) -> std::path::PathBuf {
     success(
         &local
             .command()
-            .args(["machine", "add", "fixture", "--repo"])
-            .arg(remote.repo.path())
+            .args(["machine", "add", "fixture"])
             .output()
             .unwrap(),
     );
@@ -919,7 +917,7 @@ fn forwarded_secrets_reach_a_remote_launch_only_by_name() {
             command.env("DEPLOY_TOKEN", token);
         }
         command
-            .args(["--machine", "fixture", "-b", ":", "say done"])
+            .args(["on", "fixture", "-b", ":", "say done"])
             .output()
             .unwrap()
     };
@@ -1015,7 +1013,7 @@ fn forwarded_secrets_reach_a_remote_launch_only_by_name() {
     // A command that launches no agent carries nothing, so it needs no value.
     let output = local
         .command()
-        .args(["--machine", "fixture", "machine", "self", "--json"])
+        .args(["on", "fixture", "machine", "self", "--json"])
         .output()
         .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -1033,7 +1031,7 @@ fn a_signed_out_machine_refuses_the_launch_with_the_command_that_signs_it_in() {
     fs::write(remote.home.path().join("signed-out"), "").unwrap();
     let output = local
         .command()
-        .args(["--machine", "fixture", "-b", "-a", "codex", ":", "say done"])
+        .args(["on", "fixture", "-b", "-a", "codex", ":", "say done"])
         .output()
         .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -1056,15 +1054,7 @@ fn a_signed_out_machine_refuses_the_launch_with_the_command_that_signs_it_in() {
         local
             .command()
             .env("CLAUDE_CODE_OAUTH_TOKEN", token)
-            .args([
-                "--machine",
-                "fixture",
-                "-b",
-                "-a",
-                "claude",
-                ":",
-                "say done",
-            ])
+            .args(["on", "fixture", "-b", "-a", "claude", ":", "say done"])
             .output()
             .unwrap()
     };
@@ -1090,7 +1080,7 @@ fn a_signed_out_machine_refuses_the_launch_with_the_command_that_signs_it_in() {
         &local
             .command()
             .env("CLAUDE_CODE_OAUTH_TOKEN", "")
-            .args(["--machine", "fixture", "-b", "-a", "codex", ":", "say done"])
+            .args(["on", "fixture", "-b", "-a", "codex", ":", "say done"])
             .output()
             .unwrap(),
     );
@@ -1231,10 +1221,13 @@ fn a_reopened_antigravity_task_hears_repository_direction_once() {
     assert_eq!(first.len(), 1);
     let session = fixture.session();
 
+    let repo = fixture.command().arg("repo").output().unwrap();
+    success(&repo);
+    let repo = String::from_utf8(repo.stdout).unwrap();
     success(
         &fixture
             .command()
-            .args(["--repo", ".", "steer", "REOPEN_DIRECTION"])
+            .args(["--work", repo.trim(), "steer", "REOPEN_DIRECTION"])
             .output()
             .unwrap(),
     );
@@ -1778,7 +1771,7 @@ fn codex_headless_start_receives_current_policy_on_the_wire() {
     );
     fs::write(fixture.home.path().join("bin/codex"), script).unwrap();
     fixture.settings("codex:first-model", true, false);
-    let first = fixture.run(&["-b", "--wave", "fixture", ":", "first turn"]);
+    let first = fixture.run(&["-b", "--work", "fixture", ":", "first turn"]);
     assert_eq!(first["method"], "thread/start");
     assert_eq!(first["params"]["model"], "first-model");
     assert_eq!(first["params"]["sandbox"], "danger-full-access");
@@ -1972,7 +1965,7 @@ fn resume_switches_a_bound_agy_conversation_to_claude_in_its_original_worktree()
 fn provider_switch_imports_session_history_with_current_policy() {
     let fixture = Fixture::new("claude");
     fixture.create_wave();
-    let first = fixture.run(&["-i", "--wave", "fixture", ":", "original request"]);
+    let first = fixture.run(&["-i", "--work", "fixture", ":", "original request"]);
     let native = args(&first)[args(&first)
         .iter()
         .position(|arg| *arg == "--session-id")
@@ -2036,7 +2029,7 @@ fn opencode_headless_start_selects_the_model_and_permissions() {
         fs::write(fixture.home.path().join("bin/opencode"), script).unwrap();
         fixture.settings("opencode:opencode/first-model", true, false);
         let first = fixture.run(if managed {
-            &["-b", "--wave", "fixture", ":", "first turn"]
+            &["-b", "--work", "fixture", ":", "first turn"]
         } else {
             &["-b", ":", "first turn"]
         });
@@ -2496,8 +2489,8 @@ fn contextual_resume_uses_scope_and_recovers_unassociated_checkouts() {
     assert_eq!(prepare(&linked, &["resume", id])["id"], id);
     // Beside a Task or Wave flag, the id still selects the Session.
     for argv in [
-        vec!["resume", id, "--wave", "fixture"],
-        vec!["--task", "missing", "resume", id],
+        vec!["resume", id, "--work", "fixture"],
+        vec!["--work", "missing", "resume", id],
     ] {
         success(&fixture.command().args(argv).output().unwrap());
         assert_eq!(count(), before);

@@ -17,14 +17,6 @@ pub enum BrowserMode {
     Off,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
-pub enum DiffContext {
-    Files,
-    Patch,
-    Both,
-    None,
-}
-
 /// `--select` on a read that takes `--subscribe`: the dotted paths its JSON
 /// answer and frames keep. Only those reads declare it, so no other command
 /// accepts a flag it would ignore.
@@ -56,10 +48,6 @@ pub struct Cli {
     #[command(subcommand)]
     pub command: Option<Commands>,
 
-    /// Preview assembled agent input without launching or changing Work
-    #[arg(long)]
-    pub context: bool,
-
     /// Explain this invocation's Work selection without executing it
     #[arg(long)]
     pub explain: bool,
@@ -79,10 +67,6 @@ pub struct Cli {
     /// Select this conversation or all agent steps of this Graph (harness[:model])
     #[arg(short = 'a', long = "agent", global = true)]
     pub agent: Option<String>,
-
-    /// Override a typed preference for this invocation (KEY=YAML); repeatable
-    #[arg(long = "setting", global = true)]
-    pub settings: Vec<String>,
 
     #[arg(skip)]
     pub skill_input: Option<PathBuf>,
@@ -109,46 +93,27 @@ pub struct Cli {
 
     /// Override Chrome integration; omission inherits configuration
     #[arg(long, value_enum)]
-    pub chrome: Option<BrowserMode>,
-
-    /// Select changed-code context; omission inherits configuration
-    #[arg(long, value_enum)]
-    pub diff: Option<DiffContext>,
-
-    /// Run the command on this saved machine in its repository
-    #[arg(long, value_name = "LABEL_OR_ID")]
-    pub machine: Option<String>,
-
-    /// Select a repository by name under repo_root (default ~/src), or by explicit path
-    #[arg(long, value_name = "NAME_OR_PATH", conflicts_with = "repository")]
-    pub repo: Option<String>,
-
-    /// Select a registered repository plan on this Machine, not a clone name
-    #[arg(long = "repo-id", value_name = "ID")]
-    pub repository: Option<loopflow_model::durable::RepositoryId>,
-
-    /// Forward the SSH agent to the selected machine
-    #[arg(long, requires = "machine")]
-    pub forward_agent: bool,
-
-    /// Released spelling for selecting a named area.
-    #[arg(long, value_name = "WAVE", hide = true)]
-    pub wave: Option<String>,
+    pub browser: Option<BrowserMode>,
 
     /// Select Work by ID, name, path, or tracker identifier
-    #[arg(long, value_name = "SELECTOR", conflicts_with_all = ["wave", "task"])]
+    #[arg(long, value_name = "SELECTOR")]
     pub work: Option<String>,
 
-    /// Released spelling for selecting a checkout.
-    #[arg(long, value_name = "TASK", conflicts_with = "wt", hide = true)]
+    #[arg(skip)]
+    pub wave: Option<String>,
+    #[arg(skip)]
     pub task: Option<String>,
+    #[arg(skip)]
+    pub repository: Option<loopflow_model::durable::RepositoryId>,
+    #[arg(skip)]
+    pub remote_repo: Option<String>,
 
     /// Execute in an existing worktree by name or branch
-    #[arg(long, value_name = "NAME", conflicts_with = "task")]
-    pub wt: Option<String>,
+    #[arg(long, value_name = "NAME")]
+    pub ws: Option<String>,
 
     /// Run in this directory; Work still comes from `--work`
-    #[arg(long, value_name = "PATH", conflicts_with = "wt")]
+    #[arg(long, value_name = "PATH", conflicts_with = "ws")]
     pub cwd: Option<PathBuf>,
 
     /// The conversation `lf -b steer SESSION TEXT` continues.
@@ -163,41 +128,10 @@ pub struct Cli {
 impl Cli {
     pub fn setting_values(&self) -> anyhow::Result<serde_yaml_ng::Value> {
         let mut value = serde_yaml_ng::Value::Mapping(Default::default());
-        for setting in &self.settings {
-            let (key, text) = setting
-                .split_once('=')
-                .ok_or_else(|| anyhow::anyhow!("--setting expects KEY=YAML"))?;
-            let parts: Vec<_> = key.split('.').collect();
-            if let Some(fields) = loopflow_execution::config::keys::tracker_path(&parts) {
-                loopflow_execution::config::keys::edit_tracker(
-                    &mut value,
-                    fields,
-                    Some(serde_yaml_ng::from_str(text)?),
-                )?;
-                continue;
-            }
-            let parsed = loopflow_execution::config::settings::parse_value(key, text)?;
-            let typed = loopflow_execution::config::keys::typed_key(key);
-            loopflow_execution::config::settings::insert(
-                &mut value,
-                &typed.split('.').collect::<Vec<_>>(),
-                parsed,
-            );
-        }
         for (key, enabled) in [
             ("yolo", self.yolo.then_some(true)),
             ("context.paste", self.clipboard.then_some(true)),
-            ("chrome", self.chrome.map(|mode| mode == BrowserMode::On)),
-            (
-                "context.diff",
-                self.diff
-                    .map(|mode| matches!(mode, DiffContext::Patch | DiffContext::Both)),
-            ),
-            (
-                "context.diff_files",
-                self.diff
-                    .map(|mode| matches!(mode, DiffContext::Files | DiffContext::Both)),
-            ),
+            ("chrome", self.browser.map(|mode| mode == BrowserMode::On)),
         ] {
             if let Some(enabled) = enabled {
                 loopflow_execution::config::settings::insert(
@@ -224,9 +158,9 @@ impl Cli {
         Ok(value)
     }
 
-    /// The global `--repo` or `--repository` selector names a repository.
+    /// The invocation was addressed to a repository, not just a directory.
     pub fn selects_repository(&self) -> bool {
-        self.repo.is_some() || self.repository.is_some()
+        self.remote_repo.is_some() || self.repository.is_some()
     }
 
     pub fn task_run_mode(&self) -> loopflow_execution::ops::task::TaskRunMode {
@@ -254,6 +188,8 @@ impl Cli {
         match &self.command {
             None | Some(Commands::External(_) | Commands::Inline { .. }) => true,
             Some(Commands::Skill { cmd }) => matches!(cmd, SkillCommand::External(_)),
+            Some(Commands::Flow { cmd }) => matches!(cmd, FlowCommand::External(_)),
+            Some(Commands::Steer { .. }) => self.batch,
             Some(Commands::Graph { cmd }) => {
                 matches!(
                     cmd,
@@ -263,6 +199,7 @@ impl Cli {
             Some(Commands::Task { cmd }) => matches!(
                 cmd,
                 TaskCommand::Run(_)
+                    | TaskCommand::Create(TaskCreateArgs { run: true, .. })
                     | TaskCommand::Auto {
                         cmd: AutoCommand::On { .. }
                     }
@@ -442,14 +379,6 @@ impl Cli {
             self.work = self.work.take().or(self.task.take()).or(self.wave.take());
         }
         if let Some(Commands::Open(open)) = &mut self.command {
-            if let Some(machine) = self.machine.take() {
-                if open.selection.machine.replace(machine).is_some() {
-                    return Err(clap::Error::raw(
-                        clap::error::ErrorKind::ArgumentConflict,
-                        "select a Machine only once",
-                    ));
-                }
-            }
             if open.selection.machine.is_some()
                 && (open.selection.session.is_none()
                     || self.task.is_some()
@@ -503,6 +432,10 @@ impl Cli {
                         }
                         | Commands::Task {
                             cmd: TaskCommand::Status { .. }
+                                | TaskCommand::Find { .. }
+                                | TaskCommand::Grep { .. }
+                                | TaskCommand::Symbols { .. }
+                                | TaskCommand::Pause { .. }
                                 | TaskCommand::Checkout { .. }
                                 | TaskCommand::Auto { .. }
                         }
@@ -519,9 +452,19 @@ impl Cli {
                 "--work is unavailable for this command",
             ));
         }
-        if self.json && !self.context && !self.explain {
-            return Err(clap::Error::raw(clap::error::ErrorKind::ArgumentConflict,
-                "root --json requires --context or --explain; use the command's own --json when available\n"));
+        if !self.may_launch_agent()
+            && (self.yolo || self.browser.is_some() || !self.docs.is_empty() || self.clipboard)
+        {
+            return Err(clap::Error::raw(
+                clap::error::ErrorKind::ArgumentConflict,
+                "--yolo, --browser, --docs, and --clipboard require an agent launch\n",
+            ));
+        }
+        if self.json && !self.explain {
+            return Err(clap::Error::raw(
+                clap::error::ErrorKind::ArgumentConflict,
+                "root --json requires --explain; use the command's own --json when available\n",
+            ));
         }
         Ok(self)
     }
@@ -542,24 +485,11 @@ impl Cli {
                 args.push(flag.to_string());
             }
         }
-        for (flag, values) in [("--setting", &self.settings), ("--docs", &self.docs)] {
-            for value in values {
-                args.extend([flag.to_string(), value.clone()]);
-            }
+        for value in &self.docs {
+            args.extend(["--docs".to_string(), value.clone()]);
         }
-        for (flag, value) in [
-            (
-                "--chrome",
-                self.chrome.and_then(|value| value.to_possible_value()),
-            ),
-            (
-                "--diff",
-                self.diff.and_then(|value| value.to_possible_value()),
-            ),
-        ] {
-            if let Some(value) = value {
-                args.extend([flag.to_string(), value.get_name().to_string()]);
-            }
+        if let Some(value) = self.browser.and_then(|mode| mode.to_possible_value()) {
+            args.extend(["--browser".to_string(), value.get_name().to_string()]);
         }
         if let Some(agent) = &self.agent {
             args.extend(["--agent".to_owned(), agent.clone()]);
@@ -570,13 +500,11 @@ impl Cli {
     pub fn process_options(&self) -> Self {
         Self {
             command: None,
-            context: self.context,
             explain: self.explain,
             json: self.json,
             docs: self.docs.clone(),
             clipboard: self.clipboard,
             agent: self.agent.clone(),
-            settings: self.settings.clone(),
             skill_input: self.skill_input.clone(),
             output_schema: self.output_schema.clone(),
             resolved_invocation: self.resolved_invocation.clone(),
@@ -584,16 +512,13 @@ impl Cli {
             interactive: self.interactive,
             batch: self.batch,
             verbose: self.verbose,
-            chrome: self.chrome,
-            diff: self.diff,
-            machine: self.machine.clone(),
+            browser: self.browser,
             repository: self.repository.clone(),
-            repo: self.repo.clone(),
-            forward_agent: self.forward_agent,
+            remote_repo: self.remote_repo.clone(),
             wave: self.wave.clone(),
             work: self.work.clone(),
             task: self.task.clone(),
-            wt: self.wt.clone(),
+            ws: self.ws.clone(),
             cwd: self.cwd.clone(),
             resume: self.resume.clone(),
             prepared_capture: self.prepared_capture.clone(),
@@ -627,8 +552,53 @@ pub struct StepArgs {
     pub argv: Vec<String>,
 }
 
+#[derive(Args, Debug)]
+pub struct OnArgs {
+    /// Saved Machine label or ID
+    #[arg(value_name = "MACHINE")]
+    pub machine: String,
+    /// Forward the SSH agent to the addressed Machine
+    #[arg(long)]
+    pub forward_agent: bool,
+    /// Select a repository by name or path on that Machine
+    #[arg(long, value_name = "NAME_OR_PATH")]
+    pub repo: Option<String>,
+    /// The lf command and its arguments
+    #[arg(
+        trailing_var_arg = true,
+        allow_hyphen_values = true,
+        required = true,
+        value_name = "CMD"
+    )]
+    pub argv: Vec<String>,
+}
+
+impl OnArgs {
+    /// Parse the transport before command normalization can inspect the payload.
+    pub fn parse_argv(args: &[String]) -> Result<Option<Self>, clap::Error> {
+        use clap::FromArgMatches;
+        if args.get(1).is_none_or(|arg| arg != "on") {
+            return Ok(None);
+        }
+        let command = Self::augment_args(
+            clap::Command::new("on")
+                .bin_name("lf on")
+                .about("Run an lf command on a saved Machine")
+                .disable_help_flag(
+                    args.get(2)
+                        .is_some_and(|arg| !matches!(arg.as_str(), "-h" | "--help")),
+                ),
+        );
+        let matches = command.try_get_matches_from(&args[1..])?;
+        Self::from_arg_matches(&matches).map(Some)
+    }
+}
+
 #[derive(Subcommand, Debug)]
 pub enum Commands {
+    /// Run an lf command on a saved Machine
+    On(OnArgs),
+
     #[command(name = "__step", hide = true)]
     Step(StepArgs),
     /// Create and inspect Work in the repository tree
@@ -655,10 +625,10 @@ pub enum Commands {
     /// `lf session steers SESSION` shows what a Session has read.
     #[command(
         allow_missing_positional = true,
-        after_help = "lf steer SESSION 'skip the vendored code'\nlf -b steer SESSION 'what changed?'\nlf steer LOO-12 'keep the public API'\nlf --work parser steer 'prioritize the tokenizer'\nlf --repo . steer 'hold merges until the release is cut'"
+        after_help = "lf steer SESSION 'skip the vendored code'\nlf -b steer SESSION 'what changed?'\nlf steer LOO-12 'keep the public API'\nlf --work parser steer 'prioritize the tokenizer'\nlf --work <repository-id> steer 'hold merges until the release is cut'"
     )]
     Steer {
-        /// Session ID or Work selector. Omit it with `--work` or `--repo`.
+        /// Session ID or Work selector. Omit it with a scoped `--work`.
         target: Option<String>,
         message: String,
         /// Hold the steer until the reader's current turn ends instead of
@@ -891,7 +861,10 @@ pub enum RepoCommand {
         selection: crate::lf::Selection,
     },
     /// Print the selected repository's checkout on this Machine
-    Path,
+    Path {
+        /// Look up this registered repository ID on the current Machine
+        id: Option<loopflow_model::durable::RepositoryId>,
+    },
     /// Show how failed CI is detected, repaired, and landed across this Machine
     Ci {
         /// Relative window (7d, 24h, 30m) or RFC3339 start
@@ -1295,6 +1268,7 @@ impl Commands {
     pub fn changes_work(&self) -> bool {
         match self {
             Self::Run(_) => unreachable!("Run syntax is resolved by Cli::checked"),
+            Self::On(_) => unreachable!("Machine commands are unpacked before dispatch"),
             Self::Step(_) => unreachable!("Graph steps are unpacked before dispatch"),
             Self::Task { cmd } => cmd.changes_work(),
             Self::Memory { cmd } => cmd.changes_work(),
@@ -1876,6 +1850,9 @@ pub enum GraphCommand {
 /// Shared selection and preparation options for `resume` and `session new`.
 #[derive(Args, Debug)]
 pub struct SessionConnectionArgs {
+    /// Open the repository's own Session even in a Work checkout
+    #[arg(long, conflicts_with = "work")]
+    pub repository: bool,
     /// Attach without taking the terminal size until focus or input
     #[arg(long)]
     pub unfocused: bool,
@@ -1898,7 +1875,9 @@ impl SessionConnectionArgs {
         use loopflow_execution::ops::session::SessionTarget;
         let target = SessionTarget::from_selectors(id, cli.task.as_deref(), cli.wave.as_deref())?;
         Ok(
-            if matches!(target, SessionTarget::Context) && cli.selects_repository() {
+            if matches!(target, SessionTarget::Context)
+                && (self.repository || cli.selects_repository())
+            {
                 SessionTarget::Repository
             } else {
                 target
@@ -2067,7 +2046,7 @@ pub enum SessionCommand {
     #[command(
         name = "attach",
         alias = "resume",
-        after_help = "Opens the conversation in this terminal. With none for this scope, it starts one and says so. A conversation running in an lf terminal gains one more view here, and every view types. An ended or crashed one continues its provider thread from history. One running in a client lf can't share is taken over: that client ends, unsent text there is lost, and resume says so. If attachment fails, resume reports the failure, leaves that work intact and resends no input.\n\nOther harness:\n  lf resume -a codex                       continue on Codex, seeded with what the last thread knew\nMoves:\n  lf session switch --on claude -a codex      continue Claude Sessions on Codex\n  lf --machine <machine> resume <session>  move only this conversation to another Machine\n  lf task move <task> --machine <machine>  move a Task with its Workflow and Session"
+        after_help = "Opens the conversation in this terminal. With none for this scope, it starts one and says so. A conversation running in an lf terminal gains one more view here, and every view types. An ended or crashed one continues its provider thread from history. One running in a client lf can't share is taken over: that client ends, unsent text there is lost, and resume says so. If attachment fails, resume reports the failure, leaves that work intact and resends no input.\n\nOther harness:\n  lf resume -a codex                       continue on Codex, seeded with what the last thread knew\nMoves:\n  lf session switch --on claude -a codex      continue Claude Sessions on Codex\n  lf on <machine> session resume <session>  attach where this conversation lives\n  lf task move <task> --machine <machine>  move a Task with its Workflow and Session"
     )]
     Resume {
         /// Session ID, Task identifier, or provider conversation ID; beside
@@ -2129,7 +2108,7 @@ pub enum SessionCommand {
     /// Hand a Session to another Machine: commit and push its branch, stop it
     /// here and print the move for `lf session receive` there
     #[command(
-        after_help = "Everyday spelling: `lf --machine <machine> resume <session>` sends, receives and resumes in one step. `lf task move <task> --machine <machine>` moves a Task with its Session; run it again to deliver a Task that was sent but did not arrive. Run send and receive by hand to retry a Session whose receive failed:\n  lf session send <session> --to <machine> | lf --machine <machine> session receive"
+        after_help = "`lf task move <task> --machine <machine>` moves a Task with its Session; run it again to deliver a Task that was sent but did not arrive. Run send and receive by hand to retry a Session whose receive failed:\n  lf session send <session> --to <machine> | lf on <machine> session receive"
     )]
     Send {
         /// Session ID or provider conversation ID; with --task, the Task's
@@ -4094,13 +4073,12 @@ mod tests {
             vec!["lf", "list"],
             vec!["lf", "work", "ls", "--named", "--json"],
             vec!["lf", "wt", "publish"],
-            vec!["lf", "--wave", "product", "steer", "keep attribution"],
-            vec!["lf", "--repo", "loopflow", "steer", "keep attribution"],
+            vec!["lf", "--work", "product", "steer", "keep attribution"],
             vec!["lf", "steer", "session_1", "keep attribution"],
             vec!["lf", "steer", "LOO-1", "keep attribution"],
             vec!["lf", "task", "move", "LOO-1", "--machine", "mini"],
             vec![
-                "lf", "--wave", "product", "config", "set", "machine", "mini",
+                "lf", "--work", "product", "config", "set", "machine", "mini",
             ],
             vec!["lf", "config", "unset", "agent", "--global"],
             vec!["lf", "machine", "doctor", "--plan", "--json"],
@@ -4169,12 +4147,11 @@ mod tests {
             .find_subcommand("install")
             .unwrap();
         assert!(install.find_subcommand("server").unwrap().is_hide_set());
-        let remote = crate::lf::navigation::machine_invocation(
-            &["lf", "--machine", "worker", "server", "status"].map(str::to_owned),
-        )
-        .unwrap()
-        .unwrap();
-        assert_eq!(remote.1, ["server", "status"]);
+        let remote =
+            OnArgs::parse_argv(&["lf", "on", "worker", "server", "status"].map(str::to_owned))
+                .unwrap()
+                .unwrap();
+        assert_eq!(remote.argv, ["server", "status"]);
     }
 
     #[test]
@@ -4644,7 +4621,8 @@ mod tests {
             }) if id == "session-id"
         ));
         for command in ["resume", "new"] {
-            for (flag, value) in [("--task", "LOO-1"), ("--wave", "infra")] {
+            for value in ["LOO-1", "infra"] {
+                let flag = "--work";
                 for argv in [
                     vec!["lf", flag, value, "session", command, "--prepare"],
                     vec!["lf", "session", command, flag, value, "--prepare"],
@@ -4660,13 +4638,13 @@ mod tests {
         let checked = |argv: &[&str]| Cli::try_parse_from(argv).unwrap().checked().unwrap();
         for tail in [&["task", "auto", "on"][..], &["graph", "run"]] {
             let argv = [
-                &["lf", "--agent", "claude:opus", "--task", "LOO-1"][..],
+                &["lf", "--agent", "claude:opus", "--work", "LOO-1"][..],
                 tail,
             ]
             .concat();
             assert!(checked(&argv).may_launch_agent(), "{argv:?}");
         }
-        assert!(!checked(&["lf", "--task", "LOO-1", "task", "auto", "off"]).may_launch_agent());
+        assert!(!checked(&["lf", "--work", "LOO-1", "task", "auto", "off"]).may_launch_agent());
         // `lf task auto on ISSUE` selects its Task as `--task` does.
         let on = checked(&[
             "lf", "task", "auto", "on", "LOO-1", "--graph", "code", "--reason", "go", "--json",
@@ -4690,8 +4668,8 @@ mod tests {
         // A Session id beside its Work selects the Session; Task and Wave
         // together stay one selection too many.
         for argv in [
-            vec!["lf", "--task", "LOO-1", "session", "resume", "session-id"],
-            vec!["lf", "session", "resume", "session-id", "--wave", "infra"],
+            vec!["lf", "--work", "LOO-1", "session", "resume", "session-id"],
+            vec!["lf", "session", "resume", "session-id", "--work", "infra"],
         ] {
             let cli = checked(&argv);
             let Some(Commands::Session {
@@ -4706,7 +4684,7 @@ mod tests {
             ));
         }
         assert!(Cli::try_parse_from([
-            "lf", "--wave", "infra", "session", "resume", "--task", "LOO-1",
+            "lf", "--work", "infra", "session", "resume", "--work", "LOO-1",
         ])
         .and_then(Cli::checked)
         .is_err());

@@ -24,7 +24,7 @@ lf session ls --headless                      # inspect running child Sessions
 
 # 2. Parallel isolated checkout beside this one (--stack builds on this branch)
 lf ws place auth-probe --stack
-lf --wt auth-probe -b implement 'prototype token refresh'
+lf --ws auth-probe -b implement 'prototype token refresh'
 
 # 3. Tracked sub-outcome with its own Run, Workspace, and PR
 lf work create 'Add token refresh endpoint' --parent <ID> --run

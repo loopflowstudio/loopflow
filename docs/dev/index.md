@@ -199,7 +199,7 @@ launch inputs into execution.
   one workspace; sync locks serialize merge, push, and PR writes only.
 - **Machines:** One Machine is one OS user plus one data directory (`LF_HOME`;
   `~/.lf` is main). Reads are local by default; cross Machines explicitly with
-  `lf --machine <name>`. Owned Machines are never deleted; rented Machines rely
+  `lf on <name> <command>`. Owned Machines are never deleted; rented Machines rely
   on provider TTL or an on-host guardian.
 
 [Execution](execution.md) · [Delivery](delivery.md) · [Machines and processes](machines.md)

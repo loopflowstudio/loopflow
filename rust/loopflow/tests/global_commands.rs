@@ -585,7 +585,8 @@ fn repo_selection_uses_machine_root_or_explicit_checkout_without_registration() 
         (outside.path(), "~/src/example"),
     ] {
         let output = success(
-            command(home.path(), cwd, &["--repo", selector, "list"])
+            command(home.path(), cwd, &["list"])
+                .env("LF_REMOTE_REPO", selector)
                 .output()
                 .unwrap(),
         );
@@ -597,7 +598,8 @@ fn repo_selection_uses_machine_root_or_explicit_checkout_without_registration() 
     symlink(repo.path(), home.path().join("custom/override")).unwrap();
     fs::write(home.path().join(".lf/config.yaml"), "repo_root: ~/custom\n").unwrap();
     let output = success(
-        command(home.path(), outside.path(), &["--repo", "override", "list"])
+        command(home.path(), outside.path(), &["list"])
+            .env("LF_REMOTE_REPO", "override")
             .output()
             .unwrap(),
     );
@@ -615,15 +617,9 @@ fn repo_selection_reports_resolved_missing_or_non_git_path_before_effects() {
         let output = command(
             home.path(),
             outside.path(),
-            &[
-                "--repo",
-                name,
-                "task",
-                "create",
-                "--title",
-                "Must not create",
-            ],
+            &["task", "create", "--title", "Must not create"],
         )
+        .env("LF_REMOTE_REPO", name)
         .output()
         .unwrap();
         assert!(!output.status.success());
@@ -652,32 +648,14 @@ fn repo_selection_rejects_another_tasks_identity_before_edit_or_checkout() {
         .clone();
     let id = created["id"].as_str().unwrap();
     for args in [
-        vec![
-            "--repo",
-            selected.path().to_str().unwrap(),
-            "task",
-            "edit",
-            id,
-            "--title",
-            "Wrong repository",
-        ],
-        vec![
-            "--repo",
-            selected.path().to_str().unwrap(),
-            "task",
-            "checkout",
-            id,
-        ],
-        vec![
-            "--repo",
-            selected.path().to_str().unwrap(),
-            "--task",
-            id,
-            ":",
-            "Must not launch",
-        ],
+        vec!["task", "edit", id, "--title", "Wrong repository"],
+        vec!["task", "checkout", id],
+        vec!["--work", id, ":", "Must not launch"],
     ] {
-        let output = command(home.path(), other.path(), &args).output().unwrap();
+        let output = command(home.path(), other.path(), &args)
+            .env("LF_REMOTE_REPO", selected.path())
+            .output()
+            .unwrap();
         assert!(!output.status.success());
         assert!(
             String::from_utf8_lossy(&output.stderr)
@@ -781,15 +759,16 @@ fn repo_selection_carries_scoped_task_prefix_through_reads_and_writes() {
     )
     .unwrap();
     for (flag, value) in [
-        ("--repo", selected.path().to_str().unwrap()),
-        ("--repo-id", repository.as_str()),
+        ("LF_REMOTE_REPO", selected.path().to_str().unwrap()),
+        ("LF_REPO_ID", repository.as_str()),
     ] {
         let status: serde_json::Value = serde_json::from_str(&success(
             command(
                 home.path(),
                 other.path(),
-                &[flag, value, "desktop", "task", "abcd", "--json"],
+                &["desktop", "task", "abcd", "--json"],
             )
+            .env(flag, value)
             .output()
             .unwrap(),
         ))
@@ -799,16 +778,9 @@ fn repo_selection_carries_scoped_task_prefix_through_reads_and_writes() {
             command(
                 home.path(),
                 other.path(),
-                &[
-                    flag,
-                    value,
-                    "task",
-                    "edit",
-                    "abcd",
-                    "--title",
-                    "Changed selected",
-                ],
+                &["task", "edit", "abcd", "--title", "Changed selected"],
             )
+            .env(flag, value)
             .output()
             .unwrap(),
         );
@@ -817,8 +789,9 @@ fn repo_selection_carries_scoped_task_prefix_through_reads_and_writes() {
         let launch = command(
             home.path(),
             other.path(),
-            &[flag, value, "--task", "abcd", ":", "Do not launch"],
+            &["--work", "abcd", ":", "Do not launch"],
         )
+        .env(flag, value)
         .output()
         .unwrap();
         assert!(!launch.status.success());
@@ -837,15 +810,9 @@ fn repo_selection_carries_scoped_task_prefix_through_reads_and_writes() {
         command(
             home.path(),
             other.path(),
-            &[
-                "--repo",
-                selected.path().to_str().unwrap(),
-                "task",
-                "checkout",
-                "abcd",
-                "--json",
-            ],
+            &["task", "checkout", "abcd", "--json"],
         )
+        .env("LF_REMOTE_REPO", selected.path())
         .output()
         .unwrap(),
     );
@@ -859,128 +826,24 @@ fn repo_selection_carries_scoped_task_prefix_through_reads_and_writes() {
             home.path(),
             other.path(),
             &[
-                "--repo",
-                selected.path().to_str().unwrap(),
-                "--task",
+                "--work",
                 "abcd",
-                "--context",
                 "--explain",
                 "--json",
                 ":",
                 "Preview seed only",
             ],
         )
+        .env("LF_REMOTE_REPO", selected.path())
         .output()
         .unwrap(),
     );
     let preview: serde_json::Value = serde_json::from_str(&output).unwrap();
-    assert_eq!(preview["resolution"]["task"]["value"], first);
-    assert!(preview["input"]["references"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|source| source["content"]
-            .as_str()
-            .unwrap()
-            .contains("Changed selected")));
+    assert_eq!(preview["task"]["value"], first);
     assert!(
         fs::read(path).unwrap() == before,
         "preview changed database bytes"
     );
-}
-
-#[test]
-fn invocation_previews_preserve_absent_storage_and_reject_unsupported_commands() {
-    let home = tempfile::tempdir().unwrap();
-    let _env = support::EnvGuard::with_home(&[], Some(home.path()));
-    let repo = TestRepo::new();
-    repo.create_file(".lf/skills/probe.md", "Inspect preview marker.");
-    repo.create_file(
-        ".lf/config.yaml",
-        "agent: codex\ndiff: false\ndiff_files: false\npaste: false\ncontext_budgets:\n  memory_tokens: 300\n",
-    );
-    let message = "Long supplied direction. ".repeat(500);
-    let output = success(
-        command(
-            home.path(),
-            repo.path(),
-            &["skill", "probe", &message, "--context", "--json"],
-        )
-        .output()
-        .unwrap(),
-    );
-    let input: serde_json::Value = serde_json::from_str(&output).unwrap();
-    assert!(input["task_prompt"]
-        .as_str()
-        .unwrap()
-        .contains("Inspect preview marker."));
-    assert!(input["task_prompt"].as_str().unwrap().contains(&message));
-    assert!(!repo.path().join(".lf/prompts").exists());
-    for args in [
-        vec!["probe", &message, "--context", "--json"],
-        vec!["probe:", &message, "--context", "--json"],
-        vec!["skill", "probe:", &message, "--context", "--json"],
-    ] {
-        let equivalent: serde_json::Value = serde_json::from_str(&success(
-            command(home.path(), repo.path(), &args).output().unwrap(),
-        ))
-        .unwrap();
-        for field in [
-            "system_prompt",
-            "task_prompt",
-            "skill_invocation",
-            "references",
-        ] {
-            assert_eq!(input[field], equivalent[field], "{args:?}: {field}");
-        }
-    }
-    assert!(!repo.path().join(".lf/tmp").exists());
-    assert!(!home.path().join(".lf").exists());
-    for args in [
-        vec!["--context", "task", "create", "--title", "Never created"],
-        vec!["--explain", "skill", ":"],
-        vec!["--explain", "commit", "-m", "Never committed"],
-        vec![
-            "--machine",
-            "unconfigured",
-            "--explain",
-            "task",
-            "run",
-            "abcd",
-        ],
-    ] {
-        let result = command(home.path(), repo.path(), &args).output().unwrap();
-        assert!(!result.status.success(), "{args:?}");
-    }
-    assert!(!home.path().join(".lf").exists());
-    assert!(!repo.path().join(".lf/tmp").exists());
-}
-
-#[test]
-fn non_agent_context_previews_reject_before_reading_stdin() {
-    let home = tempfile::tempdir().unwrap();
-    let _env = support::EnvGuard::with_home(&[], Some(home.path()));
-    let repo = TestRepo::new();
-    let input = tempfile::NamedTempFile::new().unwrap();
-    fs::write(input.path(), [0xff]).unwrap();
-    for args in [
-        vec!["task", "create", "--title", "Never created"],
-        vec!["task", "save", "unknown", "note.md", "--revision", "old"],
-        vec!["task", "run", "unknown"],
-        vec!["open"],
-        vec!["session", "resume", "unknown"],
-    ] {
-        let output = command(home.path(), repo.path(), &args)
-            .arg("--context")
-            .stdin(fs::File::open(input.path()).unwrap())
-            .output()
-            .unwrap();
-        assert!(!output.status.success(), "{args:?}");
-        let error = String::from_utf8_lossy(&output.stderr);
-        assert!(error.contains("--context requires"), "{args:?}: {error}");
-    }
-    assert!(!home.path().join(".lf").exists());
-    assert!(!repo.path().join(".lf/tmp").exists());
 }
 
 #[test]

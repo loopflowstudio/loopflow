@@ -772,10 +772,7 @@ pub(crate) fn lets_launcher_go(cli: &Cli) -> bool {
 /// The child a Task run starts: this launcher's options, the Task, then `tail`.
 pub(crate) fn task_run_args(cli: &Cli, issue: &str, tail: &[&str]) -> Vec<String> {
     let mut args = cli.step_args();
-    if let Some(wave) = &cli.wave {
-        args.extend(["--wave".to_owned(), wave.clone()]);
-    }
-    args.extend(["--task", issue].map(str::to_owned));
+    args.extend(["--work", issue].map(str::to_owned));
     args.extend(tail.iter().map(|arg| arg.to_string()));
     args
 }

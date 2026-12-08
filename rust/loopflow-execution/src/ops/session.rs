@@ -573,7 +573,7 @@ fn session_ending(
         };
     }
     let command = match (&session.task_identifier, task_primary) {
-        (Some(task), true) => format!("lf resume --task {task}"),
+        (Some(task), true) => format!("lf resume --work {task}"),
         _ => format!("lf resume {}", session.id),
     };
     // Any stopped interactive Session's last start can fail: the recovery
@@ -1456,7 +1456,7 @@ pub fn run_refusal(store: &SqliteStore, session: &LfSession) -> Result<Option<St
     what.extend(summary.skill.as_deref());
     what.push(if running { "running" } else { "finished" });
     let pointer = match &summary.task_identifier {
-        Some(task) => format!("`lf resume --task {task}` opens its Task's Session"),
+        Some(task) => format!("`lf resume --work {task}` opens its Task's Session"),
         None => "`lf resume` opens this checkout's Session".to_string(),
     };
     Ok(Some(format!(

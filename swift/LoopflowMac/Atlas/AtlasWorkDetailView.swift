@@ -5,6 +5,7 @@ struct AtlasWorkDetailView: View {
     let store: AtlasStore
     let selection: AtlasSelection
     var layout: Binding<AtlasPageLayout>? = nil
+    var focused = true
     @FocusState private var detailFocused: Bool
     @Environment(\.palette) private var palette
     @Environment(\.interfaceDensity) private var density
@@ -60,7 +61,7 @@ struct AtlasWorkDetailView: View {
             .font(Typography.meta)
             .padding(.horizontal, Spacing.xxl)
             .frame(height: density.stripHeight)
-            Rectangle().fill(palette.stageEdge).frame(height: Mark.hairline)
+            Rectangle().fill(focused ? palette.stageEdge : .clear).frame(height: Mark.hairline)
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Spacing.xl) {
@@ -168,7 +169,7 @@ struct AtlasWorkDetailView: View {
 
     private func heading(_ title: String, _ subtitle: String?) -> some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
-            Text(title).serif(.display)
+            Text(title).serif(.title)
             if let subtitle {
                 Text(subtitle).codeFont().foregroundStyle(palette.textSecondary)
             }

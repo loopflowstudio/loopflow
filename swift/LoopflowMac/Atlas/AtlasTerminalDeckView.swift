@@ -190,7 +190,8 @@ struct AtlasPage: View {
             HSplitView {
                 if sessions.isEmpty || layout != .session {
                     AtlasWorkDetailView(store: store, selection: selection,
-                        layout: sessions.isEmpty ? nil : $layout).frame(minWidth: 250)
+                        layout: sessions.isEmpty ? nil : $layout,
+                        focused: sessions.isEmpty || stageFocus == .detail).frame(minWidth: 250)
                         .paneStage(focused: sessions.isEmpty || stageFocus == .detail)
                         .simultaneousGesture(TapGesture().onEnded { stageFocus = .detail })
                 }
@@ -405,7 +406,7 @@ private struct AtlasSessionPane: View {
                 Button("Hide pane") { workspace.setCollapsed(paneId: address.paneId, collapsed: true) }
                     .disabled(!workspace.multiplexer.canClose)
             }
-            Rectangle().fill(theme.palette.border).frame(height: 1)
+            Rectangle().fill(focused ? theme.palette.stageEdge : .clear).frame(height: Mark.hairline)
             if let message {
                 Text(message).font(Typography.meta).padding(Spacing.xs)
             }
@@ -780,7 +781,17 @@ struct AtlasTerminalStrip: View {
             }
             Spacer(minLength: 0)
             if let mode {
-                if mode == .chat, let model { ChatLiveTailToggle(model: model) }
+                if mode == .chat, let model {
+                    Menu {
+                        ChatActivityPicker()
+                        ChatLiveTailToggle(model: model)
+                    } label: {
+                        Text("Activity")
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    .accessibilityIdentifier("atlas-activity-menu")
+                }
                 HStack(spacing: Spacing.xs) {
                     modeTab(.chat, "Chat", current: mode)
                     modeTab(.tui, "TUI", current: mode)

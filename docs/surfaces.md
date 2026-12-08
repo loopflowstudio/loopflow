@@ -151,13 +151,14 @@ The native macOS app reads the same local store as `lf`; it keeps no copy of its
   when no terminal is open here, with **⌘⇧G** switching in place), `shell`
   (at the Task's worktree), and `browser` (**Brief**, **Diff**, **Files**, Graph
   log, local dev URLs). The focused pane sits on a lit stage above the quieter
-  desk, shifting with focus (instant under Reduce Motion). Use **⌘⌃←** / **⌘⌃→** to cycle visible Browser tabs
+  desk, shifting with focus with subtle Force Touch feedback (instant and
+  silent under Reduce Motion). Use **⌘⌃←** / **⌘⌃→** to cycle visible Browser tabs
   without moving typing focus. **⌘⌥L** switches between the Session and the
   Browser, or the Shell if the Browser is hidden. Background
   **Browser** and HTML review panes never steal typing focus when they load or
   reload; click one to focus it. **Files** opens files read-only by default with one-key
   **Edit** (⌃⌘E), checkout-wide **⌘P** fuzzy find and **⇧⌘F** grep, **⌘F**
-  in-file find, **⌘-click** / `gd` jump to definition with **⌘[** / **⌘]** jump
+  in-file find (sharing **⌘E** selections with Chat and Terminal), **⌘-click** / `gd` jump to definition with **⌘[** / **⌘]** jump
   history, line and review-page comments shared with **Diff** (⌘↩), and quiet
   update notices for writes in the scratch directory.
 - The Sidebar and Browser slide in and out while the conversation takes its
@@ -230,6 +231,8 @@ The strip shows the Work title and the Chat/TUI switch. Hover to reveal
 **Zoom**, **Close**, and **Hide**. Click the title to switch Sessions,
 open a companion pane, or choose **Refresh session** or **Reset session**.
 The strip shows **Waiting**, **Error**, or **Stale** when there is something to act on.
+Pausing the pointer briefly over existing Chat or pane controls quietly shows
+their keyboard shortcut; moving the pointer or scrolling hides the hint immediately.
 
 - Hold backtick while reading to peek at an open terminal. Release it to return
   to the same scroll position. In the composer, a backtick types normally.
@@ -238,7 +241,12 @@ The strip shows **Waiting**, **Error**, or **Stale** when there is something to 
   preview keeps everything above the tapped trigger pinned in place—expanding
   while following latest pauses auto-follow instead of snapping back down, and
   **Load more** continues the text from where its button sat. Switching between
-  Chat and TUI keeps your reading position, and each Session remembers its
+  Chat and TUI syncs your reading place in both directions: scrolling up in Chat
+  and switching to TUI scrolls TUI to the matching passage in recent scrollback,
+  and scrolling elsewhere in TUI and returning to Chat lands on that turn (or
+  returns to your exact Chat offset if you stayed put). Focusing or switching to
+  a scrolled-up TUI leaves it where you left it instead of snapping to the
+  bottom. Each Session remembers its
   Chat-or-TUI mode and reading place locally across Desktop restarts (a newer
   Mac–iPhone handoff still takes precedence; if the saved item has aged past the
   loaded tail, Chat opens detached with **Latest**). Headless Sessions always
@@ -318,6 +326,17 @@ inserts a newline. For example, type
 `Compare @README.md with #LOO-12 using $debug`.
 Each completed reference stays editable at the caret and travels as typed.
 
+- **Format as you type.** Inline markdown (`**bold**`, `*italic*`, `` `code` ``,
+  `# ` headings, `> ` quotes, and fenced code blocks) styles live as you type:
+  syntax markers dim away from the cursor and return to full ink when the cursor
+  enters the span so raw syntax stays directly editable (drafts over 16,384
+  characters fall back to plain text). `Shift+Enter` on Mac (or `Return` on
+  iPhone) continues bullet lists (`- `, `* `, `+ `), checkboxes (`- [ ] `,
+  `- [x] ` → `- [ ] `), numbered lists (`1. ` → `2. `), and blockquotes (`> `);
+  pressing it on an empty prefix clears the prefix to exit. Opening a code fence
+  (```` ``` ```` or `~~~`) inserts the matching closing fence and places the
+  cursor between them, pausing list and quote continuation inside the fence.
+  Pasting styled text stays plain text.
 - **Complete a reference.** `@` searches files in a local or remote Task checkout
   with the same ranking as **⌘P**. `#` searches Work and PRs in the loaded
   roadmap. `$` searches Skills in a local checkout. You can type any reference
@@ -334,14 +353,25 @@ Each completed reference stays editable at the caret and travels as typed.
   chip to jump to its source while that turn is loaded.
 - **Park or recall a draft.** **⌘S** stashes text and attachments together.
   **Restore stash** swaps the saved draft with whatever you have typed since.
-  In an empty composer, `↑` recalls your last prompt if its full text is loaded.
-- **Paste.** Text larger than 32 KiB becomes a removable attachment held in
-  memory. **⌘⇧V** inserts it inline. When you send, attachments precede your
-  text in order, with fences around pastes and shell output and blockquotes
-  around citations.
+  In an empty composer, `↑` recalls your last sent prompt immediately (including
+  one just sent before the transcript finishes flushing) and places the cursor
+  at the end; truncated previews are skipped.
+- **Paste and attach images.** Text larger than 32 KiB becomes a removable
+  attachment held in memory (**⌘⇧V** inserts it inline). In a local checkout on
+  Mac, pasting a screenshot or dropping a PNG, JPEG, TIFF, or HEIC image (up to
+  25 MiB) onto the composer saves it under `.lf/scratch/attachments/`
+  (converting TIFF to PNG and HEIC to JPEG) and adds a removable image chip with
+  its filename and size—for example, pasting a screenshot adds a
+  `screenshot-a1b2c3d4.png` chip whose path travels with your message so every
+  harness reads it directly. Remote checkouts show
+  `Image paste needs a local checkout.` instead, and iPhone does not accept
+  image paste yet. When you send, attachments precede your text in order, with
+  fences around pastes and shell output, blockquotes around citations, and file
+  paths for images.
 - **Check delivery.** Submitting shows quiet **Sending** or **Queueing** status
   immediately until the Machine’s receipt lands (for example,
-  `Saved <steer ID> · "LOO-12" already received it`). The eight newest saved
+  `Saved <steer ID> · "LOO-12" already received it`), with subtle Force Touch
+  confirmation on supported Macs (skipped under Reduce Motion). The eight newest saved
   steers in the Session update live and keep their last receipt during an outage.
   **Steer failed** shows the Machine’s reason and restores the draft and chips
   if the composer is empty. For **Delivery unconfirmed**, **Resend** reuses the
@@ -386,13 +416,26 @@ support, see [Switch agents mid-conversation](sessions.md#switch-agents-mid-conv
 
 #### Find and navigate by keyboard
 
-Press **⌘F** in a focused Chat pane to search the rows shown by the current
-activity mode—prose, thoughts, tool inputs and outputs, and folded work summaries.
-Step through matches (`2 of 10`) with `Enter` and `Shift+Enter`. A collapsed
-disclosure opens only while it holds the active match and closes again when you
-move on or close Find, leaving manually opened disclosures unchanged. When
-earlier pages or truncated outputs are not loaded yet, a miss reads **No matches
-in the loaded transcript**; only a complete window reads **No matches**.
+Select a symbol or error in **Files**, **Terminal**, or **Chat** and press
+**⌘E** (**Use Selection for Find**, also `lf desktop do use-selection-for-find`)
+to copy it to macOS’s shared Find pasteboard without touching your clipboard.
+Press **⌘F** in any of the three panes to open Find pre-filled with that
+selection—for example, select a failing test name in a Terminal, press **⌘E**,
+switch to Chat, and press **⌘F** to jump straight to the matching turn. Editing
+a Find query writes back to the shared Find pasteboard for the other panes and
+other macOS apps.
+
+In a focused Chat pane, **⌘F** opens a compact floating pill inside the
+transcript viewport (instead of a full-width top bar) to search the rows shown
+by the current activity mode—prose, thoughts, tool inputs and outputs, and
+folded work summaries. Drag the pill to snap it to any of the four viewport
+corners (it defaults to top-right and remembers your choice; snapping is instant
+under Reduce Motion). Step through matches (`2 of 10`) with `Enter` and
+`Shift+Enter`. A collapsed disclosure opens only while it holds the active match
+and closes again when you move on or close Find, leaving manually opened
+disclosures unchanged. When earlier pages or truncated outputs are not loaded
+yet, a miss reads **No matches in the loaded transcript**; only a complete
+window reads **No matches**.
 
 With the transcript focused, use these shortcuts.
 
@@ -444,7 +487,8 @@ ends.
 | Transcript unreadable while the Machine answers | Last good rows with **Retry**. The composer stays available while active |
 | Stream disconnects or Machine unreachable | Last good rows stay visible with their time and the live tail clears. The draft is kept and **Retry** reconnects. Steering is disabled. A recorded **Ended** state stays visible |
 | Returned after disconnect or Mac sleep | One quiet catch-up hairline summarizing new turns, commands, edits, and failures (silent if nothing landed) |
-| Task runs on another Machine | Live transcript, live tail, paging, `@file` completion, steers, drafts, and reading handoffs follow the Task to its Machine. `!cmd` points to the Shell tab (**⌃\`**). **TUI** stays one toggle away for interactive Sessions |
+| Opening a Session on another Machine (before first live reading) | Cached last-known transcript immediately under a quiet **Waking Machine…** notice (or **Waking Machine…** in the empty canvas if no tail is cached yet). The send button reads **Hold**: submitting holds one message in the submissions list with **Cancel** (returning the draft and attachments to the composer) and sends it once as soon as the first live reading arrives. After 30 seconds the notice switches to **Machine is still waking** with **Try again**; an explicit error falls back to the stale/offline notice with **Retry** |
+| Task runs on another Machine | Live transcript, cached instant open, live tail, paging, `@file` completion, steers, drafts, and reading handoffs follow the Task to its Machine. `!cmd` points to the Shell tab (**⌃\`**), and image paste requires a local checkout. **TUI** stays one toggle away for interactive Sessions |
 
 ### Links in terminal panes
 
@@ -866,7 +910,9 @@ and switching Tasks preserve the grid size of the terminal on your Machine.
 - **Switch harness or model.** Tap the model beside **+** to open the
   [Harness & Model sheet](#switch-harness-or-model).
 - **Steer without opening a terminal.** Below the transcript, the composer
-  accepts typed or iOS-dictated text, offers the **+** menu for references and
+  accepts typed or iOS-dictated text with the same live inline markdown styling
+  and smart list, blockquote, and code-fence continuation on `Return` (image
+  paste is not yet available on iPhone). It offers the **+** menu for references and
   handoff, and submits an explicit Session steer (with a `Steer │ Queue` switch
   during a turn or running headless Session, and **Send** when an interactive
   Session is idle). Once the Machine confirms
@@ -906,7 +952,13 @@ and switching Tasks preserve the grid size of the terminal on your Machine.
   the terminal link.
 - **Tasks on another Machine.** The paired server routes Chat, Changes, Files,
   and Shell to the Machine running the Task. When the Task moves, the live
-  transcript and live tail follow it. If that Machine is unreachable, Chat keeps
+  transcript and live tail follow it. While waiting for the first live reading,
+  Chat paints its cached tail immediately under **Waking Machine…** and labels
+  the submit button **Hold**: submitting holds one message in the submissions
+  list with **Cancel** and sends it once when the live reading arrives (if the
+  app relaunches before the Machine answers, the held text returns as a draft
+  rather than an unconfirmed steer). After 30 seconds the notice offers
+  **Machine is still waking** with **Try again**. If that Machine is unreachable, Chat keeps
   cached rows visible, names the Machine, and offers **Retry**. If the Machine
   answers that the conversation is missing, Chat shows **Session not found** with **Retry**
   (and **Use terminal here** in the Chat `···` menu on interactive Sessions).
@@ -925,6 +977,7 @@ and switching Tasks preserve the grid size of the terminal on your Machine.
   | **⌘S** | Stash or restore the current draft |
   | **⌘K** | Open the Chat command list |
   | **⌘↩** | Send or steer from the composer |
+  | `↑` | Recall your last sent prompt (in an empty composer) |
 
 ### Pick up between Mac and iPhone
 

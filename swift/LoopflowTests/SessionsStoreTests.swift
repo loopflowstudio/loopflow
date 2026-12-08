@@ -566,8 +566,8 @@ struct WorkspaceSessionLifecycleTests {
         workspaces[3].closePane(try #require(workspaces[3].multiplexer.sessionPane?.id))
         response.continuation.finish()
         while registry.preparationCount > 0, ContinuousClock.now < deadline { await Task.yield() }
-        #expect(item(store, "b")?.state == .prepared)
-        #expect(item(store, "c")?.surface == nil)
+        #expect(item(store, "b")?.state == .pending)
+        #expect(item(store, "c") == nil)
         #expect(item(store, "a")?.surface == nil)
         #expect(item(store, "named")?.state == .pending)
         #expect(await reads.ids.sorted() == ["b", "c"])

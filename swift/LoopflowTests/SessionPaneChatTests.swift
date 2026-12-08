@@ -267,6 +267,45 @@ struct SessionPaneChatTests {
         #expect(SessionTranscriptRegistry.shared.mode(for: key) == .chat)
     }
 
+    @Test(arguments: [false, true])
+    func offscreenPrefetchWaitsForVisibilityAndRestoresOnlySavedTUI(savedTUI: Bool) async throws {
+        let record = try session("prefetched-\(UUID())", at: location, state: .closed)
+        let key = WorkWorkspaceKey(repository: "repo", kind: .task, id: "task")
+        let resumes = Mutex(0)
+        let query = RegistryQuery { args, _ in
+            if args == ["session", "resume", record.id, "--prepare", "--json"] {
+                resumes.withLock { $0 += 1 }
+            } else {
+                #expect(args == ["session", "resume", "--task", key.id, "--prepare", "--json"])
+            }
+            return String(decoding: try JSONEncoder().encode(record), as: UTF8.self)
+        }
+        let registry = SessionsWorkspaceRegistry(localMachineId: location.machineId)
+        let sessions = SessionsStore(repoPath: location.worktree, query: query, surfaces: registry.surfaces)
+        registry.prefetch(key, title: "Task", location: location, completed: false)
+        let workspace = try #require(registry.retained(key))
+        #expect(registry.visibleWork.isEmpty)
+
+        registry.openWarmConversations(store: sessions)
+        try await eventually { registry.preparationCount == 0 }
+        let pane = try #require(workspace.multiplexer.pane(forSessionId: record.id))
+        let transcript = try #require(SessionTranscriptKey(pane: pane, workspace: workspace))
+        if savedTUI { SessionTranscriptRegistry.shared.setMode(.tui, for: transcript) }
+        #expect(sessions.sessions.first?.state == .pending)
+        #expect(resumes.withLock { $0 } == 0)
+
+        registry.present(open: [key], shown: [key])
+        if savedTUI {
+            try await eventually { sessions.sessions.first?.state == .prepared }
+            #expect(sessions.sessionMode(transcript, in: pane) == .tui)
+            #expect(resumes.withLock { $0 } == 1)
+        } else {
+            #expect(sessions.sessions.first?.state == .pending)
+            #expect(sessions.sessionMode(transcript, in: pane) == .chat)
+            #expect(resumes.withLock { $0 } == 0)
+        }
+    }
+
     @Test func hiddenWorkDetachesAndRestoresOnlyItsSavedTUI() async throws {
         let record = try session("hidden-\(UUID())", at: location)
         let calls = Mutex(0)

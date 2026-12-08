@@ -366,7 +366,8 @@ Queries support `wave:`, `task:`, `kind:task|wave`, and
 ### Chat and TUI in a Session pane
 
 An interactive Session with no saved mode opens in **Chat** if there is no
-terminal on this Mac. A pane with a terminal ready to show defaults to **TUI**.
+terminal on this Mac. Preparing a hidden Work does not connect a terminal or
+change that default. A pane with a terminal ready to show defaults to **TUI**.
 Click **Chat** or **TUI** in the pane strip to switch. **⌘⇧G** also works from
 a companion Shell or Browser pane. Choosing **TUI** connects the terminal
 (waking a dormant Session if needed), hides the composer, and keeps only a slim

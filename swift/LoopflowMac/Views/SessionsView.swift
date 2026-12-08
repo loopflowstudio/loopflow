@@ -931,10 +931,11 @@ final class SessionsWorkspaceRegistry {
         store.reconcile([record])
         // Its Session frame can arrive first; the person may have moved on since.
         if workspace.multiplexer.pane(forSessionId: record.id) == nil { presentSession(record, in: workspace) }
-        if let pane = workspace.multiplexer.pane(forSessionId: record.id),
+        if visibleWork.contains(key),
+           let pane = workspace.multiplexer.pane(forSessionId: record.id),
            let paneKey = SessionTranscriptKey(pane: pane, workspace: workspace),
            SessionTranscriptRegistry.shared.mode(for: paneKey) != .chat {
-            store.adoptPreparation(record, startViewer: visibleWork.contains(key))
+            store.adoptPreparation(record)
         }
     }
 
@@ -1425,7 +1426,7 @@ final class SessionsStore {
         }
     }
 
-    func adoptPreparation(_ record: SessionRecord, startViewer: Bool = true) {
+    func adoptPreparation(_ record: SessionRecord) {
         onPrepared?(record)
         guard let index = _index(record.id) else { return }
         if sessions[index].state != .pending, attachment(record.id) == .failed { release(record.id) }
@@ -1433,7 +1434,7 @@ final class SessionsStore {
         switch sessions[index].state {
         case .pending, .failed, .ended:
             sessions[index].adoptPreparation(record)
-            if startViewer { startTerminal(record.id) }
+            startTerminal(record.id)
         case .opening, .prepared, .live:
             break
         }

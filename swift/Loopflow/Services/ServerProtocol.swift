@@ -133,6 +133,10 @@ extension ServerError {
         guard code == .notFound, case .object(let fields) = data else { return false }
         return fields["reason"] == .string("not_started")
     }
+
+    public var ticketExpired: Bool {
+        code == .conflict && data["reason"] == .string("ticket_expired")
+    }
 }
 
 /// One message from the client.

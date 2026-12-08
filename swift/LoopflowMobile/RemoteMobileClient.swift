@@ -129,7 +129,11 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
         try await request(.config(.configTheme(value: nil))).decode(ConfigurationFileValue.self).text
     }
 
-    private struct Ticket: Decodable { let ticket: String }
+    private struct Ticket: Decodable {
+        let ticket: String
+        let expiresInMs: UInt64
+        enum CodingKeys: String, CodingKey { case ticket, expiresInMs = "expires_in_ms" }
+    }
 
     /// The Session the Task opens on: its saved primary, read from the Machine
     /// that runs the Task. Nil before it has one.
@@ -141,23 +145,39 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
     /// while the attachment handshake is still waiting for the holder.
     func terminalAttachment(_ terminal: TerminalTarget, task: String,
                             isCurrent: () -> Bool) async throws -> RemoteAttachment {
-        let ticket = try await ticket(terminal, task: task)
-        guard isCurrent() else { throw CancellationError() }
-        let carrier = try await openTerminal(savedMachine.endpoint, ticket)
-        guard isCurrent() else {
-            carrier.close()
-            throw CancellationError()
+        func redeem(_ ticket: Ticket) async throws -> RemoteAttachment {
+            guard isCurrent(), !Task.isCancelled else { throw CancellationError() }
+            let carrier = try await openTerminal(savedMachine.endpoint, ticket.ticket)
+            guard isCurrent(), !Task.isCancelled else {
+                carrier.close()
+                throw CancellationError()
+            }
+            return RemoteAttachment(carrier)
         }
-        return RemoteAttachment(carrier)
+
+        guard isCurrent(), !Task.isCancelled else { throw CancellationError() }
+        let first = try await ticket(terminal, task: task)
+        do {
+            return try await redeem(first)
+        } catch let expired as ServerError where expired.ticketExpired {
+            guard isCurrent(), !Task.isCancelled else { throw CancellationError() }
+            do {
+                return try await redeem(ticket(terminal, task: task))
+            } catch is SessionNotRunning {
+                // The shell may have ended in between. A retry of an attach
+                // must not take the first-open path that starts a new shell.
+                throw expired
+            }
+        }
     }
 
     /// A single-use ticket for the running terminal; `SessionNotRunning` when none runs.
-    private func ticket(_ terminal: TerminalTarget, task: String) async throws -> String {
+    private func ticket(_ terminal: TerminalTarget, task: String) async throws -> Ticket {
         let operation: ServerOperation = switch terminal {
         case .session(let id): .sessionAttach(session: id, task: task)
         case .shell: .taskShellAttach(issue: task, shellID: Self.shellID(task: task))
         }
-        do { return try await request(operation).decode(Ticket.self).ticket }
+        do { return try await request(operation).decode(Ticket.self) }
         catch let error as ServerError where error.code == .notFound && !error.notStarted { throw SessionNotRunning() }
     }
 

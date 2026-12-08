@@ -276,7 +276,7 @@ fn apply_limit_recovery(
         (TaskExecutionState::Running, Some(retry_at)) => {
             snapshot.state = TaskExecutionState::Waiting;
             snapshot.reason = format!(
-                "{label} is waiting for {provider} capacity until {}: {}. It goes on by itself.",
+                "{label} is waiting to retry {provider} until {}: {}. It goes on by itself.",
                 crate::output::format_time(retry_at),
                 reason.trim_end_matches('.')
             );
@@ -290,9 +290,9 @@ fn apply_limit_recovery(
             snapshot.state = TaskExecutionState::Waiting;
             let after = crate::output::format_time(retry_at);
             snapshot.reason = if restarts_by_itself() {
-                format!("{label} ended while waiting for {provider} capacity; the run starts again at it by itself after {after}")
+                format!("{label} ended while waiting to retry {provider}; the run starts again at it by itself after {after}")
             } else {
-                format!("{label} ended while waiting for {provider} capacity until {after}; `lf run {issue}` starts the run again at it")
+                format!("{label} ended while waiting to retry {provider} until {after}; `lf run {issue}` starts the run again at it")
             };
         }
         (TaskExecutionState::Blocked, None) => {
@@ -554,7 +554,7 @@ mod tests {
             || true,
         );
         assert_eq!(waiting.state, TaskExecutionState::Waiting);
-        assert!(waiting.reason.contains("waiting for claude capacity until"));
+        assert!(waiting.reason.contains("waiting to retry claude until"));
 
         // A running step whose recovery names no move keeps its own reason.
         let mut running = snapshot(TaskExecutionState::Running);

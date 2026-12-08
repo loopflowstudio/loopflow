@@ -180,7 +180,7 @@ fn launch_captures_stderr() {
 
 #[test]
 fn model_unavailable_result_falls_through_or_stops_without_spending_quota() {
-    for (case, wait_for_capacity, fallbacks, expected_launches, stop) in [
+    for (case, waits_out_refusals, fallbacks, expected_launches, stop) in [
         (
             "fallback",
             true,
@@ -230,7 +230,7 @@ text = 'Fable 5 is currently unavailable. Switch to another model.' if failed el
             ..base_launch()
         };
         let process = ProcessConfig {
-            wait_for_capacity,
+            waits_out_refusals,
             ..base_process()
         };
         let result = run_agent(&launch, &process, HEADLESS).unwrap();
@@ -338,7 +338,7 @@ while read -r line; do :; done
             ..base_launch()
         };
         let process = ProcessConfig {
-            wait_for_capacity: true,
+            waits_out_refusals: true,
             ..base_process()
         };
         let result = run_agent(&launch, &process, HEADLESS).unwrap();

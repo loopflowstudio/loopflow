@@ -778,7 +778,7 @@ struct AtlasTerminalStrip: View {
                 if mode == .chat, let model { ChatLiveTailToggle(model: model) }
                 HStack(spacing: Spacing.xs) {
                     modeTab(.chat, "Chat", current: mode)
-                    modeTab(.tui, "Terminal", current: mode)
+                    modeTab(.tui, "TUI", current: mode)
                 }
                 .fixedSize()
             }

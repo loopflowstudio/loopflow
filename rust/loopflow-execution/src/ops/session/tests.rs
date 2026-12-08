@@ -1407,6 +1407,7 @@ fn resuming_an_ended_conversation_launches_its_provider_as_the_session() {
                     &super::current_summary(&store, &session.id).unwrap(),
                     false,
                     false,
+                    false,
                 ),
                 super::SessionResumeIntent::Resume
             );

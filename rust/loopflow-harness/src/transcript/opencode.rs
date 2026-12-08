@@ -375,6 +375,7 @@ mod tests {
         );
         assert_eq!(turn.receipt.usage["provider"], "opencode");
         assert_eq!(turn.receipt.usage["usage"]["cost_usd"], 0.02);
+        assert_eq!(turn.receipt.usage["usage"]["peak_input_tokens"], 1200);
     }
 
     #[test]

@@ -8,7 +8,8 @@
 //! clock per Session: Claude takes the message in its cross-session inbox,
 //! Codex as a turn its app-server starts, OpenCode and Pi as a turn their
 //! plugin or extension starts, and Antigravity as the opening turn of a
-//! replacement child in the same terminal.
+//! replacement child in the same terminal. A cold, large held thread can
+//! take its next turn in a replacement child on any harness.
 //! A conversation the server cannot reach hears it at its next boundary.
 //!
 //! Step lines are no wake: on the same readings the watcher sends each open
@@ -303,9 +304,7 @@ fn wake_idle(store: &SqliteStore, session: Option<&str>, terminals: Option<&Regi
     }
 }
 
-/// Deliver pending steers. A provider inbox takes them directly, while an
-/// Antigravity replacement takes them as its opening input and confirms them
-/// from its first PreInvocation.
+/// Deliver pending steers in place or as a held replacement's opening turn.
 fn wake(
     store: &SqliteStore,
     conversation: &IdleConversation,
@@ -316,8 +315,9 @@ fn wake(
         thread,
         reach,
         cwd,
-        pid,
+        held_terminal,
         chat,
+        ..
     } = conversation;
     let session = &adapter.session;
     if !chat {
@@ -327,25 +327,19 @@ fn wake(
         return Ok(());
     }
 
-    // A held Antigravity launch already takes the lock in session_runtime.
-    let _launch = if matches!(reach, Reach::Terminal(_)) {
-        None
-    } else {
-        let launch = loopflow_execution::ops::session::lock_session_process(session)?;
-        if store.pending_session_move(session)?.is_some() {
+    let _launch = loopflow_execution::ops::session::lock_session_process(session)?;
+    if store.pending_session_move(session)?.is_some() {
+        return Ok(());
+    }
+    if let (Some(terminals), Some(terminal)) = (terminals, held_terminal) {
+        if super::session_runtime::wake(store, conversation, terminals, terminal)? {
             return Ok(());
         }
-        Some(launch)
-    };
+    }
     // Connect before claiming, so an unreachable conversation keeps its
     // news for its next boundary.
     let (thread, reach) = match (reach, thread.as_deref()) {
-        (Reach::Terminal(terminal), _) => {
-            if let Some(terminals) = terminals {
-                super::session_runtime::wake(store, adapter, cwd, terminals, terminal, *pid)?;
-            }
-            return Ok(());
-        }
+        (Reach::Terminal(_), _) => return Ok(()),
         (Reach::AntigravityChat(socket), _) => {
             let mut stream = open_socket(socket)?;
             stream.shutdown(std::net::Shutdown::Write)?;

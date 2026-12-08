@@ -177,14 +177,15 @@ fn write_reading_in(
     write_usage_in(tx, id, &usage, reading["provider"].as_str())
 }
 
-/// Write changed usage from a later turn end, even if the turn's completion
-/// has not been recorded yet. Returns whether it wrote.
+/// Write changed usage from a later turn end, or fill a missing request peak
+/// when the same usage is read again. Returns whether it wrote.
 fn write_usage_in(
     tx: &Transaction<'_>,
     id: i64,
     usage: &RecordedUsage,
     provider: Option<&str>,
 ) -> StoreResult<bool> {
+    let count = |count: Option<u64>| count.map(|count| count as i64);
     let turn = tx.query_row(
         &format!("SELECT {} FROM turns t WHERE t.id=?1", turn_columns("t")),
         [id],
@@ -199,10 +200,29 @@ fn write_usage_in(
             return Ok(false);
         }
         if usage.observed_at == kept.observed_at {
-            return Err(conflict("usage reading", &turn.session_id, &turn.turn));
+            let mut enriched = kept.clone();
+            let mut incoming = usage.clone();
+            enriched.usage.peak_input_tokens = enriched
+                .usage
+                .peak_input_tokens
+                .or(incoming.usage.peak_input_tokens);
+            incoming.usage.peak_input_tokens = incoming
+                .usage
+                .peak_input_tokens
+                .or(enriched.usage.peak_input_tokens);
+            if enriched != incoming {
+                return Err(conflict("usage reading", &turn.session_id, &turn.turn));
+            }
+            if &enriched == kept {
+                return Ok(false);
+            }
+            tx.execute(
+                "UPDATE turns SET peak_input_tokens=?2 WHERE id=?1",
+                params![id, count(enriched.usage.peak_input_tokens)],
+            )?;
+            return Ok(true);
         }
     }
-    let count = |count: Option<u64>| count.map(|count| count as i64);
     let reading = &usage.usage;
     tx.execute(
         "UPDATE turns SET usage_at=?2,usage_final=?3,usage_partial=?4,input_tokens=?5,
@@ -371,6 +391,20 @@ impl SqliteStore {
             }
             stamp_transcript_origins(tx, id, id)
         });
+    }
+
+    /// Latest turn of the thread this input resumes, by provider time.
+    /// Transcript backfill can insert an older turn after its successors.
+    pub fn latest_input_thread_turn(&self, input: &str) -> StoreResult<Option<Turn>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut query = conn.prepare_cached(&format!(
+            "SELECT {} FROM session_inputs i CROSS JOIN history.turns t
+                 ON t.session_id=i.session_id AND t.provider_thread=i.provider_thread
+             WHERE i.receipt_key=?1
+             ORDER BY COALESCE(t.started_at,t.ended_at,t.usage_at) DESC,t.id DESC LIMIT 1",
+            turn_columns("t")
+        ))?;
+        query.query_row([input], read_turn).optional()?.transpose()
     }
 
     /// Record that `turn` of `thread` started at `at`.
@@ -1065,6 +1099,7 @@ mod tests {
             (running[0].started_at, running[0].ended_at),
             (Some(10), None)
         );
+        assert_eq!(running[0].peak_context(), None);
         assert_eq!(
             store
                 .recorded_turn_end("conversation", &thread, "turn")
@@ -1086,7 +1121,7 @@ mod tests {
             "turn",
             12,
             &json!({"status":"completed","context":{"first_request_tokens":3,
-                    "peak_request_tokens":3,"tool_results":1,"tool_output_tokens":5,
+                    "peak_request_tokens":210000,"tool_results":1,"tool_output_tokens":5,
                     "compactions":0,"compaction_tokens":null}}),
         );
         let ended = store.session_turns("conversation").unwrap();
@@ -1104,6 +1139,9 @@ mod tests {
         assert_eq!(usage.usage.model.as_deref(), Some("opus"));
         assert_eq!(turn.provider.as_deref(), Some("claude"));
         assert_eq!(turn.context.as_ref().unwrap().tool_output_tokens, 5);
+        let providers =
+            crate::session_record::project_provider_history(None, None, &[], &ended, &[]).unwrap();
+        assert_eq!(providers[0].usage.peak_input_tokens, Some(210_000));
         // Nothing of the turn is in Session history.
         let history: i64 = store
             .conn
@@ -1134,10 +1172,9 @@ mod tests {
                     "modelContextWindow":1000,"peakInputTokens":60
                 }),
             );
-        let usage = store.session_turns("conversation").unwrap()[0]
-            .usage
-            .clone()
-            .unwrap();
+        let turns = store.session_turns("conversation").unwrap();
+        let turn = &turns[0];
+        let usage = turn.usage.as_ref().unwrap();
         assert_eq!(usage.usage.total_input_tokens, Some(60));
         assert_eq!(usage.usage.cache_read_tokens, Some(30));
         assert_eq!(usage.usage.input_tokens, Some(30));
@@ -1145,6 +1182,41 @@ mod tests {
         assert_eq!(usage.usage.reasoning_tokens, Some(3));
         assert_eq!(usage.usage.context_window_tokens, Some(1000));
         assert!(!usage.partial);
+        assert_eq!(turn.peak_context(), Some(60));
+    }
+
+    #[test]
+    fn transcript_reread_fills_a_missing_peak_without_changing_other_usage() {
+        let (_home, store) = store();
+        let thread = "thread".into();
+        let write = |usage| {
+            store.record_turn_usage(
+                "conversation",
+                &thread,
+                "turn",
+                12,
+                &json!({"provider":"agy","final":true,"usage":usage}),
+            )
+        };
+        assert!(write(json!({"total_input_tokens":15,"output_tokens":5})));
+        assert!(write(
+            json!({"total_input_tokens":15,"output_tokens":5,"peak_input_tokens":8})
+        ));
+        assert!(!write(json!({"total_input_tokens":15,"output_tokens":5})));
+        assert_eq!(store.history.gap(), None);
+        assert!(!write(
+            json!({"total_input_tokens":15,"output_tokens":5,"peak_input_tokens":8})
+        ));
+        assert!(!write(
+            json!({"total_input_tokens":15,"output_tokens":5,"peak_input_tokens":9})
+        ));
+        assert!(store.history.gap().is_some());
+        let turns = store.session_turns("conversation").unwrap();
+        assert_eq!(turns[0].peak_context(), Some(8));
+        assert_eq!(
+            turns[0].usage.as_ref().unwrap().usage.total_input_tokens,
+            Some(15)
+        );
     }
 
     #[test]

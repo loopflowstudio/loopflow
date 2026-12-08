@@ -30,7 +30,9 @@ use loopflow_storage::work::task::{
     GithubPr, PrMergeMode, PrPresentation, PrPublication, Task, TaskEventKind, TaskPr, TaskPrId,
 };
 
-use loopflow_model::contract::{CiIncident, Landing, PullRequest, Workspace, WorkspaceList};
+use loopflow_model::contract::{
+    CiIncident, Landing, PullRequest, UnixSeconds, Workspace, WorkspaceList,
+};
 use loopflow_model::id::WorkId;
 use loopflow_storage::sqlite::machine_state::WorkspaceFacts;
 
@@ -102,7 +104,7 @@ pub(super) fn project(facts: WorkspaceFacts) -> anyhow::Result<Workspace> {
         landing,
         ci_incident,
         primary_run_id,
-        ended_at: workspace.ended_at,
+        ended_at: workspace.ended_at.map(UnixSeconds),
     })
 }
 

@@ -430,7 +430,7 @@ impl SqliteStore {
             .work_spend(id)?
             .machines
             .into_iter()
-            .filter_map(|row| row.cost_usd)
+            .filter_map(|row| row.usage.cost_usd)
             .reduce(|left, right| left + right))
     }
 

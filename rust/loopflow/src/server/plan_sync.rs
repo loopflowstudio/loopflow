@@ -1733,13 +1733,13 @@ mod tests {
                 next,
             )
             .unwrap();
-            let [first] = report.top_tasks.as_slice() else {
+            let [first] = report.top_works.as_slice() else {
                 panic!("one priced task: {report:?}")
             };
             assert_eq!(first.work_id.as_str(), measured.as_str());
-            assert_eq!(first.cost_usd, Some(3.0));
-            assert_eq!((report.priced_task_count, report.task_count), (1, 2));
-            assert_eq!(report.average_task_cost_usd, Some(3.0));
+            assert_eq!(first.usage.cost_usd, Some(3.0));
+            assert_eq!((report.priced_work_count, report.work_count), (1, 2));
+            assert_eq!(report.average_work_cost_usd, Some(3.0));
         }
         let detail = work_detail(&hub.path().unwrap(), repo, None, measured.as_str())
             .unwrap()
@@ -1751,7 +1751,7 @@ mod tests {
             .iter()
             .any(|value| value.synced_at.is_some()
                 && value.machine_id == rental_id
-                && value.cost_usd == Some(2.0)));
+                && value.usage.cost_usd == Some(2.0)));
         let personal = hub.work_spend(&WorkId::personal_root()).unwrap();
         assert_eq!(personal.machines.len(), 3);
         assert!(personal
@@ -1760,7 +1760,7 @@ mod tests {
             .any(|value| value.synced_at.is_some()
                 && value.machine_id == rental_id
                 && value.completeness == SpendCompleteness::Partial
-                && value.input_tokens == Some(20)));
+                && value.usage.input_tokens == Some(20)));
         assert_eq!(
             hub.work_cost(&WorkId::parse(measured.as_str()).unwrap())
                 .unwrap(),

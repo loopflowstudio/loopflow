@@ -661,10 +661,11 @@ fn work_step2_single_writer_acceptance() {
     let next_day = day.next_day().unwrap();
     let measured_work_id = WorkId::parse(measured_id).unwrap();
     let report = work::usage_report(Some(&measured_work_id), day, next_day).unwrap();
-    assert_eq!(report.top_tasks[0].work_id, measured_work_id);
+    assert_eq!(report.top_works[0].work_id, measured_work_id);
     assert_eq!(report.total_cost_usd, Some(3.0));
-    assert_eq!(report.average_task_cost_usd, Some(3.0));
-    assert_eq!(report.skills[0].tokens, 39);
+    assert_eq!(report.average_work_cost_usd, Some(3.0));
+    assert_eq!(report.skills[0].usage.input_tokens, Some(30));
+    assert_eq!(report.skills[0].usage.output_tokens, Some(9));
     assert_eq!(report.skills[0].fallbacks, None);
     let detail: WorkDetail =
         serde_json::from_str(&run(&["work", "get", root.as_str(), "--json"])).unwrap();
@@ -675,7 +676,7 @@ fn work_step2_single_writer_acceptance() {
         .iter()
         .any(|value| value.synced_at.is_some()
             && value.machine_id == rental_machine
-            && value.cost_usd == Some(2.0)));
+            && value.usage.cost_usd == Some(2.0)));
 
     run(&["config", "unset", "--work", "feature", "agent"]);
     assert_eq!(
@@ -859,14 +860,14 @@ fn config_matrix_joins_scoped_rollups_and_edits_the_same_route_in_a_terminal() {
 
     let scoped = json(&["config", "--work", id, "--json"]);
     assert_eq!(scoped["scope"], format!("Work ({id})"));
-    assert_eq!(scoped["usage"]["top_tasks"][0]["work_id"], id);
+    assert_eq!(scoped["usage"]["top_works"][0]["work_id"], id);
     let mut wire = scoped.clone();
     wire["routes"]
         .as_object_mut()
         .unwrap()
         .retain(|skill, _| skill == "aaa-matrix");
     wire["scope"] = "Work (00000000-0000-4000-8000-000000000004)".into();
-    wire["usage"]["top_tasks"][0]["work_id"] = "00000000-0000-4000-8000-000000000004".into();
+    wire["usage"]["top_works"][0]["work_id"] = "00000000-0000-4000-8000-000000000004".into();
     let expected: serde_json::Value = serde_json::from_str(include_str!(
         "../../../tests/fixtures/dto/config_matrix.json"
     ))
@@ -886,7 +887,7 @@ fn config_matrix_joins_scoped_rollups_and_edits_the_same_route_in_a_terminal() {
     );
     let table = read(&["config", "--work", id]);
     assert!(table.contains("retired-skill") && table.contains("Not in catalog"));
-    assert!(table.contains("Fallbacks") && table.contains("Avg/task: $2.50"));
+    assert!(table.contains("Fallbacks") && table.contains("Avg/Work: $2.50"));
     assert!(!table.contains("\x1b"));
     assert_eq!(
         json(&["config", "show", "--skill", "aaa-matrix", "--json"]),
@@ -964,7 +965,7 @@ fn config_matrix_joins_scoped_rollups_and_edits_the_same_route_in_a_terminal() {
         let cleared = explanation();
         assert_eq!(cleared["value"], "codex");
         assert_eq!(cleared["layers"][1]["value"]["kind"], "cleared");
-        beside("t", "Top tasks by spend");
+        beside("t", "Top Work by spend");
         beside("\rw", "Window: all");
         beside("s", "blank for repository");
         beside("*\r", "Scope: My Work");

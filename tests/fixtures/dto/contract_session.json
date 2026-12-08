@@ -22,7 +22,8 @@
       "usage": {
         "input_tokens": 136,
         "output_tokens": 24,
-        "cost_usd": null
+        "cost_usd": null,
+        "cached_input_tokens": 48
       },
       "run_id": "run_00000000000000000000000000000001",
       "run_step_id": "step_00000000000000000000000000000002",
@@ -46,7 +47,8 @@
       "usage": {
         "input_tokens": null,
         "output_tokens": null,
-        "cost_usd": null
+        "cost_usd": null,
+        "cached_input_tokens": null
       },
       "run_id": null,
       "run_step_id": null,

@@ -18,7 +18,7 @@ pub use run::{
     CheckpointReplyResult, ExternalWait, FlowSelector, FlowSource, ListedRun, Run, RunAdmitRequest,
     RunAdmitResult, RunList, RunState, RunStatus, RunStep, RunStepState, Stop,
 };
-pub use session::{Session, SessionStatus, Steer, SteerTarget, Usage, Viewers};
+pub use session::{Session, SessionStatus, Steer, SteerTarget, Viewers};
 pub use session_continuity::{
     ContinuitySeat, DraftText, SessionContinuity, SessionDraft, SessionDraftClaim,
     SessionReadingHandoff,
@@ -29,14 +29,14 @@ pub use session_transcript::{
     TranscriptItemChunk, TranscriptItemContent, TranscriptItemKey, TranscriptRequestSource,
     TranscriptRetention, TranscriptRetentionPolicy, TranscriptSession, TranscriptText,
     TranscriptToolEffect, TranscriptToolSubject, TranscriptToolSubjectKind, TranscriptTurn,
-    TranscriptTurnFact, TranscriptTurnState, TranscriptUsage, TranscriptWindow,
+    TranscriptTurnFact, TranscriptTurnState, TranscriptWindow,
 };
 pub use system::{
     ConfigExplain, ConfigLayer, ConfigLayerSource, ConfigValue, MachineReading,
     MachineReadingValue, SyncChannelStatus, SyncScope, SyncStatus,
 };
-pub use time::UnixSeconds;
-pub use usage::{SkillUsage, TaskSpend, UsageReport};
+pub use time::{ProviderTimestamp, UnixMillis, UnixSeconds};
+pub use usage::{SkillUsage, TokenUsage, UsageReport, WorkUsage};
 pub use work::{
     ChatBinding, Comment, DocBinding, MachineSpend, MemoryNote, Repository, Setting,
     SpendCompleteness, TrackerBinding, Work, WorkDetail, WorkEnd, WorkEndReason, WorkList,

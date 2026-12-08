@@ -392,6 +392,7 @@ pub fn spend(directory: &Path, address: &str, json: bool) -> Result<()> {
     }
     for value in spend.machines {
         let cost = value
+            .usage
             .cost_usd
             .map_or_else(|| "unpriced".to_owned(), |cost| format!("${cost:.2}"));
         let tokens = |count: Option<u64>| {
@@ -401,8 +402,8 @@ pub fn spend(directory: &Path, address: &str, json: bool) -> Result<()> {
             "{} · {:?} · {cost} · {} in / {} out",
             value.machine_id,
             value.completeness,
-            tokens(value.input_tokens),
-            tokens(value.output_tokens)
+            tokens(value.usage.input_tokens),
+            tokens(value.usage.output_tokens)
         );
     }
     Ok(())

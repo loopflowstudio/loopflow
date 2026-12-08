@@ -81,7 +81,7 @@ fn execution(
                     println!(
                         "{}: as of {}",
                         machine.label,
-                        loopflow_execution::output::format_time(at)
+                        loopflow_execution::output::format_time(at.0)
                     );
                     print_state(value, ready)?;
                 }

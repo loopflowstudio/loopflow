@@ -1,7 +1,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::UnixSeconds;
+use super::{TokenUsage, UnixSeconds};
 use crate::id::{
     AgentSessionId, LfSessionId, RunId, RunStepId, SteerId, SteerOriginId, TerminalId, WorkId,
     WorkspaceId,
@@ -33,7 +33,7 @@ pub struct Session {
     pub fallback_reason: Option<String>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub viewers: Option<Viewers>,
-    pub usage: Usage,
+    pub usage: TokenUsage,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -56,17 +56,6 @@ pub struct Viewers {
     pub size_owner: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct Usage {
-    #[serde(deserialize_with = "Option::deserialize")]
-    pub input_tokens: Option<u64>,
-    #[serde(deserialize_with = "Option::deserialize")]
-    pub output_tokens: Option<u64>,
-    #[serde(deserialize_with = "Option::deserialize")]
-    pub cost_usd: Option<f64>,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Steer {
@@ -77,7 +66,7 @@ pub struct Steer {
     pub target: Option<SteerTarget>,
     pub body: String,
     #[serde(deserialize_with = "Option::deserialize")]
-    pub retracted_at: Option<i64>,
+    pub retracted_at: Option<UnixSeconds>,
     pub retractable: bool,
     pub sentence: String,
     #[serde(deserialize_with = "strict_deliveries")]

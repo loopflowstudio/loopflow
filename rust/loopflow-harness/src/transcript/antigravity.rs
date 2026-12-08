@@ -69,16 +69,16 @@ pub(super) fn normalize<'a>(rows: impl Iterator<Item = Row<'a>>, mut turns: Turn
                     turns.tool(Some(&call), tool["name"].as_str(), tool["args"].clone());
                     pending.push_back(call);
                 }
-                let count = |key: &str| row[key].as_u64().unwrap_or(0);
+                let count = |key: &str| row[key].as_u64();
                 calls.add(
                     &mut turns,
                     "agy",
                     [
                         count("input_tokens"),
                         count("cache_read_tokens"),
-                        0,
+                        None,
                         count("output_tokens"),
-                        0,
+                        None,
                     ],
                     None,
                     row["model"].as_str(),

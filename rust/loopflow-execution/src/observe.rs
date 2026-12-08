@@ -317,7 +317,7 @@ pub(crate) const TRANSCRIPT_HINTED: Duration = Duration::from_millis(250);
 /// How long an unheld observation entry stays cached before eviction.
 const UNHELD_TTL: Duration = Duration::from_secs(300);
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 pub(crate) struct TranscriptTail {
     pub page: Result<RawTranscriptPage, TranscriptProblem>,
     // Stateless file cursors check their own committed tail. A held reader

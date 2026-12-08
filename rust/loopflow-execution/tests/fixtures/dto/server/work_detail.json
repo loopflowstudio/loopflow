@@ -68,10 +68,13 @@
         {
           "machine_id": "home_00000000000000000000000000000002",
           "completeness": "unavailable",
-          "input_tokens": null,
-          "output_tokens": null,
-          "cost_usd": null,
-          "synced_at": null
+          "synced_at": null,
+          "usage": {
+            "input_tokens": null,
+            "cached_input_tokens": null,
+            "output_tokens": null,
+            "cost_usd": null
+          }
         }
       ]
     }

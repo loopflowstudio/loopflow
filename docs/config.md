@@ -18,7 +18,7 @@ lf config --global --window 7d # My Work across repositories, last seven UTC day
 
 ```text
 Scope: Repository (loopflow)   Window: 30d
-Total: $142.80   Avg/task: $4.46   Priced tasks: 32/34
+Total: $142.80   Avg/Work: $4.46   Priced Work: 32/34
 Skill             Agent          Source        Turns   Tokens    Spend   Share  Fallbacks
 commit-message    claude:haiku   Synced Work     190   400000    $0.85    0.6%          0
 concept-review    claude:opus    Shared project   61  2700000   $24.90   17.4%          1
@@ -28,13 +28,13 @@ implement         codex          Shared project  312 14200000   $64.10   44.9%  
 
 Bare `lf config` pairs each Skill's effective agent and winning layer with its
 usage from `usage_daily_rollups` — per-Skill turns, tokens, spend, share, and
-fallback counts, plus total spend, average spend per Task, and the top-10 Tasks
+fallback counts, plus total spend, average spend per Work, and the ten highest-spend Works
 in the selected window (`7d`, `30d`, or `all`).
 
 - **Interactive edits in place:** use the arrow keys to select a Skill, then
   press `Enter` to set its agent at the current scope, `u` to clear it, or `x`
   to explain its route. Clearing records a tombstone so the Skill inherits
-  from the next layer. Press `t` for the top Tasks by spend, `w` to cycle the
+  from the next layer. Press `t` for the top Work by spend, `w` to cycle the
   window, and `s` to enter a Work selector (`*` for My Work, blank for the
   repository). Press `q` to quit.
 - **Deterministic non-TTY and JSON output:** when stdout/stdin is not a TTY,

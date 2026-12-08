@@ -1,7 +1,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::TranscriptItemKey;
+use super::{TranscriptItemKey, UnixMillis};
 use crate::id::LfSessionId;
 
 /// One install, independently of its connection to the owning Machine.
@@ -19,7 +19,7 @@ pub struct SessionDraft {
     pub holder: ContinuitySeat,
     pub char_count: u32,
     /// Unix time in milliseconds.
-    pub updated_at: i64,
+    pub updated_at: UnixMillis,
     /// Opaque identity of this saved draft at this holder.
     pub revision: String,
 }
@@ -30,7 +30,7 @@ pub struct SessionReadingHandoff {
     pub from: ContinuitySeat,
     pub last_read_key: TranscriptItemKey,
     /// Unix time in milliseconds.
-    pub handed_off_at: i64,
+    pub handed_off_at: UnixMillis,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

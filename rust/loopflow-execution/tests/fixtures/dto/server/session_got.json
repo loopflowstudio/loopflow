@@ -23,6 +23,7 @@
     },
     "usage": {
       "input_tokens": 182400,
+      "cached_input_tokens": 140000,
       "output_tokens": 9150,
       "cost_usd": null
     },

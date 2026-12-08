@@ -1,6 +1,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use super::UnixSeconds;
 use super::{Checkpoint, RunStatus, SessionStatus, Workspace};
 use crate::id::WorkId;
 
@@ -8,7 +9,7 @@ use crate::id::WorkId;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MachineState {
-    pub observed_at: i64,
+    pub observed_at: UnixSeconds,
     pub works: Vec<WorkExecution>,
     pub unbound_workspaces: Vec<Workspace>,
     pub unbound_sessions: Vec<SessionStatus>,
@@ -54,6 +55,6 @@ pub enum WorkExecutionStatus {
 pub struct ProviderLimit {
     pub provider: String,
     pub reason: String,
-    pub retry_at: i64,
+    pub retry_at: UnixSeconds,
     pub sentence: String,
 }

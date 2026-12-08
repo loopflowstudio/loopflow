@@ -2,6 +2,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::UnixSeconds;
 use crate::durable::MachineId;
 use crate::id::WorkId;
 
@@ -24,12 +25,12 @@ pub enum MachineReadingValue<T> {
         value: T,
     },
     Cached {
-        at: i64,
+        at: UnixSeconds,
         value: T,
     },
     Unreachable {
         #[serde(deserialize_with = "Option::deserialize")]
-        last_seen_at: Option<i64>,
+        last_seen_at: Option<UnixSeconds>,
         reason: String,
     },
 }

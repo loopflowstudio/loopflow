@@ -155,9 +155,16 @@ fn work_show_matches_work_get_without_local_history() {
         panic!("one answering Machine");
     };
     assert_eq!(machine["completeness"], "unavailable");
-    for field in ["synced_at", "input_tokens", "output_tokens", "cost_usd"] {
-        assert_eq!(machine.get(field), Some(&Value::Null));
-    }
+    assert_eq!(machine.get("synced_at"), Some(&Value::Null));
+    assert_eq!(
+        machine["usage"],
+        json!({
+            "input_tokens": null,
+            "cached_input_tokens": null,
+            "output_tokens": null,
+            "cost_usd": null
+        })
+    );
     let error = peer.request(operation("missing")).unwrap_err();
     assert_eq!(
         error.downcast_ref::<Error>().unwrap().code,

@@ -10,9 +10,10 @@ use loopflow_harness::transcript::{
 };
 use loopflow_harness::HarnessKind;
 use loopflow_model::contract::{
-    SessionTranscriptPage, TranscriptContent, TranscriptConversation, TranscriptItemChunk,
-    TranscriptItemContent, TranscriptRetention, TranscriptRetentionPolicy, TranscriptSession,
-    TranscriptTurn, TranscriptTurnFact, TranscriptTurnState, TranscriptWindow,
+    ProviderTimestamp, SessionTranscriptPage, TranscriptContent, TranscriptConversation,
+    TranscriptItemChunk, TranscriptItemContent, TranscriptRetention, TranscriptRetentionPolicy,
+    TranscriptSession, TranscriptTurn, TranscriptTurnFact, TranscriptTurnState, TranscriptWindow,
+    UnixSeconds,
 };
 use loopflow_model::id::AgentSessionId;
 use loopflow_storage::session::LfSession;
@@ -153,7 +154,7 @@ impl<'a> Session<'a> {
                 interactive: self.record.interactive,
                 title: label(&self.record.title),
                 skill: self.record.skill.as_deref().map(label),
-                ended_at: crate::ops::session::ended_at(self.store, &self.record)?,
+                ended_at: crate::ops::session::ended_at(self.store, &self.record)?.map(UnixSeconds),
             },
             conversation,
         })
@@ -243,7 +244,7 @@ impl<'a> Session<'a> {
                     mut window,
                     mut turns,
                 } = page;
-                let retention = conversation.retention(window.last_written_at);
+                let retention = conversation.retention(window.last_written_at.map(|at| at.0));
                 window.source_gen = conversation.source_gen(&window.source_gen, epoch);
                 conversation.wrap(&mut window.older, epoch);
                 window.older = window.older.or(previous);
@@ -276,6 +277,7 @@ impl<'a> Session<'a> {
                         (Ok(Located::Gone(gap)), Some(harness)) => {
                             let expired_at = retention
                                 .expires_after
+                                .map(|at| at.0)
                                 .filter(|at| at.checked_add(1).is_some_and(observe::deadline));
                             gone(harness, gap, expired_at)
                         }
@@ -318,7 +320,7 @@ impl<'a> Session<'a> {
                 } else {
                     TranscriptTurnState::Ended
                 };
-                turn.ended_at = rfc3339(at);
+                turn.ended_at = rfc3339(at).map(ProviderTimestamp);
             }
         }
         Ok(())
@@ -431,7 +433,7 @@ impl Conversation {
                     }
                 }
             },
-            expires_after,
+            expires_after: expires_after.map(UnixSeconds),
         }
     }
 
@@ -485,8 +487,8 @@ fn page_facts(
     for turn in turns[..end].iter().rev().take(PAGE_ITEMS) {
         let fact = TranscriptTurnFact {
             turn: label(&turn.turn),
-            started_at: turn.started_at,
-            settled_at: turn.settled_at,
+            started_at: turn.started_at.map(UnixSeconds),
+            settled_at: turn.settled_at.map(UnixSeconds),
             status: turn.status.as_deref().map(label),
         };
         let bytes = serde_json::to_vec(&fact)?.len() + 1;

@@ -1,6 +1,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use super::UnixSeconds;
 use crate::delivery::{PrLandingState, PrPhase};
 use crate::id::{LandingId, PullRequestId, RunId, WorkId, WorkspaceId};
 
@@ -35,7 +36,7 @@ pub struct Workspace {
     #[serde(deserialize_with = "Option::deserialize")]
     pub primary_run_id: Option<RunId>,
     #[serde(deserialize_with = "Option::deserialize")]
-    pub ended_at: Option<i64>,
+    pub ended_at: Option<UnixSeconds>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

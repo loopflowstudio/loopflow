@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use loopflow_model::contract::{
-    CheckpointParty, MachineState, ProviderLimit, RunState, RunStatus, SessionStatus,
+    CheckpointParty, MachineState, ProviderLimit, RunState, RunStatus, SessionStatus, UnixSeconds,
     WorkExecution, WorkExecutionStatus,
 };
 use loopflow_model::delivery::PrLandingState;
@@ -72,7 +72,7 @@ pub fn machine_state(store: &SqliteStore) -> anyhow::Result<MachineState> {
         })
         .collect::<anyhow::Result<_>>()?;
     Ok(MachineState {
-        observed_at,
+        observed_at: UnixSeconds(observed_at),
         works,
         unbound_workspaces: facts
             .unbound_workspaces
@@ -93,7 +93,7 @@ pub fn machine_state(store: &SqliteStore) -> anyhow::Result<MachineState> {
                 ),
                 provider: wait.provider,
                 reason: wait.reason,
-                retry_at: wait.retry_at,
+                retry_at: UnixSeconds(wait.retry_at),
             })
             .collect(),
     })

@@ -13,7 +13,7 @@ use super::{
 };
 use crate::transcript::{normalize, pi, Position, Record, Row};
 use crate::HarnessKind;
-use loopflow_model::contract::{TranscriptText, TranscriptWindow};
+use loopflow_model::contract::{TranscriptText, TranscriptWindow, UnixSeconds};
 
 const BLOCK: u64 = 128 * 1024;
 const MAX_WINDOW: u64 = 8 * 1024 * 1024;
@@ -189,7 +189,7 @@ impl Lines {
         TranscriptWindow {
             trailing_partial: self.partial,
             source_bytes: Some(self.metadata.len()),
-            last_written_at: Some(self.metadata.mtime()),
+            last_written_at: Some(UnixSeconds(self.metadata.mtime())),
             source_gen: String::new(),
             older: None,
         }

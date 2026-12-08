@@ -19,8 +19,9 @@ struct AtlasStoreTests {
         let task = try #require(snapshot.machines[laptop]?.state?.works.first?.workId)
         let studioState = try #require(snapshot.machines[studio]?.state)
 
-        let store = AtlasStore(transport: fixture, directory: directory)
+        let store = AtlasStore(transport: fixture, directory: directory, localMachineId: laptop)
         #expect(await fixture.callCount == 0)
+        #expect(store.localMachineId == laptop)
         #expect(store.projection.entries(.all).count == 250)
         #expect(store.projection.entries(.all).first?.work.title == "My Work")
         #expect(store.projection.ancestors(of: task).map(\.title) == ["Delivery", "Studio", "My Work"])

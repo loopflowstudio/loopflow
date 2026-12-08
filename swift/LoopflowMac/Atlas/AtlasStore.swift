@@ -27,6 +27,8 @@ final class AtlasStore {
     private var pendingOpen: [WorkId: OpenChange] = [:]
     private var projectionGeneration = 0
     private(set) var navigationGeneration = 0
+    @ObservationIgnored private var promptNavigation: Int?
+    var isPromptJump: Bool { promptNavigation == navigationGeneration }
     private(set) var searchRequest = 0
     let switcher = MRUSwitcherController()
     @ObservationIgnored private var visitFocus: AtlasVisit.Focus?
@@ -64,9 +66,10 @@ final class AtlasStore {
         }
     }
 
-    init(transport: any AtlasTransport, directory: URL = WorkCache.homeDirectory,
+    init(transport: any AtlasTransport, directory: URL = WorkCache.homeDirectory, localMachineId: String? = nil,
          attentionNotifications: AttentionNotificationService? = nil) {
         self.transport = transport
+        self.localMachineId = localMachineId
         self.attentionNotifications = attentionNotifications
         cache = AtlasSnapshotCache(directory: directory)
         preferencesStore = DesktopPreferencesStore(directory: directory)
@@ -95,7 +98,7 @@ final class AtlasStore {
     }
 
     private func identifyLocalMachine() async {
-        localMachineId = try? await transport.localMachine()
+        if let id = try? await transport.localMachine() { localMachineId = id }
     }
 
     var sidebarEntries: [AtlasTreeProjection.SidebarEntry] {
@@ -294,6 +297,7 @@ final class AtlasStore {
         case .stopped: .page
         }
         show(.page(.work(next)), focus: focus)
+        if case .prompt = signal.value { promptNavigation = navigationGeneration }
     }
 
     func observeProgramStatuses(_ statuses: [AtlasTreeProjection.SessionAddress: ProgramStatusState]) async {

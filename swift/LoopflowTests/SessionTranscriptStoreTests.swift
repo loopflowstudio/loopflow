@@ -172,6 +172,30 @@ struct SessionTranscriptStoreTests {
         #expect(writes.withLock { $0 } == [id])
     }
 
+    @Test func resolvingTheLocalMachineClearsWakingWithoutLosingAHeldDraft() async throws {
+        let (transcript, pages) = AsyncThrowingStream<Data, any Error>.makeStream()
+        let store = makeStore(registry(subscribe: { _ in
+            LineSubscription(lines: transcript, checkpoint: { _ in }, cancel: {}, unreadable: { nil })
+        }))
+        let host = UUID()
+        store.activate(host, remote: true)
+        defer { store.deactivate(host); pages.finish() }
+        #expect(store.model.awaitingFirstLive != nil)
+        store.model.draft = "Keep this draft"
+        await store.model.submit { _, _, _ in
+            Issue.record("Learning the local Machine is not a fresh transcript answer")
+            throw RegistryQueryError("Unexpected steer")
+        }
+        #expect(store.model.submissions.first?.state == .held)
+
+        store.activate(host, remote: false)
+        #expect(store.model.awaitingFirstLive == nil)
+        #expect(store.model.submissions.isEmpty)
+        #expect(store.model.draft == "Keep this draft")
+        store.retry()
+        #expect(store.model.awaitingFirstLive == nil)
+    }
+
     @Test func unboundPeerSteerUsesTheResolvedLocalRepository() async throws {
         let receipt = try loadFixtureData("task_steer_receipt.json")
         let query = registry(change: { write, id in

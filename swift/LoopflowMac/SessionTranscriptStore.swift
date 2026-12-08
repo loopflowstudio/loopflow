@@ -227,6 +227,7 @@ final class SessionTranscriptStore {
 
     func activate(_ host: UUID, as presentation: Presentation = .chat, remote: Bool = false) {
         let wasMounted = mounted
+        if self.remote, !remote { model.stopWaitingForMachine() }
         self.remote = remote
         hosts[host] = presentation
         if !wasMounted {

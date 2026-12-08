@@ -67,6 +67,8 @@ final class AtlasTerminalDeckStore {
         }
     }
 
+    func existingWorkspace(for selection: AtlasSelection) -> SessionsWorkspace? { workspaces[selection] }
+
     func workspace(for selection: AtlasSelection, title: String, sessions: [AtlasTreeProjection.SessionAddress]) -> SessionsWorkspace? {
         let panes = sessions.map { PaneState(id: $0.paneId, content: .session(id: $0.id)) }
         guard let first = panes.first else { return nil }
@@ -94,8 +96,13 @@ final class AtlasTerminalDeckStore {
         }
     }
 
-    fileprivate func trackProgramStatus(_ address: Address) {
-        statusSurfaces[address] = surfaces.programStatus(for: address.terminal)
+    func waitingInTerminal(for address: AtlasTreeProjection.SessionAddress) -> String? {
+        guard let report = statusSurfaces[address]?.snapshot.summary, report.state == .blocked else { return nil }
+        return report.displayText
+    }
+
+    func trackProgramStatus(_ surface: ProgramStatusSurface, for address: AtlasTreeProjection.SessionAddress) {
+        statusSurfaces[address] = surface
     }
 
     func retain(_ sessions: Set<AtlasTreeProjection.SessionAddress>) {
@@ -125,7 +132,8 @@ struct AtlasSessionPresentation {
     }
     var showsTerminal: Bool { mode == .tui && canOpenTerminal }
     var isEndedHeadless: Bool { ended && interactive == false }
-    var hasEditableChatComposer: Bool { !showsTerminal && transcript != nil && !isEndedHeadless }
+    // Chat owns the composer before the async transcript cache read finishes.
+    var ownsChatComposer: Bool { !showsTerminal && !isEndedHeadless }
 }
 
 struct AtlasPage: View {
@@ -136,11 +144,12 @@ struct AtlasPage: View {
 
     @State private var readings: [Address: Session] = [:]
     @State private var errors: [Address: String] = [:]
-    @State private var workspace: SessionsWorkspace?
     @State private var layout: AtlasPageLayout = .both
     @State private var pendingTerminalFocus: Address?
     @State private var wantsPageFocus = false
     @State private var dropHost = UUID()
+
+    private var workspace: SessionsWorkspace? { deck.existingWorkspace(for: selection) }
 
     var body: some View {
         let candidates = store.projection.chatSessions(for: selection)
@@ -154,8 +163,9 @@ struct AtlasPage: View {
         let multiplexer = workspace?.multiplexer
         let focused = sessions.first { $0.paneId == multiplexer?.focusedPaneId } ?? sessions.first
         let editable = sessions.filter { address in
-            guard layout != .page, let multiplexer, let pane = multiplexer.layout.pane(for: address.paneId) else { return false }
-            return multiplexer.isVisible(pane) && presentations[address]?.hasEditableChatComposer == true
+            guard layout != .page, presentations[address]?.ownsChatComposer == true else { return false }
+            guard let multiplexer else { return true }
+            return multiplexer.layout.pane(for: address.paneId).map(multiplexer.isVisible) == true
         }
         let composer = store.composer(for: selection)
         let chatDropTarget = editable.first { $0 == focused } ?? editable.first
@@ -213,8 +223,11 @@ struct AtlasPage: View {
             errors = errors.filter { current.contains($0.key) }
         }
         .onChange(of: sessions, initial: true) { _, current in
-            workspace = deck.workspace(for: selection, title: store.projection.title(for: selection), sessions: current)
-            restoreTerminalFocus(in: current)
+            _ = deck.workspace(for: selection, title: store.projection.title(for: selection), sessions: current)
+            restoreTerminalFocus(using: presentations)
+        }
+        .onChange(of: pendingTerminalFocus.flatMap { presentations[$0]?.canOpenTerminal }) {
+            restoreTerminalFocus(using: presentations)
         }
         .onChange(of: composerFocus, initial: true) { _, address in
             if let address { workspace?.multiplexer.setFocusedPane(address.paneId) }
@@ -230,19 +243,27 @@ struct AtlasPage: View {
             if focus == .page, layout == .terminal { layout = .both }
             if case .terminal(let address) = focus {
                 pendingTerminalFocus = address
-                restoreTerminalFocus(in: sessions)
+                restoreTerminalFocus(using: presentations)
             } else {
                 pendingTerminalFocus = nil
             }
         }
     }
 
-    private func restoreTerminalFocus(in sessions: [Address]) {
-        guard let address = pendingTerminalFocus, sessions.contains(address), let workspace else { return }
-        pendingTerminalFocus = nil
+    private func restoreTerminalFocus(using presentations: [Address: AtlasSessionPresentation]) {
+        guard let address = pendingTerminalFocus, let presentation = presentations[address], let workspace,
+              store.restoringVisit.focus == .terminal(address),
+              workspace.multiplexer.layout.pane(for: address.paneId) != nil else { return }
         if layout == .page { layout = .both }
         workspace.multiplexer.setFocusedPane(address.paneId)
-        if deck.presentation(for: address, reading: readings[address], in: store.projection)?.showsTerminal == true {
+        let openPrompt = store.isPromptJump && deck.waitingInTerminal(for: address) != nil
+        if openPrompt {
+            // Focus restoration may run before the first interactive Session reading.
+            guard presentation.canOpenTerminal else { return }
+            deck.setMode(.tui, for: address, model: presentation.transcript?.model)
+        }
+        pendingTerminalFocus = nil
+        if openPrompt || presentation.showsTerminal {
             workspace.surfaces.focus(address.terminal)
         }
     }
@@ -425,6 +446,9 @@ private struct AtlasSessionPane: View {
                     .onChange(of: visibility, initial: true) {
                         transcript.activate(chatHost, as: visibility, remote: remote)
                     }
+                    .onChange(of: remote) {
+                        transcript.activate(chatHost, as: visibility, remote: remote)
+                    }
                     .onDisappear { transcript.deactivate(chatHost) }
                     .id(key)
             }
@@ -571,7 +595,8 @@ private struct AtlasSessionPane: View {
                 modelSwitcher: switcher,
                 checkpointReply: reply,
                 forkTurn: fork
-            ), referencePrefixes: prefixes, showsComposer: !presentation.isEndedHeadless, checkpoint: checkpoint,
+            ), waitingInTerminal: deck.waitingInTerminal(for: address), referencePrefixes: prefixes,
+                showsComposer: !presentation.isEndedHeadless, checkpoint: checkpoint,
                 checkpointShortcuts: focused)
             .environment(\.extendsDiffSelection, { NSEvent.modifierFlags.contains(.shift) })
         }
@@ -639,7 +664,13 @@ private struct AtlasSessionPane: View {
             if let attachment {
                 GhosttyTerminalView(workingDirectory: attachment.workingDirectory, argv: attachment.argv,
                     terminal: address.terminal, surfacePool: workspace.surfaces, isFocused: terminalFocused,
-                    onSurfaceCreated: { Task { deck.trackProgramStatus(address) } },
+                    onSurfaceCreated: {
+                        Task {
+                            if let status = deck.surfaces.programStatus(for: address.terminal) {
+                                deck.trackProgramStatus(status, for: address)
+                            }
+                        }
+                    },
                     onSurfaceFailed: { message = $0 }, onFocus: { focus(true) })
                     .padding(PaneGeometry.inset)
             } else if readingAttachment {

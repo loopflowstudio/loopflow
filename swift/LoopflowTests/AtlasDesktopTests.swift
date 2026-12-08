@@ -89,20 +89,11 @@ struct AtlasDesktopTests {
             window.contentView = host
             defer { window.contentView = nil }
 
-            func shows(_ label: String, in element: NSObject) -> Bool {
-                for name in ["accessibilityLabel", "accessibilityValue"] where element.responds(to: NSSelectorFromString(name)) {
-                    if element.value(forKey: name) as? String == label { return true }
-                }
-                guard element.responds(to: NSSelectorFromString("accessibilityChildren")),
-                      let children = element.value(forKey: "accessibilityChildren") as? [NSObject] else { return false }
-                return children.contains { shows(label, in: $0) }
-            }
-
-            func waitForProof(_ label: String) async throws {
+            @MainActor func waitForProof(_ label: String) async throws {
                 try await eventually(label, timeout: .seconds(5)) {
                     window.layoutIfNeeded()
                     host.displayIfNeeded()
-                    return shows(label, in: host)
+                    return showsAXText(label, in: host)
                 }
             }
 
@@ -407,7 +398,7 @@ struct AtlasDesktopTests {
             let initial = try #require(deck.presentation(for: address, reading: reading, in: store.projection))
 
             #expect(initial.canOpenTerminal)
-            #expect(initial.hasEditableChatComposer)
+            #expect(initial.ownsChatComposer)
             #expect(!initial.showsTerminal)
             let calls = await fixture.attachmentCalls
             #expect(try await deck.attachment(for: address, from: store) == nil)
@@ -416,7 +407,7 @@ struct AtlasDesktopTests {
             deck.setMode(.tui, for: address, model: transcript.model)
             let terminal = try #require(deck.presentation(for: address, reading: reading, in: store.projection))
             #expect(terminal.showsTerminal)
-            #expect(!terminal.hasEditableChatComposer)
+            #expect(!terminal.ownsChatComposer)
             let attachment = try #require(try await deck.attachment(for: address, from: store))
             #expect(await fixture.attachmentCalls == calls + 1)
 
@@ -427,6 +418,112 @@ struct AtlasDesktopTests {
             #expect(try await deck.attachment(for: address, from: store)?.argv == attachment.argv)
             #expect(await fixture.attachmentCalls == calls + 1)
         }
+    }
+
+    @Test func workPageReservesTheComposerForChatBeforeItsTranscriptOpens() async throws {
+        try await withFixture { store, fixture in
+            let work = try #require(await fixture.snapshot().machines.values.first { $0.label == "Studio Mac" }?.state?.works.first?.workId)
+            let selection = AtlasSelection.work(work)
+            let sessions = store.projection.chatSessions(for: selection)
+            let address = try #require(sessions.first)
+            let deck = AtlasTerminalDeckStore()
+            let page = AtlasPage(store: store, selection: selection, deck: deck)
+
+            #expect(deck.existingWorkspace(for: selection) == nil)
+            #expect(deck.presentation(for: address, reading: nil, in: store.projection)?.transcript == nil)
+            #expect(throws: (any Error).self) { try page.inspect().find(AtlasInputLineView.self) }
+
+            let workspace = try #require(deck.workspace(for: selection, title: "Review", sessions: sessions))
+            #expect(throws: (any Error).self) { try page.inspect().find(AtlasInputLineView.self) }
+            workspace.setCollapsed(paneId: workspace.multiplexer.focusedPaneId, collapsed: true)
+            _ = try page.inspect().find(AtlasInputLineView.self)
+            #expect(await fixture.callCount == 0)
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func retainedPromptIsVisibleInChatAndOnlyNeedsMeOpensTheTerminal() async throws {
+        try await withLiveFixture { store, fixture in
+            let studio = try #require(store.machines.first { $0.value.label == "Studio Mac" }?.key)
+            let address = AtlasTreeProjection.SessionAddress(machine: studio, id: "session_atlas_fixture")
+            let work = try #require(store.projection.work(for: address))
+            let reply = try #require(store.projection.attentionOrder.first)
+            let selection = AtlasSelection.work(work)
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let transcripts = SessionTranscriptRegistry(directory: directory)
+            let query = RegistryQuery(serve: { read in
+                guard case .sessionTranscript(let id, _, _, _) = read else { throw RegistryQueryError("No fixture for \(read)") }
+                return ReadOutput(#"""
+                    {"session_id":"\#(id)","session":{"interactive":true,"title":"Review","skill":null,
+                    "ended_at":null,"harness":null,"model":null,"model_switch":null},"conversation":null}
+                    """#)
+            }) { _, _ in throw RegistryQueryError("Unexpected CLI invocation") }
+            let deck = AtlasTerminalDeckStore(query: query, transcripts: transcripts)
+            let transcript = await transcripts.open(deck.transcriptKey(for: address, in: store.projection),
+                                                    directory: "/", query: query)
+            // The offscreen window is covered. Keep a drawable host so the
+            // transcript projects its fresh reading into the shared model.
+            let transcriptHost = UUID()
+            transcript.activate(transcriptHost, as: .terminal, remote: true)
+            defer { transcript.deactivate(transcriptHost) }
+            try await awaitAtlasChange { transcript.model.lastReadSucceeded }
+            let status = ProgramStatusSurface()
+            defer { status.close() }
+            let prompt = ProgramStatusReport(state: .blocked, id: nil, kind: .question, progress: nil,
+                                             app: nil, title: nil, msg: "Approve this command?")
+            _ = deck.workspace(for: selection, title: "Review", sessions: [address])
+            deck.trackProgramStatus(status, for: address)
+            status.receive(.report(prompt), incarnation: status.incarnation)
+
+            NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+            let host = NSHostingView(rootView: AtlasView(store: store, deck: deck))
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 720),
+                                  styleMask: .borderless, backing: .buffered, defer: false)
+            window.contentView = host
+            defer { window.contentView = nil }
+
+            store.show(.page(selection), focus: .terminal(address))
+            try await eventually("Chat shows the retained terminal prompt", timeout: .seconds(5), showing: {
+                "blocked text: \(deck.waitingInTerminal(for: address) ?? "none"), fresh transcript: \(transcript.model.lastReadSucceeded)"
+            }) {
+                window.layoutIfNeeded()
+                host.displayIfNeeded()
+                return showsAXText("Waiting in terminal", in: host) && showsAXText(prompt.displayText, in: host)
+            }
+            try await awaitAtlasChange { store.projection.attention[work]?.first?.value == .prompt(session: address) }
+            store.show(.page(.work(reply)))
+            try await awaitAtlasChange { deck.existingWorkspace(for: .work(reply)) != nil }
+            store.step(.back)
+            #expect(store.restoringVisit.focus == .terminal(address))
+            try await eventually("history returns to Chat", timeout: .seconds(5)) {
+                window.layoutIfNeeded()
+                return showsAXText("Waiting in terminal", in: host)
+            }
+            #expect(deck.mode(for: address) == .chat)
+            #expect(await fixture.attachmentCalls == 0)
+
+            // Do not launch a fixture PTY. The terminal subtree must request it.
+            let unavailable = ServerError(code: "unavailable", message: "Fixture terminal", data: .null)
+            await fixture.failAttachments([unavailable, unavailable])
+            store.step(.forward)
+            store.jumpToAttention()
+            #expect(store.canvas == .page(selection))
+            try await awaitAtlasChange { deck.mode(for: address) == .tui }
+            try await eventually("Terminal requests the attachment", timeout: .seconds(5)) {
+                window.layoutIfNeeded()
+                return showsAXText("Fixture terminal", in: host)
+            }
+        }
+    }
+
+    private func showsAXText(_ label: String, in element: NSObject) -> Bool {
+        for name in ["accessibilityLabel", "accessibilityValue"] where element.responds(to: NSSelectorFromString(name)) {
+            if element.value(forKey: name) as? String == label { return true }
+        }
+        guard element.responds(to: NSSelectorFromString("accessibilityChildren")),
+              let children = element.value(forKey: "accessibilityChildren") as? [NSObject] else { return false }
+        return children.contains { showsAXText(label, in: $0) }
     }
 
     @Test func routingUsesPositionalProvenanceAndRendersProducerSpend() async throws {

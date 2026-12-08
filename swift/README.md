@@ -25,9 +25,9 @@ then subscribes to `work.tree` and `machines.state`. The tree projection indexes
 the Machines watching each Work. `AtlasStore` overlays pending Open and Close
 requests until the owning Machine reports back.
 
-Each Page keeps its composer across navigation; when a visible Chat pane hosts
-an editable composer (with no bottom receipt active), the duplicate bottom input
-line hides. The window's `AtlasTerminalDeckStore` owns pane layouts,
+Each Page keeps its composer across navigation. A visible, editable Chat pane
+owns the composer even while its transcript opens, so the bottom input line
+stays hidden unless a receipt is active. The window's `AtlasTerminalDeckStore` owns pane layouts,
 window-transient Chat/Terminal view mode (defaulting to Chat with lazy Ghostty
 surface creation on first switch to Terminal), `SessionTranscriptStore` and
 `ReviewComments` retention, and shared Ghostty surfaces. `AtlasTransport` also

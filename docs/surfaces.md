@@ -206,7 +206,8 @@ require that Machine become available again when it reports live.
 - **Needs me.** Click **N need me** to visit replies first, then mounted
   terminal prompts, then stopped Work. Each jump focuses the relevant pane or
   composer. Only live reports count. Terminal prompts appear once this window
-  has mounted the terminal.
+  has mounted the terminal. Jumping to one opens its Terminal, even if you
+  switched back to Chat.
 - **Visit history.** Back and Forward restore the pane and scroll position.
   Two-finger horizontal swipes also navigate history. Web views keep their
   gestures, as do native panes with room to scroll in that direction.

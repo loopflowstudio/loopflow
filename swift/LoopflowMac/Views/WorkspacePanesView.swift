@@ -1301,6 +1301,7 @@ struct SessionPaneView: View {
             ), session: hostSession, waitingInTerminal: report?.state == .blocked ? report?.displayText : nil,
                 referencePrefixes: trackerPrefixes, showsComposer: showsComposer, checkpoint: checkpoint,
                 checkpointShortcuts: isFocused)
+            .environment(\.extendsDiffSelection, { NSEvent.modifierFlags.contains(.shift) })
         }
         .simultaneousGesture(TapGesture().onEnded { focusPane() })
     }

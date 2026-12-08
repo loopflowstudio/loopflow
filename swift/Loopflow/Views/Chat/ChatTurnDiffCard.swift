@@ -1,7 +1,8 @@
 import SwiftUI
-#if os(macOS)
-import AppKit
-#endif
+
+public extension EnvironmentValues {
+    @Entry var extendsDiffSelection: @MainActor @Sendable () -> Bool = { false }
+}
 
 struct ChatTurnDiffCard: View {
     typealias ReadPatch = (String, String) async throws -> TaskDiffSnapshot
@@ -139,6 +140,7 @@ private struct ChatTurnDiffFile: View {
     let canNote: Bool
 
     @Environment(\.palette) private var palette
+    @Environment(\.extendsDiffSelection) private var extendsDiffSelection
     @State private var rowLimit = 200
 
     var body: some View {
@@ -210,12 +212,7 @@ private struct ChatTurnDiffFile: View {
 
         if canNote, let comments, let source, let number {
             Button {
-                #if os(macOS)
-                let extend = NSEvent.modifierFlags.contains(.shift)
-                #else
-                let extend = false
-                #endif
-                comments.select(path: path, source: source, line: number, extend: extend)
+                comments.select(path: path, source: source, line: number, extend: extendsDiffSelection())
             } label: { row }
                 .buttonStyle(.plain)
                 .contextMenu {

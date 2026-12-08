@@ -10,8 +10,8 @@ struct SessionChatViewTests {
         let model = SessionChatModel()
         let actions = SessionChatActions(steer: { _, _, _ in throw CancellationError() },
                                          loadEarlier: {}, loadMore: { _ in }, retry: {}, openReference: { _ in },
-                                         harnessCatalog: ("mac", { _ in throw CancellationError() }),
-                                         switchModel: { _, _ in throw CancellationError() })
+                                         modelSwitcher: ("mac", { _ in throw CancellationError() },
+                                                          { _, _ in throw CancellationError() }))
         let identifier = "harness-model-switcher"
         let interactive = TranscriptSession(interactive: true, title: "", skill: nil, endedAt: nil,
                                             harness: "pi", model: "anthropic/opus", modelSwitch: .liveModelSwitch)

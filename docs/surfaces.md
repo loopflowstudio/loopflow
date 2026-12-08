@@ -370,34 +370,19 @@ of the menu; navigate with `↑`, `↓`, `Return`, and `Escape`. Uninstalled
 harnesses appear muted as **Not installed**, and a discovery failure shows its
 reason inline with **Retry**.
 
-While a Session has a running process, each harness group states what picking a
-model will do:
+The caption on each harness tells you what happens when you pick a model.
 
-- **Live in place (`live · same process`).** On **OpenCode** and **Pi**,
-  selecting another model updates the running process immediately without
-  restarting, keeps your composer draft, and shows a quiet receipt above the
-  composer or beside the switcher in the TUI dock. A pre-upgrade process
-  without the live model socket requires a restart.
-- **Same-harness restart (`model change restarts`).** On **Claude**, **Codex**,
-  and **Antigravity**, picking another model opens an inline confirmation inside
-  the menu (`Restarts process · keeps transcript & draft`, with **Restart** on
-  `Return` and **Keep** on `Escape`). Confirming restarts on the same native
-  thread. On a busy Session, the prompt reads
-  `Switches when this turn ends · keeps transcript & draft` and waits for the
-  turn to finish rather than interrupting mid-turn.
-- **Cross-harness switch (`restarts process`).** Picking a model under another
-  harness uses the same inline confirmation and seeds a new thread from the
-  conversation log when it restarts (or after the current turn while busy).
-- **Stopped or unlaunched Session.** Capability hints stay hidden. Picking any
-  harness or model saves it immediately without confirmation and launches on it
-  at the next open or wake.
+- **live · same process** applies the model immediately and shows a receipt.
+- **model change restarts** and **restarts process** open a confirmation.
+  Press `Return` to restart or `Escape` to keep the current agent. If a turn
+  is running, **Switch after turn** waits for it to finish.
+- **Applies at next start** appears in the header for a stopped Session. A pick
+  takes effect on the next open or wake.
 
-Composer drafts survive live switches and restarts. If a live switch fails (for
-example missing provider auth or an unrecognized model), the trigger reverts to
-the active agent and the error appears above the composer or beside the
-switcher in the TUI dock. The running Session stays untouched. The switcher
-shows **Offline** while disconnected from the Machine. See also
-[Switch agents mid-conversation](sessions.md#switch-agents-mid-conversation).
+Your composer draft survives each switch. If a switch fails, the current model
+stays selected and the error appears above the composer or in the TUI dock.
+The switcher is disabled while offline. For thread continuity and per-harness
+support, see [Switch agents mid-conversation](sessions.md#switch-agents-mid-conversation).
 
 #### Find and navigate by keyboard
 
@@ -878,12 +863,8 @@ and switching Tasks preserve the grid size of the terminal on your Machine.
   Sessions, running headless Sessions, and the five most recently ended.
   **All Sessions…** opens the full headless list. A headless Session streams
   in the sheet while the parent Chat keeps its history and scroll position.
-- **Switch harness or model.** Tap the model switcher in an interactive
-  Session’s composer row to open the harness and model sheet populated from the
-  owning Machine. Same-harness picks on OpenCode and Pi switch live in the same
-  process; switches that require a restart confirm inline (or schedule after the
-  current turn while busy) while keeping your transcript and draft. Disabled
-  while offline. [Switch harness or model](#switch-harness-or-model).
+- **Switch harness or model.** Tap the model beside **+** to open the
+  [Harness & Model sheet](#switch-harness-or-model).
 - **Steer without opening a terminal.** Below the transcript, the composer
   accepts typed or iOS-dictated text, offers the **+** menu for references and
   handoff, and submits an explicit Session steer (with a `Steer │ Queue` switch

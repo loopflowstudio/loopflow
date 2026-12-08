@@ -279,32 +279,19 @@ $ lf session switch session_675c… -a claude:sonnet
 session_675c…  CI under five: continues on claude:sonnet after its turn
 ```
 
-(`lf session switch` replaces the older `lf session move` spelling so `move`
-always means moving Work or a Session to another Machine. Only interactive
-Sessions can switch; headless Sessions cannot.)
+Use `lf session switch` for interactive Sessions. The older spelling
+`lf session move` remains an alias.
 
-The Session keeps its title, Task, and history. Two rules decide what happens:
+A model change keeps the native thread. On OpenCode and Pi, a process with a
+live model socket accepts a new `provider/model` even mid-turn. Older processes,
+Claude, Codex, and Antigravity restart to apply the model. Switching harnesses
+also requires a restart and seeds the new thread from the conversation log
+(requests, answers, and one line per tool call). The Session keeps its title,
+Task, and history.
 
-- **Thread:** switching models within the same harness keeps the native provider
-  thread. Switching to a different harness starts a fresh thread seeded from a
-  plain log of the conversation so far (requests, answers, and one line per tool
-  call) rather than a lossy summary.
-- **Timing:** **OpenCode** and **Pi** switch models live inside the running
-  process—idle or mid-turn—with no restart (a process started before live model
-  switching lacks the live socket and falls back to restarting). **Claude**,
-  **Codex**, **Antigravity**, and any cross-harness switch require a process
-  restart: an idle running Session restarts on the new agent, a busy Session
-  finishes its current turn first (interrupt first to switch sooner), and a
-  stopped Session records the target without starting a process and launches on
-  it at the next open or wake.
-
-| Harness | Same-harness model switch | Notes |
-|---|---|---|
-| **OpenCode** | Live (same process) | Uses `provider/model` IDs; pre-upgrade processes restart |
-| **Pi** | Live (same process) | Uses `provider/model` IDs; pre-upgrade processes restart |
-| **Claude** | Restart, same native thread | Resumes with `--model` |
-| **Codex** | Restart, same native thread | Reopens the same thread on the new model |
-| **Antigravity** | Restart, same native thread | Resumes with `--model` |
+When a restart is needed, an idle Session restarts immediately and a busy
+Session finishes its turn first. Interrupt the turn to switch sooner. A stopped
+Session applies the choice on its next open or wake.
 
 An explicit model recorded on a Session persists across resumes even when
 repository or global config names a different default agent. When you open a

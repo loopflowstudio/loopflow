@@ -20,6 +20,8 @@ public struct SessionChatActions {
     public typealias Complete = @MainActor (ChatCompletionTrigger) async -> ChatCompletions
     public typealias RunShell = @MainActor (String) async throws -> ChatAttachment
 
+    public typealias ModelSwitcher = (machine: String, load: HarnessCatalogStore.Load, switchAgent: SessionChatModel.SwitchModel)
+
     let steer: SessionChatModel.Steer
     let loadEarlier: () -> Void
     let loadMore: (ChatItemKey) -> Void
@@ -31,8 +33,7 @@ public struct SessionChatActions {
     let completionCheckout: WorkspaceIdentity?
     let runShell: RunShell?
     let shellUnavailable: String
-    let harnessCatalog: (machine: String, load: HarnessCatalogStore.Load)?
-    let switchModel: SessionChatModel.SwitchModel?
+    let modelSwitcher: ModelSwitcher?
 
     public init(
         steer: @escaping SessionChatModel.Steer,
@@ -46,8 +47,7 @@ public struct SessionChatActions {
         completionCheckout: WorkspaceIdentity? = nil,
         runShell: RunShell? = nil,
         shellUnavailable: String = "Local checkout unavailable. Use the Shell tab (⌃`).",
-        harnessCatalog: (machine: String, load: HarnessCatalogStore.Load)? = nil,
-        switchModel: SessionChatModel.SwitchModel? = nil
+        modelSwitcher: ModelSwitcher? = nil
     ) {
         self.steer = steer
         self.loadEarlier = loadEarlier
@@ -60,8 +60,7 @@ public struct SessionChatActions {
         self.completionCheckout = completionCheckout
         self.runShell = runShell
         self.shellUnavailable = shellUnavailable
-        self.harnessCatalog = harnessCatalog
-        self.switchModel = switchModel
+        self.modelSwitcher = modelSwitcher
     }
 }
 

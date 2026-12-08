@@ -4,9 +4,7 @@ import Observation
 public struct HarnessModelSwitcherView: View {
     let model: SessionChatModel
     let session: TranscriptSession
-    let machine: String
-    let load: HarnessCatalogStore.Load
-    let switchModel: SessionChatModel.SwitchModel
+    let switcher: SessionChatActions.ModelSwitcher
     let connected: Bool
     let compact: Bool
 
@@ -16,14 +14,11 @@ public struct HarnessModelSwitcherView: View {
     @State private var selection = HarnessModelSelection()
     private let store = HarnessCatalogStore.shared
 
-    public init(model: SessionChatModel, session: TranscriptSession, machine: String,
-                load: @escaping HarnessCatalogStore.Load, switchModel: @escaping SessionChatModel.SwitchModel,
+    public init(model: SessionChatModel, session: TranscriptSession, switcher: SessionChatActions.ModelSwitcher,
                 connected: Bool, compact: Bool) {
         self.model = model
         self.session = session
-        self.machine = machine
-        self.load = load
-        self.switchModel = switchModel
+        self.switcher = switcher
         self.connected = connected
         self.compact = compact
     }
@@ -44,7 +39,7 @@ public struct HarnessModelSwitcherView: View {
 
     private var available: Bool { connected && (model.lastReadSucceeded || model.reading.isLoading) }
     private var active: TranscriptSession { model.session ?? session }
-    private var catalog: Reading<HarnessCatalog> { store.readings[machine] ?? .loading }
+    private var catalog: Reading<HarnessCatalog> { store.readings[switcher.machine] ?? .loading }
 
     private var trigger: some View {
         let title = active.agentTitle(in: catalog.value)
@@ -79,7 +74,7 @@ public struct HarnessModelSwitcherView: View {
         .accessibilityHint(available ? "" : "Offline")
         .accessibilityIdentifier("harness-model-switcher")
         .onChange(of: available) { _, available in if !available { presented = false } }
-        .onChange(of: machine) { presented = false }
+        .onChange(of: switcher.machine) { presented = false }
     }
 
     private var triggerHeight: CGFloat {
@@ -92,18 +87,18 @@ public struct HarnessModelSwitcherView: View {
 
     private var picker: some View {
         HarnessModelPicker(session: active, busy: model.isBusy, catalog: catalog,
-                           loading: store.loading.contains(machine), selection: selection,
+                           loading: store.loading.contains(switcher.machine), selection: selection,
                            close: { presented = false }, retry: {
-                               Task { await store.load(machine, refresh: true, using: load) }
+                               Task { await store.load(switcher.machine, refresh: true, using: switcher.load) }
                            }, pick: { choice, confirmed in
                                let shown = active
                                presented = false
                                Task {
                                    await model.switchAgent(choice.id, label: choice.label, confirmed: confirmed,
-                                                           session: shown, using: switchModel)
+                                                           session: shown, using: switcher.switchAgent)
                                }
                            })
-            .task(id: machine) { await store.load(machine, using: load) }
+            .task(id: switcher.machine) { await store.load(switcher.machine, using: switcher.load) }
     }
 }
 

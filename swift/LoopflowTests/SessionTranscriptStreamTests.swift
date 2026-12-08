@@ -24,7 +24,7 @@ struct SessionTranscriptStreamTests {
         try await eventually("live transcript", timeout: .seconds(2)) { stream.isLive }
 
         let catalog = try await stream.loadHarnessCatalog(machine: "mini", refresh: true)
-        #expect(catalog.harnesses.map(\.harness) == ["pi"])
+        #expect(catalog.harnesses.contains { $0.harness == "pi" && $0.modelSwitch == .liveModelSwitch })
         let session = try #require(stream.model.session)
         await stream.model.switchAgent("pi:anthropic/sonnet", label: "anthropic/sonnet", confirmed: false,
                                        session: session, using: stream.switchAgent)
@@ -928,8 +928,7 @@ private actor TranscriptPeer: ServerCarrier {
             try response(id, ["offset": 2, "text": "🦊", "total_bytes": 6, "more": NSNull()])
         case (.string("request"), .string("harness.catalog")):
             #expect(op["task"] == .null && op["machine"] == .string("mini") && op["refresh"] == .bool(true))
-            try response(id, ["harnesses": [["harness": "pi", "label": "Pi", "installed": true,
-                "model_switch": "live_model_switch", "models_error": NSNull()]]])
+            try response(id, loadFixture("harness_models.json"))
         case (.string("request"), .string("session.switch")):
             #expect(op["session"] == .string(sessionID) && op["task"] == .string(taskID) && op["machine"] == .null)
             #expect(op["agent"] == .string("pi:anthropic/sonnet") && op["confirm_restart"] == .bool(false))

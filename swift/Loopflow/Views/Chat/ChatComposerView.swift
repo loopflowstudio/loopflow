@@ -14,10 +14,9 @@ struct ChatComposerView: View {
     private var isReadOnly: Bool { session?.isEndedHeadless == true }
 
     private var modelSwitcher: HarnessModelSwitcherView? {
-        guard let session, session.interactive, let catalog = actions.harnessCatalog,
-              let switchModel = actions.switchModel else { return nil }
-        return HarnessModelSwitcherView(model: model, session: session, machine: catalog.machine, load: catalog.load,
-                                        switchModel: switchModel, connected: canSend, compact: compactSwitcher)
+        guard let session, let switcher = actions.modelSwitcher else { return nil }
+        return HarnessModelSwitcherView(model: model, session: session, switcher: switcher,
+                                       connected: canSend, compact: compactSwitcher)
     }
 
     var body: some View {

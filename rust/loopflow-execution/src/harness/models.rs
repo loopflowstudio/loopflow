@@ -52,10 +52,22 @@ async fn discover_harness(kind: HarnessKind) -> HarnessCatalogEntry {
             .iter()
             .map(|id| model(id, id, false))
             .collect()),
-        _ => tokio::task::spawn_blocking(move || command_models(kind, program))
+        HarnessKind::Antigravity => {
+            command_models(program, "models", |line| {
+                let (id, label) = line.split_once('\t')?;
+                Some(model(id.trim(), label.trim(), false))
+            })
             .await
-            .context("model discovery worker stopped")
-            .and_then(|result| result),
+        }
+        HarnessKind::OpenCode => {
+            command_models(program, "models", |line| {
+                let id = line.trim();
+                HarnessKind::OpenCode.harness().validate_model(id).ok()?;
+                Some(model(id, id, true))
+            })
+            .await
+        }
+        HarnessKind::Pi => command_models(program, "--list-models", pi_model).await,
     };
     match result {
         Ok(models) => entry.models = models,
@@ -93,65 +105,58 @@ async fn codex(program: &Path) -> Result<Vec<HarnessModelOption>> {
             .map_err(|_| anyhow::anyhow!("could not list models"))?;
         let page: Vec<Model> = serde_json::from_value(reply["result"]["data"].clone())
             .map_err(|_| anyhow::anyhow!("invalid model list"))?;
-        models.extend(page.into_iter().filter(|row| !row.hidden).map(|row| {
-            let mut option = model(&row.id, &row.display_name, false);
-            option.is_default = row.is_default;
-            option
-        }));
-        let next = reply["result"]["nextCursor"].as_str();
-        match next {
-            Some(next) => {
-                ensure!(
-                    cursor.as_deref() != Some(next),
-                    "model list cursor did not advance"
-                );
-                cursor = Some(next.to_owned());
-            }
-            None => return Ok(models),
-        }
+        models.extend(
+            page.into_iter()
+                .filter(|row| !row.hidden)
+                .map(|row| HarnessModelOption {
+                    id: row.id,
+                    label: row.display_name,
+                    monospace: false,
+                    is_default: row.is_default,
+                }),
+        );
+        let Some(next) = reply["result"]["nextCursor"].as_str() else {
+            return Ok(models);
+        };
+        ensure!(
+            cursor.as_deref() != Some(next),
+            "model list cursor did not advance"
+        );
+        cursor = Some(next.to_owned());
     }
 }
 
-fn command_models(kind: HarnessKind, program: PathBuf) -> Result<Vec<HarnessModelOption>> {
-    let args = match kind {
-        HarnessKind::Antigravity | HarnessKind::OpenCode => ["models"],
-        HarnessKind::Pi => ["--list-models"],
-        _ => unreachable!("this harness doesn't list models through a command"),
-    };
-    observe::record_spawn();
-    let output = os_process::bounded_output(Command::new(program).args(args), PROBE_TIMEOUT)?;
-    ensure!(
-        output.status.success(),
-        "model listing exited with {}",
-        output.status
-    );
-    let stdout = std::str::from_utf8(&output.stdout).context("invalid model list")?;
-    Ok(stdout
-        .lines()
-        .filter_map(|line| match kind {
-            HarnessKind::Antigravity => {
-                let (id, label) = line.split_once('\t')?;
-                Some(model(id.trim(), label.trim(), false))
-            }
-            HarnessKind::OpenCode => {
-                let id = line.trim();
-                kind.harness().validate_model(id).ok()?;
-                Some(model(id, id, true))
-            }
-            HarnessKind::Pi => {
-                let mut columns = line.split_whitespace();
-                let provider = columns.next()?;
-                let id = columns.next()?;
-                let context = columns.next()?;
-                if !context.starts_with(|ch: char| ch.is_ascii_digit()) {
-                    return None;
-                }
-                let id = format!("{provider}/{id}");
-                Some(model(&id, &id, true))
-            }
-            _ => unreachable!("this harness doesn't list models through a command"),
-        })
-        .collect())
+async fn command_models(
+    program: PathBuf,
+    argument: &'static str,
+    parse: fn(&str) -> Option<HarnessModelOption>,
+) -> Result<Vec<HarnessModelOption>> {
+    tokio::task::spawn_blocking(move || {
+        observe::record_spawn();
+        let output =
+            os_process::bounded_output(Command::new(program).arg(argument), PROBE_TIMEOUT)?;
+        ensure!(
+            output.status.success(),
+            "model listing exited with {}",
+            output.status
+        );
+        let stdout = std::str::from_utf8(&output.stdout).context("invalid model list")?;
+        Ok(stdout.lines().filter_map(parse).collect())
+    })
+    .await
+    .context("model discovery worker stopped")?
+}
+
+fn pi_model(line: &str) -> Option<HarnessModelOption> {
+    let mut columns = line.split_whitespace();
+    let provider = columns.next()?;
+    let name = columns.next()?;
+    let context = columns.next()?;
+    if !context.starts_with(|ch: char| ch.is_ascii_digit()) {
+        return None;
+    }
+    let id = format!("{provider}/{name}");
+    Some(model(&id, &id, true))
 }
 
 fn model(id: &str, label: &str, monospace: bool) -> HarnessModelOption {

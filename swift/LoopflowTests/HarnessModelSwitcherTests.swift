@@ -10,24 +10,23 @@ struct HarnessModelSwitcherTests {
         let (picker, writes) = try setup(harness: "pi", model: "anthropic/opus", capability: .liveModelSwitch)
         let canvas = try picker.inspect()
         _ = try canvas.find(text: "live · same process")
-        _ = try canvas.find(text: "current")
         _ = try canvas.find(text: "Not installed")
-        picker.handle(.downArrow)
+        picker.handle(.upArrow)
         picker.handle(.return)
-        #expect(writes.agents == ["pi:anthropic/sonnet"])
+        #expect(writes.agents == ["pi:openai/gpt-6"])
         #expect(writes.confirmations == [false])
     }
 
     @Test(arguments: [false, true])
     func restartConfirmationKeepsTheMenuOpenOnFirstEscape(crossHarness: Bool) throws {
         let (picker, writes) = try crossHarness
-            ? setup(harness: "claude", model: "opus", capability: .restartRequired, busy: true)
+            ? setup(harness: "claude", model: "sonnet", capability: .restartRequired, busy: true)
             : setup(harness: "pi", model: "anthropic/opus", capability: .restartRequired)
         let canvas = try picker.inspect()
         _ = try canvas.find(text: "model change restarts")
         _ = try canvas.find(text: "restarts process")
-        if crossHarness { picker.handle(.downArrow) }
-        picker.handle(.downArrow)
+        if crossHarness { _ = try canvas.find(text: "current") }
+        picker.handle(crossHarness ? .downArrow : .upArrow)
         picker.handle(.return)
         let confirming = try picker.inspect()
         _ = try confirming.find(text: crossHarness ? "Switches when this turn ends · keeps transcript & draft"
@@ -38,7 +37,7 @@ struct HarnessModelSwitcherTests {
         #expect(picker.selection.confirming == nil)
         picker.handle(.return)
         picker.handle(.return)
-        #expect(writes.agents == [crossHarness ? "pi:anthropic/opus" : "pi:anthropic/sonnet"])
+        #expect(writes.agents == [crossHarness ? "codex:gpt-6" : "pi:openai/gpt-6"])
         #expect(writes.confirmations == [true])
         picker.handle(.escape)
         picker.handle(.escape)
@@ -49,14 +48,13 @@ struct HarnessModelSwitcherTests {
         let (picker, writes) = try setup(harness: "claude", model: "opus", capability: nil)
         let canvas = try picker.inspect()
         _ = try canvas.find(text: "Applies at next start")
-        _ = try canvas.find(text: "Timed out listing models")
+        _ = try canvas.find(text: "Antigravity: model discovery timed out")
         try canvas.find(button: "Retry").tap()
         #expect(writes.retries == 1)
         #expect(throws: InspectionError.self) { try canvas.find(text: "restarts process") }
-        picker.handle(.downArrow)
-        picker.handle(.downArrow)
+        picker.handle(.upArrow)
         picker.handle(.return)
-        #expect(writes.agents == ["pi:anthropic/opus"])
+        #expect(writes.agents == ["pi:openai/gpt-6"])
         #expect(writes.confirmations == [false])
     }
 
@@ -99,16 +97,6 @@ struct HarnessModelSwitcherTests {
     }
 
     private func catalog() throws -> HarnessCatalog {
-        try JSONDecoder().decode(HarnessCatalog.self, from: Data("""
-            {"observed_at":\(Int(Date.now.timeIntervalSince1970)), "harnesses":[
-              {"harness":"claude","label":"Claude","installed":true,
-               "models":[{"id":"opus","label":"Opus"},{"id":"sonnet","label":"Sonnet"}],"models_error":null},
-              {"harness":"pi","label":"Pi","installed":true,"model_switch":"live_model_switch",
-               "models":[{"id":"anthropic/opus","label":"anthropic/opus","monospace":true},
-                         {"id":"anthropic/sonnet","label":"anthropic/sonnet","monospace":true}],"models_error":null},
-              {"harness":"agy","label":"Antigravity","installed":true,"models_error":"Timed out listing models"},
-              {"harness":"codex","label":"Codex","installed":false,"models_error":null}
-            ]}
-            """.utf8))
+        try JSONDecoder().decode(HarnessCatalog.self, from: loadFixtureData("harness_models.json"))
     }
 }

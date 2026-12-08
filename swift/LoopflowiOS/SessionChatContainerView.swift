@@ -43,9 +43,9 @@ struct SessionChatContainerView: View {
             Task { await stream.loadEarlier() }
         }, loadMore: { key in
             Task { await stream.loadMore(key) }
-        }, retry: stream.retry, openReference: openReference, harnessCatalog: machine.map { machine in
-            (machine, { refresh in try await stream.loadHarnessCatalog(machine: machine, refresh: refresh) })
-        }, switchModel: stream.switchAgent)
+        }, retry: stream.retry, openReference: openReference, modelSwitcher: machine.map { machine in
+            (machine, { refresh in try await stream.loadHarnessCatalog(machine: machine, refresh: refresh) }, stream.switchAgent)
+        })
     }
 
     private func message(_ text: String, ink: Color) -> some View {

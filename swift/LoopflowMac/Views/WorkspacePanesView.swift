@@ -1019,19 +1019,20 @@ struct SessionPaneView: View {
                                      harness: record.provider, model: record.model,
                                      modelSwitch: held ? .restartRequired : nil)
         }
-        let catalog: (machine: String, load: HarnessCatalogStore.Load)? = machine.map { machine in
-            (machine, { refresh in try await sessions.query.harnessCatalog(machine: machine, refresh: refresh) })
-        }
-        let switchModel: SessionChatModel.SwitchModel = { agent, confirmed in
-            try await sessions.switchAgent(key.sessionId, task: key.task, machine: machine,
-                                           agent: agent, confirmRestart: confirmed)
+        let switcher: SessionChatActions.ModelSwitcher? = machine.map { machine in
+            (machine, { refresh in
+                try await sessions.query.harnessCatalog(machine: machine, refresh: refresh)
+            }, { agent, confirmed in
+                try await sessions.switchAgent(key.sessionId, task: key.task, machine: machine,
+                                               agent: agent, confirmRestart: confirmed)
+            })
         }
         let presentation: SessionTranscriptStore.Presentation = !windowVisible || takingPeek
             ? .covered : showsChat ? .chat : .terminal
         return ZStack {
             if let transcript, mode == .chat {
                 chat(transcript, item: item, key: key, hostSession: hostSession, showsComposer: showsChat,
-                     checkout: checkout, task: task, taskId: taskId, catalog: catalog, switchModel: switchModel)
+                     checkout: checkout, task: task, taskId: taskId, switcher: switcher)
                     .id(key)
                     .opacity(showsChat ? 1 : 0)
                     .disabled(!showsChat)
@@ -1044,8 +1045,8 @@ struct SessionPaneView: View {
                 VStack(spacing: 0) {
                     sessionTUI(item, peeking: takingPeek)
                         .padding(pane.terminal == nil ? 0 : PaneGeometry.inset)
-                    if !takingPeek, let transcript, let hostSession, let catalog {
-                        terminalSwitcher(transcript.model, session: hostSession, catalog: catalog, switchModel: switchModel)
+                    if !takingPeek, let transcript, let hostSession, let switcher {
+                        terminalSwitcher(transcript.model, session: hostSession, switcher: switcher)
                             .id(key)
                     }
                 }
@@ -1113,11 +1114,9 @@ struct SessionPaneView: View {
     }
 
     private func terminalSwitcher(_ model: SessionChatModel, session: TranscriptSession,
-                                  catalog: (machine: String, load: HarnessCatalogStore.Load),
-                                  switchModel: @escaping SessionChatModel.SwitchModel) -> some View {
+                                  switcher: SessionChatActions.ModelSwitcher) -> some View {
         HStack(spacing: Spacing.sm) {
-            HarnessModelSwitcherView(model: model, session: session, machine: catalog.machine, load: catalog.load,
-                                     switchModel: switchModel, connected: true,
+            HarnessModelSwitcherView(model: model, session: session, switcher: switcher, connected: true,
                                      compact: compactTerminalSwitcher)
             HarnessModelSwitchFeedback(model: model).lineLimit(1)
             Spacer(minLength: 0)
@@ -1131,8 +1130,7 @@ struct SessionPaneView: View {
 
     private func chat(_ transcript: SessionTranscriptStore, item: SessionItem?, key: SessionTranscriptKey,
                       hostSession: TranscriptSession?, showsComposer: Bool, checkout: WorkspaceIdentity?,
-                      task: RoadmapTask?, taskId: String?, catalog: (machine: String, load: HarnessCatalogStore.Load)?,
-                      switchModel: @escaping SessionChatModel.SwitchModel) -> some View {
+                      task: RoadmapTask?, taskId: String?, switcher: SessionChatActions.ModelSwitcher?) -> some View {
         let report = item?.record.programStatus?.summary
         let trackerPrefixes = (task?.task.identifier)
             .flatMap { $0.split(separator: "-").first }.map { Set([String($0)]) } ?? []
@@ -1180,8 +1178,7 @@ struct SessionPaneView: View {
                 completionCheckout: checkout,
                 runShell: runShell,
                 shellUnavailable: chatShellUnavailable(checkout, task: task),
-                harnessCatalog: catalog,
-                switchModel: switchModel
+                modelSwitcher: switcher
             ), session: hostSession, waitingInTerminal: report?.state == .blocked ? report?.displayText : nil,
                 referencePrefixes: trackerPrefixes, showsComposer: showsComposer)
         }

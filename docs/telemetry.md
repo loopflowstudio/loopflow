@@ -89,6 +89,25 @@ read the transcript directly without needing the server.
 Raw conversations started outside `lf` are shown live without recording usage
 rows.
 
+### Interactive TUI turns
+
+Turns you type into an interactive `claude`, `codex`, `agy`, `pi`, or
+`opencode` TUI that `lf` launched appear in `lf usage` like any other turn, with
+their tokens, while the TUI is still open and after it exits:
+
+```bash
+lf usage --weekly                # includes this afternoon's open Claude TUI
+lf usage --work LOO-12           # includes TUI turns in a Session launched for LOO-12
+```
+
+Each turn belongs to the Work its Session was launched for. A Session bound to
+a Task later keeps earlier turns with the repository and counts later ones
+toward the Task. A Session with no Task or Wave counts toward its repository.
+A turn whose Session has exited reads as ended, and one whose agent is still
+running reads as unfinished. Turns recorded before this change are attributed
+the same way the next time `lf machine prune` runs, so history and daily rollups
+agree with `lf usage`.
+
 `--context` breaks each step's input into instructions, memory, scratch, goal,
 steers, carried conversation, and tool output. Check or adjust your authoring
 targets with `lf context` ([Context budgets](config.md#context-budgets-and-assembly)).

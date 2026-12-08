@@ -298,6 +298,16 @@ mod tests {
             on_machine.sessions,
             execution(&store, &work).unwrap().sessions
         );
+        for row in &on_machine.sessions {
+            let served = crate::ops::session::session_get(&store, row.id.as_str(), None)
+                .unwrap()
+                .expect("a Session on Machine state is gettable");
+            assert_eq!(
+                row.availability, served.status.availability,
+                "machine.state and session.get must agree on availability of {}",
+                row.id
+            );
+        }
         let rows = |rows: &[SessionStatus]| {
             rows.iter()
                 .map(|row| (row.id.to_string(), row.state))

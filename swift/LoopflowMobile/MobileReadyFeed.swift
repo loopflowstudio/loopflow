@@ -12,9 +12,6 @@ public final class MobileReadyFeed {
     public private(set) var titles: [WorkId: String] = [:]
 
     @ObservationIgnored private var active: UUID?
-    @ObservationIgnored private var mark: UInt64 = 0
-    @ObservationIgnored private var pendingMark: UInt64?
-    @ObservationIgnored private var watch: ServerWatch<SubscriptionFrame<[MachineReading<MachineState>]>>?
 
     public init() {}
 
@@ -22,33 +19,20 @@ public final class MobileReadyFeed {
         let id = UUID()
         active = id
         failure = nil
-        mark = 0
-        pendingMark = nil
         markCached()
-        let watch = client.observeReady { [weak self] in
-            guard let self, self.active == id else { return }
-            self.markCached()
-            guard self.mark > 0 else { self.mark = 1; return }
-            self.mark += 1
-            self.pendingMark = self.mark
-            self.watch?.checkpoint(self.mark)
-        }
-        self.watch = watch
+        let watch = client.observeReady()
         let workTitles = Task { await followTitles(client, id: id) }
         defer {
             watch.cancel()
             workTitles.cancel()
             if active == id {
                 active = nil
-                self.watch = nil
                 markCached()
             }
         }
         do {
             for try await frame in watch.updates {
                 guard !Task.isCancelled, active == id else { return }
-                if let pendingMark, UInt64(clamping: frame.answers ?? 0) < pendingMark { continue }
-                pendingMark = nil
                 if let reason = frame.unavailable {
                     failure = reason
                     markCached()

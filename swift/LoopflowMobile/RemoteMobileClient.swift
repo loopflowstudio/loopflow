@@ -85,26 +85,15 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
         observe(.taskGet(directory: "/", issue: issue))
     }
 
-    func observeReady(connecting: @escaping @MainActor @Sendable () -> Void)
-        -> ServerWatch<SubscriptionFrame<[MachineReading<MachineState>]>>
-    {
-        observe(.machinesState(status: [.ready]), as: [MachineReading<MachineState>].self, connecting: connecting)
+    func observeReady() -> ServerWatch<SubscriptionFrame<[MachineReading<MachineState>]>> {
+        ServerLink.watchReadings(.machinesState(status: [.ready]), as: [MachineReading<MachineState>].self,
+                                 retry: .persistent()) { [self] in try await connection() }
     }
 
     func observeWorkTree() -> ServerWatch<SubscriptionFrame<WorkList>> {
-        observe(.workTree(), as: WorkList.self)
-    }
-
-    private func observe<Body: Decodable & Sendable>(
-        _ read: ServedRead, as body: Body.Type, connecting: @escaping @MainActor @Sendable () -> Void = {}
-    ) -> ServerWatch<SubscriptionFrame<Body>> {
-        ServerLink.subscribe(read, connect: { [self] in
-            await connecting()
-            return try await connection()
-        }, map: { update in
-            guard case .reading(let frame) = update else { return nil }
-            return try frame.decode(SubscriptionFrame<Body>.self)
-        })
+        ServerLink.watchReadings(.workTree(), as: WorkList.self, retry: .persistent()) { [self] in
+            try await connection()
+        }
     }
 
     func observe(_ read: ServedRead, connecting: @escaping @MainActor @Sendable () -> Void = {}) -> ServerWatch<RawJSON> {

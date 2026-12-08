@@ -61,6 +61,12 @@ enum ServerClient {
         ServerLink.lines(query) { try await links.link(for: location) }
     }
 
+    static func watchReadings<Value: Decodable & Sendable>(
+        _ query: ServedRead, as type: Value.Type, location: ServerLocation, retry: ServerWatchRetry
+    ) -> ServerWatch<SubscriptionFrame<Value>> {
+        ServerLink.watchReadings(query, as: type, retry: retry) { try await links.link(for: location) }
+    }
+
     /// Readings and occurrences share one stream so the consumer applies its
     /// baseline before events. Reconnect replaces state without replaying events.
     static func subscribeEvents(_ query: ServedRead, location: ServerLocation = .shared) -> ServerWatch<ServerSubscriptionUpdate> {
@@ -99,7 +105,7 @@ private actor ServerLinks {
         }
         let attempt = failures[key] ?? 0
         let opening = Task {
-            if attempt > 0 { try await Task.sleep(for: .milliseconds(min(100 << (attempt - 1), 3200))) }
+            if attempt > 0 { try await Task.sleep(for: .milliseconds(100 << min(attempt - 1, 5))) }
             let path = try await location.path()
             try Task.checkCancellation()
             let link = try await ServerLink.open(.unix(path: path))
@@ -169,25 +175,43 @@ actor ServerLocation {
         let previousSetupError = setupError
         let task = Task {
             do {
-                let result = try await query(prepare ? ["install", "server"] : ["server", "status"])
+                let result: String
+                do {
+                    result = try await query(prepare ? ["install", "server"] : ["server", "status"])
+                } catch where prepare && !(error is CancellationError) {
+                    // Discovery can recover after setup failed. Malformed
+                    // status JSON below remains a terminal client error.
+                    throw ServerWatchUnavailable(error.localizedDescription)
+                }
                 struct Status: Decodable {
                     let socket: String
                     let ready: Bool
                     let error: String?
+                    let revision: Int?
+                    let listening: Bool?
                 }
                 let status = try JSONDecoder().decode(Status.self, from: Data(result.utf8))
                 guard status.ready else {
+                    // A server that answered the readiness probe can tell
+                    // this client its actual protocol range during hello.
+                    if status.revision != nil { return status.socket }
+                    if status.listening == true, let message = status.error,
+                       message.contains("it may speak an older protocol") {
+                        throw RegistryQueryError(message)
+                    }
                     if !startsServer {
                         let guidance = "Loopflow's server isn't running. Open Loopflow, or run `lf install server`."
-                        throw RegistryQueryError([guidance, status.error].compactMap { $0 }.joined(separator: " "))
+                        throw ServerWatchUnavailable([guidance, status.error].compactMap { $0 }.joined(separator: " "))
                     }
-                    throw RegistryQueryError(status.error ?? "Loopflow server unavailable")
+                    throw ServerWatchUnavailable(status.error ?? "Loopflow server unavailable")
                 }
                 return status.socket
             } catch {
                 // Every concurrent waiter gets the same actionable diagnosis.
                 if let previousSetupError {
-                    throw RegistryQueryError("Initial setup failed: \(previousSetupError). Current server: \(error.localizedDescription)")
+                    let message = "Initial setup failed: \(previousSetupError). Current server: \(error.localizedDescription)"
+                    if error is ServerWatchUnavailable { throw ServerWatchUnavailable(message) }
+                    throw RegistryQueryError(message)
                 }
                 throw error
             }
@@ -264,7 +288,7 @@ final class UnixSocketCarrier: ServerCarrier, @unchecked Sendable {
             while offset < buffer.count {
                 let sent = Darwin.write(fd, buffer.baseAddress!.advanced(by: offset), buffer.count - offset)
                 if sent < 0 && errno == EINTR { continue }
-                guard sent > 0 else { throw RegistryQueryError("Server send failed; delivery is unknown") }
+                guard sent > 0 else { throw RegistryQueryError(ServerLink.disconnected) }
                 offset += sent
             }
         }
@@ -285,9 +309,17 @@ final class UnixSocketCarrier: ServerCarrier, @unchecked Sendable {
                 Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
             }
         }
+        if connected != 0 {
+            let failure = errno
+            Darwin.close(fd)
+            if failure == ENOENT || failure == ECONNREFUSED {
+                throw ServerWatchUnavailable("Loopflow server socket is unavailable")
+            }
+            throw RegistryQueryError("Cannot connect to Loopflow server: \(String(cString: strerror(failure)))")
+        }
         var uid: uid_t = 0
         var gid: gid_t = 0
-        guard connected == 0, getpeereid(fd, &uid, &gid) == 0, uid == geteuid() else {
+        guard getpeereid(fd, &uid, &gid) == 0, uid == geteuid() else {
             Darwin.close(fd)
             throw RegistryQueryError("Loopflow server unavailable or owned by another account")
         }
@@ -328,7 +360,7 @@ private struct LineReader {
             scanned = buffer.count
             guard buffer.count <= limit else { throw RegistryQueryError("Server message exceeds \(limit >> 20) MiB") }
             if ended {
-                guard buffer.isEmpty else { throw RegistryQueryError("Server disconnected mid-message; refresh state before retrying a command") }
+                guard buffer.isEmpty else { throw RegistryQueryError(ServerLink.disconnected) }
                 return nil
             }
             var chunk = [UInt8](repeating: 0, count: 65536)

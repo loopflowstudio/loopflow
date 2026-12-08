@@ -12,15 +12,14 @@ use tokio::sync::{broadcast, watch, Notify};
 use tokio::task::AbortHandle;
 use tokio_util::task::AbortOnDropHandle;
 
-use super::continuity::SessionContinuityStore;
 use super::outbox::{Materializing, Outbox, Retained};
 use super::service::{deliver, lock, place_peer_read, reading_checkpoint, unavailable};
 use super::wire::{ServerMessage, SubscriptionEvent, MAX_BULK};
+use super::HostedSessions;
 use crate::lf::commands::read::Read;
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::machine::{client, wire::Sender};
 use loopflow_execution::read_stream::Subscription;
-use loopflow_execution::transport::registry::Registry;
 use loopflow_model::contract::{
     MachineReading, MachineReadingValue, MachineState, WorkExecutionStatus,
 };
@@ -38,8 +37,7 @@ struct Key {
 
 #[derive(Debug, Default)]
 pub(super) struct Subscriptions {
-    terminals: Option<Arc<Registry>>,
-    continuity: Arc<SessionContinuityStore>,
+    hosted: Arc<HostedSessions>,
     demands: Mutex<HashMap<Key, Arc<Demand>>>,
     revisions: Mutex<Weak<watch::Receiver<Option<StoreRevisions>>>>,
 }
@@ -109,13 +107,9 @@ pub(super) struct Delivery {
 }
 
 impl Subscriptions {
-    pub(super) fn new(
-        terminals: Option<Arc<Registry>>,
-        continuity: Arc<SessionContinuityStore>,
-    ) -> Self {
+    pub(super) fn new(hosted: Arc<HostedSessions>) -> Self {
         Self {
-            terminals,
-            continuity,
+            hosted,
             ..Self::default()
         }
     }
@@ -857,25 +851,55 @@ impl Producer {
     }
 
     async fn continuity(&self, session: LfSessionId, select: Option<Vec<String>>) -> Result<()> {
-        let Some(continuity) = self
-            .registry
-            .upgrade()
-            .map(|registry| registry.continuity.clone())
-        else {
+        let Some(registry) = self.registry.upgrade() else {
             return Ok(());
         };
         // Only admission of an untracked Session needs the durable registry.
-        let mut state =
-            tokio::task::spawn_blocking(move || continuity.subscribe(session)).await??;
-        self.latest.send_modify(|latest| latest.ready = true);
+        let state =
+            tokio::task::spawn_blocking(move || registry.hosted.continuity.subscribe(session))
+                .await??;
+        self.watched(state, select, |state| Ok(serde_json::to_value(state)?))
+            .await
+    }
+
+    async fn live_tail(&self, session: LfSessionId, select: Option<Vec<String>>) -> Result<()> {
+        let Some(registry) = self.registry.upgrade() else {
+            return Ok(());
+        };
+        let mut state = registry
+            .hosted
+            .live_tail
+            .subscribe(session, registry.hosted.terminals.clone());
+        drop(registry);
+        state.wait_for(Option::is_some).await?;
+        self.watched(state, select, |reading| {
+            match reading.as_ref().expect("waited for the initial live tail") {
+                Ok(tail) => Ok(serde_json::to_value(tail)?),
+                Err(error) => Err(error.clone().into()),
+            }
+        })
+        .await
+    }
+
+    async fn watched<T>(
+        &self,
+        mut state: watch::Receiver<T>,
+        select: Option<Vec<String>>,
+        body: impl Fn(&T) -> Result<Value>,
+    ) -> Result<()> {
         loop {
             let generation = lock(&self.requested).generation;
             let room = Materializing::reserve().await?;
-            let body = serde_json::to_value(&*state.borrow_and_update())?;
+            let body = body(&state.borrow_and_update())?;
             let body = match &select {
                 Some(paths) => loopflow_execution::engine::select::select(&body, paths),
                 None => body,
             };
+            self.latest.send_if_modified(|latest| {
+                let changed = !latest.ready;
+                latest.ready = true;
+                changed
+            });
             self.publish(
                 Some(own_frame(None, Some(&body))?),
                 Vec::new(),
@@ -898,6 +922,7 @@ impl Producer {
             Read::SessionContinuity { session, .. } => {
                 return self.continuity(session, select).await
             }
+            Read::SessionLiveTail { session, .. } => return self.live_tail(session, select).await,
             _ => {}
         }
         let Self {
@@ -912,7 +937,7 @@ impl Producer {
         let terminals = self
             .registry
             .upgrade()
-            .and_then(|registry| registry.terminals.clone());
+            .and_then(|registry| registry.hosted.terminals.clone());
         #[cfg(test)]
         let mut pause = super::service::subscription_measurement::take_pause(_id, "setup");
         let notify = wake.clone();

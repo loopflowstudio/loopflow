@@ -1,0 +1,176 @@
+{
+  "before_prose": {
+    "ms": 3217,
+    "size": [
+      34,
+      100
+    ],
+    "rows": [
+      "task-design, task-operate, task-session, token-compress, tour, triage, unbreak, vsm-operate,",
+      "wave-operate, wave-session, write-docs, xor-route",
+      "",
+      "",
+      " Give three sentences of commentary starting with 'A sundial uses a shadow'. Then call your shell",
+      " tool to pause for nine seconds using the system sleep executable. After it returns say 'Shadow",
+      " timekeeper ready'.",
+      "",
+      "",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────",
+      " Update Available",
+      " New version 1.8.0 is available. Run pi update",
+      " Changelog: https://pi.dev/changelog",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "",
+      "── ⠙ Working ───────────────────────────────────────────────────────────────────────────────────────",
+      "",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "[checkout]",
+      "$0.000 (sub) 2.2%/272k (auto)                                          (openai) gpt-6.2-sol • medium"
+    ]
+  },
+  "streaming": {
+    "ms": 4013,
+    "size": [
+      34,
+      100
+    ],
+    "rows": [
+      "",
+      " Give three sentences of commentary starting with 'A sundial uses a shadow'. Then call your shell",
+      " tool to pause for nine seconds using the system sleep executable. After it returns say 'Shadow",
+      " timekeeper ready'.",
+      "",
+      "",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────",
+      " Update Available",
+      " New version 1.8.0 is available. Run pi update",
+      " Changelog: https://pi.dev/changelog",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "",
+      " A sundial uses a shadow to show the time. The shadow moves as the Sun appears to cross the sky.",
+      " Hour marks on the dial turn that movement into a time reading.",
+      "",
+      "── ⠹ Working ───────────────────────────────────────────────────────────────────────────────────────",
+      "",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "[checkout]",
+      "$0.000 (sub) 2.2%/272k (auto)                                          (openai) gpt-6.2-sol • medium"
+    ]
+  },
+  "committed": {
+    "ms": 4193,
+    "size": [
+      34,
+      100
+    ],
+    "rows": [
+      "",
+      " Give three sentences of commentary starting with 'A sundial uses a shadow'. Then call your shell",
+      " tool to pause for nine seconds using the system sleep executable. After it returns say 'Shadow",
+      " timekeeper ready'.",
+      "",
+      "",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────",
+      " Update Available",
+      " New version 1.8.0 is available. Run pi update",
+      " Changelog: https://pi.dev/changelog",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "",
+      " A sundial uses a shadow to show the time. The shadow moves as the Sun appears to cross the sky.",
+      " Hour marks on the dial turn that movement into a time reading.",
+      "",
+      "── ⠼ Working ───────────────────────────────────────────────────────────────────────────────────────",
+      "",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "[checkout]",
+      "$0.000 (sub) 2.2%/272k (auto)                                          (openai) gpt-6.2-sol • medium"
+    ]
+  },
+  "tool_started": {
+    "ms": 4601,
+    "size": [
+      34,
+      100
+    ],
+    "rows": [
+      "────────────────────────────────────────────────────────────────────────────────────────────────────",
+      " Update Available",
+      " New version 1.8.0 is available. Run pi update",
+      " Changelog: https://pi.dev/changelog",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "",
+      " A sundial uses a shadow to show the time. The shadow moves as the Sun appears to cross the sky.",
+      " Hour marks on the dial turn that movement into a time reading.",
+      "",
+      "",
+      " $ /bin/sleep 9 (timeout 15s)",
+      "",
+      " Elapsed 0.0s",
+      "",
+      "",
+      "── ⠏ Working ───────────────────────────────────────────────────────────────────────────────────────",
+      "",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "[checkout]",
+      "↑5.8k ↓70 $0.012 (sub) 2.2%/272k (auto)                                (openai) gpt-6.2-sol • medium"
+    ]
+  },
+  "tool_repaint": {
+    "ms": 6798,
+    "size": [
+      34,
+      100
+    ],
+    "rows": [
+      "────────────────────────────────────────────────────────────────────────────────────────────────────",
+      " Update Available",
+      " New version 1.8.0 is available. Run pi update",
+      " Changelog: https://pi.dev/changelog",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "",
+      " A sundial uses a shadow to show the time. The shadow moves as the Sun appears to cross the sky.",
+      " Hour marks on the dial turn that movement into a time reading.",
+      "",
+      "",
+      " $ /bin/sleep 9 (timeout 15s)",
+      "",
+      " Elapsed 2.0s",
+      "",
+      "",
+      "── ⠴ Working ───────────────────────────────────────────────────────────────────────────────────────",
+      "",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "[checkout]",
+      "↑5.8k ↓70 $0.012 (sub) 2.2%/272k (auto)                                (openai) gpt-6.2-sol • medium"
+    ]
+  },
+  "tool_finished": {
+    "ms": 13787,
+    "size": [
+      34,
+      100
+    ],
+    "rows": [
+      " New version 1.8.0 is available. Run pi update",
+      " Changelog: https://pi.dev/changelog",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "",
+      " A sundial uses a shadow to show the time. The shadow moves as the Sun appears to cross the sky.",
+      " Hour marks on the dial turn that movement into a time reading.",
+      "",
+      "",
+      " $ /bin/sleep 9 (timeout 15s)",
+      "",
+      " (no output)",
+      "",
+      " Took 9.1s",
+      "",
+      "",
+      "── ⠹ Working ───────────────────────────────────────────────────────────────────────────────────────",
+      "",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "[checkout]",
+      "↑5.8k ↓70 $0.012 (sub) 2.2%/272k (auto)                                (openai) gpt-6.2-sol • medium"
+    ]
+  }
+}

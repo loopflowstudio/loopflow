@@ -1,0 +1,145 @@
+{
+  "before_prose": {
+    "ms": 10606,
+    "size": [
+      34,
+      100
+    ],
+    "rows": [
+      "> Give three sentences of commentary starting with 'A sundial uses a shadow'. Then call your shell",
+      "  tool to pause for nine seconds using the system sleep executable. After it returns say 'Shadow",
+      "  timekeeper ready'.",
+      "⣾  A sundial uses a shadow to track time through celestial movement. Request demands a direct ... 2s",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "> Auto mode: edits & safe commands auto-approved (shift+tab to cycle)",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "esc to cancel                                                            auto · Gemini 4 Neon · high"
+    ]
+  },
+  "streaming": {
+    "ms": 11245,
+    "size": [
+      34,
+      100
+    ],
+    "rows": [
+      "> Give three sentences of commentary starting with 'A sundial uses a shadow'. Then call your shell",
+      "  tool to pause for nine seconds using the system sleep executable. After it returns say 'Shadow",
+      "  timekeeper ready'.",
+      "",
+      "▸ Thought for 6s",
+      "",
+      "  A sundial uses a shadow cast by its gnomon to trace the apparent movement of the sun across the",
+      "  sky. As the Earth rotates, the angle of sunlight shifts steadily, guiding that shadow across",
+      "  hour markings calibrated to local latitude. Though simple in construction, this ancient",
+      "  instrument turns celestial geometry into a quiet, dependable measure of daytime.",
+      "⣻  A sundial uses a shadow to track time through celestial movement. Request demands a direct ... 2s",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "> Auto mode: edits & safe commands auto-approved (shift+tab to cycle)",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "esc to cancel                                                            auto · Gemini 4 Neon · high"
+    ]
+  },
+  "committed": {
+    "ms": 11603,
+    "size": [
+      34,
+      100
+    ],
+    "rows": [
+      "> Give three sentences of commentary starting with 'A sundial uses a shadow'. Then call your shell",
+      "  tool to pause for nine seconds using the system sleep executable. After it returns say 'Shadow",
+      "  timekeeper ready'.",
+      "",
+      "▸ Thought for 6s",
+      "",
+      "  A sundial uses a shadow cast by its gnomon to trace the apparent movement of the sun across the",
+      "  sky. As the Earth rotates, the angle of sunlight shifts steadily, guiding that shadow across",
+      "  hour markings calibrated to local latitude. Though simple in construction, this ancient",
+      "  instrument turns celestial geometry into a quiet, dependable measure of daytime.",
+      "⣯  A sundial uses a shadow to track time through celestial movement. Request demands a direct ... 2s",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "> Auto mode: edits & safe commands auto-approved (shift+tab to cycle)",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "esc to cancel                                                            auto · Gemini 4 Neon · high"
+    ]
+  },
+  "tool_started": {
+    "ms": 11781,
+    "size": [
+      34,
+      100
+    ],
+    "rows": [
+      "> Give three sentences of commentary starting with 'A sundial uses a shadow'. Then call your shell",
+      "  tool to pause for nine seconds using the system sleep executable. After it returns say 'Shadow",
+      "  timekeeper ready'.",
+      "",
+      "▸ Thought for 6s, 468 tokens",
+      "",
+      "  A sundial uses a shadow cast by its gnomon to trace the apparent movement of the sun across the",
+      "  sky. As the Earth rotates, the angle of sunlight shifts steadily, guiding that shadow across",
+      "  hour markings calibrated to local latitude. Though simple in construction, this ancient",
+      "  instrument turns celestial geometry into a quiet, dependable measure of daytime.",
+      "",
+      "○ Running (/bin/sleep 9) (ctrl+o to expand)",
+      "⣟  Running command...",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "> Auto mode: edits & safe commands auto-approved (shift+tab to cycle)",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "esc to cancel                                                            auto · Gemini 4 Neon · high"
+    ]
+  },
+  "tool_repaint": {
+    "ms": 12586,
+    "size": [
+      34,
+      100
+    ],
+    "rows": [
+      "> Give three sentences of commentary starting with 'A sundial uses a shadow'. Then call your shell",
+      "  tool to pause for nine seconds using the system sleep executable. After it returns say 'Shadow",
+      "  timekeeper ready'.",
+      "",
+      "▸ Thought for 6s, 468 tokens",
+      "",
+      "  A sundial uses a shadow cast by its gnomon to trace the apparent movement of the sun across the",
+      "  sky. As the Earth rotates, the angle of sunlight shifts steadily, guiding that shadow across",
+      "  hour markings calibrated to local latitude. Though simple in construction, this ancient",
+      "  instrument turns celestial geometry into a quiet, dependable measure of daytime.",
+      "",
+      "● Running (/bin/sleep 9) (ctrl+o to expand)",
+      "⡿  Running command...",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "> Auto mode: edits & safe commands auto-approved (shift+tab to cycle)",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "esc to cancel                                                            auto · Gemini 4 Neon · high"
+    ]
+  },
+  "tool_finished": {
+    "ms": 21021,
+    "size": [
+      34,
+      100
+    ],
+    "rows": [
+      "> Give three sentences of commentary starting with 'A sundial uses a shadow'. Then call your shell",
+      "  tool to pause for nine seconds using the system sleep executable. After it returns say 'Shadow",
+      "  timekeeper ready'.",
+      "",
+      "▸ Thought for 6s, 468 tokens",
+      "",
+      "  A sundial uses a shadow cast by its gnomon to trace the apparent movement of the sun across the",
+      "  sky. As the Earth rotates, the angle of sunlight shifts steadily, guiding that shadow across",
+      "  hour markings calibrated to local latitude. Though simple in construction, this ancient",
+      "  instrument turns celestial geometry into a quiet, dependable measure of daytime.",
+      "",
+      "● Ran (/bin/sleep 9) (ctrl+o to expand)",
+      "⣾  Running command... 9s",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "> Auto mode: edits & safe commands auto-approved (shift+tab to cycle)",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "esc to cancel                                                            auto · Gemini 4 Neon · high"
+    ]
+  }
+}

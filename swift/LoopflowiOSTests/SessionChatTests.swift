@@ -9,6 +9,29 @@ import XCTest
 
 @MainActor
 final class SessionChatTests: XCTestCase {
+    func testLiveTailToggleLivesInTheChatMenu() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.forget() }
+        await fixture.server.showTranscript(try fixture.page())
+        let workspace = try fixture.openWorkspace()
+        let stream = fixture.feed.sessionChats.stream(for: fixture.sessionID, task: fixture.task.id)
+        stream.resume()
+        defer { stream.suspend() }
+        try await Self.until { stream.isLive }
+
+        let menu = try workspace.inspect().find(viewWithAccessibilityIdentifier: "task-metadata-menu")
+        let toggle = try menu.find(ViewType.Toggle.self, where: { try $0.labelView().text().string() == "Live tail" })
+        let defaults = UserDefaults.standard
+        let key = UserDefaults.chatLiveTailKey
+        let saved = defaults.object(forKey: key)
+        defer { defaults.set(saved, forKey: key) }
+        XCTAssertTrue(try toggle.isOn())
+        try toggle.tap()
+        XCTAssertFalse(try toggle.isOn())
+        XCTAssertEqual(defaults.object(forKey: key) as? Bool, false)
+        XCTAssertNoThrow(try workspace.inspect().find(text: "Check the retry"))
+    }
+
     func testCachedChatKeepsItsRowsAndDisablesSendUntilRetryReadsLive() async throws {
         let fixture = try await Fixture()
         defer { fixture.forget() }

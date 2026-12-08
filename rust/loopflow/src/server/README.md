@@ -166,6 +166,39 @@ Drafts accept up to 64 KiB of UTF-8. Seat IDs accept 1–128 bytes, device names
 `invalid`. Writes prune state idle for 24 hours. At 1,024 Sessions, admission
 evicts the oldest unwatched entry or returns `busy` when every entry is watched.
 
+## Session live tail
+
+`session.live_tail` reads or subscribes to new screen rows on a held interactive
+terminal. A local read takes `task: null`. Passing a Task routes to its Machine
+and subscriptions follow moves. An offline Machine reports `unavailable`.
+An unknown Session returns `not_found`. [Example request](../../../loopflow-execution/tests/fixtures/dto/server/session_live_tail.json)
+and [response](../../../loopflow-execution/tests/fixtures/dto/server/session_live_tail_answer.json).
+
+| `lines` | Meaning |
+|---|---|
+| `null` | No running turn on a held interactive terminal. |
+| `[]` | A turn is running and the preview is empty. |
+| Array of text | Up to eight new rows, at most 512 UTF-8 bytes each and 2,048 bytes total, newest rows retained. |
+
+`transcript_anchor` is null with null lines. Otherwise it is the SHA-256 digest
+of the bounded running turn encoded as compact JSON with sorted keys. Chat
+matches this digest to the canonical page even when the two streams arrive out
+of order.
+
+The first subscriber sets the screen baseline. A canonical advance resets it,
+and a late repaint skips text already in the committed turn. After a resize,
+output gap, or terminal replacement, the preview waits for a canonical advance.
+Joining a previously resized terminal mid-turn also waits. OpenCode's wide
+sidebar shares rows with the transcript and yields an empty preview.
+
+All subscribers share one passive screen observer seeded from the holder's
+retained PTY output. The first change after a quiet period publishes immediately
+and bursts coalesce over 60 ms. Dropping the last subscriber releases the grid.
+Reading the screen leaves PTY input, focus, query handling, and viewer sizing
+to the terminal. Preview text stays in memory. Revision 24 adds this operation.
+Chat on a revision 23 server continues with the canonical transcript when the
+preview is unavailable.
+
 ## Client contract invariants
 
 - Protocol revision 24 (`MIN_REVISION = 24`): `ClientMessage::Mark { id, mark }`

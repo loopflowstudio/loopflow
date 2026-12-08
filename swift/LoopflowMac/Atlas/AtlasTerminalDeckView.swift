@@ -146,7 +146,7 @@ struct AtlasPage: View {
     @State private var errors: [Address: String] = [:]
     @State private var layout: AtlasPageLayout = .both
     @State private var pendingTerminalFocus: Address?
-    @State private var wantsPageFocus = false
+    @State private var stageFocus: AtlasStageFocus = .session
     @State private var dropHost = UUID()
 
     private var workspace: SessionsWorkspace? { deck.existingWorkspace(for: selection) }
@@ -191,6 +191,8 @@ struct AtlasPage: View {
                 if sessions.isEmpty || layout != .session {
                     AtlasWorkDetailView(store: store, selection: selection,
                         layout: sessions.isEmpty ? nil : $layout).frame(minWidth: 250)
+                        .paneStage(focused: sessions.isEmpty || stageFocus == .detail)
+                        .simultaneousGesture(TapGesture().onEnded { stageFocus = .detail })
                 }
                 if !sessions.isEmpty, layout != .page, let workspace {
                     sessionDeck(workspace, panes: panes, checkpoint: checkpoint?.value,
@@ -235,7 +237,7 @@ struct AtlasPage: View {
         .onChange(of: store.navigationGeneration, initial: true) { _, _ in
             guard store.canvas.selection == selection else { return }
             let focus = store.restoringVisit.focus
-            wantsPageFocus = focus == .page || focus == .composer
+            stageFocus = focus == .page ? .detail : focus == .composer ? .composer : .session
             if focus == .page, layout == .session { layout = .both }
             if case .terminal(let address) = focus {
                 pendingTerminalFocus = address
@@ -316,7 +318,7 @@ private extension AtlasPage {
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .padding(.trailing, Spacing.sm)
             }
-            WorkspacePaneLayout(workspace: workspace, isFocused: true, inset: 0,
+            WorkspacePaneLayout(workspace: workspace, isFocused: stageFocus != .detail, inset: 0,
                 show: { workspace.multiplexer.setFocusedPane($0.id) }) { pane, focused in
                     if let presentation = byPane[pane.id] {
                         let address = presentation.address
@@ -324,7 +326,7 @@ private extension AtlasPage {
                             presentation: presentation, checkpoint: address == checkpointPane ? checkpoint : nil,
                             work: store.projection.workID(for: selection),
                             dropComposer: address == dropPane ? store.composer(for: selection) : nil, layout: $layout,
-                            focused: focused, terminalFocused: focused && !wantsPageFocus,
+                            focused: focused, terminalFocused: focused && stageFocus == .session,
                             composerFocus: address == composerFocus ? store.navigationGeneration : nil,
                             focus: { terminal in focus(address, terminal: terminal, in: workspace) })
                     }
@@ -338,9 +340,12 @@ private extension AtlasPage {
         workspace.multiplexer.setFocusedPane(address.paneId)
         if terminal { workspace.surfaces.focus(address.terminal) }
         store.noteFocus(.terminal(address), on: .page(selection))
-        wantsPageFocus = false
+        stageFocus = .session
     }
 }
+
+/// Which companion pane holds the lit stage and keyboard focus.
+enum AtlasStageFocus { case session, composer, detail }
 
 private struct AtlasSessionPane: View {
     let store: AtlasStore

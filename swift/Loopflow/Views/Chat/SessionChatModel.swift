@@ -72,6 +72,7 @@ public final class SessionChatModel {
     public private(set) var awaitingFirstLive: Date?
     let wakeTimeout: TimeInterval = 30
     @ObservationIgnored private var heldSteer: Steer?
+    private(set) var confirmedSubmissionID: String?
     var activity: ChatActivity = .grouped {
         didSet { if activity != oldValue { projectTimeline() } }
     }
@@ -824,7 +825,10 @@ public final class SessionChatModel {
             composerDraft.prepend(submission.draft)
         }
         submissions[index].state = state
-        if case .saved = state { delivery?.refresh() }
+        if case .saved = state {
+            confirmedSubmissionID = submission.id
+            delivery?.refresh()
+        }
     }
 }
 

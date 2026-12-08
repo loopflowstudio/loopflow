@@ -15,6 +15,8 @@ struct ChatComposerControls: View {
     let canSend: Bool
     let modelSwitcher: HarnessModelSwitcherView?
     @Environment(\.palette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.appearsActive) private var appearsActive
     @AppStorage(UserDefaults.chatBusySendModeKey) private var busySendMode: SteerDeliveryMode = .immediate
     @State private var selection = ChatComposerInputMac.Selection(nil)
     @State private var dismissedTrigger: ChatCompletionTrigger?
@@ -30,12 +32,16 @@ struct ChatComposerControls: View {
                              delivery: model.isBusy && model.shellCommand == nil && !model.isRunningShell
                                 ? $busySendMode : nil,
                              symbol: model.isRunningShell ? "stop.fill" : "arrow.up",
-                             modelSwitcher: modelSwitcher) {
+                             modelSwitcher: modelSwitcher,
+                             stashCommand: actions.commands().first { $0.id == "chat-stash" }) {
                 editor
             } feedback: {
                 feedback
             }
             .onDrop(of: [.fileURL, .image], isTargeted: nil, perform: dropImages)
+        }
+        .onChange(of: model.confirmedSubmissionID) { _, _ in
+            if appearsActive { MacHaptics.submissionConfirmed.play(reduceMotion: reduceMotion) }
         }
     }
 

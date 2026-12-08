@@ -231,8 +231,9 @@ The strip shows the Work title and the Chat/TUI switch. Hover to reveal
 **Zoom**, **Close**, and **Hide**. Click the title to switch Sessions,
 open a companion pane, or choose **Refresh session** or **Reset session**.
 The strip shows **Waiting**, **Error**, or **Stale** when there is something to act on.
-Pausing the pointer briefly over existing Chat or pane controls quietly shows
-their keyboard shortcut; moving the pointer or scrolling hides the hint immediately.
+On Mac, rest the pointer for about 700 ms over Chat/TUI, a Browser tab with a
+shortcut, or a Chat action such as Copy or Cite to see its keys. Moving the
+pointer or scrolling dismisses the hint immediately.
 
 - Hold backtick while reading to peek at an open terminal. Release it to return
   to the same scroll position. In the composer, a backtick types normally.

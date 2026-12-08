@@ -133,6 +133,7 @@ public struct SessionChatView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.copyText) private var copyText
     @Environment(\.openURL) private var openURL
+    @Environment(\.dismissGhostHint) private var dismissGhostHint
     @AppStorage(UserDefaults.chatActivityKey) private var activity = ChatActivity.grouped
     @State private var position = ScrollPosition(idType: ChatTimelineProjection.Row.ID.self)
     @State private var visible: Set<ChatTimelineProjection.Row.ID> = []
@@ -298,6 +299,9 @@ public struct SessionChatView: View {
 
     private func timeline(hasOlder: Bool) -> some View {
         ScrollView {
+            let commands = actions.commands()
+            let copyShortcut = commands.first { $0.id == "chat-copy-turn" }?.keys
+            let citeShortcut = commands.first { $0.id == "chat-cite" }?.keys
             LazyVStack(alignment: .leading, spacing: 0) {
                 if hasOlder { loadEarlier }
                 if model.timeline.turns.isEmpty, let digest = model.catchUpDigest, digest.activity == .outsideWindow {
@@ -309,6 +313,7 @@ public struct SessionChatView: View {
                                         willToggleDisclosure: { wasExpanded in
                                             collapseRevision = wasExpanded ? model.timelineRevision : nil
                                         }, model: model, hover: turnHover,
+                                        copyShortcut: copyShortcut, citeShortcut: citeShortcut,
                                         workItemVisibility: updateWorkItemVisibility)
                         .id(row.id)
                 }
@@ -353,7 +358,9 @@ public struct SessionChatView: View {
             position.scrollTo(id: target, anchor: anchor)
         }
         .onScrollPhaseChange { _, phase, context in
-            turnHover.scrolling(phase.isScrolling && phase != .tracking)
+            let scrolling = phase.isScrolling && phase != .tracking
+            turnHover.scrolling(scrolling)
+            if scrolling { dismissGhostHint() }
             switch phase {
             case .interacting, .decelerating:
                 userScrolling = true
@@ -365,10 +372,16 @@ public struct SessionChatView: View {
             }
         }
         .onChange(of: model.commandListOpen) { _, open in
-            if open { turnHover.dismiss() }
+            if open {
+                turnHover.dismiss()
+                dismissGhostHint()
+            }
         }
         .onScrollGeometryChange(for: ScrollExtent.self, of: ScrollExtent.init) { old, new in
-            if old.offset != new.offset { turnHover.dismiss() }
+            if old.offset != new.offset {
+                turnHover.dismiss()
+                dismissGhostHint()
+            }
             let resized = old.content != new.content || old.viewport != new.viewport
             guard resized || old.nearLatest != new.nearLatest else { return }
             let collapsed = old.content >= new.content && old.viewport == new.viewport

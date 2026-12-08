@@ -79,14 +79,17 @@ struct ChatFindBar: View {
                 Image(systemName: "chevron.up")
             }
             .accessibilityLabel("Previous match")
+            .ghostHint("Previous match", shortcut: "⇧↩")
             Button { model.stepFind(1) } label: {
                 Image(systemName: "chevron.down")
             }
             .accessibilityLabel("Next match")
+            .ghostHint("Next match", shortcut: "↩")
             Button(action: model.closeFind) {
                 Image(systemName: "xmark")
             }
             .accessibilityLabel("Close Find")
+            .ghostHint("Close Find", shortcut: "Esc")
         }
         .buttonStyle(.plain)
         .font(Typography.text)

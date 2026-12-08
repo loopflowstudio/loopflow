@@ -175,6 +175,7 @@ struct ChatComposerCard<Input: View, Feedback: View>: View {
     var symbol = "arrow.up"
     var shortcut: KeyboardShortcut?
     var modelSwitcher: HarnessModelSwitcherView?
+    var stashCommand: SessionChatCommand?
     @ViewBuilder let input: () -> Input
     @ViewBuilder let feedback: () -> Feedback
     @Environment(\.palette) private var palette
@@ -213,8 +214,8 @@ struct ChatComposerCard<Input: View, Feedback: View>: View {
         }
     }
 
-    private var insertMenu: some View {
-        Menu {
+    @ViewBuilder private var insertMenu: some View {
+        let menu = Menu {
             Button("@ File") { insert("@") }
             Button("# Work") { insert("#") }
             Button("$ Skill") { insert("$") }
@@ -241,7 +242,11 @@ struct ChatComposerCard<Input: View, Feedback: View>: View {
         .buttonStyle(.plain)
         #endif
         .fixedSize()
-        .help("Insert")
+        if let stashCommand {
+            menu.ghostHint(stashCommand.title, shortcut: stashCommand.keys)
+        } else {
+            menu.help("Insert")
+        }
     }
 
     private func deliveryPicker(_ delivery: Binding<SteerDeliveryMode>) -> some View {

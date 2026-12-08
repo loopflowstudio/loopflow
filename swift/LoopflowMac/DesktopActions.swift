@@ -306,6 +306,10 @@ struct DesktopAction {
         return action
     }
 
+    static func shortcut(_ name: String, args: [String: String] = [:]) -> String? {
+        (try? named(name))?.keys.first(where: { $0.args == args })?.display
+    }
+
     /// The registry action and arguments a key press performs.
     static func binding(characters: String?, keyCode: UInt16 = 0, specialKey: NSEvent.SpecialKey? = nil,
                         modifiers: NSEvent.ModifierFlags,

@@ -5,7 +5,6 @@
 use loopflow_execution::process::attachment;
 mod support;
 
-use std::collections::BTreeSet;
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -1688,7 +1687,7 @@ fn declared_agent_can_start_another_tasks_graph() {
     );
     let bin = fixture.home.path().join("bin");
     std::fs::remove_file(bin.join("lf")).unwrap();
-    // Record only the Graph command; background conversation hooks also use lf.
+    // Record only the Graph command; conversation hooks also use lf.
     std::fs::write(
         bin.join("lf"),
         format!(
@@ -1718,7 +1717,6 @@ fn declared_agent_can_start_another_tasks_graph() {
     .unwrap();
     assert_eq!(result["code"], 0, "{result}");
     // A bare run returns after registration; wait for Y to stop at demo.
-    // Its background conversation opens separately from the Graph's demo step.
     let deadline = Instant::now() + PATIENCE;
     let graphs = loop {
         let graphs = support::recorded_graphs(fixture.home.path());
@@ -1758,36 +1756,26 @@ fn declared_agent_can_start_another_tasks_graph() {
     assert_eq!(cwd, y.display().to_string());
     assert_eq!(caller_task, caller.id.as_str());
 
-    // Breakpoint review can launch another turn in Y's primary Session.
-    let expected = BTreeSet::from([
-        (caller_session, caller_task),
-        (target_session, target.task.id.to_string()),
-    ]);
-    let deadline = Instant::now() + PATIENCE;
-    loop {
-        let launched: BTreeSet<_> = fixture
-            .launches()
-            .iter()
-            .map(|capture| {
-                (
-                    fixture.session_row(capture).0,
-                    fixture.run_parents(capture).0.unwrap(),
-                )
-            })
-            .collect();
-        assert!(
-            launched.is_subset(&expected),
-            "unexpected Sessions launched: {launched:?}, expected {expected:?}"
-        );
-        if launched == expected {
-            break;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "Y's background conversation never opened: {launched:?}"
-        );
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    // The review is recorded for Y without opening its prepared conversation.
+    let arrival = status["execution"]["work"]["graph"]["position"]["arrival"]
+        .as_str()
+        .unwrap();
+    assert!(store
+        .steer_by_source(&format!("breakpoint:{}", target.task.id), arrival)
+        .unwrap()
+        .is_some());
+    let agent: Option<String> = fixture
+        .db()
+        .query_row(
+            "SELECT agent_process_id FROM agent_sessions WHERE id=?1",
+            [target_session],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(agent.is_none(), "Y's conversation was never opened");
+    let launches = fixture.launches();
+    assert_eq!(launches.len(), 1, "{launches:?}");
+    assert_eq!(fixture.session_row(&launches[0]).0, caller_session);
 }
 
 const BOUND_LAUNCH: [&str; 7] = [

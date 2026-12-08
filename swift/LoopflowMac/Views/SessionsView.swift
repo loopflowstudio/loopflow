@@ -768,6 +768,10 @@ final class SessionsWorkspaceRegistry {
         return keys.filter { workspaces[$0]?.canOpenTerminals == true }
     }
 
+    /// Task conversations load prefetch found never ran. Prefetch leaves them
+    /// closed; selecting the Task or pressing open starts them.
+    private var unopenedConversations: Set<WorkWorkspaceKey> = []
+
     func openWarmConversations(store: SessionsStore) {
         guard !presentationClosed, !quitting else { return }
         sessions = store
@@ -779,11 +783,13 @@ final class SessionsWorkspaceRegistry {
             // A named Session already has a Chat address. Browsing the Work
             // never prepares a viewer for it.
             guard workspace.multiplexer.sessionPane?.sessionId == nil else { continue }
+            // A Task conversation that never ran waits to be selected or opened.
+            guard !unopenedConversations.contains(key) || key == selectedWork else { continue }
             let shown = key == selectedWork || visibleWork.contains(key)
             guard workspace.location != nil || (shown && workspace.owner != nil && !workspace.awaitsStart),
                   workspace.opensConversationAutomatically || key == selectedWork || recentTasks.contains(key)
             else { continue }
-            openings[key] = opening(workspace, key: key, existing: nil, store: store)
+            openings[key] = opening(workspace, key: key, existing: nil, asked: key == selectedWork, store: store)
         }
     }
 
@@ -803,7 +809,8 @@ final class SessionsWorkspaceRegistry {
             workspace.conversationClosed = false
             reconcileWarmth()
         }
-        let opening = opening(workspace, key: key, existing: existing, store: store)
+        unopenedConversations.remove(key)
+        let opening = opening(workspace, key: key, existing: existing, asked: true, store: store)
         openings[key] = opening
         await opening.value
     }
@@ -818,7 +825,7 @@ final class SessionsWorkspaceRegistry {
 
     /// One opening in the preparation slots.
     private func opening(_ workspace: SessionsWorkspace, key: WorkWorkspaceKey, existing: SessionItem?,
-                         store: SessionsStore) -> Task<Void, Never> {
+                         asked: Bool, store: SessionsStore) -> Task<Void, Never> {
         let sessionID = workspace.multiplexer.sessionPane?.sessionId
         return Task { [weak self, weak workspace] in
             guard let self, let workspace else { return }
@@ -830,7 +837,7 @@ final class SessionsWorkspaceRegistry {
                 }
             }
             await workspace.openConversation {
-                try await self.openWarmConversation(in: workspace, id: sessionID, existing: existing, store: store)
+                try await self.openWarmConversation(in: workspace, id: sessionID, existing: existing, asked: asked, store: store)
             }
         }
     }
@@ -838,7 +845,7 @@ final class SessionsWorkspaceRegistry {
     /// Prepare the conversation through the server, which answers it from
     /// wherever the Task runs; its record says where that is.
     private func openWarmConversation(in workspace: SessionsWorkspace, id: String?, existing: SessionItem?,
-                                      store: SessionsStore) async throws {
+                                      asked: Bool, store: SessionsStore) async throws {
         guard let key = workspace.key.legacy, !workspace.isLoadingSavedLayout,
               workspace.multiplexer.sessionPane?.sessionId == id,
               canPrepareConversation(id, existing: existing, in: key) else { return }
@@ -859,6 +866,11 @@ final class SessionsWorkspaceRegistry {
         guard !workspace.conversationClosed, target == id || target == record.id else { return }
         if key.kind == .task, let place = record.workspace?.identity { workspace.location = place }
         try Task.checkCancellation()
+        if key.kind == .task, id == nil, record.agentProcessId == nil, !asked {
+            unopenedConversations.insert(key)
+            return
+        }
+        unopenedConversations.remove(key)
         store.reconcile([record])
         store.adoptPreparation(record)
         // Its Session frame can arrive first; the person may have moved on since.

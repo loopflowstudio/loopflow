@@ -39,15 +39,15 @@ on to the parent's next PR when the stacked one closes unmerged; `lf sync main`
 detaches it back onto the default branch.
 
 `lf run`, `lf work auto on`, and `lf ws place --work <ID>`
-prepare the Task's primary conversation and the local server starts it in the
-background within seconds (with no background conversation cap). An in-place
+prepare the Task's primary conversation without starting it: it opens when you
+open it (`--open`, `lf resume`, or selecting the Task in Desktop). An in-place
 `lf -i run` uses your current terminal instead. Pass `--open` to attach
 when launch returns: a direct CLI call attaches in the current terminal, while
 an agent tool call opens a sibling tab ([Workspaces](workspaces.md#choose-where-it-appears)).
 If opening fails, the Run keeps running: fix the host issue and run
 `lf open --work LOO-12`.
 
-Task conversations stay alive while the Run executes and come back automatically
+A Task conversation you have opened stays alive while the Run executes and comes back automatically
 after a kill, crash, or reboot ([Sessions](sessions.md#auto-recovery-after-a-kill-crash-or-reboot)).
 If you quit the conversation while work runs, the next checkpoint reopens it
 in a held terminal when the Task is unpaused. Attach with `lf session attach --work LOO-12`.
@@ -84,15 +84,18 @@ Saved 0199a2f4 · the code Flow's next step reads it when it starts · Task conv
 ```
 
 If the Run has stopped or reached a checkpoint, `lf run` (or `lf run answer`
-for a parked checkpoint) starts the next worker.
+for a parked checkpoint) starts the next worker. When the Task has a prepared
+conversation, the steer also opens it.
 
 ```console
 $ lf steer LOO-12 "keep the retry budget at 3"
-Saved 0199a2f6 · the code Flow's next step reads it when LOO-12 runs
+Saved 0199a2f6 · the code Flow's next step reads it when LOO-12 runs · Task conversation "LOO-12 retry budget" is set to reopen
 ```
 
 A steer reaches every Session working on the Task before its next Flow step,
 after a tool call or on its next turn. An idle Task conversation wakes for it.
+While a Run is live, a conversation nobody has opened yet stays closed and
+reads the steer at its first open.
 Comments from teammates in Linear or Asana
 arrive the same way. When the Task runs on another Machine, the steer goes to
 that Machine ([Steer and read a Task another Machine runs](dev/machines.md#steer-and-read-a-task-another-machine-runs)).
@@ -131,7 +134,7 @@ sessions can survive pause. A Flow command already in progress, such as `lf land
 finishes at its current step. The pause receipt names the finishing Run.
 If cleanup was interrupted, repeat `lf run pause LOO-12` to finish it.
 
-The primary conversation stays open. You can talk to it, send steers, or
+An open primary conversation stays open. You can talk to it, send steers, or
 attach with `lf session attach --work LOO-12`. If a Run reaches a checkpoint while
 paused, its review waits for your next turn in the primary conversation.
 The Task keeps its branch, dirty files,

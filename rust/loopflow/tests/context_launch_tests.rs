@@ -1150,23 +1150,13 @@ fn open_task_conversations(db: &Path, task: &str) -> i64 {
 }
 
 #[test]
-fn a_task_checkout_starts_its_conversation_in_the_background() {
-    assert_background_conversation(false);
-}
-
-#[test]
-fn a_task_run_starts_its_conversation_and_abandon_stops_it() {
-    assert_background_conversation(true);
-}
-
-fn assert_background_conversation(run_graph: bool) {
+fn a_task_run_leaves_its_conversation_prepared_until_steered_and_abandon_stops_it() {
     let repo = TestRepo::new();
     repo.create_file(".lf/graphs/pause.yaml", "- breakpoint: demo\n");
     repo.stage_all();
     repo.commit("Add a graph that waits for review");
     repo.push();
     let home = tempfile::tempdir().unwrap();
-    // The server's recovery pass starts the conversation, with the stand-in.
     let _server = loopflow_test_support::MachineServer::start_with_path(
         env!("CARGO_BIN_EXE_lf"),
         &home.path().join("machine"),
@@ -1179,7 +1169,6 @@ fn assert_background_conversation(run_graph: bool) {
         "while [ -d \"$HOME\" ] && [ ! -e '{}' ]; do sleep 0.1; done",
         stop.display()
     );
-    // Polling must leave the script intact while the background launch opens it.
     install_claude_fixture(home.path(), &script);
     let command = || claude_command(home.path());
     succeed(command().current_dir(repo.path()).args([
@@ -1199,53 +1188,26 @@ fn assert_background_conversation(run_graph: bool) {
         .unwrap();
     let id = created["task"]["id"].as_str().unwrap();
     let db = home.path().join("machine/loopflow.db");
-    // Older open Tasks must not prevent this newly checked-out conversation
-    // from starting. These receipts deliberately exceed the former count cap.
-    let conn = rusqlite::Connection::open(&db).unwrap();
-    for _ in 0..16 {
-        let task = loopflow_execution::durable::TaskId::new();
-        let terminal = loopflow_model::id::TerminalId::new();
-        let session = uuid::Uuid::new_v4().to_string();
-        conn.execute(
-            "INSERT INTO tasks(id,repository_id,issue_identifier,created_at)
-            SELECT ?1,repository_id,?1,1 FROM tasks WHERE id=?2",
-            rusqlite::params![task.as_str(), id],
+    succeed(
+        command()
+            .current_dir(repo.path())
+            .args(["task", "run", id, "pause"]),
+    );
+    let path: String = rusqlite::Connection::open(&db)
+        .unwrap()
+        .query_row(
+            "SELECT path FROM workspaces WHERE work_id=?1",
+            [id],
+            |row| row.get(0),
         )
         .unwrap();
-        conn.execute(
-            "INSERT INTO held_terminals(id,holder_build,created_at) VALUES(?1,'fixture',1)",
-            [&terminal],
-        )
-        .unwrap();
-        conn.execute("INSERT INTO agent_sessions(id,title,title_source,created_at,input_published,cwd,task_id,interactive,held_terminal_id)
-            VALUES(?1,'Older conversation','generated',1,1,'/older',?2,1,?3)", rusqlite::params![session,task.as_str(),terminal]).unwrap();
-    }
-    drop(conn);
-
-    let worktree = if run_graph {
-        succeed(
-            command()
-                .current_dir(repo.path())
-                .args(["task", "run", id, "pause"]),
-        );
-        let path: String = rusqlite::Connection::open(&db)
-            .unwrap()
-            .query_row(
-                "SELECT path FROM workspaces WHERE work_id=?1",
-                [id],
-                |row| row.get(0),
-            )
-            .unwrap();
-        PathBuf::from(path)
-    } else {
-        let placed: serde_json::Value = serde_json::from_str(&succeed(
-            command()
-                .current_dir(repo.path())
-                .args(["checkout", id, "--json"]),
-        ))
-        .unwrap();
-        PathBuf::from(placed["worktree"].as_str().unwrap())
-    };
+    let worktree = PathBuf::from(path);
+    assert_eq!(open_task_conversations(&db, id), 0);
+    succeed(
+        command()
+            .current_dir(&worktree)
+            .args(["steer", id, "Let's review the checkpoint"]),
+    );
 
     // The conversation shows up in the worktree once its provider is running.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
@@ -1271,7 +1233,7 @@ fn assert_background_conversation(run_graph: bool) {
         }
         assert!(
             std::time::Instant::now() < deadline,
-            "the checkout started no conversation: {listed}\n{}",
+            "the steer started no conversation: {listed}\n{}",
             fs::read_to_string(home.path().join("machine/logs/lf.log")).unwrap_or_default()
         );
         std::thread::sleep(std::time::Duration::from_millis(200));
@@ -1386,6 +1348,7 @@ while [ -d "$HOME" ] && [ ! -f "$HOME/quit" ]; do sleep 0.1; done
                 .unwrap();
         let id = created["task"]["id"].as_str().unwrap();
         remote_cli(&["checkout", id, "--json"]);
+        remote_cli(&["steer", id, "Open the conversation"]);
         let agent = next_task_conversation_agent(&db, remote.path(), id, None);
         (id.to_owned(), agent)
     };
@@ -1565,6 +1528,11 @@ fn a_killed_task_conversation_comes_back_once_and_a_quit_one_stays_quit() {
             .args(["checkout", id, "--json"]),
     );
     let db = machine.join("loopflow.db");
+    succeed(claude_command(home.path()).current_dir(repo.path()).args([
+        "steer",
+        id,
+        "Open the conversation",
+    ]));
     let (first, pid, attempts) = next_task_conversation_agent(&db, home.path(), id, None);
     assert_eq!(attempts, 0, "a first start is not a death");
     let thread = launches(1)[0]
@@ -1575,6 +1543,14 @@ fn a_killed_task_conversation_comes_back_once_and_a_quit_one_stays_quit() {
     let transcript = machine.join(format!(".claude/projects/-repo/{thread}.jsonl"));
     fs::create_dir_all(transcript.parent().unwrap()).unwrap();
     fs::write(&transcript, "{}\n").unwrap();
+    // A completed turn clears the start timestamp before the first death.
+    rusqlite::Connection::open(&db)
+        .unwrap()
+        .execute(
+            "UPDATE agent_sessions SET last_started_at=NULL WHERE agent_process_id=?1",
+            [&first],
+        )
+        .unwrap();
 
     // Killed: it comes back on its thread, counted once. Coming back is what
     // says the death was not read as a quit.
@@ -1719,6 +1695,23 @@ fn a_task_conversation_whose_agent_is_not_installed_says_why_it_did_not_start() 
     .unwrap();
     assert!(Path::new(placed["worktree"].as_str().unwrap()).is_dir());
     let db = home.path().join("machine/loopflow.db");
+    let status = || {
+        succeed(
+            claude_command(home.path())
+                .current_dir(repo.path())
+                .args(["task", "status", id]),
+        )
+    };
+    let prepared = status();
+    assert!(
+        prepared.contains("Conversation: not started; "),
+        "{prepared}"
+    );
+    succeed(claude_command(home.path()).current_dir(repo.path()).args([
+        "steer",
+        id,
+        "Open the conversation",
+    ]));
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     let failure = loop {
         let failure: Option<String> = rusqlite::Connection::open(&db)
@@ -1746,12 +1739,7 @@ fn a_task_conversation_whose_agent_is_not_installed_says_why_it_did_not_start() 
     let starts: u32 = rusqlite::Connection::open(&db).unwrap().query_row("SELECT starts_since_turn FROM agent_sessions WHERE id=(SELECT session_id FROM task_primary_sessions WHERE task_id=?1)", [id], |row| row.get(0)).unwrap();
     assert_eq!(starts, 0);
     assert_eq!(open_task_conversations(&db, id), 0);
-    // It never ran, so it reads as that, never as a death.
-    let status = succeed(
-        claude_launch(home.path(), "exit 0")
-            .current_dir(repo.path())
-            .args(["task", "status", id]),
-    );
+    let status = status();
     assert!(
         status.contains("Conversation: could not start: 'claude' is not installed"),
         "{status}"

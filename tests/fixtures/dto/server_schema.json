@@ -15147,7 +15147,7 @@
       "oneOf": [
         {
           "const": "starting",
-          "description": "No agent runs yet and one is on its way: a Task's conversation the\nserver here is starting, or a start whose agent has no pid recorded.",
+          "description": "The Session is starting and its agent has no pid recorded yet.",
           "type": "string"
         },
         {
@@ -15167,7 +15167,7 @@
         },
         {
           "const": "could_not_start",
-          "description": "No agent has run yet: its start failed, for `reason`. The server\ntries again at `at`, or left it to `command`.",
+          "description": "A start failed, for `reason`. Use `command` when present to open it.",
           "type": "string"
         }
       ]

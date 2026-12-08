@@ -188,8 +188,8 @@ pub struct DueConversations {
 }
 
 /// The server's own reading: open Tasks' conversations here that are down
-/// and that [`server_start`] says it starts. One was never started, or its
-/// agent ended. An agent still unfinished in the store counts as down only
+/// and that [`server_start`] says it restarts.
+/// An agent still unfinished in the store counts as down only
 /// when its recorded process is gone; unknown liveness waits.
 pub fn due_task_conversations(
     store: &SqliteStore,
@@ -197,8 +197,7 @@ pub fn due_task_conversations(
 ) -> crate::store::StoreResult<DueConversations> {
     let mut due = DueConversations::default();
     for conversation in store.task_conversations_here()? {
-        let down = conversation.agent.is_none()
-            || conversation.ended_at.is_some()
+        let down = conversation.ended_at.is_some()
             || conversation.identity.is_some_and(|(pid, start)| {
                 crate::process::os_process::process_identity_evidence(pid, start)
                     == ProcessIdentityEvidence::Dead

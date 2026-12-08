@@ -813,7 +813,7 @@ pub(super) fn admit_task_primary_in(
             choose_task_primary_in(conn, task, session.id.as_str())?;
         }
     }
-    ensure_primary_session_in(conn, &scope, session.clone(), caller_process, None)
+    ensure_primary_session_in(conn, &scope, session.clone(), caller_process)
 }
 
 fn ensure_primary_session_in(
@@ -821,7 +821,6 @@ fn ensure_primary_session_in(
     scope: &PrimaryScope,
     session: LfSession,
     caller_process: Option<&loopflow_model::id::LfProcessId>,
-    person_start_at: Option<i64>,
 ) -> StoreResult<LfSession> {
     if let Some(current) = primary_session_in(conn, scope)? {
         return Ok(current);
@@ -842,12 +841,6 @@ fn ensure_primary_session_in(
         insert_session_in(conn, &mut session, caller_process, Some("wave"))?;
     } else {
         session = reserve_session_in(conn, session, caller_process)?;
-    }
-    if let Some(at) = person_start_at {
-        conn.execute(
-            "UPDATE agent_sessions SET last_started_at=?2 WHERE id=?1",
-            params![&session.id, at],
-        )?;
     }
     let marked = match scope {
         PrimaryScope::Named(_) => return Ok(session),
@@ -1916,7 +1909,6 @@ impl SqliteStore {
         scope: &PrimaryScope,
         session: LfSession,
         caller_process: Option<&loopflow_model::id::LfProcessId>,
-        person_start_at: Option<i64>,
     ) -> StoreResult<LfSession> {
         // Nearly every call finds the primary it asks for; that takes no write lock.
         if let Some(current) = self.primary_session(scope)? {
@@ -1924,8 +1916,7 @@ impl SqliteStore {
         }
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let session =
-            ensure_primary_session_in(&tx, scope, session, caller_process, person_start_at)?;
+        let session = ensure_primary_session_in(&tx, scope, session, caller_process)?;
         tx.commit()?;
         Ok(session)
     }

@@ -102,8 +102,9 @@ when three or more Sessions are reached. `delivery.sessions` has every
 Session's line. `lf session steers SESSION --json` has a `waiting` field
 that explains why the Session's pending steers are waiting. Its value is
 `null` when there are none. A steer naming a stopped interactive Session
-starts it in a held terminal. A Task steer also starts its stopped primary conversation,
-including while the Run is [paused](work.md#pause-a-task). If the harness
+starts it in a held terminal. A Task steer also starts its stopped primary conversation once it has
+run, or when the Task has no live Run; a conversation nobody opened
+stays closed while the Run works and reads steers itself. This holds while the Run is [paused](work.md#pause-a-task). If the harness
 is missing or has no login here, `lf session steers SESSION` and
 `lf session ls` show why. The next steer queues another start.
 

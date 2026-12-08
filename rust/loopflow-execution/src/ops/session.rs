@@ -579,21 +579,14 @@ fn session_ending(
         (Some(task), true) => format!("lf resume --task {task}"),
         _ => format!("lf resume {}", session.id),
     };
-    if session.idle_stopped_at.is_some() {
-        return SessionEnding {
-            ended,
-            start: None,
-            outlook: None,
-            status_line: Some(format!("closed; `{command}` opens it")),
-        };
-    }
+    let idle_stopped = session.idle_stopped_at.is_some();
     // Any stopped interactive Session's last start can fail: the recovery
     // pass's, a steer's wakeup or a provider restart. A finished Task's
     // conversation is not started again, so its last failure is history.
     let failure = session
         .start_failure
         .as_deref()
-        .filter(|_| conversation || !task_primary);
+        .filter(|_| idle_stopped || conversation || !task_primary);
     // One that never had an agent has no liveness to read: it is not Closed.
     let never_ran = session.agent_process_id.is_none() && ended.is_none();
     let can_recover = conversation && !never_ran;
@@ -609,7 +602,7 @@ fn session_ending(
         None if never_ran => "not started".to_string(),
         None => "closed".to_string(),
     };
-    if ended.is_none() && failure.is_none() {
+    if ended.is_none() && failure.is_none() && !idle_stopped {
         let status_line = match state {
             SessionState::Unknown if !never_ran => "unknown".to_string(),
             _ => format!("{ending}; `{command}` opens it"),
@@ -624,9 +617,9 @@ fn session_ending(
     if let Some(reason) =
         failure.and_then(|failure| failure.strip_prefix(crate::ops::recovery::WAITING_FOR_HARNESS))
     {
-        // Recovery retries an opened Task's conversation once the harness
-        // is ready. Other Sessions can start on the next steer or command.
-        let command = (!can_recover).then_some(command);
+        // Recovery retries a Task's conversation once the harness is ready,
+        // unless idle shutdown parked it. A command can still open it.
+        let command = (!can_recover || idle_stopped).then_some(command);
         let status_line = match &command {
             Some(command) => format!("could not start: {reason}; `{command}` opens it"),
             None => format!("could not start: {reason}"),
@@ -646,7 +639,7 @@ fn session_ending(
     let facts = crate::ops::recovery::DownConversation {
         here: can_recover && session.task_checked_out_here,
         exit_code: end.and_then(|end| end.exit_code),
-        idle_stopped: false,
+        idle_stopped,
         starts_since_turn: attempts,
         last_started_at: session.last_started_at,
     };
@@ -661,6 +654,15 @@ fn session_ending(
             .map_or(String::new(), |reason| format!(" · {reason}"))
     };
     let verdict = crate::ops::recovery::server_start(&facts, claimed_here, server_runs);
+    let dormant = verdict == ServerStart::Left(Left::Idle);
+    if dormant && failure.is_none() {
+        return SessionEnding {
+            ended,
+            start: None,
+            outlook: None,
+            status_line: Some(format!("closed; `{command}` opens it")),
+        };
+    }
     let at = match verdict {
         // A start counted after the agent ended is the one under way: it was
         // due then. The backoff names the start after the next death.
@@ -673,7 +675,7 @@ fn session_ending(
             .or(end.map(|end| end.at)),
         ServerStart::Left(_) => None,
     };
-    let (kind, at, reason, mut line) = match (verdict, failure.filter(|_| never_ran)) {
+    let (kind, at, reason, mut line) = match (verdict, failure.filter(|_| never_ran || dormant)) {
         (ServerStart::Left(Left::Quit), _) => (
             SessionOutlookKind::Quit,
             None,

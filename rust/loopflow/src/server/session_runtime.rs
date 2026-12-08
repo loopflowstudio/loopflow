@@ -284,16 +284,20 @@ fn start_locked(
                     SessionInput::Fresh(session) => {
                         let opening = match &steers {
                             Some(steers) if rolls_over => {
-                                Some(with_continuation(&session, &steers.text))
+                                Some(with_opening_steers(&session, &steers.text))
                             }
                             Some(steers) => Some(steers.text.clone()),
-                            None if store.sqlite.is_session_dormant(&session.id)? => {
+                            None => {
+                                // Waiting direction belongs in the opening
+                                // turn, regardless of what ended the last one.
                                 let queued = store.sqlite.take_steers_to_start(&session.id)?;
                                 (!queued.is_empty()).then(|| {
-                                    with_continuation(&session, &steer::render_complete(&queued, 0))
+                                    with_opening_steers(
+                                        &session,
+                                        &steer::render_complete(&queued, 0),
+                                    )
                                 })
                             }
-                            None => None,
                         };
                         let (config, capture) = crate::lf::commands::run::prepare_held_first_turn(
                             &store,
@@ -350,7 +354,7 @@ fn start_locked(
     started
 }
 
-fn with_continuation(session: &loopflow_execution::session::LfSession, steers: &str) -> String {
+fn with_opening_steers(session: &loopflow_execution::session::LfSession, steers: &str) -> String {
     format!(
         "{}\n\n{steers}",
         session::first_turn(session.request.as_deref())

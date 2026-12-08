@@ -214,7 +214,8 @@ An idle-stopped Session is **dormant**, not quit and not completed:
 - Its Work stays open, its Session stays uncompleted, Chat reads the saved
   transcript from disk, and Chat composer drafts stay intact.
 - Desktop and `lf session ls` show no `quit` banner, and crash recovery leaves
-  the Session asleep instead of restarting it.
+  the Session asleep instead of restarting it. If a wake fails, the Session
+  shows why it could not start and how to reopen it.
 - Sending a message in Chat, running `lf steer`, a waiting checkpoint from a
   closed child Task, a conductor notice (`notice:*` for Task and Wave
   primaries), or attaching a terminal (`lf resume` or switching to **TUI** in

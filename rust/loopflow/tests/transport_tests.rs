@@ -4573,7 +4573,13 @@ fn idle_shutdown_wakes_cold_codex_in_one_opening_turn() {
     use loopflow_model::durable::TaskId;
     use loopflow_model::id::WorkId;
 
-    for trigger in ["checkpoint", "conductor notice", "Chat", "TUI"] {
+    for trigger in [
+        "checkpoint",
+        "conductor notice",
+        "Chat",
+        "TUI",
+        "non-dormant Chat",
+    ] {
         let fixture = Fixture::new();
         let home = fixture.home.path();
         let path = fixture.named_provider(
@@ -4648,6 +4654,16 @@ fn idle_shutdown_wakes_cold_codex_in_one_opening_turn() {
             ).unwrap()
         };
         assert!(dormant(), "{trigger}");
+        if trigger == "non-dormant Chat" {
+            // Keep the same stopped thread, but give it the exit record of a
+            // person who quit instead of a stop marked by the idle sweep.
+            sql.execute(
+                "UPDATE agent_sessions SET idle_stopped_at=NULL,agent_exit_code=0 WHERE id=?1",
+                [&session],
+            )
+            .unwrap();
+            assert!(!dormant());
+        }
         std::fs::remove_file(home.join("native-turns.json")).unwrap();
         std::fs::write(home.join("wait-approval"), "").unwrap();
         let mut connection =
@@ -4731,7 +4747,7 @@ fn idle_shutdown_wakes_cold_codex_in_one_opening_turn() {
                     Some("which this conversation conducts, was completed")
                 }
             }
-            "Chat" => {
+            "Chat" | "non-dormant Chat" => {
                 let operation = serde_json::from_value::<loopflow::server::wire::Operation>(
                     json!({"kind":"session.steer","directory":fixture.repo.path(),"session":session,
                         "message":"Use the other table","delivery":"immediate","wave":null,"work":null,"machine":null}),

@@ -1357,7 +1357,7 @@ fn served_session_adoption_matches_cli_without_new_execution() {
         );
         assert_eq!(
             connection
-                .query_row("SELECT count(*) FROM standing_runs", [], |row| row
+                .query_row("SELECT count(*) FROM primary_runs", [], |row| row
                     .get::<_, i64>(0))
                 .unwrap(),
             0

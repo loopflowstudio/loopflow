@@ -10,7 +10,7 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 - `graph_process_steps` — **leaving → LOO-1274, single_writer_run_session_steer_move**: seq, graph_lf_process_id, lf_process_id, node, iterations, started_at, ended_at, pid, os_started_at, exit_code, error
 - `graph_processes` — **leaving → LOO-1274, single_writer_run_session_steer_move**: lf_process_id, graph, compiled, task_id, started_at, ended_at, pid, os_started_at, exit_code, error, repo, cwd, held_terminal_id, caller_session_id, task_carrier_id, parked, continued_by
 - `run_attempts`: lf_process_id, run_id, graph, compiled, task_id, started_at, ended_at, pid, os_started_at, exit_code, error, repo, cwd, held_terminal_id, caller_session_id, task_carrier_id, parked, continued_by
-- `run_steps`: seq, id, run_id, graph_lf_process_id, lf_process_id, node, iterations, session_id, started_at, ended_at, pid, os_started_at, exit_code, error, stop_kind, stop_generation, stop_payload, answered_at, answered_value, answered_from, answered_by_session
+- `run_steps`: seq, id, run_id, graph_lf_process_id, lf_process_id, node, iterations, session_id, started_at, ended_at, pid, os_started_at, exit_code, error, stop_kind, stop_generation, stop_payload, answered_at, answered_value, answered_from, answered_by_session, closed_by_work_finish
 
 ## Task graph
 

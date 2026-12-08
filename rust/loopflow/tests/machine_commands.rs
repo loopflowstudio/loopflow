@@ -4432,7 +4432,7 @@ fn task_move_carries_ownership_graph_and_session() {
         rusqlite::Connection::open(fixture.root.path().join("remote/store/loopflow.db")).unwrap();
     let step: String = remote_db
         .query_row(
-            "SELECT step FROM standing_runs WHERE task_id=?1",
+            "SELECT step FROM primary_runs WHERE task_id=?1",
             [task.as_str()],
             |row| row.get(0),
         )
@@ -5484,7 +5484,7 @@ fn resume_task_on_another_machine_moves_the_task_there() {
         rusqlite::Connection::open(fixture.root.path().join("remote/store/loopflow.db"))
             .unwrap()
             .query_row(
-                "SELECT step FROM standing_runs WHERE task_id=?1",
+                "SELECT step FROM primary_runs WHERE task_id=?1",
                 [task.as_str()],
                 |row| row.get(0),
             )
@@ -6369,7 +6369,7 @@ fn live_graph(db: &Path, task: &loopflow_execution::durable::TaskId) -> Option<S
     rusqlite::Connection::open(db)
         .unwrap()
         .query_row(
-            "SELECT lf_process_id FROM standing_runs WHERE task_id=?1 AND run_pid IS NOT NULL",
+            "SELECT lf_process_id FROM primary_runs WHERE task_id=?1 AND run_pid IS NOT NULL",
             [task.as_str()],
             |row| row.get(0),
         )

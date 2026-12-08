@@ -1365,7 +1365,7 @@ os.execv({binary}, [{binary}, *sys.argv[1:]])
         loop {
             let (pid, graphs): (Option<u32>, bool) = db
                 .query_row(
-                    "SELECT (SELECT run_pid FROM standing_runs WHERE task_id=?1),
+                    "SELECT (SELECT run_pid FROM primary_runs WHERE task_id=?1),
                         EXISTS(SELECT 1 FROM run_attempts WHERE task_id=?1 AND ended_at IS NULL)",
                     [&task],
                     |row| Ok((row.get(0)?, row.get(1)?)),
@@ -4461,9 +4461,9 @@ fn debug_run(task: &GraphTask) -> String {
     let db = rusqlite::Connection::open(task.home.path().join("loopflow.db")).unwrap();
     let mut out = String::new();
     for sql in [
-        "SELECT json_array(step,run_start,lf_process_id,run_pid,restarts,restarted_at) FROM standing_runs",
+        "SELECT json_array(step,run_start,lf_process_id,run_pid,restarts,restarted_at) FROM primary_runs",
         "SELECT json_array(lf_process_id,graph,started_at,ended_at,pid,exit_code) FROM run_attempts",
-        "SELECT json_array(task_id,auto) FROM standing_runs",
+        "SELECT json_array(task_id,auto) FROM primary_runs",
     ] {
         let mut query = db.prepare(sql).unwrap();
         for row in query.query_map([], |row| row.get::<_, String>(0)).unwrap() {
@@ -4500,7 +4500,7 @@ fn kill_a_carried_run(task: &GraphTask, args: &[&str], carrier: bool, before: im
     let db = rusqlite::Connection::open(task.home.path().join("loopflow.db")).unwrap();
     let pids: Vec<i32> = db
         .prepare(
-            "SELECT run_pid FROM standing_runs WHERE run_pid IS NOT NULL AND ?1
+            "SELECT run_pid FROM primary_runs WHERE run_pid IS NOT NULL AND ?1
              UNION ALL SELECT pid FROM run_attempts WHERE ended_at IS NULL AND pid IS NOT NULL
              UNION ALL SELECT pid FROM run_steps WHERE ended_at IS NULL AND pid IS NOT NULL",
         )

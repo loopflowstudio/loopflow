@@ -792,7 +792,7 @@ mod landing_tests {
 
         let saved = |task: &str| -> (String, String) {
             conn.query_row(
-                "SELECT graph, step FROM standing_runs WHERE task_id=?1",
+                "SELECT graph, step FROM primary_runs WHERE task_id=?1",
                 [task],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )

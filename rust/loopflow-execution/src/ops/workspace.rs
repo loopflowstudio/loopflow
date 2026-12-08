@@ -49,7 +49,7 @@ pub fn list() -> anyhow::Result<WorkspaceList> {
     Ok(WorkspaceList { workspaces })
 }
 
-/// A live Workspace as the wire shows it.
+/// A Workspace as the wire shows it.
 pub(super) fn project(facts: WorkspaceFacts) -> anyhow::Result<Workspace> {
     let WorkspaceFacts {
         workspace,
@@ -102,7 +102,7 @@ pub(super) fn project(facts: WorkspaceFacts) -> anyhow::Result<Workspace> {
         landing,
         ci_incident,
         primary_run_id,
-        ended_at: None,
+        ended_at: workspace.ended_at,
     })
 }
 

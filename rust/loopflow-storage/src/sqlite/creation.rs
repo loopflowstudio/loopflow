@@ -211,7 +211,7 @@ fn recovery_in(
                 if receipt.milestone != "complete" {
                     let carrier = super::run_admission::AdmissionCarrier::deserialize(launch)?;
                     let still_carried: bool = conn.query_row(
-                        "SELECT EXISTS(SELECT 1 FROM standing_runs WHERE task_id=?1 AND lf_process_id=?2)",
+                        "SELECT EXISTS(SELECT 1 FROM primary_runs WHERE task_id=?1 AND lf_process_id=?2)",
                         params![task, carrier.carrier_id],
                         |row| row.get(0),
                     )?;

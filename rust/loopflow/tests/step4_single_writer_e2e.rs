@@ -76,7 +76,7 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
     let waiting = |step: &str| -> (RunStepId, u64) {
         wait_for(|| {
             db.query_row(
-                "SELECT s.id,s.stop_generation FROM run_steps s JOIN standing_runs r USING(run_id)
+                "SELECT s.id,s.stop_generation FROM run_steps s JOIN primary_runs r USING(run_id)
                  WHERE r.task_id=?1 AND r.step=?2 AND s.stop_kind='checkpoint'
                    AND s.ended_at IS NULL",
                 [work.as_str(), step],
@@ -89,7 +89,7 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
     let (stop, generation) = waiting("review");
     let run_id: String = db
         .query_row(
-            "SELECT run_id FROM standing_runs WHERE task_id=?1",
+            "SELECT run_id FROM primary_runs WHERE task_id=?1",
             [work.as_str()],
             |r| r.get(0),
         )
@@ -215,7 +215,7 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
     );
     assert_eq!(
         db.query_row(
-            "SELECT run_id FROM standing_runs WHERE task_id=?1",
+            "SELECT run_id FROM primary_runs WHERE task_id=?1",
             [work.as_str()],
             |r| r.get::<_, String>(0),
         )
@@ -739,7 +739,7 @@ fn a_closed_childs_checkpoint_is_its_open_parent_sessions_until_opened() {
     let waiting = |step: &str| -> (RunStepId, u64) {
         wait_for(|| {
             db.query_row(
-                "SELECT s.id,s.stop_generation FROM run_steps s JOIN standing_runs r USING(run_id)
+                "SELECT s.id,s.stop_generation FROM run_steps s JOIN primary_runs r USING(run_id)
                  WHERE r.task_id=?1 AND r.step=?2 AND s.stop_kind='checkpoint'
                    AND s.ended_at IS NULL",
                 [child.as_str(), step],

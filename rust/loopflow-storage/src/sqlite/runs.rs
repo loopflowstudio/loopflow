@@ -17,7 +17,7 @@ use crate::{StoreError, StoreResult};
 pub(super) fn park_in(tx: &Transaction<'_>, task: &TaskId, payload: &str) -> StoreResult<()> {
     tx.execute(
         "INSERT INTO run_steps(run_id,started_at,stop_kind,stop_generation,stop_payload)
-         SELECT run_id,updated_at,'checkpoint',1,?2 FROM standing_runs WHERE task_id=?1",
+         SELECT run_id,updated_at,'checkpoint',1,?2 FROM primary_runs WHERE task_id=?1",
         params![task.as_str(), payload],
     )?;
     Ok(())
@@ -26,7 +26,7 @@ pub(super) fn park_in(tx: &Transaction<'_>, task: &TaskId, payload: &str) -> Sto
 pub(super) fn close_stop_in(tx: &Connection, task: &TaskId) -> StoreResult<()> {
     tx.execute(
         "UPDATE run_steps SET ended_at=?2
-         WHERE run_id=(SELECT run_id FROM standing_runs WHERE task_id=?1)
+         WHERE run_id=(SELECT run_id FROM primary_runs WHERE task_id=?1)
            AND stop_kind IS NOT NULL AND ended_at IS NULL",
         params![task.as_str(), crate::rows::now_unix()],
     )?;
@@ -38,7 +38,7 @@ pub(super) fn close_stop_in(tx: &Connection, task: &TaskId) -> StoreResult<()> {
 pub(super) fn complete_work_at_end(tx: &Transaction<'_>, task: &TaskId) -> StoreResult<()> {
     let named = tx
         .prepare_cached(
-            "SELECT 1 FROM standing_runs WHERE task_id=?1 AND step='end'
+            "SELECT 1 FROM primary_runs WHERE task_id=?1 AND step='end'
          AND NOT coalesce(json_extract(graph,'$.ephemeral'),0)",
         )?
         .exists([task.as_str()])?;
@@ -68,7 +68,7 @@ pub(super) fn admit_in(
         "INSERT INTO runs(task_id,workspace_id,graph,step,updated_at)
          SELECT t.id, w.id, ?2, ?3, ?4 FROM tasks t
          LEFT JOIN workspaces w ON w.work_id=t.id AND w.repo_id=t.repository_id AND w.ended_at IS NULL
-         WHERE t.id=?1 AND NOT EXISTS(SELECT 1 FROM standing_runs WHERE task_id=?1)",
+         WHERE t.id=?1 AND NOT EXISTS(SELECT 1 FROM primary_runs WHERE task_id=?1)",
         params![task.as_str(), graph, step, now],
     )? > 0)
 }
@@ -117,7 +117,7 @@ pub struct WaitingCheckpoint {
 }
 
 impl SqliteStore {
-    /// Every unanswered checkpoint of a standing primary Run, oldest first,
+    /// Every unanswered checkpoint of a primary Run, oldest first,
     /// each addressed inside this one reading.
     pub fn waiting_checkpoints(&self) -> StoreResult<Vec<WaitingCheckpoint>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
@@ -231,7 +231,7 @@ pub(super) fn waiting_checkpoints_in(
         .into_iter()
         .map(|(step, generation, work, question)| {
             let work = TaskId::from_raw(work);
-            let stop = RecordedStop {
+            let stop = RecordedCheckpoint {
                 payload: String::new(),
                 generation: generation as u64,
                 answer: None,
@@ -265,7 +265,7 @@ pub struct RunHeader {
 
 #[derive(Debug)]
 pub enum RunPosition {
-    Standing(Box<StandingPosition>),
+    Primary(Box<PrimaryPosition>),
     Ended,
     Replaced,
     Standalone {
@@ -274,11 +274,12 @@ pub enum RunPosition {
     },
 }
 
-/// A standing primary's saved position and the newest attempt carrying it.
+/// A primary's saved position and the newest attempt carrying it.
 #[derive(Debug)]
-pub struct StandingPosition {
+pub struct PrimaryPosition {
     pub saved: task_work::SavedTaskGraphRow,
     pub latest_attempt: Option<crate::graph_process::Execution>,
+    pub external_wait: bool,
 }
 
 #[derive(Debug)]
@@ -293,17 +294,22 @@ pub struct RunStepRecord {
     pub stop: Option<RecordedStop>,
 }
 
-/// A checkpoint as its step recorded it. Its question is the step's name,
-/// which only the compiled Flow knows.
 #[derive(Debug)]
-pub struct RecordedStop {
+pub enum RecordedStop {
+    Checkpoint(RecordedCheckpoint),
+    ExternalWait,
+}
+
+/// A checkpoint as its step recorded it. The frozen Flow supplies its question.
+#[derive(Debug)]
+pub struct RecordedCheckpoint {
     pub payload: String,
     pub generation: u64,
     pub answer: Option<CheckpointAnswer>,
     pub addressee: CheckpointParty,
 }
 
-impl RecordedStop {
+impl RecordedCheckpoint {
     pub fn checkpoint(&self, step: &RunStepId, question: String) -> Checkpoint {
         let answer = self.answer.as_ref();
         Checkpoint {
@@ -389,6 +395,25 @@ impl SqliteStore {
         Ok((headers, next))
     }
 
+    /// The newest Run step that records this Session.
+    pub fn session_run_step(
+        &self,
+        session: &LfSessionId,
+    ) -> StoreResult<Option<(RunId, RunStepId)>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut query = conn.prepare_cached(
+            "SELECT run_id,id FROM run_steps WHERE session_id=?1 ORDER BY seq DESC LIMIT 1",
+        )?;
+        Ok(query
+            .query_row([session.as_str()], |row| {
+                Ok((
+                    RunId::from_raw(row.get::<_, String>(0)?),
+                    RunStepId::from_raw(row.get::<_, String>(1)?),
+                ))
+            })
+            .optional()?)
+    }
+
     /// Registration associates an attempt with exactly one Run.
     pub fn run_id_for_attempt(&self, attempt: &LfProcessId) -> StoreResult<Option<RunId>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
@@ -402,7 +427,7 @@ impl SqliteStore {
     }
 }
 
-fn run_header_in(conn: &Connection, run_id: &RunId) -> StoreResult<Option<RunHeader>> {
+pub(super) fn run_header_in(conn: &Connection, run_id: &RunId) -> StoreResult<Option<RunHeader>> {
     use super::graph_inventory::{read_run, run_columns};
 
     let Some((work, workspace_id, graph, displaced, is_primary, superseded)) = conn
@@ -435,12 +460,8 @@ fn run_header_in(conn: &Connection, run_id: &RunId) -> StoreResult<Option<RunHea
             RunPosition::Ended
         } else {
             let work = work.as_ref().ok_or(StoreError::NotFound)?;
-            let saved = task_work::task_graph_row(conn, work)?.ok_or(StoreError::NotFound)?;
-            let latest_attempt = super::run_admission::latest_attempt_in(conn, work, &saved)?;
-            RunPosition::Standing(Box::new(StandingPosition {
-                saved,
-                latest_attempt,
-            }))
+            let primary = primary_position_in(conn, work)?.ok_or(StoreError::NotFound)?;
+            RunPosition::Primary(Box::new(primary))
         }
     } else {
         let (attempt, waiting) = conn
@@ -462,6 +483,27 @@ fn run_header_in(conn: &Connection, run_id: &RunId) -> StoreResult<Option<RunHea
     }))
 }
 
+pub(super) fn primary_position_in(
+    conn: &Connection,
+    work: &TaskId,
+) -> StoreResult<Option<PrimaryPosition>> {
+    let Some(saved) = task_work::task_graph_row(conn, work)? else {
+        return Ok(None);
+    };
+    let latest_attempt = super::run_admission::latest_attempt_in(conn, work, &saved)?;
+    let external_wait = conn
+        .prepare_cached(
+            "SELECT 1 FROM run_steps WHERE run_id=?1 AND stop_kind IS NOT NULL
+             AND stop_kind='external_wait' AND ended_at IS NULL",
+        )?
+        .exists([saved.run_id.as_str()])?;
+    Ok(Some(PrimaryPosition {
+        saved,
+        latest_attempt,
+        external_wait,
+    }))
+}
+
 fn run_in(conn: &Connection, run_id: &RunId) -> StoreResult<Option<RunRecord>> {
     let Some(header) = run_header_in(conn, run_id)? else {
         return Ok(None);
@@ -474,23 +516,22 @@ fn run_in(conn: &Connection, run_id: &RunId) -> StoreResult<Option<RunRecord>> {
              FROM run_steps WHERE run_id=?1 ORDER BY seq",
         )?
         .query_map([run_id.as_str()], |row| {
+            let id = RunStepId::from_raw(row.get::<_, String>(0)?);
             let stop = match row.get::<_, Option<String>>(6)?.as_deref() {
                 Some("checkpoint") => {
                     let generation = row.get::<_, i64>(8)? as u64;
-                    Some((
-                        row.get::<_, String>(7)?,
+                    Some(RecordedStop::Checkpoint(RecordedCheckpoint {
+                        payload: row.get(7)?,
                         generation,
-                        answer_at(
-                            row,
-                            9,
-                            (&RunStepId::from_raw(row.get::<_, String>(0)?), generation),
-                        )?,
-                    ))
+                        answer: answer_at(row, 9, (&id, generation))?,
+                        addressee: CheckpointParty::Person,
+                    }))
                 }
+                Some("external_wait") => Some(RecordedStop::ExternalWait),
                 _ => None,
             };
             Ok((
-                RunStepId::from_raw(row.get::<_, String>(0)?),
+                id,
                 row.get::<_, Option<u32>>(1)?,
                 row.get::<_, Option<String>>(2)?.map(LfSessionId::from),
                 row.get::<_, bool>(3)?,
@@ -501,19 +542,12 @@ fn run_in(conn: &Connection, run_id: &RunId) -> StoreResult<Option<RunRecord>> {
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let mut steps = Vec::with_capacity(rows.len());
-    for (id, node, session_id, ended, exit_code, error, stop) in rows {
-        let stop = match stop {
-            Some((payload, generation, answer)) => Some(RecordedStop {
-                addressee: match header.work.as_ref().filter(|_| !ended) {
-                    Some(work) => addressee_in(conn, work)?,
-                    None => CheckpointParty::Person,
-                },
-                payload,
-                generation,
-                answer,
-            }),
-            None => None,
-        };
+    for (id, node, session_id, ended, exit_code, error, mut stop) in rows {
+        if let (Some(RecordedStop::Checkpoint(checkpoint)), Some(work)) =
+            (&mut stop, header.work.as_ref().filter(|_| !ended))
+        {
+            checkpoint.addressee = addressee_in(conn, work)?;
+        }
         steps.push(RunStepRecord {
             id,
             node,
@@ -821,7 +855,7 @@ mod tests {
                 "SELECT
                     (SELECT count(*) FROM workspaces WHERE id='ws' AND ended_at IS NULL),
                     (SELECT count(*) FROM runs WHERE run_id='abandoned' AND run_pid=7 AND run_os_started_at=8),
-                    (SELECT count(*) FROM run_steps WHERE run_id='done' AND ended_at IS NULL
+                    (SELECT count(*) FROM run_steps WHERE run_id='done' AND ended_at=20
                      AND stop_kind='checkpoint' AND stop_generation=1 AND stop_payload='{}')",
                 [],
                 |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)),
@@ -852,6 +886,8 @@ mod tests {
             tx.commit().unwrap();
         };
 
+        let arrival = serde_json::json!({"id": LfProcessId::new()}).to_string();
+        let machine = MachineId::from_raw("home_reopen");
         for how in ["complete", "abandon", "delete", "tracker"] {
             let task = TaskId::new();
             let work = WorkId::parse(task.as_str()).unwrap();
@@ -871,8 +907,8 @@ mod tests {
                 .unwrap();
                 conn.execute(
                     "INSERT INTO run_steps(run_id,started_at,stop_kind,stop_generation,stop_payload)
-                     VALUES(?1,2,'checkpoint',1,'{}')",
-                    [run.as_str()],
+                     VALUES(?1,2,'checkpoint',1,?2)",
+                    params![run.as_str(), arrival],
                 )
                 .unwrap();
             }
@@ -885,6 +921,26 @@ mod tests {
                     .find(|w| w.work == task)
             };
             let checkpoint = waiting().unwrap();
+            let reply_to = |checkpoint: WaitingCheckpoint| CheckpointReplyRequest {
+                run_step_id: checkpoint.checkpoint.run_step_id,
+                generation: checkpoint.checkpoint.generation,
+                value: CONTINUE.into(),
+            };
+            let stale = |reply: &CheckpointReplyRequest| {
+                assert!(
+                    matches!(
+                        store.answer_checkpoint(
+                            reply,
+                            &machine,
+                            None,
+                            &InitialRun::At("next".into())
+                        ),
+                        Err(StoreError::Stale(_))
+                    ),
+                    "{how}"
+                );
+            };
+            let reply = reply_to(checkpoint);
             assert!(store.require_new_run(&task).is_err());
 
             match how {
@@ -923,26 +979,139 @@ mod tests {
             store.require_new_run(&task).unwrap();
             let ended = store.run(&run).unwrap().unwrap();
             assert!(matches!(ended.header.position, RunPosition::Ended), "{how}");
-            assert!(!ended.steps[0].ended, "{how}");
-            assert_eq!(
-                ended.steps[0].id, checkpoint.checkpoint.run_step_id,
-                "{how}"
-            );
+            assert!(ended.steps[0].ended, "{how}");
+            assert_eq!(ended.steps[0].id, reply.run_step_id, "{how}");
 
+            stale(&reply);
             if how != "delete" {
                 let reopened = store.reopen_task(&task, None).unwrap();
                 assert_eq!(reopened.state.as_deref(), Some("started"));
-                assert_eq!(waiting(), Some(checkpoint), "{how}");
+                let restored = reply_to(waiting().expect("the reopened Run should wait"));
+                assert_ne!(restored.run_step_id, reply.run_step_id, "{how}");
+                stale(&reply);
                 assert!(store.require_new_run(&task).is_err());
-                let RunPosition::Standing(standing) =
+                let RunPosition::Primary(primary) =
                     store.run(&run).unwrap().unwrap().header.position
                 else {
-                    panic!("reopened Run should be standing ({how})");
+                    panic!("reopened Run should be primary ({how})");
                 };
-                assert_eq!(standing.saved.step, "ship-review");
+                assert_eq!(primary.saved.step, "ship-review");
                 assert!(store.task_open_at(&task).unwrap().is_none());
+                assert!(
+                    matches!(
+                        store
+                            .answer_checkpoint(
+                                &restored,
+                                &machine,
+                                None,
+                                &InitialRun::At("next".into())
+                            )
+                            .unwrap(),
+                        CheckpointReplyResult::Accepted { .. }
+                    ),
+                    "{how}"
+                );
+                assert!(waiting().is_none(), "{how}");
             }
         }
+    }
+
+    #[test]
+    fn reopening_work_does_not_restore_a_checkpoint_skipped_before_completion() {
+        let (_home, store, work) = test_fixture::unowned_task();
+        let db = store.conn.lock().unwrap();
+        db.set_db_config(
+            rusqlite::config::DbConfig::SQLITE_DBCONFIG_TRIGGER_EQP,
+            true,
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO runs(task_id,graph,step,updated_at) VALUES(?1,'{}','review',1)",
+            [work.as_str()],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO run_steps(run_id,started_at,stop_kind,stop_generation,stop_payload)
+             SELECT run_id,1,'checkpoint',1,'{}' FROM primary_runs WHERE task_id=?1",
+            [work.as_str()],
+        )
+        .unwrap();
+        drop(db);
+
+        assert!(store.set_task_graph_step(&work, "next").unwrap());
+        let task = store.task(&work).unwrap().unwrap();
+        store.complete_task_now(&task, None, None).unwrap();
+        let mut traced = crate::query_plans::statements(&store, || {
+            store.reopen_task(&work, None).unwrap();
+        });
+        traced.retain(|sql| sql.starts_with("UPDATE tasks"));
+        assert!(
+            !traced.is_empty(),
+            "observe the write that fires the reopen trigger"
+        );
+        let scans = crate::query_plans::growing_scans(&store, &traced);
+        assert!(scans.is_empty(), "{scans:#?}");
+        assert!(store.waiting_checkpoints().unwrap().is_empty());
+        assert_eq!(store.task_graph_row(&work).unwrap().unwrap().step, "next");
+    }
+
+    #[test]
+    fn primary_external_wait_is_a_step_without_a_checkpoint() {
+        let (_home, store, work) = test_fixture::unowned_task();
+        let run = RunId::new();
+        let session = LfSessionId::from("session_00000000000000000000000000000001");
+        let previous = RunStepId::new();
+        let waiting = RunStepId::new();
+        {
+            let conn = store.conn.lock().unwrap();
+            conn.execute(
+                "INSERT INTO runs(run_id,task_id,graph,step,updated_at) VALUES(?1,?2,'{}','wait',2)",
+                params![run.as_str(), work.as_str()],
+            ).unwrap();
+            conn.execute(
+                "INSERT INTO run_steps(id,run_id,session_id,started_at,ended_at,stop_kind,stop_generation,stop_payload)
+                 VALUES(?1,?3,?4,1,2,'external_wait',1,'{}'),(?2,?3,?4,2,NULL,'external_wait',1,'{}')",
+                params![previous.as_str(), waiting.as_str(), run.as_str(), session.as_str()],
+            ).unwrap();
+            let has_breakpoint: bool = conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_info('primary_runs') WHERE name='breakpoint')",
+                [], |row| row.get(0),
+            ).unwrap();
+            assert!(!has_breakpoint);
+            let checkpoint: Option<String> = conn
+                .query_row(
+                    "SELECT checkpoint FROM primary_runs WHERE run_id=?1",
+                    [run.as_str()],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(checkpoint, None);
+        }
+        assert!(store.waiting_checkpoints().unwrap().is_empty());
+        let record = store.run(&run).unwrap().unwrap();
+        assert!(
+            matches!(record.header.position, RunPosition::Primary(primary) if primary.external_wait)
+        );
+        assert!(matches!(
+            record.steps[1].stop,
+            Some(RecordedStop::ExternalWait)
+        ));
+        let traced = crate::query_plans::assert_no_empty_writes(&store, || {
+            crate::query_plans::statements(&store, || {
+                assert_eq!(
+                    store.session_run_step(&session).unwrap(),
+                    Some((run, waiting))
+                );
+                assert_eq!(
+                    store
+                        .session_run_step(&LfSessionId::from("missing"))
+                        .unwrap(),
+                    None
+                );
+            })
+        });
+        let scans = crate::query_plans::growing_scans(&store, &traced);
+        assert!(scans.is_empty(), "{scans:#?}");
     }
 
     #[test]

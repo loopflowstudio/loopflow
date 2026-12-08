@@ -316,7 +316,7 @@ fn admit_in(
     }
     let graph: String = conn
         .query_row(
-            "SELECT json_extract(graph,'$.name') FROM standing_runs WHERE task_id=?1",
+            "SELECT json_extract(graph,'$.name') FROM primary_runs WHERE task_id=?1",
             [task_id.as_str()],
             |row| row.get(0),
         )
@@ -1320,7 +1320,7 @@ fn under_way(conn: &Connection, task: &Task) -> StoreResult<bool> {
         super::durable::task_state_in(conn, &task.id)?,
         TaskState::Done | TaskState::Abandoned
     ) && conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM standing_runs WHERE task_id=?1 \
+        "SELECT EXISTS(SELECT 1 FROM primary_runs WHERE task_id=?1 \
              AND NOT (step='start' AND lf_process_id IS NULL))",
         [task.id.as_str()],
         |row| row.get(0),
@@ -2273,7 +2273,7 @@ fn open_descendants_in(conn: &Connection, parent: &TaskId) -> StoreResult<Vec<Op
 fn parked_step(conn: &Connection, task: &TaskId) -> StoreResult<Option<String>> {
     Ok(conn
         .query_row(
-            "SELECT step FROM standing_runs WHERE task_id=?1 AND run_start IS NULL",
+            "SELECT step FROM primary_runs WHERE task_id=?1 AND run_start IS NULL",
             [task.as_str()],
             |row| row.get(0),
         )

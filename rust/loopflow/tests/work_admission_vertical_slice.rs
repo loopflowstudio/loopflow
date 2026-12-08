@@ -279,8 +279,8 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
     let wait_for_breakpoint = |work: &str, step: &str| {
         wait_for(|| {
             db.query_row(
-                "SELECT EXISTS(SELECT 1 FROM standing_runs
-                  WHERE task_id=?1 AND step=?2 AND breakpoint IS NOT NULL)",
+                "SELECT EXISTS(SELECT 1 FROM primary_runs
+                  WHERE task_id=?1 AND step=?2 AND checkpoint IS NOT NULL)",
                 [work, step],
                 |r| r.get::<_, bool>(0),
             )
@@ -346,7 +346,7 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
     // Wait for the commit without reading the reply (or any later frame).
     let (workspace_id, run_id, carrier): (String, String, i32) = wait_for(|| {
         db.query_row("SELECT json_extract(r.result,'$.workspace_id'),json_extract(r.result,'$.run_id'),g.run_pid
-                      FROM creation_receipts r JOIN standing_runs g ON g.task_id=r.task_id
+                      FROM creation_receipts r JOIN primary_runs g ON g.task_id=r.task_id
                       WHERE r.request_id='req-1' AND r.milestone='admitted'",
             [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).ok()
     });
@@ -383,7 +383,7 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
     assert!(checkout.join(".git").is_file());
     assert_eq!(count("run_attempts"), 1);
     assert_eq!(count_workspaces(), 1);
-    assert_eq!(count("standing_runs"), 1);
+    assert_eq!(count("primary_runs"), 1);
     wait_for_breakpoint(work, "review");
     let legacy: (i64, i64, i64) = db
         .query_row(
@@ -592,8 +592,8 @@ fn unplaced_task_runs_use_the_fetched_revision_without_updating_the_default_chec
         let (checkout, ephemeral) = wait_for(|| {
             db.query_row(
                 "SELECT w.path, coalesce(json_extract(g.graph, '$.ephemeral'), 0)
-                 FROM workspaces w JOIN standing_runs g ON w.id=g.workspace_id
-                 WHERE w.work_id=?1 AND g.step='review' AND g.breakpoint IS NOT NULL",
+                 FROM workspaces w JOIN primary_runs g ON w.id=g.workspace_id
+                 WHERE w.work_id=?1 AND g.step='review' AND g.checkpoint IS NOT NULL",
                 [work],
                 |row| Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?)),
             )

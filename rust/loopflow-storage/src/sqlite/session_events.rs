@@ -252,21 +252,23 @@ impl SqliteStore {
             .optional()?)
     }
 
-    /// The newest Session whose current provider conversation each of
-    /// `threads` is.
-    pub fn sessions_of_provider_threads(
+    /// The registered Session for each provider-qualified conversation.
+    pub fn sessions_of_provider_threads<'a>(
         &self,
-        threads: &[String],
-    ) -> StoreResult<std::collections::HashMap<String, String>> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
+        threads: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> StoreResult<std::collections::HashMap<(&'a str, &'a str), String>> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let conn = conn.savepoint()?;
         let mut query = conn.prepare_cached(
-            "SELECT id FROM agent_sessions WHERE provider_thread=?1
-             ORDER BY created_at DESC LIMIT 1",
+            "SELECT session_id FROM session_threads WHERE provider=?1 AND provider_thread=?2",
         )?;
         let mut sessions = std::collections::HashMap::new();
-        for thread in threads {
-            if let Some(session) = query.query_row([thread], |row| row.get(0)).optional()? {
-                sessions.insert(thread.clone(), session);
+        for (provider, thread) in threads {
+            if let Some(session) = query
+                .query_row([provider, thread], |row| row.get(0))
+                .optional()?
+            {
+                sessions.insert((provider, thread), session);
             }
         }
         Ok(sessions)

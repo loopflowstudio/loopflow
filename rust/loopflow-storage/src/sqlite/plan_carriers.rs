@@ -3268,7 +3268,7 @@ mod tests {
         let admitted = store
             .admit_workspace_and_run(super::super::run_admission::PreparedRunAdmission {
                 task: id,
-                standing: super::super::run_admission::StandingRun::Refuse(&receipt),
+                primary: super::super::run_admission::PrimaryRun::Refuse(&receipt),
                 ownership: &me,
                 placement: None,
                 graph: r#"{"name":"code","steps":[]}"#,

@@ -187,8 +187,8 @@ pub(super) fn task_graph_row(
 ) -> StoreResult<Option<SavedTaskGraphRow>> {
     let mut query = conn.prepare_cached(
         "SELECT graph,step,run_start,lf_process_id,run_pid,run_os_started_at,run_died_at,
-                (SELECT stopping_sessions IS NOT NULL FROM work_local WHERE work_id=?1 AND paused_at IS NOT NULL), breakpoint, run_id
-         FROM standing_runs WHERE task_id=?1",
+                (SELECT stopping_sessions IS NOT NULL FROM work_local WHERE work_id=?1 AND paused_at IS NOT NULL), checkpoint, run_id
+         FROM primary_runs WHERE task_id=?1",
     )?;
     let Some((graph, step, start, carrier, stopping, breakpoint, run_id)) = query
         .query_row([task.as_str()], |row| {
@@ -255,13 +255,13 @@ pub(super) fn start_run_in(
 ) -> StoreResult<bool> {
     let left = tx.execute(
         "UPDATE runs SET continuing_from=CASE
-             WHEN ?6 IS NULL THEN (SELECT json_extract(breakpoint,'$.graph_process')
-                                   FROM standing_runs WHERE run_id=runs.run_id)
+             WHEN ?6 IS NULL THEN (SELECT json_extract(checkpoint,'$.graph_process')
+                                   FROM primary_runs WHERE run_id=runs.run_id)
              ELSE continuing_from END,
             run_start=?2,lf_process_id=?3,run_pid=?7,run_os_started_at=?8,
             run_died_at=NULL,updated_at=?4
-         WHERE run_id=(SELECT run_id FROM standing_runs WHERE task_id=?1
-             AND step=?5 AND lf_process_id IS ?6 AND json_extract(breakpoint,'$.id') IS ?9 AND graph=?10)",
+         WHERE run_id=(SELECT run_id FROM primary_runs WHERE task_id=?1
+             AND step=?5 AND lf_process_id IS ?6 AND json_extract(checkpoint,'$.id') IS ?9 AND graph=?10)",
         rusqlite::params![
             task.as_str(),
             cursor,
@@ -301,7 +301,7 @@ pub struct TaskRunRestarts {
 fn run_restarts_in(conn: &rusqlite::Connection, task: &TaskId) -> StoreResult<TaskRunRestarts> {
     Ok(conn
         .query_row(
-            "SELECT restarts,restarted_at FROM standing_runs WHERE task_id=?1",
+            "SELECT restarts,restarted_at FROM primary_runs WHERE task_id=?1",
             [task.as_str()],
             |row| {
                 Ok(TaskRunRestarts {
@@ -799,7 +799,7 @@ impl SqliteStore {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let Some((graph, step, run_start, breakpoint)) = conn
             .query_row(
-                "SELECT graph,step,run_start,breakpoint FROM standing_runs WHERE task_id=?1",
+                "SELECT graph,step,run_start,checkpoint FROM primary_runs WHERE task_id=?1",
                 [task.as_str()],
                 |row| {
                     Ok((
@@ -949,9 +949,9 @@ impl SqliteStore {
         } else {
             let ended = tx.execute(
                 "UPDATE runs SET step=?2,updated_at=?3
-                 WHERE run_id=(SELECT run_id FROM standing_runs
+                 WHERE run_id=(SELECT run_id FROM primary_runs
                      WHERE task_id=?1 AND (step!=?2 OR ?5) AND lf_process_id IS NULL
-                     AND json_extract(breakpoint,'$.id') IS ?4)",
+                     AND json_extract(checkpoint,'$.id') IS ?4)",
                 rusqlite::params![
                     task.as_str(),
                     END,
@@ -1012,8 +1012,8 @@ impl SqliteStore {
     pub fn local_task_runs(&self) -> StoreResult<Vec<TaskId>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut query = conn.prepare_cached(
-            "SELECT task_id FROM standing_runs WHERE (run_pid IS NOT NULL OR run_died_at IS NOT NULL)
-             AND NOT EXISTS(SELECT 1 FROM work_local p WHERE p.work_id=standing_runs.task_id AND p.paused_at IS NOT NULL)
+            "SELECT task_id FROM primary_runs WHERE (run_pid IS NOT NULL OR run_died_at IS NOT NULL)
+             AND NOT EXISTS(SELECT 1 FROM work_local p WHERE p.work_id=primary_runs.task_id AND p.paused_at IS NOT NULL)
              AND task_id IN (SELECT work_id FROM workspaces WHERE ended_at IS NULL AND work_id IS NOT NULL)",
         )?;
         let rows = query.query_map([], |row| row.get::<_, String>(0))?;
@@ -1548,7 +1548,7 @@ mod tests {
             conn.execute_batch("CREATE TRIGGER refuse_request BEFORE INSERT ON task_events WHEN json_extract(NEW.kind_json,'$.kind')='completion_requested' BEGIN SELECT RAISE(ABORT,'unavailable'); END").unwrap();
             let at_end = |conn: &rusqlite::Connection| -> bool {
                 conn.query_row(
-                    "SELECT step='end' FROM standing_runs WHERE task_id=?1",
+                    "SELECT step='end' FROM primary_runs WHERE task_id=?1",
                     [task.as_str()],
                     |row| row.get(0),
                 )

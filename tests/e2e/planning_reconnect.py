@@ -312,7 +312,7 @@ def _exercise(fixture: dict, env: dict, server: ThreadingHTTPServer, mode: str) 
             "ORDER BY seq DESC LIMIT 1",
             (local_id,),
         ).fetchone()[0]
-        standing_runs = db.execute("SELECT * FROM standing_runs ORDER BY task_id").fetchall()
+        primary_runs = db.execute("SELECT * FROM primary_runs ORDER BY task_id").fetchall()
         _await(
             lambda: db.execute(
                 "SELECT error FROM tracker_actions WHERE id=?", (receipt,)
@@ -376,7 +376,7 @@ def _exercise(fixture: dict, env: dict, server: ThreadingHTTPServer, mode: str) 
             # Refresh and uncertain-write settlement may need separate refreshes.
             refresh_until(caught_up, "planning refresh did not catch up after reconnect")
         assert (
-            db.execute("SELECT * FROM standing_runs ORDER BY task_id").fetchall() == standing_runs
+            db.execute("SELECT * FROM primary_runs ORDER BY task_id").fetchall() == primary_runs
         )
         assert (
             db.execute("SELECT id,task_id,branch,base_commit FROM pull_requests").fetchall() == prs

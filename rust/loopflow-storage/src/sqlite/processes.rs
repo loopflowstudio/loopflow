@@ -653,7 +653,7 @@ impl SqliteStore {
              UNION ALL SELECT 'Graph step',lf_process_id,pid,os_started_at,started_at
                  FROM run_steps WHERE ended_at IS NULL AND lf_process_id IS NOT NULL AND pid IS NOT NULL
              UNION ALL SELECT 'Task run',lf_process_id,run_pid,run_os_started_at,NULL
-                 FROM standing_runs WHERE lf_process_id IS NOT NULL AND run_pid IS NOT NULL"
+                 FROM primary_runs WHERE lf_process_id IS NOT NULL AND run_pid IS NOT NULL"
         } else {
             "SELECT 'Graph run',lf_process_id,pid,os_started_at,started_at
                  FROM graph_processes WHERE ended_at IS NULL AND pid IS NOT NULL
@@ -689,7 +689,7 @@ impl SqliteStore {
         let mut query = conn.prepare_cached(
             "SELECT EXISTS(SELECT 1 FROM run_attempts WHERE ended_at IS NULL)
                  OR EXISTS(SELECT 1 FROM run_steps WHERE ended_at IS NULL AND lf_process_id IS NOT NULL)
-                 OR EXISTS(SELECT 1 FROM standing_runs WHERE lf_process_id IS NOT NULL AND run_pid IS NOT NULL)
+                 OR EXISTS(SELECT 1 FROM primary_runs WHERE lf_process_id IS NOT NULL AND run_pid IS NOT NULL)
                  OR EXISTS(SELECT 1 FROM agent_sessions WHERE agent_process_id IS NOT NULL AND agent_ended_at IS NULL)",
         )?;
         Ok(query.query_row([], |row| row.get::<_, bool>(0))?)
@@ -773,7 +773,7 @@ impl SqliteStore {
         }
         {
             let mut stmt = conn.prepare_cached(
-                "SELECT lf_process_id FROM standing_runs WHERE lf_process_id IS NOT NULL AND run_pid IS NOT NULL",
+                "SELECT lf_process_id FROM primary_runs WHERE lf_process_id IS NOT NULL AND run_pid IS NOT NULL",
             )?;
             let mut rows = stmt.query([])?;
             while let Some(row) = rows.next()? {

@@ -281,10 +281,10 @@ turn, and an idle Session uses the new agent at its next open. Future `lf sessio
 and `lf open` calls and Desktop reopen on the new provider until you switch
 again.
 
-One Session can own a sequence of provider threads over time (for example across
-harness switches or `lf session new`), while two Sessions can never claim the
-same provider thread. Resuming a provider thread that no Session recorded
-returns `no_conversation` rather than guessing an owner.
+One Session can own a sequence of provider threads over time, including across
+harness switches and `lf session new`. Each pair of provider and thread ID has
+one owner. A bare thread ID shared by two providers is ambiguous. Resuming an
+unregistered thread returns `no_conversation`.
 
 ## Steer and wake idle conversations
 

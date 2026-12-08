@@ -116,7 +116,7 @@ impl Table {
                 .unwrap()
                 .execute(
                     "INSERT INTO run_steps(run_id,stop_kind,stop_generation,stop_payload)
-                 SELECT run_id,'checkpoint',1,?2 FROM standing_runs WHERE task_id=?1",
+                 SELECT run_id,'checkpoint',1,?2 FROM primary_runs WHERE task_id=?1",
                     rusqlite::params![
                         self.task.id.as_str(),
                         serde_json::to_string(&arrival).unwrap()

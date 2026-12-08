@@ -391,7 +391,7 @@ struct AtlasDesktopTests {
             let transcripts = SessionTranscriptRegistry(directory: directory)
             let deck = AtlasTerminalDeckStore(transcripts: transcripts)
             _ = deck.workspace(for: .work(work), title: "Review", sessions: [address])
-            let key = deck.transcriptKey(for: address, in: store.projection)
+            let key = try #require(deck.presentation(for: address, reading: nil, in: store.projection)).key
             let transcript = await transcripts.open(key, directory: "/", query: deck.query)
             var readings = await store.observeSession(address).makeAsyncIterator()
             let reading = try #require(try await readings.next())
@@ -460,8 +460,8 @@ struct AtlasDesktopTests {
                     """#)
             }) { _, _ in throw RegistryQueryError("Unexpected CLI invocation") }
             let deck = AtlasTerminalDeckStore(query: query, transcripts: transcripts)
-            let transcript = await transcripts.open(deck.transcriptKey(for: address, in: store.projection),
-                                                    directory: "/", query: query)
+            let key = try #require(deck.presentation(for: address, reading: nil, in: store.projection)).key
+            let transcript = await transcripts.open(key, directory: "/", query: query)
             // The offscreen window is covered. Keep a drawable host so the
             // transcript projects its fresh reading into the shared model.
             let transcriptHost = UUID()

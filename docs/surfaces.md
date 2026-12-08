@@ -219,46 +219,28 @@ require that Machine become available again when it reports live.
   the most recent **Close** or **Complete** batch when focus is not inside a
   text field, terminal, or web view. Undo Complete reopens the Task's planning
   state. Loopflow manages its checkout and execution separately.
-- **Drop onto any sidebar row.** Drag a file, image, URL (`file:`, `http:`,
-  `https:`), or text onto any Work row in the sidebar to stage it in that
-  Work’s composer draft (sharing the `Mac` Continuity seat so an open Chat pane
-  absorbs it directly into its composer, or staging it in the bottom input line
-  when no Chat pane is open). A bottom notice confirms
-  `Staged in <short_name> draft · Open`. Dropped files and images are staged
-  as references to files on this Mac. HTTP and HTTPS links and pasted text are
-  usable from any Machine.
-- **Work Pages, proof receipts, and Chat by default.** Work Pages show the
-  brief, collapsible **Proof-of-work receipts** on executable Work (omitted on
-  organizational Areas/Waves, refreshing as execution state changes), children,
-  Runs, Checkpoints, Workspaces, and Sessions where available. Expand
-  **Settings & Routing** to see which scope selected a Skill’s Agent and how
-  much it cost (unpriced spend appears as `—`). A `loopflow://` Work link opens
-  the corresponding Page, Session, or local file. Every Session—including
-  prepared/transcript-only and cached-while-waking Sessions—opens directly in
-  [**Chat**](#chat-and-tui-in-a-session-pane) with zero eager terminal
-  attachment, rendering inline Flow Checkpoints, inline `lf page` cards with an
-  offline review sheet, per-turn checkout diff cards, local/remote image paste,
-  `!cmd` local shell, and the unified **Harness & Model** switcher. For live
-  interactive Sessions, the single pane strip adds **Live tail** (in Chat), the
-  **Chat | Terminal** switch (**⌘⇧G**), and `…` for layout switching
-  (**Page + Session**, **Session**, **Page**), viewer details, and
-  **Open in…** (Ghostty, Herdr, or Rex). Switching to **Terminal** attaches
-  Ghostty lazily, keeps a slim bottom dock for the **Harness & Model**
-  switcher, syncs reading place in both directions, and keeps the terminal
-  surface warm across Chat switches and Work switches. Sessions stay on their
-  Machine when you quit Desktop, and transient terminal attachment errors retry
-  once automatically with Chat still one click away.
-- **Answer and Steer.** When a visible Session pane is in **Chat** with an
-  editable composer, its inline Checkpoint card (`1`–`9`) and Chat composer own
-  replies and steers and the duplicate bottom input line stays hidden. Switch to
-  **Terminal**, switch to **Page**-only layout, or view Work without an editable
-  Chat pane (for example, to steer a parent Work’s subtree) to use the bottom
-  input line—it also remains visible while a bottom steer or checkpoint receipt
-  is on screen. **Answer** replies to the displayed Checkpoint; if another reply
-  wins, you see the winning answer and keep your draft at its original
-  generation. **Steer instead** previews the Sessions in reach and identifies
-  any Machines it cannot confirm. The receipt shows delivery progress, and
-  **Take it back** is available while the steer can still be retracted.
+- **Drop onto any sidebar row.** Drop text, a URL, a file, or an image onto a
+  Work row to stage it in the visible Chat draft, or in the bottom input line
+  when no editable Chat is visible. Choose **Open** in the confirmation to see
+  the draft. File and image references point to this Mac. Text and web links
+  work on any Machine.
+- **Work Pages.** A Page shows the brief, children, Runs, Checkpoints,
+  Workspaces, and Sessions. Executable Work also shows **Proof-of-work
+  receipts**, which refresh when execution changes. Expand **Settings &
+  Routing** to see which scope selected a Skill’s Agent and how much it cost.
+  Unpriced spend appears as `—`.
+- **Session panes.** Sessions open in [**Chat**](#chat-and-tui-in-a-session-pane).
+  Use the pane’s `…` menu to choose **Page + Session**, **Session**, or **Page**,
+  inspect viewers, or open a terminal in Ghostty, Herdr, or Rex. Switching Work
+  keeps attached terminals warm. Desktop retries a transient attachment failure
+  once. Quitting Desktop leaves Sessions on their Machines.
+- **Answer and Steer.** Answer an inline Checkpoint with `1`–`9` or send a
+  message to the Session from Chat. The bottom input line appears when a
+  receipt is active or no editable Chat is visible. Choose **Page** to steer
+  a parent Work’s subtree. **Steer instead** previews the Sessions in reach
+  and names any unconfirmed Machines. A steer receipt tracks delivery and
+  offers **Take it back** while retraction is available. If another Checkpoint
+  reply wins, you see the answer and keep your draft at its original generation.
 - **Notifications.** Enable notifications in **Settings → General** and allow
   them when macOS asks. The first live report after launch or reconnection
   establishes a baseline for that Machine. After that, each new **Needs me**
@@ -394,7 +376,7 @@ composer, and keeps only a slim bottom dock for the harness and model switcher.
 Returning to **Chat** restores your draft and leaves the terminal running at the
 same size, with keyboard input going to Chat.
 
-The strip shows the Work title and the Chat/TUI switch. Hover to reveal
+In repository windows, the strip shows the Work title and the Chat/TUI switch. Hover to reveal
 **Zoom**, **Close**, and **Hide**. Click the title to switch Sessions,
 open a companion pane, or choose **Refresh session** or **Reset session**.
 The strip shows **Waiting**, **Error**, or **Stale** when there is something to act on.
@@ -465,8 +447,9 @@ pointer or scrolling dismisses the hint immediately.
   and its recorded start time (`HH:MM`, `Yesterday`, or date) at the
   top-trailing corner without shifting text; scrolling hides it until you move
   the pointer.
-- Click a checkout file reference to open **Files** beside the Session at the
-  cited line. Remote paths resolve on the Task’s Machine. Safe local documents
+- In the primary window, click a local file reference to reveal it in Finder.
+  In repository windows, a checkout file opens in **Files** at the cited line.
+  Remote paths there resolve on the Task’s Machine. Safe local documents
   outside the checkout are revealed in Finder. Bare and Markdown `loopflow://`
   links in prose jump directly to the target Work, Session, or
   `?path=<file>&line=<n>` location, and matching PR references open the diff or

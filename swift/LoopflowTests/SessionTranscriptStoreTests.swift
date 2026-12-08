@@ -204,7 +204,8 @@ struct SessionTranscriptStoreTests {
             #expect(id == "peer-steer")
             return ServerAnswer(result: RawJSON(receipt), revisions: nil)
         })
-        let store = SessionTranscriptStore(sessionID: Self.session, task: nil, directory: "/", query: query, machine: "home_peer")
+        let key = SessionTranscriptKey(machineId: "home_peer", sessionId: Self.session, task: nil)
+        let store = SessionTranscriptStore(key: key, directory: "/", query: query)
         _ = try await store.steer(body: "Check this", requestID: "peer-steer", delivery: .immediate,
                                   directoryOverride: "/local/repository")
     }
@@ -610,8 +611,7 @@ struct SessionTranscriptStoreTests {
                                            message: "Check the fixture", delivery: .immediate, machine: machine))
             return ServerAnswer(result: RawJSON(answer), revisions: nil)
         })
-        let store = SessionTranscriptStore(sessionID: Self.session, task: Self.task, directory: "/checkout",
-                                           query: query, machine: machine)
+        let store = makeStore(query, machine: machine)
         let host = UUID()
         store.activate(host)
         defer { store.deactivate(host) }
@@ -663,8 +663,9 @@ struct SessionTranscriptStoreTests {
 
     private nonisolated static let task = "task_00000000000000000000000000000001"
 
-    private func makeStore(_ query: RegistryQuery) -> SessionTranscriptStore {
-        SessionTranscriptStore(sessionID: Self.session, task: Self.task, directory: "/checkout", query: query)
+    private func makeStore(_ query: RegistryQuery, machine: String? = nil) -> SessionTranscriptStore {
+        let key = SessionTranscriptKey(machineId: machine, sessionId: Self.session, task: Self.task)
+        return SessionTranscriptStore(key: key, directory: "/checkout", query: query)
     }
 
     private func registry(serve: (@Sendable (ServedRead) async throws -> ReadOutput)? = nil,

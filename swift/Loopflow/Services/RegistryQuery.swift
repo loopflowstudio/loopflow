@@ -736,7 +736,10 @@ public struct RegistryQuery: Sendable {
             let output = try await run(argv, query.cwd)
             // These CLI commands print bare text. Their served reads return JSON strings.
             switch query {
-            case .sessionHistoryGet, .repoPath:
+            case .repoPath:
+                let path = output.hasSuffix("\n") ? String(output.dropLast()) : output
+                return ReadOutput(RawJSON(try JSONEncoder().encode(path)))
+            case .sessionHistoryGet:
                 return ReadOutput(RawJSON(try JSONEncoder().encode(output)))
             default:
                 return ReadOutput(output)
@@ -832,7 +835,7 @@ public struct RegistryQuery: Sendable {
     }
 
     public func repositoryPath(id: String) async throws -> String {
-        try await serve(.repoPath(id: id)).decode(String.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        try await serve(.repoPath(id: id)).decode(String.self)
     }
 
     /// Current Waves across the machine. The shared
@@ -907,10 +910,6 @@ public struct RegistryQuery: Sendable {
     public func localMachineId() async throws -> String {
         struct MachineIdentity: Decodable { let id: String }
         return try await serve(.machineSelf).decode(MachineIdentity.self).id
-    }
-
-    public func repoPath(id: String) async throws -> String {
-        try await serve(.repoPath(id: id)).decode(String.self)
     }
 
     /// Whether this transport keeps a workspace current by itself. Without one,

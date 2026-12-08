@@ -27,13 +27,6 @@ final class AtlasTerminalDeckStore {
         self.transcripts = transcripts
     }
 
-    func transcriptKey(for address: AtlasTreeProjection.SessionAddress, in projection: AtlasTreeProjection) -> SessionTranscriptKey {
-        let work = projection.work(for: address)
-        let owner = work.flatMap { projection.work($0)?.owner?.machineId }
-        return SessionTranscriptKey(machineId: owner == address.machine ? nil : address.machine,
-                                    sessionId: address.id, task: work?.rawValue)
-    }
-
     func reviewComments(for work: WorkId) -> ReviewComments {
         if let existing = comments[work] { return existing }
         let review = ReviewComments()
@@ -44,8 +37,12 @@ final class AtlasTerminalDeckStore {
     func presentation(for address: AtlasTreeProjection.SessionAddress, reading: Session?,
                       in projection: AtlasTreeProjection) -> AtlasSessionPresentation? {
         guard let status = projection.sessionStatus(at: address) else { return nil }
-        return AtlasSessionPresentation(status: status, reading: reading,
-            transcript: transcripts.store(for: transcriptKey(for: address, in: projection)), mode: mode(for: address))
+        let work = projection.work(for: address)
+        let owner = work.flatMap { projection.work($0)?.owner?.machineId }
+        let key = SessionTranscriptKey(machineId: owner == address.machine ? nil : address.machine,
+                                       sessionId: address.id, task: work?.rawValue)
+        return AtlasSessionPresentation(key: key, status: status, reading: reading,
+                                        transcript: transcripts.store(for: key), mode: mode(for: address))
     }
 
     func mode(for address: AtlasTreeProjection.SessionAddress) -> SessionChatStateStore.Mode {
@@ -118,10 +115,13 @@ final class AtlasTerminalDeckStore {
 
 @MainActor
 struct AtlasSessionPresentation {
+    let key: SessionTranscriptKey
     let status: AtlasTreeProjection.Report<SessionStatus>
     let reading: Session?
     let transcript: SessionTranscriptStore?
     let mode: SessionChatStateStore.Mode
+
+    var address: AtlasTreeProjection.SessionAddress { .init(machine: status.machine, id: status.value.id) }
 
     private var ended: Bool { reading?.endedAt != nil || transcript?.model.session?.isEnded == true }
     private var interactive: Bool? { reading?.interactive ?? transcript?.model.session?.interactive }
@@ -153,35 +153,33 @@ struct AtlasPage: View {
 
     var body: some View {
         let candidates = store.projection.chatSessions(for: selection)
-        let sessions = candidates.filter { address in
-            if case .workspace(_, let id) = selection { return readings[address]?.workspaceId == id }
-            return true
+        let panes = candidates.compactMap { address -> AtlasSessionPresentation? in
+            let reading = readings[address]
+            if case .workspace(_, let id) = selection, reading?.workspaceId != id { return nil }
+            return deck.presentation(for: address, reading: reading, in: store.projection)
         }
-        let presentations: [Address: AtlasSessionPresentation] = Dictionary(uniqueKeysWithValues: sessions.compactMap { address in
-            deck.presentation(for: address, reading: readings[address], in: store.projection).map { (address, $0) }
-        })
+        let sessions = panes.map(\.address)
         let multiplexer = workspace?.multiplexer
         let focused = sessions.first { $0.paneId == multiplexer?.focusedPaneId } ?? sessions.first
-        let editable = sessions.filter { address in
-            guard layout != .page, presentations[address]?.ownsChatComposer == true else { return false }
+        let editable = panes.filter { pane in
+            guard layout != .page, pane.ownsChatComposer else { return false }
             guard let multiplexer else { return true }
-            return multiplexer.layout.pane(for: address.paneId).map(multiplexer.isVisible) == true
-        }
+            return multiplexer.layout.pane(for: pane.address.paneId).map(multiplexer.isVisible) == true
+        }.map(\.address)
         let composer = store.composer(for: selection)
-        let chatDropTarget = editable.first { $0 == focused } ?? editable.first
+        let preferredChat = editable.first { $0 == focused } ?? editable.first
         let dropPane = composer.pendingDrop.flatMap { drop in
             if let session = drop.session { return editable.first { $0 == session } }
-            return chatDropTarget
+            return preferredChat
         }
         let checkpoint = store.projection.workID(for: selection).flatMap { store.projection.checkpoint(for: $0) }
         let checkpointPane = checkpoint.flatMap { report in
-            editable.first { $0 == focused && $0.machine == report.machine }
-                ?? editable.first { $0.machine == report.machine }
-                ?? editable.first { $0 == focused }
-                ?? editable.first
+            preferredChat?.machine == report.machine ? preferredChat
+                : editable.first { $0.machine == report.machine } ?? preferredChat
         }
         let composerFocus = store.restoringVisit.focus == .composer && composer.receipt == nil
-            ? checkpointPane ?? editable.first { $0 == focused } ?? editable.first : nil
+            ? checkpointPane ?? preferredChat : nil
+        let pendingPane = panes.first { $0.address == pendingTerminalFocus }
         VStack(alignment: .leading, spacing: 0) {
             ForEach(candidates.filter { errors[$0] != nil && store.projection.hasLiveSession($0) }, id: \.self) { address in
                 Text("Session \(address.id) unavailable · \(errors[address] ?? "")")
@@ -190,15 +188,13 @@ struct AtlasPage: View {
                     .padding(.horizontal, Spacing.xxl)
             }
             HSplitView {
-                if sessions.isEmpty || layout != .terminal {
+                if sessions.isEmpty || layout != .session {
                     AtlasWorkDetailView(store: store, selection: selection,
                         layout: sessions.isEmpty ? nil : $layout).frame(minWidth: 250)
                 }
                 if !sessions.isEmpty, layout != .page, let workspace {
-                    AtlasTerminalDeckView(store: store, deck: deck, selection: selection, workspace: workspace,
-                        presentations: presentations, sessions: sessions, checkpoint: checkpoint?.value,
-                        checkpointPane: checkpointPane, dropPane: dropPane, composerFocus: composerFocus, layout: $layout,
-                        wantsPageFocus: wantsPageFocus, onTerminalFocus: { wantsPageFocus = false })
+                    sessionDeck(workspace, panes: panes, checkpoint: checkpoint?.value,
+                                checkpointPane: checkpointPane, dropPane: dropPane, composerFocus: composerFocus)
                         .frame(minWidth: 280)
                 }
             }
@@ -224,15 +220,15 @@ struct AtlasPage: View {
         }
         .onChange(of: sessions, initial: true) { _, current in
             _ = deck.workspace(for: selection, title: store.projection.title(for: selection), sessions: current)
-            restoreTerminalFocus(using: presentations)
+            restoreTerminalFocus(in: pendingPane)
         }
-        .onChange(of: pendingTerminalFocus.flatMap { presentations[$0]?.canOpenTerminal }) {
-            restoreTerminalFocus(using: presentations)
+        .onChange(of: pendingPane?.canOpenTerminal) {
+            restoreTerminalFocus(in: pendingPane)
         }
         .onChange(of: composerFocus, initial: true) { _, address in
             if let address { workspace?.multiplexer.setFocusedPane(address.paneId) }
         }
-        .onChange(of: chatDropTarget, initial: true) { _, address in
+        .onChange(of: preferredChat, initial: true) { _, address in
             composer.offerChatDropTarget(address, host: dropHost)
         }
         .onDisappear { composer.offerChatDropTarget(nil, host: dropHost) }
@@ -240,18 +236,20 @@ struct AtlasPage: View {
             guard store.canvas.selection == selection else { return }
             let focus = store.restoringVisit.focus
             wantsPageFocus = focus == .page || focus == .composer
-            if focus == .page, layout == .terminal { layout = .both }
+            if focus == .page, layout == .session { layout = .both }
             if case .terminal(let address) = focus {
                 pendingTerminalFocus = address
-                restoreTerminalFocus(using: presentations)
+                restoreTerminalFocus(in: panes.first { $0.address == address })
             } else {
                 pendingTerminalFocus = nil
             }
         }
     }
 
-    private func restoreTerminalFocus(using presentations: [Address: AtlasSessionPresentation]) {
-        guard let address = pendingTerminalFocus, let presentation = presentations[address], let workspace,
+    private func restoreTerminalFocus(in pane: AtlasSessionPresentation?) {
+        guard let pane, let workspace else { return }
+        let address = pane.address
+        guard pendingTerminalFocus == address,
               store.restoringVisit.focus == .terminal(address),
               workspace.multiplexer.layout.pane(for: address.paneId) != nil else { return }
         if layout == .page { layout = .both }
@@ -259,11 +257,11 @@ struct AtlasPage: View {
         let openPrompt = store.isPromptJump && deck.waitingInTerminal(for: address) != nil
         if openPrompt {
             // Focus restoration may run before the first interactive Session reading.
-            guard presentation.canOpenTerminal else { return }
-            deck.setMode(.tui, for: address, model: presentation.transcript?.model)
+            guard pane.canOpenTerminal else { return }
+            deck.setMode(.tui, for: address, model: pane.transcript?.model)
         }
         pendingTerminalFocus = nil
-        if openPrompt || presentation.showsTerminal {
+        if openPrompt || pane.showsTerminal {
             workspace.surfaces.focus(address.terminal)
         }
     }
@@ -288,7 +286,7 @@ struct AtlasPage: View {
 
 enum AtlasPageLayout: String, CaseIterable {
     case both = "Page + Session"
-    case terminal = "Session"
+    case session = "Session"
     case page = "Page"
 }
 
@@ -302,29 +300,16 @@ struct AtlasPageLayoutPicker: View {
     }
 }
 
-struct AtlasTerminalDeckView: View {
-    let store: AtlasStore
-    let deck: AtlasTerminalDeckStore
-    let selection: AtlasSelection
-    let workspace: SessionsWorkspace
-    let presentations: [AtlasTreeProjection.SessionAddress: AtlasSessionPresentation]
-    let sessions: [AtlasTreeProjection.SessionAddress]
-    let checkpoint: Checkpoint?
-    let checkpointPane: AtlasTreeProjection.SessionAddress?
-    let dropPane: AtlasTreeProjection.SessionAddress?
-    let composerFocus: AtlasTreeProjection.SessionAddress?
-    @Binding var layout: AtlasPageLayout
-    let wantsPageFocus: Bool
-    let onTerminalFocus: () -> Void
-
-    var body: some View {
-        let byPane = Dictionary(uniqueKeysWithValues: sessions.map { ($0.paneId, $0) })
-        VStack(spacing: 0) {
+private extension AtlasPage {
+    func sessionDeck(_ workspace: SessionsWorkspace, panes: [AtlasSessionPresentation], checkpoint: Checkpoint?,
+                     checkpointPane: Address?, dropPane: Address?, composerFocus: Address?) -> some View {
+        let byPane = Dictionary(uniqueKeysWithValues: panes.map { ($0.address.paneId, $0) })
+        return VStack(spacing: 0) {
             let collapsed = workspace.multiplexer.collapsedPaneIds
             if !collapsed.isEmpty {
                 Menu("Show pane") {
-                    ForEach(sessions.filter { collapsed.contains($0.paneId) }, id: \.self) { address in
-                        Button(presentations[address]?.status.value.title ?? address.id) { focus(address, terminal: presentations[address]?.showsTerminal == true) }
+                    ForEach(panes.filter { collapsed.contains($0.address.paneId) }, id: \.address) { pane in
+                        Button(pane.status.value.title) { focus(pane.address, terminal: pane.showsTerminal, in: workspace) }
                     }
                 }
                 .fixedSize()
@@ -333,14 +318,15 @@ struct AtlasTerminalDeckView: View {
             }
             WorkspacePaneLayout(workspace: workspace, isFocused: true,
                 show: { workspace.multiplexer.setFocusedPane($0.id) }) { pane, focused in
-                    if let address = byPane[pane.id], let presentation = presentations[address] {
-                        AtlasSessionPane(store: store, deck: deck, workspace: workspace, address: address,
+                    if let presentation = byPane[pane.id] {
+                        let address = presentation.address
+                        AtlasSessionPane(store: store, deck: deck, workspace: workspace,
                             presentation: presentation, checkpoint: address == checkpointPane ? checkpoint : nil,
                             work: store.projection.workID(for: selection),
                             dropComposer: address == dropPane ? store.composer(for: selection) : nil, layout: $layout,
                             focused: focused, terminalFocused: focused && !wantsPageFocus,
                             composerFocus: address == composerFocus ? store.navigationGeneration : nil,
-                            focus: { terminal in focus(address, terminal: terminal) })
+                            focus: { terminal in focus(address, terminal: terminal, in: workspace) })
                     }
                 } recovery: {
                     EmptyView()
@@ -348,11 +334,11 @@ struct AtlasTerminalDeckView: View {
         }
     }
 
-    private func focus(_ address: Address, terminal: Bool) {
+    func focus(_ address: Address, terminal: Bool, in workspace: SessionsWorkspace) {
         workspace.multiplexer.setFocusedPane(address.paneId)
         if terminal { workspace.surfaces.focus(address.terminal) }
         store.noteFocus(.terminal(address), on: .page(selection))
-        onTerminalFocus()
+        wantsPageFocus = false
     }
 }
 
@@ -360,7 +346,6 @@ private struct AtlasSessionPane: View {
     let store: AtlasStore
     let deck: AtlasTerminalDeckStore
     let workspace: SessionsWorkspace
-    let address: Address
     let presentation: AtlasSessionPresentation
     let checkpoint: Checkpoint?
     let work: WorkId?
@@ -380,21 +365,25 @@ private struct AtlasSessionPane: View {
     @State private var completions = SessionChatCompletions()
     @State private var reviewPage: AtlasReviewPageSheet.Page?
 
+    private var address: Address { presentation.address }
+    private var remote: Bool { address.machine != store.localMachineId }
+
+    private func switchMode(_ mode: SessionChatStateStore.Mode) {
+        deck.setMode(mode, for: address, model: presentation.transcript?.model)
+        focus(mode == .tui)
+    }
+
     var body: some View {
-        let key = deck.transcriptKey(for: address, in: store.projection)
+        let key = presentation.key
         let transcript = presentation.transcript
         let showsTerminal = presentation.showsTerminal
-        let remote = address.machine != store.localMachineId
         let visibility: SessionTranscriptStore.Presentation = !windowVisible ? .covered : showsTerminal ? .terminal : .chat
         VStack(spacing: 0) {
             AtlasTerminalStrip(presence: presentation.status.value, viewers: presentation.reading?.viewers,
                 machine: remote ? store.machineName(address.machine) : nil, layout: $layout,
-                mode: presentation.canOpenTerminal ? (showsTerminal ? .tui : .chat) : nil,
+                mode: presentation.canOpenTerminal ? presentation.mode : nil,
                 model: transcript?.model, modeShortcut: focused,
-                switchMode: { mode in
-                    deck.setMode(mode, for: address, model: transcript?.model)
-                    focus(mode == .tui)
-                }) { viewer in
+                switchMode: switchMode) { viewer in
                 Task {
                     do {
                         try await store.openViewer(viewer, for: address)
@@ -420,7 +409,6 @@ private struct AtlasSessionPane: View {
             } else if let transcript {
                 chat(transcript)
                     .task(id: dropComposer?.busy == false ? dropComposer?.pendingDrop : nil) {
-                        guard dropComposer?.busy == false else { return }
                         await dropComposer?.consumePendingDrop(into: transcript.model, at: address, beside: checkpoint)
                     }
                     .onChange(of: composerFocus, initial: true) { _, request in
@@ -470,7 +458,7 @@ private struct AtlasSessionPane: View {
     }
 
     private var switcher: SessionChatActions.ModelSwitcher {
-        let key = deck.transcriptKey(for: address, in: store.projection)
+        let key = presentation.key
         return (address.machine, { refresh in
             try await deck.query.harnessCatalog(machine: address.machine, refresh: refresh)
         }, { agent, confirmed in
@@ -480,9 +468,24 @@ private struct AtlasSessionPane: View {
     }
 
     private func chat(_ transcript: SessionTranscriptStore) -> some View {
+        let prefixes = work.flatMap { store.projection.work($0)?.tracker?.identifier }
+            .flatMap { $0.split(separator: "-").first }.map { Set([String($0)]) } ?? []
+        return VStack(spacing: 0) {
+            if let failure = transcript.pagingFailure {
+                FailureLine("Could not load more transcript.", machine: failure).padding(Spacing.sm)
+            }
+            SessionChatView(model: transcript.model, actions: chatActions(for: transcript),
+                waitingInTerminal: deck.waitingInTerminal(for: address), referencePrefixes: prefixes,
+                showsComposer: !presentation.isEndedHeadless, checkpoint: checkpoint,
+                checkpointShortcuts: focused)
+            .environment(\.extendsDiffSelection, { NSEvent.modifierFlags.contains(.shift) })
+        }
+        .simultaneousGesture(TapGesture().onEnded { focus(false) })
+    }
+
+    private func chatActions(for transcript: SessionTranscriptStore) -> SessionChatActions {
         let query = deck.query
-        let key = deck.transcriptKey(for: address, in: store.projection)
-        let remote = address.machine != store.localMachineId
+        let key = presentation.key
         // Task-file reads follow the Work's checkout. A companion Session's
         // transcript and turn snapshots still belong to its reporting Machine.
         let filesWork: WorkId? = if key.machineId == nil || (!remote && checkout?.workId == work
@@ -493,15 +496,6 @@ private struct AtlasSessionPane: View {
         }
         let directory = localDirectory
         let checkout = self.checkout.map { WorkspaceIdentity(machineId: address.machine, worktree: $0.path) }
-        let comments = filesWork.map { deck.reviewComments(for: $0) }
-        let prefixes = work.flatMap { store.projection.work($0)?.tracker?.identifier }
-            .flatMap { $0.split(separator: "-").first }.map { Set([String($0)]) } ?? []
-        let reply: SessionChatActions.CheckpointReply?
-        if let work {
-            reply = { request, requestID in try await store.reply(request, work: work, requestID: requestID) }
-        } else {
-            reply = nil
-        }
         let attachImage: SessionChatActions.AttachImage = { payload in
             if let directory {
                 guard localDirectory == directory else {
@@ -514,93 +508,78 @@ private struct AtlasSessionPane: View {
             }
             return try await payload.upload(session: key.sessionId, task: key.task, machine: key.machineId, using: query)
         }
-        let runShell: SessionChatActions.RunShell?
-        if let directory {
-            runShell = { command in
+        let runShell = directory.map { directory -> SessionChatActions.RunShell in
+            { command in
                 guard localDirectory == directory else {
                     throw RegistryQueryError("The Session’s local checkout changed.")
                 }
                 return try await ChatShellRunner.run(command, directory: directory)
             }
-        } else {
-            runShell = nil
         }
-        let fork: SessionChatActions.ForkTurn?
-        if remote {
-            fork = nil
-        } else {
-            fork = { afterOID in try await query.forkTurn(session: key.sessionId, afterOID: afterOID) }
-        }
-        return VStack(spacing: 0) {
-            if let failure = transcript.pagingFailure {
-                FailureLine("Could not load more transcript.", machine: failure).padding(Spacing.sm)
-            }
-            SessionChatView(model: transcript.model, actions: SessionChatActions(
-                steer: { body, requestID, delivery in
-                    let route: String? = if remote, key.task == nil, let repository {
-                        try await query.repoPath(id: repository.rawValue)
-                    } else {
-                        nil
+        return SessionChatActions(
+            steer: { body, requestID, delivery in
+                let route: String? = if remote, key.task == nil, let repository {
+                    try await query.repositoryPath(id: repository.rawValue)
+                } else {
+                    nil
+                }
+                return try await transcript.steer(body: body, requestID: requestID, delivery: delivery,
+                                                  directoryOverride: route)
+            },
+            loadEarlier: { Task { await transcript.loadEarlier() } },
+            loadMore: { key in Task { await transcript.loadMore(key) } },
+            retry: transcript.retry,
+            openTerminal: presentation.canOpenTerminal ? { switchMode(.tui) } : nil,
+            openReference: openReference,
+            openDeepLink: openDeepLink,
+            reviewComments: filesWork.map(deck.reviewComments),
+            readPage: filesWork.map { work in
+                { path, maxBytes in try await query.taskFile(issue: work.rawValue, path: path, maxBytes: maxBytes) }
+            },
+            openPage: filesWork.map { work in
+                { path in
+                    reviewPage = .init(work: work, path: path, remote: remote, repository: repository)
+                }
+            },
+            readTurnDiffs: {
+                try await query.sessionTurnDiffs(session: key.sessionId, task: key.task, machine: key.machineId)
+            },
+            readPatch: filesWork.map { work in
+                { before, after in
+                    try await query.taskDiff(issue: work.rawValue, path: nil, base: before, head: after)
+                }
+            },
+            completions: { trigger in
+                switch trigger.kind {
+                case .file:
+                    return await completions.files(matching: trigger.query, task: filesWork?.rawValue,
+                                                   checkout: checkout, query: query)
+                case .work:
+                    return SessionChatCompletions.atlasWork(matching: trigger.query,
+                        works: store.projection.entries(.all).lazy.map(\.work), pullRequest: self.checkout?.pullRequest)
+                case .skill:
+                    guard let checkout, directory != nil else {
+                        return ChatCompletions([], note: "Skill completion needs a local checkout.")
                     }
-                    return try await transcript.steer(body: body, requestID: requestID, delivery: delivery,
-                                                      directoryOverride: route)
-                },
-                loadEarlier: { Task { await transcript.loadEarlier() } },
-                loadMore: { key in Task { await transcript.loadMore(key) } },
-                retry: transcript.retry,
-                openTerminal: presentation.canOpenTerminal ? {
-                    deck.setMode(.tui, for: address, model: transcript.model)
-                    focus(true)
-                } : nil,
-                openReference: openReference,
-                openDeepLink: openDeepLink,
-                reviewComments: comments,
-                readPage: filesWork.map { work in
-                    { path, maxBytes in try await query.taskFile(issue: work.rawValue, path: path, maxBytes: maxBytes) }
-                },
-                openPage: filesWork.map { work in
-                    { path in
-                        reviewPage = .init(work: work, path: path, remote: remote, repository: repository)
-                    }
-                },
-                readTurnDiffs: {
-                    try await query.sessionTurnDiffs(session: key.sessionId, task: key.task, machine: key.machineId)
-                },
-                readPatch: filesWork.map { work in
-                    { before, after in
-                        try await query.taskDiff(issue: work.rawValue, path: nil, base: before, head: after)
-                    }
-                },
-                completions: { trigger in
-                    switch trigger.kind {
-                    case .file:
-                        return await completions.files(matching: trigger.query, task: filesWork?.rawValue,
-                                                       checkout: checkout, query: query)
-                    case .work:
-                        return SessionChatCompletions.atlasWork(matching: trigger.query,
-                            works: store.projection.entries(.all).lazy.map(\.work), pullRequest: self.checkout?.pullRequest)
-                    case .skill:
-                        guard let checkout, directory != nil else {
-                            return ChatCompletions([], note: "Skill completion needs a local checkout.")
-                        }
-                        return await completions.skills(matching: trigger.query, checkout: checkout)
-                    }
-                },
-                completionCheckout: checkout,
-                attachImage: attachImage,
-                runShell: runShell,
-                shellUnavailable: remote
-                    ? "Shell commands run locally. This Session is on \(store.machineName(address.machine))."
-                    : "Shell commands need this Session’s local checkout.",
-                modelSwitcher: switcher,
-                checkpointReply: reply,
-                forkTurn: fork
-            ), waitingInTerminal: deck.waitingInTerminal(for: address), referencePrefixes: prefixes,
-                showsComposer: !presentation.isEndedHeadless, checkpoint: checkpoint,
-                checkpointShortcuts: focused)
-            .environment(\.extendsDiffSelection, { NSEvent.modifierFlags.contains(.shift) })
-        }
-        .simultaneousGesture(TapGesture().onEnded { focus(false) })
+                    return await completions.skills(matching: trigger.query, checkout: checkout)
+                }
+            },
+            completionCheckout: checkout,
+            attachImage: attachImage,
+            runShell: runShell,
+            shellUnavailable: remote
+                ? "Shell commands run locally. This Session is on \(store.machineName(address.machine))."
+                : "Shell commands need this Session’s local checkout.",
+            modelSwitcher: switcher,
+            checkpointReply: work.map { work -> SessionChatActions.CheckpointReply in
+                { request, id in try await store.reply(request, work: work, requestID: id) }
+            },
+            forkTurn: remote ? nil : forkTurn
+        )
+    }
+
+    private func forkTurn(afterOID: String) async throws -> TurnFork {
+        try await deck.query.forkTurn(session: address.id, afterOID: afterOID)
     }
 
     private var checkout: Workspace? {
@@ -745,7 +724,7 @@ private struct AtlasReviewPageSheet: View {
                         guard let repository = page.repository else {
                             throw RegistryQueryError("This operation needs a local repository checkout.")
                         }
-                        return try await query.repoPath(id: repository.rawValue)
+                        return try await query.repositoryPath(id: repository.rawValue)
                     }) : nil
                 TaskHTMLView(html: html, baseURL: baseURL, bridge: bridge, onOpenDeepLink: openDeepLink)
             } else if let failure {

@@ -32,7 +32,8 @@ struct ChatComposerControls: View {
                                 ? $busySendMode : nil,
                              symbol: model.isRunningShell ? "stop.fill" : "arrow.up",
                              modelSwitcher: modelSwitcher,
-                             stashShortcut: actions.commands().first { $0.id == "chat-stash" }?.keys) {
+                             stashShortcut: actions.commands().first { $0.id == "chat-stash" }?.keys,
+                             showsShellFeedback: true) {
                 editor
             }
             .onDrop(of: [.fileURL, .image], isTargeted: nil, perform: dropImages)

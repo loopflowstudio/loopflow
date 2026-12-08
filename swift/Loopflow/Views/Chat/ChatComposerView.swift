@@ -175,6 +175,7 @@ struct ChatComposerCard<Input: View>: View {
     var symbol = "arrow.up"
     var modelSwitcher: HarnessModelSwitcherView?
     var stashShortcut: String?
+    var showsShellFeedback = false
     @ViewBuilder let input: () -> Input
     @Environment(\.palette) private var palette
     @Environment(\.interfaceDensity) private var density
@@ -213,20 +214,18 @@ struct ChatComposerCard<Input: View>: View {
 
     @ViewBuilder
     private var feedback: some View {
-        if model.isRunningShell {
+        if showsShellFeedback && model.isRunningShell {
             Text("Running command…")
         } else if model.isAttachingImage {
             Text("Attaching image…")
         } else if let imageError = model.imageError {
             Text(verbatim: imageError).foregroundStyle(palette.failure)
-        } else if model.shellCommand != nil {
-            #if os(macOS)
+        } else if showsShellFeedback && model.shellCommand != nil {
             if actions.runShell == nil {
                 Text(verbatim: actions.shellUnavailable)
             } else if let error = model.shellError {
                 Text(verbatim: error).foregroundStyle(palette.failure)
             }
-            #endif
         }
     }
 

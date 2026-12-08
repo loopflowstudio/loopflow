@@ -1411,7 +1411,7 @@ fn lf_launches_inside_a_task_checkout_bind_to_that_task() {
     // Both branches keep their definitions when an unbound command checkpoints.
     repo.stage_all();
     repo.commit("Keep the shared launch fixture skill across branches");
-    // An explicit `--task` launch runs in that Task's worktree, which has its
+    // An explicit `--work` launch runs in that Task's worktree, which has its
     // own uncommitted catalog.
     write_skill(&sibling_worktree, "binding-work", "Do proof-owned work.");
     let bin = TempDir::new().unwrap();
@@ -1571,9 +1571,9 @@ fn bound_graphs_keep_task_context_and_leave_other_graphs_and_shared_edits_alone(
     for args in [
         vec!["--task", "INF-123", "two-steps"],
         vec!["--task", "INF-123", "contribution"],
-        vec!["--task", "INF-123", "graph", "contribution"],
-        vec!["--task", "INF-123", "graph", "contribution"],
-        vec!["--task", "INF-123", "graph", "contribution"],
+        vec!["--work", "INF-123", "graph", "contribution"],
+        vec!["--work", "INF-123", "graph", "contribution"],
+        vec!["--work", "INF-123", "graph", "contribution"],
     ] {
         let _ = fs::remove_file(home.path().join("prompts"));
         let _ = fs::remove_file(home.path().join("cwds"));
@@ -2010,7 +2010,7 @@ fn task_graph_read_keeps_captured_topology_and_counts_both_returns() {
     let ran = run_lf(
         repo.path(),
         home.path(),
-        &["--task", "INF-123", "graph", "two-loops", "--batch"],
+        &["--work", "INF-123", "graph", "two-loops", "--batch"],
         Some(&path),
     );
     assert!(!ran.status.success(), "the last operation fails");
@@ -2082,7 +2082,7 @@ fn task_graph_read_keeps_captured_topology_and_counts_both_returns() {
     assert!(graph["run_control"]["unavailable"].is_null(), "{graph}");
     for removed in [
         vec!["task", "restart", "INF-123", "--graph", "two-loops"],
-        vec!["--task", "INF-123", "graph", "start", "two-loops"],
+        vec!["--work", "INF-123", "graph", "start", "two-loops"],
         vec!["graph", "resume", id],
     ] {
         let rejected = run_lf(repo.path(), home.path(), &removed, Some(&path));
@@ -2179,7 +2179,7 @@ fn three_nested_loops_each_return_to_their_own_first_step() {
     let ran = run_lf(
         repo.path(),
         home.path(),
-        &["--task", "INF-123", "graph", "nested", "--batch"],
+        &["--work", "INF-123", "graph", "nested", "--batch"],
         Some(&path),
     );
     assert!(

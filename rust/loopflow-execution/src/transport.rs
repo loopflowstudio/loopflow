@@ -245,7 +245,7 @@ pub(crate) fn machine_opens_session(id: &str) -> bool {
 
 /// Chats reopen as chats; bound and primary Sessions as work sessions.
 /// A relayed viewer (a Desktop pane or a
-/// framed `lf --machine` stream) is no terminal a chat can own, so the holder
+/// framed `lf on` stream) is no terminal a chat can own, so the holder
 /// keeps what it opens.
 pub(crate) fn session_kind(id: &str) -> crate::harness::LaunchKind {
     use crate::harness::LaunchKind;

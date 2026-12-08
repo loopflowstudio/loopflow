@@ -90,13 +90,12 @@ fn task_location_uses_the_named_plan_outside_a_checkout() {
     let registered = register_task_without_pr(home.path(), repo.path(), "main", &repo.head_sha());
     let repository = json(&lf(home.path(), repo.path(), None, &["repo", "--json"]));
     let repository = repository["id"].as_str().unwrap();
-    let reading = json(&lf(
+    let reading = json(&lf_with(
         home.path(),
         elsewhere.path(),
         None,
+        &[("LF_REPO_ID", repository)],
         &[
-            "--repo-id",
-            repository,
             "task",
             "location",
             registered.task.id.as_str(),
@@ -1846,7 +1845,7 @@ fn rex_native_fresh_launches_keep_earlier_arrangements() {
     let reply = root.path().join("caller.json");
     call(
         "session.new_window",
-        serde_json::json!({"session_id":container,"focus":false,"layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","cwd":repo.path(),"command":["/bin/sh","-c","PATH=\"$5:$PATH\" LF_HOME=\"$1\" \"$2\" --cwd \"$3\" --task INF-123 open --tab --json > \"$4\" 2> \"$4.err\"; printf '%s' \"$?\" > \"$4.exit\"; exec /bin/cat","caller",home,env!("CARGO_BIN_EXE_lf"),repo.path(),reply,bin]}}}}),
+        serde_json::json!({"session_id":container,"focus":false,"layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","cwd":repo.path(),"command":["/bin/sh","-c","PATH=\"$5:$PATH\" LF_HOME=\"$1\" \"$2\" --cwd \"$3\" --work INF-123 open --tab --json > \"$4\" 2> \"$4.err\"; printf '%s' \"$?\" > \"$4.exit\"; exec /bin/cat","caller",home,env!("CARGO_BIN_EXE_lf"),repo.path(),reply,bin]}}}}),
     );
     let deadline = Instant::now() + Duration::from_secs(15);
     let automatic = loop {

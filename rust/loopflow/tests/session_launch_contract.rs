@@ -1166,7 +1166,7 @@ fn task_conversation_preparation_is_passive_and_connect_uses_shared_launch_setti
         .command()
         .current_dir(unrelated.path())
         .args([
-            "--task",
+            "--work",
             registered.task.id.as_str(),
             "resume",
             "--prepare",
@@ -1650,7 +1650,7 @@ fn another_agent_resumes_a_failed_codex_bootstrap_on_its_own_input() {
         .command()
         .args([
             "-i",
-            "--wave",
+            "--work",
             "fixture",
             ":",
             "Preserve this initial request",
@@ -2166,7 +2166,7 @@ fn wave_targets_prepare_reuse_and_open_in_the_selected_checkout_in_both_formats(
     );
     let again = fixture
         .command()
-        .args(["--wave", wave_id, "session", "resume", "--prepare"])
+        .args(["--work", wave_id, "session", "resume", "--prepare"])
         .output()
         .unwrap();
     success(&again);
@@ -2190,7 +2190,7 @@ fn wave_targets_prepare_reuse_and_open_in_the_selected_checkout_in_both_formats(
     for argv in [
         vec!["session", "resume", "--wave", wave_id],
         vec!["resume", "--wave", wave_id, "--json"],
-        vec!["--wave", wave_id, "resume"],
+        vec!["--work", wave_id, "resume"],
         vec!["resume", id],
     ] {
         success(
@@ -2647,9 +2647,10 @@ fn pi_public_headless_skill_delivers_context() {
             .args(if managed {
                 vec![
                     "-b",
-                    "--wave",
+                    "--work",
                     "fixture",
                     "skill",
+                    "run",
                     "pi-proof",
                     "Unicode 雪 stays intact",
                 ]
@@ -2927,7 +2928,7 @@ cp "$CODEX_HOME/auth.json" "$HOME/auth-seen.json"
                 "fixture-native-api-key",
             );
             if let Some(task) = &task {
-                command.args(["--task", task.id.as_str()]);
+                command.args(["--work", task.id.as_str()]);
             }
             success(&command.args([":", "finish the fixture"]).output().unwrap());
             let session = fixture.session();

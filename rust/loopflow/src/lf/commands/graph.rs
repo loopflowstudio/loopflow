@@ -68,7 +68,7 @@ pub fn run(
     )
 }
 
-/// `lf --task ISSUE graph run`: carry the Task's Graph from the cursor its
+/// `lf --work ISSUE flow run`: carry the Task's Graph from the cursor its
 /// `lf task run`, this process's parent, recorded: where the run began, then
 /// the step after each one finished. The Graph writes where it left the Task:
 /// at its breakpoint or at `end`.

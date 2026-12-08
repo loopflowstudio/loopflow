@@ -40,7 +40,7 @@ Offer only missing accounts (`lf machine login github`, `linear`, `claude`, or `
   lf machine add <ssh-target> --label <label>
   lf machine logins <machine-label> --json
   lf --work <area> config set machine.tasks <machine-label>
-  lf --repo <repo> config set machine.tasks <machine-label>
+  lf --cwd <repo> config set machine.tasks <machine-label>
   lf work move <issue> --machine <machine-label> # one Task
   ```
   Verify the remote has `lf`, the repo, and logins (`lf machine login <provider> <machine-label>` in a foreground terminal).

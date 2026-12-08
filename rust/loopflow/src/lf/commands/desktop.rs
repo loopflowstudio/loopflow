@@ -516,7 +516,7 @@ pub(crate) fn result_schema(path: &[String]) -> Option<schemars::Schema> {
 
 pub fn require_supported() -> Result<()> {
     if !cfg!(target_os = "macos") {
-        return Err(DesktopError::Unreachable("Loopflow Desktop launching and control require macOS; use `lf work show <task>` or `lf --task <task>` in this terminal instead".into()).into());
+        return Err(DesktopError::Unreachable("Loopflow Desktop launching and control require macOS; use `lf work show <task>` or `lf --work <task>` in this terminal instead".into()).into());
     }
 
     Ok(())

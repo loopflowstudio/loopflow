@@ -2263,11 +2263,10 @@ impl Fixture {
         assert!(output.status.success(), "{output:?}");
         let store =
             loopflow_execution::store::open_sqlite(&self.home.path().join("loopflow.db")).unwrap();
-        let repo = loopflow_execution::repository::location::ensure_repository(
-            &store,
-            self.repo.path().to_str().unwrap(),
-        )
-        .unwrap();
+        let directory = self.repo.path().canonicalize().unwrap();
+        let directory = directory.to_str().unwrap();
+        let repo =
+            loopflow_execution::repository::location::ensure_repository(&store, directory).unwrap();
         let machine = loopflow_execution::store::machines::local_machine(&store)
             .unwrap()
             .id;
@@ -2281,7 +2280,7 @@ impl Fixture {
         self.sql()
             .execute(
                 "INSERT INTO workspaces(work_id,path,branch,repo_id) VALUES(?1,?2,'task',(SELECT repository_id FROM tasks WHERE id=?1))",
-                rusqlite::params![task, self.repo.path().to_str().unwrap()],
+                rusqlite::params![task, directory],
             )
             .unwrap();
         machine

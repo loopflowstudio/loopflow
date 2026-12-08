@@ -768,7 +768,7 @@ fn work_step2_single_writer_acceptance() {
     assert_eq!(launch.config.agent().unwrap(), "claude:repo");
     assert_eq!(
         serde_json::from_str::<ConfigExplain>(&run(&[
-            &["--setting", "agent=codex:invoke"],
+            &["--agent", "codex:invoke"],
             &arguments[..]
         ]
         .concat()))

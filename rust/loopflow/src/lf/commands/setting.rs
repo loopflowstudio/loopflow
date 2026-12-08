@@ -8,7 +8,7 @@ use loopflow_execution::engine::config::{
 };
 use loopflow_execution::read_stream::{self, Subscription, Transport, Watch};
 
-/// Which file a setting is declared in; `lf --wave <name>` selects a Wave's.
+/// Which file a setting is declared in; `lf --work <name>` selects a Wave's.
 #[derive(clap::Args, Debug, Clone, Copy)]
 pub struct DestinationArgs {
     /// Every repository

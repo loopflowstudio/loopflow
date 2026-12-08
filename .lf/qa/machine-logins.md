@@ -17,7 +17,7 @@ this checkout, pass the checkout's Doppler scope explicitly: `doppler run
 --project "$(doppler configure get project --plain)" --config …` (read both
 in the checkout first). Outside `doppler run` the token is left out: Codex
 launches run and Claude reads signed out (`… has no value here` in `logins`).
-A real `lf --machine mini -b -a claude : '…'` answers in about 10 s.
+A real `lf on mini -b -a claude : '…'` answers in about 10 s.
 
 `--refused` reads `agent_limit_recoveries`, which only a Graph step writes; a
 bare `lf -b` refusal leaves no row, so `logins` shows `refused: null`.
@@ -48,7 +48,7 @@ login that outlives lf shows up only there. Name a `pty.fork()` driver anything 
 as arrays (`run(){ lf "$@"; }`): `lf $c` with a string passes one argument.
 
 The launch check: in a fresh Git repo with a local identity, `lf -b -a codex
-: 'say hi'` and `lf --machine mini -b -a codex : 'say hi'` stop before the
+: 'say hi'` and `lf on mini -b -a codex : 'say hi'` stop before the
 agent with the `lf machine login` command. Bare `lf -b` never walks `agents`;
 only a Graph step moves to the next provider.
 

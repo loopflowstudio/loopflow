@@ -4071,7 +4071,7 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
         } => (path(directory), request.argv(issue)),
         Write::TaskAutoOn { directory, issue } => (
             path(directory),
-            words(&["--task", issue, "task", "auto", "on", "--json"]),
+            words(&["work", "auto", "on", issue, "--json"]),
         ),
         Write::TaskSteer {
             directory,

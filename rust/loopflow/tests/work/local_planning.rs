@@ -1195,7 +1195,7 @@ fn public_local_task_places_and_runs_without_a_planning_provider() {
     lf(
         repo.path(),
         home.path(),
-        &["--wave", "inbox", "set", "graph", "proof"],
+        &["--work", "inbox", "set", "graph", "proof"],
     );
     let catalog = lf(repo.path(), home.path(), &["graph", "list", "--json"]);
     let committed = catalog
@@ -2069,7 +2069,7 @@ fn saved_wave_brief_survives_legacy_files_and_graphs_still_follow_definitions() 
         lf(
             repo.path(),
             home.path(),
-            &["--wave", "tools/parser", "set", "graph", "finish"],
+            &["--work", "tools/parser", "set", "graph", "finish"],
         );
         let parent_note = lf(
             repo.path(),
@@ -3124,7 +3124,7 @@ fn graph_defaults_follow_task_wave_and_repository() {
     lf(
         repo.path(),
         home.path(),
-        &["--wave", "product", "set", "graph", "wave"],
+        &["--work", "product", "set", "graph", "wave"],
     );
     let task = lf(
         repo.path(),
@@ -3147,7 +3147,7 @@ fn graph_defaults_follow_task_wave_and_repository() {
     lf(
         repo.path(),
         home.path(),
-        &["--wave", "product", "set", "graph", "explicit"],
+        &["--work", "product", "set", "graph", "explicit"],
     );
     lf(
         repo.path(),

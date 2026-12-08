@@ -314,7 +314,7 @@ exit 0\n",
     fn launched_then_stopped() -> Self {
         let task = Self::new();
         let server = MachineServer::start(env!("CARGO_BIN_EXE_lf"), task.home.path());
-        let launched = task.run(&["--task", "INF-123", "-i", "-a", "claude", ":", "hello"]);
+        let launched = task.run(&["--work", "INF-123", "-i", "-a", "claude", ":", "hello"]);
         assert!(
             launched.status.success(),
             "{}",
@@ -357,7 +357,7 @@ fn assert_names_missing_server(output: &std::process::Output) {
 #[test]
 fn an_interactive_task_attributed_launch_needs_no_machine_server() {
     let task = InteractiveTask::new();
-    let output = task.run(&["--task", "INF-123", "-i", "-a", "claude", ":", "hello"]);
+    let output = task.run(&["--work", "INF-123", "-i", "-a", "claude", ":", "hello"]);
     assert!(
         output.status.success(),
         "{}",
@@ -372,7 +372,7 @@ fn an_interactive_task_attributed_launch_needs_no_machine_server() {
 #[test]
 fn an_interactive_task_resume_with_no_machine_server_fails_naming_it() {
     let task = InteractiveTask::launched_then_stopped();
-    assert_names_missing_server(&task.run(&["-i", "--task", "INF-123", "resume"]));
+    assert_names_missing_server(&task.run(&["-i", "--work", "INF-123", "resume"]));
     assert!(!task.marked("provider-resumed"));
 }
 

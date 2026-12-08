@@ -5,8 +5,9 @@ from there: handing off several at once and stacking them, steering one while
 it runs, seeing where everything stands, sharing the plan with teammates, and
 grouping related work into named areas.
 
-Running `lf work` outside a Git repository prints a short diversion suggesting
-`git init`, `cd <repo>`, or bare `lf` for a standalone chat.
+`lf work ls` lists the repository’s Work from a Git checkout and shows the
+saved **My Work** plan outside Git. Use `lf work ls --all` for that plan from
+a checkout, or `lf work show <ID>` to read a saved brief from anywhere.
 
 ## Run Tasks in parallel
 

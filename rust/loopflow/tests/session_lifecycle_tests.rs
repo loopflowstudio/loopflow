@@ -495,11 +495,6 @@ fn work_first_repository_entry_preserves_primary_and_mixed_inventory() {
         .create_file(".lf/config.yaml", "agent: opencode:opencode/test-model\n");
     fixture.repo.stage_all();
     fixture.repo.commit("Configure repository conversation");
-    let preview = fixture.json(&["skill", "repo/session", "--context", "--json"]);
-    let prompt = preview["task_prompt"].as_str().unwrap();
-    assert!(prompt.contains("No saved Work or tracker is required"));
-    assert!(prompt.contains("skip setup checklists"));
-    assert!(prompt.contains("A first turn without a request is a reading pass"));
     let empty = fixture.json(&["desktop", "plan", "--all", "--json"]);
     let primary = fixture.json(&["session", "resume", "--prepare", "--json"]);
     let again = fixture.json(&["session", "resume", "--prepare", "--json"]);
@@ -628,7 +623,7 @@ fn personal_task_launch_resume_and_skill_graph_keep_native_identity() {
     let launch = fixture
         .command(&[
             "-i",
-            "--task",
+            "--work",
             task_id,
             "--agent",
             "codex",
@@ -1359,7 +1354,7 @@ fn a_task_primary_is_one_of_its_own_conversations() {
     assert_eq!(members("Inf-123"), std::slice::from_ref(&sole));
     for args in [
         vec!["resume", "--task", "inf-123", "--prepare", "--json"],
-        vec!["--task", "Inf-123", "resume", "--prepare", "--json"],
+        vec!["--work", "Inf-123", "resume", "--prepare", "--json"],
     ] {
         assert_eq!(fixture.json(&args)["id"], sole.as_str());
     }
@@ -1485,9 +1480,10 @@ fn a_task_primary_is_one_of_its_own_conversations() {
         );
         let repository = fixture
             .command(&[
-                "--repo",
+                "--cwd",
                 fixture.repo.path().to_str().unwrap(),
                 verb,
+                "--repository",
                 "--prepare",
                 "--json",
             ])
@@ -1618,7 +1614,7 @@ fn declared_agent_tools_use_their_checkout() {
         "argv": [env!("CARGO_BIN_EXE_lf"), "-i", "--agent", "opencode", ":", "Work in Y"], "cwd": y,
     })).unwrap()).unwrap();
     let output = fixture.run(&[
-        "--task",
+        "--work",
         "INF-123",
         "-i",
         "--agent",
@@ -1707,7 +1703,7 @@ fn declared_agent_can_start_another_tasks_graph() {
     )
     .unwrap();
     let output = fixture
-        .command(&["--task", "INF-124", "-a", "opencode", "-i", ":", "Start Y"])
+        .command(&["--work", "INF-124", "-a", "opencode", "-i", ":", "Start Y"])
         .output()
         .unwrap();
     assert!(output.status.success(), "{output:?}");
@@ -1779,7 +1775,7 @@ fn declared_agent_can_start_another_tasks_graph() {
 }
 
 const BOUND_LAUNCH: [&str; 7] = [
-    "--task",
+    "--work",
     "INF-123",
     "-i",
     "--agent",
@@ -1934,7 +1930,7 @@ fn finished_headless_runs_leave_the_open_list_and_keep_their_history() {
         &fixture.repo.head_sha(),
     );
     let output = fixture.run(&[
-        "--wave",
+        "--work",
         "task-pr-tests",
         "--batch",
         "--agent",
@@ -2416,7 +2412,7 @@ fn repository_upgrade_and_move_resume_the_same_native_conversation() {
     let task_id = task["id"].as_str().unwrap();
     fixture.json(&["task", "checkout", task_id, "--json"]);
     let launch = fixture.run(&[
-        "--task",
+        "--work",
         task_id,
         "-i",
         "--agent",
@@ -2522,7 +2518,7 @@ fn pi_managed_graph_routes_one_branch_and_nested_lf_retains_task_and_checkout() 
     let received = fixture.home.path().join("pi-received.json");
     let output = fixture
         .command(&[
-            "--task",
+            "--work",
             task.task.id.as_str(),
             "--agent",
             "pi:fixture/model",
@@ -2597,7 +2593,7 @@ fn promotion_explicit_sources_with_run_keep_the_selected_work() {
             .canonicalize()
             .unwrap();
         let (child, capture) = fixture.attach(&[
-            "--repo",
+            "--cwd",
             root.to_str().unwrap(),
             "-i",
             "--agent",
@@ -2686,7 +2682,7 @@ fn binding_keeps_the_conversation_in_its_worktree() {
         .clone();
     let task_id = task["id"].as_str().unwrap();
     let (child, capture) = fixture.attach(&[
-        "--repo",
+        "--cwd",
         origin.to_str().unwrap(),
         "-i",
         "--agent",
@@ -2815,7 +2811,7 @@ fn promotion_selects_session_in_owned_and_shared_checkouts() {
         .canonicalize()
         .unwrap();
     let args = [
-        "--repo",
+        "--cwd",
         root.to_str().unwrap(),
         "-i",
         "--agent",

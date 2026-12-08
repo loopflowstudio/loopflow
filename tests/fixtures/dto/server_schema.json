@@ -4081,14 +4081,12 @@
       "additionalProperties": false,
       "properties": {
         "harnesses": {
-          "default": [],
           "items": {
             "$ref": "#/$defs/HarnessCatalogEntry"
           },
           "type": "array"
         },
         "observed_at": {
-          "default": 0,
           "format": "int64",
           "type": "integer"
         }
@@ -4103,23 +4101,18 @@
       "additionalProperties": false,
       "properties": {
         "harness": {
-          "default": "",
           "type": "string"
         },
         "installed": {
-          "default": false,
           "type": "boolean"
         },
         "label": {
-          "default": "",
           "type": "string"
         },
         "model_switch": {
-          "$ref": "#/$defs/ModelSwitchCapability",
-          "default": "restart_required"
+          "$ref": "#/$defs/ModelSwitchCapability"
         },
         "models": {
-          "default": [],
           "items": {
             "$ref": "#/$defs/HarnessModelOption"
           },
@@ -4146,19 +4139,15 @@
       "additionalProperties": false,
       "properties": {
         "id": {
-          "default": "",
           "type": "string"
         },
         "is_default": {
-          "default": false,
           "type": "boolean"
         },
         "label": {
-          "default": "",
           "type": "string"
         },
         "monospace": {
-          "default": false,
           "type": "boolean"
         }
       },
@@ -7915,7 +7904,6 @@
               ]
             },
             "refresh": {
-              "default": false,
               "type": "boolean"
             },
             "task": {
@@ -12709,7 +12697,6 @@
               "type": "string"
             },
             "confirm_restart": {
-              "default": false,
               "type": "boolean"
             },
             "kind": {
@@ -15216,7 +15203,6 @@
       "additionalProperties": false,
       "properties": {
         "harness": {
-          "default": "",
           "type": "string"
         },
         "model": {
@@ -15226,8 +15212,7 @@
           ]
         },
         "outcome": {
-          "$ref": "#/$defs/SessionSwitchOutcome",
-          "default": "already_active"
+          "$ref": "#/$defs/SessionSwitchOutcome"
         },
         "receipt": {
           "type": [

@@ -348,7 +348,8 @@ struct OffscreenSnapshotHarnessTests {
                       input: nil, output: nil, duration: nil)
             }
             return ChatTranscript(source: .read,
-                session: TranscriptSession(interactive: true, title: "Roadmap review", skill: nil, endedAt: nil),
+                session: TranscriptSession(interactive: true, title: "Roadmap review", skill: nil, endedAt: nil,
+                    harness: nil, model: nil, modelSwitch: nil),
                 turns: [
                     turn(0, [
                         .request(from: .person, body: ChatText("Where does the roadmap get its Task status?")),

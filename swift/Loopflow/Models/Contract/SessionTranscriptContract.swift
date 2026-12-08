@@ -41,7 +41,7 @@ public struct TranscriptSession: Codable, Equatable, Sendable {
 
     public init(
         interactive: Bool, title: String, skill: String?, endedAt: Int64?,
-        harness: String? = nil, model: String? = nil, modelSwitch: ModelSwitchCapability? = nil
+        harness: String?, model: String?, modelSwitch: ModelSwitchCapability?
     ) {
         self.interactive = interactive
         self.title = title

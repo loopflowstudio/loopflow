@@ -3,11 +3,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::id::LfSessionId;
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum SessionSwitchOutcome {
-    #[default]
     AlreadyActive,
     SwitchedLive,
     AfterTurn,
@@ -31,9 +30,7 @@ impl SessionSwitchOutcome {
 #[serde(deny_unknown_fields)]
 pub struct SessionSwitchResult {
     pub session_id: LfSessionId,
-    #[serde(default)]
     pub outcome: SessionSwitchOutcome,
-    #[serde(default)]
     pub harness: String,
     #[serde(deserialize_with = "Option::deserialize")]
     pub model: Option<String>,

@@ -1226,6 +1226,7 @@ pub async fn open(
     drop(progress);
     // Another harness starts a new thread from the log.
     if intent == NewThread {
+        switch::pending_input_agent(&store.sqlite, &session.id)?;
         drop(launch_lock);
         let (_, launch) = new_thread(
             store,
@@ -1674,6 +1675,7 @@ pub async fn prepare_held_input(
     let summary = current_summary(store, &session.id)?;
     let intent = invocation_intent(&session, &summary, false, false);
     if intent == NewThread {
+        switch::pending_input_agent(&store.sqlite, &session.id)?;
         let request = uuid::Uuid::new_v4().to_string();
         let identity = crate::engine::creation::identity(
             "session.new",

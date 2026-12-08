@@ -101,7 +101,6 @@ pub enum Read {
         task: Option<String>,
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<MachineId>,
-        #[serde(default)]
         refresh: bool,
     },
     /// `lf session history show <id>`: one Session's history, as display text.

@@ -258,7 +258,6 @@ pub enum ServerOperation {
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<loopflow_model::durable::MachineId>,
         agent: String,
-        #[serde(default)]
         confirm_restart: bool,
     },
     /// Start a Task shell in the checkout of the Machine that runs the Task

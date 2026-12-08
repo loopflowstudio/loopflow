@@ -184,19 +184,28 @@ pub(crate) fn queued_agent(store: &SqliteStore, id: &LfSessionId) -> Result<Opti
         .transpose()
 }
 
+/// An explicit choice on open supersedes a different queued switch.
+pub(super) fn pending_input_agent(store: &SqliteStore, id: &LfSessionId) -> Result<Option<String>> {
+    let Some(pending) = store.pending_session_move(id)? else {
+        return Ok(None);
+    };
+    if crate::config::agent_override().is_some_and(|agent| agent != pending) {
+        store.clear_session_move(id, &pending)?;
+        return Ok(None);
+    }
+    Ok(Some(pending))
+}
+
 /// Select a queued agent at the next open/wake, under the launch lock. The
 /// same harness keeps the capture and the native thread record.
 pub(super) async fn prepare_pending_input(
     store: &SharedStore,
     mut session: LfSession,
 ) -> Result<LfSession> {
-    let Some(pending) = store.sqlite.pending_session_move(&session.id)? else {
+    let Some(pending) = pending_input_agent(&store.sqlite, &session.id)? else {
         return Ok(session);
     };
     let target = parse_agent(&pending)?;
-    if crate::config::agent_override().is_some_and(|agent| agent != pending) {
-        return Ok(session);
-    }
     if session.provider.as_deref() == Some(target.harness.as_str()) {
         if target.model.is_some() {
             session.model = target.model;

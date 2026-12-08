@@ -307,10 +307,11 @@ The Session keeps its title, Task, and history. Two rules decide what happens:
 | **Antigravity** | Restart, same native thread | Resumes with `--model` |
 
 An explicit model recorded on a Session persists across resumes even when
-repository or global config names a different default agent; an explicit `-a`
-flag or environment override still takes precedence. Future `lf session attach`,
-`lf open`, Desktop, and iPhone open on the new agent until you switch again. For
-bulk switches, these rules apply to every matching Session. To keep the current
+repository or global config names a different default agent. When you open a
+stopped Session with an explicit `-a` flag or environment override, that choice
+clears a different queued switch. Future `lf session attach`, `lf open`, Desktop,
+and iPhone open on the new agent until you switch again. For bulk switches,
+these rules apply to every matching Session. To keep the current
 model, pass its harness name without a model. For the unified picker in Desktop
 and iPhone, see
 [Switch harness or model](surfaces.md#switch-harness-or-model).

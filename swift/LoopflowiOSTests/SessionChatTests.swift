@@ -377,7 +377,8 @@ final class SessionChatTests: XCTestCase {
     func testHeadlessChatSteersThenBecomesReadOnlyWithoutTakingOverTheTerminal() async throws {
         let fixture = try await Fixture()
         defer { fixture.forget() }
-        let running = TranscriptSession(interactive: false, title: "Task build worker", skill: "implement", endedAt: nil)
+        let running = TranscriptSession(interactive: false, title: "Task build worker", skill: "implement", endedAt: nil,
+            harness: nil, model: nil, modelSwitch: nil)
         await fixture.server.showTranscript(try fixture.page(message: "Working on it", session: running))
         fixture.feed.sessionChats.setForeground(true)
         let workspace = try fixture.openWorkspace()
@@ -406,7 +407,8 @@ final class SessionChatTests: XCTestCase {
             XCTAssertEqual(writes.first?["operation"]["session"], .string(fixture.sessionID))
             XCTAssertEqual(writes.first?["operation"]["message"], .string("Keep the smaller diff"))
 
-            let ended = TranscriptSession(interactive: false, title: running.title, skill: running.skill, endedAt: 1_000)
+            let ended = TranscriptSession(interactive: false, title: running.title, skill: running.skill, endedAt: 1_000,
+                harness: nil, model: nil, modelSwitch: nil)
             try await fixture.server.updateTranscript(fixture.page(message: "Finished the diff", session: ended))
             try await Self.until { stream.model.session?.isEnded == true }
             let finished = try workspace.inspect()
@@ -426,7 +428,8 @@ final class SessionChatTests: XCTestCase {
     func testEndedHeadlessChatReopensFromCacheWithoutATerminal() async throws {
         let fixture = try await Fixture()
         defer { fixture.forget() }
-        let ended = TranscriptSession(interactive: false, title: "Finished review", skill: "review", endedAt: 1_000)
+        let ended = TranscriptSession(interactive: false, title: "Finished review", skill: "review", endedAt: 1_000,
+            harness: nil, model: nil, modelSwitch: nil)
         try fixture.save(fixture.page(message: "Last recorded reply", session: ended))
         let workspace = try fixture.openWorkspace().inspect()
         XCTAssertNoThrow(try workspace.find(text: "review · Finished review"))

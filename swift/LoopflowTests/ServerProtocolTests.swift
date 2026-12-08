@@ -39,6 +39,27 @@ struct ServerProtocolTests {
                 == value("session_switch_answer")["result"])
     }
 
+    @Test func harnessCatalogAndSessionSwitchRequireTheirStatusFields() throws {
+        let catalog = try value("harness_catalog_answer")["result"]["harnesses"]
+        guard case .array(let entries) = catalog,
+              case .object(var entry) = try #require(entries.first),
+              case .object(var switched) = try value("session_switch_answer")["result"] else {
+            Issue.record("Missing switcher fixtures")
+            return
+        }
+        entry.removeValue(forKey: "model_switch")
+        switched.removeValue(forKey: "outcome")
+        let encoder = JSONEncoder()
+        let catalogEntry = try encoder.encode(JSONValue.object(entry))
+        let switchResult = try encoder.encode(JSONValue.object(switched))
+        #expect(throws: DecodingError.self) {
+            try JSONDecoder().decode(HarnessCatalogEntry.self, from: catalogEntry)
+        }
+        #expect(throws: DecodingError.self) {
+            try JSONDecoder().decode(SessionSwitchResult.self, from: switchResult)
+        }
+    }
+
     @Test func sessionLiveTailRequestsAndAnswersMatchTheWire() throws {
         let id = "live-tail-1"
         let read = ServedRead.sessionLiveTail(session: "session_00000000000000000000000000000001", task: nil)

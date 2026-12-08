@@ -106,7 +106,8 @@ struct SessionPaneChatTests {
             let model = transcripts.open(key, in: sessions).model
             let endedHere = key.sessionId == ended.id
             let session = TranscriptSession(interactive: false, title: endedHere ? "Review" : "Implement",
-                skill: endedHere ? "review" : "implement", endedAt: endedHere ? ended.completedAt : nil)
+                skill: endedHere ? "review" : "implement", endedAt: endedHere ? ended.completedAt : nil,
+                    harness: nil, model: nil, modelSwitch: nil)
             model.apply(.available(ChatTranscript(source: .noConversation, session: session)))
             let view = SessionPaneView(pane: pane, isFocused: true, sessions: sessions, workspace: workspace,
                                        context: context, onFocus: { _, _ in })

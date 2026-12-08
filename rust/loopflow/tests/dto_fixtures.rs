@@ -4,7 +4,8 @@ const WAVE_DETAIL: &str = include_str!("../../../tests/fixtures/dto/wave_detail.
 const ROADMAP: &str = include_str!("../../../tests/fixtures/dto/roadmap_snapshot.json");
 
 #[test]
-fn harness_catalog_keeps_the_discovery_error_nullable() {
+fn harness_catalog_requires_fields_and_keeps_the_discovery_error_nullable() {
+    use loopflow::lf::commands::read::Read;
     use loopflow_model::contract::{HarnessCatalog, HarnessCatalogEntry};
     use serde_json::{from_str, from_value, to_value, Value};
 
@@ -21,13 +22,26 @@ fn harness_catalog_keeps_the_discovery_error_nullable() {
         to_value(from_value::<HarnessCatalog>(catalog.clone()).unwrap()).unwrap(),
         catalog
     );
-    let mut missing = catalog["harnesses"][0].clone();
-    missing.as_object_mut().unwrap().remove("models_error");
-    assert!(from_value::<HarnessCatalogEntry>(missing).is_err());
+    for field in ["model_switch", "models_error"] {
+        let mut missing = catalog["harnesses"][0].clone();
+        missing.as_object_mut().unwrap().remove(field);
+        assert!(
+            from_value::<HarnessCatalogEntry>(missing).is_err(),
+            "{field}"
+        );
+    }
+    let request: Value = from_str(include_str!(
+        "../../loopflow-execution/tests/fixtures/dto/server/harness_catalog.json"
+    ))
+    .unwrap();
+    let mut read = request["operation"].clone();
+    assert!(from_value::<Read>(read.clone()).is_ok());
+    read.as_object_mut().unwrap().remove("refresh");
+    assert!(from_value::<Read>(read).is_err());
 }
 
 #[test]
-fn session_switch_keeps_required_nullable_fields() {
+fn session_switch_requires_outcome_and_keeps_nullable_fields() {
     use loopflow_model::contract::SessionSwitchResult;
     use serde_json::{from_str, from_value, to_value, Value};
 
@@ -40,6 +54,9 @@ fn session_switch_keeps_required_nullable_fields() {
         to_value(from_value::<SessionSwitchResult>(wire.clone()).unwrap()).unwrap(),
         *wire
     );
+    let mut missing = wire.clone();
+    missing.as_object_mut().unwrap().remove("outcome");
+    assert!(from_value::<SessionSwitchResult>(missing).is_err());
     for field in ["model", "receipt"] {
         let mut nullable = wire.clone();
         nullable[field] = Value::Null;

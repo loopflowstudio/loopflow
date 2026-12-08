@@ -32,8 +32,10 @@ async fn discover_harness(kind: HarnessKind) -> HarnessCatalogEntry {
     let mut entry = HarnessCatalogEntry {
         harness: kind.as_str().to_owned(),
         label: kind.display_name().to_owned(),
+        installed: false,
         model_switch: kind.harness().model_switch_capability(),
-        ..Default::default()
+        models: Vec::new(),
+        models_error: None,
     };
     let Some(program) = os_process::which_on_path(Path::new(kind.as_str())) else {
         return entry;
@@ -157,6 +159,6 @@ fn model(id: &str, label: &str, monospace: bool) -> HarnessModelOption {
         id: id.to_owned(),
         label: label.to_owned(),
         monospace,
-        ..Default::default()
+        is_default: false,
     }
 }

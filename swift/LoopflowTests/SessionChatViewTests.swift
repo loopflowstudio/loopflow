@@ -21,7 +21,8 @@ struct SessionChatViewTests {
         #expect(!control.isDisabled())
         let offline = try SessionChatView(model: model, actions: actions, session: interactive, link: .away).inspect()
         #expect(try offline.find(viewWithAccessibilityIdentifier: identifier).isDisabled())
-        let headless = TranscriptSession(interactive: false, title: "", skill: nil, endedAt: nil)
+        let headless = TranscriptSession(interactive: false, title: "", skill: nil, endedAt: nil,
+            harness: nil, model: nil, modelSwitch: nil)
         let worker = try SessionChatView(model: model, actions: actions, session: headless).inspect()
         #expect(throws: InspectionError.self) { try worker.find(viewWithAccessibilityIdentifier: identifier) }
     }
@@ -36,7 +37,8 @@ struct SessionChatViewTests {
 
     @Test func sessionLiveTailIsInsideTheTranscriptAndFollowsTheRunningTurn() throws {
         let model = SessionChatModel()
-        let session = TranscriptSession(interactive: true, title: "Chat", skill: nil, endedAt: nil)
+        let session = TranscriptSession(interactive: true, title: "Chat", skill: nil, endedAt: nil,
+            harness: nil, model: nil, modelSwitch: nil)
         let reply = item(1, .message(body: ChatText("Committed prose")))
         let reading = Reading.available(ChatTranscript(source: .read, session: session, turns: [turn([reply], state: .running)]))
         model.apply(reading)
@@ -113,10 +115,12 @@ struct SessionChatViewTests {
             model: model, actions: actions(steer: { body, _, _ in
                 #expect(body == "Use the smaller diff")
                 return receipt
-            }), session: TranscriptSession(interactive: false, title: "Step title", skill: nil, endedAt: nil),
+            }), session: TranscriptSession(interactive: false, title: "Step title", skill: nil, endedAt: nil,
+                harness: nil, model: nil, modelSwitch: nil),
             waitingInTerminal: "A terminal prompt from the host"
         )
-        let running = TranscriptSession(interactive: false, title: "Step title", skill: "implement", endedAt: nil)
+        let running = TranscriptSession(interactive: false, title: "Step title", skill: "implement", endedAt: nil,
+            harness: nil, model: nil, modelSwitch: nil)
         model.apply(.available(ChatTranscript(source: .noConversation, session: running)))
         model.draft = "Use the smaller diff"
         let live = try view.inspect()
@@ -132,7 +136,8 @@ struct SessionChatViewTests {
         }
         model.draft = "Keep this unsent draft"
         model.restoreUnconfirmed(id: "unknown", body: "Earlier steer", reason: "Connection lost")
-        let ended = TranscriptSession(interactive: false, title: running.title, skill: running.skill, endedAt: 1_000)
+        let ended = TranscriptSession(interactive: false, title: running.title, skill: running.skill, endedAt: 1_000,
+            harness: nil, model: nil, modelSwitch: nil)
         model.apply(.available(ChatTranscript(source: .unreadable(reason: "Provider busy"), session: ended)))
         let unreadable = try view.inspect()
         _ = try unreadable.find(text: "Ended · read-only")

@@ -15,10 +15,10 @@ public struct HarnessModelOption: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let fields = try decoder.contractFields(CodingKeys.self)
-        id = try fields.decodeIfPresent(String.self, forKey: .id) ?? ""
-        label = try fields.decodeIfPresent(String.self, forKey: .label) ?? ""
-        monospace = try fields.decodeIfPresent(Bool.self, forKey: .monospace) ?? false
-        isDefault = try fields.decodeIfPresent(Bool.self, forKey: .isDefault) ?? false
+        id = try fields.decode(String.self, forKey: .id)
+        label = try fields.decode(String.self, forKey: .label)
+        monospace = try fields.decode(Bool.self, forKey: .monospace)
+        isDefault = try fields.decode(Bool.self, forKey: .isDefault)
     }
 }
 
@@ -36,11 +36,11 @@ public struct HarnessCatalogEntry: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let fields = try decoder.contractFields(CodingKeys.self)
-        harness = try fields.decodeIfPresent(String.self, forKey: .harness) ?? ""
-        label = try fields.decodeIfPresent(String.self, forKey: .label) ?? ""
-        installed = try fields.decodeIfPresent(Bool.self, forKey: .installed) ?? false
-        modelSwitch = try fields.decodeIfPresent(ModelSwitchCapability.self, forKey: .modelSwitch) ?? .restartRequired
-        models = try fields.decodeIfPresent([HarnessModelOption].self, forKey: .models) ?? []
+        harness = try fields.decode(String.self, forKey: .harness)
+        label = try fields.decode(String.self, forKey: .label)
+        installed = try fields.decode(Bool.self, forKey: .installed)
+        modelSwitch = try fields.decode(ModelSwitchCapability.self, forKey: .modelSwitch)
+        models = try fields.decode([HarnessModelOption].self, forKey: .models)
         modelsError = try fields.decode(String?.self, forKey: .modelsError)
     }
 
@@ -65,8 +65,8 @@ public struct HarnessCatalog: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let fields = try decoder.contractFields(CodingKeys.self)
-        harnesses = try fields.decodeIfPresent([HarnessCatalogEntry].self, forKey: .harnesses) ?? []
-        observedAt = try fields.decodeIfPresent(Int64.self, forKey: .observedAt) ?? 0
+        harnesses = try fields.decode([HarnessCatalogEntry].self, forKey: .harnesses)
+        observedAt = try fields.decode(Int64.self, forKey: .observedAt)
     }
 }
 
@@ -92,8 +92,8 @@ public struct SessionSwitchResult: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let fields = try decoder.contractFields(CodingKeys.self)
         sessionId = try fields.decode(String.self, forKey: .sessionId)
-        outcome = try fields.decodeIfPresent(SessionSwitchOutcome.self, forKey: .outcome) ?? .alreadyActive
-        harness = try fields.decodeIfPresent(String.self, forKey: .harness) ?? ""
+        outcome = try fields.decode(SessionSwitchOutcome.self, forKey: .outcome)
+        harness = try fields.decode(String.self, forKey: .harness)
         model = try fields.decode(String?.self, forKey: .model)
         receipt = try fields.decode(String?.self, forKey: .receipt)
     }

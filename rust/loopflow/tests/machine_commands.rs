@@ -6847,6 +6847,74 @@ fn session_switch_routes_to_the_owning_machine() {
     assert!(plan.remote.session_attachment(id).unwrap().is_none());
 }
 
+#[test]
+fn session_switch_is_superseded_by_an_explicit_agent_on_open() {
+    use loopflow::server::wire::ServerOperation;
+    use loopflow_execution::engine::{Error, ErrorCode};
+    use loopflow_execution::machine::client::Connection;
+    use std::time::{Duration, Instant};
+
+    let fixture = Machines::new();
+    let home = fixture.root.path().join("local");
+    support::install_native_codex(&fixture.root.path().join("bin"));
+    let repo = loopflow_test_support::TestRepo::new();
+    let id = claude_conversation(&fixture, repo.path(), "0199a213-81c0-7800-8aa1-bbab2a035a62");
+    let (_server, socket) = served(&fixture);
+    let _ended = EndRecorded(vec![home.clone()]);
+    let mut client = Connection::open_at(Path::new(&socket)).unwrap();
+    let store = loopflow_execution::store::open_sqlite(&home.join("loopflow.db")).unwrap();
+
+    let missing_confirmation = serde_json::json!({
+        "kind": "session.switch", "session": id, "task": null, "machine": null,
+        "agent": "claude:sonnet",
+    });
+    let error = client
+        .request(missing_confirmation)
+        .unwrap_err()
+        .downcast::<Error>()
+        .unwrap();
+    assert_eq!(error.code, ErrorCode::Invalid);
+    assert!(error.message.contains("confirm_restart"), "{error}");
+    assert!(store.pending_session_move(&id).unwrap().is_none());
+
+    assert_success(&fixture.run(&["-a", "claude:sonnet", "session", "switch", &id, "--json"]));
+    assert_eq!(
+        store.pending_session_move(&id).unwrap().as_deref(),
+        Some("claude:sonnet")
+    );
+    client
+        .request(ServerOperation::SessionOpen {
+            session: id.as_str().into(),
+            request: "override-queued-switch".into(),
+            rows: 24,
+            cols: 80,
+            task: None,
+            machine: None,
+            settings: Some("agent: codex".into()),
+            placement: None,
+        })
+        .unwrap();
+    assert!(store.pending_session_move(&id).unwrap().is_none());
+
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        let turns = fs::read_to_string(home.join("native-turns.json"))
+            .ok()
+            .and_then(|text| serde_json::from_str::<Value>(&text).ok());
+        if turns.is_some_and(|turns| turns[0]["status"] == "completed") {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "Codex did not finish its first turn"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let session = store.session(&id).unwrap().unwrap();
+    assert_eq!(session.provider.as_deref(), Some("codex"));
+    assert!(store.pending_session_move(&id).unwrap().is_none());
+}
+
 /// Exercise the switch request and its CLI spelling against an actual held
 /// process. The fake harness records exactly what it was asked to resume.
 #[test]

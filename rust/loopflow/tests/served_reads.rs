@@ -2309,6 +2309,7 @@ fn server_operations_match_their_lf_commands() {
         Read::SteerGet { .. } => unreachable!("steer.get is exercised over the wire"),
         Read::UsageReport { .. } => unreachable!("the Work sync fixture reads usage over the wire"),
         Read::SessionContinuity { .. } => unreachable!("continuity is exercised over the wire"),
+        Read::HarnessCatalog { .. } => unreachable!("the Machine fixture reads the catalog over the wire"),
         Read::WaveList | Read::WavePlan { .. } | Read::WaveGraph { .. } => {
             unreachable!("Desktop-only reads are exercised over the wire below")
         }

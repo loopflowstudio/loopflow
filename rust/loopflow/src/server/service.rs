@@ -893,8 +893,10 @@ impl Start {
     fn uses_resident_settings(&self) -> bool {
         matches!(
             self,
-            Self::Request(Operation::Read(Read::MachineStateGet { .. }), ..)
-                | Self::Subscribe(Read::MachineStateGet { .. }, ..)
+            Self::Request(
+                Operation::Read(Read::MachineStateGet { .. } | Read::HarnessCatalog { .. }),
+                ..
+            ) | Self::Subscribe(Read::MachineStateGet { .. }, ..)
                 | Self::Request(
                     Operation::Server(
                         ServerOperation::SessionSwitch { .. }
@@ -2529,7 +2531,10 @@ async fn served(
                                         steering,
                                         Some(&continuity),
                                         &|| requester.strong_count() == 0,
-                                        |machine, sender, read| peers.query(machine, sender, read),
+                                        |machine, sender, read| match sender {
+                                            Some(sender) => peers.query(machine, sender, read),
+                                            None => peers.query_resident(machine, read),
+                                        },
                                     )
                                 }
                             }

@@ -1,0 +1,72 @@
+{
+  "type": "response",
+  "id": "harness-catalog-1",
+  "trace_id": "trace_harness_catalog",
+  "result": {
+    "harnesses": [
+      {
+        "harness": "claude",
+        "label": "Claude",
+        "installed": true,
+        "model_switch": "restart_required",
+        "models": [
+          {
+            "id": "sonnet",
+            "label": "sonnet",
+            "monospace": false,
+            "is_default": false
+          }
+        ],
+        "models_error": null
+      },
+      {
+        "harness": "codex",
+        "label": "Codex",
+        "installed": true,
+        "model_switch": "restart_required",
+        "models": [
+          {
+            "id": "gpt-6",
+            "label": "GPT-6",
+            "monospace": false,
+            "is_default": true
+          }
+        ],
+        "models_error": null
+      },
+      {
+        "harness": "agy",
+        "label": "Antigravity",
+        "installed": true,
+        "model_switch": "restart_required",
+        "models": [],
+        "models_error": "Antigravity: model discovery timed out"
+      },
+      {
+        "harness": "opencode",
+        "label": "OpenCode",
+        "installed": false,
+        "model_switch": "live_model_switch",
+        "models": [],
+        "models_error": null
+      },
+      {
+        "harness": "pi",
+        "label": "Pi",
+        "installed": true,
+        "model_switch": "live_model_switch",
+        "models": [
+          {
+            "id": "openai/gpt-6",
+            "label": "openai/gpt-6",
+            "monospace": true,
+            "is_default": false
+          }
+        ],
+        "models_error": null
+      }
+    ],
+    "observed_at": 1796650000
+  },
+  "revisions": null
+}

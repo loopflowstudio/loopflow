@@ -66,6 +66,16 @@ impl HarnessKind {
         Self::Antigravity,
     ];
 
+    pub fn display_name(self) -> &'static str {
+        match self {
+            Self::Claude => "Claude",
+            Self::Codex => "Codex",
+            Self::Antigravity => "Antigravity",
+            Self::OpenCode => "OpenCode",
+            Self::Pi => "Pi",
+        }
+    }
+
     /// What this client writes and where; launching it is execution's
     /// `harness::launcher`.
     pub fn harness(self) -> &'static dyn Harness {

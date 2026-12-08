@@ -12,7 +12,9 @@ mod usage;
 mod work;
 mod workspace;
 
-pub use harness_models::ModelSwitchCapability;
+pub use harness_models::{
+    HarnessCatalog, HarnessCatalogEntry, HarnessModelOption, ModelSwitchCapability,
+};
 pub use machine_state::{MachineState, ProviderLimit, WorkExecution, WorkExecutionStatus};
 pub use run::{
     Checkpoint, CheckpointAnswer, CheckpointOption, CheckpointParty, CheckpointReplyRequest,

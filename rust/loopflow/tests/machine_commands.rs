@@ -6699,6 +6699,114 @@ fn served(fixture: &Machines) -> (Child, String) {
     }
 }
 
+#[test]
+fn harness_catalog_discovers_models_on_the_owning_machine_and_refreshes() {
+    use loopflow::lf::commands::read::Read;
+    use loopflow_execution::machine::client::Connection;
+    use loopflow_model::contract::{HarnessCatalog, ModelSwitchCapability};
+
+    let fixture = preview_machines();
+    let (plan, task) = task_on_mini(&fixture);
+    let remote = loopflow_execution::store::machines::local_machine(&plan.remote)
+        .unwrap()
+        .id;
+    let bin = fixture.root.path().join("bin");
+    executable(
+        &bin.join("codex"),
+        r#"#!/bin/sh
+[ "$1" = app-server ] || exit 1
+read -r line
+printf '%s\n' '{"id":1,"result":{}}'
+read -r line
+read -r line
+case "$line" in *model/list*) ;; *) exit 1;; esac
+printf '%s\n' '{"id":2,"result":{"data":[{"id":"gpt","displayName":"GPT","isDefault":true},{"id":"hidden","displayName":"Hidden","isDefault":false,"hidden":true}],"nextCursor":null}}'
+"#,
+    );
+    executable(
+        &bin.join("agy"),
+        "#!/bin/sh\nprintf 'Fetching available models...\\nexample\\tExample Model\\n'\n",
+    );
+    executable(
+        &bin.join("opencode"),
+        "#!/bin/sh\nprintf '%s\\n' opencode/example opencode/claude-excluded\n",
+    );
+    let pi = |model: &str| {
+        format!("#!/bin/sh\nprintf '%s\\n' 'provider model context' 'openai {model} 1M'\n")
+    };
+    executable(&bin.join("pi"), &pi("local-model"));
+    executable(
+        &fixture.root.path().join("remote/.local/bin/pi"),
+        &pi("remote-model"),
+    );
+    executable(
+        &fixture.root.path().join("remote/.local/bin/agy"),
+        "#!/bin/sh\nexec sleep 30\n",
+    );
+    executable(
+        &fixture.root.path().join("remote/.local/bin/opencode"),
+        "#!/bin/sh\nprintf '%s\\n' opencode/remote-example\n",
+    );
+
+    let (_server, socket) = served(&fixture);
+    let _mini = served_mini(&fixture);
+    let mut client = Connection::open_at(Path::new(&socket)).unwrap();
+    let mut catalog = |task, machine, refresh| {
+        let answer = client
+            .query(&Read::HarnessCatalog {
+                task,
+                machine,
+                refresh,
+            })
+            .unwrap();
+        serde_json::from_value::<HarnessCatalog>(answer.result).unwrap()
+    };
+    let local = catalog(None, None, false);
+    assert_eq!(
+        local
+            .harnesses
+            .iter()
+            .map(|entry| entry.harness.as_str())
+            .collect::<Vec<_>>(),
+        ["claude", "codex", "agy", "opencode", "pi"]
+    );
+    let [claude, codex, agy, opencode, local_pi] = local.harnesses.as_slice() else {
+        panic!("expected five harnesses");
+    };
+    assert_eq!(claude.models[1].id, "sonnet");
+    assert_eq!(codex.models.len(), 1);
+    assert!(codex.models[0].is_default);
+    assert!(agy.installed);
+    assert_eq!(agy.models[0].label, "Example Model");
+    assert_eq!(opencode.models.len(), 1);
+    assert_eq!(opencode.models[0].id, "opencode/example");
+    assert_eq!(
+        local_pi.model_switch,
+        ModelSwitchCapability::LiveModelSwitch
+    );
+    assert_eq!(local_pi.models[0].id, "openai/local-model");
+
+    executable(&bin.join("pi"), &pi("refreshed-model"));
+    assert_eq!(catalog(None, None, false), local);
+    let refreshed = catalog(None, None, true);
+    assert_eq!(
+        refreshed.harnesses[4].models[0].id,
+        "openai/refreshed-model"
+    );
+
+    let by_machine = catalog(None, Some(remote), false);
+    assert_eq!(by_machine.harnesses[4].models[0].id, "openai/remote-model");
+    assert!(by_machine.harnesses[2]
+        .models_error
+        .as_deref()
+        .is_some_and(|error| error.contains("deadline exceeded")));
+    assert_eq!(
+        by_machine.harnesses[3].models[0].id,
+        "opencode/remote-example"
+    );
+    assert_eq!(catalog(Some(task.to_string()), None, false), by_machine);
+}
+
 /// Exercise the switch request and its CLI spelling against an actual held
 /// process. The fake harness records exactly what it was asked to resume.
 #[test]

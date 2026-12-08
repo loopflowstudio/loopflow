@@ -4,6 +4,29 @@ const WAVE_DETAIL: &str = include_str!("../../../tests/fixtures/dto/wave_detail.
 const ROADMAP: &str = include_str!("../../../tests/fixtures/dto/roadmap_snapshot.json");
 
 #[test]
+fn harness_catalog_keeps_the_discovery_error_nullable() {
+    use loopflow_model::contract::{HarnessCatalog, HarnessCatalogEntry};
+    use serde_json::{from_str, from_value, to_value, Value};
+
+    let catalog: Value = from_str(include_str!(
+        "../../../tests/fixtures/dto/harness_models.json"
+    ))
+    .unwrap();
+    let answer: Value = from_str(include_str!(
+        "../../loopflow-execution/tests/fixtures/dto/server/harness_catalog_answer.json"
+    ))
+    .unwrap();
+    assert_eq!(answer["result"], catalog);
+    assert_eq!(
+        to_value(from_value::<HarnessCatalog>(catalog.clone()).unwrap()).unwrap(),
+        catalog
+    );
+    let mut missing = catalog["harnesses"][0].clone();
+    missing.as_object_mut().unwrap().remove("models_error");
+    assert!(from_value::<HarnessCatalogEntry>(missing).is_err());
+}
+
+#[test]
 fn session_switch_keeps_required_nullable_fields() {
     use loopflow_model::contract::SessionSwitchResult;
     use serde_json::{from_str, from_value, to_value, Value};

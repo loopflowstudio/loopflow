@@ -12,6 +12,33 @@ struct ServerProtocolTests {
         try Data(contentsOf: fixtures.appendingPathComponent("\(name).json"))
     }
 
+    @Test func harnessCatalogAndSessionSwitchMatchTheWire() throws {
+        let read = ServedRead.harnessCatalog(task: nil, machine: nil, refresh: false)
+        let session = "session_00000000000000000000000000000001"
+        let change = ServerOperation.sessionSwitch(
+            session: session, task: nil, machine: nil, agent: "claude:sonnet", confirmRestart: true)
+        #expect(read.argv == nil)
+        #expect(try encoded(.request(id: "harness-catalog-1", operation: .read(read), select: nil, requestID: nil))
+                == value("harness_catalog"))
+        #expect(try encoded(.request(id: "session-switch-1", operation: change, select: nil, requestID: nil))
+                == value("session_switch"))
+        guard case .response(_, _, let catalogBody, _) = try message("harness_catalog_answer"),
+              case .response(_, _, let switchBody, _) = try message("session_switch_answer") else {
+            Issue.record("Missing switcher answers")
+            return
+        }
+        let catalog = try catalogBody.decode(HarnessCatalog.self)
+        let result = try switchBody.decode(SessionSwitchResult.self)
+        #expect(catalog.harnesses.map(\.harness) == ["claude", "codex", "agy", "opencode", "pi"])
+        #expect(catalog.harnesses.last?.modelSwitch == .liveModelSwitch)
+        #expect(result.outcome == .restarted)
+        #expect(result.model == "sonnet")
+        #expect(try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(catalog))
+                == JSONDecoder().decode(JSONValue.self, from: loadFixtureData("harness_models.json")))
+        #expect(try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(result))
+                == value("session_switch_answer")["result"])
+    }
+
     @Test func sessionContinuityRequestsAndAnswersMatchTheWire() throws {
         let session = "session_00000000000000000000000000000001"
         let mac = ContinuitySeat(id: "seat_mac_1", device: "Mac")

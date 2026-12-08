@@ -29,6 +29,7 @@ public typealias RegistryRunner = @Sendable (_ lfArgs: [String], _ cwd: String?)
 
 /// Server reads sent by Desktop or iOS, encoded as Rust's `Read`.
 public enum ServedRead: Equatable, Sendable, Encodable {
+    case harnessCatalog(task: String?, machine: String?, refresh: Bool)
     case sessionHistoryGet(id: String)
     case sessionTranscript(id: String, task: String?, before: String?)
     case sessionTranscriptChunk(id: String, task: String?, more: String)
@@ -125,7 +126,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .taskFiles(let issue, let path, let cursor, let showIgnored):
             return ["task", "files", issue, path, "--json"] + argument("--cursor", cursor)
                 + (showIgnored ? ["--show-ignored"] : [])
-        case .waveList, .wavePlan, .waveGraph, .steerGet, .sessionContinuity:
+        case .waveList, .wavePlan, .waveGraph, .steerGet, .sessionContinuity, .harnessCatalog:
             return nil
         case .machineSelf:
             return ["machine", "self", "--json"]
@@ -197,6 +198,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
 
     private var tagged: TaggedFields {
         switch self {
+        case .harnessCatalog(let task, let machine, let refresh):
+            TaggedFields("harness.catalog", ["task": task, "machine": machine, "refresh": refresh])
         case .sessionHistoryGet(let id): TaggedFields("session.history.get", ["id": id])
         case .sessionTranscript(let id, let task, let before):
             TaggedFields("session.transcript", ["id": id, "task": task, "before": before])
@@ -897,6 +900,10 @@ public struct RegistryQuery: Sendable {
     }
 
     /// The live tail, or the earlier page named by an opaque window cursor.
+    public func harnessCatalog(task: String? = nil, machine: String? = nil, refresh: Bool = false) async throws -> HarnessCatalog {
+        try await serve(.harnessCatalog(task: task, machine: machine, refresh: refresh)).decode(HarnessCatalog.self)
+    }
+
     public func sessionTranscript(id: String, task: String?, before: String? = nil) async throws -> SessionTranscriptPage {
         try await serve(.sessionTranscript(id: id, task: task, before: before)).decode(SessionTranscriptPage.self)
     }

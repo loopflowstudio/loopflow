@@ -19,10 +19,12 @@ use loopflow_harness::{
 };
 
 mod fs;
+mod models;
 
 pub use fs::FsWatchGuard as TranscriptWatchGuard;
 use fs::FsWatcher;
 pub(crate) use fs::{watch_checkout_paths, FsWatchGuard};
+pub use models::harness_catalog;
 
 use crate::ops::task::TaskFileInventory;
 use crate::process::OsProcess;

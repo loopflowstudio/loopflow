@@ -22,64 +22,96 @@ struct ChatComposerView: View {
                                        connected: canSend && model.awaitingFirstLive == nil, compact: compactSwitcher)
     }
 
+    private var openCheckpoint: (Checkpoint, SessionChatActions.CheckpointReply)? {
+        guard !isReadOnly, let checkpoint = model.openCheckpoint(checkpoint), let reply = actions.checkpointReply,
+              !model.isSteeringInstead(of: checkpoint) else { return nil }
+        return (checkpoint, reply)
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.xs) {
-            if let commandBarHeader { commandBarHeader }
-            if !isReadOnly, let draft = model.remoteDraft {
-                ChatDraftStrip(model: model, draft: draft)
-                    .id(draft.holder.id)
-            }
-            if !model.submissions.isEmpty {
-                ViewThatFits(in: .vertical) {
-                    VStack(alignment: .leading, spacing: Spacing.sm) { receipts }
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: Spacing.sm) { receipts }
-                    }
-                }
-                .frame(maxHeight: Spacing.xxxl * 4, alignment: .top)
-            }
-            if let notice = model.checkpointNotices.current {
-                HStack {
-                    Text(verbatim: notice.text)
-                    Button("Dismiss", action: model.checkpointNotices.dismiss).buttonStyle(.borderless)
-                }
-                .font(Typography.meta)
-                .foregroundStyle(palette.textSecondary)
-                .padding(.horizontal, Spacing.sm)
-            }
-            if isReadOnly {
-                Text("Ended · read-only")
-                    .font(Typography.meta)
-                    .foregroundStyle(palette.textSecondary)
-            } else if let checkpoint = model.openCheckpoint(checkpoint), let reply = actions.checkpointReply,
-                      !model.isSteeringInstead(of: checkpoint) {
-                ChatCheckpointCard(checkpoint: checkpoint, model: model, connected: canSend && model.lastReadSucceeded,
-                                   shortcuts: checkpointShortcuts && !model.hasReadingOverlay, reply: reply)
-            } else {
-                if let held = model.heldCheckpoint {
-                    HeldCheckpointRow(held: held, cancel: model.cancelHeldCheckpoint)
-                }
-                if let comments = actions.reviewComments, !comments.items.isEmpty {
-                    Text(verbatim: ReviewComment.message(comments.items))
-                        .lineLimit(2)
-                        .font(Typography.meta)
-                        .foregroundStyle(palette.textSecondary)
-                        .accessibilityLabel("Goes with your next message")
-                        .padding(.horizontal, Spacing.sm)
-                }
-                if !model.composerDraft.attachments.isEmpty {
-                    attachments
-                }
-                HarnessModelSwitchFeedback(model: model)
-                    .padding(.horizontal, Spacing.sm)
-                ChatComposerControls(model: model, actions: actions, canSend: canSend, modelSwitcher: modelSwitcher,
-                                     canReturnToCheckpoint: canReturnToCheckpoint)
-            }
+        VStack(spacing: 0) {
+            stageSection
+            commandBar
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, isReadOnly ? Spacing.md : 0)
-        .readingColumn(density)
         .onGeometryChange(for: Bool.self) { $0.size.width < 640 } action: { compactSwitcher = $0 }
+    }
+
+    /// Drafts, receipts, notices and the open Checkpoint stay on the Stage above the Command Bar.
+    @ViewBuilder private var stageSection: some View {
+        let hasContent = (!isReadOnly && model.remoteDraft != nil) || !model.submissions.isEmpty
+            || model.checkpointNotices.current != nil || isReadOnly || openCheckpoint != nil
+        if hasContent {
+            VStack(alignment: .leading, spacing: Spacing.xs) {
+                if !isReadOnly, let draft = model.remoteDraft {
+                    ChatDraftStrip(model: model, draft: draft)
+                        .id(draft.holder.id)
+                }
+                if !model.submissions.isEmpty {
+                    ViewThatFits(in: .vertical) {
+                        VStack(alignment: .leading, spacing: Spacing.sm) { receipts }
+                        ScrollView {
+                            LazyVStack(alignment: .leading, spacing: Spacing.sm) { receipts }
+                        }
+                    }
+                    .frame(maxHeight: Spacing.xxxl * 4, alignment: .top)
+                }
+                if let notice = model.checkpointNotices.current {
+                    HStack {
+                        Text(verbatim: notice.text)
+                        Button("Dismiss", action: model.checkpointNotices.dismiss).buttonStyle(.borderless)
+                    }
+                    .font(Typography.meta)
+                    .foregroundStyle(palette.textSecondary)
+                    .padding(.horizontal, Spacing.sm)
+                }
+                if isReadOnly {
+                    Text("Ended · read-only")
+                        .font(Typography.meta)
+                        .foregroundStyle(palette.textSecondary)
+                } else if let (checkpoint, reply) = openCheckpoint {
+                    ChatCheckpointCard(checkpoint: checkpoint, model: model, connected: canSend && model.lastReadSucceeded,
+                                       shortcuts: checkpointShortcuts && !model.hasReadingOverlay, reply: reply)
+                }
+            }
+            .padding(.vertical, isReadOnly ? Spacing.md : Spacing.xs)
+            .readingColumn(density)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(palette.stage)
+        }
+    }
+
+    /// One edge-to-edge base: the slip above the composer, a `stageEdge` hairline on top.
+    @ViewBuilder private var commandBar: some View {
+        if !isReadOnly {
+            VStack(alignment: .leading, spacing: Spacing.xs) {
+                if let commandBarHeader { commandBarHeader }
+                if openCheckpoint == nil {
+                    if let held = model.heldCheckpoint {
+                        HeldCheckpointRow(held: held, cancel: model.cancelHeldCheckpoint)
+                    }
+                    if let comments = actions.reviewComments, !comments.items.isEmpty {
+                        Text(verbatim: ReviewComment.message(comments.items))
+                            .lineLimit(2)
+                            .font(Typography.meta)
+                            .foregroundStyle(palette.textSecondary)
+                            .accessibilityLabel("Goes with your next message")
+                            .padding(.horizontal, Spacing.sm)
+                    }
+                    if !model.composerDraft.attachments.isEmpty {
+                        attachments
+                    }
+                    HarnessModelSwitchFeedback(model: model)
+                        .padding(.horizontal, Spacing.sm)
+                    ChatComposerControls(model: model, actions: actions, canSend: canSend, modelSwitcher: modelSwitcher,
+                                         canReturnToCheckpoint: canReturnToCheckpoint)
+                }
+            }
+            .readingColumn(density)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(palette.commandBarBase)
+            .overlay(alignment: .top) { Rectangle().fill(palette.stageEdge).frame(height: 1) }
+        }
     }
 
     private var canReturnToCheckpoint: Bool {

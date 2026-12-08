@@ -27,7 +27,7 @@ struct AtlasPage: View {
     var body: some View {
         let candidates = store.projection.liveSessions(for: selection)
         let live = candidates.filter { address in
-            guard let session = readings[address], AtlasTreeProjection.isAttachable(session.presence) else { return false }
+            guard let session = readings[address], AtlasTreeProjection.isAttachable(session.status) else { return false }
             if case .workspace(_, let id) = selection { return session.workspaceId == id }
             return true
         }
@@ -59,7 +59,7 @@ struct AtlasPage: View {
                 }
             }
             AtlasInputLineView(store: store, selection: selection,
-                workspaceSession: focused.flatMap { address in readings[address].map { (address, $0.presence.title) } })
+                workspaceSession: focused.flatMap { address in readings[address].map { (address, $0.status.title) } })
         }
         .background {
             ForEach(candidates, id: \.self) { address in
@@ -123,7 +123,7 @@ struct AtlasTerminalDeckView: View {
             if !layout.collapsedPaneIds.isEmpty {
                 Menu("Show pane") {
                     ForEach(live.filter { layout.collapsedPaneIds.contains($0.paneId) }, id: \.self) { address in
-                        Button(readings[address]?.presence.title ?? address.id) { focus(address) }
+                        Button(readings[address]?.status.title ?? address.id) { focus(address) }
                     }
                 }
                 .fixedSize()
@@ -223,8 +223,8 @@ struct AtlasTerminalStrip: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.xxs) {
             HStack(spacing: Spacing.sm) {
-                Text(session.presence.title).font(Typography.textStrong).lineLimit(1)
-                    .help(session.presence.title)
+                Text(session.status.title).font(Typography.textStrong).lineLimit(1)
+                    .help(session.status.title)
                 Spacer(minLength: 0)
                 Menu("Open in…") {
                     ForEach(AtlasTerminalViewer.allCases, id: \.self) { viewer in
@@ -236,7 +236,7 @@ struct AtlasTerminalStrip: View {
             }
             HStack(spacing: Spacing.sm) {
                 Text(machine).lineLimit(1)
-                if let availability = session.presence.availability {
+                if let availability = session.status.availability {
                     Text(availability.label).foregroundStyle(palette.available)
                 }
                 Spacer(minLength: 0)

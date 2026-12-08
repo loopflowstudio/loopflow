@@ -112,7 +112,7 @@ struct SessionChatViewTests {
         }
         model.draft = "Keep this unsent draft"
         model.restoreUnconfirmed(id: "unknown", body: "Earlier steer", reason: "Connection lost")
-        let ended = TranscriptSession(interactive: false, title: running.title, skill: running.skill, endedAt: 1_000)
+        let ended = TranscriptSession(interactive: false, title: running.title, skill: running.skill, endedAt: UnixSeconds(rawValue: 1_000))
         model.apply(.available(ChatTranscript(source: .unreadable(reason: "Provider busy"), session: ended)))
         let unreadable = try view.inspect()
         _ = try unreadable.find(text: "Ended · read-only")

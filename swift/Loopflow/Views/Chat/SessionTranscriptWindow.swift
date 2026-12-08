@@ -197,7 +197,7 @@ public struct SessionTranscriptWindow: Sendable {
                 }
                 if let key { turnIndices[key] = turnIndex }
                 turns[turnIndex].state = fragment.state
-                if let startedAt = fragment.startedAt { turns[turnIndex].startedAt = startedAt }
+                if let startedAt = fragment.startedAt { turns[turnIndex].startedAt = startedAt.rawValue }
                 for item in fragment.items {
                     let row = chatItem(item)
                     if let existing = itemIndices[row.key] {
@@ -233,7 +233,7 @@ public struct SessionTranscriptWindow: Sendable {
                   duration: durationMs.map { .milliseconds($0) })
         case .omittedRecord(let reason, let bytes): .omittedRecord(reason: reason, sourceBytes: bytes)
         }
-        return ChatItem(key: key, at: item.at, content: content)
+        return ChatItem(key: key, at: item.at?.rawValue, content: content)
     }
 }
 

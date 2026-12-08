@@ -107,8 +107,8 @@ struct ServerProtocolTests {
         #expect(receipt.delivery.sessions.first?.session == "session_11111111111111111111111111111111")
 
         let described = try schema()
-        #expect(try arms("Write", tag: "kind", of: described)["session.steer"] == ["directory", "session", "wave", "task", "message", "delivery"])
-        #expect(try arms("Read", tag: "kind", of: described)["steer.get"] == ["steer", "task"])
+        #expect(try arms("Write", tag: "kind", of: described)["session.steer"] == ["directory", "session", "wave", "work", "machine", "message", "delivery"])
+        #expect(try arms("Read", tag: "kind", of: described)["steer.get"] == ["steer", "work", "machine"])
         #expect(try arms("ServerOperation", tag: "kind", of: described)["steer.get"] == nil)
         let read = ServedRead.steerGet(steer: "11111111-1111-4111-8111-111111111111", task: "MTG-419")
         #expect(read.argv == nil)
@@ -251,6 +251,19 @@ struct ServerProtocolTests {
         #expect(machine["label"] == .string("studio"))
     }
 
+    @Test(arguments: ["status", "welcome"])
+    func rejectsEarlierLiveTailGreeting(_ name: String) throws {
+        var greeting = try #require(JSONSerialization.jsonObject(with: fixture(name)) as? [String: Any])
+        greeting["min_revision"] = 23
+        let line = try JSONSerialization.data(withJSONObject: greeting)
+        do {
+            _ = try ServerMessage(line: line)
+            Issue.record("The live-tail greeting must be refused")
+        } catch let error as ServerError {
+            #expect(error.code == .incompatible)
+        }
+    }
+
     @Test func measuredReadsShareTheRustReceiptContract() throws {
         #expect(try encoded(.request(id: "measured", operation: .measuredRead(.machineSelf), select: nil, requestID: nil)) == value("performance_read"))
     }
@@ -292,7 +305,7 @@ struct ServerProtocolTests {
         guard case .object(let fields) = frame else { Issue.record("Missing subscription frame"); return }
         #expect(fields["body"] == .null)
         #expect(fields["unavailable"] == .string("repository is unavailable"))
-        #expect(try encoded(.checkpoint(id: "tasks-1", checkpoint: 3)) == value("checkpoint"))
+        #expect(try encoded(.mark(id: "tasks-1", mark: 3)) == value("mark"))
         #expect(try encoded(.cancel(id: "tasks-1")) == value("cancel"))
     }
 
@@ -407,14 +420,18 @@ struct ServerProtocolTests {
         let read = ServerClientMessage.request(id: "wg-1", operation: .read(
             .workGet(directory: "/repo", work: "record-run")), select: nil, requestID: nil)
         let request = RunAdmitRequest(directory: "/repo", requestId: "req-1", work: "LOO-12",
-                                      graph: nil, flow: nil, from: nil, agent: nil, approve: false)
+                                      flow: .named(name: "deliver"), from: nil, agent: nil, approve: false)
         let write = ServerClientMessage.request(id: "run-1", operation: .command(.runAdmit(request)),
                                                 select: nil, requestID: nil)
         #expect(try encoded(read) == value("work_get"))
         #expect(try encoded(write) == value("run_admit"))
         let flow = "- cmd: help task\n- checkpoint: review\n"
         let ephemeral = ServedWrite.runAdmit(RunAdmitRequest(directory: "/repo", requestId: "req-2", work: "LOO-12",
-            graph: nil, flow: flow, from: nil, agent: nil, approve: false))
+            flow: .inline(yaml: flow), from: nil, agent: nil, approve: false))
+        var inline = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(ephemeral)) as? [String: Any])
+        inline.removeValue(forKey: "kind")
+        let decoded = try JSONDecoder().decode(RunAdmitRequest.self, from: JSONSerialization.data(withJSONObject: inline))
+        #expect(decoded.flow == .inline(yaml: flow))
         #expect(ephemeral.argv?.contains("--flow=\(flow)") == true)
     }
 
@@ -518,7 +535,7 @@ struct ServerProtocolTests {
         #expect(schema["x-min-revision"] as? Int == ServerProtocol.minRevision)
     }
 
-    @Test func revision23CarriesPlanningAndExecutionAnswers() throws {
+    @Test func revision24CarriesPlanningAndExecutionAnswers() throws {
         guard case .response("work-tree-1", _, let tree, _) = try message("work_tree_result"),
               case .response("open-1", _, let opened, _) = try message("work_opened"),
               case .response("machines-state-1", _, let machines, _) = try message("machines_stated") else {
@@ -535,7 +552,7 @@ struct ServerProtocolTests {
             Issue.record("Missing live Machine reading")
             return
         }
-        #expect(state.observedAt == 1796507000)
+        #expect(state.observedAt.rawValue == 1796507000)
     }
 
     /// Operation kinds Swift encodes must appear in the Rust schema.

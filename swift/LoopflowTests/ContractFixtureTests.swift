@@ -20,12 +20,12 @@ struct ContractFixtureTests {
         #expect(work.detail.memory.first?.workId == work.list.works[1].id)
         let tombstone = try #require(work.detail.settings.last)
         #expect(tombstone.workId == work.detail.work.id)
-        #expect(tombstone.value == nil)
+        #expect(tombstone.value == .cleared)
         #expect(work.detail.comments[1].author == .person(name: nil))
         let spend = work.detail.spend.machines[1]
-        #expect(spend.syncedAt == 1796506980)
+        #expect(spend.syncedAt?.rawValue == 1796506980)
         #expect(spend.completeness == .partial)
-        #expect(spend.costUsd == nil)
+        #expect(spend.usage.costUsd == nil)
     }
 
     @Test func repositoryWorkDoesNotNeedARemote() throws {
@@ -81,16 +81,28 @@ struct ContractFixtureTests {
 
     @Test func runKeepsTheWaitingGenerationAndWinningAnswer() throws {
         let fixture = try check(RunFixture.self, "run", openObjects: ["/runs/1/flow/compiled"])
-        #expect(fixture.page.entries.first?.runId == fixture.runs.first?.position.id)
+        #expect(fixture.page.entries.first?.runId == fixture.runs.first?.status.id)
         let run = try #require(fixture.runs.first)
-        let stop = try #require(run.steps.last?.stop)
+        guard case .checkpoint(let stop) = run.steps.last?.stop,
+              case .externalWait(let wait) = fixture.runs[1].steps.last?.stop else {
+            Issue.record("Expected a checkpoint and an external wait")
+            return
+        }
+        #expect(stop.runId == run.status.id && stop.workId == run.workId)
+        #expect(wait.runId == fixture.runs[1].status.id && wait.workId == nil)
+        #expect(wait.runStepId == fixture.runs[1].steps.last?.id)
+        if case .checkpoint(let answered) = run.steps[1].stop {
+            #expect(answered.answer?.answeredValue == "land")
+        } else {
+            Issue.record("Expected an answered checkpoint")
+        }
         #expect(run.flow == .named(name: "deliver"))
         #expect(run.isPrimary)
-        #expect(run.position.state == .waiting)
-        #expect(run.steps.map(\.executionOrdinal) == [1, 2])
-        #expect(run.position.currentStepId == stop.runStepId)
+        #expect(run.status.state == .waiting)
+        #expect(run.steps.map(\.executionOrdinal) == [1, 2, 3])
+        #expect(run.status.currentStepId == stop.runStepId)
         #expect(fixture.answerRequest.generation == stop.generation)
-        #expect(stop.answeredAt == nil)
+        #expect(stop.answer == nil)
         #expect(fixture.runs[1].flow == .ephemeral(compiled: .object(["steps": .array([.string("verify")])])))
         guard case .accepted(let winner) = fixture.answerResponses[0],
               case .alreadyAnswered(let existing) = fixture.answerResponses[1] else {
@@ -104,17 +116,22 @@ struct ContractFixtureTests {
     @Test func sessionKeepsRoutingSeparateFromActualAgentAndSpend() throws {
         let fixture = try check(SessionFixture.self, "session")
         let bound = try #require(fixture.sessions.first)
-        #expect(bound.presence.state == .detached)
-        #expect(bound.presence.availability == .available)
+        #expect(bound.status.state == .detached)
+        #expect(bound.status.availability == .available)
         #expect(bound.routedAgent == "claude:fable")
         #expect(bound.actualAgent == "codex:sol")
         #expect(bound.viewers?.sizeOwner == "desktop-view-8")
         #expect(bound.usage.costUsd == nil && bound.usage.inputTokens == 136)
+        #expect(bound.runId?.rawValue == "run_00000000000000000000000000000001")
+        #expect(bound.runStepId?.rawValue == "step_00000000000000000000000000000002")
+        #expect(bound.endedAt?.rawValue == 1796507000)
+        #expect(bound.usage.cachedInputTokens == 48)
         let unbound = try #require(fixture.sessions.last)
+        #expect(unbound.runId == nil && unbound.runStepId == nil && unbound.endedAt == nil)
         #expect(unbound.workId == nil && unbound.usage.inputTokens == nil)
-        #expect(fixture.steers[0].deliveries.map(\.session) == [bound.presence.id, unbound.presence.id])
-        #expect(fixture.steers[1].target == .session(sessionId: unbound.presence.id))
-        #expect(fixture.steers[1].retractedAt == 1796507000)
+        #expect(fixture.steers[0].deliveries.map(\.session) == [bound.status.id, unbound.status.id])
+        #expect(fixture.steers[1].target == .session(sessionId: unbound.status.id))
+        #expect(fixture.steers[1].retractedAt?.rawValue == 1796507000)
         #expect(fixture.steers[1].sentence == "Retracted \(fixture.steers[1].id).")
         #expect(fixture.steers[2].target == nil)
     }
@@ -154,8 +171,8 @@ struct ContractFixtureTests {
         }
         #expect(Set(readings.map(\.machine)).count == readings.count)
         #expect(readings[0].label == "Laptop" && readings[2].label == "Mini")
-        #expect(live.observedAt > at && at == cached.observedAt)
-        #expect(lastSeen == 1796506970 && unknownLastSeen == nil)
+        #expect(live.observedAt.rawValue > at.rawValue && at == cached.observedAt)
+        #expect(lastSeen?.rawValue == 1796506970 && unknownLastSeen == nil)
     }
 
     @Test func unreachableReadingsRejectBodiesAndRequireIdentity() throws {
@@ -198,9 +215,11 @@ struct ContractFixtureTests {
         #expect(config.key == "agent")
         #expect(config.value == .string("codex:sol"))
         #expect(config.layers.first?.source == .invocation)
-        #expect(config.layers[1].value == .cleared)
-        #expect(config.layers[4].source == .repoFile(workId: WorkId("repo_00000000000000000000000000000002")))
-        #expect(config.layers[5].source == .workSetting(workId: WorkId("00000000-0000-4000-8000-000000000002")))
+        #expect(config.layers[2].value == .cleared)
+        #expect(config.layers[5].source == .repoFile(workId: WorkId("repo_00000000000000000000000000000002")))
+        #expect(config.layers[6].source == .workSetting(workId: WorkId("00000000-0000-4000-8000-000000000002")))
+        #expect(config.layers[1].source == .localWorkSetting(workId: WorkId("00000000-0000-4000-8000-000000000004")))
+        #expect(config.layers[7].source == .personalRoot)
         #expect(config.layers.last?.source == .builtin)
     }
 
@@ -209,10 +228,10 @@ struct ContractFixtureTests {
         #expect(report.skills[0].fallbacks == 2)
         #expect(report.skills[1].fallbacks == 0)
         #expect(report.skills[2].fallbacks == nil)
-        #expect(report.skills[2].costUsd == nil && report.skills[2].costShare == nil)
-        #expect(report.topTasks.map(\.costUsd) == [8, 4])
-        #expect(report.averageTaskCostUsd == 6)
-        #expect(report.pricedTaskCount == 2 && report.taskCount == 3)
+        #expect(report.skills[2].usage.costUsd == nil && report.skills[2].costShare == nil)
+        #expect(report.topWorks.map(\.usage.costUsd) == [8, 4])
+        #expect(report.averageWorkCostUsd == 6)
+        #expect(report.pricedWorkCount == 2 && report.workCount == 3)
     }
 
     @Test func syncKeepsRepositoryAndPersonalRootChannelsSeparate() throws {

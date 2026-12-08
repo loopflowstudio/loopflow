@@ -100,8 +100,8 @@ func atlasFreshness<Value>(_ reading: MachineReading<Value>?) -> String {
     }
 }
 
-func atlasAsOf(_ at: Int64) -> String {
-    "as of " + Date(timeIntervalSince1970: TimeInterval(at)).formatted(.dateTime.hour().minute())
+func atlasAsOf(_ at: UnixSeconds) -> String {
+    "as of " + at.date.formatted(.dateTime.hour().minute())
 }
 
 func atlasEvidence<Value>(_ report: AtlasTreeProjection.Report<Value>) -> String {
@@ -125,7 +125,7 @@ struct AtlasRunRead<Content: View>: View {
 
     var body: some View {
         if report.cachedAt == nil, let position = report.value.primaryRun {
-            content(run?.position == position ? run : nil)
+            content(run?.status == position ? run : nil)
                 .task(id: position) {
                     let value = try? await store.run(position.id, on: report.machine)
                     guard !Task.isCancelled else { return }

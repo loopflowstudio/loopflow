@@ -91,26 +91,6 @@ struct SessionTranscriptStreamTests {
         }
     }
 
-    @Test func sessionLiveTailRefusalFromRevision23LeavesChatAndSteeringLive() async throws {
-        let peer = TranscriptPeer(revision: 23)
-        let fixture = try Fixture(peers: [peer])
-        let stream = fixture.stream()
-        defer { stream.suspend(); peer.close(); fixture.remove() }
-        stream.resume()
-        try await peer.waitForMessages("subscribe", kind: "session.transcript")
-        try await peer.reading(try page(items: [item(1, "Ready")]))
-        try await peer.waitForMessages("subscribe", kind: "session.live_tail")
-        try await peer.reading(try page(items: [item(2, "Still reading")]))
-        try await eventually("canonical updates after refusal", timeout: .seconds(2)) {
-            rows(stream) == ["Still reading"]
-        }
-        #expect(stream.model.liveTail == nil)
-        #expect(stream.model.reading.failure == nil)
-        _ = try await stream.steer(body: "Keep going", requestID: UUID().uuidString, directory: "/checkout")
-        #expect(await peer.steerWrites.count == 1)
-        #expect(await peer.messages.filter { $0["operation"]["kind"] == .string("session.live_tail") }.count == 1)
-    }
-
     @Test func sessionLiveTailClearsOnReconnectAndWaitsForFreshTranscript() async throws {
         let first = TranscriptPeer(liveTail: true)
         let second = TranscriptPeer(liveTail: true)
@@ -335,7 +315,8 @@ struct SessionTranscriptStreamTests {
         try await peer.reading(try page(session: child.sessionID, items: [item(3, "child")], interactive: false))
         try await eventually("child receives its own transcript", timeout: .seconds(2)) { child.isLive }
         let childSubscription = try await #require(peer.messages.first(where: {
-            $0["type"] == .string("subscribe") && $0["operation"]["id"] == .string(child.sessionID)
+            $0["type"] == .string("subscribe") && $0["operation"]["kind"] == .string("session.transcript") &&
+                $0["operation"]["session"] == .string(child.sessionID)
         })?["id"])
         #expect(rows(child) == ["child"])
         #expect(stream.isLive)
@@ -352,7 +333,7 @@ struct SessionTranscriptStreamTests {
         await stream.loadMore(key) // Already fully expanded.
         let messages = await peer.messages
         #expect(messages.filter { $0["type"] == .string("subscribe") && $0["operation"]["kind"] == .string("session.transcript") &&
-            $0["operation"]["id"] == .string(sessionID) }.count == 1)
+            $0["operation"]["session"] == .string(sessionID) }.count == 1)
         #expect(messages.filter { $0["operation"]["before"] == .string("older") }.count == 1)
         #expect(messages.filter { $0["operation"]["kind"] == .string("session.transcript.chunk") }.count == 1)
 
@@ -422,7 +403,7 @@ struct SessionTranscriptStreamTests {
         let firstWrite = try #require(await first.steerWrites.first)
         #expect(firstWrite["request_id"] == .string(stored.id))
         #expect(firstWrite["operation"] == .object([
-            "kind": .string("session.steer"), "session": .string(sessionID), "wave": .null, "task": .string(taskID),
+            "kind": .string("session.steer"), "session": .string(sessionID), "wave": .null, "work": .string(taskID), "machine": .null,
             "message": .string("please keep it wide"), "directory": .string("/original/worktree"),
             "delivery": .string("after_turn"),
         ]))
@@ -464,7 +445,7 @@ struct SessionTranscriptStreamTests {
             return receipt.sentence == sentence
         }
         let delivery = try #require(await second.deliverySubscription)
-        #expect(delivery["operation"]["task"] == .string(taskID))
+        #expect(delivery["operation"]["work"] == .string(taskID))
     }
 
     @Test func preUpgradeSteerStillResendsAndFollowsDeliveryOnThePairedMachine() async throws {
@@ -491,7 +472,7 @@ struct SessionTranscriptStreamTests {
         #expect(resend["request_id"] == .string("legacy"))
         #expect(resend["operation"] == .object([
             "kind": .string("session.steer"), "directory": .string("/original"), "session": .string(sessionID),
-            "task": .null, "wave": .null, "message": .string("Old local steer"), "delivery": .string("immediate"),
+            "work": .null, "machine": .null, "wave": .null, "message": .string("Old local steer"), "delivery": .string("immediate"),
         ]))
         let sentence = try await peer.deliveryReading()
         try await eventually("delivery of the old local steer", timeout: .seconds(2)) {
@@ -500,7 +481,7 @@ struct SessionTranscriptStreamTests {
         }
         let delivery = try #require(await peer.deliverySubscription)
         #expect(delivery["operation"] == .object([
-            "kind": .string("steer.get"), "steer": .string("11111111-1111-4111-8111-111111111111"), "task": .null,
+            "kind": .string("steer.get"), "steer": .string("11111111-1111-4111-8111-111111111111"), "work": .null, "machine": .null,
         ]))
         stream.suspend()
         try await peer.waitForMessages("cancel", id: delivery["id"])
@@ -812,7 +793,6 @@ private actor TranscriptPeer: ServerCarrier {
     private let deliveryRegistration: AsyncStream<Void>?
     private let continuity: Bool
     private let liveTail: Bool
-    private let revision: Int
     private var subscriptions: [String: String] = [:]
     private var continuitySubscription: String?
     private(set) var liveTailSubscription: String?
@@ -822,12 +802,10 @@ private actor TranscriptPeer: ServerCarrier {
     private var absent = false
     private var frames = 0
 
-    init(deliveryRegistration: AsyncStream<Void>? = nil, continuity: Bool = false, liveTail: Bool = false,
-         revision: Int = ServerProtocol.revision) {
+    init(deliveryRegistration: AsyncStream<Void>? = nil, continuity: Bool = false, liveTail: Bool = false) {
         self.deliveryRegistration = deliveryRegistration
         self.continuity = continuity
         self.liveTail = liveTail
-        self.revision = revision
         (responses, replies) = AsyncStream.makeStream()
     }
     nonisolated func close() { replies.finish() }
@@ -847,7 +825,7 @@ private actor TranscriptPeer: ServerCarrier {
         if msg["type"] == .string("hello") {
             try emit([
                 "type": "welcome", "client_id": "phone", "instance": "fixture", "build": "test",
-                "revision": revision, "server_revision": revision,
+                "revision": ServerProtocol.revision, "server_revision": ServerProtocol.revision,
                 "min_revision": ServerProtocol.minRevision, "executable_sha256": String(repeating: "f", count: 64),
                 "machine": ["id": "paired"],
                 "limits": ["max_message": 1_048_576, "max_connections": 64, "max_open": 256, "max_retained_bytes": 67_108_864],
@@ -866,34 +844,34 @@ private actor TranscriptPeer: ServerCarrier {
             liveTailSubscription = id
             try response(id, NSNull())
         case (.string("subscribe"), .string("session.continuity")):
-            #expect(op["task"] == .string(taskID))
+            #expect(op["work"] == .string(taskID))
             guard continuity else { try refusal(id, "invalid", "Older Machine"); return }
             #expect(op["session"] == .string(sessionID))
             continuitySubscription = id
             try response(id, NSNull())
         case (.string("request"), .string("session.draft.claim")) where continuity:
-            #expect(op["session"] == .string(sessionID) && op["task"] == .string(taskID))
+            #expect(op["session"] == .string(sessionID) && op["work"] == .string(taskID))
             let holder = try JSONSerialization.jsonObject(with: JSONEncoder().encode(op["seat"]))
             try response(id, ["text": "Pick up here", "continuity": ["session_id": sessionID, "handoff": NSNull(),
                 "claimed_draft_revision": "mac-draft",
                 "draft": ["holder": holder, "char_count": 12, "updated_at": 0, "revision": "phone-draft"]]])
         case (.string("subscribe"), .string("session.transcript")):
-            #expect(op["task"] == .string(taskID))
+            #expect(op["work"] == .string(taskID))
             if absent { try refusal(id, "not_found", "Session was not found"); return }
-            guard case .string(let session) = op["id"] else { throw RegistryQueryError("Missing Session ID") }
+            guard case .string(let session) = op["session"] else { throw RegistryQueryError("Missing Session ID") }
             #expect(op["before"] == .null)
             subscriptions[session] = id
             try response(id, NSNull())
         case (.string("request"), .string("session.transcript")):
-            #expect(op["task"] == .string(taskID))
+            #expect(op["work"] == .string(taskID))
             if case .string(let cursor) = op["before"], let page = byCursor[cursor] {
                 try response(id, JSONSerialization.jsonObject(with: JSONEncoder().encode(page)))
             } else {
                 try refusal(id, "invalid", "cursor_expired")
             }
         case (.string("request"), .string("session.transcript.chunk")):
-            #expect(op["task"] == .string(taskID))
-            #expect(op["id"] == .string(sessionID))
+            #expect(op["work"] == .string(taskID))
+            #expect(op["session"] == .string(sessionID))
             #expect(op["more"] == .string("chunk"))
             try response(id, ["offset": 2, "text": "🦊", "total_bytes": 6, "more": NSNull()])
         case (.string("request"), .string("session.steer")):
@@ -907,7 +885,7 @@ private actor TranscriptPeer: ServerCarrier {
             if let deliveryRegistration {
                 for await _ in deliveryRegistration { break }
             }
-        case (.string("cancel"), _), (.string("checkpoint"), _):
+        case (.string("cancel"), _), (.string("mark"), _):
             break
         default:
             Issue.record("Unexpected Chat operation (no attach or open is allowed): \(msg)")
@@ -928,9 +906,9 @@ private actor TranscriptPeer: ServerCarrier {
 
     func nextCheckpoint() async throws -> Int {
         let id = JSONValue.string(try #require(subscriptions[sessionID]))
-        try await waitForMessages("checkpoint", id: id)
+        try await waitForMessages("mark", id: id)
         return try JSONDecoder().decode(Int.self, from: JSONEncoder().encode(
-            #require(messages.first(where: { $0["type"] == .string("checkpoint") && $0["id"] == id })?["checkpoint"])))
+            #require(messages.first(where: { $0["type"] == .string("mark") && $0["id"] == id })?["mark"])))
     }
 
     func reading(_ page: SessionTranscriptPage?, unavailable: String? = nil, answers: Int? = nil) throws {
@@ -977,7 +955,7 @@ private actor TranscriptPeer: ServerCarrier {
     private func reading(id: String, body: Any?, unavailable: String? = nil, answers: Int? = nil) throws {
         frames += 1
         try emit([
-            "type": "reading", "id": id, "checkpoint": "frame-\(frames)",
+            "type": "reading", "id": id, "resume": "frame-\(frames)",
             "frame": ["answers": answers as Any? ?? NSNull(), "read_at": NSNull(),
                       "body": body ?? NSNull(), "unavailable": unavailable as Any? ?? NSNull()],
         ])

@@ -82,7 +82,6 @@ public final class SessionLiveTailController {
                     receive(frame.unavailable == nil ? frame.body : nil)
                 }
             } catch {
-                // Servers on revision 23 keep serving Chat without this watch.
                 // A failed preview can also reopen when Chat reconnects.
             }
             if !Task.isCancelled { self?.clear() }

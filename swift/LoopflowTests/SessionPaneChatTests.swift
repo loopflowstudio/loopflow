@@ -106,7 +106,7 @@ struct SessionPaneChatTests {
             let model = transcripts.open(key, in: sessions).model
             let endedHere = key.sessionId == ended.id
             let session = TranscriptSession(interactive: false, title: endedHere ? "Review" : "Implement",
-                skill: endedHere ? "review" : "implement", endedAt: endedHere ? ended.completedAt : nil)
+                skill: endedHere ? "review" : "implement", endedAt: endedHere ? ended.completedAt.map(UnixSeconds.init(rawValue:)) : nil)
             model.apply(.available(ChatTranscript(source: .noConversation, session: session)))
             let view = SessionPaneView(pane: pane, isFocused: true, sessions: sessions, workspace: workspace,
                                        context: context, onFocus: { _, _ in })
@@ -634,7 +634,7 @@ struct SessionPaneChatTests {
         let operations = Mutex<[ServerOperation]>([])
         let query = RegistryQuery(operate: { operation in
             operations.withLock { $0.append(operation) }
-            guard case .sessionReadingHandoff(let session, _, _, _) = operation else {
+            guard case .sessionReadingHandoff(let session, _, _, _, _) = operation else {
                 throw RegistryQueryError("Unexpected operation")
             }
             return RawJSON(Data("""
@@ -642,7 +642,7 @@ struct SessionPaneChatTests {
                 """.utf8))
         }, subscribeRead: { read in
             let (lines, output) = AsyncThrowingStream<Data, any Error>.makeStream()
-            if case .sessionContinuity(let session, _) = read {
+            if case .sessionContinuity(let session, _, _) = read {
                 output.yield(Data("""
                     {"answers":null,"unavailable":null,"body":{"session_id":"\(session)","draft":null,"handoff":null,"claimed_draft_revision":null},"read_at":null}
                     """.utf8))
@@ -679,7 +679,7 @@ struct SessionPaneChatTests {
         let transcript = try #require(SessionTranscriptKey(pane: pane, workspace: workspace))
         let writes = operations.withLock { $0 }
         #expect(writes.count == 1)
-        if case .sessionReadingHandoff(let session, let task, let seat, let cursor) = writes.first {
+        if case .sessionReadingHandoff(let session, let task, let seat, let cursor, _) = writes.first {
             #expect(session == transcript.sessionId && task == transcript.task)
             #expect(seat.device == "Mac" && cursor == key)
         } else { Issue.record("Expected only the reading handoff write") }

@@ -4,10 +4,24 @@ import Foundation
 /// and requests multiplexed by id. Mirrors `rust/loopflow-execution/src/machine/wire.rs`;
 /// carriers add no Work authority.
 public enum ServerProtocol {
-    /// Adds the passive Session live-tail read.
+    /// Types Run stops and usage and standardizes target selectors.
     public static let revision = 24
-    /// Uses scoped Work trees and the shared Machine execution feed.
-    public static let minRevision = 23
+    public static let minRevision = 24
+    static func compatibleRevision(_ revision: Int, minimum: Int) throws -> Int {
+        let selected = min(Self.revision, revision)
+        // The earlier live-tail build advertised 24/23 with the previous wire shapes.
+        guard (revision, minimum) != (24, 23), selected >= minRevision, selected >= minimum else {
+            throw incompatible(revision, minimum: minimum)
+        }
+        return selected
+    }
+
+    static func incompatible(_ revision: Int, minimum: Int) -> ServerError {
+        ServerError(code: "incompatible",
+                    message: "Server speaks protocol revisions \(minimum)–\(revision). Update the selected Loopflow installation.",
+                    data: .null)
+    }
+
     /// The largest control-connection message; larger ones travel by ticket.
     public static let maxMessage = 1024 * 1024
     /// The largest message a ticketed connection carries.
@@ -134,8 +148,8 @@ public enum ServerClientMessage: Encodable, Sendable {
     /// `select` is as for a request; a change outside it sends no reading.
     case subscribe(id: String, operation: ServedRead, select: [String]?, resume: String?)
     /// Ask the live subscription `id` for a reading now; the next reading's
-    /// `answers` carries `checkpoint`, changed or not.
-    case checkpoint(id: String, checkpoint: UInt64)
+    /// `answers` carries `mark`, changed or not.
+    case mark(id: String, mark: UInt64)
     /// Forget a request's answer, or end a subscription.
     case cancel(id: String)
     /// A bridge's first and only message: the ticket `session.attach` issued.
@@ -143,7 +157,7 @@ public enum ServerClientMessage: Encodable, Sendable {
     case attach(ticket: String)
 
     private enum Keys: String, CodingKey {
-        case type, id, operation, select, resume, sender, checkpoint, ticket, revision, client
+        case type, id, operation, select, resume, sender, mark, ticket, revision, client
         case minRevision = "min_revision", requestID = "request_id"
     }
     public func encode(to encoder: Encoder) throws {
@@ -170,10 +184,10 @@ public enum ServerClientMessage: Encodable, Sendable {
             try box.encode(select, forKey: .select)
             try box.encode(resume, forKey: .resume)
             try box.encodeNil(forKey: .sender)
-        case .checkpoint(let id, let checkpoint):
-            try box.encode("checkpoint", forKey: .type)
+        case .mark(let id, let mark):
+            try box.encode("mark", forKey: .type)
             try box.encode(id, forKey: .id)
-            try box.encode(checkpoint, forKey: .checkpoint)
+            try box.encode(mark, forKey: .mark)
         case .cancel(let id):
             try box.encode("cancel", forKey: .type)
             try box.encode(id, forKey: .id)
@@ -215,17 +229,17 @@ public enum ServerOperation: Encodable, Sendable {
     case config(ConfigOperation)
     /// The unchanged payload of a submitted creation; never arbitrary command replay.
     case submittedCreation(JSONValue)
-    case sessionDraftSet(session: String, task: String?, seat: ContinuitySeat, text: String)
-    case sessionDraftClaim(session: String, task: String?, seat: ContinuitySeat)
-    case sessionReadingHandoff(session: String, task: String?, seat: ContinuitySeat, lastReadKey: TranscriptItemKey)
+    case sessionDraftSet(session: String, task: String?, seat: ContinuitySeat, text: String, machine: String? = nil)
+    case sessionDraftClaim(session: String, task: String?, seat: ContinuitySeat, machine: String? = nil)
+    case sessionReadingHandoff(session: String, task: String?, seat: ContinuitySeat, lastReadKey: TranscriptItemKey, machine: String? = nil)
     /// A ticket for the Session's held terminal, answered `{ticket, terminal_id,
     /// expires_in_ms}`. Naming the Task attaches wherever it runs.
-    case sessionAttach(session: String, task: String?)
+    case sessionAttach(session: String, task: String?, machine: String? = nil)
     case requestUpload(bytes: Int)
     /// Open an existing Session in its Machine's environment, answered
     /// `{terminal_id}`. Repeating `request` starts nothing. Naming the Task
     /// opens it wherever it runs.
-    case sessionOpen(session: String, request: String, rows: Int, cols: Int, task: String?)
+    case sessionOpen(session: String, request: String, rows: Int, cols: Int, task: String?, machine: String? = nil)
     /// Start a Task shell named `shellID` in the checkout of the Machine that runs
     /// the Task, answered `{terminal_id}`; repeating `shellID` starts nothing.
     /// A Task with no checkout is `not_found {reason: "not_started"}`.
@@ -235,7 +249,7 @@ public enum ServerOperation: Encodable, Sendable {
     case taskShellAttach(issue: String, shellID: String)
 
     private enum Keys: String, CodingKey {
-        case kind, bytes, session, request, rows, cols, task, machine, settings, terminalID = "terminal_id"
+        case kind, bytes, session, request, rows, cols, work, machine, settings, terminalID = "terminal_id"
         case issue, shellID = "shell_id", bootstrap, command
         case placement
         case query, change
@@ -262,32 +276,32 @@ public enum ServerOperation: Encodable, Sendable {
             try box.encode(bytes, forKey: .bytes)
         case .submittedCreation(let payload): try payload.encode(to: encoder)
         case .config(let operation): try operation.encode(to: encoder)
-        case .sessionDraftSet(let session, let task, let seat, let text):
-            try TaggedFields("session.draft.set", ["session": session, "task": task, "seat": seat, "text": text])
+        case .sessionDraftSet(let session, let task, let seat, let text, let machine):
+            try TaggedFields("session.draft.set", ["session": session, "work": task, "machine": machine, "seat": seat, "text": text])
                 .encode(to: encoder, tag: "kind")
-        case .sessionDraftClaim(let session, let task, let seat):
-            try TaggedFields("session.draft.claim", ["session": session, "task": task, "seat": seat])
+        case .sessionDraftClaim(let session, let task, let seat, let machine):
+            try TaggedFields("session.draft.claim", ["session": session, "work": task, "machine": machine, "seat": seat])
                 .encode(to: encoder, tag: "kind")
-        case .sessionReadingHandoff(let session, let task, let seat, let lastReadKey):
-            try TaggedFields("session.reading.handoff", ["session": session, "task": task, "seat": seat, "last_read_key": lastReadKey])
+        case .sessionReadingHandoff(let session, let task, let seat, let lastReadKey, let machine):
+            try TaggedFields("session.reading.handoff", ["session": session, "work": task, "machine": machine, "seat": seat, "last_read_key": lastReadKey])
                 .encode(to: encoder, tag: "kind")
-        case .sessionAttach(let session, let task):
+        case .sessionAttach(let session, let task, let machine):
             var box = encoder.container(keyedBy: Keys.self)
             try box.encode("session.attach", forKey: .kind)
             try box.encode(session, forKey: .session)
             // Any of the Session's held terminals; naming one pins it.
             try box.encodeNil(forKey: .terminalID)
-            try box.encode(task, forKey: .task)
-            try box.encodeNil(forKey: .machine)
-        case .sessionOpen(let session, let request, let rows, let cols, let task):
+            try box.encode(task, forKey: .work)
+            try box.encode(machine, forKey: .machine)
+        case .sessionOpen(let session, let request, let rows, let cols, let task, let machine):
             var box = encoder.container(keyedBy: Keys.self)
             try box.encode("session.open", forKey: .kind)
             try box.encode(session, forKey: .session)
             try box.encode(request, forKey: .request)
             try box.encode(rows, forKey: .rows)
             try box.encode(cols, forKey: .cols)
-            try box.encode(task, forKey: .task)
-            try box.encodeNil(forKey: .machine)
+            try box.encode(task, forKey: .work)
+            try box.encode(machine, forKey: .machine)
             try box.encodeNil(forKey: .settings)
             try box.encodeNil(forKey: .placement)
         case .taskShellStart(let issue, let shellID, let rows, let cols):
@@ -417,7 +431,7 @@ public enum ServerMessage: Sendable {
     /// The answer to `attach`: the connection now speaks the viewer protocol
     /// with this held terminal.
     case bridged(terminalID: String)
-    case reading(id: String, checkpoint: String, frame: RawJSON)
+    case reading(id: String, resume: String, frame: RawJSON)
     /// The answer for `id` is `bytes` long; a ticketed connection delivers it.
     case bulk(id: String, ticket: String, bytes: Int)
     /// A ticketed connection's answer; what follows is what the ticket names.
@@ -446,15 +460,24 @@ public enum ServerMessage: Sendable {
             return text
         }
         switch try text("type") {
-        case "welcome": self = .welcome(try JSONDecoder().decode(ServerWelcome.self, from: line))
-        case "status": self = .status(try JSONDecoder().decode(ServerStatus.self, from: line))
+        case "welcome":
+            let welcome = try JSONDecoder().decode(ServerWelcome.self, from: line)
+            guard try ServerProtocol.compatibleRevision(welcome.serverRevision, minimum: welcome.minRevision)
+                == welcome.revision else {
+                throw ServerProtocol.incompatible(welcome.serverRevision, minimum: welcome.minRevision)
+            }
+            self = .welcome(welcome)
+        case "status":
+            let status = try JSONDecoder().decode(ServerStatus.self, from: line)
+            _ = try ServerProtocol.compatibleRevision(status.revision, minimum: status.minRevision)
+            self = .status(status)
         case "response":
             self = .response(id: try text("id"), traceID: try text("trace_id"), result: try field("result"),
                              revisions: try field("revisions").decode(Revisions?.self))
         case "progress":
             self = .progress(id: try text("id"), step: try text("step"))
         case "bridged": self = .bridged(terminalID: try text("terminal_id"))
-        case "reading": self = .reading(id: try text("id"), checkpoint: try text("checkpoint"), frame: try field("frame"))
+        case "reading": self = .reading(id: try text("id"), resume: try text("resume"), frame: try field("frame"))
         case "bulk": self = .bulk(id: try text("id"), ticket: try text("ticket"), bytes: try field("bytes").decode(Int.self))
         case "admitted": self = .admitted
         case "event":

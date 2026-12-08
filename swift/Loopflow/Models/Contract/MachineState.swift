@@ -1,6 +1,6 @@
 /// One Machine's execution side of the planning and execution join.
 public struct MachineState: Codable, Equatable, Sendable {
-    public let observedAt: Int64
+    public let observedAt: UnixSeconds
     public let works: [WorkExecution]
     public let unboundWorkspaces: [Workspace]
     public let unboundSessions: [SessionStatus]
@@ -16,7 +16,7 @@ public struct MachineState: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let fields = try decoder.contractFields(CodingKeys.self)
-        observedAt = try fields.decode(Int64.self, forKey: .observedAt)
+        observedAt = try fields.decode(UnixSeconds.self, forKey: .observedAt)
         works = try fields.decode([WorkExecution].self, forKey: .works)
         unboundWorkspaces = try fields.decode([Workspace].self, forKey: .unboundWorkspaces)
         unboundSessions = try fields.decode([SessionStatus].self, forKey: .unboundSessions)
@@ -73,7 +73,7 @@ public enum WorkExecutionStatus: String, Codable, Equatable, Sendable {
 public struct ProviderLimit: Codable, Equatable, Sendable {
     public let provider: String
     public let reason: String
-    public let retryAt: Int64
+    public let retryAt: UnixSeconds
     public let sentence: String
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
@@ -85,7 +85,7 @@ public struct ProviderLimit: Codable, Equatable, Sendable {
         let fields = try decoder.contractFields(CodingKeys.self)
         provider = try fields.decode(String.self, forKey: .provider)
         reason = try fields.decode(String.self, forKey: .reason)
-        retryAt = try fields.decode(Int64.self, forKey: .retryAt)
+        retryAt = try fields.decode(UnixSeconds.self, forKey: .retryAt)
         sentence = try fields.decode(String.self, forKey: .sentence)
     }
 }

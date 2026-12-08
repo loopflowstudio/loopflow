@@ -24,7 +24,7 @@ public struct SessionDraft: Codable, Equatable, Sendable {
     public let holder: ContinuitySeat
     public let charCount: UInt32
     /// Unix milliseconds.
-    public let updatedAt: Int64
+    public let updatedAt: UnixMillis
     public let revision: String
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
@@ -35,7 +35,7 @@ public struct SessionDraft: Codable, Equatable, Sendable {
         let fields = try decoder.contractFields(CodingKeys.self)
         holder = try fields.decode(ContinuitySeat.self, forKey: .holder)
         charCount = try fields.decode(UInt32.self, forKey: .charCount)
-        updatedAt = try fields.decode(Int64.self, forKey: .updatedAt)
+        updatedAt = try fields.decode(UnixMillis.self, forKey: .updatedAt)
         revision = try fields.decode(String.self, forKey: .revision)
     }
 }
@@ -44,9 +44,9 @@ public struct SessionReadingHandoff: Codable, Equatable, Sendable {
     public let from: ContinuitySeat
     public let lastReadKey: TranscriptItemKey
     /// Unix milliseconds.
-    public let handedOffAt: Int64
+    public let handedOffAt: UnixMillis
 
-    public var recordedAt: Date { Date(timeIntervalSince1970: Double(handedOffAt) / 1000) }
+    public var recordedAt: Date { handedOffAt.date }
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
         case from, lastReadKey = "last_read_key", handedOffAt = "handed_off_at"
@@ -56,7 +56,7 @@ public struct SessionReadingHandoff: Codable, Equatable, Sendable {
         let fields = try decoder.contractFields(CodingKeys.self)
         from = try fields.decode(ContinuitySeat.self, forKey: .from)
         lastReadKey = try fields.decode(TranscriptItemKey.self, forKey: .lastReadKey)
-        handedOffAt = try fields.decode(Int64.self, forKey: .handedOffAt)
+        handedOffAt = try fields.decode(UnixMillis.self, forKey: .handedOffAt)
     }
 }
 

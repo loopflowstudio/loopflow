@@ -24,7 +24,7 @@ public struct TranscriptSession: Codable, Equatable, Sendable {
     public let interactive: Bool
     public let title: String
     public let skill: String?
-    public let endedAt: Int64?
+    public let endedAt: UnixSeconds?
 
     public var isHeadless: Bool { !interactive }
     public var isEnded: Bool { endedAt != nil }
@@ -36,7 +36,7 @@ public struct TranscriptSession: Codable, Equatable, Sendable {
         return title
     }
 
-    public init(interactive: Bool, title: String, skill: String?, endedAt: Int64?) {
+    public init(interactive: Bool, title: String, skill: String?, endedAt: UnixSeconds?) {
         self.interactive = interactive
         self.title = title
         self.skill = skill
@@ -50,7 +50,7 @@ public struct TranscriptSession: Codable, Equatable, Sendable {
         interactive = try fields.decode(Bool.self, forKey: .interactive)
         title = try fields.decode(String.self, forKey: .title)
         skill = try fields.decode(String?.self, forKey: .skill)
-        endedAt = try fields.decode(Int64?.self, forKey: .endedAt)
+        endedAt = try fields.decode(UnixSeconds?.self, forKey: .endedAt)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -137,8 +137,8 @@ public enum TranscriptContent: Codable, Equatable, Sendable {
 
 public struct TranscriptTurnFact: Codable, Equatable, Sendable {
     public let turn: String
-    public let startedAt: Int64?
-    public let settledAt: Int64?
+    public let startedAt: UnixSeconds?
+    public let settledAt: UnixSeconds?
     public let status: String?
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
@@ -148,8 +148,8 @@ public struct TranscriptTurnFact: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let fields = try decoder.contractFields(CodingKeys.self)
         turn = try fields.decode(String.self, forKey: .turn)
-        startedAt = try fields.decode(Int64?.self, forKey: .startedAt)
-        settledAt = try fields.decode(Int64?.self, forKey: .settledAt)
+        startedAt = try fields.decode(UnixSeconds?.self, forKey: .startedAt)
+        settledAt = try fields.decode(UnixSeconds?.self, forKey: .settledAt)
         status = try fields.decode(String?.self, forKey: .status)
     }
 
@@ -165,7 +165,7 @@ public struct TranscriptTurnFact: Codable, Equatable, Sendable {
 public struct TranscriptRetention: Codable, Equatable, Sendable {
     public let path: String?
     public let policy: TranscriptRetentionPolicy
-    public let expiresAfter: Int64?
+    public let expiresAfter: UnixSeconds?
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
         case path, policy, expiresAfter = "expires_after"
@@ -175,7 +175,7 @@ public struct TranscriptRetention: Codable, Equatable, Sendable {
         let fields = try decoder.contractFields(CodingKeys.self)
         path = try fields.decode(String?.self, forKey: .path)
         policy = try fields.decode(TranscriptRetentionPolicy.self, forKey: .policy)
-        expiresAfter = try fields.decode(Int64?.self, forKey: .expiresAfter)
+        expiresAfter = try fields.decode(UnixSeconds?.self, forKey: .expiresAfter)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -223,7 +223,7 @@ public struct TranscriptWindow: Codable, Equatable, Sendable {
     public let older: String?
     public let trailingPartial: Bool
     public let sourceBytes: UInt64?
-    public let lastWrittenAt: Int64?
+    public let lastWrittenAt: UnixSeconds?
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
         case sourceGen = "source_gen", older, trailingPartial = "trailing_partial"
@@ -236,7 +236,7 @@ public struct TranscriptWindow: Codable, Equatable, Sendable {
         older = try fields.decode(String?.self, forKey: .older)
         trailingPartial = try fields.decode(Bool.self, forKey: .trailingPartial)
         sourceBytes = try fields.decode(UInt64?.self, forKey: .sourceBytes)
-        lastWrittenAt = try fields.decode(Int64?.self, forKey: .lastWrittenAt)
+        lastWrittenAt = try fields.decode(UnixSeconds?.self, forKey: .lastWrittenAt)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -253,10 +253,10 @@ public struct TranscriptTurn: Codable, Equatable, Sendable {
     public let key: TranscriptItemKey?
     public let id: String?
     public let state: TranscriptTurnState
-    public let startedAt: String?
-    public let endedAt: String?
+    public let startedAt: ProviderTimestamp?
+    public let endedAt: ProviderTimestamp?
     public let model: String?
-    public let usage: TranscriptUsage?
+    public let usage: TokenUsage?
     public let continuation: Bool
     public let items: [TranscriptItem]
 
@@ -270,10 +270,10 @@ public struct TranscriptTurn: Codable, Equatable, Sendable {
         key = try fields.decode(TranscriptItemKey?.self, forKey: .key)
         id = try fields.decode(String?.self, forKey: .id)
         state = try fields.decode(TranscriptTurnState.self, forKey: .state)
-        startedAt = try fields.decode(String?.self, forKey: .startedAt)
-        endedAt = try fields.decode(String?.self, forKey: .endedAt)
+        startedAt = try fields.decode(ProviderTimestamp?.self, forKey: .startedAt)
+        endedAt = try fields.decode(ProviderTimestamp?.self, forKey: .endedAt)
         model = try fields.decode(String?.self, forKey: .model)
-        usage = try fields.decode(TranscriptUsage?.self, forKey: .usage)
+        usage = try fields.decode(TokenUsage?.self, forKey: .usage)
         continuation = try fields.decode(Bool.self, forKey: .continuation)
         items = try fields.decode([TranscriptItem].self, forKey: .items)
     }
@@ -293,23 +293,6 @@ public struct TranscriptTurn: Codable, Equatable, Sendable {
 }
 
 public enum TranscriptTurnState: String, Codable, Sendable { case running, ended, interrupted }
-
-public struct TranscriptUsage: Codable, Equatable, Sendable {
-    public let inputTokens: UInt64
-    public let cachedInputTokens: UInt64
-    public let outputTokens: UInt64
-
-    private enum CodingKeys: String, CodingKey, CaseIterable {
-        case inputTokens = "input_tokens", cachedInputTokens = "cached_input_tokens", outputTokens = "output_tokens"
-    }
-
-    public init(from decoder: Decoder) throws {
-        let fields = try decoder.contractFields(CodingKeys.self)
-        inputTokens = try fields.decode(UInt64.self, forKey: .inputTokens)
-        cachedInputTokens = try fields.decode(UInt64.self, forKey: .cachedInputTokens)
-        outputTokens = try fields.decode(UInt64.self, forKey: .outputTokens)
-    }
-}
 
 /// Identity is independent of the text a tool may add to the item later.
 public struct TranscriptItemKey: Codable, Hashable, Sendable {
@@ -338,7 +321,7 @@ public struct TranscriptItemKey: Codable, Hashable, Sendable {
 public struct TranscriptItem: Codable, Equatable, Sendable, Identifiable {
     public let key: TranscriptItemKey
     public let nativeId: String?
-    public let at: String?
+    public let at: ProviderTimestamp?
     public let content: TranscriptItemContent
 
     public var id: TranscriptItemKey { key }
@@ -351,7 +334,7 @@ public struct TranscriptItem: Codable, Equatable, Sendable, Identifiable {
         let fields = try decoder.contractFields(CodingKeys.self)
         key = try fields.decode(TranscriptItemKey.self, forKey: .key)
         nativeId = try fields.decode(String?.self, forKey: .nativeId)
-        at = try fields.decode(String?.self, forKey: .at)
+        at = try fields.decode(ProviderTimestamp?.self, forKey: .at)
         content = try fields.decode(TranscriptItemContent.self, forKey: .content)
     }
 

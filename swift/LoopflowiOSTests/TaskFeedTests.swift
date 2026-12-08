@@ -109,7 +109,7 @@ actor HeldServer: ServerCarrier {
                 let request = try JSONDecoder().decode(JSONValue.self, from: message)
                 transcriptSubscriptions.append(request["operation"])
                 let id = try XCTUnwrap(id)
-                transcriptReaders[try XCTUnwrap(operation?["id"] as? String)] = id
+                transcriptReaders[try XCTUnwrap(operation?["session"] as? String)] = id
                 answer(id, result: NSNull())
                 try readTranscript(id)
             case "steer.get":
@@ -125,8 +125,8 @@ actor HeldServer: ServerCarrier {
         case "cancel":
             transcriptReaders = transcriptReaders.filter { $0.value != id }
             deliveryReaders = deliveryReaders.filter { $0.value != id }
-        case "checkpoint":
-            deliver(reading(id, answers: json["checkpoint"]))
+        case "mark":
+            deliver(reading(id, answers: json["mark"]))
         case "request" where kind == "session.reading.handoff" && supportsContinuity:
             readingHandoffs.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
             answer(id, result: try emptyContinuity(for: operation))
@@ -189,13 +189,13 @@ actor HeldServer: ServerCarrier {
     }
 
     private func reading(_ id: String, body: Any?, unavailable: String? = nil) {
-        deliver(["type": "reading", "id": id, "checkpoint": UUID().uuidString,
+        deliver(["type": "reading", "id": id, "resume": UUID().uuidString,
                  "frame": ["answers": NSNull(), "read_at": NSNull(), "body": body ?? NSNull(),
                            "unavailable": unavailable as Any? ?? NSNull()]])
     }
 
     private func reading(_ id: String?, answers: Any?) -> [String: Any] {
-        ["type": "reading", "id": id as Any, "checkpoint": "fixture",
+        ["type": "reading", "id": id as Any, "resume": "fixture",
          "frame": ["answers": answers ?? NSNull(), "unavailable": NSNull(), "body": [plan], "work": NSNull(),
                    "read_at": ["planning": 4]] as [String: Any]]
     }

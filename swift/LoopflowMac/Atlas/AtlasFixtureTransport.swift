@@ -123,7 +123,7 @@ actor AtlasFixtureTransport: AtlasTransport {
         let runObjects: [[String: Any]] = try Self.cast(object("run")["runs"])
         let laptopRun: Run = try Self.decode(Self.cast(runObjects.first))
         var studioRunObject: [String: Any] = try Self.cast(runObjects.first)
-        studioRunObject["position"] = running["primary_run"]
+        studioRunObject["status"] = running["primary_run"]
         studioRunObject["work_id"] = running["work_id"]
         studioRunObject["workspace_id"] = NSNull()
         studioRunObject["flow"] = ["kind": "named", "name": "build"]
@@ -133,20 +133,25 @@ actor AtlasFixtureTransport: AtlasTransport {
         ]]
         studioRunObject["sentence"] = running["sentence"]
         let studioRun: Run = try Self.decode(studioRunObject)
-        runs = [laptopId: [laptopRun.position.id: laptopRun], secondId: [studioRun.position.id: studioRun]]
+        runs = [laptopId: [laptopRun.status.id: laptopRun], secondId: [studioRun.status.id: studioRun]]
 
         let sessionObjects: [[String: Any]] = try Self.cast(object("session")["sessions"])
         let laptopSessions: [Session] = try sessionObjects.map(Self.decode)
         var studioSession = try Self.cast(sessionObjects.first) as [String: Any]
-        studioSession["presence"] = studioPresence
+        studioSession["status"] = studioPresence
         studioSession["work_id"] = running["work_id"]
         studioSession["workspace_id"] = NSNull()
         studioSession["viewers"] = NSNull()
+        studioSession["run_id"] = studioRun.status.id.rawValue
+        studioSession["run_step_id"] = studioRun.status.currentStepId?.rawValue
+        studioSession["ended_at"] = NSNull()
         var companion = studioSession
-        companion["presence"] = companionPresence
+        companion["status"] = companionPresence
         companion["work_id"] = primaryWorkId
+        companion["run_id"] = NSNull()
+        companion["run_step_id"] = NSNull()
         sessions = [
-            laptopId: Dictionary(uniqueKeysWithValues: laptopSessions.map { ($0.presence.id, $0) }),
+            laptopId: Dictionary(uniqueKeysWithValues: laptopSessions.map { ($0.status.id, $0) }),
             secondId: ["session_atlas_fixture": try Self.decode(studioSession), companionId: try Self.decode(companion)],
         ]
         machineRefs = [MachineRef(id: laptopId, label: laptopReading.label), MachineRef(id: secondId, label: secondLabel)]
@@ -249,7 +254,7 @@ actor AtlasFixtureTransport: AtlasTransport {
         var resource = try Self.fields(session)
         resource["work_id"] = work.rawValue
         let bound: Session = try Self.decode(resource)
-        try publishBinding(state, collection: "sessions", id: id, bound: Self.fields(bound.presence), work: work, on: machine)
+        try publishBinding(state, collection: "sessions", id: id, bound: Self.fields(bound.status), work: work, on: machine)
         publishSession(bound, on: machine)
         return bound
     }
@@ -395,16 +400,15 @@ extension AtlasFixtureTransport {
             $0.runStepId == request.runStepId && $0.generation == request.generation
         }) else { throw FixtureError.checkpointChanged }
 
-        let existing = checkpoint.answeredAt
+        if let answer = checkpoint.answer { return .alreadyAnswered(answer: answer) }
         let answerFields: [String: Any] = [
             "run_step_id": request.runStepId.rawValue, "generation": request.generation,
-            "answered_at": existing ?? Int64(Date().timeIntervalSince1970),
-            "answered_value": checkpoint.answeredValue ?? request.value,
-            "answered_from": checkpoint.answeredFrom ?? machine,
-            "answered_by": try Self.fields(checkpoint.answeredBy ?? .person),
+            "answered_at": Int64(Date().timeIntervalSince1970),
+            "answered_value": request.value,
+            "answered_from": machine,
+            "answered_by": try Self.fields(CheckpointParty.person),
         ]
         let answer: CheckpointAnswer = try Self.decode(answerFields)
-        if existing != nil { return .alreadyAnswered(answer: answer) }
         guard checkpoint.options.isEmpty || checkpoint.options.contains(where: { $0.value == request.value }) else {
             throw FixtureError.invalidAnswer
         }
@@ -412,26 +416,28 @@ extension AtlasFixtureTransport {
         let row = state.works[index]
         guard let runId = row.primaryRun?.id, let run = runs[machine]?[runId] else { throw FixtureError.checkpointChanged }
         var stop = try Self.fields(checkpoint)
-        stop.merge(answerFields, uniquingKeysWith: { _, answer in answer })
+        stop["answer"] = answerFields
         var runFields = try Self.fields(run)
         var steps: [[String: Any]] = try Self.cast(runFields["steps"])
         guard let stepIndex = run.steps.firstIndex(where: { $0.id == request.runStepId }) else {
             throw FixtureError.checkpointChanged
         }
-        steps[stepIndex]["stop"] = stop
+        var taggedStop = stop
+        taggedStop["kind"] = "checkpoint"
+        steps[stepIndex]["stop"] = taggedStop
         steps[stepIndex]["state"] = "succeeded"
         runFields["steps"] = steps
-        runFields["position"] = ["id": runId.rawValue, "state": "ended", "current_step_id": NSNull()]
+        runFields["status"] = ["id": runId.rawValue, "state": "ended", "current_step_id": NSNull()]
         runFields["sentence"] = "Review finished."
         let updatedRun: Run = try Self.decode(runFields)
 
         var fields = try Self.fields(state)
         var rows: [[String: Any]] = try Self.cast(fields["works"])
-        rows[index]["primary_run"] = runFields["position"]
+        rows[index]["primary_run"] = runFields["status"]
         rows[index]["sentence"] = runFields["sentence"]
         if row.status != .held {
             let hasOtherCheckpoint = row.checkpoints.contains {
-                $0.stopId != checkpoint.stopId && $0.answeredAt == nil && $0.addressee == .person
+                $0.stopId != checkpoint.stopId && $0.answer == nil && $0.addressee == .person
             }
             let hasBlockedLanding = row.workspaces.contains { $0.landing?.state == .blocked }
             rows[index]["status"] = hasOtherCheckpoint || hasBlockedLanding ? "ready" : "idle"
@@ -440,7 +446,7 @@ extension AtlasFixtureTransport {
             $0.stopId == checkpoint.stopId ? stop : try Self.fields($0)
         }
         fields["works"] = rows
-        fields["observed_at"] = answer.answeredAt
+        fields["observed_at"] = answer.answeredAt.rawValue
         let updatedState: MachineState = try Self.decode(fields)
         runs[machine]?[runId] = updatedRun
         publish(updatedState, on: machine)
@@ -532,7 +538,7 @@ extension AtlasFixtureTransport {
     }
 
     private func publishSession(_ session: Session, on machine: String) {
-        let id = session.presence.id
+        let id = session.status.id
         sessions[machine]?[id] = session
         for continuation in sessionFeeds[machine]?[id]?.values ?? [:].values { continuation.yield(session) }
     }
@@ -598,7 +604,7 @@ extension AtlasFixtureTransport {
             guard let saved = fixtureDetail.settings.first(where: { $0.workId == id && $0.key == key }) else {
                 return .inherited
             }
-            return saved.value.map { .set(value: $0) } ?? .cleared
+            return saved.value
         }
         var sources: [(ConfigLayerSource, ConfigValue)] = [(.invocation, .inherited)]
         for node in chain.dropLast() {
@@ -611,7 +617,7 @@ extension AtlasFixtureTransport {
             sources.append((source, key == "agents.implement" ? declared(source) : .inherited))
         }
         if let root = chain.last {
-            let source = ConfigLayerSource.personalGlobal(workId: root.id)
+            let source = ConfigLayerSource.personalRoot
             sources.append((source, personal(root.id)))
         }
         sources.append((.builtin, declared(.builtin)))
@@ -723,7 +729,7 @@ extension AtlasFixtureTransport {
         guard row.status != .held else { return .held }
         if workspaces.contains(where: { $0.landing?.state == .blocked }) { return .ready }
         guard row.workspaces.contains(where: { $0.landing?.state == .blocked }),
-              !row.checkpoints.contains(where: { $0.answeredAt == nil && $0.addressee == .person }) else {
+              !row.checkpoints.contains(where: { $0.answer == nil && $0.addressee == .person }) else {
             return row.status
         }
         switch row.primaryRun?.state {

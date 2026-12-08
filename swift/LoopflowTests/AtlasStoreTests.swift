@@ -87,7 +87,7 @@ struct AtlasStoreTests {
             let detail = try await store.detail(for: task)
             let unpriced = detail.spend.machines[1]
             #expect(unpriced.syncedAt != nil)
-            #expect(unpriced.costUsd == nil)
+            #expect(unpriced.usage.costUsd == nil)
             #expect(detail.spend.machines.last?.completeness == .unavailable)
             let area = try #require(detail.lineage.dropLast().last)
             let areaDetail = try await store.detail(for: area.id)

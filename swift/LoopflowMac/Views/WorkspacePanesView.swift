@@ -1095,6 +1095,15 @@ struct SessionPaneView: View {
         let trackerPrefixes = (task?.task.identifier)
             .flatMap { $0.split(separator: "-").first }.map { Set([String($0)]) } ?? []
         let checkout = chatCheckout(item?.record, task: task)
+        let machine = checkout?.machineId ?? key.machineId
+        let query = sessions.query
+        let hostSession = headless ?? item.map { item in
+            let record = item.record
+            let held = record.state == .active || record.state == .detached
+            return TranscriptSession(interactive: record.interactive, title: record.title, skill: nil, endedAt: nil,
+                                     harness: record.provider, model: record.model,
+                                     modelSwitch: held ? .restartRequired : nil)
+        }
         let referencePlace = item?.record.workspace?.identity ?? pane.content.location ?? checkout
         let directory = localChatDirectory(checkout)
         let runShell: SessionChatActions.RunShell?
@@ -1137,8 +1146,15 @@ struct SessionPaneView: View {
                 },
                 completionCheckout: checkout,
                 runShell: runShell,
-                shellUnavailable: chatShellUnavailable(checkout, task: task)
-            ), session: headless, waitingInTerminal: report?.state == .blocked ? report?.displayText : nil,
+                shellUnavailable: chatShellUnavailable(checkout, task: task),
+                harnessCatalog: machine.map { machine in
+                    (machine, { refresh in try await query.harnessCatalog(machine: machine, refresh: refresh) })
+                },
+                switchModel: { agent, confirmed in
+                    try await query.switchSession(id: key.sessionId, task: key.task, machine: machine, agent: agent,
+                                                  confirmRestart: confirmed)
+                }
+            ), session: hostSession, waitingInTerminal: report?.state == .blocked ? report?.displayText : nil,
                 referencePrefixes: trackerPrefixes, showsComposer: showsComposer)
         }
         .simultaneousGesture(TapGesture().onEnded { focusPane() })

@@ -6,6 +6,26 @@ import ViewInspector
 
 @MainActor
 struct SessionChatViewTests {
+    @Test func interactiveComposerShowsTheAgentAndDisablesThePickerOffline() throws {
+        let model = SessionChatModel()
+        let actions = SessionChatActions(steer: { _, _, _ in throw CancellationError() },
+                                         loadEarlier: {}, loadMore: { _ in }, retry: {}, openReference: { _ in },
+                                         harnessCatalog: ("mac", { _ in throw CancellationError() }),
+                                         switchModel: { _, _ in throw CancellationError() })
+        let identifier = "harness-model-switcher"
+        let interactive = TranscriptSession(interactive: true, title: "", skill: nil, endedAt: nil,
+                                            harness: "pi", model: "anthropic/opus", modelSwitch: .liveModelSwitch)
+        let connected = try SessionChatView(model: model, actions: actions, session: interactive).inspect()
+        let control = try connected.find(viewWithAccessibilityIdentifier: identifier)
+        _ = try control.find(text: "anthropic/opus")
+        #expect(!control.isDisabled())
+        let offline = try SessionChatView(model: model, actions: actions, session: interactive, link: .away).inspect()
+        #expect(try offline.find(viewWithAccessibilityIdentifier: identifier).isDisabled())
+        let headless = TranscriptSession(interactive: false, title: "", skill: nil, endedAt: nil)
+        let worker = try SessionChatView(model: model, actions: actions, session: headless).inspect()
+        #expect(throws: InspectionError.self) { try worker.find(viewWithAccessibilityIdentifier: identifier) }
+    }
+
     @Test(arguments: [false, true])
     func savedPlacePaintsTheReaderInsteadOfTheTailUnlessANewerHandoffWins(newerHandoff: Bool) async throws {
         let model = SessionChatModel()
@@ -749,7 +769,7 @@ struct SessionChatViewTests {
         var height: CGFloat = 0
         let window = host(VStack(spacing: 0) {
             Spacer(minLength: 0)
-            ChatComposerView(model: model, isReadOnly: false, actions: actions(), jumpToQuote: { _ in })
+            ChatComposerView(model: model, session: nil, actions: actions(), jumpToQuote: { _ in })
                 .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height = $0 }
         }.environment(\.interfaceDensity, density))
         defer { window.contentView = nil }

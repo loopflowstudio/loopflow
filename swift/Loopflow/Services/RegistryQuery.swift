@@ -899,11 +899,18 @@ public struct RegistryQuery: Sendable {
         try await serve(.sessionHistoryGet(id: id)).decode(String.self)
     }
 
-    /// The live tail, or the earlier page named by an opaque window cursor.
     public func harnessCatalog(task: String? = nil, machine: String? = nil, refresh: Bool = false) async throws -> HarnessCatalog {
         try await serve(.harnessCatalog(task: task, machine: machine, refresh: refresh)).decode(HarnessCatalog.self)
     }
 
+    public func switchSession(id: String, task: String?, machine: String?, agent: String,
+                              confirmRestart: Bool) async throws -> SessionSwitchResult {
+        try await operate(.sessionSwitch(
+            session: id, task: task, machine: machine, agent: agent, confirmRestart: confirmRestart))
+            .decode(SessionSwitchResult.self)
+    }
+
+    /// The live tail, or the earlier page named by an opaque window cursor.
     public func sessionTranscript(id: String, task: String?, before: String? = nil) async throws -> SessionTranscriptPage {
         try await serve(.sessionTranscript(id: id, task: task, before: before)).decode(SessionTranscriptPage.self)
     }

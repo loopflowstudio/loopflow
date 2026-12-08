@@ -202,6 +202,7 @@ struct AtlasDesktopTests {
             host.layoutSubtreeIfNeeded()
             try await awaitAtlasChange { store.runReading(at: waiting)?.value != nil }
             #expect(await fixture.runReadCount == 1)
+            #expect(store.runReadCounts.requests == 1)
 
             host.rootView = row(nil)
             host.layoutSubtreeIfNeeded()
@@ -209,8 +210,11 @@ struct AtlasDesktopTests {
             host.layoutSubtreeIfNeeded()
             #expect(try host.rootView.inspect().find(text: "waiting").string() == "waiting")
             // Check the request path even if SwiftUI has yet to schedule the new row's task.
+            let cacheHits = store.runReadCounts.cacheHits
             await store.readRun(at: waiting)
+            #expect(store.runReadCounts.cacheHits == cacheHits + 1)
             #expect(await fixture.runReadCount == 1)
+            #expect(store.runReadCounts.requests == 1)
 
             let stop = checkpoint.value
             _ = try await store.reply(CheckpointReplyRequest(runStepId: stop.runStepId,
@@ -228,6 +232,7 @@ struct AtlasDesktopTests {
             try await awaitAtlasChange { store.runReading(at: ended)?.value != nil }
             #expect(try host.rootView.inspect().find(text: "succeeded").string() == "succeeded")
             #expect(await fixture.runReadCount == 2)
+            #expect(store.runReadCounts.requests == 2)
         }
     }
 

@@ -119,10 +119,20 @@ def test_native_atlas_trials_keep_route_samples_and_incomplete_observations(tmp_
         )
         durations.update(open_echo_draw=31.0, open_echo_action=2.0, open_echo_layout_drain=29.0)
         durations["outliner_return_draw"] = 23.0
+        durations.update(
+            outliner_scroll_draw=9.0,
+            outliner_scroll_action=2.0,
+            outliner_scroll_layout_display=3.0,
+            outliner_scroll_run_loop=4.0,
+            outliner_scroll_run_requests=0,
+            outliner_scroll_run_cache_hits=2,
+            outliner_scroll_run_in_flight_joins=1,
+        )
         durations["toggle_pty_resizes"] = 0
         if trial["socket"] == str(relay):
             del durations["cached_host_attach"]
             del durations["outliner_scroll_draw"]
+            del durations["outliner_scroll_run_requests"]
             del durations["open_echo_layout_drain"]
             durations["toggle_pty_resizes"] = 1
         (directory / "result.json").write_text(
@@ -161,7 +171,13 @@ def test_native_atlas_trials_keep_route_samples_and_incomplete_observations(tmp_
     assert rows["cached_tree_draw_rtt_50ms"].values == [1.0, 1.0]
     attachment = rows["cached_host_attach_rtt_50ms"]
     assert not attachment.values and attachment.errors == 2
-    assert rows["outliner_scroll_draw_local"].values == [1.0, 1.0]
+    for phase, ms in [("draw", 9.0), ("action", 2.0), ("layout_display", 3.0), ("run_loop", 4.0)]:
+        assert rows[f"outliner_scroll_{phase}_local"].values == [ms, ms]
+    for activity, calls in [("requests", 0), ("cache_hits", 2), ("in_flight_joins", 1)]:
+        row = rows[f"outliner_scroll_run_{activity}_local"]
+        assert row.unit == "calls" and row.values == [calls, calls] and row.errors == 0
+    requests = rows["outliner_scroll_run_requests_rtt_50ms"]
+    assert not requests.values and requests.errors == 2
     missing = rows["outliner_scroll_draw_rtt_50ms"]
     assert missing.errors == 2
     assert missing.columns()[:3] == ["unavailable"] * 3

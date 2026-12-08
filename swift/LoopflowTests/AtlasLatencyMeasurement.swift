@@ -151,13 +151,21 @@ struct AtlasLatencyMeasurement {
         let document = try #require(scroll.documentView)
         let previousY = scroll.contentView.bounds.minY
         let nextY = previousY + scroll.contentView.bounds.height
+        let beforeScroll = store.runReadCounts
         let scrollStarted = ProcessInfo.processInfo.systemUptime
-        let scrollDraw = window.measureFrame {
+        let scrollFrame = window.measureFramePhases {
             scroll.contentView.scroll(to: CGPoint(x: 0, y: nextY))
             scroll.reflectScrolledClipView(scroll.contentView)
         }
+        let afterScroll = store.runReadCounts
         try #require(scroll.documentView === document && scroll.contentView.bounds.minY > previousY)
-        result.measurements["outliner_scroll_draw"] = scrollDraw
+        result.measurements["outliner_scroll_draw"] = scrollFrame.total
+        result.measurements["outliner_scroll_action"] = scrollFrame.action
+        result.measurements["outliner_scroll_layout_display"] = scrollFrame.layoutAndDisplay
+        result.measurements["outliner_scroll_run_loop"] = scrollFrame.runLoop
+        result.measurements["outliner_scroll_run_requests"] = Double(afterScroll.requests - beforeScroll.requests)
+        result.measurements["outliner_scroll_run_cache_hits"] = Double(afterScroll.cacheHits - beforeScroll.cacheHits)
+        result.measurements["outliner_scroll_run_in_flight_joins"] = Double(afterScroll.inFlightJoins - beforeScroll.inFlightJoins)
         if let captured = await InteractionFrame.capture(window: window) {
             result.measurements["outliner_compositor_capture"] = (captured - scrollStarted) * 1000
         }

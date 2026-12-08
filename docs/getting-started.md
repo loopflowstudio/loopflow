@@ -39,8 +39,9 @@ stores. They create no `.lf/` files in your working directory. The agent
 receives instructions to run `git init`, make an initial commit, and step into
 managed Work when ready. These chats do not appear in Desktop, Mobile, or
 `lf session ls`, cannot be reattached later, and their spend does not enter
-usage rollups or `lf config`. Running `lf work` or `lf ws` outside Git prints a
-short reminder to run `git init`, `cd` into a repository, or use bare `lf`.
+usage rollups or `lf config`. `lf work ls` also works outside Git, printing your saved `My Work` tree.
+Running `lf ws` or repo-scoped `lf work` commands outside Git prints a short
+reminder to run `git init`, `cd` into a repository, or use bare `lf`.
 
 If you have more than one harness installed, save a default or an automatic
 failover order, or run bare `lf config` to inspect per-Skill spend and edit
@@ -57,7 +58,7 @@ Copy an error message to your clipboard and run one command:
 
 ```bash
 lf debug -c                     # pastes your clipboard, finds the cause, and fixes it
-lf --context debug -c           # preview what the agent would receive without launching
+lf --explain debug -c           # preview resolved Work, checkout, and agent without launching
 ```
 
 Loopflow assembles the operating contract, your working notes, and any extra
@@ -65,7 +66,6 @@ context you request:
 
 ```bash
 lf qa --docs 'docs/*.md'        # include files, globs, or directories
-lf qa --diff files              # include paths of files changed on this branch
 ```
 
 Try it on the demo repository:
@@ -195,12 +195,15 @@ first-time Desktop setup. An existing Loopflow.app updates with the CLI.
 
 | Flag | What it does |
 |---|---|
-| `-c` | Append clipboard contents to the prompt |
+| `--work SELECTOR` | Select Work by name, path, ID, or tracker identifier |
+| `--ws NAME` | Run in a managed Git worktree by name |
+| `-c, --clipboard` | Append clipboard contents to the prompt |
 | `--docs PATH,…` | Include files, globs, or directories |
-| `--diff files` / `--diff patch` | Reference changed file paths / raw diff |
-| `--context` | Preview assembled input without launching |
 | `-a HARNESS[:MODEL]` | Run on `claude`, `codex`, `opencode`, `pi`, or `agy` (Antigravity) |
 | `-i` / `-b` | Interactive / headless (waits until finished) |
+| `--browser on\|off` | Override browser integration for this launch |
+| `--explain` | Preview resolved Machine, Work, checkout, and Session without launching |
+| `--json` | Emit structured JSON matching the plain output |
 
 Next: [Work](work.md): parallel Tasks, steering, stacked PRs, team trackers,
 and Waves.

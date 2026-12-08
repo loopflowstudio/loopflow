@@ -57,13 +57,13 @@ lf open --machine code-1 --session session_4ab --tab  # a Session that exists on
 
 `lf open` always presents on the Machine you type it on. With `--tab`, Rex,
 cmux, Herdr, and tmux open a local tab that attaches to the conversation through
-this Machine's Loopflow server. `lf --machine code-1 open …` means the same as
-`lf open --machine code-1 …`.
+this Machine's Loopflow server. (Use `lf on code-1 …` to run a command on
+`code-1` itself rather than opening a view here.)
 
 The Task names its Machine, so `--work` needs no `--machine`. A checkout of the
 Task left on this Machine from before it moved is never opened in its place.
-Use `--machine` for a Session with no Task here, such as one started on a
-rental.
+Use `lf open --machine <machine> --session <id>` for a Session with no Task
+here, such as one started on a rental.
 
 | What happens | You see |
 |---|---|

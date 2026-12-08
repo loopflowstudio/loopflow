@@ -260,18 +260,20 @@ rental. See [Connect clients](server.md) for server lifecycle and phone access.
 ```bash
 lf machine add mini                              # register an SSH host; offers to install lf
 lf machine login codex mini                      # approve here; mini keeps its own login
-lf --machine mini task list                      # run any lf command on mini
+lf on mini work ls                               # run any lf command on mini
+lf on mini --repo api -b run API-12              # target a specific repository on mini
 lf work move LOO-12 --machine mini               # move a Task, its Session, and working notes to mini
 lf --work product config set machine.tasks mini               # default new Tasks in `product` to mini
 lf machine hub mini                              # exchange this Machine's plan with mini
 lf machine hub --clear                           # use this Machine as its own hub
 ```
 
-`--machine` runs the entire command on the target host in its saved repository.
-`lf open` is the exception: it always opens here and attaches to the
-conversation on the other Machine
+`lf on <machine> [--forward-agent] [--repo <name-or-path>] <cmd…>` runs the
+command on the target host in its saved repository (never silently moving a
+Session or Task across Machines). To open a local tab attached to a Session
+running on another Machine, use `lf open --machine <machine> --session <id>`
 ([Open a Task that runs on another Machine](workspaces.md#open-a-task-that-runs-on-another-machine)).
-A Task that runs on mini needs no `--machine` to inspect or edit its files:
+A Task that runs on mini needs no `lf on` to inspect or edit its files:
 `lf work files`, `file`, `changes`, `diff` and `save` read
 and write mini's checkout, and Desktop and the phone read its files, changes,
 shells and Sessions from mini through your local server. `lf work show` reads
@@ -313,7 +315,7 @@ lf machine end modal-1                                # copy records home and re
 ```
 
 ```text
-$ lf pool list
+$ lf pool ls
 lab
   mini · $0.00 · never expires · 1/3 slots · holds task_a1b2c3
 
@@ -331,7 +333,7 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
   in its own store.
 - Re-running `lf machine add` updates only the ownership flags you pass.
   `lf pool slots <machine> <N>` accepts any positive capacity and preserves
-  held Tasks. For multi-slot machines, `lf pool list` shows used and total
+  held Tasks. For multi-slot machines, `lf pool ls` shows used and total
   slots. Its JSON includes `ownership.slots` for every member.
 - When `lf run` takes up a Graph, an existing checkout
   supplies its Graph, Skills, and config, including `auto: on`. Before the
@@ -364,7 +366,7 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
   `--vcpus` and `--memory-gb`, so charges follow usage above that floor.
   Pass `--reserved` to pin floor equal to ceiling. Quotes, hourly limits,
   dollar caps, and timeouts still price the full ceiling; uptime-derived cost
-  in `lf ondemand list` and `lf machine end` is labeled as a ceiling estimate.
+  in `lf ondemand ls` and `lf machine end` is labeled as a ceiling estimate.
   In rental JSON, `ceiling_estimate_usd` gives that estimate. Rentals created
   before Modal limits were recorded keep their original `cost_usd`.
 - A rental receives the repository plan before it runs the Task. It can file
@@ -402,8 +404,8 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
   can lose notes still on the sandbox.
 - If the provider already ended the sandbox, `lf machine end modal-1` settles it
   without `--force` and brings its Tasks back to your Machine. Ended rentals
-  leave `lf machine list` and `lf machine status`; `lf machine status modal-1`
-  and `lf ondemand list` still show them.
+  leave `lf machine ls` and `lf machine status`; `lf machine status modal-1`
+  and `lf ondemand ls` still show them.
 
 ## Updates and scheduling
 

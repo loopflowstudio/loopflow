@@ -74,12 +74,12 @@ Machine.
 claude setup-token                                     # here: prints a long-lived token
 doppler secrets set CLAUDE_CODE_OAUTH_TOKEN > /dev/null  # paste it at the prompt
 lf set --global forward.env '[CLAUDE_CODE_OAUTH_TOKEN]'
-lf --machine mini -a claude implement
+lf on mini -a claude implement
 
 lf machine login codex mini
 #   Approve Codex for mini in Chrome (Work) with code ABCD-1234
 #   mini: Codex signed in (ChatGPT)
-lf --machine mini -a codex implement
+lf on mini -a codex implement
 ```
 
 **Claude.** Every remote launch sets `CLAUDE_CODE_OAUTH_TOKEN` on the

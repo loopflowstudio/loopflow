@@ -131,7 +131,7 @@ whenever you want.
 | Open a Task conversation here, or in a sibling tab | `lf open --work <ID>` |
 | Merge when checks pass, repairing CI failures automatically | `lf land` |
 | Check subtree spend for a Task or area | `lf work spend <ID>` |
-| Run Tasks on your own machine over SSH | `lf --machine mini -b run <ID>` |
+| Run Tasks on your own machine over SSH | `lf on mini -b run <ID>` |
 | Rent a machine from Daytona, Modal, RunPod, or AWS for one Task | `lf run <ID> --rent <template>` |
 | Keep your Machines' plans the same through your own hub Machine, which also talks to Linear or Asana | `lf machine hub mini` |
 | Record lessons on a repository, area, or Task and sync across Machines | `lf memory add "…"` |
@@ -190,7 +190,7 @@ promote it to stable, see the [release guide](release/README.md).
 
 ```bash
 uv run python scripts/install.py local       # build under local-bin/
-LF_HOME="$(mktemp -d)" local-bin/lf work list --json
+LF_HOME="$(mktemp -d)" local-bin/lf work ls --json
 ```
 
 ## License

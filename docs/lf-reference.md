@@ -1,56 +1,120 @@
 # lf command reference
 
 ```bash
-lf help --all
-lf help land
-lf session ls --json
-lf ws ls --json
-lf config --json
+lf help --all                                  # complete public command tree
+lf help --docs                                 # list embedded guides (`lf help <topic>` reads one)
+lf help land                                   # help for one command, Skill, Flow, or guide
+lf work ls                                     # open Work in this repo (`--all` or outside Git shows My Work)
+lf session show <session-id>                   # concise summary for a live, dormant, or finished Session
+lf on mini work ls --json                      # run any lf command on a saved remote Machine
 ```
 
 The command tree below is generated from the released `lf` binary when the
-website builds; run `lf help --all` for the exact same tree locally. The CLI is
-organized around four core nouns — `lf work`, `lf ws` (Workspaces), `lf flow` /
-`lf run`, and `lf session` — alongside `lf config`, `lf machine`, and unique
-top-level shortcuts (such as `lf land`, `lf sync`, `lf publish`, `lf steer`,
-and `lf open`). See [Get started](getting-started.md) for walkthrough examples.
+website builds; run `lf help --all` for the exact same tree locally (or
+`lf help --all --json` for the machine-readable schema). The CLI is organized
+around four core nouns — `lf work`, `lf ws` (Workspaces), `lf flow` / `lf run`,
+and `lf session` — alongside `lf skill`, `lf on`, `lf config`, `lf machine`,
+and unique top-level shortcuts (such as `lf land`, `lf sync`, `lf publish`,
+`lf steer`, and `lf open`). Every owner noun uses `ls` to list items. Internal
+plumbing commands stay hidden from `lf help` output. See
+[Get started](getting-started.md) for walkthrough examples.
 
-## Selection, output, and exit codes
+## Root flags, output, and exit codes
 
-- `--machine <label-or-id>` runs the command on a saved remote Machine;
-  `--repo <name-or-path>` overrides its saved repository; `--forward-agent`
-  opts into SSH agent forwarding.
-- `--work <selector>` selects Work by name, path, ID, or tracker identifier.
-  `--wt <name>` selects a Git worktree.
-- `-a <harness[:model]>` selects an explicit harness/model for the command.
-  Inside Git, headless launches without an explicit pin follow configured `agents`
-  failover. Outside Git, the selected harness runs directly and returns its own
-  exit status.
-- `--json` emits one JSON document; `--subscribe --json` streams NDJSON lines
-  until stdin closes. Diagnostics print to stderr.
-- Exit codes: `0` success, `1` operational failure, `2` syntax/lookup error,
-  `130` interrupted. `lf land --no-wait` exits `0` once auto-merge is armed,
-  before the PR merges.
+`lf` accepts 13 root flags across three groups:
 
-## Flows and Runs
+- **Select:**
+  - `--work <selector>` selects Work by name, path, ID, or tracker identifier.
+  - `--ws <name>` selects a managed Git worktree by name.
+  - `--cwd <path>` runs from the given directory.
+- **Launch:**
+  - `-a, --agent <harness[:model]>` selects an explicit harness/model for the command.
+    Inside Git, headless launches without an explicit pin follow configured `agents`
+    failover. Outside Git, the selected harness runs directly and returns its own
+    exit status.
+  - `-b, --batch` runs headless and exits when finished; `-i, --interactive` runs interactively.
+  - `--yolo` skips vendor permission prompts for this launch.
+  - `--browser <on|off>` overrides browser integration for this launch.
+  - `--docs <paths>` attaches extra files, globs, or directories to a launch.
+  - `-c, --clipboard` appends clipboard contents to a launch.
+- **Inspect:**
+  - `--json` is global and emits one JSON document matching the facts in plain text
+    (rejected on commands with no JSON output unless `--explain` is set).
+    `--subscribe --json` streams NDJSON lines until stdin closes. Diagnostics print to stderr.
+  - `--explain` previews the resolved Machine, repository, checkout, Work area,
+    Work, and Session without launching.
+  - `-v, --verbose` prints context accounting and diagnostic logs.
+
+Exit codes: `0` success, `1` operational failure, `2` syntax/lookup error,
+`130` interrupted. `lf land --no-wait` exits `0` once auto-merge is armed,
+before the PR merges.
+
+## Remote execution (`lf on`)
 
 ```bash
-lf flow list                                                  # list repo (.lf/flows/) and builtin Flows
-lf flow show code                                             # inspect a Flow definition
-lf flow customize feature                                     # copy builtin into .lf/flows/feature.yaml
+lf on mini work ls                                   # run in mini's saved repository
+lf on mini --repo api -b run API-12                  # target a specific repo on mini
+lf on mini --forward-agent land                      # opt in to SSH agent forwarding
+lf on mini session show session_675c                 # inspect a Session resident on mini
+```
+
+`lf on <machine> [--forward-agent] [--repo <name-or-path>] <cmd…>` is the
+unified boundary for running a command on a saved Machine. Work-addressed
+commands (such as `lf work show`, `lf steer`, `lf run answer --work`, and
+`lf open --work`) still route to their owning Machine automatically without
+`lf on`. Targeting the local Machine executes locally (resolving `--repo` if
+given). `lf on` never silently moves a Session or Task across Machines.
+
+## Discovery, Skills, and Flows
+
+```bash
+lf help --docs                                       # list embedded guides
+lf help orchestration                                # read an embedded guide (use --docs to disambiguate)
+lf help work --docs                                  # read the Work guide instead of `lf work` command help
+lf skill ls                                          # list repository, personal, and builtin Skills
+lf skill show qa                                     # inspect resolved source and instructions
+lf skill customize qa [--full]                       # extend (or copy with --full) into .lf/skills/
+lf skill run qa "focus on retries"                   # run a Skill explicitly (bare `lf qa` also works)
+lf flow ls                                           # list repository (.lf/flows/) and builtin Flows
+lf flow show code                                    # inspect a Flow definition
+lf flow customize feature                            # copy builtin into .lf/flows/feature.yaml
+lf flow run code                                     # run a Flow explicitly (bare `lf code` also works)
+```
+
+`lf skill` and `lf flow` share the exact same four verbs (`ls`, `show`,
+`customize`, `run`); bare `lf <name> [message]` still runs any Skill or Flow
+directly.
+
+## Runs and read parity
+
+```bash
 lf run EXP-12 pursue                                          # admit a named Flow Run
 lf run EXP-12 --flow .lf/scratch/flow.yaml --request-id r1    # admit an ephemeral Flow Run
 lf run ls EXP-12                                              # list Runs for EXP-12
-lf run status RUN_ID --json                                   # inspect one Run
+lf run show RUN_ID                                            # inspect one Run, including step session_id, exit_code, and error (`status` also works)
+lf run show RUN_ID --json                                     # same Run and step failure fields as JSON
 lf run answer STEP_ID --generation 1 continue [--work EXP-12] # answer a parked checkpoint
 lf run pause EXP-12                                           # pause the Run and keep the conversation open
 lf run pause --stop EXP-12                                    # stop the current Run
 lf run EXP-12                                                 # continue the primary Run
-lf run standalone pursue                                     # run a Flow beside any primary Run
-lf run continue PROCESS_ID                                   # continue a parked standalone Run
+lf run standalone pursue                                      # run a Flow beside any primary Run
+lf run continue PROCESS_ID                                    # continue a parked standalone Run
 ```
+
+Read commands print concise plain text by default and carry the same facts in `--json`:
+
+- `lf work ls` prints the repository Work tree inside Git (honoring `--depth`)
+  and prints the saved `My Work` tree with `--all` or outside Git (no `git init`
+  needed; `--json` returns `WorkList`).
+- `lf work show <work>` includes active local execution (`execution`) in both
+  plain text and `--json`, and distinguishes remote-owned Work from unstarted
+  local Work.
+- `lf session show <id>` prints a plain summary for live, dormant, and
+  finished Sessions (or `SessionCard` with `--json`).
+- `lf run show <run-id>` (and `lf run status <run-id>`) surfaces each step's
+  `session_id`, `exit_code`, and `error` in both plain text and `--json`.
 
 Each admission creates a Run recording its frozen Flow definition, steps,
 attempts, exit codes, and errors. A stopped or failed Run is history and never
-resumes in place: inspect it with `lf run status <run-id>`, fix the cause, and
+resumes in place: inspect it with `lf run show <run-id>`, fix the cause, and
 run `lf run <work>` to continue from the step it stopped on.

@@ -1062,6 +1062,92 @@ fn public_commands_save_steers_without_launching_providers() {
     assert_eq!(provider_count, 0);
 }
 
+#[test]
+fn work_steers_open_only_watched_manual_conversations() {
+    for mode in ["closed child", "auto", "watched manual"] {
+        let task = InteractiveTask::new();
+        let home = task.home.path();
+        fs::write(
+            home.join("bin/claude"),
+            r#"#!/usr/bin/python3
+import json, os, pathlib, subprocess, sys
+if '--version' in sys.argv:
+    print('2.1.302')
+    sys.exit(0)
+if sys.argv[1:3] == ['auth', 'status']:
+    print('{"loggedIn":true}')
+    sys.exit(0)
+home = pathlib.Path(os.environ['LF_HOME'])
+opening = sys.stdin.read()
+with open(home / 'first-input', 'a') as out:
+    settings = json.load(open(sys.argv[sys.argv.index('--settings') + 1]))
+    thread = sys.argv[sys.argv.index('--session-id') + 1]
+    event = dict(session_id=thread, hook_event_name='SessionStart', source='startup')
+    hook = settings['hooks']['SessionStart'][0]['hooks'][0]['command']
+    startup = subprocess.check_output(hook, shell=True, input=json.dumps(event).encode()).decode()
+    out.write(opening + startup + '\n--launch--\n')
+"#,
+        )
+        .unwrap();
+        let (session, _) = task.prepared(&["-a", "claude", "resume", "INF-123"]);
+        let path = format!("{}:/usr/bin:/bin", home.join("bin").display());
+        let _server = MachineServer::start_with_path(env!("CARGO_BIN_EXE_lf"), home, &path);
+        let run = |args: &[&str]| {
+            let output = task.run(args);
+            assert!(output.status.success(), "{mode} {args:?}: {output:?}");
+            String::from_utf8(output.stdout).unwrap()
+        };
+        let conn = rusqlite::Connection::open(home.join("loopflow.db")).unwrap();
+        conn.busy_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+        if mode == "closed child" {
+            let parent = loopflow_model::durable::TaskId::new();
+            conn.execute_batch(&format!(
+                "INSERT INTO tasks(id,issue_identifier,created_at,repository_id)
+                 SELECT '{parent}','P-1',1,repository_id FROM tasks WHERE issue_identifier='INF-123';
+                 UPDATE tasks SET parent_task_id='{parent}' WHERE issue_identifier='INF-123';
+                 INSERT INTO agent_sessions(id,title,title_source,created_at,cwd,interactive,input_published)
+                 VALUES('parent-session','Parent','human',1,'/',1,0);
+                 INSERT INTO task_primary_sessions(task_id,session_id) VALUES('{parent}','parent-session');
+                 INSERT INTO work_local(work_id,open_at) VALUES('{parent}',1);"
+            )).unwrap();
+        } else {
+            run(&["work", "open", "INF-123"]);
+        }
+        if mode == "auto" {
+            // The CLI also starts a Run; isolate the auto mark before any admission.
+            conn.execute_batch(
+                "INSERT INTO task_auto(task_id,state,set_at,set_by)
+                 SELECT id,'on',unixepoch(),'{\"kind\":\"person\"}'
+                 FROM tasks WHERE issue_identifier='INF-123';",
+            )
+            .unwrap();
+        }
+
+        let receipt = run(&["steer", "INF-123", "WORK_DIRECTION", "--json"]);
+        if mode != "watched manual" {
+            let receipt: serde_json::Value = serde_json::from_str(&receipt).unwrap();
+            let line = receipt["delivery"]["sessions"][0]["sentence"]
+                .as_str()
+                .unwrap();
+            assert!(
+                line.ends_with("will read it the next time it runs"),
+                "{mode}: {receipt}"
+            );
+            assert!(
+                !home.join("first-input").exists(),
+                "{mode} started a provider"
+            );
+            run(&["steer", &session, "EXPLICIT_MESSAGE"]);
+        }
+        let given = support::first_inputs(home, 1);
+        assert!(given.contains("WORK_DIRECTION"), "{mode}: {given}");
+        if mode != "watched manual" {
+            assert!(given.contains("EXPLICIT_MESSAGE"), "{mode}: {given}");
+        }
+    }
+}
+
 /// A steer naming a stopped conversation returns at once; the Machine server
 /// starts the conversation in a held terminal, which takes the steer as its
 /// first input. Steers saved while no server runs start it once, together,

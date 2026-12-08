@@ -5,6 +5,16 @@ use rusqlite::{params, Connection, OptionalExtension};
 use super::SqliteStore;
 use crate::StoreResult;
 
+pub(super) fn work_watched_sql(work: &str) -> String {
+    format!("EXISTS(SELECT 1 FROM work_local l WHERE l.work_id={work} AND l.open_at IS NOT NULL)")
+}
+
+pub(super) fn work_auto_sql(work: &str) -> String {
+    format!(
+        "EXISTS(SELECT 1 FROM task_auto auto_mark WHERE auto_mark.task_id={work} AND auto_mark.state='on')"
+    )
+}
+
 impl SqliteStore {
     pub fn set_work_open(&self, work: &WorkId, open: bool) -> StoreResult<Option<i64>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");

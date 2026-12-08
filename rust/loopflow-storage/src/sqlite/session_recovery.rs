@@ -1,4 +1,4 @@
-//! Started primary conversations of open Tasks checked out here, for the server's
+//! Started primary conversations of recoverable Tasks checked out here, for the server's
 //! recovery pass to start again, and the counters it keeps on them.
 
 use loopflow_model::durable::TaskId;
@@ -12,7 +12,7 @@ use crate::StoreResult;
 /// continues.
 pub const CONVERSATION_STARTS: u32 = 5;
 
-/// The primary conversation of an open Task checked out on this Machine, with
+/// The primary conversation of a recoverable Task checked out on this Machine, with
 /// what decides whether the server starts it. Recovery launches it in the
 /// Session's own directory.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,21 +35,22 @@ pub struct TaskConversation {
     pub last_started_at: Option<i64>,
 }
 
-/// SQL: Session row `s` is the primary conversation of open Task `t` checked
-/// out on this Machine. The recovery pass lists these rows and a Session's
-/// summary asks it of one, so both read one definition.
+/// SQL: Session row `s` is the primary conversation of an unfinished Task `t`
+/// checked out here that is neither on auto nor conducted by a watched ancestor.
 pub(super) fn task_conversation_here_sql(s: &str, t: &str) -> String {
     format!(
         "({open} AND EXISTS(SELECT 1 FROM workspaces pc WHERE pc.work_id={t}.id AND pc.ended_at IS NULL)
           AND EXISTS(SELECT 1 FROM task_primary_sessions tp WHERE tp.session_id={s}.id AND tp.task_id={t}.id)
           AND {s}.completed_at IS NULL AND {s}.interactive=1
-          AND {s}.moved_to_machine_id IS NULL)",
+          AND {s}.moved_to_machine_id IS NULL AND NOT {auto} AND {conductor} IS NULL)",
         open = super::durable::task_open_sql(t),
+        auto = super::work_local::work_auto_sql(&format!("{t}.id")),
+        conductor = super::runs::checkpoint_session_sql(&format!("{t}.id")),
     )
 }
 
 impl SqliteStore {
-    /// Started primary conversations of open Tasks checked out on this
+    /// Started primary conversations of recoverable Tasks checked out on this
     /// Machine, most recently active Task first.
     pub fn task_conversations_here(&self) -> StoreResult<Vec<TaskConversation>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
@@ -201,6 +202,37 @@ mod tests {
         });
         let scans = growing_scans(&store, &traced);
         assert!(scans.is_empty(), "{}", scans.join("\n"));
+
+        let parent = store
+            .test_session("parent-session", &crate::session_record::new_artifact_key())
+            .id;
+        let exec = |sql: &str| store.conn.lock().unwrap().execute_batch(sql).unwrap();
+        exec(&format!(
+            "INSERT INTO tasks(id,issue_identifier,created_at) VALUES('parent','T-2',1);
+             UPDATE tasks SET parent_task_id='parent' WHERE id='{task}';
+             UPDATE agent_sessions SET interactive=1 WHERE id='{parent}';
+             INSERT INTO task_primary_sessions(task_id,session_id) VALUES('parent','{parent}');
+             INSERT INTO work_local(work_id,open_at) VALUES('parent',1);"
+        ));
+        let is_recoverable = |expected| {
+            assert_eq!(
+                store.task_conversations_here().unwrap().len(),
+                usize::from(expected)
+            );
+            assert_eq!(summary_checked_out_here(session.as_str()), expected);
+        };
+        is_recoverable(false);
+        exec(&format!(
+            "INSERT INTO work_local(work_id,open_at) VALUES('{task}',1);"
+        ));
+        is_recoverable(true);
+        exec(&format!(
+            "INSERT INTO task_auto(task_id,state,set_at,set_by)
+             VALUES('{task}','on',2,'{{\"kind\":\"person\"}}');"
+        ));
+        is_recoverable(false);
+        exec("UPDATE task_auto SET state='off';");
+        is_recoverable(true);
 
         // Ending the local checkout excludes the Task on both paths.
         store

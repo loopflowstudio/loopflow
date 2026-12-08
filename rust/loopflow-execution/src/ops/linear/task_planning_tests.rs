@@ -1499,6 +1499,11 @@ fn owned_tracker_checks_deliver_a_late_comment_to_worker_and_primary_once() {
                 [task.id.as_str()],
             )
             .unwrap();
+            conn.execute(
+                "INSERT INTO work_local(work_id,open_at) VALUES(?1,unixepoch())",
+                [task.id.as_str()],
+            )
+            .unwrap();
             db.read_steer_wakes().unwrap();
             let marker = loopflow_storage::steer_markers::task_marker(
                 fixture.directory.path(),

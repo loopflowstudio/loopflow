@@ -163,8 +163,6 @@ pub struct SessionSteerPage {
 pub struct SteerRecipient {
     pub session: loopflow_model::id::LfSessionId,
     pub interactive: bool,
-    /// An AgentProcess has been recorded for this Session.
-    pub opened: bool,
     pub identity: Option<(u32, i64)>,
     pub idle: bool,
     pub chat: bool,
@@ -173,7 +171,9 @@ pub struct SteerRecipient {
     pub addressed: bool,
     /// The Session is the primary conversation of the steer's Task.
     pub task_conversation: bool,
+    pub can_start: bool,
     pub queued_start: bool,
+    pub can_wake: bool,
     pub claimed: bool,
     pub delivered: bool,
     pub finished_batch: bool,

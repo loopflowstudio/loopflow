@@ -554,26 +554,33 @@ fn stop_id(step: &str) -> StopId {
 /// An open Work's checkpoint is the person's. A closed Work's goes to the
 /// nearest open ancestor's live Session on this Machine, or else the person:
 /// an ancestor Session elsewhere is not visible here, so it errs toward asking.
-fn addressee_in(conn: &Connection, work: &TaskId) -> StoreResult<CheckpointParty> {
-    let session: Option<Option<String>> = conn
-        .prepare_cached(
-            "WITH RECURSIVE up(id,depth) AS (
-                 SELECT parent_task_id,1 FROM tasks WHERE id=?1 AND parent_task_id IS NOT NULL
-                 UNION SELECT t.parent_task_id,up.depth+1 FROM up JOIN tasks t ON t.id=up.id
-                 WHERE t.parent_task_id IS NOT NULL AND up.depth<64
+/// A checkpoint's conductor, also used to keep that checkpoint out of the
+/// child's primary conversation. SQL NULL means the checkpoint is for a person.
+pub(super) fn checkpoint_session_sql(work: &str) -> String {
+    format!(
+        "(CASE WHEN NOT {watched} THEN (
+             WITH RECURSIVE up(id,depth) AS (
+                 SELECT parent_task_id,1 FROM tasks WHERE id={work} AND parent_task_id IS NOT NULL
+                 UNION SELECT ancestor.parent_task_id,up.depth+1
+                 FROM up JOIN tasks ancestor ON ancestor.id=up.id
+                 WHERE ancestor.parent_task_id IS NOT NULL AND up.depth<64
              )
-             SELECT CASE WHEN EXISTS(SELECT 1 FROM work_local WHERE work_id=?1 AND open_at IS NOT NULL)
-                 THEN NULL ELSE (
-                 SELECT s.id FROM up
-                 JOIN work_local l ON l.work_id=up.id AND l.open_at IS NOT NULL
-                 JOIN task_primary_sessions p ON p.task_id=up.id
-                 JOIN agent_sessions s ON s.id=p.session_id
-                 WHERE s.interactive=1 AND s.completed_at IS NULL AND s.moved_to_machine_id IS NULL
-                 ORDER BY up.depth LIMIT 1) END",
-        )?
-        .query_row(params![work.as_str()], |row| row.get(0))
-        .optional()?;
-    Ok(match session.flatten() {
+                 SELECT conductor.id FROM up
+                 JOIN work_local watch ON watch.work_id=up.id AND watch.open_at IS NOT NULL
+                 JOIN task_primary_sessions primary_session ON primary_session.task_id=up.id
+                 JOIN agent_sessions conductor ON conductor.id=primary_session.session_id
+                 WHERE conductor.interactive=1 AND conductor.completed_at IS NULL
+                   AND conductor.moved_to_machine_id IS NULL
+                 ORDER BY up.depth LIMIT 1) END)",
+        watched = super::work_local::work_watched_sql(work),
+    )
+}
+
+fn addressee_in(conn: &Connection, work: &TaskId) -> StoreResult<CheckpointParty> {
+    let session: Option<String> = conn
+        .prepare_cached(&format!("SELECT {}", checkpoint_session_sql("?1")))?
+        .query_row([work.as_str()], |row| row.get(0))?;
+    Ok(match session {
         Some(session_id) => CheckpointParty::Session {
             session_id: LfSessionId::from(session_id),
         },

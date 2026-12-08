@@ -6,6 +6,7 @@ use loopflow_model::id::SteerId;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
 use super::sessions::SESSION_GRAPH;
+use super::work_local::{work_auto_sql, work_watched_sql};
 use super::SqliteStore;
 use crate::process::SessionAttachment;
 use crate::steer::{
@@ -568,20 +569,21 @@ fn scopes(filter: &str) -> String {
         AND ({SHARED_SOURCE}
          OR ((SELECT interactive FROM agent_sessions WHERE id=?1)
              AND p.source NOT LIKE 'update:'||?1||':%'))
-        AND (p.source NOT LIKE 'breakpoint:%' OR p.revision=(
+        AND (p.source NOT LIKE 'breakpoint:%' OR ({conductor} IS NULL AND p.revision=(
             SELECT json_extract(g.checkpoint,'$.id') FROM task_primary_sessions tp
             JOIN primary_runs g ON g.task_id=tp.task_id
             JOIN tasks t ON t.id=tp.task_id
             JOIN agent_sessions s ON s.id=tp.session_id
             WHERE tp.task_id=p.task_id AND tp.session_id=?1 AND s.interactive=1
-            AND s.completed_at IS NULL AND s.moved_to_machine_id IS NULL AND {open}))
+            AND s.completed_at IS NULL AND s.moved_to_machine_id IS NULL AND {open})))
         -- A steer saved before this Session started and already read by
         -- another Session of its kind was read there (`read_by_kind!`).
         AND (p.session_id=?1 OR p.created_at>=(SELECT created_at FROM agent_sessions WHERE id=?1)
          OR NOT {READ_BY_ITS_KIND})
         )",
         super::task_work::counts_for_task("s"),
-        open = super::durable::task_open_sql("t")
+        open = super::durable::task_open_sql("t"),
+        conductor = super::runs::checkpoint_session_sql("p.task_id"),
     )
 }
 
@@ -614,7 +616,21 @@ const PASSIVE_UPDATE: &str = "p.source LIKE 'update:%'";
 
 fn waking(named: bool) -> String {
     let pending = if named { naming() } else { unread() };
-    format!("{pending} AND {WAKE_DELIVERABLE} AND NOT ({PASSIVE_UPDATE})")
+    format!("{pending} AND {}", can_wake())
+}
+
+fn can_wake() -> String {
+    // A checkpoint whose conductor is the parent is already excluded by scopes.
+    // Scope still includes Task directions for the next turn when wake is off.
+    format!(
+        "({WAKE_DELIVERABLE} AND NOT ({PASSIVE_UPDATE}) AND CASE
+            WHEN p.task_id IS NOT NULL AND {SHARED_SOURCE}
+                THEN NOT {auto} AND {conductor} IS NULL
+            WHEN p.source LIKE 'breakpoint:%' THEN NOT {auto}
+            ELSE 1 END)",
+        auto = work_auto_sql("p.task_id"),
+        conductor = super::runs::checkpoint_session_sql("p.task_id"),
+    )
 }
 
 const ADDRESSES_SESSION: &str = "p.session_id=?1";
@@ -643,16 +659,40 @@ macro_rules! read_by_kind {
 /// The steer is shared with workers as well as interactive conversations.
 const SHARED_SOURCE: &str = "(p.source NOT LIKE 'update:%' AND p.source NOT LIKE 'notice:%'
     AND p.source NOT LIKE 'breakpoint:%')";
-// A direction can open an untouched primary when the Task has no Run to
-// read it. The primary's carrier also covers startup before a Graph registers.
+// A Task direction may open a watched manual primary only when no Run is
+// carrying it. The carrier covers startup before a Graph registers.
+// Checkpoint reviews can reopen a conversation that has already run, if the
+// review belongs to it (scopes) and the Task isn't held or on auto.
 fn can_start() -> String {
     format!(
-        "(s.interactive=1 AND {WAKE_DELIVERABLE} AND NOT ({PASSIVE_UPDATE}) AND
-          (s.agent_process_id IS NOT NULL OR p.session_id=s.id OR ({SHARED_SOURCE}
-              AND NOT EXISTS(SELECT 1 FROM primary_runs g
-                WHERE g.task_id=p.task_id AND g.run_pid IS NOT NULL)
-              AND NOT EXISTS(SELECT 1 FROM run_attempts g INDEXED BY run_attempts_unended
-                WHERE g.ended_at IS NULL AND g.task_id=p.task_id AND g.parked IS NULL))))"
+        "(s.interactive=1 AND {WAKE_DELIVERABLE} AND NOT ({PASSIVE_UPDATE})
+          AND (p.session_id=s.id OR
+          (p.task_id=(SELECT task_id FROM task_primary_sessions WHERE session_id=s.id)
+           AND NOT {auto}
+           AND (({SHARED_SOURCE} AND {watched}
+                 AND NOT EXISTS(SELECT 1 FROM primary_runs g
+                   WHERE g.task_id=p.task_id AND g.run_pid IS NOT NULL)
+                 AND NOT EXISTS(SELECT 1 FROM run_attempts g INDEXED BY run_attempts_unended
+                   WHERE g.ended_at IS NULL AND g.task_id=p.task_id AND g.parked IS NULL))
+                OR (p.source LIKE 'breakpoint:%' AND s.agent_process_id IS NOT NULL)))))",
+        auto = work_auto_sql("p.task_id"),
+        watched = work_watched_sql("p.task_id"),
+    )
+}
+
+// In a pending page an eligible new steer wins over one the watcher has seen.
+fn start_priority() -> String {
+    format!(
+        "CASE WHEN {} THEN 1+({NEW_TO_WATCHER}) ELSE 0 END",
+        can_start()
+    )
+}
+
+fn recipient_can_wake() -> String {
+    format!(
+        "({} AND (s.held_terminal_id IS NOT NULL OR COALESCE({},0)))",
+        can_wake(),
+        names_session(),
     )
 }
 
@@ -673,7 +713,7 @@ const PENDING_RECEIPTS: &str = "FROM applicable a
 
 fn reader_columns() -> String {
     format!(
-        "s.id,s.interactive,s.agent_process_id IS NOT NULL AS opened,
+        "s.id,s.interactive,
         CASE WHEN s.agent_ended_at IS NULL THEN s.agent_pid END AS pid,s.agent_os_started_at,
         s.start_failure,s.held_terminal_id IS NULL AS chat,s.title,s.skill,
         COALESCE({IDLE_ACTIVITY},0) AS idle,{SESSION_GRAPH} IS NOT NULL AS graph_step,
@@ -684,10 +724,10 @@ fn reader_columns() -> String {
 fn read_recipient(row: &rusqlite::Row<'_>) -> rusqlite::Result<SteerRecipient> {
     let interactive = row.get("interactive")?;
     let graph_step = row.get("graph_step")?;
+    let start = row.get::<_, u32>("start_priority")?;
     Ok(SteerRecipient {
         session: row.get("id")?,
         interactive,
-        opened: row.get("opened")?,
         identity: row
             .get::<_, Option<u32>>("pid")?
             .zip(row.get("agent_os_started_at")?),
@@ -702,7 +742,9 @@ fn read_recipient(row: &rusqlite::Row<'_>) -> rusqlite::Result<SteerRecipient> {
         task_conversation: row.get("task_conversation")?,
         claimed: row.get("claimed")?,
         delivered: row.get("delivered")?,
-        queued_start: row.get("queued_start")?,
+        can_start: start > 0,
+        queued_start: start > 1,
+        can_wake: row.get("can_wake")?,
         starting_step: None,
     })
 }
@@ -1045,15 +1087,15 @@ fn recipients_in(read: &Connection, steer: &SteerId) -> StoreResult<SteerRecipie
                 COALESCE({TASK_CONVERSATION},0) AS task_conversation,
                 COALESCE(d.claimed_at>unixepoch()-{CLAIM_SECS},0) AS claimed,
                 d.delivered_at IS NOT NULL AS delivered,
-                COALESCE({named} AND {can_start} AND {NEW_TO_WATCHER},0) AS queued_start
+                {start_priority} AS start_priority, {can_wake} AS can_wake
              FROM agent_sessions s JOIN steers p ON p.id=?2
              {READER_ACTIVITY}
              LEFT JOIN steer_delivered d ON d.session_id=s.id AND d.steer_id=p.id
              WHERE s.id=?1 AND (EXISTS(SELECT 1 FROM applicable) OR d.delivered_at IS NOT NULL)",
         scopes("p.id=?2 AND"),
         columns = reader_columns(),
-        can_start = can_start(),
-        named = names_session()
+        start_priority = start_priority(),
+        can_wake = recipient_can_wake(),
     ))?;
     let mut readers = Vec::new();
     for (session, starting_step) in sessions {
@@ -1084,15 +1126,16 @@ impl SqliteStore {
                 SELECT COALESCE(MAX({ADDRESSES_SESSION}),0) AS addressed,
                        COALESCE(MAX({TASK_CONVERSATION}),0) AS task_conversation,
                        COALESCE(MAX(d.claimed_at>unixepoch()-{CLAIM_SECS}),0) AS claimed,
-                       COALESCE(MAX({named} AND {can_start} AND {NEW_TO_WATCHER}),0) AS queued_start
+                       COALESCE(MAX({start_priority}),0) AS start_priority,
+                       COALESCE(MAX({can_wake}),0) AS can_wake
                 {PENDING_RECEIPTS} JOIN steers p ON p.id=a.id
                 JOIN agent_sessions s ON s.id=?1 WHERE d.delivered_at IS NULL
              )
              SELECT {columns}, waiting.*, 0 AS delivered
              FROM agent_sessions s {READER_ACTIVITY} CROSS JOIN waiting WHERE s.id=?1",
             scopes(""),
-            can_start = can_start(),
-            named = names_session(),
+            start_priority = start_priority(),
+            can_wake = recipient_can_wake(),
             columns = reader_columns()
         ))?;
         Ok(stmt.query_row([session], read_recipient)?)

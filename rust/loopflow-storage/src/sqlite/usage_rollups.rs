@@ -136,7 +136,9 @@ const HISTORY_COUNTS: &str = "COUNT(*),COUNT(t.cost_usd),
     COUNT(t.routed_agent),COUNT(CASE WHEN t.routed_agent IS NOT NULL THEN t.fallback_reason END)";
 
 // Both readers use the same keys, including attribution from older turns.
-const HISTORY_KEY: &str = "date(t.started_at,'unixepoch'),
+const HISTORY_KEY: &str = "date(COALESCE(t.started_at,
+    CASE WHEN t.captured_event IS NULL AND t.lf_process_id IS NULL
+         THEN COALESCE(t.usage_at,t.ended_at) END),'unixepoch') AS day,
     COALESCE(t.task_id,t.wave_id,r.id,''),
     COALESCE(t.skill,''),
     CASE WHEN NULLIF(t.provider,'') IS NULL THEN ''
@@ -175,8 +177,7 @@ fn derive(
     let mut query = conn.prepare(&format!(
         "SELECT {HISTORY_KEY},{HISTORY_COUNTS}
          FROM {HISTORY_SOURCE}
-         WHERE t.started_at IS NOT NULL AND date(t.started_at,'unixepoch') IS NOT NULL
-         GROUP BY 1,2,3,4"
+         GROUP BY 1,2,3,4 HAVING day IS NOT NULL"
     ))?;
     let rows = query.query_map([], |row| {
         Ok((history_key(row, machine)?, read_state(row, 4)?))

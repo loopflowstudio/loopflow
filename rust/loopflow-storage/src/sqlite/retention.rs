@@ -62,6 +62,7 @@ pub fn prune(
     let mut forgotten_history = forget_unread_rows(&conn, cutoff)?;
     let moved_observations = move_observations(&conn, &history)?;
     let converted_turns = super::turns::convert_turn_rows(database)?;
+    super::turns::backfill_transcript_origins(&history)?;
     forgotten_history += forget_old_history(&history, database, cutoff)?;
     Ok(RetentionReport {
         ended_owners,

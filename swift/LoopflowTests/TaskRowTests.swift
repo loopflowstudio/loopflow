@@ -232,18 +232,6 @@ struct TaskRowTests {
         #expect(registry.selectedWork == key)
     }
 
-    @Test("Headers name known providers and leave arbitrary shell titles as context")
-    func programHeaders() {
-        let codex = PaneProgramHeading(provider: "codex", title: "Review sidebar", directory: "/src/loopflow", fallback: "Session")
-        #expect(codex.name == "Codex")
-        #expect(codex.context == "Review sidebar · loopflow")
-        #expect(codex.detail.contains("/src/loopflow"))
-        #expect(PaneProgramHeading(provider: "claude", title: "Review", directory: nil, fallback: "Session").name == "Claude")
-        let shell = PaneProgramHeading(provider: nil, title: "vim notes.md", directory: "/src/loopflow", fallback: "Shell")
-        #expect(shell.name == "Shell")
-        #expect(shell.context == "vim notes.md · loopflow")
-    }
-
     private func row(_ task: RoadmapTask, status: SessionProgramStatus) -> TaskRow<TaskRowSlotHint> {
         TaskRow(id: task.id, presentation: .init(title: task.task.title, identifier: task.task.identifier, context: nil),
                 task: task, status: status)

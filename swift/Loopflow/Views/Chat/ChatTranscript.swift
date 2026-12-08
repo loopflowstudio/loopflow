@@ -14,14 +14,6 @@ public struct ChatTranscript: Equatable, Sendable {
         self.turns = turns
     }
 
-    var emptyTitle: String? {
-        switch source {
-        case .noConversation: "No conversation yet"
-        case .read where turns.isEmpty: "No messages yet"
-        default: nil
-        }
-    }
-
     /// The bounded suffix after an exact key, or nil when the window doesn't
     /// contain that key. An empty suffix is evidence that nothing was appended.
     func turns(after key: ChatItemKey) -> [(state: ChatTurn.State, items: ArraySlice<ChatItem>)]? {
@@ -129,8 +121,22 @@ public struct ChatText: Equatable, Sendable {
     }
 }
 
-public enum ChatDensity: String, CaseIterable, Sendable {
-    case all = "All"
-    case compact = "Compact"
-    case zen = "Zen"
+public enum ChatActivity: String, CaseIterable, Sendable {
+    case grouped = "Grouped"
+    case full = "Full"
+    case essential = "Essential"
+}
+
+public extension UserDefaults {
+    static let chatActivityKey = "chatActivity"
+
+    func cycleChatActivity() {
+        let current = string(forKey: Self.chatActivityKey).flatMap(ChatActivity.init(rawValue:)) ?? .grouped
+        let next: ChatActivity = switch current {
+        case .grouped: .full
+        case .full: .essential
+        case .essential: .grouped
+        }
+        set(next.rawValue, forKey: Self.chatActivityKey)
+    }
 }

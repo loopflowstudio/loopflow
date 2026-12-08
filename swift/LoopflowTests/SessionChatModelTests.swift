@@ -83,7 +83,7 @@ struct SessionChatModelTests {
         #expect(incomplete.durationLabel == nil)
     }
 
-    @Test func densityDoesNotHideFailuresOrOmittedRecords() {
+    @Test func activityDoesNotHideFailuresOrOmittedRecords() {
         let items = [
             item(1, .request(from: .person, body: ChatText("review it"))),
             item(2, .thought(body: ChatText("thinking"))),
@@ -94,11 +94,11 @@ struct SessionChatModelTests {
         ]
         let model = SessionChatModel()
         model.apply(.available(transcript([turn(items)])))
-        #expect(model.density == .compact)
+        #expect(model.activity == .grouped)
         #expect(model.timeline.rows.map(\.id) == [1, 2, 5, 6, 7, 8, 9, 10].map { .item(key($0)) })
-        model.density = .zen
+        model.activity = .essential
         #expect(model.timeline.rows.map(\.id) == [1, 5, 7, 8, 9, 10].map { .item(key($0)) })
-        model.density = .all
+        model.activity = .full
         #expect(model.timeline.rows.map(\.id) == items.map { .item($0.key) })
         #expect(model.reading.value?.turns.first?.items == items)
     }
@@ -149,7 +149,7 @@ struct SessionChatModelTests {
         // Reused provider locator, different part of the same record.
         let reply = ChatItem(key: key(2, part: 1), content: .message(body: ChatText("Hello")))
         model.apply(.available(transcript([turn([tool(1, .reads), resolved, reply])])))
-        model.density = .zen
+        model.activity = .essential
         #expect(model.unreadCount == 1)
         #expect(model.latestLabel == "Latest (1 new)")
 
@@ -295,13 +295,6 @@ struct SessionChatModelTests {
         }
         #expect(model.submissions.first?.state == .saved(receipt))
         #expect(model.draft == "keep this draft")
-    }
-
-    @Test func sourceAbsenceDoesNotConfuseEmptyHistoryWithMissingText() {
-        #expect(ChatTranscript(source: .noConversation).emptyTitle == "No conversation yet")
-        #expect(ChatTranscript(source: .read).emptyTitle == "No messages yet")
-        #expect(ChatTranscript(source: .factsOnly(reason: "expired", turnCount: 7)).emptyTitle == nil)
-        #expect(ChatTranscript(source: .unreadable(reason: "SQLite busy")).emptyTitle == nil)
     }
 
     @Test func recallsTheLastWholePersonPromptOnlyIntoAnEmptyDraft() {
@@ -461,7 +454,7 @@ struct SessionChatModelTests {
         let model = SessionChatModel()
         model.apply(.available(transcript([turn([manual, read, thought])])))
         guard case .work(let burst) = model.timeline.rows[1].content else {
-            Issue.record("Expected a compact read burst")
+            Issue.record("Expected a grouped read burst")
             return
         }
         model.toggleExpanded(manual.key)
@@ -490,7 +483,7 @@ struct SessionChatModelTests {
     @Test func findOnlyClaimsAbsenceWhenTheWindowIsComplete() async {
         let model = SessionChatModel()
         let hidden = item(1, .thought(body: ChatText("needle")))
-        model.density = .zen
+        model.activity = .essential
         model.apply(.available(transcript([turn([hidden])])))
         model.openFind()
         model.queryFind("needle")

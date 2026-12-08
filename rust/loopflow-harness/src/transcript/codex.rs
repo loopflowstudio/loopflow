@@ -193,8 +193,8 @@ fn item(turns: &mut Turns, row: &Value) {
         Some("custom_tool_call") => {
             let input = item["input"].as_str().unwrap_or_default();
             let name = item["name"].as_str();
-            // Code mode routes every call through `exec`; a script that applies a
-            // patch changes files, so Zen must not hide it.
+            // Code mode routes every call through `exec`. A script that applies a
+            // patch changes files and stays visible in Essential activity.
             let effect = if name == Some("exec") && input.contains("tools.apply_patch") {
                 TranscriptToolEffect::Edits
             } else {

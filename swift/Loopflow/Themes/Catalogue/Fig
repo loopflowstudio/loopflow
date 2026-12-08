@@ -23,6 +23,7 @@ palette = 13=#ffa2cc
 palette = 14=#34e1e9
 palette = 15=#f2e3eb
 loopflow-appearance = dark
+loopflow-desk = #140910
 loopflow-background = #301525
 loopflow-surface = #371b2b
 loopflow-surface-muted = #3d2131
@@ -33,7 +34,8 @@ loopflow-border-active = #877580
 loopflow-shadow = #000000
 loopflow-text = #f2e3eb
 loopflow-text-secondary = #ccc0c6
-loopflow-text-tertiary = #ad9ea6
+loopflow-text-tertiary = #a3949c
+loopflow-link-ink = #f2e3eb
 loopflow-emphasis-ink = #b6da70
 loopflow-accent = #add658
 loopflow-accent-hover = #b8dc6f
@@ -57,4 +59,4 @@ loopflow-success-ink = #9fce85
 loopflow-success-fill = #2f4114
 loopflow-stopped-ink = #ccc0c6
 loopflow-stopped-fill = #402635
-loopflow-selection-opacity = 0.05
+loopflow-selection-opacity = 0.12

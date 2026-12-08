@@ -46,7 +46,8 @@ struct SettingsWorkflowTests {
                                     appearance: AppearanceStore(paths: .temporary(), systemDark: false),
                                     checkout: nil, portfolio: PortfolioService())
         let matches: [(String, SettingsMatch)] = [
-            ("automatically", .autosave), ("Queue", .chatBusySendMode), ("theme", .theme), ("QR", .mobileAccess),
+            ("automatically", .autosave), ("Queue", .chatBusySendMode), ("Essential", .chatActivity), ("theme", .theme),
+            ("comfortable", .interfaceDensity), ("QR", .mobileAccess),
         ]
         for (query, result) in matches {
             navigation.search = query
@@ -62,6 +63,18 @@ struct SettingsWorkflowTests {
         try sidebar.find(ViewType.TextField.self).callOnSubmit()
         #expect(navigation.highlightedKey == SettingsMatch.appearanceMode.id)
 
+    }
+
+    @Test func interfaceDensityChangesGeometryWithoutChangingTheTypeRamp() {
+        #expect(EnvironmentValues().interfaceDensity == .compact)
+        #expect(InterfaceDensity.allCases.map(\.stripHeight) == [32, 38])
+        #expect(InterfaceDensity.allCases.map(\.controlHeight) == [24, 28])
+        #expect(InterfaceDensity.allCases.map(\.columnInset) == [16, 20])
+        #expect(InterfaceDensity.allCases.map(\.textInset) == [12, 14])
+        #expect(InterfaceDensity.allCases.map(\.turnGap) == [8, 12])
+        #expect(InterfaceDensity.allCases.map(\.requestPadV) == [4, 7])
+        #expect(Typography.paneTitleSize > Typography.textSize)
+        #expect(Typography.textSize > Typography.metaSize)
     }
 
     @Test(arguments: [true, false])

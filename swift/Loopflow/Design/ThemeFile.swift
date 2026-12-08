@@ -16,10 +16,10 @@ public struct ThemeFile: Sendable {
 
     /// Every app role a file can set, as `loopflow-<key>`.
     public static let appRoles: [(key: String, path: WritableKeyPath<PaletteDefinition, ThemeRGB> & Sendable)] = [
-        ("background", \.background), ("surface", \.surface), ("surface-muted", \.surfaceMuted),
+        ("desk", \.desk), ("background", \.background), ("surface", \.surface), ("surface-muted", \.surfaceMuted),
         ("surface-element", \.surfaceElement), ("border", \.border), ("border-strong", \.borderStrong),
         ("border-active", \.borderActive), ("shadow", \.shadow), ("text", \.text),
-        ("text-secondary", \.textSecondary), ("text-tertiary", \.textTertiary), ("emphasis-ink", \.emphasisInk),
+        ("text-secondary", \.textSecondary), ("text-tertiary", \.textTertiary), ("link-ink", \.linkInk), ("emphasis-ink", \.emphasisInk),
         ("accent", \.accent), ("accent-hover", \.accentHover), ("accent-pressed", \.accentPressed),
         ("accent-text", \.accentText), ("accent-ink", \.accentInk), ("titlebar", \.titlebar),
         ("work-selected-fill", \.workSelectedFill),
@@ -156,9 +156,11 @@ public struct ThemeFile: Sendable {
                 + TerminalPalette.xtermExtended
         )
         for (index, value) in indexed { terminal.indexed[index] = value }
-        var palette = GhosttyThemeMapping.palette(terminal)
-        palette.isDark = dark
+        var palette = GhosttyThemeMapping.palette(terminal, appearance: dark)
         for role in appRoles { if let value = roles["loopflow-\(role.key)"] { palette[keyPath: role.path] = value } }
+        if roles["loopflow-desk"] == nil { palette.desk = GhosttyThemeMapping.desk(for: palette.stage) }
+        if roles["loopflow-link-ink"] == nil { palette.linkInk = palette.text }
+        if roles["loopflow-selection-fill"] == nil { palette.selectionFill.rgb = palette.text }
         if let opacity { palette.selectionFill.opacity = opacity }
         // A file that states an accent and no title bar gets its bar from that accent.
         if roles["loopflow-titlebar"] == nil {

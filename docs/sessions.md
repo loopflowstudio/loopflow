@@ -426,11 +426,10 @@ cannot be rebound to a different Work.
 When you open a Task, an empty pane shows a centered spinner after a short delay
 so fast opens don't flash; refreshing over saved output keeps the scrollback
 clear and shows progress in the pane strip. The terminal opens directly below
-the provider and status strip. You can type once the terminal is attached and
-the provider is ready. After a Desktop restart, selecting the Task reattaches to
-its running provider with your draft intact. In Desktop, press **⌘⇧G** or click
-**Chat** in the pane strip to read the live structured transcript and steer the
-Session in place without detaching or restarting the terminal
+the pane strip. You can type once the terminal is attached and
+the provider is ready. After a Desktop restart, a Session with no live
+terminal on this Mac opens directly in **Chat**. Click **TUI** or press
+**⌘⇧G** to connect to its terminal. Switching back to **Chat** leaves the terminal running
 ([Chat and TUI in a Session pane](surfaces.md#chat-and-tui-in-a-session-pane)).
 
 If the connection drops, the last screen stays visible. The message over the
@@ -440,8 +439,8 @@ terminal tells you how to continue.
 |---|---|
 | **Reconnecting…** | Leave the pane open. If the provider is still running, your draft survives and buffered output catches up. |
 | **Session unavailable** or a relay error | Click **Retry connection** to reconnect through the relay. |
-| **Connection status unavailable** | Click **Refresh session** in the pane strip to reopen the viewer. |
-| **Session ended** or a specific close reason | Read the reason. Use **Refresh session** to reopen the conversation. |
+| **Connection status unavailable** | Open the pane title menu and click **Refresh session** to reopen the viewer. |
+| **Session ended** or a specific close reason | Read the reason. Open the pane title menu and use **Refresh session** to reopen the conversation. |
 
 Retry and refresh leave Graphs running and never replay keystrokes.
 See [Connect clients](server.md) for server recovery.

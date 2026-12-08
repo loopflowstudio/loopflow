@@ -32,6 +32,7 @@ struct ConsoleCommands: Commands {
     let appearance: AppearanceStore
     @Environment(\.undoManager) private var undoManager
     @FocusedValue(\.consoleActions) private var actions
+    @AppStorage(UserDefaults.interfaceDensityKey) private var density = InterfaceDensity.compact
     var body: some Commands {
         CommandGroup(after: .newItem) {
             action("new-task")
@@ -48,6 +49,11 @@ struct ConsoleCommands: Commands {
                 ForEach(AppearanceMode.allCases, id: \.self) { Text($0.menuTitle).tag($0) }
             }
             .disabled(appearance.saving || appearance.editing)
+            Picker("Interface Density", selection: $density) {
+                ForEach(InterfaceDensity.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            ChatActivityPicker()
+            action("chat-activity")
             Button("Navigator") { actions?.navigate() }.keyboardShortcut("k")
             Button("Toggle Sidebar") { actions?.toggleSidebar() }.keyboardShortcut("\\")
             Button("Focus Sidebar") { actions?.focusSidebar() }.disabled(actions == nil)
@@ -71,11 +77,12 @@ struct ConsoleCommands: Commands {
         }
     }
 
-    /// One menu item per default key binding, titled and keyed from the registry.
+    /// Reading keys belong to the pane's event monitor.
     @MainActor @ViewBuilder
     private func action(_ name: String) -> some View {
         if let action = try? DesktopAction.named(name) {
-            let bindings: [DesktopKeyBinding?] = action.keys.isEmpty ? [nil] : action.keys
+            let menuKeys = action.keys.filter { !$0.eventModifiers.isEmpty }
+            let bindings: [DesktopKeyBinding?] = menuKeys.isEmpty ? [nil] : menuKeys
             ForEach(Array(bindings.enumerated()), id: \.offset) { _, binding in
                 let args = binding?.args ?? [:]
                 let direction = args["direction"].map { $0.capitalized }
@@ -635,7 +642,7 @@ final class SessionsWorkspaceRegistry {
         await store(for: workspace)?.refresh(id)
     }
 
-    private func store(for workspace: SessionsWorkspace) -> SessionsStore? {
+    func store(for workspace: SessionsWorkspace) -> SessionsStore? {
         guard let key = workspace.key.legacy else { return nil }
         let repository = WorkWorkspaceKey(repository: key.repository, kind: .repository, id: key.repository)
         return workspaces[repository]?.retainedStore
@@ -755,23 +762,14 @@ final class SessionsWorkspaceRegistry {
             guard let workspace = workspaces[key], !workspace.conversationClosed, openings[key] == nil,
                   !workspace.isLoadingSavedLayout, !workspace.openingConversation, workspace.conversationError == nil
             else { continue }
-            let id = workspace.multiplexer.sessionPane?.sessionId
-            let existing = id.flatMap { id in store.sessions.first { $0.id == id } }
-            guard canPrepareConversation(id, existing: existing, in: key) else { continue }
-            if let existing {
-                guard existing.state == .pending else { continue }
-            } else {
-                // A started Task another Machine runs opens there through the
-                // server once shown; prefetching stays with checkouts read here.
-                let shown = key == selectedWork || visibleWork.contains(key)
-                guard workspace.location != nil || (shown && workspace.owner != nil && !workspace.awaitsStart)
-                else { continue }
-                // Opening creates a missing conversation, so a tile of a Task that
-                // is not working waits for a click; a visited Task opens.
-                guard id != nil || workspace.opensConversationAutomatically || key == selectedWork
-                        || recentTasks.contains(key) else { continue }
-            }
-            openings[key] = opening(workspace, key: key, existing: existing, store: store)
+            // A named Session already has a Chat address. Browsing the Work
+            // never prepares a viewer for it.
+            guard workspace.multiplexer.sessionPane?.sessionId == nil else { continue }
+            let shown = key == selectedWork || visibleWork.contains(key)
+            guard workspace.location != nil || (shown && workspace.owner != nil && !workspace.awaitsStart),
+                  workspace.opensConversationAutomatically || key == selectedWork || recentTasks.contains(key)
+            else { continue }
+            openings[key] = opening(workspace, key: key, existing: nil, store: store)
         }
     }
 
@@ -807,7 +805,8 @@ final class SessionsWorkspaceRegistry {
     /// One opening in the preparation slots.
     private func opening(_ workspace: SessionsWorkspace, key: WorkWorkspaceKey, existing: SessionItem?,
                          store: SessionsStore) -> Task<Void, Never> {
-        Task { [weak self, weak workspace] in
+        let sessionID = workspace.multiplexer.sessionPane?.sessionId
+        return Task { [weak self, weak workspace] in
             guard let self, let workspace else { return }
             defer {
                 if !Task.isCancelled {
@@ -817,18 +816,17 @@ final class SessionsWorkspaceRegistry {
                 }
             }
             await workspace.openConversation {
-                try await self.openWarmConversation(in: workspace, existing: existing, store: store)
+                try await self.openWarmConversation(in: workspace, id: sessionID, existing: existing, store: store)
             }
         }
     }
 
     /// Prepare the conversation through the server, which answers it from
     /// wherever the Task runs; its record says where that is.
-    private func openWarmConversation(in workspace: SessionsWorkspace, existing: SessionItem?,
+    private func openWarmConversation(in workspace: SessionsWorkspace, id: String?, existing: SessionItem?,
                                       store: SessionsStore) async throws {
-        guard let key = workspace.key.legacy, !workspace.isLoadingSavedLayout else { return }
-        let id = workspace.multiplexer.sessionPane?.sessionId
-        guard existing == nil || existing?.id == id,
+        guard let key = workspace.key.legacy, !workspace.isLoadingSavedLayout,
+              workspace.multiplexer.sessionPane?.sessionId == id,
               canPrepareConversation(id, existing: existing, in: key) else { return }
         if let existing {
             await store.select(existing.id)

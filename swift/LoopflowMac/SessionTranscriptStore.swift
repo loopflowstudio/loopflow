@@ -45,10 +45,6 @@ final class SessionTranscriptRegistry {
         state(for: key).setMode(mode)
     }
 
-    func toggle(_ key: SessionTranscriptKey) {
-        setMode(mode(for: key) == .chat ? .tui : .chat, for: key)
-    }
-
     private func state(for key: SessionTranscriptKey) -> SessionChatStateStore {
         if let state = states[key] { return state }
         let state = SessionChatStateStore(directory: directory, key: key)
@@ -66,6 +62,47 @@ final class SessionTranscriptRegistry {
                                            state: state(for: key))
         stores[key] = store
         return store
+    }
+}
+
+extension SessionsStore {
+    func interactiveSession(in pane: PaneState) -> SessionItem? {
+        guard let id = pane.sessionId else { return nil }
+        return sessions.first { $0.id == id && $0.record.interactive }
+    }
+
+    func showsTerminal(in pane: PaneState, for item: SessionItem) -> Bool {
+        guard item.surface?.workspace?.identity == pane.content.location, let terminal = pane.terminal else { return false }
+        return surfaces.hasSurface(terminal)
+    }
+
+    func sessionMode(_ key: SessionTranscriptKey, in pane: PaneState) -> SessionChatStateStore.Mode {
+        guard SessionTranscriptRegistry.shared.mode(for: key) == .tui,
+              let item = interactiveSession(in: pane) else { return .chat }
+        return switch item.state {
+        case .opening, .prepared, .failed: .tui
+        case .live: showsTerminal(in: pane, for: item) ? .tui : .chat
+        case .pending, .ended: .chat
+        }
+    }
+
+    func showSessionMode(_ mode: SessionChatStateStore.Mode, in pane: PaneState, workspace: SessionsWorkspace) {
+        guard let key = SessionTranscriptKey(pane: pane, workspace: workspace),
+              let item = interactiveSession(in: pane) else { return }
+        SessionTranscriptRegistry.shared.setMode(mode, for: key)
+        guard mode == .tui else { return }
+        workspace.visit()
+        guard !showsTerminal(in: pane, for: item), item.state != .opening else { return }
+
+        Perf.userAction(.taskWorkspaceReady, scenario: "session", id: item.id,
+                        repository: repoPath, liveSessions: sessions.count, owner: workspace.performanceOwner) {
+            beginPaneLoad(item.id)
+            Perf.acknowledged(.taskWorkspaceReady, id: item.id, owner: workspace.performanceOwner)
+            Task { @MainActor in
+                if case .prepared = item.state, attachment(item.id) == .failed { await refresh(item.id) }
+                else { await select(item.id) }
+            }
+        }
     }
 }
 

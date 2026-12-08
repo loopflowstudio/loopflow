@@ -162,10 +162,6 @@ public struct SessionChatView: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            if let find = model.find {
-                ChatFindBar(model: model, label: find.label)
-                Divider()
-            }
             if link == .connected, let started = model.awaitingFirstLive, model.reading.value != nil {
                 wakeNotice(started: started, inTranscript: true)
             } else if link == .connected, let reason = model.reading.failure, model.reading.value != nil {
@@ -184,7 +180,12 @@ public struct SessionChatView: View {
                         .buttonStyle(LoopflowButtonStyle())
                 }
             }
-            transcript
+            VStack(spacing: 0) { transcript }
+                .overlay {
+                    if let find = model.find {
+                        ChatFindBar(model: model, label: find.label)
+                    }
+                }
             if showsComposer {
                 ChatComposerView(model: model, session: session,
                                  actions: actions, jumpToQuote: jumpToQuote, canSend: link == .connected)

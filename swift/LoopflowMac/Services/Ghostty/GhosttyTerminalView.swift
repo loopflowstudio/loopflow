@@ -16,13 +16,14 @@ import GhosttyKit
 private let shortcutModifiers: NSEvent.ModifierFlags = [.command, .control, .option, .shift]
 
 enum GhosttyTerminalShortcut {
-    case copy, paste, find, cycleWindows
+    case copy, paste, find, useSelectionForFind, cycleWindows
 
     init?(characters: String?, modifiers: NSEvent.ModifierFlags) {
         switch (modifiers.intersection(shortcutModifiers), characters?.lowercased()) {
         case (.command, "c"): self = .copy
         case (.command, "v"): self = .paste
         case (.command, "f"): self = .find
+        case (.command, "e"): self = .useSelectionForFind
         case (.command, "`"), ([.command, .shift], "~"): self = .cycleWindows
         default: return nil
         }
@@ -900,6 +901,12 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
         syncChatPlace()
     }
 
+    var selectionForFind: String? {
+        guard case let .available(text, _) = try? readText(region: .selection, maxBytes: 4096),
+              !text.isEmpty else { return nil }
+        return text
+    }
+
     func enterTerminal(from model: SessionChatModel) {
         pendingChatPlace = model
         syncChatPlace()
@@ -1369,6 +1376,18 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
         case .find:
             searchBar.open(needle: nil)
             return true
+        case .useSelectionForFind:
+            if let selectionForFind {
+                SharedFindPasteboard.shared.publish(selectionForFind)
+                searchBar.refreshFind(using: .shared)
+                return true
+            }
+            // Preserve Ghostty bindings when there is no selection.
+            if connectionAcceptsInput, event.hasGhosttyBinding(in: surface) {
+                keyDown(with: event)
+                return true
+            }
+            return false
         case nil:
             break
         }

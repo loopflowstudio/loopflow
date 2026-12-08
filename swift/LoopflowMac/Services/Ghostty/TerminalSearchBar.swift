@@ -32,6 +32,8 @@ final class TerminalSearchBar: NSView, NSSearchFieldDelegate {
     private var buttons: [NSButton] = []
     private var palette = LoopflowPalette.light
     private var results = TerminalSearchResults()
+    private var pasteboardChange: Int?
+    var query: String { field.stringValue }
 
     init(terminal: GhosttyMetalView) {
         self.terminal = terminal
@@ -95,16 +97,37 @@ final class TerminalSearchBar: NSView, NSSearchFieldDelegate {
         super.layout()
     }
 
-    func open(needle: String?) {
-        let shouldFocus = terminal.map { window?.firstResponder === $0 } ?? false
+    func open(needle: String?, using pasteboard: SharedFindPasteboard = .shared) {
+        let responder = window?.firstResponder
+        let shouldFocus = responder != nil && (responder === terminal || responder === field.currentEditor())
+        if isHidden {
+            pasteboardChange = nil
+            field.stringValue = ""
+        }
         isHidden = false
-        if let needle { field.stringValue = needle }
+        if let prefill = needle ?? pasteboard.prefill(since: &pasteboardChange) { field.stringValue = prefill }
         updateQuery()
         resizeTerminal()
         if shouldFocus {
             window?.makeFirstResponder(field)
             field.selectText(nil)
         }
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if let editor = field.currentEditor() as? NSTextView, window?.firstResponder === editor,
+           !editor.hasMarkedText(),
+           GhosttyTerminalShortcut(characters: event.charactersIgnoringModifiers, modifiers: event.modifierFlags) == .find {
+            open(needle: nil)
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    func refreshFind(using pasteboard: SharedFindPasteboard) {
+        guard !isHidden, let query = pasteboard.prefill(since: &pasteboardChange), query != self.query else { return }
+        field.stringValue = query
+        updateQuery()
     }
 
     func receive(total: Int) {
@@ -147,7 +170,13 @@ final class TerminalSearchBar: NSView, NSSearchFieldDelegate {
         terminal?.performBinding("search:\(field.stringValue)")
     }
 
-    func controlTextDidChange(_ notification: Notification) { updateQuery() }
+    func editFind(_ query: String, using pasteboard: SharedFindPasteboard) {
+        if field.stringValue != query { field.stringValue = query }
+        pasteboardChange = pasteboard.publish(query)
+        updateQuery()
+    }
+
+    func controlTextDidChange(_ notification: Notification) { editFind(field.stringValue, using: .shared) }
 
     func controlTextDidBeginEditing(_ notification: Notification) { applyEditorPalette() }
 

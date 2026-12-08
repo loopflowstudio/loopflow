@@ -806,6 +806,23 @@ struct SessionChatViewTests {
         #expect(throws: InspectionError.self) { try view.inspect().find(text: "The requested line") }
     }
 
+    @Test func floatingFindLeavesTheTranscriptViewportInPlace() async throws {
+        let model = SessionChatModel()
+        let reply = item(1, .message(body: ChatText("A reading position Find can leave alone")))
+        model.apply(.available(ChatTranscript(source: .read, turns: [turn([reply])])))
+        let window = host(SessionChatView(model: model, actions: actions()))
+        defer { window.contentView = nil }
+        try await settle(window, "transcript scroll view") { model.transcriptScroll.scrollView(in: window) != nil }
+        let scroll = try #require(model.transcriptScroll.scrollView(in: window))
+        let viewport = scroll.convert(scroll.bounds, to: nil)
+        model.openFind()
+        try await settle(window, "floating Find") { element("Close Find", in: window) != nil }
+        #expect(model.transcriptScroll.scrollView(in: window) === scroll)
+        #expect(scroll.convert(scroll.bounds, to: nil) == viewport)
+        try press("Close Find", in: window)
+        #expect(model.find == nil)
+    }
+
     @Test func restoringStashKeepsTheQuoteChipAndItsRemoveAction() throws {
         let model = SessionChatModel()
         let reply = item(1, .message(body: ChatText("An agent reply")))

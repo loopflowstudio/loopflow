@@ -992,7 +992,9 @@ struct TaskFilesTests {
         let find = try #require(files.find)
         let view = TaskFilesView(store: files, checkoutBase: nil, docked: false)
         let field = try view.inspect().find(PaletteSearchField.self).actualView()
-        field.text = "read"
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        find.edit("read", using: SharedFindPasteboard(pasteboard))
         let reader = try view.inspect().find(TaskCodeReader.self).actualView()
         await find.search(text: reader.text)
         #expect(find.label == "1 of 3")

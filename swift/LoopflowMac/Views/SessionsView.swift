@@ -34,6 +34,9 @@ struct ConsoleCommands: Commands {
     @FocusedValue(\.consoleActions) private var actions
     @AppStorage(UserDefaults.interfaceDensityKey) private var density = InterfaceDensity.compact
     var body: some Commands {
+        CommandGroup(after: .pasteboard) {
+            action("use-selection-for-find")
+        }
         CommandGroup(after: .newItem) {
             action("new-task")
             action("run")
@@ -2068,7 +2071,7 @@ struct SessionsContentView: View {
     private var actionContext: DesktopActionContext {
         let shown = terminalsVisible
         return DesktopActionContext(model: model, workspaces: workspaces, workspace: shown ? workspace : nil,
-            pane: shown ? multiplexer.focusedPane : nil)
+            pane: shown ? multiplexer.focusedPane : nil, window: NSApp.keyWindow)
     }
 
     private func actionFailed(_ error: Error) {

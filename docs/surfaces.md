@@ -419,19 +419,18 @@ support, see [Switch agents mid-conversation](sessions.md#switch-agents-mid-conv
 Select a symbol or error in **Files**, **Terminal**, or **Chat** and press
 **⌘E** (**Use Selection for Find**, also `lf desktop do use-selection-for-find`)
 to copy it to macOS’s shared Find pasteboard without touching your clipboard.
-Press **⌘F** in any of the three panes to open Find pre-filled with that
-selection—for example, select a failing test name in a Terminal, press **⌘E**,
-switch to Chat, and press **⌘F** to jump straight to the matching turn. Editing
-a Find query writes back to the shared Find pasteboard for the other panes and
-other macOS apps.
+Press **⌘F** in any of the three panes to open Find with that selection.
+Select a failing test name in Terminal, press **⌘E**, switch to Chat, and press
+**⌘F** to jump to the matching turn. Editing a Find query shares it with the
+other panes and macOS apps. Clearing the field keeps the last shared query
+available elsewhere.
 
-In a focused Chat pane, **⌘F** opens a compact floating pill inside the
-transcript viewport (instead of a full-width top bar) to search the rows shown
-by the current activity mode—prose, thoughts, tool inputs and outputs, and
-folded work summaries. Drag the pill to snap it to any of the four viewport
-corners (it defaults to top-right and remembers your choice; snapping is instant
-under Reduce Motion). Step through matches (`2 of 10`) with `Enter` and
-`Shift+Enter`. A collapsed disclosure opens only while it holds the active match
+In a focused Chat pane, **⌘F** opens a compact floating pill over the
+transcript to search prose, thoughts, tool inputs and outputs, and folded
+work summaries in the current activity mode. Drag the handle to any viewport
+corner. Find opens at the top right until you move it and remembers your
+choice. Snapping is instant under Reduce Motion. Step through matches
+(`2 of 10`) with `Enter` and `Shift+Enter`. A collapsed disclosure opens only while it holds the active match
 and closes again when you move on or close Find, leaving manually opened
 disclosures unchanged. When earlier pages or truncated outputs are not loaded
 yet, a miss reads **No matches in the loaded transcript**; only a complete

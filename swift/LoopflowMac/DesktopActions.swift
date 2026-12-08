@@ -86,18 +86,20 @@ struct DesktopActionContext {
     let workspaces: SessionsWorkspaceRegistry
     let workspace: SessionsWorkspace?
     let pane: PaneState?
+    let window: NSWindow?
     /// The addressed shell or browser tab; nil addresses the pane's selected tab.
     let tab: String?
     let args: [String: String]
 
     init(model: WorkModel, workspaces: SessionsWorkspaceRegistry, workspace: SessionsWorkspace?,
-         pane: PaneState?, tab: String? = nil, args: [String: String] = [:]) {
+         pane: PaneState?, tab: String? = nil, args: [String: String] = [:], window: NSWindow? = nil) {
         self.model = model; self.workspaces = workspaces; self.workspace = workspace
         self.pane = pane; self.tab = tab; self.args = args
+        self.window = window
     }
 
     func with(args: [String: String]) -> Self {
-        Self(model: model, workspaces: workspaces, workspace: workspace, pane: pane, tab: tab, args: args)
+        Self(model: model, workspaces: workspaces, workspace: workspace, pane: pane, tab: tab, args: args, window: window)
     }
 
     fileprivate func string(_ name: String) throws -> String {
@@ -141,6 +143,50 @@ struct DesktopActionContext {
               model.headlessSession(key.sessionId, in: workspace) != nil
                 || workspaces.store(for: workspace)?.sessionMode(key, in: pane) == .chat else { return nil }
         return SessionTranscriptRegistry.shared.store(for: key)?.model
+    }
+
+    fileprivate var selectionForFind: String? {
+        guard let pane, let workspace, let window, window.attachedSheet == nil,
+              pane.id == workspace.multiplexer.focusedPaneId, workspace.multiplexer.isVisible(pane) else { return nil }
+        let responder = window.firstResponder
+        #if GHOSTTY_ENABLED
+        if let terminal = responder as? GhosttyMetalView {
+            return terminal.terminal == (try? self.terminal) ? terminal.selectionForFind : nil
+        }
+        let searchingTerminal = terminalFindBar?.terminal?.terminal == (try? terminal) && terminalFindBar != nil
+        #else
+        let searchingTerminal = false
+        #endif
+        guard searchingTerminal || chatModel != nil || readingFiles != nil else { return nil }
+        if let editor = responder as? NSTextView {
+            guard !editor.hasMarkedText() else { return nil }
+            if let selection = editor.accessibilitySelectedText(), !selection.isEmpty { return selection }
+        }
+        return chatModel?.selectionForFind
+    }
+
+    #if GHOSTTY_ENABLED
+    private var terminalFindBar: TerminalSearchBar? {
+        let editor = window?.firstResponder as? NSTextView
+        var parent = (editor?.delegate as? NSView)?.superview
+        while let view = parent {
+            if let bar = view as? TerminalSearchBar { return bar }
+            parent = view.superview
+        }
+        return nil
+    }
+    #endif
+
+    fileprivate func useSelectionForFind() throws {
+        guard let selection = selectionForFind else { throw DesktopTargetError("Select text to use for Find.") }
+        let pasteboard = SharedFindPasteboard.shared
+        pasteboard.publish(selection)
+        chatModel?.refreshFind(using: pasteboard)
+        readingFiles?.find?.refresh(using: pasteboard)
+        #if GHOSTTY_ENABLED
+        let terminal = window?.firstResponder as? GhosttyMetalView
+        (terminal?.searchBar ?? terminalFindBar)?.refreshFind(using: pasteboard)
+        #endif
     }
 
     fileprivate var task: SessionsWorkspace {
@@ -285,15 +331,21 @@ struct DesktopAction {
 
     /// The socket's entry: resolve the exact target, then perform.
     static func perform(_ request: DesktopActionRequest, model: WorkModel,
-                        workspaces: SessionsWorkspaceRegistry) throws -> DesktopActionOutcome {
+                        workspaces: SessionsWorkspaceRegistry, window: NSWindow? = nil) throws -> DesktopActionOutcome {
         let action = try named(request.action)
         var workspace: SessionsWorkspace?
         var pane: PaneState?
-        if let target = request.pane {
+        if action.name == "use-selection-for-find" {
+            if !model.navigation.showsSelection, model.navigation.startingTask == nil,
+               let selected = workspaces.selectedWork, workspaces.visibleWork.contains(selected) {
+                workspace = workspaces.retained(selected)
+            }
+            pane = workspace?.multiplexer.focusedPane
+        } else if let target = request.pane {
             (workspace, pane, _) = try workspaces.retainedPane(for: target)
         }
         return try action.perform(DesktopActionContext(model: model, workspaces: workspaces, workspace: workspace,
-            pane: pane, tab: request.pane?.tab, args: request.args))
+            pane: pane, tab: request.pane?.tab, args: request.args, window: window))
     }
 
     // MARK: - Registry
@@ -324,7 +376,7 @@ struct DesktopAction {
     }
 
     private static let chat: [DesktopAction] = [
-        chatAction("find", "Find in transcript", keys: [.init(.character("f"), .command)]) { $0.openFind() },
+        chatAction("find", "Find in transcript", keys: [.init(.character("f"), .command)]) { $0.openFind(using: .shared) },
         chatAction("stash", "Stash or restore draft", keys: [.init(.character("s"), .command)]) { $0.toggleStash() },
         chatAction("activity", "Cycle activity", keys: [.init(.character("d"), [.command, .shift]), .init(.character("v"), [])]) { _ in
             UserDefaults.standard.cycleChatActivity()
@@ -619,6 +671,11 @@ struct DesktopAction {
     }
 
     private static let tools: [DesktopAction] = [
+        DesktopAction("use-selection-for-find", "Use Selection for Find", scope: .window,
+            keys: [.init(.character("e"), .command)], available: { $0.selectionForFind != nil }) { context in
+            try context.useSelectionForFind()
+            return nil
+        },
         // Scripts add a tab without moving focus; ⌘T focuses it.
         DesktopAction("run", "New Terminal", scope: .pane, arguments: [
             .init(name: "command", kind: .string, required: false), .init(name: "focus", kind: .boolean, required: false),
@@ -700,7 +757,9 @@ struct DesktopAction {
             keys: [.init(.character("f"), .command)], available: { $0.readingFiles?.selection != nil }) { context in
             guard let files = context.readingFiles, files.selection != nil else { throw DesktopTargetError("Open a file to find text.") }
             files.filePicker = nil
-            if let find = files.find { find.focusRequest = UUID() } else { files.find = FileFind() }
+            let find = files.find ?? FileFind()
+            find.open(using: .shared)
+            files.find = find
             return nil
         },
         DesktopAction("files-grep", "Search Text in Checkout", scope: .pane,
@@ -908,6 +967,11 @@ struct DesktopActionMonitor: NSViewRepresentable {
             if let chat, chat.hasReadingOverlay {
                 chordTarget = nil
                 if flags.isEmpty, event.keyCode == 53 { return chat.dismissReadingLayer() }
+                if chat.acceptsFindShortcuts, let (action, args) = binding,
+                   action.name == "chat-find" || action.name == "use-selection-for-find" {
+                    do { try action.perform(current.with(args: args)) } catch { failed(error) }
+                    return true
+                }
                 // The in-pane overlay owns the keys before its field takes AppKit focus.
                 if SessionChatModel.isComposerResponder(firstResponder) { return true }
                 // Keep registry actions with menu equivalents off the background pane, too.

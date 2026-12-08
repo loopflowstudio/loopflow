@@ -149,12 +149,14 @@ public final class SessionChatModel {
 
     private(set) var find: ChatFindState?
     private(set) var findFocus = UUID()
+    @ObservationIgnored var findPasteboardChange: Int?
     private(set) var composeFocus = UUID()
     private(set) var commandListOpen = false
     private(set) var focusedTurn: ChatItemKey?
     private(set) var flashedQuote: ChatItemKey?
     var citation: ChatCitationSelection?
     public var hasReadingOverlay: Bool { commandListOpen || find != nil }
+    public var acceptsFindShortcuts: Bool { !commandListOpen }
     @ObservationIgnored let transcriptScroll = TranscriptScroll()
     public private(set) var isFollowingLatest = true
     private(set) var latestJump = UUID()
@@ -529,8 +531,9 @@ public final class SessionChatModel {
 
     func cancelShell() { shellTask?.cancel() }
 
-    public func openFind() {
+    public func openFind(prefill: String? = nil) {
         if find == nil { find = ChatFindState() }
+        if let prefill { queryFind(prefill) }
         findFocus = UUID()
     }
 

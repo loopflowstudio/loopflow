@@ -21,7 +21,7 @@ extension SessionChatModel {
 
     fileprivate var readingShortcuts: [(command: SessionChatCommand, shortcut: KeyboardShortcut)] {
         [
-            (.init(id: "find", title: "Find in transcript", keys: "⌘F", perform: openFind), .init("f")),
+            (.init(id: "find", title: "Find in transcript", keys: "⌘F", perform: { self.openFind() }), .init("f")),
             (.init(id: "activity", title: "Cycle activity", keys: "⌘⇧D", perform: UserDefaults.standard.cycleChatActivity),
              .init("d", modifiers: [.command, .shift])),
             (.init(id: "stash", title: "Stash or restore draft", keys: "⌘S", perform: toggleStash), .init("s")),

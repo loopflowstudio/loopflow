@@ -14,10 +14,11 @@ running build as JSON without installing or modifying anything. `ready` means
 the server answers at a protocol revision this `lf` speaks, whichever build is
 asking; `executable_sha256` names the server's own executable.
 
-Server protocol revision 26 serves typed Run stops and usage, explicit
-`machine` routing on target operations, and Session transcript metadata for
-model switching. Update the Desktop app, iPhone app, CLI, and servers on the
-Machines you connect to together so they can negotiate the same revision.
+Server protocol revision 27 adds `session.turn_diffs`, `work.proof`, and
+`work.link`, optional `path` and `line` fields on `WorkLink.target`, and
+required-nullable `provenance` on `TranscriptTurn` (replacing `continuation`).
+Update the Desktop app, iPhone app, CLI, and servers on the Machines you connect
+to together so they can negotiate the same revision.
 
 ## Pick the right command
 
@@ -166,7 +167,10 @@ $ lf run answer step_00000000000000000000000000000009 --generation 1 continue --
 | `harness.catalog` | Installed harnesses (`claude`, `codex`, `agy`, `opencode`, `pi`), each harness's `model_switch` capability (`live_model_switch` or `restart_required`), discovered models, and any per-harness `models_error`, cached on the owning Machine. Takes nullable `work` and `machine` selectors. Pass `refresh: false` to use the cache or `refresh: true` to re-probe. |
 | `session.get` | Takes `session` and optional `machine`. Returns a Session with `status` (`SessionStatus`), bind-once `work_id`, nullable `run_id`, `run_step_id`, and `ended_at`, viewers, `usage` (`TokenUsage`), and recorded route. Unrecorded `routed_agent` and `fallback_reason` are `null`. |
 | `session.live_tail` | Reads or subscribes to new screen rows from a held interactive Session. Takes `session`, nullable `work`, and nullable `machine`. With both selectors null, the operation reads locally. |
+| `session.turn_diffs` | Lists up to 64 checkout-snapshot intervals (`before_oid`, `after_oid`, `recorded_at`, file counts, `missed_reason`, and joined transcript `turn` key) for a Session, bounded under 32 KiB. Patch hunks for an interval come from `task.diff` with `base` and `head` set to those OIDs. |
 | `session.switch` | Changes an interactive Session's `agent` (`harness[:model]`) on its owning Machine. Takes `session` and nullable `work` and `machine` selectors. Pass `confirm_restart: false` unless a restart has been confirmed. Switches OpenCode and Pi live when the running process serves its model socket. A confirmed idle restart uses the same native thread or seeds a new thread across harnesses. A busy Session schedules `after_turn`, and a stopped Session records `updated_for_next_start`. |
+| `work.proof` | Derives recent verification command receipts (`cargo test`, `swift test`, `pytest`, `ruff`, etc.) across a Work's Sessions from transcript `Runs` tool items (scanning up to 500 tool items per Session), with `outcome` (`passed`, `failed`, `running`, or `unknown`—piped commands stay `unknown`), `stale_after_edits`, and `availability`. |
+| `work.link` | Resolves a `loopflow://` address (including optional `?path=<repo-relative>&line=<n>`) through the same Rust resolver `lf open --link --json` uses, returning the target Work, Session, and file/line location. |
 | `steer.get` | A saved steer with its `origin_id`, receipt `sentence`, per-Session `deliveries`, and `retractable` flag, or `null` if absent. One-shot reads and subscriptions follow `work` to its Machine (or route to an explicit `machine`). A repository steer has a null target until its repository has a Work. |
 | `steer.preview` | The Sessions delivery would reach, with their receipt sentences. Wave and repository targets cover their subtree on the saving Machine (or an explicit `machine`). A Work preview follows its owner. An absent target returns `null`. An unreachable owner returns `unavailable`. |
 | `checkpoint.reply` | Atomically answers a step at its waiting generation and starts its continuation. The winner gets `accepted`. Repeat replies get `already_answered` with the winning answer. A stale step or generation returns `conflict`. |

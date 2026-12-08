@@ -461,8 +461,12 @@ lf page open .lf/scratch/ship-review.html                    # open in browser o
 
 Source files contain body HTML only—no `<html>`, `<head>`, `<style>`, or
 `<script>`. `lf page build` wraps the body with the theme CSS, runtime script,
-and a JSON work stamp (work target, checkout, base/head, build hash), and
-expands:
+and a `#lf-page` JSON work stamp (work target, checkout, base/head, build hash,
+and a `controls` list describing each `data-choice`, `data-multiselect`, and
+`data-question` control—including controls emitted by `<lf-component
+name="decision">`—so Chat on Mac and iPhone can render inline selectable cards
+without parsing HTML; pages built earlier appear as plain links until rebuilt),
+and expands:
 
 - `<lf-diff path="…" [lines="40-68"]>`: real hunks from Loopflow's diff engine
   (including untracked files and renames; omit `lines` for every hunk in the

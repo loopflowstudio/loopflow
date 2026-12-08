@@ -218,9 +218,21 @@ required-nullable `subject`, and required-nullable `duration_ms`:
   the paging boundary and can expire a chunk token for the old text. When routed
   with `--work <TASK>`, live subscriptions follow Task moves and emit an
   `unavailable` frame naming the Machine while it is offline.
-- **Partial turns and records.** If the opening of a turn is on an earlier page,
-  its `key`, `started_at`, and `usage` are null. A JSONL record larger than
-  16 MiB appears as `omitted_record`.
+- **Partial turns, provenance, and records.** If the opening of a turn is on an
+  earlier page, its `key`, `started_at`, and `usage` are null. Each turn carries
+  required-nullable `provenance` (`{"kind": "retried", "step": "…", "reason": "…"}`
+  for a retry after a step failure, `{"kind": "continued"}` for an automatic
+  continuation, or `null` for an ordinary turn; replaces `continuation`). A
+  JSONL record larger than 16 MiB appears as `omitted_record`.
+- **Turn-boundary checkout snapshots.** For interactive and headless Sessions
+  across `claude`, `codex`, `opencode`, `pi`, and `agy`, Loopflow captures
+  non-destructive checkout snapshots at turn start and end under local hidden
+  Git refs (`refs/lf/turns/<session_id>/<seq>`), using a temporary index
+  excluding `.lf/` so `git status` and the working index stay unchanged. Each
+  capture retains the newest 64 refs per Session and prunes turn refs older than
+  14 days. Non-Git directories, missing checkouts, or checkouts exceeding the
+  untracked budget (>500 files, >2 MiB for one file, or >16 MiB total) record a
+  `missed_reason` without creating a snapshot tree.
 - **Conversation and content.** `conversation.harness` is `null` when the
   thread's provider was never recorded. In `conversation.content`, a `read`
   carries provider turns. A missing or expired source yields `facts_only`.

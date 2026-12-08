@@ -184,6 +184,11 @@ not its children.
 
 ## Atlas real-DB latency benchmark
 
+The macOS server baseline runs headless with a branch-built `lf`.
+It measures live subscriptions, Work detail and Open/Close
+receipts, plus quiet and active-writer server resource use. Atlas UI journey
+rows are currently reported as `unavailable`.
+
 ```sh
 # Copy ~/.lf/loopflow.db (read-only) into a temp LF_HOME and run 5 iterations
 # locally plus over a simulated 50 ms Unix-socket RTT relay.
@@ -202,28 +207,29 @@ uv run python scripts/benchmarks/atlas_latency.py \
   --report /tmp/atlas-measure.html
 ```
 
-Example summary output:
+Excerpt from a five-trial server baseline:
 
 ```text
-Atlas latency (5 runs, 775 active Works, 50 ms RTT relay)
-metric                             p50      p95      max  err  detail
-cold_launch_first_paint        41.2 ms  48.6 ms  52.1 ms    0  0 transport calls before first paint
-sidebar_jump_work_switch        5.4 ms   9.1 ms  11.3 ms    0  6 streaming Sessions
-optimistic_write_ui_echo        3.1 ms   5.8 ms   7.4 ms    0  Open / Close / Steer / Checkpoint
-write_server_ack_local          4.2 ms   7.9 ms   9.6 ms    0  direct Unix socket
-write_server_ack_rtt_50ms      55.8 ms  61.4 ms  64.2 ms    0  50 ms simulated RTT relay
-outliner_scroll_and_search      6.8 ms  11.2 ms  13.5 ms    0  300 scroll frames, 0 dropped, ⌘K filter
-tui_chat_toggle                 4.5 ms   8.4 ms  10.1 ms    0  0 PTY resizes
-server_idle_and_writers         0.4 %    1.9 %    2.8 %    0  0 SLOW_WRITE holds, 0 lock timeouts
-Report updated: .lf/scratch/measure.html
+metric                                 p50          p95          max   ok  err  detail
+machine_state_first_reading      732.92 ms    732.92 ms    732.92 ms    1    0  3838 SQL statements, 5397 SQL rows
+open_ack_local                    82.33 ms    260.32 ms    260.32 ms    5    0
+open_ack_rtt_50ms                117.96 ms    141.05 ms    141.05 ms    5    0
+cold_launch_first_paint        unavailable  unavailable  unavailable    0    0  native measurement unavailable
 ```
 
-`atlas_latency.py` copies `--db` (default `~/.lf/loopflow.db` and sibling
-`history.db` when present) via `scripts/desktop_performance.py snapshot`
-(SQLite's online backup API) into a disposable temporary `LF_HOME` outside the
-checkout. The selected `lf` binary (`LOOPFLOW_TEST_LF`, else `target/release/lf`
-or `target/debug/lf`) migrates only the copy and never modifies the source
-database.
+`atlas_latency.py` uses the Desktop snapshot code and SQLite's online backup
+API to copy `--db` (default `~/.lf/loopflow.db`) and sibling `history.db` when
+present. The selected `lf` binary (`LOOPFLOW_TEST_LF`, else `target/release/lf`
+or `target/debug/lf`) serves and migrates the disposable copy. A sandbox
+restricts its writes and socket connections to the benchmark.
+
+The server report includes SQL-work receipts where the feed supplies them and
+one CPU sample per phase. The quiet phase covers a fallback read period. The
+active phase holds the same feeds open while six connections update Session
+rows at four writes per second each. SQLite wait covers acquisition of
+`BEGIN IMMEDIATE`; request latency includes the wire and server response.
+Compare matching builds, source populations, and RTT settings. The server
+budget check returns nonzero for budget misses and still writes the report.
 
 | Flag | Default | Purpose |
 |---|---|---|
@@ -234,8 +240,8 @@ database.
 | `--min-works <n>` | none | Pads smaller copied stores up to `<n>` synthetic active Works inside the disposable copy |
 | `--report <path>` | `.lf/scratch/measure.html` | Comparison HTML file to write or append |
 
-Thresholds live in the `atlas` and `server_idle` sections of
-`scripts/performance-budgets.json`:
+The server thresholds live in the `server_idle` section of
+`scripts/performance-budgets.json`. The native rows are acceptance targets:
 
 | Workload | Budget | Structural guard |
 |---|---|---|
@@ -248,11 +254,8 @@ Thresholds live in the `atlas` and `server_idle` sections of
 
 Stdout and the HTML report record timings, row counts, error counts and
 profiled function or query names only—never task titles, briefs, prompts,
-credentials or raw database rows. Native frame timings come from the opt-in
-Swift suite `swift/LoopflowTests/AtlasLatencyMeasurement.swift` (gated on
-`LF_ATLAS_BENCH_HOME`) and require a macOS display host. On a headless host,
-frame metrics are reported explicitly as `unavailable` (never `0`), while
-server CPU and SQLite lock checks still run.
+credentials or raw database rows. Native frame timings require a macOS display
+host. The server baseline reports frame metrics as `unavailable`.
 
 ### Structural CI invariants
 

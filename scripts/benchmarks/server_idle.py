@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from contextlib import closing
 from pathlib import Path
 
 BUDGETS_PATH = Path(__file__).resolve().parents[1] / "performance-budgets.json"
@@ -27,9 +28,14 @@ VIEWED_TERMINAL_COUNT = 5
 
 class ServerPeer:
     def __init__(self, path: Path) -> None:
+        self.path = path
         self.socket = socket.socket(socket.AF_UNIX)
         self.socket.settimeout(30)
-        self.socket.connect(str(path))
+        try:
+            self.socket.connect(str(path))
+        except OSError:
+            self.socket.close()
+            raise
         self.buffer = b""
 
     def send(self, message: dict) -> None:
@@ -42,7 +48,17 @@ class ServerPeer:
                 raise RuntimeError("server socket closed")
             self.buffer += data
         line, self.buffer = self.buffer.split(b"\n", 1)
-        return json.loads(line)
+        return self._message(line)
+
+    def _message(self, line: bytes) -> dict:
+        message = json.loads(line)
+        if message.get("type") != "bulk":
+            return message
+        with closing(ServerPeer(self.path)) as bulk:
+            bulk.send({"type": "attach", "ticket": message["ticket"]})
+            if bulk.receive()["type"] != "admitted":
+                raise RuntimeError("server refused a bulk ticket")
+            return bulk.receive()
 
     def drain_nonblocking(self) -> int:
         frames = 0
@@ -62,7 +78,7 @@ class ServerPeer:
                     frames += 1
         return frames
 
-    def request(self, req_id: str, operation: dict) -> dict:
+    def request(self, req_id: str, operation: dict, *, request_id: str | None = None) -> dict:
         self.send(
             {
                 "type": "request",
@@ -70,7 +86,7 @@ class ServerPeer:
                 "operation": operation,
                 "select": None,
                 "sender": None,
-                "request_id": None,
+                "request_id": request_id,
             }
         )
         while True:
@@ -331,9 +347,7 @@ def _seed_fixture(binary: Path, home: Path, env: dict[str, str]) -> tuple[Path, 
     return repos[0], first_task_id, db_path
 
 
-def _wait_ready(
-    binary: Path, env: dict[str, str], server: subprocess.Popen
-) -> tuple[Path, int]:
+def _wait_ready(binary: Path, env: dict[str, str], server: subprocess.Popen) -> tuple[Path, int]:
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         if server.poll() is not None:
@@ -405,6 +419,8 @@ def _measure_phase(
     peer: ServerPeer,
     seconds: float,
     on_tick,
+    *,
+    reading_count=None,
 ) -> dict:
     before_diag = peer.diagnostics(f"{name}-before")
     before_cpu = _ps_cputime_seconds(pid)
@@ -412,6 +428,7 @@ def _measure_phase(
     deadline = t0 + seconds
     max_threads = max(before_diag["threads"], _ps_thread_count(pid))
     frames = 0
+    before_frames = reading_count() if reading_count else 0
     tick = 0
     while True:
         now = time.monotonic()
@@ -419,7 +436,8 @@ def _measure_phase(
             break
         tick += 1
         on_tick(tick, now - t0)
-        frames += peer.drain_nonblocking()
+        if reading_count is None:
+            frames += peer.drain_nonblocking()
         if tick % 5 == 0:
             max_threads = max(max_threads, _ps_thread_count(pid))
         sleep_for = min(1.0, max(0.0, deadline - time.monotonic()))
@@ -429,6 +447,8 @@ def _measure_phase(
     elapsed = time.monotonic() - t0
     after_cpu = _ps_cputime_seconds(pid)
     after_diag = peer.diagnostics(f"{name}-after")
+    if reading_count:
+        frames = reading_count() - before_frames
     max_threads = max(max_threads, after_diag["threads"], _ps_thread_count(pid))
     cpu_percent = ((after_cpu - before_cpu) / elapsed) * 100.0 if elapsed > 0 else 0.0
     spawns = after_diag["spawns"] - before_diag["spawns"]

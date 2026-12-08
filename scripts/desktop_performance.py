@@ -23,7 +23,7 @@ import sys
 import tempfile
 import time
 from collections import Counter, defaultdict
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from types import FrameType
@@ -721,13 +721,19 @@ def _prepare_native_fixture(output: Path, cli: Path) -> Path:
     return fixture
 
 
+def _backup_database(source: Path, destination: Path) -> None:
+    with (
+        closing(sqlite3.connect(source.resolve().as_uri() + "?mode=ro", uri=True)) as source_db,
+        closing(sqlite3.connect(destination)) as target,
+    ):
+        source_db.backup(target)
+    destination.chmod(0o600)
+
+
 def _snapshot(source: Path, output: Path) -> None:
     output.mkdir(parents=True, exist_ok=False, mode=0o700)
     database = output / "loopflow.db"
-    with sqlite3.connect(source.resolve().as_uri() + "?mode=ro", uri=True) as source_db:
-        with sqlite3.connect(database) as target:
-            source_db.backup(target)
-    database.chmod(0o600)
+    _backup_database(source, database)
     with sqlite3.connect(database) as target:
         tables = [
             row[0] for row in target.execute("SELECT name FROM sqlite_master WHERE type='table'")
@@ -738,11 +744,13 @@ def _snapshot(source: Path, output: Path) -> None:
             ).fetchone()[0]
             for name in tables
         }
+    with database.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
     _write(
         output / "snapshot.json",
         {
             "captured_at": datetime.now(timezone.utc).isoformat(),
-            "sha256": hashlib.sha256(database.read_bytes()).hexdigest(),
+            "sha256": digest,
             "counts": counts,
         },
     )

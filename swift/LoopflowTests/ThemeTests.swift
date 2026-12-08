@@ -143,6 +143,22 @@ struct ThemeTests {
         }
     }
 
+    @Test func oldThemeFilesDeriveFolioRolesFromTheirAppOverrides() throws {
+        let old = ThemeFile.text(.light).split(separator: "\n").filter {
+            !$0.hasPrefix("loopflow-desk") && !$0.hasPrefix("loopflow-link-ink")
+        }.joined(separator: "\n")
+        let revised = old.replacingOccurrences(of: "loopflow-surface = #FFFDF9", with: "loopflow-surface = #FFFFFF")
+            .replacingOccurrences(of: "loopflow-text = #2A2624", with: "loopflow-text = #242424")
+        let theme = try imported(revised).theme
+        let palette = theme.palette.definition
+        #expect(theme.terminal == ThemeDefinition.light.terminal)
+        #expect(palette.stage.hex == 0xFFFFFF)
+        #expect(palette.desk == GhosttyThemeMapping.desk(for: ThemeRGB(0xFFFFFF)))
+        #expect(palette.linkInk.hex == 0x242424)
+        #expect(palette.selectionFill == ThemeDefinition.light.palette.definition.selectionFill)
+        #expect(theme.readabilityErrors.isEmpty)
+    }
+
     @Test func ghosttyMappingUsesAnsiAndSelectionBeyondBackgroundAndForeground() throws {
         let first = try imported("background=ffffff\nforeground=000000\npalette=4=000088\npalette=1=880000\nselection-background=222222\nselection-foreground=ffffff").theme.palette.definition
         let second = try imported("background=ffffff\nforeground=000000\npalette=4=006600\npalette=1=880066\nselection-background=444444\nselection-foreground=ffffff").theme.palette.definition

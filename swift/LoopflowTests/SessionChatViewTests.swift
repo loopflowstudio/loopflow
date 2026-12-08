@@ -34,10 +34,15 @@ struct SessionChatViewTests {
         var retries = 0
         let view = SessionChatView(model: model, actions: actions(retry: { retries += 1 }))
         _ = try view.inspect().find(text: "Reading transcript")
-        model.apply(.available(ChatTranscript(source: .noConversation)))
-        _ = try view.inspect().find(text: "No conversation yet")
-        model.apply(.available(ChatTranscript(source: .read)))
-        _ = try view.inspect().find(text: "No messages yet")
+        for source in [ChatSource.noConversation, .read] {
+            model.apply(.available(ChatTranscript(source: source)))
+            model.draft = "Start here"
+            let canvas = try view.inspect()
+            #expect(throws: InspectionError.self) { try canvas.find(text: "No conversation yet") }
+            #expect(throws: InspectionError.self) { try canvas.find(text: "No messages yet") }
+            _ = try canvas.find(ViewType.ScrollView.self)
+            #expect(!(try canvas.find(button: "Send").isDisabled()))
+        }
         model.apply(.available(ChatTranscript(source: .factsOnly(reason: "Source expired", turnCount: 7))))
         _ = try view.inspect().find(text: "7 recorded turns")
         _ = try view.inspect().find(text: "Source expired")
@@ -69,11 +74,11 @@ struct SessionChatViewTests {
         let live = try view.inspect()
         _ = try live.find(text: "No conversation yet")
         _ = try live.find(text: "Waiting for this Session to start.")
-        #expect(!(try live.find(button: "Steer").isDisabled()))
+        #expect(!(try live.submitButton("Steer").isDisabled()))
         #expect(throws: InspectionError.self) { try live.find(text: "Waiting in terminal") }
         #expect(throws: InspectionError.self) { try live.find(button: "Open TUI") }
 
-        try live.find(button: "Steer").tap()
+        try live.submitButton("Steer").tap()
         try await eventually("saved headless steer", timeout: .seconds(3)) {
             model.submissions.first?.state == .saved(receipt)
         }
@@ -93,7 +98,7 @@ struct SessionChatViewTests {
         _ = try finished.find(text: "Ended · read-only")
         _ = try finished.find(text: "Already received it")
         #expect(throws: InspectionError.self) { try finished.find(ChatComposerControls.self) }
-        #expect(throws: InspectionError.self) { try finished.find(button: "Steer") }
+        #expect(throws: InspectionError.self) { try finished.submitButton("Steer") }
         #expect(throws: InspectionError.self) { try finished.find(button: "Resend") }
         #expect(!model.canSubmit)
         await model.submit(using: actions().steer)
@@ -117,20 +122,20 @@ struct SessionChatViewTests {
         var retries = 0
         let view = SessionChatView(model: model, actions: actions(retry: { retries += 1 }))
 
-        #expect(!(try view.inspect().find(button: "Steer").isDisabled()))
+        #expect(!(try view.inspect().submitButton("Steer").isDisabled()))
         model.apply(.available(ChatTranscript(source: .unreadable(reason: "Transcript file busy"))))
         let busy = try view.inspect()
         _ = try busy.find(textWhere: { text, _ in text.hasPrefix("Was working as of ") })
         _ = try busy.find(text: "Transcript file busy")
         _ = try busy.find(text: "Last good reply")
-        #expect(!(try busy.find(button: "Steer").isDisabled()))
+        #expect(!(try busy.submitButton("Steer").isDisabled()))
 
         model.apply(running.failed("Machine unreachable"))
         let stale = try view.inspect()
         _ = try stale.find(textWhere: { text, _ in text.hasPrefix("Was working as of ") })
         _ = try stale.find(text: "Machine unreachable")
         _ = try stale.find(text: "Last good reply")
-        #expect(try stale.find(button: "Steer").isDisabled())
+        #expect(try stale.submitButton("Steer").isDisabled())
         try stale.find(button: "Retry").tap()
         #expect(retries == 1)
         #expect(model.draft == "keep this draft")
@@ -163,7 +168,7 @@ struct SessionChatViewTests {
         let chat = try view.inspect()
         _ = try chat.find(text: "Waiting in terminal")
         _ = try chat.find(text: "Approve the command in the terminal.")
-        _ = try chat.find(text: "You")
+        #expect(throws: InspectionError.self) { try chat.find(text: "You") }
         _ = try chat.find(text: "Read that file")
         _ = try chat.find(text: "31 bytes not loaded")
         _ = try chat.find(text: "Record exceeded budget")
@@ -198,19 +203,39 @@ struct SessionChatViewTests {
         #expect(model.lastSeenKey == new.key)
     }
 
-    @Test func continuityHeaderSavesTheVisibleItemAndDraftStripTransfersText() async throws {
+    @Test func toolRowsOnlyDisclosePayloadAndFailuresShowTheirOutputInline() throws {
+        let model = SessionChatModel()
+        let ran = item(1, .tool(name: "run_command", effect: .runs, status: .completed,
+                               subject: .init(kind: .command, text: "git status"),
+                               input: nil, output: nil, duration: nil))
+        let failed = item(2, .tool(name: "run_command", effect: .runs, status: .failed,
+                                  subject: .init(kind: .command, text: "swift test"),
+                                  input: nil, output: ChatText("Test failed"), duration: nil))
+        model.apply(.available(ChatTranscript(source: .read, turns: [turn([ran, failed])])))
+        let chat = try SessionChatView(model: model, actions: actions()).inspect()
+        for label in ["Ran", "git status", "swift test", "Test failed"] {
+            _ = try chat.find(text: label)
+        }
+        for label in ["run_command", "Output"] {
+            #expect(throws: InspectionError.self) { try chat.find(text: label) }
+        }
+        #expect(throws: InspectionError.self) {
+            try chat.find(ViewType.Image.self) { try $0.actualImage().name() == "chevron.right" }
+        }
+    }
+
+    @Test func composerHandoffSavesTheVisibleItemAndDraftStripTransfersText() async throws {
         let machine = ContinuityMachine()
         let mac = machine.chat("Mac")
         let phone = machine.chat("iPhone")
         defer { mac.controller.stop(); phone.controller.stop() }
         let macView = SessionChatView(model: mac.model, actions: actions())
         let phoneView = SessionChatView(model: phone.model, actions: actions())
-        let macHeader = ChatHeaderControls(model: mac.model)
         let phoneHeader = ChatHeaderControls(model: phone.model)
         try await eventually("both seats available", timeout: .seconds(3)) {
             mac.controller.isAvailable && phone.controller.isAvailable
         }
-        #expect(try macHeader.inspect().find(button: "Continue on iPhone").isDisabled())
+        #expect(try macView.inspect().find(button: "Continue on iPhone").isDisabled())
 
         let seen = item(1, .message(body: ChatText("Read this")))
         let unseen = item(2, .message(body: ChatText("Not this yet")))
@@ -219,7 +244,7 @@ struct SessionChatViewTests {
         phone.model.apply(reading)
         mac.model.lastVisibleKey = seen.key
         mac.model.draft = "Check this"
-        try macHeader.inspect().find(button: "Continue on iPhone").tap()
+        try macView.inspect().find(button: "Continue on iPhone").tap()
         try await eventually("draft and reading saved", timeout: .seconds(3)) {
             mac.model.continuityNotice != nil && phone.model.readingHandoff != nil
         }
@@ -245,7 +270,7 @@ struct SessionChatViewTests {
         #expect(machine.claims == [phone.controller.seat])
     }
 
-    @Test func continuityRulesUseExactAnchorsAtEveryDensityAndHandoffWinsTheScroll() async throws {
+    @Test func continuityRulesUseExactAnchorsAtEveryActivityLevelAndHandoffWinsTheScroll() async throws {
         let machine = ContinuityMachine()
         let mac = machine.chat("Mac")
         let phone = machine.chat("iPhone")
@@ -276,13 +301,13 @@ struct SessionChatViewTests {
 
         let rule = ChatTimelineProjection.Row.ID.handoffRule(anchor.key)
         let digestRule = ChatTimelineProjection.Row.ID.catchUpDigest(anchor.key)
-        let variants: [(ChatDensity, [ChatTimelineProjection.Row.ID])] = [
-            (.all, [.item(first.key), .item(anchor.key), rule, digestRule, .item(next.key), .item(reply.key)]),
-            (.compact, [.item(first.key), rule, digestRule, .item(next.key), .item(reply.key)]),
-            (.zen, [rule, digestRule, .item(reply.key)]),
+        let variants: [(ChatActivity, [ChatTimelineProjection.Row.ID])] = [
+            (.full, [.item(first.key), .item(anchor.key), rule, digestRule, .item(next.key), .item(reply.key)]),
+            (.grouped, [.item(first.key), rule, digestRule, .item(next.key), .item(reply.key)]),
+            (.essential, [rule, digestRule, .item(reply.key)]),
         ]
-        for (density, expected) in variants {
-            phone.model.density = density
+        for (activity, expected) in variants {
+            phone.model.activity = activity
             #expect(phone.model.timeline.rows.map(\.id) == expected)
             _ = try view.inspect().find(text: "Read on Mac up to here")
             _ = try view.inspect().find(text: digest.label)
@@ -341,7 +366,7 @@ struct SessionChatViewTests {
         #expect(model.submissions.map(\.state) == [.saved(ChatSteerReceipt(steerID: receipt.steerID, sentence: delivered))])
     }
 
-    @Test func compactReadsAreLazyAndFailuresStayOpenInZen() throws {
+    @Test func groupedReadsAreLazyAndFailuresStayOpenInEssential() throws {
         let at = "2026-12-06T12:00:00Z"
         let read = item(1, .tool(name: "Read", effect: .reads, status: .completed, input: nil,
                                  output: ChatText("File contents"), duration: .milliseconds(100)), at: at)
@@ -360,12 +385,12 @@ struct SessionChatViewTests {
         try reads.tap()
         try view.inspect().find(button: "Read").tap()
         _ = try view.inspect().find(text: "File contents")
-        model.density = .zen
+        model.activity = .essential
         _ = try view.inspect().find(text: "Error details")
         #expect(throws: InspectionError.self) { try view.inspect().find(button: "Read") }
     }
 
-    @Test func compactDisclosesThoughtAndCommandSummaryWhileShowingTheRunningCommand() throws {
+    @Test func groupedDisclosesThoughtAndCommandSummaryWhileShowingTheRunningCommand() throws {
         let thought = item(1, .thought(body: ChatText("Inspect the current state.")))
         let finished = item(2, .tool(name: "run_command", effect: .runs, status: .completed,
                                      subject: .init(kind: .command, text: "git status --short"),
@@ -384,17 +409,17 @@ struct SessionChatViewTests {
         _ = try view.inspect().find(text: "Inspect the current state.")
         _ = try view.inspect().find(text: "Ran")
         _ = try view.inspect().find(text: "git status --short")
-        try view.inspect().find(button: "manage task").tap()
-        _ = try view.inspect().find(text: "manage_task")
-        model.density = .zen
+        _ = try view.inspect().find(text: "manage task")
+        #expect(throws: InspectionError.self) { try view.inspect().find(button: "manage task") }
+        model.activity = .essential
         _ = try view.inspect().find(text: "swift test")
         #expect(throws: InspectionError.self) { try view.inspect().find(text: "git status --short") }
     }
 
     @Test(arguments: [false, true])
-    func toolChipOpensItsTargetWithoutExpandingAndDisclosureKeepsRawDetails(web: Bool) async throws {
+    func toolChipOpensItsTargetWithoutExpandingAndDisclosureShowsPayload(web: Bool) async throws {
         let model = SessionChatModel()
-        model.density = .all
+        model.activity = .full
         let target = web ? "https://example.com/retry" : "src/parser.rs"
         let title = web ? "Fetched" : "Read"
         let name = web ? "WebFetch" : "read_file"
@@ -420,7 +445,7 @@ struct SessionChatViewTests {
         #expect(externalURLs == (web ? [target] : []))
         #expect(!model.isExpanded(call.key))
         try press(title, in: window)
-        _ = try chat.inspect().find(text: name)
+        #expect(throws: InspectionError.self) { try chat.inspect().find(text: name) }
         _ = try chat.inspect().find(text: input)
         _ = try chat.inspect().find(text: "contents")
     }
@@ -717,7 +742,8 @@ struct SessionChatViewTests {
         #expect(copied == ["cat README.md"])
     }
 
-    @Test func restingComposerFitsOneBandAndGrowsUpToFiveLines() async throws {
+    @Test(arguments: InterfaceDensity.allCases)
+    func restingComposerFitsTwoRowsAndGrowsUpToFiveLines(density: InterfaceDensity) async throws {
         let model = SessionChatModel()
         model.apply(.available(ChatTranscript(source: .read)))
         var height: CGFloat = 0
@@ -725,13 +751,13 @@ struct SessionChatViewTests {
             Spacer(minLength: 0)
             ChatComposerView(model: model, isReadOnly: false, actions: actions(), jumpToQuote: { _ in })
                 .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height = $0 }
-        })
+        }.environment(\.interfaceDensity, density))
         defer { window.contentView = nil }
         try await settle(window, "empty composer and inline Send") {
             height > 0 && element("Send", in: window) != nil
         }
         let resting = height
-        #expect((56...72).contains(resting), "Empty composer was \(resting) pt")
+        #expect((72...76).contains(resting), "Empty composer was \(resting) pt")
         let editor = try #require(descendants(window.contentView, ChatComposerInputMac.Editor.self).first)
         #expect(editor.accessibilityLabel() == "Message")
         let scroll = try #require(editor.enclosingScrollView)
@@ -739,7 +765,7 @@ struct SessionChatViewTests {
         let font = try #require(editor.font)
         let line = layout.defaultLineHeight(for: font)
         let inset = editor.textContainerInset.height
-        #expect(scroll.frame.height == ceil(line + 2 * inset))
+        #expect(scroll.frame.height == InterfaceDensity.composerWritingHeight)
 
         model.draft = Array(repeating: "line", count: 5).joined(separator: "\n")
         try await settle(window, "five-line draft grows the composer") {
@@ -755,19 +781,61 @@ struct SessionChatViewTests {
         try await settle(window, "clearing the draft restores the resting height") { height == resting }
     }
 
-    @Test func composerAdvertisesLocalCapabilitiesAndKeepsRemotePlaceholderShort() throws {
+    @Test func insertMenuOffersLocalShellOnlyWhenAvailableAndKeepsThePlaceholderShort() throws {
         let model = SessionChatModel()
         let remote = SessionChatView(model: model, actions: actions(completions: { _ in ChatCompletions([]) }))
         let remoteInput = try remote.inspect().find(ChatComposerInputMac.self)
-        _ = try remoteInput.overlay().find(text: "Steer session")
+        _ = try remoteInput.overlay().find(text: "Message …")
         #expect(try remote.inspect().find(button: "Send").isDisabled())
+        #expect(throws: InspectionError.self) { try remote.inspect().find(button: "! Local shell") }
 
         let local = SessionChatView(model: model, actions: actions(
             completions: { _ in ChatCompletions([]) },
             runShell: { _ in throw CancellationError() }
         ))
         let localInput = try local.inspect().find(ChatComposerInputMac.self)
-        _ = try localInput.overlay().find(text: "Steer session · @ files, # work, $ skills, ! shell")
+        _ = try localInput.overlay().find(text: "Message …")
+        try local.inspect().find(button: "! Local shell").tap()
+        #expect(model.draft == "!")
+        #expect(try local.inspect().find(button: "Run").isDisabled())
+    }
+
+    @Test(arguments: InterfaceDensity.allCases, [CGFloat(680), 940])
+    func requestReplyCodeAndEditorShareTheSameRail(density: InterfaceDensity, width: CGFloat) async throws {
+        let model = SessionChatModel()
+        let request = item(1, .request(from: .person, body: ChatText("Measure the request")))
+        let reply = item(2, .message(body: ChatText("Measure the reply\n\n```\nMeasure the code\n```")))
+        model.apply(.available(ChatTranscript(source: .read, turns: [turn([request, reply])])))
+        let window = host(SessionChatView(model: model, actions: actions())
+            .environment(\.interfaceDensity, density)
+            .environment(\.palette, .light)
+            .background(LoopflowPalette.light.stage), width: width)
+        defer { window.contentView = nil }
+
+        let samples = ["Measure the request", "Measure the reply", "Measure the code"]
+        func fields() -> [NSTextField] {
+            descendants(window.contentView, NSTextField.self).filter { samples.contains($0.stringValue) }
+        }
+        try await settle(window, "request, prose, and code on screen") { fields().count == samples.count }
+        let editor = try #require(descendants(window.contentView, ChatComposerInputMac.Editor.self).first)
+        let expected = (width - min(width, InterfaceDensity.columnMax)) / 2 + density.columnInset + density.textInset
+        #expect(abs(editor.convert(.zero, to: window.contentView).x - expected) <= 1)
+        let content = try #require(window.contentView)
+        for field in fields() {
+            // The selection field extends beyond the glyphs. Measure the
+            // painted ink so AppKit's selection margins stay out of the comparison.
+            let rect = field.convert(field.bounds, to: content)
+            let bitmap = try #require(content.bitmapImageRepForCachingDisplay(in: rect))
+            content.cacheDisplay(in: rect, to: bitmap)
+            let firstInk = try #require((0..<bitmap.pixelsWide).first { x in
+                (0..<bitmap.pixelsHigh).contains { y in
+                    guard let rgb = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { return false }
+                    return rgb.alphaComponent > 0.9 && rgb.redComponent < 0.4
+                }
+            })
+            let leading = rect.minX + CGFloat(firstInk) * rect.width / CGFloat(bitmap.pixelsWide)
+            #expect(abs(leading - expected) <= 2, "\(field.stringValue) began at \(leading) pt, expected \(expected) pt")
+        }
     }
 
     @Test func nativeEditorCompletesAtTheCaretAndOnlySendsOnPlainEnter() async throws {
@@ -833,6 +901,39 @@ struct SessionChatViewTests {
         #expect(window.firstResponder === editor)
     }
 
+    @Test func savedActivityUpdatesTwoOpenTranscriptsAndKeepsTheirDrafts() async throws {
+        let suite = "chat-activity-\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(ChatActivity.essential.rawValue, forKey: UserDefaults.chatActivityKey)
+        let first = SessionChatModel()
+        let second = SessionChatModel()
+        let thought = item(1, .thought(body: ChatText("Checking the inputs")))
+        let reply = item(2, .message(body: ChatText("Inputs checked")))
+        for model in [first, second] {
+            model.apply(.available(ChatTranscript(source: .read, turns: [turn([thought, reply])])))
+            model.draft = "Keep this unsent"
+        }
+
+        let window = host(VStack {
+            SessionChatView(model: first, actions: actions())
+            SessionChatView(model: second, actions: actions())
+        }.defaultAppStorage(defaults))
+        defer { window.contentView = nil }
+        try await settle(window, "both transcripts load Essential") {
+            [first, second].allSatisfy { $0.timeline.rows.map(\.id) == [.item(reply.key)] }
+        }
+        defaults.cycleChatActivity()
+        try await settle(window, "both transcripts switch to Grouped") {
+            [first, second].allSatisfy { $0.activity == .grouped }
+        }
+        defaults.cycleChatActivity()
+        try await settle(window, "both transcripts show full activity") {
+            [first, second].allSatisfy { $0.timeline.rows.map(\.id) == [.item(thought.key), .item(reply.key)] }
+        }
+        #expect([first, second].allSatisfy { $0.draft == "Keep this unsent" })
+    }
+
     @Test(arguments: SteerDeliveryMode.allCases)
     func busyEnterAndOptionEnterUseTheTwoModesAndShowFeedbackBeforeTheReceipt(
         preference: SteerDeliveryMode
@@ -872,6 +973,10 @@ struct SessionChatViewTests {
             }
         }
         #expect(deliveries == [preference, preference.alternate])
+        try press("\(preference.alternate.label) delivery", in: window)
+        try await settle(window, "the delivery switch saves the busy send preference") {
+            defaults.string(forKey: UserDefaults.chatBusySendModeKey) == preference.alternate.rawValue
+        }
     }
 
     @Test func nativePasteAttachesLargeTextUnlessRawWasRequested() throws {
@@ -956,10 +1061,10 @@ struct SessionChatViewTests {
         #expect(model.composerDraft.attachments == [.quote(text: "this", source: reply.key)])
     }
 
-    private func host(_ view: some View) -> NSWindow {
+    private func host(_ view: some View, width: CGFloat = 680) -> NSWindow {
         _ = NSApplication.shared
         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
-        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 680, height: 540),
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: width, height: 540),
                               styleMask: .titled, backing: .buffered, defer: false)
         window.contentView = NSHostingView(rootView: view)
         window.contentView?.layoutSubtreeIfNeeded()
@@ -1034,5 +1139,13 @@ struct SessionChatViewTests {
                            loadEarlier: loadEarlier, loadMore: loadMore, retry: retry,
                            openTerminal: openTerminal, openReference: openReference,
                            completions: completions, runShell: runShell)
+    }
+}
+
+private extension InspectableView {
+    func submitButton(_ title: String) throws -> InspectableView<ViewType.Button> {
+        try find(ViewType.Button.self) {
+            try $0.labelView().find(ViewType.Label.self).title().text().string() == title
+        }
     }
 }

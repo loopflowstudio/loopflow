@@ -3,6 +3,7 @@ import SwiftUI
 /// A complete theme record. Every field is required when decoding; no view defaults.
 public struct PaletteDefinition: Equatable, Sendable {
     public var isDark: Bool
+    public var desk: ThemeRGB
     public var background: ThemeRGB
     public var surface: ThemeRGB
     public var surfaceMuted: ThemeRGB
@@ -13,6 +14,7 @@ public struct PaletteDefinition: Equatable, Sendable {
     public var text: ThemeRGB
     public var textSecondary: ThemeRGB
     public var textTertiary: ThemeRGB
+    public var linkInk: ThemeRGB
     public var accent: ThemeRGB
     public var accentHover: ThemeRGB
     public var accentPressed: ThemeRGB
@@ -58,6 +60,13 @@ public struct LoopflowPalette: Sendable {
     public var titlebarText: Color { definition.titlebarText.color }
     public var titlebarSecondaryText: Color { titlebarText.opacity(PaletteDefinition.titlebarSecondaryOpacity) }
     public var titlebarBackground: Color { definition.titlebar.color }
+    public var desk: Color { definition.desk.color }
+    public var stage: Color { definition.stage.color }
+    public var stageEdge: Color { text.opacity(isDark ? 0.16 : 0.20) }
+    public var commandBarBase: Color { text.opacity(PaletteDefinition.wellOpacity) }
+    public var requestTint: Color { text.opacity(PaletteDefinition.requestOpacity) }
+    public var codeWell: Color { commandBarBase }
+    public var registerTick: Color { text.opacity(0.34) }
     public var background: Color { definition.background.color }
     public var surface: Color { definition.surface.color }
     public var surfaceMuted: Color { definition.surfaceMuted.color }
@@ -91,9 +100,10 @@ public struct LoopflowPalette: Sendable {
     public var failure: Color { failureTone.ink }
     public var success: Color { successTone.ink }
     public var selectionFill: Color { definition.selectionFill.color }
-    public var selectionEdge: Color { textSecondary }
+    public var hoverFill: Color { selectionFill.opacity(0.5) }
+    public var selectionEdge: Color { text }
     public var keyboardFocus: Color { accentInk }
-    public var linkInk: Color { textSecondary }
+    public var linkInk: Color { definition.linkInk.color }
     public var linkHover: Color { text }
     public var actionInk: Color { textSecondary }
     public var actionHover: Color { surfaceElement }
@@ -113,6 +123,12 @@ public extension EnvironmentValues {
 }
 
 extension PaletteDefinition {
+    public var stage: ThemeRGB { isDark ? background : surface }
+    static let wellOpacity = 0.05
+    static let requestOpacity = 0.085
+
+    static func selectionOpacity(dark: Bool) -> Double { dark ? 0.12 : 0.13 }
+
     /// The title bar's second text level: its text at this opacity over the bar.
     public static let titlebarSecondaryOpacity = 0.72
     public var titlebarText: ThemeRGB { titlebar.contrastingText }
@@ -121,20 +137,33 @@ extension PaletteDefinition {
     }
 
     public var readabilityErrors: [String] {
-        let surfaces = [background, surface, surfaceMuted, surfaceElement]
+        let surfaces = [desk, stage, background, surface, surfaceMuted, surfaceElement]
+        let tones = [workingTone, warningTone, availableTone, failureTone, successTone, stoppedTone]
         var errors: [String] = []
         func check(_ label: String, _ ink: ThemeRGB, on base: ThemeRGB, ratio: Double = 4.5) {
-            if ink.contrast(base) < ratio { errors.append("App \(label) requires \(ratio):1 contrast.") }
+            if ink.contrast(base) < ratio {
+                errors.append("App \(label) requires \(ratio):1 contrast (\(ink.css) on \(base.css)).")
+            }
         }
         let opacity = min(1, max(0, selectionFill.opacity))
-        let selectedSurfaces = surfaces.map { $0.mixed(with: selectionFill.rgb, amount: opacity) }
-        for base in surfaces + selectedSurfaces {
+        for base in Set(surfaces).sorted(by: { $0.hex < $1.hex }) {
             for ink in [text, textSecondary, textTertiary, emphasisInk, accentInk, workingTone.inkRGB,
                         warningTone.inkRGB, availableTone.inkRGB, failureTone.inkRGB, successTone.inkRGB] {
                 check("text", ink, on: base)
             }
-            // The neutral selection fill is bounded by selectionEdge (textSecondary).
-            check("Work selection edge", textSecondary, on: base, ratio: 3)
+        }
+        for base in [desk, stage] {
+            check("link text", linkInk, on: base)
+            let selected = base.mixed(with: selectionFill.rgb, amount: opacity)
+            check("selected text", text, on: selected)
+            check("selected secondary text", textSecondary, on: selected)
+            // The selection spine shares the primary text ink.
+            for tone in tones {
+                check("selected status glyph", tone.inkRGB, on: selected, ratio: 3)
+            }
+        }
+        for opacity in [Self.wellOpacity, Self.requestOpacity] {
+            check("inset text", textTertiary, on: stage.mixed(with: text, amount: opacity))
         }
         check("selected text", workSelectedText, on: workSelectedFill)
         check("selected secondary text", workSelectedSecondaryText, on: workSelectedFill)
@@ -143,7 +172,7 @@ extension PaletteDefinition {
         check("pressed button text", accentText, on: accentPressed)
         check("title bar text", titlebarText, on: titlebar)
         check("title bar secondary text", titlebarSecondaryText, on: titlebar)
-        for tone in [workingTone, warningTone, availableTone, failureTone, successTone, stoppedTone] {
+        for tone in tones {
             check("status text", tone.inkRGB, on: tone.fillRGB)
         }
         for paint in [selectionFill] where !(0...1).contains(paint.opacity) {

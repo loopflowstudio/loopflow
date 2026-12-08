@@ -56,7 +56,7 @@ disk or on GitHub.
   agents keep running, Desktop shows **Reconnecting…**, input pauses, and the
   pane catches up from buffered output once reconnected. Selection, copy, Find,
   and scrollback stay usable throughout. Click **Retry connection** if automatic
-  retries stop, or **Refresh session** in the pane strip if the status
+  retries stop, or **Refresh session** in the pane title menu if the status
   connection is lost; neither restarts the agent or replays uncertain
   keystrokes.
 - **Closing Desktop.** Quitting Desktop leaves the server, holders, and running

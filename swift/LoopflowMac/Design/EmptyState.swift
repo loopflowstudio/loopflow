@@ -7,7 +7,7 @@ extension EnvironmentValues {
 }
 
 /// A pane with nothing to show, or one whose read failed: what happened in a
-/// serif title, one sentence, then buttons for what to do next. `machine` is
+/// title, one sentence, then buttons for what to do next. `machine` is
 /// the Machine's message as it came; a state that has one is a failure.
 /// At most one action is `.accent`; the rest take the neutral button.
 /// In a dashboard slot it is one line: the title and the buttons, the buttons
@@ -16,6 +16,7 @@ struct EmptyState<Actions: View>: View {
     let title: String
     let sentence: String?
     let machine: String?
+    let titleFont: Font?
     @ViewBuilder let actions: Actions
     @Environment(\.compactPanes) private var compact
     @Environment(\.palette) private var palette
@@ -23,10 +24,12 @@ struct EmptyState<Actions: View>: View {
     /// About 52 characters of `Typography.text`.
     private static var measure: CGFloat { 400 }
 
-    init(title: String, sentence: String? = nil, machine: String? = nil, @ViewBuilder actions: () -> Actions) {
+    init(title: String, sentence: String? = nil, machine: String? = nil, titleFont: Font? = nil,
+         @ViewBuilder actions: () -> Actions) {
         self.title = title
         self.sentence = sentence
         self.machine = machine
+        self.titleFont = titleFont
         self.actions = actions()
     }
 
@@ -53,7 +56,7 @@ struct EmptyState<Actions: View>: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             VStack(alignment: .leading, spacing: Spacing.sm) {
-                Text(title).serif(.title).foregroundStyle(palette.emphasisInk)
+                titleView
                     .fixedSize(horizontal: false, vertical: true)
                 if let sentence {
                     Text(sentence).font(Typography.text).foregroundStyle(palette.text).lineSpacing(Spacing.xs)
@@ -70,6 +73,14 @@ struct EmptyState<Actions: View>: View {
             }
             .padding(Spacing.xxxl)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        }
+    }
+
+    @ViewBuilder private var titleView: some View {
+        if let titleFont {
+            Text(title).font(titleFont).foregroundStyle(palette.text)
+        } else {
+            Text(title).serif(.title).foregroundStyle(palette.emphasisInk)
         }
     }
 

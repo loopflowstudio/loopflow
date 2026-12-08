@@ -101,10 +101,10 @@ public struct TaskWorkflowControls: View {
         }
         .font(Typography.textStrong)
         .lineLimit(1)
-        .foregroundStyle(quietTrack ? palette.textSecondary : ink)
+        .foregroundStyle(palette.text)
         .padding(.horizontal, Spacing.sm)
         .frame(height: transport)
-        .background(RoundedRectangle(cornerRadius: 6).fill(quietTrack ? palette.surfaceMuted : ink.opacity(0.12)))
+        .background(RoundedRectangle(cornerRadius: CornerRadius.control).fill(palette.commandBarBase))
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityIdentifier("task-workflow-position-chip")
     }
@@ -126,7 +126,6 @@ public struct TaskWorkflowControls: View {
     private var ink: Color {
         switch actions.control?.action {
         case .continue where breakpointReady: palette.accentInk
-        case .pause: actions.auto == .on ? palette.success : palette.working
         case .pausing: palette.warning
         case .done: palette.success
         default: palette.text
@@ -136,7 +135,7 @@ public struct TaskWorkflowControls: View {
     private var filled: Bool {
         switch actions.control?.action {
         case .continue: breakpointReady
-        case .pause, .pausing, .done: true
+        case .pausing, .done: true
         default: false
         }
     }
@@ -173,7 +172,8 @@ public struct TaskWorkflowControls: View {
                 .imageScale(.small)
                 .foregroundStyle(breakpointReady ? palette.accentText : filled ? palette.background : ink)
                 .frame(width: transport, height: transport)
-                .background(RoundedRectangle(cornerRadius: 6).fill(breakpointReady ? palette.accent : filled ? ink : ink.opacity(0.08)))
+                .background(RoundedRectangle(cornerRadius: CornerRadius.control)
+                    .fill(breakpointReady ? palette.accent : filled ? ink : ink.opacity(0.08)))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -187,7 +187,7 @@ public struct TaskWorkflowControls: View {
 
     private var auto: some View {
         Toggle("Auto", isOn: Binding(get: { actions.auto == .on }, set: { _ in toggleAuto() }))
-            .toggleStyle(.switch).controlSize(.small).tint(palette.success)
+            .toggleStyle(.switch).controlSize(.small).tint(palette.textSecondary)
             .fixedSize()
             #if os(iOS)
             .frame(width: 82)
@@ -206,8 +206,9 @@ public struct TaskWorkflowControls: View {
                 .frame(width: 28, height: transport).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(actions.completeReady ? palette.accentInk : palette.textSecondary)
-        .background(RoundedRectangle(cornerRadius: 6).fill(actions.completeReady ? palette.accentInk.opacity(0.14) : .clear))
+        .foregroundStyle(actions.completeReady ? palette.success : palette.textSecondary)
+        .background(RoundedRectangle(cornerRadius: CornerRadius.control)
+            .fill(actions.completeReady ? palette.success.opacity(0.14) : .clear))
         .disabled(task.isCompleted)
         .accessibilityLabel("Complete Task").help("Complete Task")
         .accessibilityIdentifier("task-complete")
@@ -249,7 +250,7 @@ private struct StepButtonBody: View {
 
     var body: some View {
         configuration.label
-            .background(RoundedRectangle(cornerRadius: 6)
+            .background(RoundedRectangle(cornerRadius: CornerRadius.control)
                 .fill(palette.text.opacity(configuration.isPressed ? 0.12 : hovering ? 0.06 : 0)))
             .onHover { hovering = $0 }
     }

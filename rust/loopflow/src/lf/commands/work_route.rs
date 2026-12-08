@@ -685,19 +685,22 @@ pub(crate) fn terminal_machine(
     let runs_on = match (task, machine) {
         (Some(task), _) => loopflow_execution::machine::task::remote_task(task, None)?
             .map(|route| route.machine_id),
-        (None, Some(machine)) => {
-            let here = match read_registry()? {
-                Some(store) => Some(loopflow_execution::store::machines::local_machine(&store)?.id),
-                None => None,
-            };
-            (here.as_ref() != Some(&machine)).then_some(machine)
-        }
+        (None, Some(machine)) => return named_remote_machine(&machine),
         (None, None) => match read_registry()? {
             Some(store) => session_machine(&store, session.as_str())?,
             None => None,
         },
     };
     runs_on.as_ref().map(owner_machine).transpose()
+}
+
+pub(crate) fn named_remote_machine(id: &MachineId) -> Result<Option<Machine>> {
+    if let Some(store) = read_registry()? {
+        if loopflow_execution::store::machines::local_machine(&store)?.id == *id {
+            return Ok(None);
+        }
+    }
+    Ok(Some(owner_machine(id)?))
 }
 
 /// `lf task run`'s `--pool`, `--rent` and `--quote`, removed before `--`.

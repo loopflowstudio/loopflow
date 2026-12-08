@@ -63,14 +63,11 @@ impl PeerPool {
     }
 
     pub fn query_resident(&self, machine: &Machine, read: &Read) -> Result<Response> {
-        self.request(
-            machine,
-            None,
-            read,
-            None,
-            Some(MACHINE_READ_TIME),
-            &mut |_| {},
-        )
+        let timeout = match read {
+            Read::HarnessCatalog { .. } => READ_TIME,
+            _ => MACHINE_READ_TIME,
+        };
+        self.request(machine, None, read, None, Some(timeout), &mut |_| {})
     }
 
     /// Attach reads a ticket. A mutation may have taken effect even when its

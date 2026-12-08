@@ -2,13 +2,22 @@ import SwiftUI
 
 struct ChatComposerView: View {
     @Bindable var model: SessionChatModel
-    let isReadOnly: Bool
+    let session: TranscriptSession?
     let actions: SessionChatActions
     let jumpToQuote: (ChatItemKey) -> Void
     var canSend = true
 
     @Environment(\.palette) private var palette
     @Environment(\.interfaceDensity) private var density
+    @State private var compactSwitcher = true
+
+    private var isReadOnly: Bool { session?.isEndedHeadless == true }
+
+    private var modelSwitcher: HarnessModelSwitcherView? {
+        guard let session, let switcher = actions.modelSwitcher else { return nil }
+        return HarnessModelSwitcherView(model: model, session: session, switcher: switcher,
+                                       connected: canSend, compact: compactSwitcher)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
@@ -33,12 +42,15 @@ struct ChatComposerView: View {
                 if !model.composerDraft.attachments.isEmpty {
                     attachments
                 }
-                ChatComposerControls(model: model, actions: actions, canSend: canSend)
+                HarnessModelSwitchFeedback(model: model)
+                    .padding(.horizontal, Spacing.sm)
+                ChatComposerControls(model: model, actions: actions, canSend: canSend, modelSwitcher: modelSwitcher)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, isReadOnly ? Spacing.md : 0)
         .readingColumn(density)
+        .onGeometryChange(for: Bool.self) { $0.size.width < 640 } action: { compactSwitcher = $0 }
     }
 
     private var attachments: some View {
@@ -159,6 +171,7 @@ struct ChatComposerCard<Input: View, Feedback: View>: View {
     var delivery: Binding<SteerDeliveryMode>?
     var symbol = "arrow.up"
     var shortcut: KeyboardShortcut?
+    var modelSwitcher: HarnessModelSwitcherView?
     @ViewBuilder let input: () -> Input
     @ViewBuilder let feedback: () -> Feedback
     @Environment(\.palette) private var palette
@@ -172,6 +185,7 @@ struct ChatComposerCard<Input: View, Feedback: View>: View {
                 .padding(.horizontal, density.textInset)
             HStack(spacing: Spacing.xs) {
                 insertMenu
+                modelSwitcher
                 Spacer(minLength: 0)
                 feedback()
                     .font(Typography.meta)

@@ -94,7 +94,7 @@ pub(super) fn subscribe(id: String, transport: Transport) -> Result<Option<Subsc
         _ => {}
     }
     read_stream::start(
-        Watch::History,
+        Watch::HistoryAndCommits,
         (),
         move |store, ()| {
             let id = id.clone();

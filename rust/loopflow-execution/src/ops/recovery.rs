@@ -66,8 +66,8 @@ pub fn start_failure_reason(failure: &str) -> &str {
     failure.strip_prefix(WAITING_FOR_HARNESS).unwrap_or(failure)
 }
 
-/// What would stop `session`'s provider starting here: its recorded harness,
-/// or for one that never bound an agent, the harness its skill resolves to,
+/// What would stop `session`'s provider starting here: its queued or recorded
+/// harness, or for one that never bound an agent, the harness its skill resolves to,
 /// missing or without a usable login. Every server start of a stopped
 /// interactive Session asks this before spawning: Task recovery, a steer's
 /// wakeup and a provider restart. A Session no longer recorded has nothing
@@ -80,7 +80,12 @@ pub fn launch_failure(
     let Some(session) = store.session(session)? else {
         return Ok(None);
     };
-    let reason = match session.provider.as_deref() {
+    let target = super::session::switch::queued_agent(store, &session.id)?;
+    let provider = target
+        .as_ref()
+        .map(|target| target.harness.as_str())
+        .or(session.provider.as_deref());
+    let reason = match provider {
         Some(provider) => match loopflow_harness::HarnessKind::parse(provider) {
             Some(kind) => machine.failure(kind).map(str::to_owned),
             None => Some(format!("unknown harness {provider}")),

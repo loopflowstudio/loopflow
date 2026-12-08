@@ -1218,8 +1218,14 @@ fn editing_after_a_turn_blocks_a_cycle_until_the_next_boundary() {
     view.type_in(b"2");
     view.wait_for("2");
     assert_eq!(readiness(), Draft);
+    let refusal = registry
+        .end_for_switch(&terminal, || {
+            panic!("a draft must prevent staging the restart")
+        })
+        .unwrap_err();
+    assert!(refusal.to_string().contains("terminal has a draft"));
     registry
-        .reset_draft(&terminal, pid, Instant::now())
+        .reset_draft(&terminal, Some(pid), Instant::now())
         .unwrap();
     assert_eq!(readiness(), Ready, "mid-turn input precedes Stop");
 
@@ -1234,7 +1240,7 @@ fn editing_after_a_turn_blocks_a_cycle_until_the_next_boundary() {
     let stop = Instant::now();
     view.type_in(b"my draft");
     view.wait_for("my draft");
-    registry.reset_draft(&terminal, pid, stop).unwrap();
+    registry.reset_draft(&terminal, Some(pid), stop).unwrap();
     assert_eq!(
         readiness(),
         Draft,
@@ -1262,7 +1268,7 @@ fn editing_after_a_turn_blocks_a_cycle_until_the_next_boundary() {
         Some("will read it when you submit your draft")
     );
     registry
-        .reset_draft(&terminal, pid, Instant::now())
+        .reset_draft(&terminal, Some(pid), Instant::now())
         .unwrap();
     assert_eq!(readiness(), Ready);
     assert_eq!(

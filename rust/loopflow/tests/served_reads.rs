@@ -465,20 +465,18 @@ fn session_transcript_cli_and_server_keep_live_keys_and_read_cut_text() {
     drop(cli);
     reader.join().unwrap();
 
-    assert_eq!(
-        compare(Read::SessionTranscript {
-            id: id.into(),
-            task: None,
-            before: Some(
-                cutover["conversation"]["window"]["older"]
-                    .as_str()
-                    .unwrap()
-                    .into()
-            ),
-        }),
-        updated,
-        "paging from Pi should take us back to the Claude tail"
-    );
+    let earlier = compare(Read::SessionTranscript {
+        id: id.into(),
+        task: None,
+        before: Some(
+            cutover["conversation"]["window"]["older"]
+                .as_str()
+                .unwrap()
+                .into(),
+        ),
+    });
+    assert_eq!(earlier["conversation"], updated["conversation"]);
+    assert_eq!(earlier["session"], cutover["session"]);
     let replacement = path.with_extension("replacement");
     fs::write(&replacement, b"{}\n").unwrap();
     fs::rename(replacement, path).unwrap();
@@ -539,6 +537,106 @@ fn session_transcript_cli_and_server_keep_live_keys_and_read_cut_text() {
 }
 
 #[test]
+fn session_transcript_tracks_the_effective_agent_and_its_model_socket() {
+    use std::os::unix::net::UnixListener;
+
+    use loopflow::lf::commands::read::Read;
+    use loopflow::server::wire::ServerOperation;
+    use loopflow_execution::machine::client::Connection;
+    use loopflow_execution::process::{attachment, os_process};
+    use loopflow_storage::session::TurnRoute;
+    use serde_json::json;
+
+    let home = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+    let _env = EnvGuard::with_home(&[], Some(home.path()));
+    std::env::set_var("LF_HOME", home.path());
+    let repo = TestRepo::new();
+    let store = loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();
+    let id = "session_00000000000040008000000000000000";
+    store.test_session(id, &loopflow_storage::session_record::new_artifact_key());
+    let server = Server::start(repo.path(), home.path());
+    let mut client = Connection::open().unwrap();
+    client
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    let query = Read::SessionTranscript {
+        id: id.into(),
+        task: None,
+        before: None,
+    };
+    let subscription = client.subscribe(query, None).unwrap();
+    let read_session = |client: &mut Connection, stage: &str| {
+        let frame = client
+            .reading(&subscription)
+            .unwrap_or_else(|error| panic!("{stage}: {error:#}"))
+            .unwrap();
+        assert!(frame["unavailable"].is_null(), "{stage}: {frame}");
+        frame["body"]["session"].clone()
+    };
+    assert!(read_session(&mut client, "before any agent")["harness"].is_null());
+
+    let queued = client
+        .request(ServerOperation::SessionSwitch {
+            session: id.into(),
+            task: None,
+            machine: None,
+            agent: "claude:sonnet".into(),
+            confirm_restart: false,
+        })
+        .unwrap();
+    assert_eq!(queued.result["outcome"], "updated_for_next_start");
+    let stopped = read_session(&mut client, "queued for next open");
+    assert_eq!(stopped["harness"], "claude");
+    assert_eq!(stopped["model"], "sonnet");
+    assert!(stopped["model_switch"].is_null());
+
+    let attachment =
+        attachment::claim_session_attachment(&store, id, None, &store.test_lf_process()).unwrap();
+    store
+        .record_session_agent(
+            id,
+            &attachment,
+            "pi",
+            Some("openai/old"),
+            &TurnRoute {
+                agent: "pi:openai/old".into(),
+                fallback_reason: None,
+            },
+        )
+        .unwrap();
+    let thread = home.path().join("native.jsonl");
+    store
+        .record_session_connection(id, &attachment, "unused", &thread.to_str().unwrap().into())
+        .unwrap();
+    let pid = std::process::id();
+    let started_at = os_process::process_started_at(pid).unwrap().unwrap();
+    store
+        .record_agent_process_identity(id, &attachment, pid, started_at)
+        .unwrap();
+    let mut running = read_session(&mut client, "agent started");
+    while running["model_switch"].is_null() {
+        running = read_session(&mut client, "agent started");
+    }
+    assert_eq!(running["harness"], "pi");
+    assert_eq!(running["model"], "openai/old");
+    assert_eq!(running["model_switch"], "restart_required");
+
+    let socket = server
+        .socket
+        .with_file_name(format!("model-{}.sock", attachment.agent_process_id));
+    let listener = UnixListener::bind(&socket).unwrap();
+    let live = read_session(&mut client, "model socket appeared");
+    assert_eq!(live["model_switch"], "live_model_switch");
+    assert_eq!(live["model"], "openai/old");
+    drop(listener);
+    fs::remove_file(socket).unwrap();
+    assert_eq!(
+        read_session(&mut client, "model socket removed")["model_switch"],
+        json!("restart_required")
+    );
+}
+
+#[test]
 fn headless_session_transcript_and_steering_follow_the_recorded_end() {
     use loopflow::lf::commands::{read::Read, write::Write};
     use loopflow::server::wire::ServerOperation;
@@ -586,7 +684,8 @@ fn headless_session_transcript_and_steering_follow_the_recorded_end() {
     let running = connection.reading(&transcript).unwrap().unwrap()["body"].clone();
     assert_eq!(
         running["session"],
-        serde_json::json!({"interactive": false, "title": "Retained", "skill": "implement", "ended_at": null})
+        serde_json::json!({"interactive": false, "title": "Retained", "skill": "implement", "ended_at": null,
+                           "harness": null, "model": null, "model_switch": null})
     );
     assert!(running["conversation"].is_null());
     let write = |message: &str| Write::SessionSteer {
@@ -2743,6 +2842,7 @@ fn server_operations_match_their_lf_commands() {
         Read::SessionContinuity { .. } | Read::SessionLiveTail { .. } => {
             unreachable!("ephemeral Session state is exercised over the wire")
         }
+        Read::HarnessCatalog { .. } => unreachable!("the Machine fixture reads the catalog over the wire"),
         Read::WaveList | Read::WavePlan { .. } | Read::WaveGraph { .. } => {
             unreachable!("Desktop-only reads are exercised over the wire below")
         }

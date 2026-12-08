@@ -264,20 +264,44 @@ unless the agent reports status directly.
 ## Switch agents mid-conversation
 
 ```bash
-lf session switch <session> -a codex  # continue that Session on Codex
-lf session switch --on claude -a codex # switch the open Claude Sessions in this repository
-lf session new -a claude              # continue this scope on Claude
+lf session switch <session> -a pi:anthropic/claude-sonnet-4-6  # live model switch on Pi
+lf session switch <session> -a claude:sonnet                   # same harness, keeps native thread
+lf session switch <session> -a codex                           # cross-harness, seeds a new thread
+lf session switch --on claude -a codex                         # switch the open Claude Sessions in this repository
+lf session new -a claude                                       # continue this scope on a fresh Claude thread
 ```
 
-(`lf session switch` replaces the older `lf session move` spelling so `move`
-always means moving Work or a Session to another Machine.)
+```console
+$ lf session switch session_21fe… -a pi:anthropic/claude-sonnet-4-6
+session_21fe…  Fix paging: switched live, same process
 
-The Session keeps its title, Task, and history. The new harness starts from a
-plain log of the conversation so far (requests, answers, and one line per tool
-call) rather than a lossy summary. A busy Session switches after its current
-turn, and an idle Session uses the new agent at its next open. Future `lf session attach`
-and `lf open` calls and Desktop reopen on the new provider until you switch
-again.
+$ lf session switch session_675c… -a claude:sonnet
+session_675c…  CI under five: continues on claude:sonnet after its turn
+```
+
+Use `lf session switch` for interactive Sessions. The older spelling
+`lf session move` remains an alias.
+
+A model change keeps the native thread. On OpenCode and Pi, a process with a
+live model socket accepts a new `provider/model` even mid-turn. Older processes,
+Claude, Codex, and Antigravity restart to apply the model. Switching harnesses
+also requires a restart and seeds the new thread from the conversation log
+(requests, answers, and one line per tool call). The Session keeps its title,
+Task, and history.
+
+When a restart is needed, an idle Session restarts immediately and a busy
+Session finishes its turn first. Interrupt the turn to switch sooner. A stopped
+Session applies the choice on its next open or wake.
+
+An explicit model recorded on a Session persists across resumes even when
+repository or global config names a different default agent. When you open a
+stopped Session with an explicit `-a` flag or environment override, that choice
+clears a different queued switch. Future `lf session attach`, `lf open`, Desktop,
+and iPhone open on the new agent until you switch again. For bulk switches,
+these rules apply to every matching Session. To keep the current
+model, pass its harness name without a model. For the unified picker in Desktop
+and iPhone, see
+[Switch harness or model](surfaces.md#switch-harness-or-model).
 
 One Session can own a sequence of provider threads over time (for example across
 harness switches or `lf session new`), while two Sessions can never claim the

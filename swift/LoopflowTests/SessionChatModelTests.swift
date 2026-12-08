@@ -4,6 +4,63 @@ import Testing
 
 @MainActor
 struct SessionChatModelTests {
+    @Test(arguments: [SessionSwitchOutcome.switchedLive, .restarted, .afterTurn, .updatedForNextStart])
+    func acknowledgedSwitchKeepsTheDraftAndProjectsTheEffectiveAgent(outcome: SessionSwitchOutcome) async throws {
+        let model = SessionChatModel()
+        let active = TranscriptSession(interactive: true, title: "Chat", skill: nil, endedAt: nil,
+                                       harness: "pi", model: "anthropic/opus",
+                                       modelSwitch: outcome == .updatedForNextStart ? nil : .liveModelSwitch)
+        model.apply(.available(ChatTranscript(source: .read, session: active)))
+        model.draft = "Finish the"
+        let attachment = ChatAttachment.shell(command: "pwd", output: "/tmp", exitCode: 0, truncated: false)
+        model.composerDraft.attachments.append(attachment)
+        let target = outcome == .switchedLive ? "pi" : outcome == .restarted ? "opencode" : "claude"
+        let nextModel = target == "claude" ? "sonnet" : "anthropic/sonnet"
+        let result = try JSONDecoder().decode(SessionSwitchResult.self, from: Data("""
+            {"session_id":"session","outcome":"\(outcome.rawValue)","harness":"\(target)",
+             "model":"\(nextModel)","receipt":"continues on claude:sonnet"}
+            """.utf8))
+        let confirmed = outcome == .restarted || outcome == .afterTurn
+        await model.switchAgent("\(target):\(nextModel)", label: "Sonnet", confirmed: confirmed, session: active) { agent, confirm in
+            #expect(agent == "\(target):\(nextModel)")
+            #expect(confirm == confirmed)
+            #expect(model.switchingAgent)
+            #expect(model.session == active)
+            model.draft += " draft."
+            if outcome == .restarted {
+                // The replacement can report its live socket before the write returns.
+                let replacement = TranscriptSession(interactive: true, title: "Chat", skill: nil, endedAt: nil,
+                                                    harness: target, model: nextModel, modelSwitch: .liveModelSwitch)
+                model.apply(.available(ChatTranscript(source: .read, session: replacement)))
+            }
+            return result
+        }
+        #expect(model.session?.harness == (outcome == .afterTurn ? active.harness : target))
+        #expect(model.session?.model == (outcome == .afterTurn ? active.model : nextModel))
+        if outcome == .switchedLive {
+            #expect(model.switchFeedback == .receipt("Switched to Sonnet · same process, draft kept"))
+        }
+        if outcome == .restarted { #expect(model.session?.modelSwitch == .liveModelSwitch) }
+        #expect(model.draft == "Finish the draft.")
+        #expect(model.composerDraft.attachments == [attachment])
+        #expect(model.timeline.rows.isEmpty)
+        #expect(!model.switchingAgent)
+    }
+
+    @Test func rejectedSwitchLeavesTheObservedAgentAndDraftInPlace() async {
+        let model = SessionChatModel()
+        let active = TranscriptSession(interactive: true, title: "", skill: nil, endedAt: nil,
+                                       harness: "opencode", model: "anthropic/opus", modelSwitch: .liveModelSwitch)
+        model.apply(.available(ChatTranscript(source: .read, session: active)))
+        model.draft = "Keep this"
+        await model.switchAgent("opencode:anthropic/sonnet", label: "Sonnet", confirmed: false, session: active) { _, _ in
+            throw RegistryQueryError("Provider credentials are unavailable.")
+        }
+        #expect(model.session == active)
+        #expect(model.draft == "Keep this")
+        #expect(model.switchFeedback == .failure("Provider credentials are unavailable."))
+    }
+
     @Test func foldsAdjacentWorkWithoutCrossingVisibleRowsOrTurns() throws {
         let items = [
             item(1, .thought(body: ChatText("checking"))),

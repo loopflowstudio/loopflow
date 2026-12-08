@@ -6,6 +6,7 @@ struct ChatComposerControls: View {
     @Bindable var model: SessionChatModel
     let actions: SessionChatActions
     let canSend: Bool
+    let modelSwitcher: HarnessModelSwitcherView?
     @Environment(\.isEnabled) private var enabled
     @Environment(\.palette) private var palette
     @Environment(\.hardwareKeyboardConnected) private var hardwareKeyboardConnected
@@ -17,7 +18,8 @@ struct ChatComposerControls: View {
         ChatComposerCard(model: model, title: model.submitLabel(busyMode: busySendMode),
                          enabled: canSend && model.canSubmit, focused: focused, insert: insert, submit: submit,
                          delivery: model.isBusy ? $busySendMode : nil,
-                         shortcut: hardwareKeyboardConnected && focused ? .init(.return, modifiers: .command) : nil) {
+                         shortcut: hardwareKeyboardConnected && focused ? .init(.return, modifiers: .command) : nil,
+                         modelSwitcher: modelSwitcher) {
             TextField("Message", text: $model.draft, selection: $selection,
                       prompt: Text(model.isBusy ? "Steer …" : "Message …").foregroundStyle(palette.textSecondary),
                       axis: .vertical)

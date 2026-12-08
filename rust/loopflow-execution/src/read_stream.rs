@@ -125,6 +125,18 @@ pub enum Watch {
     Database,
     /// State, Session history and turns.
     History,
+    /// Session history and unrevisioned records, such as pending agent switches.
+    HistoryAndCommits,
+}
+
+impl Watch {
+    fn history(self) -> bool {
+        matches!(self, Self::History | Self::HistoryAndCommits)
+    }
+
+    fn commits(self) -> bool {
+        matches!(self, Self::Database | Self::HistoryAndCommits)
+    }
 }
 
 /// Whether a commit that moved revisions from `old` to `new` can change a
@@ -133,7 +145,7 @@ fn changed(watch: Watch, old: StoreRevisions, new: StoreRevisions) -> bool {
     match watch {
         Watch::Files => false,
         Watch::Planning => old.planning != new.planning,
-        Watch::History => old != new,
+        Watch::History | Watch::HistoryAndCommits => old != new,
         Watch::State | Watch::Database => {
             StoreRevisions { history: 0, ..old } != StoreRevisions { history: 0, ..new }
         }
@@ -682,7 +694,7 @@ where
             }
             // Keep a delivery-only commit pending across throttled steps. Any
             // wake during the snapshot stays in the mailbox for the next step.
-            self.commit_pending |= self.watch == Watch::Database && mailbox.look;
+            self.commit_pending |= self.watch.commits() && mailbox.look;
             mailbox.look = false;
             for request in std::mem::take(&mut mailbox.requests) {
                 if let Some(next) = request.args {
@@ -1082,10 +1094,10 @@ fn follow_store(
         parent,
         last_seen: initial,
     });
-    if (existed && (watch == Watch::History || parent.is_some())) || watch == Watch::Database {
+    if (existed && (watch.history() || parent.is_some())) || watch.commits() {
         entry.waker.wake();
     }
-    (watch == Watch::Database).then(|| entry.waker.clone())
+    watch.commits().then(|| entry.waker.clone())
 }
 
 /// Keep one read-only connection per observed database: SQLite's data_version
@@ -1146,7 +1158,7 @@ fn observe(database: &Path, mut store: StoreChanges) {
                 .map(|entry| entry.followers.as_slice());
             let has_parent = followers.is_some_and(|list| list.iter().any(|f| f.parent.is_some()));
             let watch_history =
-                followers.is_some_and(|list| list.iter().any(|f| f.watch == Watch::History));
+                followers.is_some_and(|list| list.iter().any(|f| f.watch.history()));
             (
                 if has_parent {
                     Duration::from_secs(1)
@@ -1165,7 +1177,7 @@ fn observe(database: &Path, mut store: StoreChanges) {
                 .get_mut(database)
                 .expect("a store's followers outlive its observer");
             entry.followers.retain(|follower| {
-                if follower.watch == Watch::Database {
+                if follower.watch.commits() {
                     follower
                         .inbox
                         .upgrade()
@@ -1179,7 +1191,7 @@ fn observe(database: &Path, mut store: StoreChanges) {
                 observers.remove(database);
                 return;
             }
-            entry.followers.iter().any(|f| f.watch == Watch::Database)
+            entry.followers.iter().any(|f| f.watch.commits())
         };
         let commit_changed = if watch_commits {
             match CommitObserver::changed(&mut commits, database) {
@@ -1215,7 +1227,7 @@ fn observe(database: &Path, mut store: StoreChanges) {
                 }
                 let moved = revisions_moved(follower.watch, follower.last_seen, current_revisions);
                 follower.last_seen = current_revisions;
-                if moved || (commit_changed && follower.watch == Watch::Database) {
+                if moved || (commit_changed && follower.watch.commits()) {
                     inbox.look()
                 } else {
                     true

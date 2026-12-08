@@ -17,10 +17,9 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 24 adds the passive Session live-tail read.
-pub const REVISION: u32 = 24;
-/// Revision 23 serves Work execution and readiness on the Machine state feed.
-pub const MIN_REVISION: u32 = 23;
+/// Revision 25 requires agent state on Session transcript pages.
+pub const REVISION: u32 = 25;
+pub const MIN_REVISION: u32 = 25;
 /// The largest message a control connection carries, so a reading never waits
 /// behind a large body. Larger messages travel on a ticketed connection.
 pub const MAX_MESSAGE: usize = 1024 * 1024;
@@ -248,6 +247,18 @@ pub enum ServerOperation {
         /// The local terminal's validated Desktop pane, when present.
         #[serde(deserialize_with = "Option::deserialize")]
         placement: Option<String>,
+    },
+    /// Change the agent of an interactive Session on its owning Machine.
+    #[serde(rename = "session.switch")]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::SessionSwitchResult>()))]
+    SessionSwitch {
+        session: LfSessionId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        task: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<loopflow_model::durable::MachineId>,
+        agent: String,
+        confirm_restart: bool,
     },
     /// Start a Task shell in the checkout of the Machine that runs the Task
     /// and answer `{terminal_id}`. `shell_id` names it there: repeating it

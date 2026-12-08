@@ -77,7 +77,61 @@ fn run_command(command: &SessionCommand, cli: &crate::lf::Cli) -> anyhow::Result
             cmd: None,
             ..
         } => super::activity::run(feed, cli.work.as_deref()),
-        _ => loopflow_execution::runtime::block_on(run_async(command, cli)),
+        SessionCommand::Move {
+            id,
+            selector,
+            all,
+            json,
+        } => {
+            use loopflow_execution::ops::session::moves_bulk::{
+                move_session, move_sessions, parse_target,
+            };
+            let target = parse_target(cli.agent.as_deref())?;
+            let filter = loopflow_execution::session::SessionFilter {
+                on: selector.on.clone(),
+                repo: if *all {
+                    None
+                } else {
+                    loopflow_execution::repository::containing(&std::env::current_dir()?)?
+                        .map(|repo| repo.to_string())
+                },
+                ..Default::default()
+            };
+            let store = loopflow_execution::runtime::block_on(open_shared_store())?;
+            let apply = |session: &loopflow_model::id::LfSessionId| {
+                use loopflow_execution::machine::{client::Connection, wire::ServerOperation};
+                let mut client = match Connection::open() {
+                    Ok(client) => client,
+                    Err(error)
+                        if loopflow_execution::machine::client::service_is_stopped(&error) =>
+                    {
+                        return crate::server::session_runtime::switch_agent(
+                            &store, None, session, &target, true,
+                        );
+                    }
+                    Err(error) => return Err(error),
+                };
+                let answer = client.request(ServerOperation::SessionSwitch {
+                    session: session.clone(),
+                    task: None,
+                    machine: None,
+                    agent: target.to_string(),
+                    confirm_restart: true,
+                })?;
+                Ok(serde_json::from_value(answer.result)?)
+            };
+            let report = match id {
+                Some(id) => move_session(&store, id, apply)?,
+                None => move_sessions(&store, &filter, apply)?,
+            };
+            if *json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                report.print();
+            }
+            Ok(())
+        }
+        _ => loopflow_execution::runtime::block_on(run_async(command)),
     }
 }
 
@@ -221,7 +275,7 @@ fn read_session_steers(
     Ok(SteerDeliveryContext::Offline.page(store, session, after, limit)?)
 }
 
-async fn run_async(command: &SessionCommand, cli: &crate::lf::Cli) -> anyhow::Result<()> {
+async fn run_async(command: &SessionCommand) -> anyhow::Result<()> {
     match command {
         SessionCommand::Steers {
             id,
@@ -348,38 +402,7 @@ async fn run_async(command: &SessionCommand, cli: &crate::lf::Cli) -> anyhow::Re
         | SessionCommand::Retention { .. } => {
             unreachable!("reads return before any runtime")
         }
-        SessionCommand::Move {
-            id,
-            selector,
-            all,
-            json,
-        } => {
-            use loopflow_execution::ops::session::moves_bulk::{
-                move_session, move_sessions, parse_target,
-            };
-            let target = parse_target(cli.agent.as_deref())?;
-            let filter = loopflow_execution::session::SessionFilter {
-                on: selector.on.clone(),
-                repo: if *all {
-                    None
-                } else {
-                    loopflow_execution::repository::containing(&std::env::current_dir()?)?
-                        .map(|repo| repo.to_string())
-                },
-                ..Default::default()
-            };
-            let store = open_shared_store().await?;
-            let report = match id {
-                Some(id) => move_session(&store, id, &target).await?,
-                None => move_sessions(&store, &filter, &target).await?,
-            };
-            if *json {
-                println!("{}", serde_json::to_string_pretty(&report)?);
-            } else {
-                report.print();
-            }
-            Ok(())
-        }
+        SessionCommand::Move { .. } => unreachable!("switch returns before any runtime"),
         SessionCommand::Resume { .. } | SessionCommand::New { .. } => {
             unreachable!("`run` opens conversations itself")
         }
@@ -742,6 +765,7 @@ pub(crate) fn bound(id: &str, task: &str, preview: bool) -> anyhow::Result<Sessi
 pub(crate) fn moved(
     on: Option<&str>,
     agent: &str,
+    steering: loopflow_execution::engine::steer::SteerDeliveryContext<'_>,
 ) -> anyhow::Result<loopflow_execution::ops::session::moves_bulk::MoveReport> {
     use loopflow_execution::ops::session::moves_bulk::{move_sessions, parse_target};
     let target = parse_target(Some(agent))?;
@@ -750,9 +774,13 @@ pub(crate) fn moved(
         repo: None,
         ..Default::default()
     };
-    loopflow_execution::runtime::block_on(async {
-        let store = open_shared_store().await?;
-        move_sessions(&store, &filter, &target).await
+    let store = loopflow_execution::runtime::block_on(open_shared_store())?;
+    let terminals = match steering {
+        loopflow_execution::engine::steer::SteerDeliveryContext::Server(terminals) => terminals,
+        loopflow_execution::engine::steer::SteerDeliveryContext::Offline => None,
+    };
+    move_sessions(&store, &filter, |id| {
+        crate::server::session_runtime::switch_agent(&store, terminals, id, &target, true)
     })
 }
 

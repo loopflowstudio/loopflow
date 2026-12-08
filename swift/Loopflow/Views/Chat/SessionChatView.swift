@@ -20,6 +20,8 @@ public struct SessionChatActions {
     public typealias Complete = @MainActor (ChatCompletionTrigger) async -> ChatCompletions
     public typealias RunShell = @MainActor (String) async throws -> ChatAttachment
 
+    public typealias ModelSwitcher = (machine: String, load: HarnessCatalogStore.Load, switchAgent: SessionChatModel.SwitchModel)
+
     let steer: SessionChatModel.Steer
     let loadEarlier: () -> Void
     let loadMore: (ChatItemKey) -> Void
@@ -31,6 +33,7 @@ public struct SessionChatActions {
     let completionCheckout: WorkspaceIdentity?
     let runShell: RunShell?
     let shellUnavailable: String
+    let modelSwitcher: ModelSwitcher?
 
     public init(
         steer: @escaping SessionChatModel.Steer,
@@ -43,7 +46,8 @@ public struct SessionChatActions {
         completions: Complete? = nil,
         completionCheckout: WorkspaceIdentity? = nil,
         runShell: RunShell? = nil,
-        shellUnavailable: String = "Local checkout unavailable. Use the Shell tab (⌃`)."
+        shellUnavailable: String = "Local checkout unavailable. Use the Shell tab (⌃`).",
+        modelSwitcher: ModelSwitcher? = nil
     ) {
         self.steer = steer
         self.loadEarlier = loadEarlier
@@ -56,6 +60,7 @@ public struct SessionChatActions {
         self.completionCheckout = completionCheckout
         self.runShell = runShell
         self.shellUnavailable = shellUnavailable
+        self.modelSwitcher = modelSwitcher
     }
 }
 
@@ -175,7 +180,7 @@ public struct SessionChatView: View {
             }
             transcript
             if showsComposer {
-                ChatComposerView(model: model, isReadOnly: session?.isEndedHeadless == true,
+                ChatComposerView(model: model, session: session,
                                  actions: actions, jumpToQuote: jumpToQuote, canSend: link == .connected)
             }
         }

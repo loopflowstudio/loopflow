@@ -6,6 +6,27 @@ import ViewInspector
 
 @MainActor
 struct SessionChatViewTests {
+    @Test func interactiveComposerShowsTheAgentAndDisablesThePickerOffline() throws {
+        let model = SessionChatModel()
+        let actions = SessionChatActions(steer: { _, _, _ in throw CancellationError() },
+                                         loadEarlier: {}, loadMore: { _ in }, retry: {}, openReference: { _ in },
+                                         modelSwitcher: ("mac", { _ in throw CancellationError() },
+                                                          { _, _ in throw CancellationError() }))
+        let identifier = "harness-model-switcher"
+        let interactive = TranscriptSession(interactive: true, title: "", skill: nil, endedAt: nil,
+                                            harness: "pi", model: "anthropic/opus", modelSwitch: .liveModelSwitch)
+        let connected = try SessionChatView(model: model, actions: actions, session: interactive).inspect()
+        let control = try connected.find(viewWithAccessibilityIdentifier: identifier)
+        _ = try control.find(text: "anthropic/opus")
+        #expect(!control.isDisabled())
+        let offline = try SessionChatView(model: model, actions: actions, session: interactive, link: .away).inspect()
+        #expect(try offline.find(viewWithAccessibilityIdentifier: identifier).isDisabled())
+        let headless = TranscriptSession(interactive: false, title: "", skill: nil, endedAt: nil,
+            harness: nil, model: nil, modelSwitch: nil)
+        let worker = try SessionChatView(model: model, actions: actions, session: headless).inspect()
+        #expect(throws: InspectionError.self) { try worker.find(viewWithAccessibilityIdentifier: identifier) }
+    }
+
     @Test func sessionLiveTailPacesOnlyGrowthAndRespectsReduceMotion() {
         #expect(ChatLiveTailRow.revealStart("Streaming", after: "", shown: nil, reduceMotion: false) == nil)
         #expect(ChatLiveTailRow.revealStart("Streaming", after: "Stream", shown: "Strea", reduceMotion: false) == 5)
@@ -16,7 +37,8 @@ struct SessionChatViewTests {
 
     @Test func sessionLiveTailIsInsideTheTranscriptAndFollowsTheRunningTurn() throws {
         let model = SessionChatModel()
-        let session = TranscriptSession(interactive: true, title: "Chat", skill: nil, endedAt: nil)
+        let session = TranscriptSession(interactive: true, title: "Chat", skill: nil, endedAt: nil,
+            harness: nil, model: nil, modelSwitch: nil)
         let reply = item(1, .message(body: ChatText("Committed prose")))
         let reading = Reading.available(ChatTranscript(source: .read, session: session, turns: [turn([reply], state: .running)]))
         model.apply(reading)
@@ -93,10 +115,12 @@ struct SessionChatViewTests {
             model: model, actions: actions(steer: { body, _, _ in
                 #expect(body == "Use the smaller diff")
                 return receipt
-            }), session: TranscriptSession(interactive: false, title: "Step title", skill: nil, endedAt: nil),
+            }), session: TranscriptSession(interactive: false, title: "Step title", skill: nil, endedAt: nil,
+                harness: nil, model: nil, modelSwitch: nil),
             waitingInTerminal: "A terminal prompt from the host"
         )
-        let running = TranscriptSession(interactive: false, title: "Step title", skill: "implement", endedAt: nil)
+        let running = TranscriptSession(interactive: false, title: "Step title", skill: "implement", endedAt: nil,
+            harness: nil, model: nil, modelSwitch: nil)
         model.apply(.available(ChatTranscript(source: .noConversation, session: running)))
         model.draft = "Use the smaller diff"
         let live = try view.inspect()
@@ -112,7 +136,8 @@ struct SessionChatViewTests {
         }
         model.draft = "Keep this unsent draft"
         model.restoreUnconfirmed(id: "unknown", body: "Earlier steer", reason: "Connection lost")
-        let ended = TranscriptSession(interactive: false, title: running.title, skill: running.skill, endedAt: 1_000)
+        let ended = TranscriptSession(interactive: false, title: running.title, skill: running.skill, endedAt: 1_000,
+            harness: nil, model: nil, modelSwitch: nil)
         model.apply(.available(ChatTranscript(source: .unreadable(reason: "Provider busy"), session: ended)))
         let unreadable = try view.inspect()
         _ = try unreadable.find(text: "Ended · read-only")
@@ -777,7 +802,7 @@ struct SessionChatViewTests {
         var height: CGFloat = 0
         let window = host(VStack(spacing: 0) {
             Spacer(minLength: 0)
-            ChatComposerView(model: model, isReadOnly: false, actions: actions(), jumpToQuote: { _ in })
+            ChatComposerView(model: model, session: nil, actions: actions(), jumpToQuote: { _ in })
                 .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height = $0 }
         }.environment(\.interfaceDensity, density))
         defer { window.contentView = nil }

@@ -891,11 +891,14 @@ impl Start {
     fn uses_resident_settings(&self) -> bool {
         matches!(
             self,
-            Self::Request(Operation::Read(Read::MachineStateGet { .. }), ..)
-                | Self::Subscribe(Read::MachineStateGet { .. }, ..)
+            Self::Request(
+                Operation::Read(Read::MachineStateGet { .. } | Read::HarnessCatalog { .. }),
+                ..
+            ) | Self::Subscribe(Read::MachineStateGet { .. }, ..)
                 | Self::Request(
                     Operation::Server(
-                        ServerOperation::PlanApply(_)
+                        ServerOperation::SessionSwitch { .. }
+                            | ServerOperation::PlanApply(_)
                             | ServerOperation::PlanChanges(_)
                             | ServerOperation::PlanTracker { .. }
                             | ServerOperation::PlanWatch { .. }
@@ -2514,7 +2517,10 @@ async fn served(
                                     query.read_with(
                                         Some(&hosted),
                                         &|| requester.strong_count() == 0,
-                                        |machine, sender, read| peers.query(machine, sender, read),
+                                        |machine, sender, read| match sender {
+                                            Some(sender) => peers.query(machine, sender, read),
+                                            None => peers.query_resident(machine, read),
+                                        },
                                     )
                                 }
                             }
@@ -2552,6 +2558,49 @@ async fn served(
         .await
         .map_err(unavailable)?
         .map_err(unavailable),
+        Operation::Server(ServerOperation::SessionSwitch {
+            session,
+            task,
+            machine,
+            agent,
+            confirm_restart,
+        }) => {
+            if let Origin::Local { peers, .. } = origin {
+                if let Some(machine) = terminal_machine(true, &session, task, machine).await? {
+                    let operation = ServerOperation::SessionSwitch {
+                        session,
+                        task: None,
+                        machine: None,
+                        agent,
+                        confirm_restart,
+                    };
+                    return ask_there(peers, machine, None, operation, None).await;
+                }
+            }
+            loopflow_execution::journal::request::spawn_blocking(move || {
+                let _held = reservation;
+                use loopflow_execution::ops::session::switch;
+                let target = switch::parse_agent(&agent)
+                    .map_err(|error| Error::refused(&error, ErrorCode::Invalid))?;
+                let store = loopflow_execution::runtime::block_on(
+                    loopflow_execution::store::open_existing_store(),
+                )
+                .map_err(unavailable)?
+                .context("Machine registry is unavailable")
+                .map_err(unavailable)?;
+                let result = super::session_runtime::switch_agent(
+                    &Arc::new(store),
+                    hosted.terminals.as_deref(),
+                    &session,
+                    &target,
+                    confirm_restart,
+                )
+                .map_err(|error| Error::refused(&error, ErrorCode::Unavailable))?;
+                serde_json::to_value(result).map_err(unavailable)
+            })
+            .await
+            .map_err(unavailable)?
+        }
         Operation::Server(ServerOperation::SteerPreview { target }) => {
             with_machine_store(reservation, move |store| {
                 use loopflow_model::contract::SteerTarget;

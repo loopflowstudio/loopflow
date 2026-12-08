@@ -6699,6 +6699,441 @@ fn served(fixture: &Machines) -> (Child, String) {
     }
 }
 
+#[test]
+fn harness_catalog_discovers_models_on_the_owning_machine_and_refreshes() {
+    use loopflow::lf::commands::read::Read;
+    use loopflow_execution::machine::client::Connection;
+    use loopflow_model::contract::{HarnessCatalog, ModelSwitchCapability};
+
+    let fixture = preview_machines();
+    let (plan, task) = task_on_mini(&fixture);
+    let remote = loopflow_execution::store::machines::local_machine(&plan.remote)
+        .unwrap()
+        .id;
+    let bin = fixture.root.path().join("bin");
+    executable(
+        &bin.join("codex"),
+        r#"#!/bin/sh
+[ "$1" = app-server ] || exit 1
+read -r line
+printf '%s\n' '{"id":1,"result":{}}'
+read -r line
+read -r line
+case "$line" in *model/list*) ;; *) exit 1;; esac
+printf '%s\n' '{"id":2,"result":{"data":[{"id":"gpt","displayName":"GPT","isDefault":true},{"id":"hidden","displayName":"Hidden","isDefault":false,"hidden":true}],"nextCursor":null}}'
+"#,
+    );
+    executable(
+        &bin.join("agy"),
+        "#!/bin/sh\nprintf 'Fetching available models...\\nexample\\tExample Model\\n'\n",
+    );
+    executable(
+        &bin.join("opencode"),
+        "#!/bin/sh\nprintf '%s\\n' opencode/example opencode/claude-excluded\n",
+    );
+    let pi = |model: &str| {
+        format!("#!/bin/sh\nprintf '%s\\n' 'provider model context' 'openai {model} 1M'\n")
+    };
+    executable(&bin.join("pi"), &pi("local-model"));
+    executable(
+        &fixture.root.path().join("remote/.local/bin/pi"),
+        &pi("remote-model"),
+    );
+    executable(
+        &fixture.root.path().join("remote/.local/bin/agy"),
+        "#!/bin/sh\nexec sleep 30\n",
+    );
+    executable(
+        &fixture.root.path().join("remote/.local/bin/opencode"),
+        "#!/bin/sh\nprintf '%s\\n' opencode/remote-example\n",
+    );
+
+    let (_server, socket) = served(&fixture);
+    let _mini = served_mini(&fixture);
+    let mut client = Connection::open_at(Path::new(&socket)).unwrap();
+    let mut catalog = |task, machine, refresh| {
+        let answer = client
+            .query(&Read::HarnessCatalog {
+                task,
+                machine,
+                refresh,
+            })
+            .unwrap();
+        serde_json::from_value::<HarnessCatalog>(answer.result).unwrap()
+    };
+    let local = catalog(None, None, false);
+    assert_eq!(
+        local
+            .harnesses
+            .iter()
+            .map(|entry| entry.harness.as_str())
+            .collect::<Vec<_>>(),
+        ["claude", "codex", "agy", "opencode", "pi"]
+    );
+    let [claude, codex, agy, opencode, local_pi] = local.harnesses.as_slice() else {
+        panic!("expected five harnesses");
+    };
+    assert_eq!(claude.models[1].id, "sonnet");
+    assert_eq!(codex.models.len(), 1);
+    assert!(codex.models[0].is_default);
+    assert!(agy.installed);
+    assert_eq!(agy.models[0].label, "Example Model");
+    assert_eq!(opencode.models.len(), 1);
+    assert_eq!(opencode.models[0].id, "opencode/example");
+    assert_eq!(
+        local_pi.model_switch,
+        ModelSwitchCapability::LiveModelSwitch
+    );
+    assert_eq!(local_pi.models[0].id, "openai/local-model");
+
+    executable(&bin.join("pi"), &pi("refreshed-model"));
+    assert_eq!(catalog(None, None, false), local);
+    let refreshed = catalog(None, None, true);
+    assert_eq!(
+        refreshed.harnesses[4].models[0].id,
+        "openai/refreshed-model"
+    );
+
+    let by_machine = catalog(None, Some(remote), false);
+    assert_eq!(by_machine.harnesses[4].models[0].id, "openai/remote-model");
+    assert!(by_machine.harnesses[2]
+        .models_error
+        .as_deref()
+        .is_some_and(|error| error.contains("deadline exceeded")));
+    assert_eq!(
+        by_machine.harnesses[3].models[0].id,
+        "opencode/remote-example"
+    );
+    assert_eq!(catalog(Some(task.to_string()), None, false), by_machine);
+}
+
+#[test]
+fn session_switch_routes_to_the_owning_machine() {
+    use loopflow::lf::commands::read::Read;
+    use loopflow::server::wire::{Operation, ServerOperation};
+    use loopflow_execution::machine::client::Connection;
+
+    let fixture = preview_machines();
+    let (plan, task) = task_on_mini(&fixture);
+    let id = "session_00000000000040008000000000000000";
+    for store in [&plan.local, &plan.remote] {
+        store.test_session(id, &loopflow_storage::session_record::new_artifact_key());
+    }
+    let _mini = served_mini(&fixture);
+    let (_laptop, socket) = served(&fixture);
+    let mut connection = Connection::open_at(Path::new(&socket)).unwrap();
+    let mut phone = PairedPhone::pair(&fixture, &mut connection);
+    let result = phone.request(Operation::Server(ServerOperation::SessionSwitch {
+        session: id.into(),
+        task: Some(task.to_string()),
+        machine: None,
+        agent: "pi:openai/next".into(),
+        confirm_restart: false,
+    }));
+    assert_eq!(result["outcome"], "updated_for_next_start");
+    assert!(plan.local.pending_session_move(id).unwrap().is_none());
+    assert_eq!(
+        plan.remote.pending_session_move(id).unwrap().as_deref(),
+        Some("pi:openai/next"),
+    );
+    let page = phone.request(Operation::Read(Read::SessionTranscript {
+        id: id.into(),
+        task: Some(task.to_string()),
+        before: None,
+    }));
+    assert_eq!(page["session"]["harness"], "pi");
+    assert_eq!(page["session"]["model"], "openai/next");
+    assert!(page["session"]["model_switch"].is_null());
+    assert!(plan.remote.session_attachment(id).unwrap().is_none());
+}
+
+#[test]
+fn session_switch_is_superseded_by_an_explicit_agent_on_open() {
+    use loopflow::server::wire::ServerOperation;
+    use loopflow_execution::engine::{Error, ErrorCode};
+    use loopflow_execution::machine::client::Connection;
+    use std::time::{Duration, Instant};
+
+    let fixture = Machines::new();
+    let home = fixture.root.path().join("local");
+    support::install_native_codex(&fixture.root.path().join("bin"));
+    let repo = loopflow_test_support::TestRepo::new();
+    let id = claude_conversation(
+        &fixture,
+        repo.path(),
+        "0199a213-81c0-7800-8aa1-bbab2a035a62",
+    );
+    let (_server, socket) = served(&fixture);
+    let _ended = EndRecorded(vec![home.clone()]);
+    let mut client = Connection::open_at(Path::new(&socket)).unwrap();
+    let store = loopflow_execution::store::open_sqlite(&home.join("loopflow.db")).unwrap();
+
+    let missing_confirmation = serde_json::json!({
+        "kind": "session.switch", "session": id, "task": null, "machine": null,
+        "agent": "claude:sonnet",
+    });
+    let error = client
+        .request(missing_confirmation)
+        .unwrap_err()
+        .downcast::<Error>()
+        .unwrap();
+    assert_eq!(error.code, ErrorCode::Invalid);
+    assert!(error.message.contains("confirm_restart"), "{error}");
+    assert!(store.pending_session_move(&id).unwrap().is_none());
+
+    assert_success(&fixture.run(&["-a", "claude:sonnet", "session", "switch", &id, "--json"]));
+    assert_eq!(
+        store.pending_session_move(&id).unwrap().as_deref(),
+        Some("claude:sonnet")
+    );
+    client
+        .request(ServerOperation::SessionOpen {
+            session: id.as_str().into(),
+            request: "override-queued-switch".into(),
+            rows: 24,
+            cols: 80,
+            task: None,
+            machine: None,
+            settings: Some("agent: codex".into()),
+            placement: None,
+        })
+        .unwrap();
+    assert!(store.pending_session_move(&id).unwrap().is_none());
+
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        let turns = fs::read_to_string(home.join("native-turns.json"))
+            .ok()
+            .and_then(|text| serde_json::from_str::<Value>(&text).ok());
+        if turns.is_some_and(|turns| turns[0]["status"] == "completed") {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "Codex did not finish its first turn"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let session = store.session(&id).unwrap().unwrap();
+    assert_eq!(session.provider.as_deref(), Some("codex"));
+    assert!(store.pending_session_move(&id).unwrap().is_none());
+}
+
+/// Exercise the switch request and its CLI spelling against an actual held
+/// process. The fake harness records exactly what it was asked to resume.
+#[test]
+fn session_switch_preserves_the_native_thread_and_replaces_the_held_child() {
+    use loopflow::server::wire::{ServerOperation, SessionStarted};
+    use loopflow_execution::engine::{Error, ErrorCode};
+    use loopflow_execution::machine::client::Connection;
+    use loopflow_model::contract::{SessionSwitchOutcome, SessionSwitchResult};
+    use std::time::{Duration, Instant};
+
+    let fixture = Machines::new();
+    let home = fixture.root.path().join("local");
+    let bin = fixture.root.path().join("bin");
+    let repo = loopflow_test_support::TestRepo::new();
+    let thread = "0199a213-81c0-7800-8aa1-bbab2a035a61";
+    let id = claude_conversation(&fixture, repo.path(), thread);
+    let transcript = home
+        .join(".claude/projects")
+        .join(claude_project(repo.path()))
+        .join(format!("{thread}.jsonl"));
+    let prompt = serde_json::json!({
+        "type": "user", "userType": "external", "uuid": "u1",
+        "timestamp": "2026-11-10T16:00:00Z", "sessionId": thread, "cwd": repo.path(),
+        "message": {"role": "user", "content": "keep going"},
+    });
+    let reply = serde_json::json!({
+        "type": "assistant", "uuid": "a1", "timestamp": "2026-11-10T16:00:02Z",
+        "message": {"id": "m1", "role": "assistant", "stop_reason": "end_turn",
+            "content": [{"type": "text", "text": "Ready."}]},
+    });
+    fs::write(transcript, format!("{prompt}\n{reply}\n")).unwrap();
+    fs::write(
+        home.join(".claude.json"),
+        r#"{"projects":{"/":{"hasTrustDialogAccepted":true}}}"#,
+    )
+    .unwrap();
+    executable(
+        &bin.join("claude"),
+        r#"#!/bin/sh
+if [ "$1" = --version ]; then echo '2.1.302'; exit; fi
+printf '%s %s\n' "$$" "$*" >> "$HOME/launches"
+read -r answer < /dev/tty
+"#,
+    );
+    executable(
+        &bin.join("pi"),
+        r#"#!/bin/sh
+if [ "$1" = --version ]; then echo '1.6.0'; exit; fi
+read -r answer < /dev/tty
+"#,
+    );
+    let (_server, socket) = served(&fixture);
+    let _ended = EndRecorded(vec![home.clone()]);
+    let mut client = Connection::open_at(Path::new(&socket)).unwrap();
+    let store = loopflow_execution::store::open_sqlite(&home.join("loopflow.db")).unwrap();
+    let capture = store.session(&id).unwrap().unwrap().artifact_key;
+    let switch = |agent: &str, confirm_restart| ServerOperation::SessionSwitch {
+        session: id.as_str().into(),
+        task: None,
+        machine: None,
+        agent: agent.into(),
+        confirm_restart,
+    };
+    let receipt = fixture.run(&["-a", "claude:sonnet", "session", "switch", &id, "--json"]);
+    assert_success(&receipt);
+    let report: Value = serde_json::from_slice(&receipt.stdout).unwrap();
+    assert!(
+        report["moved"][0]["how"]
+            .as_str()
+            .is_some_and(|text| text.contains("at its next open")),
+        "{report}"
+    );
+    assert!(store.session_attachment(&id).unwrap().is_none());
+    assert_eq!(
+        store.pending_session_move(&id).unwrap().as_deref(),
+        Some("claude:sonnet"),
+    );
+
+    let opened: SessionStarted = serde_json::from_value(
+        client
+            .request(ServerOperation::SessionOpen {
+                session: id.as_str().into(),
+                request: "switch-fixture".into(),
+                rows: 24,
+                cols: 80,
+                task: None,
+                machine: None,
+                settings: None,
+                placement: None,
+            })
+            .unwrap()
+            .result,
+    )
+    .unwrap();
+    let original = store.session_attachment(&id).unwrap().unwrap();
+    let adapter = store.reserve_steer_adapter(&id, &original).unwrap();
+    store
+        .with_provider_context(
+            &adapter,
+            thread,
+            loopflow_storage::steer::NativeBoundary::Select { source: "resume" },
+            || Ok(()),
+        )
+        .unwrap();
+    store
+        .record_native_turn(&adapter, thread, false, Some(1))
+        .unwrap();
+    let refused = client
+        .request(switch("claude:opus", false))
+        .unwrap_err()
+        .downcast::<Error>()
+        .unwrap();
+    assert_eq!(refused.code, ErrorCode::Conflict);
+    assert_eq!(refused.data.unwrap()["reason"], "restart_required");
+    assert!(store.pending_session_move(&id).unwrap().is_none());
+    let deferred: SessionSwitchResult =
+        serde_json::from_value(client.request(switch("claude:opus", true)).unwrap().result)
+            .unwrap();
+    assert_eq!(deferred.outcome, SessionSwitchOutcome::AfterTurn);
+    assert_eq!(
+        store.session_attachment(&id).unwrap(),
+        Some(original.clone())
+    );
+
+    use loopflow_execution::context_block::ContextDelivery;
+    use loopflow_execution::machine::wire::{BoundaryMoment, SessionBoundary};
+    let delivery = home.join("switch-stop.json");
+    ContextDelivery {
+        identity: None,
+        repository: None,
+        repo: repo.path().to_owned(),
+        wave: None,
+        skill_file: None,
+        submitted_docs: None,
+        references: Vec::new(),
+        home: home.clone(),
+    }
+    .save(&delivery)
+    .unwrap();
+    client
+        .request(ServerOperation::SessionBoundary(SessionBoundary {
+            moment: BoundaryMoment::Stop,
+            adapter: Some(adapter),
+            callback: serde_json::json!({"hook_event_name":"Stop", "session_id":thread,
+                "background_tasks":[], "session_crons":[]}),
+            delivery,
+            gap: None,
+            printed: Vec::new(),
+            inbox: None,
+        }))
+        .unwrap();
+
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let launches = loop {
+        let launches = fs::read_to_string(home.join("launches")).unwrap_or_default();
+        if launches.lines().count() == 2 && store.pending_session_move(&id).unwrap().is_none() {
+            break launches;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "pending switch did not launch: {launches}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let mut launches = launches.lines();
+    let first = launches.next().unwrap();
+    let second = launches.next().unwrap();
+    assert!(first.contains("--model sonnet"), "{first}");
+    assert!(second.contains("--model opus"), "{second}");
+    assert!(first.contains(&format!("--resume {thread}")), "{first}");
+    assert!(second.contains(&format!("--resume {thread}")), "{second}");
+    assert_ne!(
+        first.split_whitespace().next(),
+        second.split_whitespace().next()
+    );
+    assert_eq!(store.session(&id).unwrap().unwrap().artifact_key, capture);
+    assert_eq!(store.session_thread(&id).unwrap().unwrap().as_str(), thread);
+    assert_eq!(
+        store.session_terminal(&id).unwrap(),
+        Some(opened.terminal_id.clone())
+    );
+
+    let replacement = store.session_attachment(&id).unwrap().unwrap();
+    let adapter = store.reserve_steer_adapter(&id, &replacement).unwrap();
+    store
+        .record_native_turn(&adapter, thread, true, Some(0))
+        .unwrap();
+    let cross: SessionSwitchResult = serde_json::from_value(
+        client
+            .request(switch("pi:openai/gpt-5", true))
+            .unwrap()
+            .result,
+    )
+    .unwrap();
+    assert_eq!(cross.outcome, SessionSwitchOutcome::Restarted);
+    let current = store.session(&id).unwrap().unwrap();
+    assert_ne!(current.artifact_key, capture);
+    assert_eq!(current.provider.as_deref(), Some("pi"));
+    assert_eq!(current.model.as_deref(), Some("openai/gpt-5"));
+    assert!(store.pending_session_move(&id).unwrap().is_none());
+    assert_eq!(
+        store
+            .input_provider_session(capture.as_deref().unwrap())
+            .unwrap()
+            .unwrap()
+            .agent_session
+            .as_str(),
+        thread,
+    );
+    assert!(current
+        .request
+        .as_deref()
+        .is_some_and(|seed| seed.contains("keep going")));
+}
+
 /// Open a held terminal through a ticket the laptop's server issued: its
 /// `bridged` answer, then the viewer protocol until the terminal shows `expected`.
 fn bridged_terminal(socket: &Path, ticket: &str, expected: &str) {

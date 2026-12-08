@@ -14,9 +14,10 @@ running build as JSON without installing or modifying anything. `ready` means
 the server answers at a protocol revision this `lf` speaks, whichever build is
 asking; `executable_sha256` names the server's own executable.
 
-Server protocol revision 23 serves scoped Work trees and a shared Machine
-execution feed. Update the Desktop app, iPhone app, CLI, and servers on the
-Machines you connect to together so they can negotiate the same revision.
+Server protocol revision 25 includes the effective harness, model, and model
+switch capability on Session transcript pages. Update the Desktop app, iPhone
+app, CLI, and servers on the Machines you connect to together so they can
+negotiate the same revision.
 
 ## Pick the right command
 
@@ -155,7 +156,9 @@ $ lf run answer step_00000000000000000000000000000009 --generation 1 continue --
 | `machines.state` | Returns an array of `MachineReading<MachineState>` for this Machine and registered peers with a route. Accepts the same `status` filter as `machine.state`. `lf machine state --json` passes `status: null` and `lf machine ready --json` passes `status: ["ready"]`. |
 | `machine.state` | Returns local `MachineState` with `observed_at`, `works`, `unbound_workspaces`, `unbound_sessions`, and `provider_limits`. The `works` entries are `WorkExecution` records for Work with local activity, a watch, or a hold. A `status` filter retains matching `works`, clears both unbound lists, and passes active provider waits through. |
 | `run.get` | A Run with its named or frozen ephemeral Flow and steps. |
+| `harness.catalog` | Installed harnesses (`claude`, `codex`, `agy`, `opencode`, `pi`), each harness's `model_switch` capability (`live_model_switch` or `restart_required`), discovered models, and any per-harness `models_error`, cached on the owning Machine. Pass `refresh: false` to use the cache or `refresh: true` to re-probe. |
 | `session.get` | A Session with presence, bind-once `work_id`, viewers, usage and recorded route. Unrecorded `routed_agent` and `fallback_reason` are `null`. |
+| `session.switch` | Changes an interactive Session's `agent` (`harness[:model]`) on its owning Machine. Pass `confirm_restart: false` unless a restart has been confirmed. Switches OpenCode and Pi live when the running process serves its model socket. A confirmed idle restart uses the same native thread or seeds a new thread across harnesses. A busy Session schedules `after_turn`, and a stopped Session records `updated_for_next_start`. |
 | `steer.get` | A saved steer with its `origin_id`, receipt `sentence`, per-Session `deliveries`, and `retractable` flag, or `null` if absent. One-shot reads and subscriptions follow the supplied Task to its Machine. A repository steer has a null target until its repository has a Work. |
 | `steer.preview` | The Sessions delivery would reach, with their receipt sentences. Wave and repository targets cover their subtree on the saving Machine. A Task preview follows its owner. An absent target returns `null`. An unreachable owner returns `unavailable`. |
 | `checkpoint.reply` | Atomically answers a step at its waiting generation and starts its continuation. The winner gets `accepted`. Repeat replies get `already_answered` with the winning answer. A stale generation returns `conflict`. |

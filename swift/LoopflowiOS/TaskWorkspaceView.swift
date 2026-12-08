@@ -530,7 +530,7 @@ struct TaskWorkspaceView: View {
 
     private func chat(_ stream: SessionTranscriptStream, seed: TranscriptSession?) -> some View {
         SessionChatContainerView(notices: feed.notices, stream: stream, session: seed,
-            checkout: workspace?.worktree, directory: lastRow?.task.repo ?? workspace?.worktree,
+            machine: lastRow?.ownerMachineId ?? workspace?.machineId, checkout: workspace?.worktree, directory: lastRow?.task.repo ?? workspace?.worktree,
             pullRequest: lastRow?.pr?.publication?.github?.url ?? lastRow?.reference.pullRequest?.url,
             link: link, openFile: { path in
                 if inSheet { sheet.push(.fileReference(path: path)) }

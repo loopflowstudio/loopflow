@@ -25,6 +25,12 @@ public struct ChatSteerReceipt: Equatable, Sendable {
 @Observable
 public final class SessionChatModel {
     public typealias Steer = @MainActor (_ body: String, _ requestID: String, _ delivery: SteerDeliveryMode) async throws -> ChatSteerReceipt
+    public typealias SwitchModel = @MainActor (_ agent: String, _ confirmRestart: Bool) async throws -> SessionSwitchResult
+
+    enum SwitchFeedback: Equatable {
+        case receipt(String)
+        case failure(String)
+    }
 
     /// The host throws this only when it knows the write did not take effect.
     /// A lost or undecodable reply is not a rejection.
@@ -57,6 +63,9 @@ public final class SessionChatModel {
     public private(set) var reading: Reading<ChatTranscript> = .loading
     /// A live answer can update Session metadata even when its provider rows are unreadable.
     public private(set) var session: TranscriptSession?
+    private(set) var switchingAgent = false
+    private(set) var switchFeedback: SwitchFeedback?
+    @ObservationIgnored private var switchReceiptExpiry: Task<Void, Never>?
     private(set) var lastReadSucceeded = false
     public private(set) var receivedAt: Date?
     var activity: ChatActivity = .grouped {
@@ -136,6 +145,56 @@ public final class SessionChatModel {
     private(set) var lastSeenKey: ChatItemKey?
 
     public init() {}
+
+    func switchAgent(_ agent: String, label: String, confirmed: Bool, session shown: TranscriptSession,
+                     using write: SwitchModel) async {
+        guard !switchingAgent else { return }
+        switchingAgent = true
+        dismissSwitchFeedback()
+        defer { switchingAgent = false }
+        do {
+            let result = try await write(agent, confirmed)
+            let current = session ?? shown
+            let capability: ModelSwitchCapability?
+            switch result.outcome {
+            case .alreadyActive, .afterTurn: capability = current.modelSwitch
+            case .switchedLive: capability = .liveModelSwitch
+            case .restarted:
+                let matches = current.harness == result.harness && current.model == result.model
+                capability = (matches ? current.modelSwitch : nil) ?? .restartRequired
+            case .updatedForNextStart: capability = nil
+            }
+            if result.outcome != .afterTurn {
+                session = TranscriptSession(interactive: current.interactive, title: current.title,
+                                            skill: current.skill, endedAt: current.endedAt, harness: result.harness,
+                                            model: result.model, modelSwitch: capability)
+            }
+            let sentence: String?
+            switch result.outcome {
+            case .switchedLive:
+                sentence = "Switched to \(label) · same process, draft kept"
+            case .restarted:
+                sentence = "Restarted with \(label) · transcript & draft kept"
+            case .afterTurn, .updatedForNextStart:
+                sentence = result.receipt.map { $0.prefix(1).uppercased() + $0.dropFirst() }
+            case .alreadyActive: sentence = nil
+            }
+            if let sentence {
+                switchFeedback = .receipt(sentence)
+                switchReceiptExpiry = Task { [weak self] in
+                    do { try await Task.sleep(for: .milliseconds(3_600)) } catch { return }
+                    self?.switchFeedback = nil
+                }
+            }
+        } catch {
+            switchFeedback = .failure(error.localizedDescription)
+        }
+    }
+
+    func dismissSwitchFeedback() {
+        switchReceiptExpiry?.cancel()
+        switchFeedback = nil
+    }
 
     /// Seed a gap from a cached tail when Chat opens without a live reading.
     public func markTranscriptGap(since: Date) {

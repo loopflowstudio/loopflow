@@ -4,10 +4,9 @@ import Foundation
 /// and requests multiplexed by id. Mirrors `rust/loopflow-execution/src/machine/wire.rs`;
 /// carriers add no Work authority.
 public enum ServerProtocol {
-    /// Adds the passive Session live-tail read.
-    public static let revision = 24
-    /// Uses scoped Work trees and the shared Machine execution feed.
-    public static let minRevision = 23
+    /// Requires agent state on Session transcript pages.
+    public static let revision = 25
+    public static let minRevision = 25
     /// The largest control-connection message; larger ones travel by ticket.
     public static let maxMessage = 1024 * 1024
     /// The largest message a ticketed connection carries.
@@ -218,6 +217,7 @@ public enum ServerOperation: Encodable, Sendable {
     case sessionDraftSet(session: String, task: String?, seat: ContinuitySeat, text: String)
     case sessionDraftClaim(session: String, task: String?, seat: ContinuitySeat)
     case sessionReadingHandoff(session: String, task: String?, seat: ContinuitySeat, lastReadKey: TranscriptItemKey)
+    case sessionSwitch(session: String, task: String?, machine: String?, agent: String, confirmRestart: Bool)
     /// A ticket for the Session's held terminal, answered `{ticket, terminal_id,
     /// expires_in_ms}`. Naming the Task attaches wherever it runs.
     case sessionAttach(session: String, task: String?)
@@ -271,6 +271,10 @@ public enum ServerOperation: Encodable, Sendable {
         case .sessionReadingHandoff(let session, let task, let seat, let lastReadKey):
             try TaggedFields("session.reading.handoff", ["session": session, "task": task, "seat": seat, "last_read_key": lastReadKey])
                 .encode(to: encoder, tag: "kind")
+        case .sessionSwitch(let session, let task, let machine, let agent, let confirmRestart):
+            try TaggedFields("session.switch", [
+                "session": session, "task": task, "machine": machine, "agent": agent, "confirm_restart": confirmRestart,
+            ]).encode(to: encoder, tag: "kind")
         case .sessionAttach(let session, let task):
             var box = encoder.container(keyedBy: Keys.self)
             try box.encode("session.attach", forKey: .kind)

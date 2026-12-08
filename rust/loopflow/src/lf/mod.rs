@@ -389,7 +389,7 @@ impl Cli {
                     "use --machine with --session for a Session on that Machine; Work selects its own Machine"));
             }
         }
-        // `lf task auto on ISSUE` selects its Task as `--task` does: it runs it.
+        // `lf task auto on ISSUE` selects its Task as `--work` does: it runs it.
         if let Some(Commands::Task {
             cmd:
                 TaskCommand::Auto {
@@ -442,6 +442,7 @@ impl Cli {
                             cmd: SessionCommand::Transcript { .. }
                         }
                         | Commands::Ws { .. }
+                        | Commands::Desktop { .. }
                 )
             )
             && !matches!(&self.command, Some(Commands::Config { cmd: Some(cmd), .. }) if cmd.is_declaration())
@@ -852,7 +853,7 @@ Writing rules:
     },
     /// Select Work and control Loopflow Desktop panes
     #[command(
-        after_help = "Targets: root --task/--wave set the base view; -p names a part of it (shell:2, a tile 3 or LOO-519, LOO-519/shell:2); --window picks the window. Each part resolves by full ID, case-insensitive label, 1-based position, then ID suffix. Without them a command acts on the terminal it runs in. Scripts should pass the IDs receipts return; positions are for people.\n\nExit status: 0 success, 1 failure, 2 bad arguments, expression or verb arguments, 3 missing or ambiguous Task, window, pane or tab (nothing changed), 4 Desktop unreachable (not running, not macOS, or not answering its socket), 130 interrupted."
+        after_help = "Targets: root --work sets the base view; -p names a part of it (shell:2, a tile 3 or LOO-519, LOO-519/shell:2); --window picks the window. Each part resolves by full ID, case-insensitive label, 1-based position, then ID suffix. Without them a command acts on the terminal it runs in. Scripts should pass the IDs receipts return; positions are for people.\n\nExit status: 0 success, 1 failure, 2 bad arguments, expression or verb arguments, 3 missing or ambiguous Task, window, pane or tab (nothing changed), 4 Desktop unreachable (not running, not macOS, or not answering its socket), 130 interrupted."
     )]
     Desktop {
         #[command(subcommand)]
@@ -4640,7 +4641,7 @@ mod tests {
             assert!(checked(&argv).may_launch_agent(), "{argv:?}");
         }
         assert!(!checked(&["lf", "--work", "LOO-1", "task", "auto", "off"]).may_launch_agent());
-        // `lf task auto on ISSUE` selects its Task as `--task` does.
+        // `lf task auto on ISSUE` selects its Task as `--work` does.
         let on = checked(&[
             "lf", "task", "auto", "on", "LOO-1", "--graph", "code", "--reason", "go", "--json",
         ]);

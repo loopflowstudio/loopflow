@@ -558,10 +558,13 @@ fn build_prompt_at(
         match loopflow_definitions::name::portable_name(&skill.name).as_str() {
             "task-session" => anyhow::ensure!(
                 task_input.is_some(),
-                "Select a Task with `lf resume --task ISSUE`"
+                "Select a Task with `lf session resume --work ISSUE`"
             ),
             "wave-session" => {
-                anyhow::ensure!(wave.is_some(), "Select a Wave with `lf resume --wave NAME`")
+                anyhow::ensure!(
+                    wave.is_some(),
+                    "Select a Wave with `lf session resume --work NAME`"
+                )
             }
             _ => {}
         }

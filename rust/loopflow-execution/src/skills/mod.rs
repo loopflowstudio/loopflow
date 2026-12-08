@@ -1013,8 +1013,8 @@ mod tests {
             for (source, body) in [
                 ("team/check", "Slash"),
                 ("team-check", "Dash"),
-                ("team/ship", "skill -- team/check"),
-                ("team-ship", "skill -- team-check"),
+                ("team/ship", "skill run team/check`"),
+                ("team-ship", "skill run team-check`"),
             ] {
                 let contents = files
                     .iter()
@@ -1030,7 +1030,10 @@ mod tests {
                         ))
                     })
                     .unwrap();
-                assert!(contents.contains(body));
+                assert!(
+                    contents.contains(body),
+                    "{source}: expected {body:?} in {contents}"
+                );
                 let metadata: serde_yaml_ng::Value =
                     serde_yaml_ng::from_str(split_frontmatter(&contents).unwrap().0).unwrap();
                 let name = metadata["name"].as_str().unwrap();
@@ -1261,9 +1264,9 @@ mod tests {
             assert!(!root.join("loopflow/SKILL.md").exists());
             assert!(!root.join("review-open-work/SKILL.md").exists());
             let control = fs::read_to_string(root.join("repo-operate/SKILL.md")).unwrap();
-            assert!(control.contains("--repo <repo> config set machine.tasks"));
+            assert!(control.contains("--cwd <repo> config set machine.tasks"));
             let implement = fs::read_to_string(root.join("implement/SKILL.md")).unwrap();
-            assert!(!implement.contains("--repo <repo> config set machine.tasks"));
+            assert!(!implement.contains("--cwd <repo> config set machine.tasks"));
         }
     }
 

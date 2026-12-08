@@ -148,6 +148,14 @@ pub fn repository_path(id: &RepositoryId) -> Result<std::path::PathBuf> {
     Ok(path.into())
 }
 
+/// A repository Work selector can be resolved after CLI entry set up the cwd.
+pub(super) fn selected_directory(cli: &Cli) -> Result<std::path::PathBuf> {
+    match &cli.repository {
+        Some(id) => repository_path(id),
+        None => Ok(std::env::current_dir()?),
+    }
+}
+
 /// Check the peer's Task ID belongs to the repository it addressed.
 pub(crate) fn require_peer_task(repository: &RepositoryId, task: &str) -> Result<()> {
     let missing = || {
@@ -295,6 +303,7 @@ pub(crate) fn resolve_navigation(cli: &mut Cli, directory: &Path) -> Result<()> 
             &cli.command,
             Some(
                 Commands::Open(_)
+                    | Commands::Desktop { .. }
                     | Commands::Context { .. }
                     | Commands::Steer { .. }
                     | Commands::Ws { .. }
@@ -375,7 +384,10 @@ pub(crate) fn resolve_navigation(cli: &mut Cli, directory: &Path) -> Result<()> 
     if !execution
         && work.short_name.is_some()
         && (connects
-            || (matches!(&cli.command, Some(Commands::Open(_))) && !overview)
+            || (matches!(
+                &cli.command,
+                Some(Commands::Open(_) | Commands::Desktop { .. })
+            ) && !overview)
             || loopflow_model::id::WaveId::parse(&id).is_ok())
         && (overview
             || (store.task_checkout(&TaskId::from_raw(&id))?.is_none()

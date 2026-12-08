@@ -348,12 +348,12 @@ impl Resolved {
     }
 }
 
-/// Root selectors as opening context, validated against an explicit --repo.
+/// Root selectors as opening context, validated against an explicitly selected repository.
 pub(crate) fn selected_context(
     cli: &crate::lf::Cli,
     session: Option<&str>,
 ) -> Result<ContextExplanation> {
-    let directory = std::env::current_dir()?;
+    let directory = super::work_route::selected_directory(cli)?;
     let named = if matches!(&cli.command, Some(crate::lf::Commands::Open(args)) if !args.opens_workspace())
         && cli.task.is_none()
         && cli.wave.is_none()
@@ -373,7 +373,7 @@ pub(crate) fn selected_context(
     if cli.selects_repository() {
         if let ContextFact::Bound { value, .. } = &resolution.repository_path {
             anyhow::ensure!(
-                loopflow_execution::repository::current()?.as_ref()
+                loopflow_execution::repository::containing(&directory)?.as_ref()
                     == Some(&loopflow_execution::repository::discover(Path::new(value))?),
                 "Work does not belong to the selected repository. Nothing was opened."
             );
@@ -419,7 +419,7 @@ fn work_context(
         && loopflow_execution::store::read_existing_registry()?.is_none()
     {
         let repo = loopflow_execution::repository::containing(directory)?
-            .context("select a Git repository with --repo before opening it")?;
+            .context("select a Git repository with --cwd before opening it")?;
         let mut resolution = ContextExplanation::empty();
         resolution.repository_path = ContextFact::bound(repo, "local_locator");
         return Ok(resolution);
@@ -486,7 +486,7 @@ fn describe(
         bail!("Task resolution unavailable: {reason}. Nothing was opened.");
     }
     let ContextFact::Bound { value: repo, .. } = &context.repository_path else {
-        bail!("Repository location is unavailable; select a local repository with --repo. Nothing was opened.");
+        bail!("Repository location is unavailable; select a local checkout with --cwd. Nothing was opened.");
     };
     let repository_path = PathBuf::from(repo);
     let task = match &context.task {
@@ -756,7 +756,8 @@ fn available(cli: &crate::lf::Cli) -> Result<(Vec<Resolved>, Vec<String>)> {
         &loopflow_execution::session::SessionFilter {
             work,
             repo: if scoped {
-                loopflow_execution::repository::current()?.map(|repo| repo.to_string())
+                let directory = super::work_route::selected_directory(cli)?;
+                loopflow_execution::repository::containing(&directory)?.map(|repo| repo.to_string())
             } else {
                 None
             },

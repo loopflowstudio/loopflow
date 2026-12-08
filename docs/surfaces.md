@@ -1287,7 +1287,8 @@ lf desktop capture -p backlog                     # the Wave's backlog as text: 
 lf desktop zoom --on -p backlog                   # zoom a pane; --off restores
 ```
 
-Without `-p`, commands act on the terminal they ran in. `-p` targets a pane
+Without `--work` or `-p`, commands act on the terminal they ran in. `--work`
+selects the base view. `-p` targets a pane
 (`session`, `shell`, `browser`), Wave view part (`backlog`, `tiles`), tab
 (`shell:2`), or Dashboard tile (`3`, `LOO-12`, `TILE/PANE`). `lf desktop state`
 lists every part. `send` types without submitting; `send-key enter` submits.

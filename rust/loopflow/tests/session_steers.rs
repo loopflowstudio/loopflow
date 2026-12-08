@@ -106,13 +106,14 @@ sys.stdin.read()
         .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
         .env("GIT_ALLOW_PROTOCOL", "file")
         .current_dir(repo.path())
-        .args(task.into_iter().flat_map(|task| ["--task", task]))
+        .args(task.into_iter().flat_map(|task| ["--work", task]))
         .args([
             "-b",
             "-a",
             "claude",
             "-c",
             "skill",
+            "run",
             "startup-proof",
             "QUERY_END",
         ])
@@ -366,7 +367,7 @@ fn an_interactive_task_attributed_launch_needs_no_machine_server() {
     assert!(task.marked("provider-started"));
 }
 
-/// A Task resume opens a managed conversation: `lf -i --task X resume` of the
+/// A Task resume opens a managed conversation: `lf -i --work X resume` of the
 /// Task's recorded Claude conversation, after the server stopped, fails naming
 /// it instead of continuing unrecorded.
 #[test]
@@ -379,11 +380,11 @@ fn an_interactive_task_resume_with_no_machine_server_fails_naming_it() {
 /// Desktop opens a Task's conversation by preparing it, then running the
 /// returned `open_argv` in a terminal. A prepare naming the Task returns a
 /// command that resumes managed, so with the server stopped it fails naming it,
-/// as `lf resume --task` does.
+/// as `lf --work X resume` does.
 #[test]
 fn a_prepared_task_resume_opens_managed_and_fails_naming_a_missing_server() {
     let task = InteractiveTask::launched_then_stopped();
-    let (id, argv) = task.prepared(&["session", "resume", "--task", "INF-123"]);
+    let (id, argv) = task.prepared(&["session", "resume", "--work", "INF-123"]);
     assert!(
         argv.ends_with(&["session".into(), "resume".into(), id]),
         "{argv:?}"
@@ -538,8 +539,8 @@ refs = [pathlib.Path(delivery['repo']) / ref for ref in delivery['references']]
 #[test]
 fn a_task_pane_reopened_by_session_id_fails_naming_a_missing_server() {
     let task = InteractiveTask::launched_then_stopped();
-    let (id, _) = task.prepared(&["session", "resume", "--task", "INF-123"]);
-    let (_, argv) = task.prepared(&["session", "resume", &id, "--task", "INF-123"]);
+    let (id, _) = task.prepared(&["session", "resume", "--work", "INF-123"]);
+    let (_, argv) = task.prepared(&["session", "resume", &id, "--work", "INF-123"]);
     assert!(
         argv.ends_with(&["session".into(), "resume".into(), id]),
         "{argv:?}"
@@ -590,7 +591,7 @@ while not (home / 'finish').exists() and time.monotonic() < deadline:
         .env("USER", "fixture")
         .env("PATH", format!("{}:/usr/bin:/bin", home.path().display()))
         .current_dir(repo.path())
-        .args(["--task", "INF-123", "-v", "-b", "-a", "claude"])
+        .args(["--work", "INF-123", "-v", "-b", "-a", "claude"])
         .args([":", "Hold this conversation"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -969,9 +970,11 @@ fn public_commands_save_steers_without_launching_providers() {
         );
         String::from_utf8(output.stdout).unwrap()
     };
+    let task =
+        support::register_task_without_pr(home.path(), repo.path(), "main", &repo.head_sha());
     let repository: serde_json::Value = serde_json::from_str(&run(&[
-        "--repo",
-        ".",
+        "--work",
+        task.task.repository_id.as_str(),
         "steer",
         "REPOSITORY_DIRECTION",
         "--json",
@@ -985,10 +988,8 @@ fn public_commands_save_steers_without_launching_providers() {
             repository["steer_id"].as_str().unwrap()
         )
     );
-    let task =
-        support::register_task_without_pr(home.path(), repo.path(), "main", &repo.head_sha());
     run(&[
-        "--wave",
+        "--work",
         task.task.wave_id.as_ref().unwrap().as_str(),
         "steer",
         "WAVE_DIRECTION",

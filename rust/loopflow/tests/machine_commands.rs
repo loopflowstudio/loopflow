@@ -6998,18 +6998,19 @@ echo %local-tab
     )
     .unwrap();
     for (index, mut args) in [
-        vec!["open", "--task", task.as_str()],
-        vec!["open", "--task", task.as_str(), "--session", &sessions[1]],
+        vec!["open", "--work", task.as_str()],
+        vec!["open", "--work", task.as_str(), "--session", &sessions[1]],
         vec!["open", "--machine", "mini", "--session", &sessions[2]],
-        vec!["-a", "claude", "open", "--task", fresh.as_str()],
+        vec!["-a", "claude", "open", "--work", fresh.as_str()],
     ]
     .into_iter()
     .enumerate()
     {
+        let fresh_tab = args.contains(&fresh.as_str());
         args.extend(["--host", "tmux", "--tab", "--json"]);
         let cwd = match index {
             0 | 1 => &plan.local_path,
-            4 => &fresh_plan.local_path,
+            _ if fresh_tab => &fresh_plan.local_path,
             _ => &local,
         };
         let opened = fixture.command(&args).current_dir(cwd).output().unwrap();
@@ -7023,7 +7024,7 @@ echo %local-tab
         let receipt = &report["receipts"][0];
         assert_eq!(receipt["status"], "usable", "{receipt}");
         assert_eq!(receipt["destination"], "%local-tab");
-        let expected_retry = if index == 4 {
+        let expected_retry = if fresh_tab {
             serde_json::json!(["lf", "open", "--work", fresh.as_str()])
         } else if index < 2 {
             let mut retry = vec!["lf", "open", "--work", task.as_str()];
@@ -7048,9 +7049,10 @@ echo %local-tab
         }
         let text = tab();
         assert_eq!(text.lines().next(), cwd.canonicalize().unwrap().to_str());
-        let answer = match index {
-            4 => "mini fresh".to_owned(),
-            _ => format!("mini {}", threads[index.min(2)]),
+        let answer = if fresh_tab {
+            "mini fresh".to_owned()
+        } else {
+            format!("mini {}", threads[index])
         };
         assert!(
             text.contains(&format!("{answer} received tab-{index}")),
@@ -7081,7 +7083,7 @@ echo %local-tab
         }
     });
     let mut pane = fixture
-        .command(&["open", "--task", task.as_str(), "--here"])
+        .command(&["open", "--work", task.as_str(), "--here"])
         .current_dir(&plan.local_path)
         .env("LF_SERVER_STATUS", &status)
         .stdin(Stdio::piped())

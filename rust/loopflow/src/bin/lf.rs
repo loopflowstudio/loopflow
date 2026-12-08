@@ -3055,7 +3055,7 @@ fn dispatch_here(
         if let Some(binding) = &direct_binding {
             anyhow::ensure!(
                 Some(wave.id()) == binding.wave_id.as_ref(),
-                "--wave {} does not own Task {}",
+                "Wave {} does not own Task {}",
                 wave.slug(),
                 binding.work.id()
             );

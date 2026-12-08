@@ -690,7 +690,7 @@ struct RegistryQueryTests {
             case ["session", "list", "--json", "--page", "--limit", "100"]:
                 return #"{"entries":\#(sessionsJSON),"next":null}"#
             case ["session", "resume", session.id, "--prepare", "--json"],
-                 ["session", "resume", "--task", "INF-123", "--prepare", "--json"]:
+                 ["session", "resume", "--work", "INF-123", "--prepare", "--json"]:
                 return sessionJSON
             default:
                 throw RegistryQueryError("unexpected argv: \(args)")

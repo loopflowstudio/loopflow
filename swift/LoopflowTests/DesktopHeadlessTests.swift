@@ -451,7 +451,7 @@ struct DesktopHeadlessTests {
         let autoShip = try waiting.inspect().find(viewWithAccessibilityIdentifier: "task-auto").toggle()
         #expect(try !autoShip.isOn())
         try autoShip.tap()
-        #expect(try await tapped(2) == ["--task", task.task.identifier, "task", "auto", "on", "--json"])
+        #expect(try await tapped(2) == ["--work", task.task.identifier, "task", "auto", "on", "--json"])
 
         // At its end nothing remains to run.
         let ended = try view(position: ["kind": "at", "step": "end"])

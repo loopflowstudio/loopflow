@@ -40,7 +40,7 @@ struct DesktopNativeSessionFixture: Decodable, Sendable {
         if args.prefix(2) == ["session", "resume"] {
             let resume = ["session", "resume", sessionId]
             let prepare = ["--prepare", "--json"]
-            guard args == resume + prepare || args == resume + ["--task", taskId] + prepare else {
+            guard args == resume + prepare || args == resume + ["--work", taskId] + prepare else {
                 throw RegistryQueryError("Only the owned Session may resume")
             }
             let output = try await Task.detached { try capture([cli] + args) }.value

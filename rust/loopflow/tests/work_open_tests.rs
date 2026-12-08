@@ -345,18 +345,35 @@ fn task_link_resolves_by_folder_name_without_preparing_anything() {
     );
     assert!(text.starts_with("Prove Task PR transitions · INF-123  lf open "));
 
-    let repository_url = format!("loopflow://{}", folder(repo.path()));
-    for args in [
-        vec!["open", &repository_url, "--link", "--json"],
-        vec![
-            "--repo",
+    let checkout_link = json(&lf(
+        home.path(),
+        elsewhere.path(),
+        None,
+        &[
+            "--cwd",
             repo.path().to_str().unwrap(),
             "open",
             "--link",
             "--json",
         ],
+    ));
+    assert_eq!(
+        checkout_link[0]["target"]["task_id"],
+        registered.task.id.as_str()
+    );
+
+    let repository_url = format!("loopflow://{}", folder(repo.path()));
+    for args in [
+        vec!["open", &repository_url, "--link", "--json"],
+        vec![
+            "open",
+            "--work",
+            registered.task.repository_id.as_str(),
+            "--link",
+            "--json",
+        ],
     ] {
-        let links = json(&lf(home.path(), repo.path(), None, &args));
+        let links = json(&lf(home.path(), elsewhere.path(), None, &args));
         assert_eq!(links[0]["url"], repository_url);
         assert!(links[0]["target"]["task_id"].is_null());
     }
@@ -535,7 +552,7 @@ fn opening_an_unplaced_task_places_it_and_starts_its_conversation() {
         home.path(),
         repo.path(),
         Some(bin.path()),
-        &["open", "--tab", "--task", id, "--host", "cmux", "--json"],
+        &["open", "--tab", "--work", id, "--host", "cmux", "--json"],
     ));
     assert_eq!(report["receipts"][0]["status"], "usable", "{report}");
     let worktree: String = rusqlite::Connection::open(home.path().join("loopflow.db"))
@@ -577,7 +594,7 @@ fn workspace_from_a_task_names_its_repository_overview() {
         &[
             "open",
             "--workspace",
-            "--task",
+            "--work",
             identifier,
             "--host",
             "cmux",
@@ -626,7 +643,7 @@ fn cmux_task_joins_the_group_its_caller_is_in_now() {
         &[
             "open",
             "--tab",
-            "--task",
+            "--work",
             "INF-123",
             "--host",
             "cmux",
@@ -660,7 +677,7 @@ fn herdr_without_server_context_reports_failure() {
         repo.path(),
         None,
         &[
-            "open", "--tab", "--task", "INF-123", "--host", "herdr", "--json",
+            "open", "--tab", "--work", "INF-123", "--host", "herdr", "--json",
         ],
     );
     assert!(!output.status.success());
@@ -1292,7 +1309,7 @@ fn rex_each_open_launches_a_fresh_task_tab_without_finding_earlier_ones() {
     let args = [
         "open",
         "--tab",
-        "--task",
+        "--work",
         "INF-123",
         "--host",
         "rex",
@@ -1352,7 +1369,7 @@ fn opening_a_task_without_a_harness_reports_it_instead_of_an_empty_tab() {
         Some(bin.path()),
         &[("LF_SETTINGS", "{}")],
         &[
-            "open", "--tab", "--task", "INF-123", "--host", "rex", "--json",
+            "open", "--tab", "--work", "INF-123", "--host", "rex", "--json",
         ],
     );
     assert!(!output.status.success(), "{output:?}");
@@ -1405,7 +1422,7 @@ fn rex_display_selection_ignores_the_listing_cli_that_has_already_exited() {
         repo.path(),
         Some(bin.path()),
         &[
-            "open", "--tab", "--task", "INF-123", "--host", "rex", "--json",
+            "open", "--tab", "--work", "INF-123", "--host", "rex", "--json",
         ],
     ));
     assert!(
@@ -1519,7 +1536,7 @@ fn a_remote_machine_opens_its_part_of_an_overview() {
     );
     let sent = std::fs::read_to_string(&requests).unwrap();
     assert!(
-        sent.contains("'--local-workspace'") && !sent.contains("'--task'"),
+        sent.contains("'--local-workspace'") && !sent.contains("'--work'"),
         "{sent}"
     );
     assert!(
@@ -1636,7 +1653,7 @@ esac
                 ("REX_SESSION", "session:stale"),
                 ("REX_BLOCK", "block:stale"),
             ],
-            &["open", "--task", "INF-123", "--json"],
+            &["open", "--work", "INF-123", "--json"],
         ));
         assert_eq!(report["receipts"][0]["host"], "rex");
         assert_eq!(
@@ -1696,7 +1713,7 @@ fn rex_agent_without_a_current_viewer_opens_on_the_local_server() {
             ("REX_SESSION", "session:stale"),
             ("REX_BLOCK", "block:stale"),
         ],
-        &["open", "--task", "INF-123", "--host", "rex", "--json"],
+        &["open", "--work", "INF-123", "--host", "rex", "--json"],
     ));
     assert_eq!(report["receipts"][0]["status"], "usable", "{report}");
     assert_eq!(report["receipts"][0]["destination"], "window:fixture");
@@ -1743,7 +1760,7 @@ fn rex_unavailable_context_never_falls_through_to_desktop() {
             ("REX_SESSION", "session:missing"),
             ("REX_BLOCK", "block:missing"),
         ],
-        &["open", "--tab", "--task", "INF-123", "--json"],
+        &["open", "--tab", "--work", "INF-123", "--json"],
     );
     assert!(!output.status.success());
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
@@ -1787,7 +1804,7 @@ fn rex_native_fresh_launches_keep_earlier_arrangements() {
     let server = IsolatedRex::start(root.path(), &bin, viewer);
     let endpoint = server.endpoint.clone();
     let args = [
-        "open", "--tab", "--task", "INF-123", "--host", "rex", "--server", &endpoint, "--json",
+        "open", "--tab", "--work", "INF-123", "--host", "rex", "--server", &endpoint, "--json",
     ];
     let first = json(&lf(&home, repo.path(), None, &args));
     let window = first["receipts"][0]["destination"].as_str().unwrap();
@@ -1956,7 +1973,7 @@ fn herdr_native_fresh_launches_leave_earlier_tabs_alone() {
         result["result"].clone()
     };
     let args = [
-        "open", "--tab", "--task", "INF-123", "--host", "herdr", "--json",
+        "open", "--tab", "--work", "INF-123", "--host", "herdr", "--json",
     ];
     let environment = [("HERDR_SOCKET_PATH", socket.to_str().unwrap())];
     let first = json(&lf_with(&home, repo.path(), None, &environment, &args));
@@ -2014,7 +2031,7 @@ fn focus_absence_and_plain_agent_open_create_no_session_or_host() {
     register_task_without_pr(home.path(), repo.path(), "main", &repo.head_sha());
     let launches = host(bin.path(), "open", "", 0);
     for flags in [vec!["--focus"], vec!["--tab"]] {
-        let args = [&["open", "--task", "INF-123", "--json"][..], &flags].concat();
+        let args = [&["open", "--work", "INF-123", "--json"][..], &flags].concat();
         let output = lf(home.path(), repo.path(), Some(bin.path()), &args);
         assert!(!output.status.success());
         let report: Value = serde_json::from_slice(&output.stdout).unwrap();
@@ -2064,7 +2081,7 @@ fn own_session_and_same_rex_open_report_identity_without_creating_or_focusing() 
     .unwrap();
     rex_peer(bin.path());
     let caller = agent_caller_env(home.path(), &session);
-    for selector in [vec!["--task", "INF-123"], vec!["--session", &session]] {
+    for selector in [vec!["--work", "INF-123"], vec!["--session", &session]] {
         let args = [&["open", "--json"][..], &selector].concat();
         let report = json(&lf_with(
             home.path(),
@@ -2132,13 +2149,14 @@ fn repository_and_wave_open_one_conversation_independent_of_layout() {
     let home = tempfile::tempdir().unwrap();
     let bin = tempfile::tempdir().unwrap();
     let _env = EnvGuard::with_lf_home(&[], home.path());
-    register_task_without_pr(home.path(), repo.path(), "main", &repo.head_sha());
+    let task = register_task_without_pr(home.path(), repo.path(), "main", &repo.head_sha());
     rex_peer(bin.path());
-    for selector in [
-        vec!["--repo", repo.path().to_str().unwrap()],
-        vec!["--wave", "task-pr-tests"],
-    ] {
-        let args = [&["open", "--tab", "--json"][..], FIXTURE_REX, &selector].concat();
+    for selector in [task.task.repository_id.as_str(), "task-pr-tests"] {
+        let args = [
+            &["open", "--tab", "--json", "--work", selector][..],
+            FIXTURE_REX,
+        ]
+        .concat();
         let report = json(&lf(home.path(), repo.path(), Some(bin.path()), &args));
         assert_eq!(report["receipts"][0]["status"], "usable", "{report}");
     }
@@ -2171,7 +2189,7 @@ fn failed_attachment_returns_failure_and_the_same_command_can_retry() {
     )
     .unwrap();
     let args = [
-        &["open", "--tab", "--task", "INF-123", "--json"][..],
+        &["open", "--tab", "--work", "INF-123", "--json"][..],
         FIXTURE_REX,
     ]
     .concat();
@@ -2228,7 +2246,7 @@ fn desktop_workspace_and_default_view_name_a_tasks_wave_overview() {
         vec!["open", "--workspace", "--host", "desktop"],
         vec!["desktop", "view"],
     ] {
-        let args = [command.as_slice(), &["--task", "INF-123"]].concat();
+        let args = [command.as_slice(), &["--work", "INF-123"]].concat();
         let output = lf_with(
             home.path(),
             repo.path(),
@@ -2239,8 +2257,8 @@ fn desktop_workspace_and_default_view_name_a_tasks_wave_overview() {
         assert!(!output.status.success());
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(
-            stderr.contains("Run lf open --wave task-pr-tests --workspace"),
-            "{stderr}"
+            stderr.contains("Run lf open --work task-pr-tests --workspace"),
+            "{args:?}: {stderr}"
         );
     }
     assert!(!opened.exists(), "Desktop was not asked to open anything");
@@ -2262,7 +2280,7 @@ fn tab_attachment_failure_keeps_the_created_tab_and_destination() {
     );
     std::fs::write(ack, script).unwrap();
     let args = [
-        &["open", "--tab", "--task", "INF-123", "--json"][..],
+        &["open", "--tab", "--work", "INF-123", "--json"][..],
         FIXTURE_REX,
     ]
     .concat();

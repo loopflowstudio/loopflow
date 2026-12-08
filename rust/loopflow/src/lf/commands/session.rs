@@ -184,10 +184,7 @@ pub fn steer(
     json: bool,
 ) -> anyhow::Result<()> {
     use loopflow_execution::engine::session::SteerScope;
-    let directory = match &cli.repository {
-        Some(id) => super::work_route::repository_path(id)?,
-        None => std::env::current_dir()?,
-    };
+    let directory = super::work_route::selected_directory(cli)?;
     let (store, session) = loopflow_execution::runtime::block_on(async {
         let store = open_shared_store().await?;
         let session = match target {

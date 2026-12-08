@@ -635,7 +635,7 @@ fn repository_in(
         return Ok(repository.clone());
     }
     let repo = loopflow_execution::repository::containing(directory)?
-        .context("select a repository with --repo or --repository")?;
+        .context("select a repository with --cwd or --repository")?;
     store
         .repository_id(&repo.to_string())?
         .ok_or(StoreError::NotFound)
@@ -1887,7 +1887,7 @@ pub enum DesktopTargetRule {
     Window,
     /// `-p` named it.
     Pane,
-    /// Root `--task`/`--wave` chose the view; the pane was the only eligible one.
+    /// Root `--work` chose the view; the pane was the only eligible one.
     Work,
     /// The terminal the command ran in (`LF_TERMINAL_ID`).
     Caller,
@@ -2548,7 +2548,7 @@ impl ResolvedPane<'_> {
 struct Scope<'a> {
     inspection: &'a DesktopInspection,
     resolution: &'a loopflow_execution::ops::context::ContextExplanation,
-    /// Root `--task`/`--wave` were given; they outrank the caller's own pane.
+    /// Root `--work` was given and outranks the caller's own pane.
     explicit_work: bool,
     /// The caller's Desktop pane marker.
     caller: Option<String>,
@@ -2686,13 +2686,13 @@ impl<'a> Scope<'a> {
         if let Some(id) = &self.caller {
             return match self.caller() {
                 Some((caller, pane)) if caller.window == window.window => Ok((pane.workspace, DesktopTargetRule::Caller)),
-                Some(_) => bail!("This terminal belongs to another Desktop window; pass --task or -p TILE/PANE. Nothing changed."),
-                None => bail!("This terminal ({id}) is no longer in Desktop; pass --task or -p TILE/PANE. Nothing changed."),
+                Some(_) => bail!("This terminal belongs to another Desktop window; pass --work or -p TILE/PANE. Nothing changed."),
+                None => bail!("This terminal ({id}) is no longer in Desktop; pass --work or -p TILE/PANE. Nothing changed."),
             };
         }
         match selected() {
             Some(selection) => Ok((by_selection(selection)?, DesktopTargetRule::Binding)),
-            None => bail!("No Task selected: pass --task or -p TILE/PANE, or run from a Task's checkout or Desktop terminal. Nothing changed."),
+            None => bail!("No Task selected: pass --work or -p TILE/PANE, or run from a Task's checkout or Desktop terminal. Nothing changed."),
         }
     }
 
@@ -3006,7 +3006,9 @@ fn bound<'a>(
     use loopflow_execution::ops::context::ContextFact;
     match fact {
         ContextFact::Bound { value, .. } => Ok(value),
-        ContextFact::Unbound => bail!("{name} is unbound; select Work with --repo/--task."),
+        ContextFact::Unbound => bail!(
+            "{name} is unbound; use --work to select Work or --cwd to choose a local checkout."
+        ),
         ContextFact::Unavailable { reason } => bail!("{name} unavailable: {reason}."),
     }
 }

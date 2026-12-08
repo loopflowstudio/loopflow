@@ -1049,7 +1049,7 @@ fn authored_graph_records_each_skill_as_one_session() {
                 home.path(),
                 &[
                     "session",
-                    "card",
+                    "show",
                     run["session_id"].as_str().unwrap(),
                     "--json",
                 ],
@@ -1305,7 +1305,7 @@ fn task_run_history_reads_only_that_tasks_runs_without_starting_it() {
         "Do unrelated proof-owned work.",
     );
     for args in [
-        &["--task", "INF-123", "history-work", "--batch"][..],
+        &["--work", "INF-123", "history-work", "--batch"][..],
         &["history-work", "--batch"][..],
     ] {
         let launched = run_lf(repo.path(), home.path(), args, Some(&path));
@@ -1457,7 +1457,7 @@ fn lf_launches_inside_a_task_checkout_bind_to_that_task() {
     let unbound = launch(&unrelated, &["-i", "binding-work"]);
     let card = json(&[
         "session",
-        "card",
+        "show",
         &session_id_for_capture(home.path(), &unbound),
         "--json",
     ]);
@@ -1468,7 +1468,7 @@ fn lf_launches_inside_a_task_checkout_bind_to_that_task() {
 
     // Explicit selection wins over the checkout.
     repo.checkout("task-binding");
-    let explicit = launch(repo.path(), &["--task", "INF-124", "-i", "binding-work"]);
+    let explicit = launch(repo.path(), &["--work", "INF-124", "-i", "binding-work"]);
     assert_eq!(session(&explicit)["work"], serde_json::json!(sibling.id));
     assert_eq!(task_runs("INF-124"), vec![explicit]);
     assert_eq!(task_runs("INF-123"), vec![bound.clone()]);
@@ -1568,17 +1568,18 @@ fn bound_graphs_keep_task_context_and_leave_other_graphs_and_shared_edits_alone(
     );
     // Distinct name tests bare graph dispatch without the collision above.
     write_graph(repo.path(), "two-steps", "- first\n- second\n");
-    for args in [
-        vec!["--task", "INF-123", "two-steps"],
-        vec!["--task", "INF-123", "contribution"],
-        vec!["--work", "INF-123", "graph", "contribution"],
-        vec!["--work", "INF-123", "graph", "contribution"],
-        vec!["--work", "INF-123", "graph", "contribution"],
-    ] {
+    let invocations: &[&[&str]] = &[
+        &["two-steps"],
+        &["contribution"],
+        &["flow", "run", "contribution"],
+        &["graph", "contribution"],
+    ];
+    for invocation in invocations {
         let _ = fs::remove_file(home.path().join("prompts"));
         let _ = fs::remove_file(home.path().join("cwds"));
         let _ = fs::remove_file(repo.path().join("scratch/step.md"));
-        let mut args = args;
+        let mut args = vec!["--work", "INF-123"];
+        args.extend_from_slice(invocation);
         args.extend(["--batch", "Keep the Task context."]);
         let output = run_lf(caller.path(), home.path(), &args, Some(&path));
         assert!(
@@ -1619,7 +1620,7 @@ fn bound_graphs_keep_task_context_and_leave_other_graphs_and_shared_edits_alone(
     }
     // Each launch was its own Graph of two steps; none continued another.
     let graphs = support::recorded_graphs(home.path());
-    assert_eq!(graphs.len(), 6);
+    assert_eq!(graphs.len(), invocations.len() + 1);
     for (outcome, steps) in &graphs[1..] {
         assert_eq!(outcome.as_deref(), Some("succeeded"));
         let labels: Vec<_> = steps.iter().map(|step| step["label"].clone()).collect();
@@ -1633,14 +1634,14 @@ fn bound_graphs_keep_task_context_and_leave_other_graphs_and_shared_edits_alone(
     );
     assert!(output.status.success());
     let runs: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(runs.len(), 10);
+    assert_eq!(runs.len(), invocations.len() * 2);
     for run in runs {
         assert_eq!(run["task_identifier"], task.task.identifier);
         assert_eq!(run["recorded_outcome"], "completed");
     }
     for invocation in [vec!["skill", "run", "contribution"], vec!["design"]] {
         let _ = fs::remove_file(home.path().join("prompts"));
-        let mut args = vec!["--task", "INF-123"];
+        let mut args = vec!["--work", "INF-123"];
         args.extend(invocation);
         args.extend(["--batch"]);
         let output = run_lf(caller.path(), home.path(), &args, Some(&path));
@@ -1667,7 +1668,7 @@ fn bound_graphs_keep_task_context_and_leave_other_graphs_and_shared_edits_alone(
     let output = run_lf(
         caller.path(),
         home.path(),
-        &["--task", "INF-123", "review-contribution", "--batch"],
+        &["--work", "INF-123", "review-contribution", "--batch"],
         Some(&path),
     );
     assert!(
@@ -1700,7 +1701,10 @@ fn bound_graphs_keep_task_context_and_leave_other_graphs_and_shared_edits_alone(
         .iter()
         .all(|session| session["kind"] != "graph"));
     // That launch is one more Graph process; the Task's earlier Graph is untouched.
-    assert_eq!(support::recorded_graphs(home.path()).len(), 7);
+    assert_eq!(
+        support::recorded_graphs(home.path()).len(),
+        graphs.len() + 1
+    );
     assert_eq!(earlier_graph(), stopped);
     assert_eq!(repo.head_sha(), original_head);
 }
@@ -2781,45 +2785,6 @@ fn breakpoint_direct_graph_in_task_checkout_leaves_task_alone() {
             .unwrap()
             .is_none());
     });
-}
-
-#[test]
-fn wave_context_keeps_task_location_and_rejects_another_owner() {
-    use loopflow_execution::work::wave::Wave;
-    use loopflow_model::id::WaveId;
-    use loopflow_test_support::TestRepo;
-
-    let repo = TestRepo::new();
-    let checkout = repo.path().canonicalize().unwrap();
-    repo.create_branch("wave-context");
-    let home = TempDir::new().unwrap();
-    let task =
-        support::register_task_with_pr(home.path(), &checkout, "wave-context", &repo.head_sha());
-    let runtime = tokio::runtime::Runtime::new().unwrap();
-    let other = Wave::new(
-        WaveId::new(),
-        "other".into(),
-        checkout.display().to_string(),
-    );
-    runtime.block_on(task.store.create_wave(&other)).unwrap();
-    let output = run_lf(
-        repo.path(),
-        home.path(),
-        &["--wave", "other", "repo", "--json"],
-        None,
-    );
-    assert!(!output.status.success());
-    assert!(
-        String::from_utf8_lossy(&output.stderr).contains("does not own Task"),
-        "{output:?}"
-    );
-    assert!(output.stdout.is_empty());
-    let identity = lf_json(
-        repo.path(),
-        home.path(),
-        &["--wave", "task-pr-tests", "repo", "--json"],
-    );
-    assert_eq!(identity["id"], task.task.repository_id.as_str());
 }
 
 #[test]

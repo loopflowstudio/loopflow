@@ -1,8 +1,19 @@
 import Foundation
 import SwiftUI
 
-enum ChatFindCorner: String, CaseIterable {
+public enum ChatFindCorner: String, CaseIterable, Sendable {
     case topLeading, topTrailing, bottomLeading, bottomTrailing
+
+    public static let defaultsKey = "chatFindCorner"
+
+    public var title: String {
+        switch self {
+        case .topLeading: "Top leading"
+        case .topTrailing: "Top trailing"
+        case .bottomLeading: "Bottom leading"
+        case .bottomTrailing: "Bottom trailing"
+        }
+    }
 
     var alignment: Alignment {
         switch self {

@@ -13,6 +13,10 @@ struct ScopedSettings: View {
     @State private var advanced = false
     @AppStorage(UserDefaults.chatBusySendModeKey) private var busySendMode: SteerDeliveryMode = .immediate
 
+    @AppStorage(ChatFindCorner.defaultsKey) private var chatFindCorner = ChatFindCorner.topTrailing
+    @AppStorage(UserDefaults.chatLiveTailKey) private var liveTail = true
+    @AppStorage(AttentionNotificationService.enabledKey) private var notifications = false
+
     var body: some View {
         Form {
             if let error = model.reading.failure {
@@ -35,6 +39,20 @@ struct ScopedSettings: View {
                     .settingsRow(SettingsMatch.chatBusySendMode.id, highlighted: highlightedKey)
                     ChatActivityPicker()
                         .settingsRow(SettingsMatch.chatActivity.id, highlighted: highlightedKey)
+                    Picker(SettingsMatch.chatFindCorner.title, selection: $chatFindCorner) {
+                        ForEach(ChatFindCorner.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                    .settingsRow(SettingsMatch.chatFindCorner.id, highlighted: highlightedKey)
+                    Toggle(SettingsMatch.chatLiveTail.title, isOn: $liveTail)
+                        .settingsRow(SettingsMatch.chatLiveTail.id, highlighted: highlightedKey)
+                }
+                Section("Needs me") {
+                    Toggle(SettingsMatch.notifications.title, isOn: $notifications)
+                        .settingsRow(SettingsMatch.notifications.id, highlighted: highlightedKey)
+                        .onChange(of: notifications) { _, enabled in
+                            guard enabled else { return }
+                            Task { await SystemAttentionNotifications.requestAuthorization() }
+                        }
                 }
             } else if pane == .project {
                 scopeSelector

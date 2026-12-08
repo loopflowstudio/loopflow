@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import Loopflow
+import UserNotifications
 
 private func enrichProcessPathForGUILaunch() {
     let existing = ProcessInfo.processInfo.environment
@@ -12,18 +13,41 @@ private func enrichProcessPathForGUILaunch() {
 }
 
 @MainActor
-final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
+final class DesktopAppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     let workspaces = RepositoryWorkspaces(
         localMachineId: AppTestMode.shouldBypassRegistry ? nil : WorkCache.home.load()?.machineId,
         runtime: .shared)
-    lazy var atlas = AtlasStore(transport: LiveAtlasTransport())
+    lazy var atlas = AtlasStore(
+        transport: LiveAtlasTransport(),
+        attentionNotifications: AppTestMode.current() == nil ? .init(delivery: SystemAttentionNotifications()) : nil)
+    var openAtlasWindow: (() -> Void)?
     let atlasDeck = AtlasTerminalDeckStore()
     private var quitting = false
     private var atlasObservation: Task<Void, Never>?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard !AppTestMode.shouldBypassRegistry else { return }
+        if AppTestMode.current() == nil { SystemAttentionNotifications.center?.delegate = self }
         atlasObservation = Task { [atlas] in await atlas.observe() }
+    }
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
+    ) async {
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+              let work = response.notification.request.content.userInfo[SystemAttentionNotifications.workKey] as? String
+        else { return }
+        await openNotification(work: WorkId(work))
+    }
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter, willPresent notification: UNNotification
+    ) async -> UNNotificationPresentationOptions { [.banner, .list] }
+
+    private func openNotification(work: WorkId) {
+        atlas.show(.page(.work(work)))
+        NSApp.activate()
+        openAtlasWindow?()
     }
 
     /// Quit can start inside a MainActor job (the UI-test snapshot's `.task`).
@@ -113,6 +137,11 @@ struct LoopflowApp: App {
                              query: registryQuery)
                 } else {
                     AtlasView(store: delegate.atlas, deck: delegate.atlasDeck)
+                        .persistedInterfaceDensity()
+                        .onAppear {
+                            let openWindow = openWindow
+                            delegate.openAtlasWindow = { openWindow(id: "workspace") }
+                        }
                         .task { await selectLaunchRepo(launchRepoURL) }
                 }
             }
@@ -133,7 +162,7 @@ struct LoopflowApp: App {
 
             CommandGroup(replacing: .newItem) {
                 Button("Open Repo…") { openRepoPanel() }
-                    .keyboardShortcut("o", modifiers: [.command, .shift])
+                    .keyboardShortcut(DesktopKeyBinding.openRepository)
             }
             CommandGroup(replacing: .help) {
                 Button("Enable Visual Timing…") { InteractionFrame.requestAccess() }
@@ -152,8 +181,8 @@ struct LoopflowApp: App {
             }
 
             CommandMenu("Go") {
-                Button("All Work") {
-                    if !AppTestMode.shouldBypassRegistry { delegate.atlas.show(.allWork) }
+                AtlasGoActions {
+                    if !AppTestMode.shouldBypassRegistry { AtlasAction.allWork.perform(delegate.atlas) }
                     openWindow(id: "workspace")
                 }
                 Button("Portfolio") {
@@ -384,6 +413,7 @@ struct AppAppearance: ViewModifier {
             .environment(\.colorScheme, theme.colorScheme)
             .environment(\.palette, theme.palette)
             .environment(\.theme, theme)
+            .persistedTypographyScale()
             .tint(theme.palette.accentInk)
             .foregroundStyle(theme.palette.text)
             .background(theme.palette.background)

@@ -500,7 +500,7 @@ struct FileDocumentControls: View {
         }
         .help(document.saving ? "Saving…" : "Save")
         .disabled(!document.canSave)
-        .keyboardShortcut("s")
+        .keyboardShortcut(DesktopKeyBinding.saveTaskFile)
     }
 }
 

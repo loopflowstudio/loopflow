@@ -155,46 +155,109 @@ unreachable, its last report stays visible with the reason. Controls that
 require that Machine become available again when it reports live.
 
 ```text
-┌─────────────────────┬───────────────────────────────────────────────────────┐
-│ Search          ⌘K  │ mini · as of 14:22 · unreachable: Connection refused  │
-│ All Work         M  ├───────────────────────────────────────────────────────┤
-│ Ready            2  │ All Work / Delivery                      [Hand back]  │
-│ ─────────────────── │ Page + Terminal  │  Terminal  │  Page                 │
-│ Open                │                                                       │
-│   Wire server       │ Wire server transport      │ Session · Laptop (120×40)│
-│   Checkpoint ship…  │ Brief, Run, Workspace,     │ $ cargo test ...         │
-│   Delivery          │ Sessions, Settings & Spend │ (warm Ghostty terminal)  │
-│   delivery · LOO-9  ├────────────────────────────┴──────────────────────────┤
-│                     │ Checkpoint · Ship this PR?             Steer instead  │
-│                     │ [ 1 Continue ]  [ 2 Iterate ]             [ Answer ]  │
-└─────────────────────┴───────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────────────────────┐
+│ ◧  ‹  ›  │  wire-server  │  delivery  │  All ⌃⇥                   ● 3 need me    │
+├───────────────────────────┬──────────────────────────────────────────────────────┤
+│ Search                ⌘K  │ mini · as of 14:22 · unreachable: Connection refused │
+│ All Work               M  ├───────────────────────────┬──────────────────────────┤
+│ Ready                  2  │ All Work / Delivery       │ Session · Laptop    ···  │
+│ Needs me  Any ▾ Machine ▾ │ Wire server transport     │ $ cargo test ...         │
+│ ───────────────────────── │ Brief, Run, Workspace,    │ (warm Ghostty terminal)  │
+│ ▾ platform                │ Sessions, Settings &      │                          │
+│   ● wire-server     mini  │ Spend                     │                          │
+│     Wire server transport │                           │                          │
+│   ● delivery              ├───────────────────────────┴──────────────────────────┤
+│     Ship PR landing       │ Checkpoint · Ship this PR?             Steer instead │
+│ ▸ billing                 │ [ 1 Continue ]  [ 2 Iterate ]             [ Answer ] │
+└───────────────────────────┴──────────────────────────────────────────────────────┘
 ```
 
-- **All Work** shows the Work tree and unbound Sessions and Workspaces. Search
-  by title, ID, or Area, or select **Active only**. **Not started** requires
-  Work history. You can bind a local unbound Session to its Work from its Page.
-- **Ready** lists Work reported ready across Machines, with provider waits
-  above the tree. **Open** lists the Work you have opened and shows waiting
-  Checkpoints on its rows. Visit a Page to inspect it, click **Open** to add it
-  to the sidebar, or hover over its row and click **×** to close it.
-- **Work Pages** show the brief, children, Runs, Checkpoints, Workspaces, and
-  Sessions where available. Expand **Settings & Routing** to see which scope
-  selected a Skill’s Agent and how much it cost. Unpriced spend appears as
-  `—`. A `loopflow://` Work link opens the corresponding Page.
-- **Page + Terminal**, **Terminal**, and **Page** switch the layout. Sessions
-  keep their terminal surfaces when you switch Work, and stay on their Machine
-  when you quit Desktop. **Open in…** opens a Session in Ghostty, Herdr, or Rex.
-- **Answer** replies to the displayed Checkpoint. If another reply wins, you
-  see the winning answer and keep your draft at its original generation.
-  **Steer instead** previews the Sessions in reach and identifies any Machines
-  it cannot confirm. The receipt shows delivery progress. **Take it back** is
-  available while the steer can still be retracted.
+- **Sidebar tree and quiet status.** The sidebar lists your open Work under its
+  parent hierarchy (un-opened ancestors appear as quiet group rows so collapse
+  and status rollup keep working). Each row shows its short name (or title when
+  unnamed), its muted full title underneath when a short name is set, and the
+  owning Machine right-aligned for remote Work (omitted for this Mac). Healthy
+  rows carry no trailing status words. A single leading color dot marks state:
+  **red** for stopped Work (failed or interrupted Run, CI incident, or terminal
+  error), **amber** for a checkpoint or blocked landing reply or a mounted
+  terminal waiting on a prompt, and a quiet static dot while a live Run is
+  moving with nothing needing you. Pausing Work clears its red dot on that
+  Machine. A mounted terminal prompt can still need input. Expanded parents
+  show only their own state. Collapsed parents roll up the highest-priority
+  descendant dot and show a subtle marker when they contain the active Work.
+  Hover any dot for the full status sentence and Machine. Visit any Page to
+  inspect it, click **Open** to watch it in the sidebar, or hover its row and
+  click **×** to close it.
+- **Sidebar filters.** **Needs me** shows every Work counted by the top-bar
+  pill, including Work you aren’t watching. Narrow the list with **Run state**
+  (**Any**, **Running**, **Waiting**, **Stopped** — combining failed and interrupted Runs — **Idle**,
+  or **Done**, which loads ended Work on demand), and **Machine** (hidden when
+  only one Machine is registered).
+- **All Work and Ready.** **All Work** (`M`) shows the full Work tree plus
+  unbound Sessions and Workspaces; search by title, ID, or Area, or select
+  **Active only**. **Not started** requires Work history. You can bind a local
+  unbound Session to its Work from its Page. **Ready** lists Work with a
+  checkpoint or blocked landing to answer across Machines, with provider waits
+  above the tree.
+- **Recent visits.** The top bar shows your most recent destinations across
+  Repos and Machines. Click **All** for the full list, or hold **Control** and
+  press **Tab** to cycle through it, even from a terminal or web view.
+  Release **Control** to open the highlighted Page or press **Esc** to cancel.
+- **Needs me.** Click **N need me** to visit replies first, then mounted
+  terminal prompts, then stopped Work. Each jump focuses the relevant pane or
+  composer. Only live reports count. Terminal prompts appear once this window
+  has mounted the terminal.
+- **Visit history.** Back and Forward restore the pane and scroll position.
+  Two-finger horizontal swipes also navigate history. Web views keep their
+  gestures, as do native panes with room to scroll in that direction.
+- **Batch triage and scoped Undo.** **⌘-click** to toggle rows or **⇧-click**
+  to select a range in the sidebar. A quiet bottom bar offers **Close**,
+  **Pause**, **Complete**, and **Clear**. **Close** stops watching each
+  selected Work on its Machine (`work.open(watching: false)`) and removes it
+  from the sidebar without abandoning its branch or PR. Press **⌘Z** to undo
+  the most recent **Close** or **Complete** batch when focus is not inside a
+  text field, terminal, or web view. Undo Complete reopens the Task's planning
+  state. Loopflow manages its checkout and execution separately.
+- **Drop onto any sidebar row.** Drag a file, image, URL (`file:`, `http:`,
+  `https:`), or text onto any Work row in the sidebar to stage it in that
+  Work’s composer draft (syncing to its live Session seat when one is running,
+  or staging locally in the composer otherwise). A bottom notice confirms
+  `Staged in <short_name> draft · Open`. Dropped files and images are staged
+  as references to files on this Mac. HTTP and HTTPS links and pasted text are
+  usable from any Machine.
+- **Work Pages and single pane strip.** Work Pages show the brief, children,
+  Runs, Checkpoints, Workspaces, and Sessions where available. Expand
+  **Settings & Routing** to see which scope selected a Skill’s Agent and how
+  much it cost (unpriced spend appears as `—`). A `loopflow://` Work link opens
+  the corresponding Page. Layout switching (**Page + Terminal**, **Terminal**,
+  **Page**), viewer details, and **Open in…** (Ghostty, Herdr, or Rex) live in
+  the pane strip’s menu rather than extra chrome rows. Terminal **Available**
+  state stays quiet, Sessions keep their terminal surfaces when you switch Work
+  and stay on their Machine when you quit Desktop, and transient terminal
+  attachment errors retry once automatically.
+- **Answer and Steer.** **Answer** replies to the displayed Checkpoint. If
+  another reply wins, you see the winning answer and keep your draft at its
+  original generation. **Steer instead** previews the Sessions in reach and
+  identifies any Machines it cannot confirm. The receipt shows delivery
+  progress. **Take it back** is available while the steer can still be
+  retracted.
+- **Notifications.** Enable notifications in **Settings → General** and allow
+  them when macOS asks. The first live report after launch or reconnection
+  establishes a baseline for that Machine. After that, each new **Needs me**
+  item outside the focused Work gets a notification with its status sentence.
+  Click it to open the Work in Desktop.
 
 | Key | Does |
 |---|---|
 | **⌘K** | Focus the **All Work** filter by title, ID, or Area |
 | `M` | Switch to **All Work** |
+| **⌘\\** | Toggle the sidebar |
+| **⌃Tab** / **⌃⇧Tab** | Open the hold-release recent switcher across Work, Sessions, and Workspaces |
+| **⌘⇧U** | Jump to the next **Needs me** item (replies → terminal prompts → stopped) |
+| **⌘[** / **⌘]** | Step Back / Forward across Repos, Machines, panes, and scroll positions |
+| **⌘1–9** | Open the 1st–9th visible sidebar target (works while the sidebar is hidden) |
 | **⌘W** | Close the current open Work (or **Hand back** to its open parent). On All Work, Ready, or a closed Page, close the window. |
+| **⌘Z** | Undo the last sidebar **Close** or **Complete** batch (when not typing in a text field, terminal, or web view) |
 | `1`–`9` | Choose a Flow Checkpoint option in the input line in served order |
 | `Enter` / **⌘Enter** | Send a Steer immediately (`Enter`) or after the current turn (**⌘Enter**) |
 | **⌘,** | Open [Settings](#settings) |
@@ -205,6 +268,9 @@ Open a repository window for the Task workspace and Dashboards.
 
 - **Sidebar (⌘1–9):** your [Working Tasks](#working-tasks-in-the-sidebar) in
   shared order (dragging reorders them for Wave views and CLI lists too).
+  Opening an active Task whose local checkout is missing recreates the checkout
+  automatically (posting a Notice only if checkout fails; completed Tasks keep
+  a read-only note).
 - **Paused Tasks:** opening a paused Task on Mac or iPhone opens its conversation.
   Tap ▶ to resume the interrupted step. At review, at a landing stop with Auto off,
   or at the end, ▶ lifts the hold and keeps the Task there. At **Waiting: land**,
@@ -929,13 +995,15 @@ one line: its title and its button.
 ### Settings
 
 Press **⌘,** to open Settings. Search for a pane, label, configuration key,
-alias or description. Select a result with ↑/↓ and Return to reveal the
+alias, description, Chat, Typography, Notification, Navigation preference, or
+keyboard shortcut. Select a result with ↑/↓ and Return to reveal the
 control. A switch in the results edits the destination shown beside it.
 
 **General**, **Appearance**, **Shortcuts**, **Agents**, **Machines**, and
 **Mobile** hold personal preferences. **General** includes Task Files autosave,
-the Chat busy-send default (**Steer** vs **Queue**), and Chat **Activity**
-(**Grouped**, **Full**, **Essential**). Use **Machines** to
+the Chat busy-send default (**Steer** vs **Queue**), **Activity**
+(**Grouped**, **Full**, **Essential**), **Find position**, and **Live tail**.
+Enable macOS **Notifications** for live **Needs me** boundaries. Use **Machines** to
 check connections and set the plan hub. **Open ~/.lf/config.yaml** opens the
 global file for settings such as Machine pools and SSH forwarding.
 
@@ -985,9 +1053,19 @@ repository settings**. The switch shows **On**. **In effect** still shows
 
 **Appearance** selects themes, sets **Interface density** (**Compact** by
 default, or **Comfortable** for roomier strips, padding, and controls at the
-same text size; also in the **View** menu), or opens the color editor.
-**Shortcuts** shows
-the keyboard reference. **Mobile** shows a green dot and pairing code when
+same text size; also in the **View** menu), adjusts **Content size**
+(`11–20 pt`, default `13 pt`) and **Code size** (`11–18 pt`, default `12 pt`)
+independently across transcripts, Work pages, Markdown blocks, and code views
+(keeping pane headings larger than content text and chrome sized to density),
+or opens the color editor.
+**Shortcuts** lets you record and reset keys for Atlas and repository actions.
+Built-in app and editor shortcuts appear alongside them. Custom bindings are
+saved by action name so they survive default-key updates. When two actions
+share a key in the same window and scope, both rows show a conflict warning.
+Pane-over-window sharing such as **⌘[** for window Back and Files’ Previous
+File Location displays `Also used by <Title>`. Newly captured shortcuts include
+Command, Control, or Option to keep them clear of typing.
+**Mobile** shows a green dot and pairing code when
 [phone access](server.md#phone-access) is ready. While **Machines** is open,
 it checks up to four registered identities at once and distinguishes
 connection errors from ended rentals.

@@ -135,20 +135,18 @@ public enum Typography {
     public static let monoFace = "SplineSansMono-Regular"
 
     /// A document's first heading; the text typed in New Task.
-    public static let lede = step(sansStrongFace, mac: 17, iPhone: 20, .title3)
+    public static let lede = rampFont(sansStrongFace, mac: 17, iPhone: 20, .title3)
     /// Everything else.
-    public static let text = step(sansFace, mac: textSize, iPhone: iPhoneTextSize, .body)
+    public static let text = rampFont(sansFace, mac: textSize, iPhone: iPhoneTextSize, .body)
     /// The selected row's title.
-    public static let textStrong = step(sansStrongFace, mac: textSize, iPhone: iPhoneTextSize, .body)
-    public static let paneTitle = step(sansStrongFace, mac: paneTitleSize, iPhone: 17, .headline)
+    public static let textStrong = rampFont(sansStrongFace, mac: textSize, iPhone: iPhoneTextSize, .body)
     public static let paneTitleSize: CGFloat = 15
-    public static let paneTitleTracking: CGFloat = -0.01 * paneTitleSize
     /// Counts, times, secondary facts.
-    public static let meta = step(sansFace, mac: metaSize, iPhone: 13, .footnote)
+    public static let meta = rampFont(sansFace, mac: metaSize, iPhone: 13, .footnote)
     public static let metaSize: CGFloat = 11
     /// Inline IDs, paths, commands.
     public static let monoSize: CGFloat = 12
-    public static let mono = step(monoFace, mac: monoSize, iPhone: 14, .subheadline)
+    public static let mono = rampFont(monoFace, mac: monoSize, iPhone: 14, .subheadline)
     /// The Mac text step in points for AppKit fields.
     public static let textSize: CGFloat = 13
     /// The iPhone body step before Dynamic Type scaling in UIKit fields.
@@ -159,17 +157,89 @@ public enum Typography {
     #else
     public static let terminalSize: CGFloat = 13
     #endif
+}
 
-    /// A sans or mono step: fixed on the Mac, following Dynamic Type's `style` on iPhone.
-    private static func step(_ face: String, mac: CGFloat, iPhone: CGFloat, _ style: Font.TextStyle) -> Font {
-        #if os(iOS)
-        .custom(face, size: iPhone, relativeTo: style)
-        #else
-        if let font = AppFontRegistration.font(face, size: mac) { return Font(font) }
-        return .system(size: mac, weight: face == sansStrongFace ? .semibold : .regular,
-                       design: face == monoFace ? .monospaced : .default)
-        #endif
+/// A sans or mono step: fixed on the Mac, following Dynamic Type's `style` on iPhone.
+private func rampFont(_ face: String, mac: CGFloat, iPhone: CGFloat, _ style: Font.TextStyle) -> Font {
+    #if os(iOS)
+    .custom(face, size: iPhone, relativeTo: style)
+    #else
+    if let font = AppFontRegistration.font(face, size: mac) { return Font(font) }
+    return .system(size: mac, weight: face == Typography.sansStrongFace ? .semibold : .regular,
+                   design: face == Typography.monoFace ? .monospaced : .default)
+    #endif
+}
+
+public struct TypographyScale: Equatable, Sendable {
+    public static let contentSizeKey = "contentSize"
+    public static let codeSizeKey = "codeSize"
+    public static let contentRange = 11...20
+    public static let codeRange = 11...18
+    public static let defaultContentSize = 13
+    public static let defaultCodeSize = 12
+
+    public let contentSize: Int
+    public let codeSize: Int
+
+    public init(contentSize: Int = Self.defaultContentSize, codeSize: Int = Self.defaultCodeSize) {
+        self.contentSize = min(max(contentSize, Self.contentRange.lowerBound), Self.contentRange.upperBound)
+        self.codeSize = min(max(codeSize, Self.codeRange.lowerBound), Self.codeRange.upperBound)
     }
+
+    public var paneTitleSize: CGFloat { max(Typography.paneTitleSize, CGFloat(contentSize + 2)) }
+    public var paneTitle: Font {
+        rampFont(Typography.sansStrongFace, mac: paneTitleSize, iPhone: 17, .headline)
+    }
+    public var paneTitleTracking: CGFloat { -0.01 * paneTitleSize }
+    public var content: Font {
+        rampFont(Typography.sansFace, mac: CGFloat(contentSize), iPhone: Typography.iPhoneTextSize, .body)
+    }
+    public var contentStrong: Font {
+        rampFont(Typography.sansStrongFace, mac: CGFloat(contentSize), iPhone: Typography.iPhoneTextSize, .body)
+    }
+    public var heading: Font {
+        rampFont(Typography.sansStrongFace, mac: max(17, paneTitleSize), iPhone: 20, .title3)
+    }
+    public var code: Font {
+        rampFont(Typography.monoFace, mac: CGFloat(codeSize), iPhone: 14, .subheadline)
+    }
+}
+
+public extension EnvironmentValues {
+    @Entry var typographyScale = TypographyScale()
+}
+
+private struct PersistedTypographyScale: ViewModifier {
+    @AppStorage(TypographyScale.contentSizeKey) private var contentSize = TypographyScale.defaultContentSize
+    @AppStorage(TypographyScale.codeSizeKey) private var codeSize = TypographyScale.defaultCodeSize
+
+    func body(content: Content) -> some View {
+        content.environment(\.typographyScale, TypographyScale(contentSize: contentSize, codeSize: codeSize))
+    }
+}
+
+private struct ScaledDesktopFont: ViewModifier {
+    @Environment(\.typographyScale) private var scale
+    let key: KeyPath<TypographyScale, Font>
+
+    func body(content: Content) -> some View { content.font(scale[keyPath: key]) }
+}
+
+private struct ScaledPaneTitle: ViewModifier {
+    @Environment(\.typographyScale) private var scale
+
+    func body(content: Content) -> some View {
+        content.font(scale.paneTitle).tracking(scale.paneTitleTracking)
+    }
+}
+
+public extension View {
+    func scaledPaneTitle() -> some View { modifier(ScaledPaneTitle()) }
+    func persistedTypographyScale() -> some View { modifier(PersistedTypographyScale()) }
+    func contentFont() -> some View { modifier(ScaledDesktopFont(key: \.content)) }
+    func contentStrongFont() -> some View { modifier(ScaledDesktopFont(key: \.contentStrong)) }
+    func contentHeadingFont() -> some View { modifier(ScaledDesktopFont(key: \.heading)) }
+    func codeFont() -> some View { modifier(ScaledDesktopFont(key: \.code)) }
 }
 
 /// The two serif steps. They are not `Font` values: serif is set only through

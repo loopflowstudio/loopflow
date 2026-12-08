@@ -86,6 +86,7 @@ struct AtlasOutlinerView: View {
                     }
                     .padding(.horizontal, Spacing.xxl)
                 }
+                .atlasVisitScroll(store, canvas: ready ? .ready : .allWork)
             }
         }
     }

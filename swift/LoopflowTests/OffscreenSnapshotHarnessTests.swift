@@ -185,10 +185,16 @@ struct OffscreenSnapshotHarnessTests {
         if surfaces.contains(where: { $0.scene == .atlas }) {
             let fixture = try AtlasFixtureTransport()
             let snapshot = await fixture.snapshot()
-            let work = try #require(snapshot.work?.works.first { $0.title == "Delivery" })
-            _ = try await fixture.setWorkOpen(work.id, open: true, requestID: UUID().uuidString)
+            let area = try #require(snapshot.work?.works.first { $0.title == "Delivery" })
+            let task = try #require(snapshot.work?.works.first { $0.parentId == area.id })
+            for work in [area, task] {
+                _ = try await fixture.setWorkOpen(work.id, open: true, requestID: UUID().uuidString)
+            }
             try seedAtlasCache(await fixture.snapshot(), in: cache)
-            atlas = AtlasStore(transport: fixture, directory: cache)
+            let store = AtlasStore(transport: fixture, directory: cache)
+            store.show(.page(.work(area.id)))
+            store.show(.page(.work(task.id)))
+            atlas = store
         } else {
             atlas = nil
         }

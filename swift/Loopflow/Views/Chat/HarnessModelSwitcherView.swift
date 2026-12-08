@@ -26,13 +26,15 @@ public struct HarnessModelSwitcherView: View {
     public var body: some View {
         if session.interactive {
             #if os(macOS)
-            trigger.popover(isPresented: $presented, arrowEdge: .top) {
-                picker.frame(idealHeight: 420, maxHeight: 420).frame(width: 328)
-            }
+            trigger(minHeight: density.controlHeight, showsHarness: !compact)
+                .popover(isPresented: $presented, arrowEdge: .top) {
+                    picker().frame(idealHeight: 420, maxHeight: 420).frame(width: 328)
+                }
             #else
-            trigger.sheet(isPresented: $presented) {
-                picker.presentationDragIndicator(.visible)
-            }
+            trigger(minHeight: HitTarget.touch, showsHarness: false)
+                .sheet(isPresented: $presented) {
+                    picker(showsCloseButton: true).presentationDragIndicator(.visible)
+                }
             #endif
         }
     }
@@ -41,19 +43,17 @@ public struct HarnessModelSwitcherView: View {
     private var active: TranscriptSession { model.session ?? session }
     private var catalog: Reading<HarnessCatalog> { store.readings[switcher.machine] ?? .loading }
 
-    private var trigger: some View {
+    private func trigger(minHeight: CGFloat, showsHarness: Bool) -> some View {
         let title = active.agentTitle(in: catalog.value)
         return Button {
             selection = HarnessModelSelection()
             presented = true
         } label: {
             HStack(spacing: Spacing.xs) {
-                #if os(macOS)
-                if !compact, let harness = title.harness, title.model != nil {
+                if showsHarness, let harness = title.harness, title.model != nil {
                     Text(verbatim: harness).foregroundStyle(palette.textSecondary)
                     Text("·").foregroundStyle(palette.textSecondary)
                 }
-                #endif
                 Text(verbatim: title.model ?? title.harness ?? "Choose harness & model")
                     .foregroundStyle(available ? palette.text : palette.textSecondary)
                 Image(systemName: "chevron.down")
@@ -63,7 +63,7 @@ public struct HarnessModelSwitcherView: View {
             .font(Typography.meta)
             .lineLimit(1)
             .padding(.horizontal, Spacing.xs)
-            .frame(minHeight: triggerHeight)
+            .frame(minHeight: minHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -77,17 +77,10 @@ public struct HarnessModelSwitcherView: View {
         .onChange(of: switcher.machine) { presented = false }
     }
 
-    private var triggerHeight: CGFloat {
-        #if os(macOS)
-        density.controlHeight
-        #else
-        HitTarget.touch
-        #endif
-    }
-
-    private var picker: some View {
+    private func picker(showsCloseButton: Bool = false) -> some View {
         HarnessModelPicker(session: active, busy: model.isBusy, catalog: catalog,
                            loading: store.loading.contains(switcher.machine), selection: selection,
+                           showsCloseButton: showsCloseButton,
                            close: { presented = false }, retry: {
                                Task { await store.load(switcher.machine, refresh: true, using: switcher.load) }
                            }, pick: { choice, confirmed in
@@ -190,6 +183,7 @@ struct HarnessModelPicker: View {
     let catalog: Reading<HarnessCatalog>
     let loading: Bool
     let selection: HarnessModelSelection
+    var showsCloseButton = false
     let close: () -> Void
     let retry: () -> Void
     let pick: (HarnessModelChoice, Bool) -> Void
@@ -248,10 +242,10 @@ struct HarnessModelPicker: View {
                 Text(session.modelSwitch == nil ? "Applies at next start" : busy ? "Turn running" : "Session held")
                     .foregroundStyle(palette.textSecondary)
             }
-            #if os(iOS)
-            Spacer()
-            Button("Close", action: close).buttonStyle(LoopflowButtonStyle())
-            #endif
+            if showsCloseButton {
+                Spacer()
+                Button("Close", action: close).buttonStyle(LoopflowButtonStyle())
+            }
         }
     }
 

@@ -1004,11 +1004,29 @@ fn a_task_run_takes_its_waves_agent_without_flags() {
             String::from_utf8_lossy(&output.stderr)
         );
     }
-    wait_for("the Task conversation and Graph launches", || {
-        fs::read_to_string(home.path().join("launches.jsonl"))
-            .is_ok_and(|launches| launches.lines().count() == 2)
+    wait_for("the Graph to park at its review", || {
+        registered
+            .store
+            .sqlite
+            .task_graph_row(&registered.task.id)
+            .unwrap()
+            .is_some_and(|row| row.breakpoint.is_some())
     });
-    let launches = fs::read_to_string(home.path().join("launches.jsonl")).unwrap();
+    let log = home.path().join("launches.jsonl");
+    assert_eq!(fs::read_to_string(&log).unwrap().lines().count(), 1);
+
+    // Opening the Task starts its conversation with the same Wave settings.
+    let output = command(repo.path(), home.path(), &["resume", "--task", "INF-123"])
+        .env("CLAUDE_CONFIG_DIR", home.path().join(".claude"))
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let launches = fs::read_to_string(log).unwrap();
     let launches: Vec<serde_json::Value> = launches
         .lines()
         .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
@@ -1016,7 +1034,7 @@ fn a_task_run_takes_its_waves_agent_without_flags() {
     assert_eq!(
         launches.len(),
         2,
-        "the Task conversation and Graph both launch"
+        "only the Graph worker and the explicitly opened conversation launch"
     );
     // Task workers and the managed conversation both report turn boundaries.
     for launch in launches {

@@ -1,9 +1,9 @@
 #if os(macOS)
 import AppKit
-import Loopflow
 import os
 import SwiftUI
 import Testing
+@testable import Loopflow
 @testable import LoopflowMac
 
 /// Invoked by atlas_latency.py with a private cache, socket and owned Work.
@@ -380,6 +380,8 @@ struct AtlasLatencyMeasurement {
                         let scroll = try #require(content.tallestScrollView)
                         let document = try #require(scroll.documentView)
                         try #require(document.frame.height > scroll.contentView.bounds.height)
+                        let latest = try #require(transcript.model.latestKey)
+                        try #require(transcript.model.lastVisibleKey == latest)
                     }
                 }
                 try #require(terminal.surface == surface)

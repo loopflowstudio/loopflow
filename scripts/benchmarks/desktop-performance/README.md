@@ -260,8 +260,9 @@ its own parked one-step Flow to completion. The Chat ↔ TUI samples dispatch
 and verify both transitions on the same Ghostty surface with no
 `ghostty_surface_set_size` calls at steady geometry.
 The benchmark keeps the waiting-transcript samples and repeats the round trip
-with 80 loaded messages as separate `loaded_*` samples. Both round trips
-count toward the zero-resize check.
+with 80 loaded messages as separate `loaded_*` samples. The loaded round trip
+also checks that Chat reports the latest message as the reading position.
+Both round trips count toward the zero-resize check.
 The toggle total splits into shortcut dispatch, explicit AppKit layout and
 display calls, and intervening run-loop passes. These are call timings, not
 compositor presentation timings.

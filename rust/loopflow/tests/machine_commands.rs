@@ -4587,24 +4587,12 @@ fn an_antigravity_tasks_conversation_arrives_seeded_from_its_log() {
     let (task, worktree) = placed_task(&plan, "agy-move");
     at_explore(&fixture.root.path().join("local/loopflow.db"), &task);
     let thread = "0199a213-81c0-7800-8aa1-bbab2a035a62";
-    let session = claude_conversation(&fixture, &worktree, thread);
-    // The same Session, on agy: its thread's transcript is Antigravity's own.
-    let local_db =
-        rusqlite::Connection::open(fixture.root.path().join("local/loopflow.db")).unwrap();
-    local_db
-        .execute(
-            "UPDATE agent_sessions SET provider='agy' WHERE id=?1",
-            [&session],
-        )
-        .unwrap();
-    local_db
-        .execute(
-            "UPDATE session_threads SET provider='agy' WHERE session_id=?1",
-            [&session],
-        )
-        .unwrap();
+    let home = fixture.root.path().join("local");
+    let (session, input, _) =
+        support::prepare_conversation(&home, &worktree, "agy", "Rotate the session keys");
+    support::record_native(&home, &session, &input, thread);
     let transcript = loopflow_harness::transcript::antigravity::file(
-        &fixture.root.path().join("local/.gemini/antigravity-cli"),
+        &home.join(".gemini/antigravity-cli"),
         thread,
     );
     fs::create_dir_all(transcript.parent().unwrap()).unwrap();
@@ -4618,6 +4606,12 @@ fn an_antigravity_tasks_conversation_arrives_seeded_from_its_log() {
         .concat(),
     )
     .unwrap();
+    let bound = fixture
+        .command(&["session", "bind", &session, "--task", task.as_str()])
+        .current_dir(&worktree)
+        .output()
+        .unwrap();
+    assert_success(&bound);
 
     let output = fixture
         .command(&["task", "move", task.as_str(), "--machine", "mini"])

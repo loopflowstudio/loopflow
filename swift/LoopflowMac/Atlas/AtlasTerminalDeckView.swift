@@ -483,7 +483,8 @@ private struct AtlasSessionPane: View {
             SessionChatView(model: transcript.model, actions: chatActions(for: transcript),
                 waitingInTerminal: deck.waitingInTerminal(for: address), referencePrefixes: prefixes,
                 showsComposer: !presentation.isEndedHeadless, checkpoint: checkpoint,
-                checkpointShortcuts: focused)
+                checkpointShortcuts: focused,
+                commandBarHeader: focused ? AnyView(AtlasCommandSlipView(store: store)) : nil)
             .environment(\.extendsDiffSelection, { NSEvent.modifierFlags.contains(.shift) })
         }
         .simultaneousGesture(TapGesture().onEnded { focus(false) })

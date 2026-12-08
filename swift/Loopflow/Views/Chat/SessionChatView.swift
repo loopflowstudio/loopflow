@@ -154,6 +154,7 @@ public struct SessionChatView: View {
     let showsComposer: Bool
     let checkpoint: Checkpoint?
     let checkpointShortcuts: Bool
+    let commandBarHeader: AnyView?
 
     @Environment(\.hardwareKeyboardConnected) private var hardwareKeyboardConnected
     @Environment(\.palette) private var palette
@@ -183,7 +184,8 @@ public struct SessionChatView: View {
         link: PendingChanges.Link = .connected,
         showsComposer: Bool = true,
         checkpoint: Checkpoint? = nil,
-        checkpointShortcuts: Bool = true
+        checkpointShortcuts: Bool = true,
+        commandBarHeader: AnyView? = nil
     ) {
         self.model = model
         self.actions = actions
@@ -194,6 +196,7 @@ public struct SessionChatView: View {
         self.showsComposer = showsComposer
         self.checkpoint = checkpoint
         self.checkpointShortcuts = checkpointShortcuts
+        self.commandBarHeader = commandBarHeader
     }
 
     public var body: some View {
@@ -225,7 +228,8 @@ public struct SessionChatView: View {
             if showsComposer {
                 ChatComposerView(model: model, session: session,
                                  actions: actions, jumpToQuote: jumpToQuote, canSend: link == .connected,
-                                 checkpoint: checkpoint, checkpointShortcuts: checkpointShortcuts)
+                                 checkpoint: checkpoint, checkpointShortcuts: checkpointShortcuts,
+                                 commandBarHeader: commandBarHeader)
             }
         }
         .allowsHitTesting(!model.commandListOpen)

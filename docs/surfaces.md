@@ -242,18 +242,15 @@ require that Machine become available again when it reports live.
 - **Session panes.** Sessions open in [**Chat**](#chat-and-tui-in-a-session-pane)
   beside the sidebar, with the Work Page companion on the right when both are
   shown. Only the focused pane lifts onto the lit stage sheet. The pane strip
-  holds the **Activity ▾** menu (activity mode, **Live tail**, and the
-  **Waiting ↔ Working** slip), a single **Chat │ TUI** switch, and `…` to choose
+  holds the **Activity ▾** menu (activity mode and **Live tail**), a single **Chat │ TUI** switch, and `…` to choose
   **Page + Session**, **Session**, or **Page**, inspect viewers, or open a
   terminal in Ghostty, Herdr, or Rex. Switching Work keeps attached terminals
   warm. Desktop retries a transient attachment failure once. Quitting Desktop
   leaves Sessions on their Machines.
-- **Command Bar and Waiting ↔ Working slip.** The focused Session pane’s
-  Command Bar hosts a collapsible **Waiting ↔ Working** slip directly above the
-  composer (or above the slim **TUI** model dock). Switch between **Waiting**
-  and **Working** Work across live Machines, step through items with `›`, expand
-  the list with `⌃`, or click a waiting Checkpoint’s `1`–`9` choice directly on
-  the slip. Toggle the slip in the pane’s **Activity ▾** menu.
+- **Command Bar and Waiting ↔ Working slip.** The focused Session pane's
+  Command Bar starts with a one-line **Waiting ↔ Working** slip. Switch between
+  **Waiting** and **Working** Work, step through items with `›`, and click the
+  title to open that Work.
 - **Answer and Steer.** Press `1`–`9` on the keyboard to answer the focused
   pane’s inline Checkpoint card, or send a message to the Session from Chat. The
   bottom input line appears when a steer receipt is active or no live

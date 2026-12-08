@@ -8,6 +8,7 @@ struct ChatComposerView: View {
     var canSend = true
     var checkpoint: Checkpoint?
     var checkpointShortcuts = true
+    var commandBarHeader: AnyView?
 
     @Environment(\.palette) private var palette
     @Environment(\.interfaceDensity) private var density
@@ -23,6 +24,7 @@ struct ChatComposerView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
+            if let commandBarHeader { commandBarHeader }
             if !isReadOnly, let draft = model.remoteDraft {
                 ChatDraftStrip(model: model, draft: draft)
                     .id(draft.holder.id)

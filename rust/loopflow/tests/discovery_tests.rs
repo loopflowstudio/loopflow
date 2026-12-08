@@ -300,33 +300,65 @@ fn every_builtin_graph_is_categorized_and_loadable() {
 }
 
 #[test]
-fn arch_review_compiles_the_extended_map_before_the_checkpoint() {
+fn review_flows_compile_extended_maps_before_the_checkpoint() {
     let _home = HomeGuard::new();
     let repo = TempDir::new().expect("repo");
-    let extension = include_str!("../../../.lf/skills/arch-map.md");
     let skills = repo.path().join(".lf/skills");
     fs::create_dir_all(&skills).unwrap();
-    fs::write(skills.join("arch-map.md"), extension).unwrap();
+    fs::write(
+        skills.join("arch-map.md"),
+        include_str!("../../../.lf/skills/arch-map.md"),
+    )
+    .unwrap();
+    fs::write(
+        skills.join("surface-map.md"),
+        include_str!("../../../.lf/skills/surface-map.md"),
+    )
+    .unwrap();
 
-    let graph = load_graph("arch-review", repo.path()).unwrap();
-    let steps = compile_graph(&graph, repo.path()).unwrap();
-    let [ConcreteStep::Skill(map), ConcreteStep::Breakpoint(_), ConcreteStep::Skill(review), ConcreteStep::Breakpoint(_)] =
-        steps.as_slice()
-    else {
-        panic!("expected map, checkpoint, review, checkpoint; got {steps:?}");
-    };
-    let map_content = map.skill.content.as_deref().unwrap();
-    assert_eq!(map.skill.name, "arch-map");
-    assert!(map_content.contains("Core → Out"));
-    assert!(map_content.contains("tests/fixtures/dto/server_schema.json"));
-    assert_eq!(review.skill.name, "arch-review");
+    for (flow, expected_maps) in [
+        ("arch-review", &["arch-map"][..]),
+        ("surface-review", &["surface-map"][..]),
+        ("tech-review", &["arch-map", "surface-map"][..]),
+    ] {
+        let graph = load_graph(flow, repo.path()).unwrap();
+        let steps = compile_graph(&graph, repo.path()).unwrap();
+        let [maps @ .., ConcreteStep::Breakpoint(_), ConcreteStep::Skill(review), ConcreteStep::Breakpoint(_)] =
+            steps.as_slice()
+        else {
+            panic!("{flow}: expected maps, checkpoint, review, checkpoint; got {steps:?}");
+        };
+        assert_eq!(maps.len(), expected_maps.len(), "{flow}");
+        for (step, expected_map) in maps.iter().zip(expected_maps) {
+            let ConcreteStep::Skill(map) = step else {
+                panic!("{flow}: expected {expected_map}, got {step:?}");
+            };
+            assert_eq!(map.skill.name, *expected_map, "{flow}");
+            let content = map.skill.content.as_deref().unwrap();
+            let expected_content: &[&str] = match *expected_map {
+                "arch-map" => &["Core → Out", "tests/fixtures/dto/server_schema.json"],
+                "surface-map" => &[
+                    "Surface Structure",
+                    "Who Calls It",
+                    "rust/loopflow/src/lf/mod.rs",
+                    "tests/fixtures/dto/server_schema.json",
+                    "swift/LoopflowMac/DesktopActions.swift",
+                ],
+                _ => unreachable!(),
+            };
+            for entry in expected_content {
+                assert!(content.contains(entry), "{flow}: missing {entry}");
+            }
+        }
 
-    let Target::Skill(standalone) =
-        resolve_definition(repo.path(), "arch-review", Some(DefinitionKind::Skill)).unwrap()
-    else {
-        panic!("explicit skill selection must run only the discussion stage");
-    };
-    assert_eq!(standalone.content, review.skill.content);
+        assert_eq!(review.skill.name, flow);
+        let Target::Skill(standalone) =
+            resolve_definition(repo.path(), flow, Some(DefinitionKind::Skill)).unwrap()
+        else {
+            panic!("{flow}: explicit skill selection must run only the discussion stage");
+        };
+        assert_eq!(standalone.content, review.skill.content, "{flow}");
+    }
 }
 
 #[test]

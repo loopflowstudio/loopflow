@@ -8,9 +8,46 @@ private extension Address {
     var terminal: TerminalIdentity { .session(id, machineId: machine) }
 }
 
+/// A Page mount is transient. The window owns the Session surfaces and pane layouts.
+@MainActor
+final class AtlasTerminalDeckStore {
+    let surfaces = GhosttySurfacePool()
+    private var workspaces: [AtlasSelection: SessionsWorkspace] = [:]
+    private var sessionAddresses: Set<Address> = []
+    private var attachments: [Address: AtlasTerminalAttachment] = [:]
+
+    func workspace(for selection: AtlasSelection, title: String, sessions: [AtlasTreeProjection.SessionAddress]) -> SessionsWorkspace? {
+        let panes = sessions.map { PaneState(id: $0.paneId, content: .session(id: $0.id)) }
+        guard let first = panes.first else { return nil }
+        sessionAddresses.formUnion(sessions)
+        let workspace = workspaces[selection] ?? SessionsWorkspace(key: .atlas(selection), title: title,
+            location: nil, localMachineId: nil, surfaces: surfaces, layout: .leaf(first))
+        workspaces[selection] = workspace
+        workspace.multiplexer.reconcileSessionPanes(panes)
+        return workspace
+    }
+
+    func attachment(for address: AtlasTreeProjection.SessionAddress, from store: AtlasStore) async throws -> AtlasTerminalAttachment? {
+        if let attachment = attachments[address] { return attachment }
+        let attachment = try await store.attachment(for: address)
+        try Task.checkCancellation()
+        attachments[address] = attachment
+        return attachment
+    }
+
+    func retain(_ sessions: Set<AtlasTreeProjection.SessionAddress>) {
+        for address in sessionAddresses.subtracting(sessions) {
+            attachments.removeValue(forKey: address)
+            surfaces.release(address.terminal)
+        }
+        sessionAddresses.formIntersection(sessions)
+    }
+}
+
 struct AtlasPage: View {
     let store: AtlasStore
     let selection: AtlasSelection
+    let deck: AtlasTerminalDeckStore
     @Environment(\.palette) private var palette
 
     @State private var readings: [Address: Session] = [:]
@@ -27,8 +64,7 @@ struct AtlasPage: View {
     var body: some View {
         let candidates = store.projection.liveSessions(for: selection)
         let live = candidates.filter { address in
-            guard let session = readings[address], AtlasTreeProjection.isAttachable(session.status) else { return false }
-            if case .workspace(_, let id) = selection { return session.workspaceId == id }
+            if case .workspace(_, let id) = selection { return readings[address]?.workspaceId == id }
             return true
         }
         let focused = live.first { $0.paneId == workspace?.multiplexer.focusedPaneId } ?? live.first
@@ -54,12 +90,14 @@ struct AtlasPage: View {
                     AtlasWorkDetailView(store: store, selection: selection).frame(minWidth: 250)
                 }
                 if !live.isEmpty, layout != .page, let workspace {
-                    AtlasTerminalDeckView(store: store, workspace: workspace, readings: readings, live: live)
+                    AtlasTerminalDeckView(store: store, deck: deck, workspace: workspace, readings: readings, live: live)
                         .frame(minWidth: 280)
                 }
             }
             AtlasInputLineView(store: store, selection: selection,
-                workspaceSession: focused.flatMap { address in readings[address].map { (address, $0.status.title) } })
+                workspaceSession: focused.flatMap { address in
+                    store.projection.liveSession(at: address).map { (address, $0.title) }
+                })
         }
         .background {
             ForEach(candidates, id: \.self) { address in
@@ -71,16 +109,8 @@ struct AtlasPage: View {
             readings = readings.filter { current.contains($0.key) }
             errors = errors.filter { current.contains($0.key) }
         }
-        .onChange(of: live, initial: true) { previous, current in
-            for address in Set(previous).subtracting(current) {
-                workspace?.surfaces.release(address.terminal)
-            }
-            let panes = current.map { PaneState(id: $0.paneId, content: .session(id: $0.id)) }
-            guard let first = panes.first else { return }
-            let entry = workspace ?? SessionsWorkspace(key: .atlas(selection), title: workspaceTitle, location: nil,
-                localMachineId: nil, layout: .leaf(first))
-            entry.multiplexer.reconcileSessionPanes(panes)
-            workspace = entry
+        .onChange(of: live, initial: true) { _, current in
+            workspace = deck.workspace(for: selection, title: workspaceTitle, sessions: current)
         }
     }
 
@@ -112,6 +142,7 @@ struct AtlasPage: View {
 
 struct AtlasTerminalDeckView: View {
     let store: AtlasStore
+    let deck: AtlasTerminalDeckStore
     let workspace: SessionsWorkspace
     let readings: [AtlasTreeProjection.SessionAddress: Session]
     let live: [AtlasTreeProjection.SessionAddress]
@@ -123,7 +154,7 @@ struct AtlasTerminalDeckView: View {
             if !layout.collapsedPaneIds.isEmpty {
                 Menu("Show pane") {
                     ForEach(live.filter { layout.collapsedPaneIds.contains($0.paneId) }, id: \.self) { address in
-                        Button(readings[address]?.status.title ?? address.id) { focus(address) }
+                        Button(store.projection.liveSession(at: address)?.title ?? address.id) { focus(address) }
                     }
                 }
                 .fixedSize()
@@ -132,16 +163,13 @@ struct AtlasTerminalDeckView: View {
             }
             WorkspacePaneLayout(workspace: workspace, isFocused: true,
                 show: { workspace.multiplexer.setFocusedPane($0.id) }) { pane, focused in
-                    if let address = byPane[pane.id], let session = readings[address] {
-                        AtlasSessionPane(store: store, workspace: workspace, address: address,
-                            session: session, focused: focused, focus: { focus(address) })
+                    if let address = byPane[pane.id], let presence = store.projection.liveSession(at: address) {
+                        AtlasSessionPane(store: store, deck: deck, workspace: workspace, address: address,
+                            presence: presence, viewers: readings[address]?.viewers, focused: focused, focus: { focus(address) })
                     }
                 } recovery: {
                     EmptyView()
                 }
-        }
-        .onDisappear {
-            for address in live { workspace.surfaces.release(address.terminal) }
         }
     }
 
@@ -153,9 +181,11 @@ struct AtlasTerminalDeckView: View {
 
 private struct AtlasSessionPane: View {
     let store: AtlasStore
+    let deck: AtlasTerminalDeckStore
     let workspace: SessionsWorkspace
     let address: Address
-    let session: Session
+    let presence: SessionStatus
+    let viewers: Viewers?
     let focused: Bool
     let focus: () -> Void
     @Environment(\.theme) private var theme
@@ -165,7 +195,7 @@ private struct AtlasSessionPane: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            AtlasTerminalStrip(session: session, machine: store.machineName(address.machine)) { viewer in
+            AtlasTerminalStrip(presence: presence, viewers: viewers, machine: store.machineName(address.machine)) { viewer in
                 Task {
                     do {
                         try await store.openViewer(viewer, for: address)
@@ -197,13 +227,19 @@ private struct AtlasSessionPane: View {
                 Spacer(minLength: 0)
             }
         }
-        .paneStage(focused: focused)
+        .background(theme.terminal.background.color)
+        .clipShape(.rect(cornerRadius: PaneGeometry.cornerRadius))
+        .overlay {
+            RoundedRectangle(cornerRadius: PaneGeometry.cornerRadius)
+                .strokeBorder(focused ? theme.palette.borderStrong : theme.palette.border, lineWidth: 1)
+                .allowsHitTesting(false)
+        }
         .task {
             guard attachment == nil else { return }
             readingAttachment = true
             defer { if !Task.isCancelled { readingAttachment = false } }
             do {
-                let result = try await store.attachment(for: address)
+                let result = try await deck.attachment(for: address, from: store)
                 try Task.checkCancellation()
                 attachment = result
                 if result == nil { message = "Terminal attachment unavailable. Use Open in… to try another viewer." }
@@ -215,7 +251,8 @@ private struct AtlasSessionPane: View {
 }
 
 struct AtlasTerminalStrip: View {
-    let session: Session
+    let presence: SessionStatus
+    let viewers: Viewers?
     let machine: String
     let open: (AtlasTerminalViewer) -> Void
     @Environment(\.palette) private var palette
@@ -223,8 +260,8 @@ struct AtlasTerminalStrip: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.xxs) {
             HStack(spacing: Spacing.sm) {
-                Text(session.status.title).font(Typography.textStrong).lineLimit(1)
-                    .help(session.status.title)
+                Text(presence.title).font(Typography.textStrong).lineLimit(1)
+                    .help(presence.title)
                 Spacer(minLength: 0)
                 Menu("Open in…") {
                     ForEach(AtlasTerminalViewer.allCases, id: \.self) { viewer in
@@ -236,11 +273,11 @@ struct AtlasTerminalStrip: View {
             }
             HStack(spacing: Spacing.sm) {
                 Text(machine).lineLimit(1)
-                if let availability = session.status.availability {
+                if let availability = presence.availability {
                     Text(availability.label).foregroundStyle(palette.available)
                 }
                 Spacer(minLength: 0)
-                if let viewers = session.viewers {
+                if let viewers {
                     let count = viewers.viewerCount
                     let views = "\(count) \(count == 1 ? "view" : "views")"
                     let label = viewers.sizeOwner.map { "Sized by \($0) · \(views)" } ?? views

@@ -334,6 +334,8 @@ public struct SubscriptionFrame<Body: Decodable>: Decodable {
     }
 }
 
+extension SubscriptionFrame: Sendable where Body: Sendable {}
+
 /// One served subscription speaking `lf <read> --json --subscribe`'s newline-delimited JSON.
 public struct LineSubscription: Sendable {
     public let lines: AsyncThrowingStream<Data, any Error>

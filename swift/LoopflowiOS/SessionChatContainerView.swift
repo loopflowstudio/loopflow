@@ -29,7 +29,8 @@ struct SessionChatContainerView: View {
             } else {
                 if let warning = stream.draftWarning { message(warning, ink: palette.warning) }
                 if let notice = stream.notice { message(notice, ink: palette.textSecondary) }
-                SessionChatView(model: stream.model, actions: actions, session: session, link: link)
+                SessionChatView(model: stream.model, actions: actions, session: session, link: link,
+                                showsComposer: stream.showsComposer)
             }
         }
         .onChange(of: stream.model.draft) { _, _ in stream.persistDraft() }

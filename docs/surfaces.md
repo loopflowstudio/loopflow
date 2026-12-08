@@ -135,7 +135,60 @@ or run `lf help page`.
 
 ## Loopflow Desktop
 
-The native macOS app reads the same local store as `lf`; it keeps no copy of its own:
+Desktop opens the saved Work tree and Machine reports immediately. An
+**as of** time shows when each cached report was current. Desktop then follows
+`work.tree` and `machines.state` on your local server. If a Machine becomes
+unreachable, its last report stays visible with the reason. Controls that
+require that Machine become available again when it reports live.
+
+```text
+┌─────────────────────┬───────────────────────────────────────────────────────┐
+│ Search          ⌘K  │ mini · as of 14:22 · unreachable: Connection refused  │
+│ All Work         M  ├───────────────────────────────────────────────────────┤
+│ Ready            2  │ All Work / Delivery                      [Hand back]  │
+│ ─────────────────── │ Page + Terminal  │  Terminal  │  Page                 │
+│ Open                │                                                       │
+│   Wire server       │ Wire server transport      │ Session · Laptop (120×40)│
+│   Checkpoint ship…  │ Brief, Run, Workspace,     │ $ cargo test ...         │
+│   Delivery          │ Sessions, Settings & Spend │ (warm Ghostty terminal)  │
+│   delivery · LOO-9  ├────────────────────────────┴──────────────────────────┤
+│                     │ Checkpoint · Ship this PR?             Steer instead  │
+│                     │ [ 1 Continue ]  [ 2 Iterate ]             [ Answer ]  │
+└─────────────────────┴───────────────────────────────────────────────────────┘
+```
+
+- **All Work** shows the Work tree and unbound Sessions and Workspaces. Search
+  by title, ID, or Area, or select **Active only**. **Not started** requires
+  Work history. You can bind a local unbound Session to its Work from its Page.
+- **Ready** lists Work reported ready across Machines, with provider waits
+  above the tree. **Open** lists the Work you have opened and shows waiting
+  Checkpoints on its rows. Visit a Page to inspect it, click **Open** to add it
+  to the sidebar, or hover over its row and click **×** to close it.
+- **Work Pages** show the brief, children, Runs, Checkpoints, Workspaces, and
+  Sessions where available. Expand **Settings & Routing** to see which scope
+  selected a Skill’s Agent and how much it cost. Unpriced spend appears as
+  `—`. A `loopflow://` Work link opens the corresponding Page.
+- **Page + Terminal**, **Terminal**, and **Page** switch the layout. Sessions
+  keep their terminal surfaces when you switch Work, and stay on their Machine
+  when you quit Desktop. **Open in…** opens a Session in Ghostty, Herdr, or Rex.
+- **Answer** replies to the displayed Checkpoint. If another reply wins, you
+  see the winning answer and keep your draft at its original generation.
+  **Steer instead** previews the Sessions in reach and identifies any Machines
+  it cannot confirm. The receipt shows delivery progress. **Take it back** is
+  available while the steer can still be retracted.
+
+| Key | Does |
+|---|---|
+| **⌘K** | Focus the **All Work** filter by title, ID, or Area |
+| `M` | Switch to **All Work** |
+| **⌘W** | Close the current open Work (or **Hand back** to its open parent). On All Work, Ready, or a closed Page, close the window. |
+| `1` / `2` | Choose a discrete Flow Checkpoint option in the input line |
+| `Enter` / **⌘Enter** | Send a Steer immediately (`Enter`) or after the current turn (**⌘Enter**) |
+| **⌘,** | Open [Settings](#settings) |
+
+### Repository windows
+
+Open a repository window for the Task workspace and Dashboards.
 
 - **Sidebar (⌘1–9):** your [Working Tasks](#working-tasks-in-the-sidebar) in
   shared order (dragging reorders them for Wave views and CLI lists too).
@@ -492,7 +545,7 @@ strip hidden or while a disconnected terminal shows its last screen.
 | Link | Opens in |
 |---|---|
 | `https://…`, `http://…`, `mailto:…` | Default browser or mail app |
-| A `loopflow://` Work address from `lf open --work LOO-12 --link` | The repository's Desktop window, after Desktop resolves the address |
+| A `loopflow://` Work address from `lf open --work LOO-12 --link` | The Work Page in the primary Desktop window |
 | A file in the Task's active checkout, such as `file:///…/scripts/test.py#L42` or `#L42-L50` | **Files** in Read mode at the linked line or range |
 | Local folder or local document outside the pane’s active Task checkout | Revealed in Finder on this Mac |
 | Another URL scheme, such as `slack://…` | A confirmation sheet shows the target before opening it |
@@ -858,11 +911,20 @@ connection errors from ended rentals.
 
 ## Loopflow for iPhone
 
-Loopflow for iPhone opens on **Working**. Switch to **Ready for you** to filter
-the Task list. That filter is separate from the Flow-driven checkpoint inbox.
-For checkpoints addressed to you across registered Machines, use
-`lf machine ready`. The Atlas Work tree and native checkpoint inbox are still
-planned for iPhone.
+Loopflow for iPhone opens on **Working**. The **Show** menu there still offers
+**Ready for you** to filter the Task list.
+
+Tap **Ready** beside **Working** for checkpoints addressed to you and blocked
+PR landings across the paired Machine and its registered peers. Tap a row to
+read the question, answer it, or open a reported Session's transcript in Chat.
+Your reply shows as **Sending** immediately. If another device answered first,
+you see its winning answer. A refused reply restores the draft and shows the
+Machine's message.
+
+If a Machine goes offline, Ready keeps its last report with an **as of** time
+and enables replies when it receives a live report again. The Session
+transcript in Ready is read-only. Open a Task in Working to use the composer
+or its checkout.
 
 Open a Task on your iPhone or iPad over Tailscale. A Task with a conversation
 opens in **Chat**. Until it has one, it opens in **Changes**. Reading, steering,

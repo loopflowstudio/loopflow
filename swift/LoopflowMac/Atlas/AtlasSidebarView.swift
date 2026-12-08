@@ -26,7 +26,7 @@ struct AtlasSidebarView: View {
                 .padding(.bottom, Spacing.xs)
             ScrollView {
                 LazyVStack(spacing: 0) {
-                    ForEach(store.projection.openEntries()) { entry in
+                    ForEach(store.projection.openEntries(store.openWork)) { entry in
                         AtlasOpenRow(store: store, entry: entry)
                     }
                 }
@@ -68,12 +68,12 @@ private struct AtlasOpenRow: View {
     @State private var hovering = false
 
     private var parent: Work? {
-        store.projection.openAncestor(of: entry.id)
+        store.openAncestor(of: entry.id)
     }
 
     private var location: String {
         let chain = store.projection.ancestors(of: entry.id)
-            .prefix { !store.projection.watched.contains($0.id) }
+            .prefix { !store.isOpen($0.id) }
             .filter { $0.parentId != nil }
             .reversed()
         return ([entry.work.shortName ?? entry.id.rawValue] + chain.map(\.title)).joined(separator: " · ")
@@ -98,7 +98,7 @@ private struct AtlasOpenRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            Button { Task { await store.setWatching(entry.id, watching: false) } } label: {
+            Button { store.close(entry.id) } label: {
                 Image(systemName: "xmark")
                     .font(Typography.meta)
                     .frame(width: 24, height: 32)
@@ -106,7 +106,7 @@ private struct AtlasOpenRow: View {
                     .opacity(hovering ? 1 : 0)
             }
             .buttonStyle(.plain)
-            .disabled(!store.canSetWatching(entry.id, watching: false))
+            .disabled(!store.canSetOpen(entry.id))
             .accessibilityLabel(parent == nil ? "Close \(entry.work.title)" : "Hand back \(entry.work.title)")
             .help(parent == nil ? "Close" : "Hand back to \(parent?.title ?? "")")
         }
@@ -131,7 +131,7 @@ private struct AtlasOpenRow: View {
                 }
             } else {
                 let title = reports.count == 1 ? "Checkpoint" : "\(reports.count) Checkpoints"
-                let freshness = reports.compactMap(\.cachedAt).min { $0.rawValue < $1.rawValue }.map(atlasAsOf)
+                let freshness = reports.compactMap(\.cachedAt).min(by: { $0.rawValue < $1.rawValue }).map(MachineReport.asOf)
                 Text([title, freshness].compactMap { $0 }.joined(separator: " · "))
             }
         }

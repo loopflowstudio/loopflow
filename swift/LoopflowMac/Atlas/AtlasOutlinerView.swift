@@ -42,7 +42,7 @@ struct AtlasOutlinerView: View {
             if !ready && filter == .notStarted {
                 message("Work history is unavailable. Missing Machine reports don’t show whether Work has started.")
             } else {
-                let entries = store.projection.entries(ready ? .ready : filter,
+                let entries = store.projection.entries(ready ? .ready : filter, open: store.openWork,
                                                        search: ready ? "" : search)
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
@@ -179,7 +179,7 @@ struct AtlasWorkRow: View {
     private var reports: [AtlasTreeProjection.Report<WorkExecution>] {
         (ready ? store.projection.ready : store.projection.states)[entry.id] ?? []
     }
-    private var isOpen: Bool { store.projection.watched.contains(entry.id) }
+    private var isOpen: Bool { store.isOpen(entry.id) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -250,9 +250,9 @@ struct AtlasWorkRow: View {
                 HStack(spacing: Spacing.sm) {
                     Button("Page") { store.show(.page(.work(entry.id))) }
                     Button(isOpen ? "Close" : "Open") {
-                        Task { await store.setWatching(entry.id, watching: !isOpen) }
+                        if isOpen { store.close(entry.id) } else { store.open(entry.id) }
                     }
-                    .disabled(!store.canSetWatching(entry.id, watching: !isOpen))
+                    .disabled(!store.canSetOpen(entry.id))
                 }
                 .buttonStyle(.borderless)
                 .font(Typography.meta)

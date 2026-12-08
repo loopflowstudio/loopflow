@@ -113,7 +113,7 @@ fn run_command(command: &SessionCommand, cli: &crate::lf::Cli) -> anyhow::Result
                 };
                 let answer = client.request(ServerOperation::SessionSwitch {
                     session: session.clone(),
-                    task: None,
+                    work: None,
                     machine: None,
                     agent: target.to_string(),
                     confirm_restart: true,
@@ -265,6 +265,7 @@ fn read_session_steers(
         session: session.clone(),
         after,
         limit,
+        machine: None,
     }) {
         Ok(Some(page)) => return Ok(page),
         Ok(None) => {}

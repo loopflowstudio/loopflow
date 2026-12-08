@@ -62,11 +62,12 @@ impl PeerPool {
         )
     }
 
-    pub fn query_resident(&self, machine: &Machine, read: &Read) -> Result<Response> {
-        let timeout = match read {
-            Read::HarnessCatalog { .. } => READ_TIME,
-            _ => MACHINE_READ_TIME,
-        };
+    pub fn query_resident(
+        &self,
+        machine: &Machine,
+        read: &impl serde::Serialize,
+        timeout: Duration,
+    ) -> Result<Response> {
         self.request(machine, None, read, None, Some(timeout), &mut |_| {})
     }
 
@@ -92,20 +93,24 @@ impl PeerPool {
     pub fn save(
         &self,
         machine: &Machine,
-        sender: Sender,
+        sender: Option<Sender>,
         change: &Write,
         request_id: Option<String>,
     ) -> Result<Response> {
         if matches!(change, Write::CheckpointReply { .. }) {
             // Establish reachability before sending a reply. An idle read pipe
             // can outlive the peer that supplied a cached checkpoint.
-            let mut connection = Connection::open_on(machine, sender, None)?;
+            let mut connection = Connection::open_on(
+                machine,
+                sender.expect("a forwarded checkpoint carries its repository"),
+                None,
+            )?;
             verify_welcome(machine, connection.welcome())?;
             return connection
                 .request_as(change, None, request_id, ErrorCode::OutcomeUnknown, None)
                 .map_err(RequestError::into_error);
         }
-        self.request(machine, Some(sender), change, request_id, None, &mut |_| {})
+        self.request(machine, sender, change, request_id, None, &mut |_| {})
     }
 
     fn request(
@@ -284,6 +289,7 @@ impl PeerSubscription {
             let ServerMessage::Welcome(welcome) = peer.receive().await? else {
                 anyhow::bail!("expected peer welcome");
             };
+            client::require_compatible(&welcome)?;
             verify_welcome(machine, &welcome)?;
             anyhow::Ok(peer)
         };
@@ -339,9 +345,9 @@ impl PeerSubscription {
     }
 
     pub async fn checkpoint(&mut self, checkpoint: u64) -> Result<()> {
-        self.send(ClientMessage::Checkpoint {
+        self.send(ClientMessage::Mark {
             id: "task".into(),
-            checkpoint,
+            mark: checkpoint,
         })
         .await
     }
@@ -498,7 +504,7 @@ printf '%s\n' '{}'
                 "while IFS= read -r ignored; do :; done",
             );
             let pooled = PeerPool::default()
-                .query_resident(&machine, &read)
+                .query_resident(&machine, &read, READ_TIME)
                 .unwrap_err();
             assert!(super::wrong_machine(&pooled), "{pooled:#}");
             assert!(unavailable_peer(pooled).contains("did not identify Machine"));
@@ -562,7 +568,7 @@ while IFS= read -r ignored; do :; done"#,
         let attach = ServerOperation::SessionAttach {
             session: "session_fixture".into(),
             terminal_id: None,
-            task: None,
+            work: None,
             machine: None,
         };
         assert_read_timeout(

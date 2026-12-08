@@ -196,11 +196,13 @@ lf session card <session>
   prompt, a crash, Ctrl+C before you typed), or the transcript can be deleted.
   Opening it again, from the server, `lf resume` or a pane, starts a fresh
   thread with its original request; the old thread stays in `lf session history`.
-  Resumable inputs live in the main store separately from `~/.lf/history.db`, so
-  deleting or locking `history.db` degrades recorded usage to `null` (never `0`)
-  without preventing Session resume, Run admission, checkpoint replies, or
-  steers. A saved conversation always resumes its thread; if the provider
-  refuses, the Session stays as it was.
+  Resumable inputs and authoritative provider-thread ownership (`session_threads`)
+  live in the main store separately from `~/.lf/history.db`, so deleting or
+  locking `history.db` degrades missing live usage to `null` (never `0`) without
+  preventing Session resume, Run admission, checkpoint replies, or steers, and
+  recreating `history.db` starts a new generation so prior synced daily rollups
+  stay intact instead of being retracted to zero. A saved conversation always
+  resumes its thread; if the provider refuses, the Session stays as it was.
 
   ```bash
   lf resume 7f3a2c
@@ -303,10 +305,10 @@ model, pass its harness name without a model. For the unified picker in Desktop
 and iPhone, see
 [Switch harness or model](surfaces.md#switch-harness-or-model).
 
-One Session can own a sequence of provider threads over time (for example across
-harness switches or `lf session new`), while two Sessions can never claim the
-same provider thread. Resuming a provider thread that no Session recorded
-returns `no_conversation` rather than guessing an owner.
+One Session can own a sequence of provider threads over time, including across
+harness switches and `lf session new`. Each pair of provider and thread ID has
+one owner. A bare thread ID shared by two providers is ambiguous. Resuming an
+unregistered thread returns `no_conversation`.
 
 ## Steer and wake idle conversations
 

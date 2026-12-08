@@ -67,7 +67,7 @@ impl SqliteStore {
                  AND (CASE WHEN tw.planning_completed_at IS NULL THEN tw.updated_at
                      ELSE unixepoch(tw.planning_completed_at) END)+?3<=?2
                  AND {viewed}+?3<=?2
-                 AND NOT EXISTS(SELECT 1 FROM standing_runs tg
+                 AND NOT EXISTS(SELECT 1 FROM primary_runs tg
                      WHERE tg.task_id=tw.id AND tg.run_pid IS NOT NULL)))"
             )
         };

@@ -26,7 +26,7 @@ public struct Workspace: Codable, Equatable, Sendable {
     public let landing: Landing?
     public let ciIncident: CiIncident?
     public let primaryRunId: RunId?
-    public let endedAt: Int64?
+    public let endedAt: UnixSeconds?
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
         case id, path, branch, landing
@@ -55,7 +55,7 @@ public struct Workspace: Codable, Equatable, Sendable {
         landing = try fields.decode(Landing?.self, forKey: .landing)
         ciIncident = try fields.decode(CiIncident?.self, forKey: .ciIncident)
         primaryRunId = try fields.decode(RunId?.self, forKey: .primaryRunId)
-        endedAt = try fields.decode(Int64?.self, forKey: .endedAt)
+        endedAt = try fields.decode(UnixSeconds?.self, forKey: .endedAt)
     }
 
     public func encode(to encoder: Encoder) throws {

@@ -4040,7 +4040,7 @@ fn held_session_open(session: &LfSessionId, request: &str) -> ServerOperation {
         request: request.to_owned(),
         rows: 40,
         cols: 60,
-        task: None,
+        work: None,
         machine: None,
         settings: None,
         placement: None,
@@ -4717,9 +4717,9 @@ fn sigterm_drains_personal_plan_apply_without_accepting_another() {
     send(&mut connection, &upload(1));
     send(
         &mut connection,
-        &ClientMessage::Checkpoint {
+        &ClientMessage::Mark {
             id: "after-upload".into(),
-            checkpoint: 1,
+            mark: 1,
         },
     );
     assert!(
@@ -4994,7 +4994,7 @@ fn session_attach_waits_for_a_holder_stopped_at_server_startup() {
             .request(Operation::Server(ServerOperation::SessionAttach {
                 session: session.clone(),
                 terminal_id: terminal_id.map(|id| serde_json::from_value(json!(id)).unwrap()),
-                task: None,
+                work: None,
                 machine: None,
             }))
     };

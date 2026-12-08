@@ -206,12 +206,17 @@
       {
         "work_id": "repo_00000000000000000000000000000002",
         "key": "agents.implement",
-        "value": "codex:sol"
+        "value": {
+          "kind": "set",
+          "value": "codex:sol"
+        }
       },
       {
         "work_id": "00000000-0000-4000-8000-000000000004",
         "key": "agents.implement",
-        "value": null
+        "value": {
+          "kind": "cleared"
+        }
       }
     ],
     "comments": [
@@ -251,26 +256,35 @@
         {
           "machine_id": "home_00000000000000000000000000000002",
           "completeness": "complete",
-          "input_tokens": 120,
-          "output_tokens": 45,
-          "cost_usd": 0.025,
-          "synced_at": null
+          "synced_at": null,
+          "usage": {
+            "input_tokens": 120,
+            "cached_input_tokens": 40,
+            "output_tokens": 45,
+            "cost_usd": 0.025
+          }
         },
         {
           "machine_id": "home_00000000000000000000000000000001",
           "completeness": "partial",
-          "input_tokens": 98,
-          "output_tokens": null,
-          "cost_usd": null,
-          "synced_at": 1796506980
+          "synced_at": 1796506980,
+          "usage": {
+            "input_tokens": 98,
+            "cached_input_tokens": null,
+            "output_tokens": null,
+            "cost_usd": null
+          }
         },
         {
           "machine_id": "home_00000000000000000000000000000003",
           "completeness": "unavailable",
-          "input_tokens": null,
-          "output_tokens": null,
-          "cost_usd": null,
-          "synced_at": null
+          "synced_at": null,
+          "usage": {
+            "input_tokens": null,
+            "cached_input_tokens": null,
+            "output_tokens": null,
+            "cost_usd": null
+          }
         }
       ]
     }

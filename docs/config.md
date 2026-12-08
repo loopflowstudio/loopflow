@@ -18,7 +18,7 @@ lf config --global --window 7d # My Work across repositories, last seven UTC day
 
 ```text
 Scope: Repository (loopflow)   Window: 30d
-Total: $142.80   Avg/task: $4.46   Priced tasks: 32/34
+Total: $142.80   Avg/Work: $4.46   Priced Work: 32/34
 Skill             Agent          Source        Turns   Tokens    Spend   Share  Fallbacks
 commit-message    claude:haiku   Synced Work     190   400000    $0.85    0.6%          0
 concept-review    claude:opus    Shared project   61  2700000   $24.90   17.4%          1
@@ -28,26 +28,32 @@ implement         codex          Shared project  312 14200000   $64.10   44.9%  
 
 Bare `lf config` pairs each Skill's effective agent and winning layer with its
 usage from `usage_daily_rollups` — per-Skill turns, tokens, spend, share, and
-fallback counts, plus total spend, average spend per Task, and the top-10 Tasks
+fallback counts, plus total spend, average spend per Work, and the ten highest-spend Works
 in the selected window (`7d`, `30d`, or `all`).
 
 - **Interactive edits in place:** use the arrow keys to select a Skill, then
   press `Enter` to set its agent at the current scope, `u` to clear it, or `x`
   to explain its route. Clearing records a tombstone so the Skill inherits
-  from the next layer. Press `t` for the top Tasks by spend, `w` to cycle the
+  from the next layer. Press `t` for the top Work by spend, `w` to cycle the
   window, and `s` to enter a Work selector (`*` for My Work, blank for the
   repository). Press `q` to quit.
 - **Deterministic non-TTY and JSON output:** when stdout/stdin is not a TTY,
   or the terminal is smaller than 80×24, `lf config` prints a plain table.
-  `lf config --json` returns `routes` keyed by Skill and a `usage` report.
-  A removed Skill can still appear in usage without a current route.
+  `lf config --json` returns `routes` keyed by Skill and a `usage` report
+  (`skills`, `total_cost_usd`, `top_works`, `average_work_cost_usd`,
+  `priced_work_count`, `work_count`). Each entry in `skills` and `top_works`
+  carries a shared `usage` object (`{ input_tokens, cached_input_tokens,
+  output_tokens, cost_usd }`). A removed Skill can still appear in usage
+  without a current route.
 - **Rollup-backed and honest about missing data:** `lf config` reads
   `usage_daily_rollups` alone, so a missing or locked `history.db` cannot stall
   it and spend + fallbacks cover every synced Machine. Unpriced turns report
   `null` cost/share/average (never `$0.00`), and a window where no turn
   recorded its routed agent reports `fallbacks: null` (never `0`).
 
-  Token totals include cached input and output without counting cached input
+  In `TokenUsage`, `input_tokens` counts all input tokens (uncached, cache
+  reads, and cache writes) and `cached_input_tokens` is the cache-read share,
+  so table totals include cached input and output without counting cached input
   twice. A fallback counts when the alternate agent starts a recorded turn. A
   refusal that never starts a turn does not count. Older and imported turns
   without launch evidence still contribute any usage they reported.
@@ -273,11 +279,14 @@ global layer. Pass `--json` for the structured record:
     { "source": { "kind": "invocation" }, "value": { "kind": "inherited" } },
     { "source": { "kind": "work_setting", "work_id": "a1b2c3..." }, "value": { "kind": "cleared" } },
     { "source": { "kind": "repo_file", "work_id": "repo_00000000000000000000000000000002" }, "value": { "kind": "set", "value": "claude" } },
-    { "source": { "kind": "personal_global", "work_id": "6a270ff8-8482-5c54-9ba6-23d2786d9769" }, "value": { "kind": "set", "value": "codex" } },
+    { "source": { "kind": "personal_root" }, "value": { "kind": "set", "value": "codex" } },
     { "source": { "kind": "builtin" }, "value": { "kind": "inherited" } }
   ]
 }
 ```
+
+Host-local Work settings appear in `layers` with
+`{ "kind": "local_work_setting", "work_id": "<work-id>" }`.
 
 From inside a repository, `--work sync` selects a top-level `sync` or a unique
 nested match, and `--work platform/sync` selects the nested Work explicitly

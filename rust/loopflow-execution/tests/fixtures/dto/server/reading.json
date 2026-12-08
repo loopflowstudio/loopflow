@@ -15,5 +15,5 @@
       "usage": 90
     }
   },
-  "checkpoint": "fixture-checkpoint"
+  "resume": "fixture-checkpoint"
 }

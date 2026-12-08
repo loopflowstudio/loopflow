@@ -7,7 +7,7 @@ use anyhow::{Context, Result};
 use loopflow_execution::machine::client::Connection;
 use loopflow_execution::{observe, store};
 use loopflow_model::contract::{
-    MachineReading, MachineReadingValue, MachineState, WorkExecutionStatus,
+    MachineReading, MachineReadingValue, MachineState, UnixSeconds, WorkExecutionStatus,
 };
 use loopflow_model::durable::Machine;
 use serde_json::Value;
@@ -66,7 +66,7 @@ pub(super) fn read(
             .iter()
             .map(|machine| {
                 scope.spawn(move || {
-                    pool.query_resident(machine, source)
+                    pool.query_resident(machine, source, MACHINE_READ_TIME)
                         .and_then(|response| Ok(serde_json::from_value(response.result)?))
                 })
             })
@@ -119,7 +119,7 @@ pub(super) fn filter(
 fn unreachable(machine: &Machine, reason: String) -> MachineReadingValue<MachineState> {
     let observed_at = machine.observed_at.unix_timestamp();
     MachineReadingValue::Unreachable {
-        last_seen_at: (observed_at > 0).then_some(observed_at),
+        last_seen_at: (observed_at > 0).then_some(UnixSeconds(observed_at)),
         reason,
     }
 }

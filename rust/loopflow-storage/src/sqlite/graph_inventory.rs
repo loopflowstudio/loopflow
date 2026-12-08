@@ -22,8 +22,8 @@ use super::SqliteStore;
 
 pub(super) const WAITING_AT_BREAKPOINT: &str = "g.parked IS NOT NULL AND g.continued_by IS NULL
     AND (json_type(g.parked,'$.graph') IS NOT NULL OR EXISTS(
-        SELECT 1 FROM standing_runs tg WHERE tg.task_id=g.task_id
-          AND json_extract(tg.breakpoint,'$.graph_process')=g.lf_process_id))";
+        SELECT 1 FROM primary_runs tg WHERE tg.task_id=g.task_id
+          AND json_extract(tg.checkpoint,'$.graph_process')=g.lf_process_id))";
 
 fn invalid(error: impl std::fmt::Display) -> StoreError {
     StoreError::InvalidData(error.to_string())
@@ -207,7 +207,7 @@ fn unrun_graphs_in(conn: &Connection, ids: &str) -> StoreResult<HashMap<TaskId, 
         .prepare_cached(
             "SELECT t.task_id,json_extract(t.graph,'$.name'),
                 (SELECT e.kind_json FROM task_events e WHERE e.task_id=t.task_id ORDER BY e.id DESC LIMIT 1)
-             FROM standing_runs t
+             FROM primary_runs t
              WHERE t.task_id IN (SELECT value FROM json_each(?1)) AND t.step='start'
                AND t.run_start IS NULL
                AND NOT EXISTS(SELECT 1 FROM run_attempts g WHERE g.task_id=t.task_id)",
@@ -551,7 +551,7 @@ impl SqliteStore {
             Some(GraphContinuation::Standalone(previous)) => Some(previous.clone()),
             Some(GraphContinuation::TaskCarrier(carrier)) => tx
                 .query_row(
-                    "SELECT continuing_from FROM standing_runs
+                    "SELECT continuing_from FROM primary_runs
                      WHERE task_id=?1 AND is_primary=1 AND replaced_at IS NULL AND lf_process_id=?2",
                     params![task.as_ref().map(TaskId::as_str), carrier],
                     |row| row.get::<_, Option<LfProcessId>>(0),
@@ -582,11 +582,11 @@ impl SqliteStore {
             "INSERT INTO run_attempts(lf_process_id,graph,compiled,task_id,started_at,pid,os_started_at,repo,cwd,held_terminal_id,caller_session_id,task_carrier_id,run_id)
              SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,
                  coalesce(
-                   (SELECT run_id FROM standing_runs WHERE task_id=?4 AND lf_process_id=?12),
+                   (SELECT run_id FROM primary_runs WHERE task_id=?4 AND lf_process_id=?12),
                    (SELECT run_id FROM run_attempts WHERE lf_process_id=?13),
                    'run_' || lower(hex(randomblob(16))))
              WHERE ?12 IS NULL OR EXISTS(
-                 SELECT 1 FROM standing_runs WHERE task_id=?4 AND lf_process_id=?12
+                 SELECT 1 FROM primary_runs WHERE task_id=?4 AND lf_process_id=?12
              )",
             params![
                 graph_process,
@@ -821,7 +821,7 @@ impl SqliteStore {
         let limit_recoveries = limit_recoveries(&conn, &steps)?;
         let unrun = unrun_graphs_in(&conn, &ids)?;
         let mut carriers = conn.prepare_cached(
-            "SELECT task_id FROM standing_runs WHERE task_id IN (SELECT value FROM json_each(?1))
+            "SELECT task_id FROM primary_runs WHERE task_id IN (SELECT value FROM json_each(?1))
              AND (run_pid IS NOT NULL OR run_died_at IS NOT NULL)",
         )?;
         let tasks_with_carrier_records = carriers
@@ -1140,6 +1140,20 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&directory.path().join("loopflow.db")).unwrap();
         let [step, nested] = std::array::from_fn(|_| loopflow_model::id::LfProcessId::new());
+        let graph = store.test_graph("feature", "/repo", &[], None);
+        store
+            .record_graph_step(
+                &graph,
+                &step,
+                &crate::graph::GraphPosition {
+                    key: 1,
+                    iterations: vec![],
+                },
+                &crate::graph_process::ExecutionStart::reserved(1),
+            )
+            .unwrap();
+        let run = store.run_id_for_attempt(&graph).unwrap().unwrap();
+        let step_id = store.run(&run).unwrap().unwrap().steps[0].id.clone();
         {
             let conn = store.conn.lock().unwrap();
             let process = |id: &loopflow_model::id::LfProcessId,
@@ -1180,6 +1194,18 @@ mod tests {
                 .unwrap();
             }
         }
+        assert_eq!(
+            store
+                .session_run_step(&loopflow_model::id::LfSessionId::from("step-session"))
+                .unwrap(),
+            Some((run, step_id))
+        );
+        assert_eq!(
+            store
+                .session_run_step(&loopflow_model::id::LfSessionId::from("nested-session"))
+                .unwrap(),
+            None
+        );
         let (session, input, _) = store.process_input(&step).unwrap().unwrap();
         assert_eq!(
             (session.as_str(), input.as_str()),
@@ -1352,7 +1378,7 @@ mod tests {
         // that remains names its Graphs as `flow`.
         let conn = store.conn.lock().unwrap();
         let stored: Option<String> = rusqlite::OptionalExtension::optional(conn.query_row(
-            "SELECT graph FROM standing_runs WHERE task_id=?1",
+            "SELECT graph FROM primary_runs WHERE task_id=?1",
             [task.as_str()],
             |row| row.get(0),
         ))

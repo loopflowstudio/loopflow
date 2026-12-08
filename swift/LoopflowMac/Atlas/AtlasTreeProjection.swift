@@ -10,7 +10,7 @@ struct AtlasTreeProjection {
     struct Report<Value> {
         let machine: String
         let label: String
-        let cachedAt: Int64?
+        let cachedAt: UnixSeconds?
         let value: Value
 
         func withValue<Other>(_ value: Other) -> Report<Other> {
@@ -136,7 +136,7 @@ struct AtlasTreeProjection {
 
     func reportedCheckpoints(for id: WorkId) -> [Report<Checkpoint>] {
         (states[id] ?? []).flatMap { report in
-            report.value.checkpoints.filter { $0.answeredAt == nil }.map(report.withValue)
+            report.value.checkpoints.filter { $0.answer == nil }.map(report.withValue)
         }
     }
 
@@ -239,7 +239,7 @@ struct AtlasTreeProjection {
             for report in reports where (report.cachedAt != nil) == cached {
                 guard let step = report.value.primaryRun?.currentStepId,
                       let checkpoint = report.value.checkpoints.first(where: {
-                          $0.runStepId == step && $0.answeredAt == nil
+                          $0.runStepId == step && $0.answer == nil
                       }) else { continue }
                 return report.withValue(checkpoint)
             }

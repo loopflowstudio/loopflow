@@ -41,23 +41,33 @@ and sends only its own rows through the hub (including turns drained from a
 rental before it returns). Raw repository paths are normalized to canonical
 repository IDs so local paths never leave the Machine.
 Turns without a usable start date are still local evidence, but cannot go in a
-daily bucket. A Work detail uses live local history when it can read it and
-shows synced spend from other Machines as cached.
+daily bucket. Each `~/.lf/history.db` carries a generation ID. If you remove
+the file while Loopflow is stopped, the recreated file starts a new generation.
+Buckets absent from that generation keep their previously synced spend. A Work
+detail combines live local history with any preserved prior-generation local
+rollups and shows synced spend from other Machines as cached. New turns in the
+same daily bucket replace that bucket's previous measurement. A date correction
+within one generation retracts the old bucket when it is empty.
 
 Every spend summary — subtree spend on Work detail (`WorkDetail.spend`),
-Skill × Agent breakdowns, top tasks, and average spend per task — keeps token
-totals and a completeness label beside `cost_usd`:
+Skill × Agent breakdowns (`UsageReport.skills`), top Work (`UsageReport.top_works`),
+and average spend per Work (`UsageReport.average_work_cost_usd`), as well as
+`Session.usage` and `TranscriptTurn.usage` (`cost_usd: null`) — uses the shared
+`TokenUsage` shape (`{ input_tokens, cached_input_tokens, output_tokens, cost_usd }`),
+where `input_tokens` counts all input tokens (uncached, cache reads, and cache
+writes) and `cached_input_tokens` is the cache-read share. Spend summaries keep
+a completeness label beside `usage`:
 
 | `completeness` | Meaning |
 |---|---|
 | `complete` | Every counted turn reported a provider cost |
 | `partial` | Some turns reported a cost and others (for example Codex or Antigravity) reported tokens without a cost |
-| `unavailable` | No counted turn reported a cost (`cost_usd` is `null`, never `$0.00`) |
+| `unavailable` | No counted turn reported a cost (`usage.cost_usd` is `null`, never `$0.00`) |
 
-Averages cover tasks with recorded turns in the selected period. Unpriced
-(`null`-cost) tasks do not contribute to the average, and the measured count
-is shown alongside the total. `lf work spend <selector> --json` reports
-subtree spend with `cost_usd: null` for Machines where no turn recorded a cost.
+Averages cover Work with recorded turns in the selected period. Unpriced
+(`null`-cost) Work does not contribute to the average, and `priced_work_count`
+is shown alongside `work_count`. `lf work spend <selector> --json` reports
+subtree spend with `usage.cost_usd: null` for Machines where no turn recorded a cost.
 
 When a rental disappears, its inputs and provider turns still appear under
 their original Work and date. An input counts the turns recorded for the
@@ -221,10 +231,11 @@ required-nullable `subject`, and required-nullable `duration_ms`:
 Loopflow stores its own lightweight records separately from active state in
 `~/.lf/history.db`: one row per provider turn (kept permanently) and 90 days of
 Session history (retries, failures, provider switches), pruned hourly by the
-server or on demand with `lf machine prune`. Resumable Session inputs live
-in the main store separately from `history.db`, so deleting or locking
-`history.db` degrades recorded usage to `null` (never `0`) without blocking
-Session resume, Run admission, checkpoints, or steers.
+server or on demand with `lf machine prune`. Resumable Session inputs live in the main store separately from `history.db`, so
+deleting or locking `history.db` degrades missing live usage to `null` (never `0`)
+without blocking Session resume, Run admission, checkpoints, or steers, and
+recreating `history.db` preserves prior synced daily rollups under their earlier
+generation instead of zeroing them out.
 
 Replay any captured request as new work (same prompt, model, and permissions,
 current native login) without touching the original record:

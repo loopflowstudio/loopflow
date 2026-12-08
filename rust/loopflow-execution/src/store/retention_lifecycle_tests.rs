@@ -81,7 +81,7 @@ fn a_killed_runner_ends_unknown_and_its_task_stops_moving() {
     assert_eq!(result(live), (None, ExecutionResult::Running, Some(own)));
     let carrier_pid: Option<u32> = conn
         .query_row(
-            "SELECT run_pid FROM standing_runs WHERE task_id=?1",
+            "SELECT run_pid FROM primary_runs WHERE task_id=?1",
             [task.as_str()],
             |row| row.get(0),
         )

@@ -14,9 +14,9 @@ use loopflow::server::wire::Operation;
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::machine::client::Connection;
 use loopflow_model::contract::{
-    CheckpointParty, CheckpointReplyRequest, CheckpointReplyResult, FlowSource, MachineState, Run,
-    RunAdmitRequest, RunAdmitResult, RunState, RunStepState, WorkExecution, WorkExecutionStatus,
-    WorkspaceList,
+    CheckpointParty, CheckpointReplyRequest, CheckpointReplyResult, FlowSelector, FlowSource,
+    MachineState, Run, RunAdmitRequest, RunAdmitResult, RunState, RunStepState, Stop,
+    WorkExecution, WorkExecutionStatus, WorkspaceList,
 };
 use loopflow_model::id::{LfSessionId, RunId, RunStepId, WorkId};
 use loopflow_test_support::{MachineServer, TestRepo};
@@ -76,7 +76,7 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
     let waiting = |step: &str| -> (RunStepId, u64) {
         wait_for(|| {
             db.query_row(
-                "SELECT s.id,s.stop_generation FROM run_steps s JOIN standing_runs r USING(run_id)
+                "SELECT s.id,s.stop_generation FROM run_steps s JOIN primary_runs r USING(run_id)
                  WHERE r.task_id=?1 AND r.step=?2 AND s.stop_kind='checkpoint'
                    AND s.ended_at IS NULL",
                 [work.as_str(), step],
@@ -89,7 +89,7 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
     let (stop, generation) = waiting("review");
     let run_id: String = db
         .query_row(
-            "SELECT run_id FROM standing_runs WHERE task_id=?1",
+            "SELECT run_id FROM primary_runs WHERE task_id=?1",
             [work.as_str()],
             |r| r.get(0),
         )
@@ -101,8 +101,9 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
             directory: path.to_owned(),
             request_id: "req-2".into(),
             work: work.clone(),
-            graph: Some("proof".into()),
-            flow: None,
+            flow: Some(FlowSelector::Named {
+                name: "proof".into(),
+            }),
             from: None,
             agent: None,
             approve: false,
@@ -215,7 +216,7 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
     );
     assert_eq!(
         db.query_row(
-            "SELECT run_id FROM standing_runs WHERE task_id=?1",
+            "SELECT run_id FROM primary_runs WHERE task_id=?1",
             [work.as_str()],
             |r| r.get::<_, String>(0),
         )
@@ -226,14 +227,15 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
     let run: Run = serde_json::from_value(
         first
             .request(Operation::Read(Read::RunGet {
-                run_id: RunId::from_raw(run_id.as_str()),
+                run: RunId::from_raw(run_id.as_str()),
+                machine: None,
             }))
             .unwrap()
             .result,
     )
     .unwrap();
-    assert_eq!(run.position.state, RunState::Waiting);
-    assert_eq!(run.position.current_step_id.as_ref(), Some(&next));
+    assert_eq!(run.status.state, RunState::Waiting);
+    assert_eq!(run.status.current_step_id.as_ref(), Some(&next));
     assert_eq!(
         run.flow,
         FlowSource::Named {
@@ -244,11 +246,15 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
         .steps
         .iter()
         .filter_map(|step| {
-            let stop = step.stop.as_ref()?;
+            let Stop::Checkpoint(stop) = step.stop.as_ref()? else {
+                return None;
+            };
             Some((
                 step.name.as_str(),
                 step.state,
-                stop.answered_value.as_deref(),
+                stop.answer
+                    .as_ref()
+                    .map(|answer| answer.answered_value.as_str()),
             ))
         })
         .collect();
@@ -262,7 +268,8 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
     );
     let missing = first
         .request(Operation::Read(Read::RunGet {
-            run_id: RunId::from_raw("run_ffffffffffffffffffffffffffffffff"),
+            run: RunId::from_raw("run_ffffffffffffffffffffffffffffffff"),
+            machine: None,
         }))
         .unwrap_err();
     assert_eq!(
@@ -435,10 +442,10 @@ fn run_cli_freezes_a_local_flow_file_and_answers_its_checkpoint_once() {
         serde_json::from_value(json_cli(path, &home, &["run", "status", run_id, "--json"])).unwrap()
     };
     let check_listing = |run: &Run| {
-        assert_eq!(run.position.id, admitted.run_id);
+        assert_eq!(run.status.id, admitted.run_id);
         let expected = serde_json::json!([{
             "run_id": run_id,
-            "state": run.position.state,
+            "state": run.status.state,
             "sentence": run.sentence,
         }]);
         for args in [&["run", "ls", "--json"][..], &["run", "ls", work, "--json"]] {
@@ -449,7 +456,7 @@ fn run_cli_freezes_a_local_flow_file_and_answers_its_checkpoint_once() {
         assert_eq!(list.trim_end(), format!("{run_id}  {}", run.sentence));
     };
     let waiting = status();
-    assert_eq!(waiting.position.state, RunState::Waiting);
+    assert_eq!(waiting.status.state, RunState::Waiting);
     check_listing(&waiting);
 
     let inventory = json_cli(path, &home, &["work", "ls", "--state", "active", "--json"]);
@@ -505,7 +512,7 @@ fn run_cli_freezes_a_local_flow_file_and_answers_its_checkpoint_once() {
     );
     let ended = wait_for(|| {
         let run = status();
-        (run.position.state == RunState::Ended).then_some(run)
+        (run.status.state == RunState::Ended).then_some(run)
     });
     check_listing(&ended);
     work_detail(checkout);
@@ -579,7 +586,7 @@ fn a_final_checkpoint_only_completes_work_for_a_named_flow() {
         assert_eq!(reply["kind"], "accepted");
         let run_id = admitted["run_id"].as_str().unwrap();
         let run = json_cli(path, home, &["run", "status", run_id, "--json"]);
-        assert_eq!(run["position"]["state"], "ended");
+        assert_eq!(run["status"]["state"], "ended");
         // A named Flow's completion request is durable even if its tracker
         // has not settled it yet. Ending the draft must not file that request.
         let db = rusqlite::Connection::open(home.join("loopflow.db")).unwrap();
@@ -614,28 +621,20 @@ fn a_checkpoint_free_ephemeral_flow_runs_to_ended() {
     let work = created["task"]["id"].as_str().unwrap().to_owned();
     let _server = Server::start(path, &home);
     let mut connection = Connection::open().unwrap();
-    let admit = |graph: Option<&str>, flow: &str| {
+    let admit = |yaml: &str| {
         Operation::Write(Write::RunAdmit(RunAdmitRequest {
             directory: path.to_owned(),
             request_id: "flow-1".into(),
             work: work.clone(),
-            graph: graph.map(str::to_owned),
-            flow: Some(flow.into()),
+            flow: Some(FlowSelector::Inline { yaml: yaml.into() }),
             from: None,
             agent: None,
             approve: false,
         }))
     };
-    let both = connection
-        .request(admit(Some("proof"), "- cmd: graph show proof\n"))
-        .unwrap_err();
-    assert_eq!(
-        both.downcast_ref::<Error>().expect("typed refusal").code,
-        ErrorCode::Invalid
-    );
     let admitted: loopflow_model::contract::RunAdmitResult = serde_json::from_value(
         connection
-            .request(admit(None, "- cmd: graph show proof\n"))
+            .request(admit("- cmd: graph show proof\n"))
             .unwrap()
             .result,
     )
@@ -644,13 +643,14 @@ fn a_checkpoint_free_ephemeral_flow_runs_to_ended() {
         let run: Run = serde_json::from_value(
             connection
                 .request(Operation::Read(Read::RunGet {
-                    run_id: admitted.run_id.clone(),
+                    run: admitted.run_id.clone(),
+                    machine: None,
                 }))
                 .unwrap()
                 .result,
         )
         .unwrap();
-        (run.position.state == RunState::Ended).then_some(run)
+        (run.status.state == RunState::Ended).then_some(run)
     });
     let FlowSource::Ephemeral { compiled } = &run.flow else {
         panic!("the Run shows its frozen ephemeral Flow: {:?}", run.flow);
@@ -739,7 +739,7 @@ fn a_closed_childs_checkpoint_is_its_open_parent_sessions_until_opened() {
     let waiting = |step: &str| -> (RunStepId, u64) {
         wait_for(|| {
             db.query_row(
-                "SELECT s.id,s.stop_generation FROM run_steps s JOIN standing_runs r USING(run_id)
+                "SELECT s.id,s.stop_generation FROM run_steps s JOIN primary_runs r USING(run_id)
                  WHERE r.task_id=?1 AND r.step=?2 AND s.stop_kind='checkpoint'
                    AND s.ended_at IS NULL",
                 [child.as_str(), step],
@@ -1119,6 +1119,7 @@ exec {lf} server connect
         target: loopflow_model::contract::SteerTarget::Work {
             work_id: work_id.clone(),
         },
+        machine: None,
     };
     let sender = Sender {
         selection: Selection::capture(repo, None).unwrap(),

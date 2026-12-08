@@ -237,7 +237,7 @@ struct AtlasWorkRow: View {
             } checkpoints: {
                 VStack(alignment: .leading, spacing: Spacing.xs) {
                     let checkpoints = reports.flatMap { report in
-                        report.value.checkpoints.filter { $0.answeredAt == nil }.map(report.withValue)
+                        report.value.checkpoints.filter { $0.answer == nil }.map(report.withValue)
                     }
                     if checkpoints.isEmpty { Text("—") }
                     ForEach(checkpoints.indices, id: \.self) { index in

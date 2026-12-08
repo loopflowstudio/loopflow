@@ -172,7 +172,7 @@ pub(super) fn normalize_message(
             turns.current();
             parts(turns, id, &message["content"], projection.as_ref());
             let tokens = &message["tokens"];
-            let count = |value: &Value| value.as_u64().unwrap_or(0);
+            let count = |value: &Value| value.as_u64();
             let turn = calls.add(
                 turns,
                 "opencode",

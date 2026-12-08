@@ -1,16 +1,17 @@
 use std::{collections::HashMap, path::Path};
 
 use loopflow_model::contract::{
-    FlowSource, ListedRun, Run, RunList, RunState, RunStatus, RunStep, RunStepState,
+    ExternalWait, FlowSource, ListedRun, Run, RunList, RunState, RunStatus, RunStep, RunStepState,
+    Stop,
 };
 use loopflow_model::id::{LfProcessId, RunId, WorkId};
 use loopflow_storage::graph::{CompiledGraph, GraphNode};
 use loopflow_storage::graph_process::ExecutionResult;
-use loopflow_storage::sqlite::runs::{RunHeader, RunPosition};
+use loopflow_storage::sqlite::runs::{RecordedStop, RunHeader, RunPosition};
 use loopflow_storage::sqlite::SqliteStore;
 
 use crate::engine::{Error, ErrorCode};
-use crate::store::task_work::{decode_row, BreakpointArrival};
+use crate::store::task_work::BreakpointArrival;
 use crate::task_graph::CapturedGraph;
 
 /// The CLI lists a bounded page of positions without reading any step history.
@@ -38,13 +39,9 @@ pub fn list(
     Ok(RunList { entries, next })
 }
 
-fn reading(header: &RunHeader) -> anyhow::Result<(RunState, String)> {
-    if let RunPosition::Standing(standing) = &header.position {
-        let row = decode_row(standing.saved.clone())?;
-        return Ok(super::standing_state(
-            &row,
-            standing.latest_attempt.as_ref(),
-        ));
+pub(super) fn reading(header: &RunHeader) -> anyhow::Result<(RunState, String)> {
+    if let RunPosition::Primary(primary) = &header.position {
+        return super::primary_state(primary);
     }
     #[derive(serde::Deserialize)]
     struct Name {
@@ -52,7 +49,7 @@ fn reading(header: &RunHeader) -> anyhow::Result<(RunState, String)> {
     }
     let Name { name } = serde_json::from_str(&header.graph)?;
     Ok(match &header.position {
-        RunPosition::Standing(_) => unreachable!("standing Run returned its saved position"),
+        RunPosition::Primary(_) => unreachable!("primary Run returned its saved position"),
         RunPosition::Ended => (RunState::Ended, format!("{name} ended.")),
         RunPosition::Replaced => (RunState::Ended, format!("A later Run replaced {name}.")),
         RunPosition::Standalone { waiting: true, .. } => (
@@ -107,6 +104,11 @@ fn run_in(store: &SqliteStore, run_id: &RunId) -> anyhow::Result<Option<Run>> {
     };
     let header = record.header;
     let (state, sentence) = reading(&header)?;
+    let work_id = header
+        .work
+        .as_ref()
+        .map(|work| WorkId::parse(work.as_str()))
+        .transpose()?;
     let captured = header
         .is_primary
         .then(|| serde_json::from_str::<CapturedGraph>(&header.graph))
@@ -122,15 +124,31 @@ fn run_in(store: &SqliteStore, run_id: &RunId) -> anyhow::Result<Option<Run>> {
         .into_iter()
         .enumerate()
         .map(|(index, step)| {
-            let (name, stop) = match &step.stop {
-                Some(stop) => {
-                    let arrival: Option<BreakpointArrival> =
-                        serde_json::from_str(&stop.payload).ok();
+            let (name, stop) = match step.stop {
+                Some(RecordedStop::Checkpoint {
+                    payload,
+                    checkpoint,
+                }) => {
+                    let arrival: Option<BreakpointArrival> = serde_json::from_str(&payload).ok();
                     let name = arrival
                         .and_then(|arrival| captured.as_ref()?.step_name_of(&arrival.cursor))
                         .unwrap_or_else(|| "checkpoint".into());
-                    (name.clone(), Some(stop.checkpoint(&step.id, name)))
+                    let checkpoint = checkpoint.into_checkpoint(
+                        step.id.clone(),
+                        header.run_id.clone(),
+                        work_id.clone(),
+                        name.clone(),
+                    );
+                    (name, Some(Stop::Checkpoint(Box::new(checkpoint))))
                 }
+                Some(RecordedStop::ExternalWait) => (
+                    "External wait".into(),
+                    Some(Stop::ExternalWait(ExternalWait {
+                        run_step_id: step.id.clone(),
+                        run_id: header.run_id.clone(),
+                        work_id: work_id.clone(),
+                    })),
+                ),
                 None => (
                     step.node
                         .and_then(|node| labels.get(&node).cloned())
@@ -141,7 +159,11 @@ fn run_in(store: &SqliteStore, run_id: &RunId) -> anyhow::Result<Option<Run>> {
             let step_state = match (&stop, step.ended, step.exit_code) {
                 (Some(_), false, _) if state == RunState::Ended => RunStepState::Interrupted,
                 (Some(_), false, _) => RunStepState::Waiting,
-                (Some(_), true, _) | (None, true, Some(0)) => RunStepState::Succeeded,
+                (Some(Stop::Checkpoint(checkpoint)), true, _) if checkpoint.answer.is_some() => {
+                    RunStepState::Succeeded
+                }
+                (None | Some(Stop::ExternalWait(_)), true, Some(0)) => RunStepState::Succeeded,
+                (Some(_), true, _) => RunStepState::Interrupted,
                 (None, true, Some(_)) => RunStepState::Failed,
                 (None, true, None) if step.error.is_some() => RunStepState::Failed,
                 (None, true, None) => RunStepState::Interrupted,
@@ -164,15 +186,12 @@ fn run_in(store: &SqliteStore, run_id: &RunId) -> anyhow::Result<Option<Run>> {
         .find(|step| matches!(step.state, RunStepState::Running | RunStepState::Waiting))
         .map(|step| step.id.clone());
     Ok(Some(Run {
-        position: RunStatus {
+        status: RunStatus {
             id: header.run_id,
             state,
             current_step_id,
         },
-        work_id: header
-            .work
-            .map(|work| WorkId::parse(work.as_str()))
-            .transpose()?,
+        work_id,
         workspace_id: header.workspace_id,
         is_primary: header.is_primary,
         flow: if captured.is_some_and(|graph| graph.ephemeral) {
@@ -204,6 +223,37 @@ mod tests {
     use crate::store::task_work::{place_moved_task_graph, TaskGraphRecord};
 
     #[test]
+    fn external_wait_reads_as_a_stop_with_only_its_routing_ids() {
+        let (home, store, work) = loopflow_storage::test_fixture::unowned_task();
+        let graph = CapturedGraph::load("feature", home.path())
+            .unwrap()
+            .unwrap();
+        let captured = serde_json::to_string(&graph).unwrap();
+        store.take_up_task_graph(&work, &captured).unwrap();
+        let run = store.task_graph_row(&work).unwrap().unwrap().run_id;
+        let db = rusqlite::Connection::open(store.path().unwrap()).unwrap();
+        let step = loopflow_model::id::RunStepId::new();
+        db.execute(
+            "INSERT INTO run_steps(id, run_id, started_at, stop_kind, stop_generation, stop_payload)
+             VALUES(?1,?2,1,'external_wait',1,'{}')",
+            [step.as_str(), run.as_str()],
+        )
+        .unwrap();
+
+        let detail = run_in(&store, &run).unwrap().unwrap();
+        assert_eq!(detail.status.state, RunState::Waiting);
+        assert_eq!(detail.status.current_step_id.as_ref(), Some(&step));
+        assert_eq!(
+            detail.steps[0].stop,
+            Some(Stop::ExternalWait(ExternalWait {
+                run_step_id: step,
+                run_id: run,
+                work_id: Some(WorkId::parse(work.as_str()).unwrap()),
+            }))
+        );
+    }
+
+    #[test]
     fn finished_work_run_reads_as_ended_until_superseded() {
         let (home, store, work) = loopflow_storage::test_fixture::unowned_task();
         let graph = CapturedGraph::load("feature", home.path())
@@ -231,18 +281,26 @@ mod tests {
         .unwrap();
         let id = store.task_graph_row(&work).unwrap().unwrap().run_id;
         let waiting = run_in(&store, &id).unwrap().unwrap();
-        assert_eq!(waiting.position.state, RunState::Waiting);
-        let checkpoint = waiting.position.current_step_id.unwrap();
+        assert_eq!(waiting.status.state, RunState::Waiting);
+        let checkpoint = waiting.status.current_step_id.unwrap();
+        let Some(Stop::Checkpoint(stop)) = &waiting.steps[0].stop else {
+            panic!("waiting step is a checkpoint");
+        };
+        assert_eq!(stop.run_id, id);
+        assert_eq!(stop.work_id, waiting.work_id);
+        assert_eq!(stop.run_step_id, checkpoint);
+        assert_eq!(stop.answer, None);
 
         let task = store.task(&work).unwrap().unwrap();
         store.complete_task_now(&task, None, None).unwrap();
 
         let assert_ended = |sentence: &str| {
             let status = run_in(&store, &id).unwrap().unwrap();
-            assert_eq!(status.position.state, RunState::Ended);
+            assert_eq!(status.status.state, RunState::Ended);
             assert_eq!(status.sentence, sentence);
-            assert!(status.position.current_step_id.is_none());
+            assert!(status.status.current_step_id.is_none());
             assert_eq!(status.steps[0].id, checkpoint);
+            assert_eq!(status.steps[0].state, RunStepState::Interrupted);
             let (headers, _) = store.run_headers(None, None, None, None, 10).unwrap();
             let listed = headers.iter().find(|header| header.run_id == id).unwrap();
             assert_eq!(
@@ -254,11 +312,12 @@ mod tests {
 
         store.reopen_task(&work, None).unwrap();
         let restored = run_in(&store, &id).unwrap().unwrap();
-        assert_eq!(restored.position.state, RunState::Waiting);
-        assert_eq!(
-            restored.position.current_step_id.as_ref(),
-            Some(&checkpoint)
-        );
+        assert_eq!(restored.status.state, RunState::Waiting);
+        let renewed = restored.status.current_step_id.unwrap();
+        assert_ne!(renewed, checkpoint);
+        assert_eq!(restored.steps[0].state, RunStepState::Interrupted);
+        assert_eq!(restored.steps[1].id, renewed);
+        assert_eq!(restored.steps[1].state, RunStepState::Waiting);
 
         store.take_up_task_graph(&work, &fresh_capture).unwrap();
         assert_ended("A later Run replaced feature.");

@@ -74,7 +74,7 @@ impl Drop for Service {
             let running: i64 = db
                 .query_row(
                     "SELECT (SELECT count(*) FROM run_attempts WHERE ended_at IS NULL)
-                        + (SELECT count(*) FROM standing_runs WHERE run_pid IS NOT NULL)",
+                        + (SELECT count(*) FROM primary_runs WHERE run_pid IS NOT NULL)",
                     [],
                     |row| row.get(0),
                 )
@@ -158,7 +158,7 @@ fn task_create_answers_and_its_conversation_starts_the_graph_across_a_server_res
         .request(Operation::Read(
             loopflow::lf::commands::read::Read::CreationGet {
                 request_id: id.clone(),
-                task: None,
+                work: None,
             },
         ))
         .unwrap();
@@ -261,7 +261,7 @@ fn task_create_answers_and_its_conversation_checks_out_without_the_network() {
     // The admission took up the Graph.
     assert!(db
         .query_row(
-            "SELECT EXISTS(SELECT 1 FROM standing_runs WHERE task_id=?1)",
+            "SELECT EXISTS(SELECT 1 FROM primary_runs WHERE task_id=?1)",
             [answer["task"]["id"].as_str().unwrap()],
             |row| row.get::<_, bool>(0),
         )
@@ -888,7 +888,7 @@ fn task_create_request_recovers_lost_replies_without_repeating_start() {
         .request(loopflow::server::wire::Operation::Read(
             loopflow::lf::commands::read::Read::CreationGet {
                 request_id: id,
-                task: None,
+                work: None,
             },
         ))
         .unwrap()

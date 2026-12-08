@@ -27,8 +27,8 @@ extension MachineReading: Sendable where Value: Sendable {}
 
 public enum MachineReadingValue<Value: Codable>: Codable {
     case live(value: Value)
-    case cached(at: Int64, value: Value)
-    case unreachable(lastSeenAt: Int64?, reason: String)
+    case cached(at: UnixSeconds, value: Value)
+    case unreachable(lastSeenAt: UnixSeconds?, reason: String)
 
     private enum CodingKeys: String, CodingKey {
         case kind, value, at, reason
@@ -50,13 +50,13 @@ public enum MachineReadingValue<Value: Codable>: Codable {
         case .cached:
             try decoder.rejectUnknownContractFields(except: [CodingKeys.kind, .at, .value])
             self = .cached(
-                at: try fields.decode(Int64.self, forKey: .at),
+                at: try fields.decode(UnixSeconds.self, forKey: .at),
                 value: try fields.decode(Value.self, forKey: .value)
             )
         case .unreachable:
             try decoder.rejectUnknownContractFields(except: [CodingKeys.kind, .lastSeenAt, .reason])
             self = .unreachable(
-                lastSeenAt: try fields.decode(Int64?.self, forKey: .lastSeenAt),
+                lastSeenAt: try fields.decode(UnixSeconds?.self, forKey: .lastSeenAt),
                 reason: try fields.decode(String.self, forKey: .reason)
             )
         }
@@ -128,7 +128,8 @@ public enum ConfigLayerSource: Codable, Equatable, Sendable {
     case invocation
     case workSetting(workId: WorkId)
     case repoFile(workId: WorkId)
-    case personalGlobal(workId: WorkId)
+    case localWorkSetting(workId: WorkId)
+    case personalRoot
     case builtin
 
     private enum CodingKeys: String, CodingKey {
@@ -140,7 +141,8 @@ public enum ConfigLayerSource: Codable, Equatable, Sendable {
         case invocation
         case workSetting = "work_setting"
         case repoFile = "repo_file"
-        case personalGlobal = "personal_global"
+        case localWorkSetting = "local_work_setting"
+        case personalRoot = "personal_root"
         case builtin
     }
 
@@ -156,9 +158,12 @@ public enum ConfigLayerSource: Codable, Equatable, Sendable {
         case .repoFile:
             try decoder.rejectUnknownContractFields(except: [CodingKeys.kind, .workId])
             self = .repoFile(workId: try fields.decode(WorkId.self, forKey: .workId))
-        case .personalGlobal:
+        case .localWorkSetting:
             try decoder.rejectUnknownContractFields(except: [CodingKeys.kind, .workId])
-            self = .personalGlobal(workId: try fields.decode(WorkId.self, forKey: .workId))
+            self = .localWorkSetting(workId: try fields.decode(WorkId.self, forKey: .workId))
+        case .personalRoot:
+            try decoder.rejectUnknownContractFields(except: [CodingKeys.kind])
+            self = .personalRoot
         case .builtin:
             try decoder.rejectUnknownContractFields(except: [CodingKeys.kind])
             self = .builtin
@@ -176,9 +181,11 @@ public enum ConfigLayerSource: Codable, Equatable, Sendable {
         case let .repoFile(workId):
             try fields.encode(Kind.repoFile, forKey: .kind)
             try fields.encode(workId, forKey: .workId)
-        case let .personalGlobal(workId):
-            try fields.encode(Kind.personalGlobal, forKey: .kind)
+        case let .localWorkSetting(workId):
+            try fields.encode(Kind.localWorkSetting, forKey: .kind)
             try fields.encode(workId, forKey: .workId)
+        case .personalRoot:
+            try fields.encode(Kind.personalRoot, forKey: .kind)
         case .builtin:
             try fields.encode(Kind.builtin, forKey: .kind)
         }

@@ -85,6 +85,7 @@ pub(crate) enum Position {
     OrgArea(usize, WorkId),
     RepoGit(usize, Option<RepositoryId>),
     Work(usize, Option<WorkId>),
+    LocalWork(usize, WorkId),
     Invocation,
 }
 
@@ -113,7 +114,7 @@ impl Position {
             Self::PersonalGlobal => (1, 0),
             Self::OrgArea(depth, _) => (2, *depth),
             Self::RepoGit(depth, _) => (3, *depth),
-            Self::Work(depth, _) => (4, *depth),
+            Self::Work(depth, _) | Self::LocalWork(depth, _) => (4, *depth),
             Self::Invocation => (5, 0),
         }
     }
@@ -121,10 +122,11 @@ impl Position {
     fn layer_source(&self) -> Option<ConfigLayerSource> {
         Some(match self {
             Self::Builtin => ConfigLayerSource::Builtin,
-            Self::PersonalGlobal => ConfigLayerSource::PersonalGlobal {
-                work_id: WorkId::personal_root(),
-            },
+            Self::PersonalGlobal => ConfigLayerSource::PersonalRoot,
             Self::OrgArea(_, id) | Self::Work(_, Some(id)) => ConfigLayerSource::WorkSetting {
+                work_id: id.clone(),
+            },
+            Self::LocalWork(_, id) => ConfigLayerSource::LocalWorkSetting {
                 work_id: id.clone(),
             },
             Self::RepoGit(_, Some(id)) => ConfigLayerSource::RepoFile {

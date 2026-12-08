@@ -613,6 +613,7 @@ struct Calls {
     /// Which turn the calls belong to, by its position.
     turn: usize,
     counts: [u64; 5],
+    metered: bool,
     /// Absent once a call reports none.
     cost: Option<f64>,
     calls: usize,
@@ -626,7 +627,7 @@ impl Calls {
         &mut self,
         turns: &'a mut Turns,
         provider: &str,
-        counts: [u64; 5],
+        counts: [Option<u64>; 5],
         cost: Option<f64>,
         model: Option<&str>,
     ) -> &'a mut Turn<LocatedItem> {
@@ -638,7 +639,8 @@ impl Calls {
                 ..Self::default()
             };
         }
-        self.counts = [0, 1, 2, 3, 4].map(|i| self.counts[i] + counts[i]);
+        self.counts = [0, 1, 2, 3, 4].map(|i| self.counts[i] + counts[i].unwrap_or(0));
+        self.metered |= counts.iter().any(Option::is_some);
         self.cost = match self.calls {
             0 => cost,
             _ => self.cost.zip(cost).map(|(sum, cost)| sum + cost),
@@ -652,18 +654,18 @@ impl Calls {
         let [input, cache_read, cache_write, output, reasoning] = self.counts;
         let total = input + cache_read + cache_write;
         turn.model = self.model.clone();
-        turn.usage = Some(live::TurnUsage {
+        turn.usage = self.metered.then_some(live::TurnUsage {
             input_tokens: total,
             cached_input_tokens: cache_read,
             output_tokens: output,
         });
         let usage = loopflow_model::chat::types::TurnUsage {
-            input_tokens: Some(input),
-            output_tokens: Some(output),
-            total_input_tokens: Some(total),
-            reasoning_tokens: Some(reasoning),
-            cache_read_tokens: Some(cache_read),
-            cache_write_tokens: Some(cache_write),
+            input_tokens: self.metered.then_some(input),
+            output_tokens: self.metered.then_some(output),
+            total_input_tokens: self.metered.then_some(total),
+            reasoning_tokens: self.metered.then_some(reasoning),
+            cache_read_tokens: self.metered.then_some(cache_read),
+            cache_write_tokens: self.metered.then_some(cache_write),
             model: self.model.clone(),
             cost_usd: self.cost,
             ..Default::default()

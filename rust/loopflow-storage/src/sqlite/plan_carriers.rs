@@ -1368,7 +1368,7 @@ fn apply_records(
                             "only the originating Machine can upload its usage rollups".into(),
                         ));
                     }
-                    _ => usage_rollups::save(conn, key, state, origin)?,
+                    _ => usage_rollups::save(conn, key, state, origin, None)?,
                 }
             }
             PlanRecordId::WorkLink(_) => work_records::apply_link(conn, repo, id, &fields, origin)?,
@@ -3268,7 +3268,7 @@ mod tests {
         let admitted = store
             .admit_workspace_and_run(super::super::run_admission::PreparedRunAdmission {
                 task: id,
-                standing: super::super::run_admission::StandingRun::Refuse(&receipt),
+                primary: super::super::run_admission::PrimaryRun::Refuse(&receipt),
                 ownership: &me,
                 placement: None,
                 graph: r#"{"name":"code","steps":[]}"#,

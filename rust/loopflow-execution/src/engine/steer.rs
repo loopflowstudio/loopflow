@@ -213,7 +213,7 @@ impl SteerDeliveryContext<'_> {
         store: &SqliteStore,
         steer: &SteerId,
     ) -> anyhow::Result<Option<loopflow_model::contract::Steer>> {
-        use loopflow_model::contract::{Steer, SteerTarget};
+        use loopflow_model::contract::{Steer, SteerTarget, UnixSeconds};
         let Some(saved) = store.saved_steer(steer)? else {
             return Ok(None);
         };
@@ -239,7 +239,7 @@ impl SteerDeliveryContext<'_> {
             origin_id: origin_id(&saved.steer.source),
             target,
             body: saved.steer.text,
-            retracted_at: saved.retracted_at,
+            retracted_at: saved.retracted_at.map(UnixSeconds),
             retractable: saved.retracted_at.is_none() && !saved.claimed,
             sentence,
             deliveries: sessions,

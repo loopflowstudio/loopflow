@@ -4,13 +4,13 @@ use std::fs::File;
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use loopflow_model::contract::{RunAdmitRequest, RunAdmitResult, RunState};
+use loopflow_model::contract::{FlowSelector, RunAdmitRequest, RunAdmitResult, RunState};
 use loopflow_model::durable::TaskId;
 use loopflow_model::id::{LfProcessId, WorkId};
 use loopflow_storage::graph_process::{Execution, ExecutionResult, ExecutionStart, RunOwner};
 use loopflow_storage::sqlite::creation::{CreationReceipt, RecoveryDisposition};
 use loopflow_storage::sqlite::run_admission::{
-    AdmissionCarrier, InitialRun, PreparedRunAdmission, RunAdmissionIds, StandingRun, KIND,
+    AdmissionCarrier, InitialRun, PreparedRunAdmission, PrimaryRun, RunAdmissionIds, KIND,
 };
 use loopflow_storage::sqlite::{AutoState, SqliteStore};
 use loopflow_storage::work::task::Task;
@@ -57,7 +57,7 @@ fn carrier() -> Result<(LfProcessId, ExecutionStart)> {
 }
 
 /// Admit a Run for retained Work, or recover the one this exact request committed.
-/// Unlike the legacy continue command, admission never advances a standing Run.
+/// Unlike the legacy continue command, admission never advances a primary Run.
 pub(in crate::ops) async fn admit(
     store: &crate::store::SharedStore,
     repo: &Path,
@@ -67,13 +67,18 @@ pub(in crate::ops) async fn admit(
     let RunAdmitRequest {
         request_id,
         work,
-        graph,
         flow,
         from,
         agent,
         approve,
         ..
     } = request;
+    let (graph, yaml) = match flow {
+        Some(FlowSelector::Named { name }) => (Some(name), None),
+        Some(FlowSelector::Inline { yaml }) => (None, Some(yaml)),
+        None => (None, None),
+        Some(_) => return Err(Error::new(ErrorCode::Invalid, "Unsupported Flow selector").into()),
+    };
     creation::validate_id(request_id)?;
     let lock = creation::lock(request_id)?;
     let sqlite = &store.sqlite;
@@ -102,10 +107,11 @@ pub(in crate::ops) async fn admit(
             );
         }
     };
+    // Keep the stored fingerprint of admissions made before the wire shape changed.
     let identity = creation::identity(
         KIND,
         request_id,
-        &(repo, &task.id, graph, flow, from, agent, approve),
+        &(repo, &task.id, graph, yaml, from, agent, approve),
         true,
     )?;
 
@@ -131,7 +137,7 @@ pub(in crate::ops) async fn admit(
             _ => return Err(Error::new(ErrorCode::OutcomeUnknown, &receipt.explanation).into()),
         }
     } else {
-        // Report a standing Run even when its Work is paused or its Graph is gone.
+        // Report a primary Run even when its Work is paused or its Graph is gone.
         // Admission checks again inside the transaction.
         sqlite.require_new_run(&task.id)?;
     }
@@ -157,8 +163,7 @@ pub(in crate::ops) async fn admit(
             workspace::checkout_commit(store, repo, &task, placement.as_ref(), false).await?;
         let definitions =
             DefinitionRoot::for_task(repo, &task, placement.as_ref(), revision.as_deref())?;
-        let flow = flow
-            .as_deref()
+        let flow = yaml
             .map(|yaml| definitions.compile_inline(yaml))
             .transpose()
             .map_err(|error| Error::new(ErrorCode::Invalid, error.to_string()))?;
@@ -167,7 +172,7 @@ pub(in crate::ops) async fn admit(
             &task,
             || Ok(definitions),
             &TaskProcessOptions {
-                graph: graph.clone(),
+                graph: graph.cloned(),
                 flow,
                 from: from.clone(),
                 ..opts.clone()
@@ -183,7 +188,7 @@ pub(in crate::ops) async fn admit(
         let saved_graph = serde_json::to_string(selection.graph.graph())?;
         let ids = sqlite.admit_workspace_and_run(PreparedRunAdmission {
             task: &task.id,
-            standing: StandingRun::Refuse(&identity),
+            primary: PrimaryRun::Refuse(&identity),
             ownership: &ownership,
             placement: placement
                 .as_ref()
@@ -263,8 +268,15 @@ fn recover(
     if sqlite.admission_carrier_registered(&task.id, &original.carrier_id)? {
         return Ok(false);
     }
-    let (_, old) = current
-        .graph
+    let loopflow_storage::sqlite::runs::RunPosition::Primary(primary) = &current.run.position
+    else {
+        return Err(replaced().into());
+    };
+    if current.workspace.workspace.ended_at.is_some() {
+        return Err(replaced().into());
+    }
+    let (_, old) = primary
+        .saved
         .run
         .as_ref()
         .filter(|(_, run)| run.id == original.carrier_id)
@@ -308,8 +320,13 @@ fn project(
     ids: &RunAdmissionIds,
 ) -> Result<RunAdmitResult> {
     let saved = sqlite.admitted_workspace(task, ids)?.ok_or_else(replaced)?;
-    let graph = decode_row(saved.graph.clone())?;
-    let (state, sentence) = standing_state(&graph, saved.latest_attempt.as_ref());
+    let (state, sentence) = super::read::reading(&saved.run)?;
+    let (state, sentence) =
+        if saved.workspace.workspace.ended_at.is_some() && state != RunState::Ended {
+            (RunState::Ended, "The admitted Workspace retired.".into())
+        } else {
+            (state, sentence)
+        };
     Ok(RunAdmitResult {
         request_id: request.to_owned(),
         work_id: WorkId::parse(task.as_str())?,
@@ -320,14 +337,13 @@ fn project(
     })
 }
 
-/// Where a standing primary Run stands and the sentence saying so. A carrier
-/// that may still run is Running; a dead one is Failed or Interrupted. Only a
-/// Run parked at a stop someone can answer is Waiting.
-pub(in crate::ops) fn standing_state(
-    graph: &crate::store::task_work::TaskGraphRow,
-    latest_attempt: Option<&Execution>,
-) -> (RunState, String) {
-    if let Some((cursor, carrier)) = &graph.run {
+/// The state and sentence of the Work’s primary Run.
+pub(in crate::ops) fn primary_state(
+    primary: &loopflow_storage::sqlite::runs::PrimaryPosition,
+) -> Result<(RunState, String)> {
+    let graph = decode_row(primary.saved.clone())?;
+    let latest_attempt = primary.latest_attempt.as_ref();
+    Ok(if let Some((cursor, carrier)) = &graph.run {
         let at = graph
             .graph
             .step_name_of(cursor)
@@ -357,18 +373,17 @@ pub(in crate::ops) fn standing_state(
             RunState::Ended,
             format!("Reached the end of {}.", graph.graph.name),
         )
-    } else if graph.breakpoint.is_some() || graph.released_wait.is_some() {
+    } else if graph.breakpoint.is_some() || graph.released_wait.is_some() || primary.external_wait {
         (
             RunState::Waiting,
             format!("Waiting at {} on {}.", graph.step, graph.graph.name),
         )
     } else {
-        // Parked with nothing to answer: no client should look for a stop.
         (
             RunState::Interrupted,
             format!("{} stopped at {}.", graph.graph.name, graph.step),
         )
-    }
+    })
 }
 
 pub(super) fn initial_run(

@@ -28,7 +28,7 @@ struct SessionsStoreTests {
             let body = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(operation))
             #expect(body["kind"] == .string("session.switch"))
             #expect(body["session"] == .string("main"))
-            #expect(body["task"] == .string("task_1"))
+            #expect(body["work"] == .string("task_1"))
             #expect(body["machine"] == .string("mini"))
             #expect(body["agent"] == .string("pi:openai/gpt-5"))
             #expect(body["confirm_restart"] == .bool(outcome != .switchedLive))

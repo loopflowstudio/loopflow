@@ -162,7 +162,7 @@ struct AtlasDesktopTests {
                 let state = try #require(store.projection.states[task]?.first { $0.machine == machine })
                 let runId = try #require(state.value.primaryRun?.id)
                 let run = try await store.run(runId, on: machine)
-                #expect(run.steps.map(\.name) == ["verify", "review"])
+                #expect(run.steps.map(\.name) == ["verify", "review", "review"])
                 let detail = try await store.detail(for: task)
                 let planning = try AtlasPlanningFacets(detail: detail).inspect()
                 _ = try planning.find(text: "Use the existing checkout.")
@@ -343,8 +343,8 @@ struct AtlasDesktopTests {
             let table = AtlasRoutingTable(store: store, routes: routes, usage: usage, edit: { edited = $0 })
             let content = try table.inspect()
             _ = try content.find(text: "Set by My Work")
-            _ = try content.find(text: "Top 10 Tasks by spend")
-            _ = try content.find(text: "Average per Task · \(6.0.formatted(.currency(code: "USD"))) · 2 of 3 priced")
+            _ = try content.find(text: "Top 10 Work items by spend")
+            _ = try content.find(text: "Average per Work · \(6.0.formatted(.currency(code: "USD"))) · 2 of 3 priced")
             _ = try content.find(text: 12_400.formatted())
             _ = try content.find(text: 0.75.formatted(.percent))
             _ = try content.find(viewWithAccessibilityLabel: "2 fallbacks")
@@ -354,7 +354,7 @@ struct AtlasDesktopTests {
             try content.find(button: "Edit…").tap()
             #expect(edited == key)
             try content.find(button: "Fixture Work 4").tap()
-            let secondTask = try #require(usage?.topTasks.last?.workId)
+            let secondTask = try #require(usage?.topWorks.last?.workId)
             #expect(store.canvas == .page(.work(secondTask)))
         }
     }

@@ -136,10 +136,10 @@ struct AtlasWorkDetailView: View {
                         HStack(spacing: Spacing.xs) {
                             ForEach(run.steps, id: \.id) { step in
                                 Text(step.name)
-                                    .font(step.id == run.position.currentStepId ? Typography.textStrong : Typography.text)
+                                    .font(step.id == run.status.currentStepId ? Typography.textStrong : Typography.text)
                                     .padding(.horizontal, Spacing.sm)
                                     .padding(.vertical, Spacing.xs)
-                                    .background(step.id == run.position.currentStepId ? palette.selectionFill : palette.surfaceMuted)
+                                    .background(step.id == run.status.currentStepId ? palette.selectionFill : palette.surfaceMuted)
                                     .help(step.state.rawValue)
                             }
                         }
@@ -154,9 +154,8 @@ struct AtlasWorkDetailView: View {
                         Text(checkpoint.options.map(\.label).joined(separator: " · "))
                             .font(Typography.meta).foregroundStyle(palette.textSecondary)
                     }
-                    if let answer = checkpoint.answeredValue {
-                        Text(["Answered \(answer)", checkpoint.answeredBy.map { "by \($0.answerer)" }, checkpoint.answeredFrom]
-                            .compactMap { $0 }.joined(separator: " · "))
+                    if let answer = checkpoint.answer {
+                        Text("Answered \(answer.answeredValue) · by \(answer.answeredBy.answerer) · \(answer.answeredFrom)")
                             .font(Typography.meta).foregroundStyle(palette.textSecondary)
                     }
                 }
@@ -297,7 +296,7 @@ struct AtlasPlanningFacets: View {
                 ForEach(detail.spend.machines, id: \.machineId) { spend in
                     let source = [spend.machineId, spend.syncedAt.map(atlasAsOf)]
                         .compactMap { $0 }.joined(separator: " · ")
-                    spendLine(source, spend.costUsd)
+                    spendLine(source, spend.usage.costUsd)
                 }
             }
         }

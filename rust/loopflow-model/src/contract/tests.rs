@@ -124,6 +124,17 @@ fn contract_admission_round_trips_and_names_its_primary_run() {
     assert_eq!(result.request_id, request.request_id);
     assert_eq!(result.workspace.work_id, Some(result.work_id));
     assert_eq!(result.workspace.primary_run_id, Some(result.run_id));
+
+    let mut inline = fixture["request"].clone();
+    inline["flow"] = json!({"kind": "inline", "yaml": "- checkpoint: review\n"});
+    assert_contract::<RunAdmitRequest>(&inline);
+    inline["flow"]["name"] = json!("deliver");
+    assert!(serde_json::from_value::<RunAdmitRequest>(inline).is_err());
+    let mut default_flow = fixture["request"].clone();
+    default_flow["flow"] = Value::Null;
+    assert_contract::<RunAdmitRequest>(&default_flow);
+    default_flow["graph"] = json!("deliver");
+    assert!(serde_json::from_value::<RunAdmitRequest>(default_flow).is_err());
 }
 
 #[test]
@@ -171,11 +182,30 @@ fn usage_report_round_trips_and_requires_null_for_unpriced_usage() {
     assert_eq!(report.skills[0].fallbacks, Some(2));
     assert_eq!(report.skills[1].fallbacks, Some(0));
     assert_eq!(report.skills[2].fallbacks, None);
-    assert_eq!(report.skills[2].cost_usd, None);
+    assert_eq!(report.skills[2].usage.cost_usd, None);
     assert_eq!(report.skills[2].cost_share, None);
-    assert_eq!(report.top_tasks[0].cost_usd, Some(8.0));
-    assert_eq!(report.average_task_cost_usd, Some(6.0));
-    assert_eq!((report.priced_task_count, report.task_count), (2, 3));
+    assert_eq!(report.top_works[0].usage.cost_usd, Some(8.0));
+    assert_eq!(report.average_work_cost_usd, Some(6.0));
+    assert_eq!((report.priced_work_count, report.work_count), (2, 3));
+}
+
+#[test]
+fn continuity_timestamps_round_trip_as_unix_milliseconds() {
+    assert_contract::<SessionContinuity>(&json!({
+        "session_id": "session_00000000000000000000000000000001",
+        "draft": {
+            "holder": {"id": "desktop", "device": "Mac"},
+            "char_count": 4,
+            "updated_at": 1796507000123_i64,
+            "revision": "draft-1"
+        },
+        "handoff": {
+            "from": {"id": "phone", "device": "iPhone"},
+            "last_read_key": {"source_gen": "source", "record_locator": "10", "part_ordinal": 0},
+            "handed_off_at": 1796507000789_i64
+        },
+        "claimed_draft_revision": null
+    }));
 }
 
 #[test]

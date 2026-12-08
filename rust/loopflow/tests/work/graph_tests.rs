@@ -835,7 +835,7 @@ fn standalone_graph_continues_its_capture_once_from_another_directory() {
     let run_id = listed["run_id"].as_str().unwrap();
     assert_ne!(run_id, first_id);
     assert_eq!(status(first_id), status(run_id));
-    assert_eq!(status(run_id)["position"]["state"], "waiting");
+    assert_eq!(status(run_id)["status"]["state"], "waiting");
     assert_eq!(listed["sentence"], status(run_id)["sentence"]);
     let show = |id: &str| {
         let output = run_lf(elsewhere.path(), home.path(), &["graph", "show", id], None);
@@ -940,7 +940,7 @@ fn standalone_graph_continues_its_capture_once_from_another_directory() {
     assert!(!end.contains("Continue with"), "{end}");
     assert!(waiting()["entries"].as_array().unwrap().is_empty());
     assert_eq!(status(second_id), status(run_id));
-    assert_eq!(status(run_id)["position"]["state"], "ended");
+    assert_eq!(status(run_id)["status"]["state"], "ended");
     assert_eq!(listed_run()["run_id"], run_id);
 }
 

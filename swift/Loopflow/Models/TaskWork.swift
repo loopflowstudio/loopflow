@@ -275,7 +275,7 @@ public struct TaskSession: Codable, Sendable, Hashable, Identifiable {
     public let completedAt: Int64?
 
     public var transcriptSession: TranscriptSession {
-        TranscriptSession(interactive: interactive, title: title, skill: nil, endedAt: completedAt,
+        TranscriptSession(interactive: interactive, title: title, skill: nil, endedAt: completedAt.map(UnixSeconds.init(rawValue:)),
             harness: nil, model: nil, modelSwitch: nil)
     }
 

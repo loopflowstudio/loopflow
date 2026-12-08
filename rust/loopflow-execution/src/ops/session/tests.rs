@@ -2411,8 +2411,8 @@ async fn session_get_names_the_current_thread_and_reported_usage_and_no_guessed_
             .expect("recorded Session")
     };
     let got = read();
-    assert_eq!(got.presence.id, session.id);
-    assert_eq!(got.presence.title, "Retained");
+    assert_eq!(got.status.id, session.id);
+    assert_eq!(got.status.title, "Retained");
     assert_eq!(
         got.agent_session_id.as_ref().map(ToString::to_string),
         Some("thread-got".to_owned())
@@ -2423,6 +2423,36 @@ async fn session_get_names_the_current_thread_and_reported_usage_and_no_guessed_
     assert_eq!(
         (got.work_id, got.workspace_id, got.viewers),
         (None, None, None)
+    );
+    assert_eq!(
+        (got.run_id, got.run_step_id, got.ended_at),
+        (None, None, None)
+    );
+    let run = loopflow_model::id::RunId::new();
+    let step = loopflow_model::id::RunStepId::new();
+    let db = rusqlite::Connection::open(fixture.store.sqlite.path().unwrap()).unwrap();
+    db.execute(
+        "INSERT INTO runs(run_id,is_primary,graph,step,updated_at) VALUES(?1,0,'{}','end',2)",
+        [run.as_str()],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO run_steps(id,run_id,session_id,started_at,ended_at,
+                               stop_kind,stop_generation,stop_payload)
+         VALUES(?1,?2,?3,1,2,'external_wait',1,'{}')",
+        [step.as_str(), run.as_str(), session.id.as_str()],
+    )
+    .unwrap();
+    db.execute(
+        "UPDATE agent_sessions SET completed_at=2 WHERE id=?1",
+        [session.id.as_str()],
+    )
+    .unwrap();
+    let linked = read();
+    assert_eq!((linked.run_id, linked.run_step_id), (Some(run), Some(step)));
+    assert_eq!(
+        linked.ended_at,
+        Some(loopflow_model::contract::UnixSeconds(2))
     );
     assert_eq!(got.usage.input_tokens, None);
     fixture

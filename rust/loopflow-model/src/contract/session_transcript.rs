@@ -5,10 +5,11 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::harness_models::ModelSwitchCapability;
+use super::{ProviderTimestamp, TokenUsage, UnixSeconds};
 use crate::chat::types::Lifecycle;
 use crate::id::{AgentSessionId, LfSessionId};
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SessionTranscriptPage {
     pub session_id: LfSessionId,
@@ -26,7 +27,7 @@ pub struct TranscriptSession {
     pub skill: Option<String>,
     /// Recorded Session completion, else the agent's recorded exit.
     #[serde(deserialize_with = "Option::deserialize")]
-    pub ended_at: Option<i64>,
+    pub ended_at: Option<UnixSeconds>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub harness: Option<String>,
     #[serde(deserialize_with = "Option::deserialize")]
@@ -36,7 +37,7 @@ pub struct TranscriptSession {
     pub model_switch: Option<ModelSwitchCapability>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TranscriptConversation {
     #[serde(deserialize_with = "Option::deserialize")]
@@ -47,7 +48,7 @@ pub struct TranscriptConversation {
     pub content: TranscriptContent,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 #[non_exhaustive]
 pub enum TranscriptContent {
@@ -69,9 +70,9 @@ pub enum TranscriptContent {
 pub struct TranscriptTurnFact {
     pub turn: String,
     #[serde(deserialize_with = "Option::deserialize")]
-    pub started_at: Option<i64>,
+    pub started_at: Option<UnixSeconds>,
     #[serde(deserialize_with = "Option::deserialize")]
-    pub settled_at: Option<i64>,
+    pub settled_at: Option<UnixSeconds>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub status: Option<String>,
 }
@@ -83,7 +84,7 @@ pub struct TranscriptRetention {
     pub path: Option<String>,
     pub policy: TranscriptRetentionPolicy,
     #[serde(deserialize_with = "Option::deserialize")]
-    pub expires_after: Option<i64>,
+    pub expires_after: Option<UnixSeconds>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -108,10 +109,10 @@ pub struct TranscriptWindow {
     #[serde(deserialize_with = "Option::deserialize")]
     pub source_bytes: Option<u64>,
     #[serde(deserialize_with = "Option::deserialize")]
-    pub last_written_at: Option<i64>,
+    pub last_written_at: Option<UnixSeconds>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TranscriptTurn {
     #[serde(deserialize_with = "Option::deserialize")]
@@ -120,13 +121,13 @@ pub struct TranscriptTurn {
     pub id: Option<String>,
     pub state: TranscriptTurnState,
     #[serde(deserialize_with = "Option::deserialize")]
-    pub started_at: Option<String>,
+    pub started_at: Option<ProviderTimestamp>,
     #[serde(deserialize_with = "Option::deserialize")]
-    pub ended_at: Option<String>,
+    pub ended_at: Option<ProviderTimestamp>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub model: Option<String>,
     #[serde(deserialize_with = "Option::deserialize")]
-    pub usage: Option<TranscriptUsage>,
+    pub usage: Option<TokenUsage>,
     pub continuation: bool,
     pub items: Vec<TranscriptItem>,
 }
@@ -138,14 +139,6 @@ pub enum TranscriptTurnState {
     Running,
     Ended,
     Interrupted,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct TranscriptUsage {
-    pub input_tokens: u64,
-    pub cached_input_tokens: u64,
-    pub output_tokens: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
@@ -163,7 +156,7 @@ pub struct TranscriptItem {
     #[serde(deserialize_with = "Option::deserialize")]
     pub native_id: Option<String>,
     #[serde(deserialize_with = "Option::deserialize")]
-    pub at: Option<String>,
+    pub at: Option<ProviderTimestamp>,
     pub content: TranscriptItemContent,
 }
 

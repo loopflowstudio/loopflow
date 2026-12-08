@@ -2088,7 +2088,7 @@ git rev-parse HEAD > "$LF_TEST_REPAIR_PROOF"
     );
     let step: String = db
         .query_row(
-            "SELECT step FROM standing_runs WHERE task_id=?1",
+            "SELECT step FROM primary_runs WHERE task_id=?1",
             [fixture.task.id.as_str()],
             |row| row.get(0),
         )

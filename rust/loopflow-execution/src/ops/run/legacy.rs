@@ -1,8 +1,8 @@
-//! Continuing a standing Run uses the same commit as a fresh admission, but
+//! Continuing a primary Run uses the same commit as a fresh admission, but
 //! there's no receipt and a different Graph takes up a new Run identity.
 use std::path::Path;
 
-use loopflow_storage::sqlite::run_admission::{InitialRun, PreparedRunAdmission, StandingRun};
+use loopflow_storage::sqlite::run_admission::{InitialRun, PreparedRunAdmission, PrimaryRun};
 use loopflow_storage::sqlite::{Auto, AutoState};
 use loopflow_storage::work::task::Task;
 
@@ -32,29 +32,29 @@ pub(in crate::ops) async fn continue_run(
         .map(decode_row)
         .transpose()
         .map_err(task::task_error)?;
-    if let Some(standing) = row.as_ref().filter(|row| {
+    if let Some(primary) = row.as_ref().filter(|row| {
         opts.auto_on
             && opts
                 .graph
                 .as_deref()
                 .is_none_or(|name| name == row.graph.name)
     }) {
-        if let Some((cursor, carrier)) = standing
+        if let Some((cursor, carrier)) = primary
             .run
             .as_ref()
             .filter(|(_, carrier)| carrier_may_run(carrier))
         {
             auto::turn_on(store, &task)?;
             if let Some(graph_process) = auto::running_graph(store, &task, &carrier.id).await? {
-                let place = standing.graph.place_of(cursor);
-                let at = place.as_ref().map(|place| standing.graph.step_name(place));
+                let place = primary.graph.place_of(cursor);
+                let at = place.as_ref().map(|place| primary.graph.step_name(place));
                 let run = format!(
                     "{} at {}",
-                    standing.graph.name,
-                    at.as_deref().unwrap_or(&standing.step)
+                    primary.graph.name,
+                    at.as_deref().unwrap_or(&primary.step)
                 );
                 let merges =
-                    place.is_some_and(|place| standing.graph.reaches_landing(&place, true, merges));
+                    place.is_some_and(|place| primary.graph.reaches_landing(&place, true, merges));
                 return Ok((
                     task,
                     TaskRunStart::Live {
@@ -130,7 +130,7 @@ pub(in crate::ops) async fn continue_run(
     sqlite
         .admit_workspace_and_run(PreparedRunAdmission {
             task: &task.id,
-            standing: StandingRun::Continue {
+            primary: PrimaryRun::Continue {
                 expected: expected.as_ref(),
                 replace: take_up && expected.is_some(),
                 converted,

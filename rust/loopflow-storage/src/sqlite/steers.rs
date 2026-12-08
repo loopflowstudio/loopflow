@@ -569,8 +569,8 @@ fn scopes(filter: &str) -> String {
          OR ((SELECT interactive FROM agent_sessions WHERE id=?1)
              AND p.source NOT LIKE 'update:'||?1||':%'))
         AND (p.source NOT LIKE 'breakpoint:%' OR p.revision=(
-            SELECT json_extract(g.breakpoint,'$.id') FROM task_primary_sessions tp
-            JOIN standing_runs g ON g.task_id=tp.task_id
+            SELECT json_extract(g.checkpoint,'$.id') FROM task_primary_sessions tp
+            JOIN primary_runs g ON g.task_id=tp.task_id
             JOIN tasks t ON t.id=tp.task_id
             JOIN agent_sessions s ON s.id=tp.session_id
             WHERE tp.task_id=p.task_id AND tp.session_id=?1 AND s.interactive=1
@@ -699,7 +699,7 @@ fn steer_task(conn: &Connection, steer: &SteerId) -> StoreResult<Option<SteerTas
             "SELECT p.task_id, CASE WHEN {SHARED_SOURCE} AND g.step!='end'
                AND NOT {READ_BY_A_WORKER}
                THEN json_extract(g.graph,'$.name') END
-             FROM steers p LEFT JOIN standing_runs g ON g.task_id=p.task_id
+             FROM steers p LEFT JOIN primary_runs g ON g.task_id=p.task_id
              WHERE p.id=?1 AND p.task_id IS NOT NULL"
         ))?
         .query_row([steer], |row| {

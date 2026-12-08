@@ -131,7 +131,7 @@ private struct AtlasOpenRow: View {
                 }
             } else {
                 let title = reports.count == 1 ? "Checkpoint" : "\(reports.count) Checkpoints"
-                let freshness = reports.compactMap(\.cachedAt).min().map(atlasAsOf)
+                let freshness = reports.compactMap(\.cachedAt).min { $0.rawValue < $1.rawValue }.map(atlasAsOf)
                 Text([title, freshness].compactMap { $0 }.joined(separator: " · "))
             }
         }

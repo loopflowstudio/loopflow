@@ -299,7 +299,7 @@ fn routed_terminal(target: &Resolved) -> Result<RoutedTerminal> {
                     request: uuid::Uuid::new_v4().to_string(),
                     rows,
                     cols,
-                    task: task.map(str::to_owned),
+                    work: task.map(str::to_owned),
                     machine: machine.cloned(),
                     settings: loopflow_execution::config::settings::invocation_yaml()?,
                     placement: None,

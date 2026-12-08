@@ -1,12 +1,13 @@
 //! Replicate daily spend, never raw turns. Only the originating Machine
 //! derives its buckets, outside history's turn write and the planning lock.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::time::Duration;
 
 use loopflow_model::contract::{
-    MachineSpend, SkillUsage, SpendCompleteness, TaskSpend, Usage, UsageReport, WorkSpend,
+    MachineSpend, SkillUsage, SpendCompleteness, TokenUsage, UnixSeconds, UsageReport, WorkSpend,
+    WorkUsage,
 };
 use loopflow_model::durable::MachineId;
 use loopflow_model::id::WorkId;
@@ -56,6 +57,7 @@ pub(super) fn save(
     key: &RollupKey,
     state: &UsageRollupState,
     origin: WriteOrigin,
+    generation: Option<&str>,
 ) -> StoreResult<()> {
     let tokens = [
         state.input_tokens,
@@ -86,10 +88,10 @@ pub(super) fn save(
     let [machine, day, work, skill, agent] = key.parts();
     let changed = conn
         .prepare_cached(&format!(
-        "INSERT INTO usage_daily_rollups(machine_id,day,work_id,skill,agent,{COUNTS},updated_at)
-         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,unixepoch())
+        "INSERT INTO usage_daily_rollups(machine_id,day,work_id,skill,agent,{COUNTS},history_generation,updated_at)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,unixepoch())
          ON CONFLICT(machine_id,day,work_id,skill,agent) DO UPDATE SET
-            ({COUNTS},updated_at)=(?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,unixepoch())
+            ({COUNTS},history_generation,updated_at)=(?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,unixepoch())
          WHERE ({COUNTS}) IS NOT (?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)"
     ))?
         .execute(params![
@@ -109,6 +111,7 @@ pub(super) fn save(
             state.cost_usd,
             state.routed_turns,
             state.fallback_turns,
+            generation,
         ])?;
     if changed != 0 {
         // Always mark the field, even on creation. A receipt for a frozen
@@ -129,55 +132,58 @@ const HISTORY_COUNTS: &str = "COUNT(*),COUNT(t.cost_usd),
     COUNT(COALESCE(t.input_tokens,t.cached_input_tokens,t.cache_write_tokens,t.output_tokens,t.reasoning_tokens)),
     COALESCE(SUM(t.input_tokens),0),COALESCE(SUM(t.cached_input_tokens),0),
     COALESCE(SUM(t.cache_write_tokens),0),COALESCE(SUM(t.output_tokens),0),
-    COALESCE(SUM(t.reasoning_tokens),0),SUM(t.cost_usd)";
+    COALESCE(SUM(t.reasoning_tokens),0),SUM(t.cost_usd),
+    COUNT(t.routed_agent),COUNT(CASE WHEN t.routed_agent IS NOT NULL THEN t.fallback_reason END)";
+
+// Both readers use the same keys, including attribution from older turns.
+const HISTORY_KEY: &str = "date(t.started_at,'unixepoch'),
+    COALESCE(t.task_id,t.wave_id,r.id,''),
+    COALESCE(t.skill,''),
+    CASE WHEN NULLIF(t.provider,'') IS NULL THEN ''
+         WHEN NULLIF(t.model,'') IS NULL THEN t.provider
+         ELSE t.provider||':'||t.model END";
+const HISTORY_SOURCE: &str = "history.turns t LEFT JOIN repository_plans r
+    ON t.task_id IS NULL AND t.wave_id IS NULL AND r.repo=t.repository AND r.selected=1";
+
+fn bucket_key(row: &Row<'_>, machine: &MachineId) -> rusqlite::Result<RollupKey> {
+    Ok(RollupKey {
+        machine: machine.clone(),
+        day: row.get::<_, Option<String>>(0)?.unwrap_or_default(),
+        work: row.get(1)?,
+        skill: row.get(2)?,
+        agent: row.get(3)?,
+    })
+}
+
+fn history_key(row: &Row<'_>, machine: &MachineId) -> rusqlite::Result<RollupKey> {
+    let mut key = bucket_key(row, machine)?;
+    // Old or unbound history may contain local labels. Never sync them.
+    key.work = WorkId::parse(&key.work).map_or_else(|_| String::new(), |id| id.to_string());
+    if !portable_usage_dimension(&key.skill) {
+        key.skill.clear();
+    }
+    if !portable_usage_dimension(&key.agent) {
+        key.agent.clear();
+    }
+    Ok(key)
+}
 
 fn derive(
     conn: &Connection,
     machine: &MachineId,
 ) -> StoreResult<HashMap<RollupKey, UsageRollupState>> {
-    // Read old files before the first history writer has upgraded them.
-    let routes = if crate::history::has_turn_routes(conn)? {
-        "COUNT(t.routed_agent),COUNT(CASE WHEN t.routed_agent IS NOT NULL THEN t.fallback_reason END)"
-    } else {
-        "0,0"
-    };
     let mut query = conn.prepare(&format!(
-        "SELECT date(t.started_at,'unixepoch') AS day,
-                COALESCE(t.task_id,t.wave_id,r.id,'') AS work,
-                COALESCE(t.skill,'') AS skill_name,
-                CASE WHEN NULLIF(t.provider,'') IS NULL THEN ''
-                     WHEN NULLIF(t.model,'') IS NULL THEN t.provider
-                     ELSE t.provider||':'||t.model END AS agent,
-                {HISTORY_COUNTS},{routes}
-         FROM history.turns t LEFT JOIN repository_plans r
-             ON t.task_id IS NULL AND t.wave_id IS NULL AND r.repo=t.repository AND r.selected=1
-         WHERE t.started_at IS NOT NULL AND day IS NOT NULL
-         GROUP BY day,work,skill_name,agent"
+        "SELECT {HISTORY_KEY},{HISTORY_COUNTS}
+         FROM {HISTORY_SOURCE}
+         WHERE t.started_at IS NOT NULL AND date(t.started_at,'unixepoch') IS NOT NULL
+         GROUP BY 1,2,3,4"
     ))?;
     let rows = query.query_map([], |row| {
-        Ok((
-            RollupKey {
-                machine: machine.clone(),
-                day: row.get(0)?,
-                work: row.get(1)?,
-                skill: row.get(2)?,
-                agent: row.get(3)?,
-            },
-            read_state(row, 4)?,
-        ))
+        Ok((history_key(row, machine)?, read_state(row, 4)?))
     })?;
     let mut result = HashMap::new();
     for row in rows {
-        let (mut key, state) = row?;
-        // Old or unbound history may have a nonportable label. Count those
-        // turns under unknown rather than serializing a path as a dimension.
-        key.work = WorkId::parse(&key.work).map_or_else(|_| String::new(), |id| id.to_string());
-        if !portable_usage_dimension(&key.skill) {
-            key.skill.clear();
-        }
-        if !portable_usage_dimension(&key.agent) {
-            key.agent.clear();
-        }
+        let (key, state) = row?;
         key.validate()
             .map_err(|error| StoreError::InvalidData(error.to_string()))?;
         add(result.entry(key).or_default(), &state);
@@ -201,20 +207,22 @@ fn add(total: &mut UsageRollupState, state: &UsageRollupState) {
     }
 }
 
-fn optional_history<T>(
-    conn: &Connection,
-    path: &Path,
-    read: impl FnOnce() -> StoreResult<T>,
-) -> StoreResult<Option<T>> {
+fn attach_history(conn: &Connection, path: &Path) -> StoreResult<()> {
     // A history lock must not delay a planning read or exchange.
     conn.busy_timeout(Duration::ZERO)?;
-    let result = crate::history::attach_existing(conn, path).and_then(|()| read());
-    match result {
+    crate::history::attach_existing(conn, path)
+}
+
+fn optional_history<T>(read: impl FnOnce() -> StoreResult<T>) -> StoreResult<Option<T>> {
+    match read() {
         Ok(value) => Ok(Some(value)),
         Err(StoreError::Sqlite(rusqlite::Error::SqliteFailure(error, _)))
             if matches!(
                 error.code,
-                ErrorCode::CannotOpen | ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked
+                ErrorCode::CannotOpen
+                    | ErrorCode::DatabaseBusy
+                    | ErrorCode::DatabaseLocked
+                    | ErrorCode::ReadOnly
             ) =>
         {
             Ok(None)
@@ -233,39 +241,60 @@ impl SqliteStore {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let machine = super::durable::map_local_machine(&conn)?.id;
         let mut source = super::open_unmigrated(&path)?;
-        let snapshot = source.savepoint()?;
-        let Some(mut current) = optional_history(&snapshot, &path, || derive(&snapshot, &machine))?
+        let Some((generation, mut current)) = optional_history(|| {
+            attach_history(&source, &path)?;
+            if crate::history::generation(&source)?.is_none() {
+                crate::history::upgrade_existing(&path)?;
+            }
+            let snapshot = source.savepoint()?;
+            let generation = crate::history::generation(&snapshot)?.ok_or_else(|| {
+                StoreError::InvalidData("history upgrade did not establish a generation".into())
+            })?;
+            Ok((generation, derive(&snapshot, &machine)?))
+        })?
         else {
             return Ok(());
         };
-        snapshot.commit()?;
         drop(source);
         let mut changed = Vec::new();
+        let mut stamps = Vec::new();
         {
             let mut query = conn.prepare_cached(&format!(
-                "SELECT day,work_id,skill,agent,{COUNTS} FROM usage_daily_rollups WHERE machine_id=?1"
+                "SELECT day,work_id,skill,agent,history_generation,{COUNTS}
+                 FROM usage_daily_rollups WHERE machine_id=?1"
             ))?;
             let mut stored = query.query([machine.as_str()])?;
             while let Some(row) = stored.next()? {
-                let key = RollupKey {
-                    machine: machine.clone(),
-                    day: row.get(0)?,
-                    work: row.get(1)?,
-                    skill: row.get(2)?,
-                    agent: row.get(3)?,
+                let key = bucket_key(row, &machine)?;
+                let covered = row.get_ref(4)?.as_str().ok() == Some(generation.as_str());
+                let next = match current.remove(&key) {
+                    Some(next) => next,
+                    None if covered => UsageRollupState::default(),
+                    None => continue,
                 };
-                let next = current.remove(&key).unwrap_or_default();
-                if next != read_state(row, 4)? {
+                if next != read_state(row, 5)? {
                     changed.push((key, next));
+                } else if !covered {
+                    stamps.push(key);
                 }
             }
         }
-        if changed.is_empty() && current.is_empty() {
+        if changed.is_empty() && current.is_empty() && stamps.is_empty() {
             return Ok(());
         }
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         for (key, state) in changed.into_iter().chain(current) {
-            save(&tx, &key, &state, WriteOrigin::Local)?;
+            save(&tx, &key, &state, WriteOrigin::Local, Some(&generation))?;
+        }
+        if !stamps.is_empty() {
+            let mut stamp = tx.prepare_cached(&format!(
+                "UPDATE usage_daily_rollups SET history_generation=?6
+                 WHERE {BY_KEY} AND history_generation IS NOT ?6"
+            ))?;
+            for key in stamps {
+                let [machine, day, work, skill, agent] = key.parts();
+                stamp.execute(params![machine, day, work, skill, agent, generation])?;
+            }
         }
         tx.commit()?;
         Ok(())
@@ -280,6 +309,16 @@ fn completeness(turns: i64, priced: i64) -> SpendCompleteness {
     }
 }
 
+// History stores nullable components. Rollups retain a metered-turn count
+// alongside their non-null components, so an unmetered bucket stays unknown.
+const HISTORY_USAGE: &str = "SUM(CASE WHEN COALESCE(t.input_tokens,t.cached_input_tokens,t.cache_write_tokens) IS NOT NULL
+    THEN COALESCE(t.input_tokens,0)+COALESCE(t.cached_input_tokens,0)+COALESCE(t.cache_write_tokens,0) END),
+    SUM(t.cached_input_tokens),SUM(t.output_tokens),SUM(t.cost_usd)";
+const ROLLUP_USAGE: &str = "CASE WHEN SUM(u.metered_turns)>0
+    THEN SUM(u.input_tokens+u.cached_input_tokens+u.cache_write_tokens) END,
+    CASE WHEN SUM(u.metered_turns)>0 THEN SUM(u.cached_input_tokens) END,
+    CASE WHEN SUM(u.metered_turns)>0 THEN SUM(u.output_tokens) END,SUM(u.cost_usd)";
+
 pub(super) fn live_spend_sql() -> String {
     format!(
         "{}, owners(id) AS (
@@ -289,50 +328,95 @@ pub(super) fn live_spend_sql() -> String {
              CROSS JOIN repository_plans r ON r.id=b.repository AND r.selected=1
              WHERE b.id=b.repository
          )
-         SELECT COUNT(*),COUNT(cost_usd),SUM(input_tokens),SUM(output_tokens),SUM(cost_usd)
-         FROM history.turns WHERE COALESCE(task_id,wave_id,repository) IN (SELECT +id FROM owners)",
+         SELECT {HISTORY_KEY},COUNT(*),COUNT(t.cost_usd),{HISTORY_USAGE}
+         FROM {HISTORY_SOURCE}
+         WHERE COALESCE(t.task_id,t.wave_id,t.repository) IN (SELECT +id FROM owners)
+         GROUP BY 1,2,3,4",
         spend_subtree("?1")
     )
 }
 
-fn unsigned(i: usize, count: i64) -> rusqlite::Result<u64> {
-    u64::try_from(count).map_err(|_| rusqlite::Error::IntegralValueOutOfRange(i, count))
-}
-
-fn count(row: &Row<'_>, i: usize) -> rusqlite::Result<u64> {
-    unsigned(i, row.get(i)?)
-}
-
-fn optional_tokens(row: &Row<'_>, i: usize) -> rusqlite::Result<Option<u64>> {
-    row.get::<_, Option<i64>>(i)?
-        .map(|value| unsigned(i, value))
-        .transpose()
-}
-
-fn machine_spend(
-    row: &Row<'_>,
-    i: usize,
-    machine_id: MachineId,
-    synced_at: Option<i64>,
-) -> rusqlite::Result<MachineSpend> {
-    Ok(MachineSpend {
-        machine_id,
-        synced_at,
-        completeness: completeness(row.get(i)?, row.get(i + 1)?),
-        input_tokens: optional_tokens(row, i + 2)?,
-        output_tokens: optional_tokens(row, i + 3)?,
-        cost_usd: row.get(i + 4)?,
+fn read_usage(row: &Row<'_>, i: usize) -> rusqlite::Result<TokenUsage> {
+    Ok(TokenUsage {
+        input_tokens: row.get(i)?,
+        cached_input_tokens: row.get(i + 1)?,
+        output_tokens: row.get(i + 2)?,
+        cost_usd: row.get(i + 3)?,
     })
+}
+
+struct Spend {
+    turns: i64,
+    priced: i64,
+    usage: TokenUsage,
+}
+
+impl Spend {
+    fn empty() -> Self {
+        Self {
+            turns: 0,
+            priced: 0,
+            usage: TokenUsage::UNREPORTED,
+        }
+    }
+
+    fn read(row: &Row<'_>, i: usize) -> rusqlite::Result<Self> {
+        Ok(Self {
+            turns: row.get(i)?,
+            priced: row.get(i + 1)?,
+            usage: read_usage(row, i + 2)?,
+        })
+    }
+
+    fn add(&mut self, other: Self) {
+        self.turns += other.turns;
+        self.priced += other.priced;
+        for (total, count) in [
+            (&mut self.usage.input_tokens, other.usage.input_tokens),
+            (
+                &mut self.usage.cached_input_tokens,
+                other.usage.cached_input_tokens,
+            ),
+            (&mut self.usage.output_tokens, other.usage.output_tokens),
+        ] {
+            if let Some(count) = count {
+                *total.get_or_insert(0) += count;
+            }
+        }
+        if let Some(cost) = other.usage.cost_usd {
+            *self.usage.cost_usd.get_or_insert(0.0) += cost;
+        }
+    }
+
+    fn project(self, machine_id: MachineId, synced_at: Option<UnixSeconds>) -> MachineSpend {
+        MachineSpend {
+            machine_id,
+            synced_at,
+            completeness: completeness(self.turns, self.priced),
+            usage: self.usage,
+        }
+    }
 }
 
 fn machine_spend_sql() -> String {
     format!(
         "{} SELECT u.machine_id,SUM(u.turn_count),SUM(u.priced_turns),
-                  CASE WHEN SUM(u.metered_turns)>0 THEN SUM(u.input_tokens) END,
-                  CASE WHEN SUM(u.metered_turns)>0 THEN SUM(u.output_tokens) END,
-                  SUM(u.cost_usd),MAX(u.updated_at)
+                  {ROLLUP_USAGE},MAX(u.updated_at)
          FROM subtree b CROSS JOIN usage_daily_rollups u ON u.work_id=b.id
          WHERE u.turn_count>0 AND u.machine_id IS NOT ?2 GROUP BY u.machine_id",
+        spend_subtree("?1")
+    )
+}
+
+fn preserved_spend_sql() -> String {
+    format!(
+        "{} SELECT u.day,u.work_id,u.skill,u.agent,u.turn_count,u.priced_turns,
+                   CASE WHEN u.metered_turns>0 THEN u.input_tokens+u.cached_input_tokens+u.cache_write_tokens END,
+                   CASE WHEN u.metered_turns>0 THEN u.cached_input_tokens END,
+                   CASE WHEN u.metered_turns>0 THEN u.output_tokens END,u.cost_usd
+         FROM subtree b CROSS JOIN usage_daily_rollups u ON u.work_id=b.id
+         WHERE u.turn_count>0 AND u.machine_id=?2
+           AND (?3 IS NULL OR u.history_generation IS NOT ?3)",
         spend_subtree("?1")
     )
 }
@@ -343,10 +427,18 @@ pub(super) fn subtree_spend(
     id: &WorkId,
 ) -> StoreResult<Vec<MachineSpend>> {
     let local = super::durable::map_local_machine(conn)?.id;
-    let live = optional_history(conn, path, || {
-        Ok(conn.query_row(&live_spend_sql(), [id], |row| {
-            machine_spend(row, 0, local.clone(), None)
-        })?)
+    let live = optional_history(|| {
+        attach_history(conn, path)?;
+        let generation = crate::history::generation(conn)?;
+        let mut keys = HashSet::new();
+        let mut spend = Spend::empty();
+        let mut query = conn.prepare_cached(&live_spend_sql())?;
+        let mut rows = query.query([id])?;
+        while let Some(row) = rows.next()? {
+            keys.insert(history_key(row, &local)?);
+            spend.add(Spend::read(row, 4)?);
+        }
+        Ok((generation, keys, spend))
     })
     .unwrap_or_else(|error| {
         tracing::debug!(%error, "live Work spend unavailable");
@@ -356,38 +448,35 @@ pub(super) fn subtree_spend(
     let mut query = conn.prepare_cached(&machine_spend_sql())?;
     let mut saved = query
         .query_map(params![id, exclude], |row| {
-            machine_spend(
-                row,
-                1,
+            Ok(Spend::read(row, 1)?.project(
                 MachineId::from_raw(row.get::<_, String>(0)?),
-                row.get(6)?,
-            )
+                row.get::<_, Option<i64>>(7)?.map(UnixSeconds),
+            ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    if let Some(value) = live {
-        saved.insert(0, value);
+    if let Some((generation, keys, mut spend)) = live {
+        let mut query = conn.prepare_cached(&preserved_spend_sql())?;
+        let mut rows = query.query(params![id, local.as_str(), generation])?;
+        while let Some(row) = rows.next()? {
+            // A live bucket replaces the previous measurement for its exact
+            // key, even before the next sync refresh persists that replacement.
+            if !keys.contains(&bucket_key(row, &local)?) {
+                spend.add(Spend::read(row, 4)?);
+            }
+        }
+        saved.insert(0, spend.project(local, None));
     } else if !saved.iter().any(|row| row.machine_id == local) {
-        saved.insert(
-            0,
-            MachineSpend {
-                machine_id: local,
-                completeness: SpendCompleteness::Unavailable,
-                synced_at: None,
-                cost_usd: None,
-                input_tokens: None,
-                output_tokens: None,
-            },
-        );
+        saved.insert(0, Spend::empty().project(local, None));
     }
     Ok(saved)
 }
 
-// One rollup population for both the Skill table and Task rankings. Work
+// One rollup population for both the Skill table and Work rankings. Work
 // scopes seek by Work and day. My Work includes unattributed turns too.
 fn usage_window(scope: Option<&WorkId>) -> String {
     let range = "u.day>=?1 AND u.day<?2 AND u.turn_count>0";
     let columns = "u.work_id,u.skill,u.cost_usd,u.turn_count,u.input_tokens,u.output_tokens,
-                   u.cached_input_tokens,u.cache_write_tokens,u.routed_turns,u.fallback_turns";
+                   u.cached_input_tokens,u.cache_write_tokens,u.metered_turns,u.routed_turns,u.fallback_turns";
     match scope {
         None => {
             format!("WITH window AS (SELECT {columns} FROM usage_daily_rollups u WHERE {range})")
@@ -420,34 +509,18 @@ impl SqliteStore {
 
     /// A Session's reported usage from history.db. Every count is null when
     /// history is gone or no turn reported it; missing usage is never zero.
-    pub fn session_usage(&self, session: &str) -> StoreResult<Usage> {
-        let unreported = Usage {
-            input_tokens: None,
-            output_tokens: None,
-            cost_usd: None,
-        };
+    pub fn session_usage(&self, session: &str) -> StoreResult<TokenUsage> {
         let Some(path) = self.path() else {
-            return Ok(unreported);
+            return Ok(TokenUsage::UNREPORTED);
         };
         let mut conn = super::open_unmigrated(&path)?;
         let snapshot = conn.savepoint()?;
-        let usage = optional_history(&snapshot, &path, || {
-            Ok(snapshot.query_row(
-                "SELECT CASE WHEN COUNT(input_tokens)>0 THEN SUM(input_tokens) END,
-                        CASE WHEN COUNT(output_tokens)>0 THEN SUM(output_tokens) END,
-                        SUM(cost_usd)
-                 FROM history.turns WHERE session_id=?1",
-                [session],
-                |row| {
-                    Ok(Usage {
-                        input_tokens: optional_tokens(row, 0)?,
-                        output_tokens: optional_tokens(row, 1)?,
-                        cost_usd: row.get(2)?,
-                    })
-                },
-            )?)
+        let usage = optional_history(|| {
+            attach_history(&snapshot, &path)?;
+            let sql = format!("SELECT {HISTORY_USAGE} FROM history.turns t WHERE t.session_id=?1");
+            Ok(snapshot.query_row(&sql, [session], |row| read_usage(row, 0))?)
         })?;
-        Ok(usage.unwrap_or(unreported))
+        Ok(usage.unwrap_or(TokenUsage::UNREPORTED))
     }
 }
 
@@ -481,47 +554,41 @@ fn usage_report_in(
     let mut skills: Vec<SkillUsage> = snapshot
         .prepare_cached(&format!(
             "{window} SELECT skill,SUM(turn_count),
-                SUM(input_tokens+cached_input_tokens+cache_write_tokens+output_tokens),
-                SUM(routed_turns),SUM(fallback_turns),SUM(cost_usd)
-             FROM window GROUP BY skill ORDER BY skill"
+                CASE WHEN SUM(routed_turns)>0 THEN SUM(fallback_turns) END,{ROLLUP_USAGE}
+             FROM window u GROUP BY skill ORDER BY skill"
         ))?
         .query_map(bind, |row| {
             Ok(SkillUsage {
                 skill: row.get(0)?,
-                turns: count(row, 1)?,
-                tokens: count(row, 2)?,
-                fallbacks: if row.get::<_, i64>(3)? == 0 {
-                    None
-                } else {
-                    Some(count(row, 4)?)
-                },
-                cost_usd: row.get(5)?,
+                turns: row.get(1)?,
+                fallbacks: row.get(2)?,
+                usage: read_usage(row, 3)?,
                 cost_share: None,
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
     let mut total_cost_usd = None;
-    for cost in skills.iter().filter_map(|skill| skill.cost_usd) {
+    for cost in skills.iter().filter_map(|skill| skill.usage.cost_usd) {
         *total_cost_usd.get_or_insert(0.0) += cost;
     }
     if let Some(total) = total_cost_usd.filter(|&total| total > 0.0) {
         for skill in &mut skills {
-            skill.cost_share = skill.cost_usd.map(|cost| cost / total);
+            skill.cost_share = skill.usage.cost_usd.map(|cost| cost / total);
         }
     }
 
-    // Only Tasks with turns enter the population. Only priced Tasks enter
+    // Only Work with turns enters the population. Only priced Work enters
     // the ranking and average, even when their cost is partial.
     let mut query = snapshot.prepare_cached(&format!(
-        "{window}, task_totals AS (
-            SELECT u.work_id,SUM(u.cost_usd) AS cost FROM window u
+        "{window}, work_totals(work_id,input,cached,output,cost) AS (
+            SELECT u.work_id,{ROLLUP_USAGE} FROM window u
             CROSS JOIN tasks t ON t.id=u.work_id
             WHERE t.id<>t.repository_id
               AND (t.short_name IS NULL OR t.external_issue_id IS NOT NULL)
             GROUP BY u.work_id
         )
-        SELECT work_id,cost,COUNT(*) OVER (),COUNT(cost) OVER (),AVG(cost) OVER ()
-        FROM task_totals ORDER BY cost DESC,work_id LIMIT 10"
+        SELECT work_id,input,cached,output,cost,COUNT(*) OVER (),COUNT(cost) OVER (),AVG(cost) OVER ()
+        FROM work_totals ORDER BY cost DESC,work_id LIMIT 10"
     ))?;
     let mut costs = query.query(bind)?;
     let mut report = UsageReport {
@@ -530,18 +597,18 @@ fn usage_report_in(
         ..UsageReport::empty()
     };
     if let Some(first) = costs.next()? {
-        report.task_count = count(first, 2)?;
-        report.priced_task_count = count(first, 3)?;
-        report.average_task_cost_usd = first.get(4)?;
+        report.work_count = first.get(5)?;
+        report.priced_work_count = first.get(6)?;
+        report.average_work_cost_usd = first.get(7)?;
         let mut next = Some(first);
         while let Some(row) = next {
-            let cost_usd: Option<f64> = row.get(1)?;
-            if cost_usd.is_none() {
+            let usage = read_usage(row, 1)?;
+            if usage.cost_usd.is_none() {
                 break;
             }
-            report.top_tasks.push(TaskSpend {
+            report.top_works.push(WorkUsage {
                 work_id: row.get(0)?,
-                cost_usd,
+                usage,
             });
             next = costs.next()?;
         }
@@ -585,11 +652,7 @@ mod tests {
     fn session_usage_sums_reported_turns_and_is_null_without_history() {
         let root = tempfile::tempdir().unwrap();
         let store = open(root.path(), "laptop");
-        let unreported = Usage {
-            input_tokens: None,
-            output_tokens: None,
-            cost_usd: None,
-        };
+        let unreported = TokenUsage::UNREPORTED;
         assert_eq!(store.session_usage("fixture").unwrap(), unreported);
         // A turn that reported nothing stays out of the counts, never zero.
         store
@@ -604,8 +667,9 @@ mod tests {
         turn(&store, "b", None, Some(0.5));
         assert_eq!(
             store.session_usage("fixture").unwrap(),
-            Usage {
+            TokenUsage {
                 input_tokens: Some(24),
+                cached_input_tokens: None,
                 output_tokens: Some(8),
                 cost_usd: Some(0.5),
             }
@@ -731,7 +795,8 @@ mod tests {
         let (from, before) = days();
         let matrix = usage_report(&hub.path().unwrap(), None, from, before).unwrap();
         assert_eq!(matrix.skills[0].turns, 2);
-        assert_eq!(matrix.skills[0].tokens, 44);
+        assert_eq!(matrix.skills[0].usage.input_tokens, Some(36));
+        assert_eq!(matrix.skills[0].usage.output_tokens, Some(8));
         assert_eq!(matrix.skills[0].fallbacks, None);
         assert_eq!(matrix.total_cost_usd, Some(1.0));
 
@@ -832,20 +897,26 @@ mod tests {
             (
                 moved.turns,
                 moved.fallbacks,
-                moved.cost_usd,
+                moved.usage.cost_usd,
                 moved.cost_share
             ),
             (1, Some(1), None, None)
         );
         assert_eq!(
-            (unknown.fallbacks, unknown.cost_usd, unknown.cost_share),
+            (
+                unknown.fallbacks,
+                unknown.usage.cost_usd,
+                unknown.cost_share
+            ),
             (None, Some(1.5), Some(0.75))
         );
         assert_eq!(
-            (direct.fallbacks, direct.cost_usd, direct.cost_share),
+            (direct.fallbacks, direct.usage.cost_usd, direct.cost_share),
             (Some(0), Some(0.5), Some(0.25))
         );
-        assert_eq!(moved.tokens, 26);
+        assert_eq!(moved.usage.input_tokens, Some(22));
+        assert_eq!(moved.usage.cached_input_tokens, Some(7));
+        assert_eq!(moved.usage.output_tokens, Some(4));
         assert_eq!(report.total_cost_usd, Some(2.0));
         assert_eq!(
             report,
@@ -974,7 +1045,7 @@ mod tests {
         let [spend] = detail.spend.machines.as_slice() else {
             panic!("expected only the saved local rollup");
         };
-        assert_eq!(spend.cost_usd, Some(1.0));
+        assert_eq!(spend.usage.cost_usd, Some(1.0));
         assert!(spend.synced_at.is_some());
         held.rollback().unwrap();
         drop(history);
@@ -984,25 +1055,164 @@ mod tests {
     }
 
     #[test]
+    fn usage_rollups_recreated_history_preserves_uncovered_buckets_on_spoke_and_hub() {
+        for same_day in [true, false] {
+            let root = tempfile::tempdir().unwrap();
+            let spoke = open(root.path(), "spoke");
+            let hub = open(root.path(), "hub");
+            let hub_id = hub.saved_local_machine().unwrap().id;
+            let scope = SyncScope::personal_root();
+            let work = WorkId::personal_root();
+            let path = spoke.path().unwrap();
+            let history = crate::history::history_path(&path);
+            let day = 1796428800;
+            let seed = |conn: &Connection, turn: &str, skill: &str, started_at: i64, cost: f64| {
+                conn.execute(
+                    "INSERT INTO turns(session_id,provider_thread,provider_turn,task_id,started_at,
+                                       skill,provider,input_tokens,cost_usd)
+                     VALUES('fixture','native',?1,?2,?3,?4,'claude',12,?5)",
+                    params![turn, work, started_at, skill, cost],
+                )
+                .unwrap();
+            };
+            let sync = |spoke: &SqliteStore| {
+                let (page, _) = spoke
+                    .stage_plan_upload(CH, &scope, hub_id.as_str(), None, 4096)
+                    .unwrap()
+                    .unwrap();
+                let receipt = hub
+                    .receive_plan_upload(CH, &page, &MachineNames::new(), None)
+                    .unwrap();
+                assert!(receipt.is_empty());
+                spoke
+                    .acknowledge_plan_upload(CH, &scope, hub_id.as_str(), page.sender_seq, &receipt)
+                    .unwrap();
+                page.records.len()
+            };
+            let history_conn = crate::history::open_writer(&path).unwrap();
+            seed(&history_conn, "old", "implement", day, 1.0);
+            seed(&history_conn, "prior", "review", day, 2.0);
+            drop(history_conn);
+            spoke.refresh_local_usage_rollups().unwrap();
+            bootstrap(&spoke, &hub);
+            assert_eq!(sync(&spoke), 2);
+
+            drop(spoke);
+            std::fs::remove_file(history).unwrap();
+            let spoke = open(root.path(), "spoke");
+            let history_conn = crate::history::open_writer(&path).unwrap();
+            let sequence = spoke.plan_change_sequence().unwrap();
+            assert_no_empty_writes(&spoke, || spoke.refresh_local_usage_rollups().unwrap());
+            assert_eq!(spoke.plan_change_sequence().unwrap(), sequence);
+            assert_eq!(spoke.work_cost(&work).unwrap(), Some(3.0));
+
+            let new_day = if same_day { day } else { day + 86400 };
+            seed(&history_conn, "new", "implement", new_day, 0.5);
+            let combined_cost = if same_day { 2.5 } else { 3.5 };
+            assert_eq!(spoke.work_cost(&work).unwrap(), Some(combined_cost));
+            spoke.refresh_local_usage_rollups().unwrap();
+            assert_eq!(sync(&spoke), 1, "no retraction for uncovered keys");
+            assert_eq!(spoke.work_cost(&work).unwrap(), Some(combined_cost));
+            let (from, before) = days();
+            let report = |path: &Path, before| {
+                usage_report(path, None, from, before)
+                    .unwrap()
+                    .total_cost_usd
+            };
+            assert_eq!(
+                report(&hub.path().unwrap(), before),
+                Some(if same_day { 2.5 } else { 3.0 })
+            );
+            assert_eq!(
+                report(&hub.path().unwrap(), before.next_day().unwrap()),
+                Some(combined_cost)
+            );
+            let peer = open(root.path(), "peer");
+            bootstrap(&peer, &hub);
+            assert_eq!(peer.work_cost(&work).unwrap(), Some(combined_cost));
+        }
+    }
+
+    #[test]
+    fn usage_rollups_stamps_unchanged_legacy_buckets_before_retracting_a_date_move() {
+        let root = tempfile::tempdir().unwrap();
+        let store = open(root.path(), "machine");
+        let path = store.path().unwrap();
+        let work = WorkId::personal_root();
+        let history = Connection::open(crate::history::history_path(&path)).unwrap();
+        history
+            .execute(
+                "INSERT INTO turns(session_id,provider_thread,provider_turn,task_id,started_at,cost_usd)
+                 VALUES('fixture','native','moved',?1,1796428800,1.0)",
+                [&work],
+            )
+            .unwrap();
+        store.refresh_local_usage_rollups().unwrap();
+        history
+            .execute_batch("DROP TABLE history_meta; PRAGMA user_version=5;")
+            .unwrap();
+        {
+            let conn = store.conn.lock().unwrap();
+            conn.execute("UPDATE usage_daily_rollups SET history_generation=NULL", [])
+                .unwrap();
+        }
+        let sequence = store.plan_change_sequence().unwrap();
+        store.refresh_local_usage_rollups().unwrap();
+        assert_eq!(store.plan_change_sequence().unwrap(), sequence);
+        let generation: String = history
+            .query_row("SELECT generation FROM history_meta", [], |row| row.get(0))
+            .unwrap();
+        let stamp: String = store
+            .conn
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT history_generation FROM usage_daily_rollups",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(stamp, generation);
+        assert!(stamp.starts_with("hist_"));
+        assert_no_empty_writes(&store, || store.refresh_local_usage_rollups().unwrap());
+        history
+            .execute("UPDATE turns SET started_at=started_at+86400", [])
+            .unwrap();
+        store.refresh_local_usage_rollups().unwrap();
+        let (from, before) = days();
+        assert_eq!(
+            usage_report(&path, None, from, before).unwrap(),
+            UsageReport::empty()
+        );
+        assert_eq!(
+            usage_report(&path, None, before, before.next_day().unwrap())
+                .unwrap()
+                .total_cost_usd,
+            Some(1.0)
+        );
+    }
+
+    #[test]
     fn usage_rollups_query_plans_seek_the_day_range_or_work_subtree() {
         let root = tempfile::tempdir().unwrap();
         let store = open(root.path(), "machine");
         let repo = crate::test_fixture::repository(&store, REPO);
         turn(&store, "turn", None, Some(1.0));
-        store.refresh_local_usage_rollups().unwrap();
+        let mut reads = statements(&store, || store.refresh_local_usage_rollups().unwrap());
         let (from, before) = days();
-        let mut reads = statements(&store, || {
+        reads.extend(statements(&store, || {
             let mut conn = store.conn.lock().unwrap();
             let scope = WorkId::parse(repo.as_str()).unwrap();
             for scope in [None, Some(&scope)] {
                 let report = usage_report_in(&mut conn, scope, from, before).unwrap();
                 assert_eq!(report.skills.len(), 1);
-                assert!(report.top_tasks.is_empty());
-                assert_eq!(report.average_task_cost_usd, None);
+                assert!(report.top_works.is_empty());
+                assert_eq!(report.average_work_cost_usd, None);
             }
-        });
+        }));
         reads.push(machine_spend_sql());
         reads.push(live_spend_sql());
+        reads.push(preserved_spend_sql());
         let id = repo.as_str();
         let work = super::super::work_detail::work_detail(&store.path().unwrap(), REPO, None, id)
             .unwrap()

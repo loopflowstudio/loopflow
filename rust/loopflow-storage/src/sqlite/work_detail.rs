@@ -3,8 +3,9 @@
 use std::{collections::HashMap, path::Path};
 
 use loopflow_model::contract::{
-    ChatBinding, Comment, DocBinding, MemoryNote, Repository, Setting, TrackerBinding, Work,
-    WorkDetail, WorkEnd, WorkEndReason, WorkList, WorkOwner, WorkSpend,
+    ChatBinding, Comment, ConfigValue, DocBinding, MemoryNote, ProviderTimestamp, Repository,
+    Setting, TrackerBinding, UnixSeconds, Work, WorkDetail, WorkEnd, WorkEndReason, WorkList,
+    WorkOwner, WorkSpend,
 };
 use loopflow_model::durable::{MemoryId, TaskId, TaskOwner};
 use loopflow_model::id::WorkId;
@@ -40,7 +41,11 @@ pub fn work_detail(
                     .map(|(key, value)| Setting {
                         work_id: owner.id.clone(),
                         key,
-                        value: (!value.is_null()).then_some(value),
+                        value: if value.is_null() {
+                            ConfigValue::Cleared
+                        } else {
+                            ConfigValue::Set { value }
+                        },
                     }),
             );
         }
@@ -173,7 +178,7 @@ impl WorkEntity {
         let remote_url = row.get(5)?;
         let at = row.get(7)?;
         let ended = row.get::<_, Option<String>>(6)?.map(|reason| WorkEnd {
-            at,
+            at: UnixSeconds(at),
             reason: match reason.as_str() {
                 "superseded" => WorkEndReason::Superseded,
                 "completed" => WorkEndReason::Completed,
@@ -346,7 +351,7 @@ fn comments_in(conn: &Connection, id: &WorkId) -> StoreResult<Vec<Comment>> {
                 work_id: id.clone(),
                 body: comment.body,
                 author: comment.author,
-                created_at: comment.created_at,
+                created_at: comment.created_at.map(ProviderTimestamp),
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
@@ -495,7 +500,7 @@ mod tests {
         assert_eq!(
             ended_work.ended,
             Some(WorkEnd {
-                at: 7,
+                at: UnixSeconds(7),
                 reason: WorkEndReason::Abandoned
             })
         );
@@ -619,12 +624,14 @@ mod tests {
                 Setting {
                     work_id: area,
                     key: "agent".into(),
-                    value: Some(json!("codex"))
+                    value: ConfigValue::Set {
+                        value: json!("codex")
+                    }
                 },
                 Setting {
                     work_id: leaf,
                     key: "agent".into(),
-                    value: None
+                    value: ConfigValue::Cleared
                 },
             ]
         );
@@ -639,10 +646,13 @@ mod tests {
         );
         let measured = spend(&detail);
         assert_eq!(measured.completeness, SpendCompleteness::Partial);
-        assert_eq!(measured.input_tokens, Some(24));
-        assert_eq!(measured.output_tokens, Some(5));
-        assert_eq!(measured.cost_usd, Some(0.25));
-        assert_eq!(measured.cost_usd, store.work_cost(&detail.work.id).unwrap());
+        assert_eq!(measured.usage.input_tokens, Some(24));
+        assert_eq!(measured.usage.output_tokens, Some(5));
+        assert_eq!(measured.usage.cost_usd, Some(0.25));
+        assert_eq!(
+            measured.usage.cost_usd,
+            store.work_cost(&detail.work.id).unwrap()
+        );
         let sibling = work_detail(&path, REPO, None, sibling.as_str())
             .unwrap()
             .unwrap();
@@ -667,9 +677,9 @@ mod tests {
             .unwrap();
         assert_eq!(detail.work.id, root);
         assert_eq!(spend(&detail).completeness, SpendCompleteness::Unavailable);
-        assert_eq!(spend(&detail).input_tokens, None);
-        assert_eq!(spend(&detail).output_tokens, None);
-        assert_eq!(spend(&detail).cost_usd, None);
+        assert_eq!(spend(&detail).usage.input_tokens, None);
+        assert_eq!(spend(&detail).usage.output_tokens, None);
+        assert_eq!(spend(&detail).usage.cost_usd, None);
         held.rollback().unwrap();
     }
 
@@ -707,16 +717,15 @@ mod tests {
             .collect::<rusqlite::Result<Vec<_>>>()
             .unwrap();
         assert!(
-            plan.iter().any(
-                |line| line.contains("SEARCH history.turns USING INDEX turns_work")
-                    || line.contains("SEARCH turns USING INDEX turns_work")
-            ),
+            plan.iter().any(|line| {
+                line.starts_with("SEARCH ") && line.contains(" USING INDEX turns_work ")
+            }),
             "{plan:?}"
         );
         let detail = work_detail(&path, REPO, None, root.as_str())
             .unwrap()
             .unwrap();
-        assert_eq!(spend(&detail).input_tokens, Some(12));
-        assert_eq!(spend(&detail).cost_usd, None);
+        assert_eq!(spend(&detail).usage.input_tokens, Some(12));
+        assert_eq!(spend(&detail).usage.cost_usd, None);
     }
 }

@@ -14,7 +14,7 @@ use crate::engine::{Error, ErrorCode};
 use crate::ops::planning_sync::{refresh_wave, WaveInventory};
 use crate::ops::NullProgress;
 use crate::ops::{run, task, wave_lifecycle};
-use loopflow_model::contract::{RunAdmitRequest, RunState};
+use loopflow_model::contract::{FlowSelector, RunAdmitRequest, RunState};
 use loopflow_model::durable::WorkStatus;
 use loopflow_storage::work::task::{
     LinearWritebackState, Observation, PrPhase, Task, TaskPr, TaskPrId,
@@ -31,8 +31,9 @@ fn unknown_work_admission(repo: &Path, provider: &mut PlanningState) -> RunAdmit
         directory: repo.to_owned(),
         request_id: "import-run".into(),
         work: "FIX-2".into(),
-        graph: Some("proof".into()),
-        flow: None,
+        flow: Some(FlowSelector::Named {
+            name: "proof".into(),
+        }),
         from: None,
         agent: None,
         approve: false,

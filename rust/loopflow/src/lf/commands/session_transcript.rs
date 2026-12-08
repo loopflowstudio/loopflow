@@ -25,14 +25,16 @@ pub(super) fn run(
 ) -> Result<()> {
     let read = match more {
         Some(more) => Read::SessionTranscriptChunk {
-            id: id.into(),
-            task: task.map(str::to_owned),
+            session: id.into(),
+            work: task.map(str::to_owned),
             more: more.into(),
+            machine: None,
         },
         None => Read::SessionTranscript {
-            id: id.into(),
-            task: task.map(str::to_owned),
+            session: id.into(),
+            work: task.map(str::to_owned),
             before: before.map(str::to_owned),
+            machine: None,
         },
     };
     if follow {

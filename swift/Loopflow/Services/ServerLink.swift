@@ -381,7 +381,7 @@ public actor ServerLink {
 
     fileprivate func checkpoint(_ id: String, _ checkpoint: UInt64) async throws {
         if let failure { throw failure }
-        try await send(Self.line(.checkpoint(id: id, checkpoint: checkpoint)))
+        try await send(Self.line(.mark(id: id, mark: checkpoint)))
     }
 
     fileprivate func unsubscribe(_ id: String) async {
@@ -429,8 +429,8 @@ public actor ServerLink {
             // a late answer to a forgotten request.
         case .progress(let id, let step):
             progressByRequest[id]?(step)
-        case .reading(let id, let checkpoint, let frame):
-            subscriptions[id]?.receive(frame, checkpoint: checkpoint)
+        case .reading(let id, let resume, let frame):
+            subscriptions[id]?.receive(frame, resume: resume)
         case .bulk(let id, let ticket, _):
             // Fetched off the reader, so other answers never wait behind it.
             Task {
@@ -693,11 +693,11 @@ final class ServerSubscription: @unchecked Sendable {
     }
 
     /// From the link's reader: one complete reading, ordered before its events.
-    func receive(_ frame: RawJSON, checkpoint: String) {
+    func receive(_ frame: RawJSON, resume: String) {
         do {
             let delivered = try lock.withLock {
                 guard !stopped else { return true }
-                if checkpoint != resumeToken, let work {
+                if resume != resumeToken, let work {
                     struct Receipt: Decodable { let id: String; let statements: UInt64; let rows: UInt64 }
                     if let receipt = try? frame.fields()["work"]?.decode(Receipt.self) {
                         work.sql(statements: receipt.statements, rows: receipt.rows, receipt: receipt.id)
@@ -705,7 +705,7 @@ final class ServerSubscription: @unchecked Sendable {
                     if initialReceipt { work.requestFinished(); initialReceipt = false }
                 }
                 guard try deliver(.reading(frame)) else { return false }
-                resumeToken = checkpoint
+                resumeToken = resume
                 eventBaseline = true
                 if let pending, try frame.fields()["answers"]?.decode(UInt64?.self) == pending {
                     self.pending = nil

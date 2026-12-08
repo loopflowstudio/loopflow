@@ -1,7 +1,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
+use super::{ConfigValue, ProviderTimestamp, TokenUsage, UnixSeconds};
 use crate::comment::TaskCommentAuthor;
 use crate::durable::{MachineId, MemoryId};
 use crate::id::WorkId;
@@ -88,7 +88,7 @@ pub struct ChatBinding {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WorkEnd {
-    pub at: i64,
+    pub at: UnixSeconds,
     pub reason: WorkEndReason,
 }
 
@@ -141,9 +141,7 @@ pub struct MemoryNote {
 pub struct Setting {
     pub work_id: WorkId,
     pub key: String,
-    /// A null entry is a clearing tombstone at this node, not an absent entry.
-    #[serde(deserialize_with = "Option::deserialize")]
-    pub value: Option<Value>,
+    pub value: ConfigValue,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -155,7 +153,7 @@ pub struct Comment {
     #[serde(deserialize_with = "CommentAuthorWire::deserialize")]
     pub author: TaskCommentAuthor,
     #[serde(deserialize_with = "Option::deserialize")]
-    pub created_at: Option<String>,
+    pub created_at: Option<ProviderTimestamp>,
 }
 
 /// As with MachineRef, the released decoder still reads historical rows.
@@ -191,13 +189,8 @@ pub struct MachineSpend {
     pub machine_id: MachineId,
     pub completeness: SpendCompleteness,
     #[serde(deserialize_with = "Option::deserialize")]
-    pub synced_at: Option<i64>,
-    #[serde(deserialize_with = "Option::deserialize")]
-    pub cost_usd: Option<f64>,
-    #[serde(deserialize_with = "Option::deserialize")]
-    pub input_tokens: Option<u64>,
-    #[serde(deserialize_with = "Option::deserialize")]
-    pub output_tokens: Option<u64>,
+    pub synced_at: Option<UnixSeconds>,
+    pub usage: TokenUsage,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

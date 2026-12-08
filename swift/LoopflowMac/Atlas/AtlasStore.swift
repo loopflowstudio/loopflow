@@ -309,7 +309,7 @@ final class AtlasStore {
 
         let previous = machineStates[id]
         let label = previous?.label ?? machineName(id)
-        let lastSeenAt: Int64?
+        let lastSeenAt: UnixSeconds?
         switch previous?.reading {
         case .live(let value):
             if Task.isCancelled {

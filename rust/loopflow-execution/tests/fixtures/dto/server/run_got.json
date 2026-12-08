@@ -3,7 +3,7 @@
   "id": "run-1",
   "trace_id": "4b0e1f2a-9c3d-4e5f-8a6b-7c8d9e0f1a2b",
   "result": {
-    "position": {
+    "status": {
       "id": "run_00000000000000000000000000000001",
       "state": "waiting",
       "current_step_id": "step_00000000000000000000000000000001"
@@ -31,6 +31,7 @@
         "state": "waiting",
         "session_id": null,
         "stop": {
+          "kind": "checkpoint",
           "stop_id": "stop_00000000000000000000000000000001",
           "run_step_id": "step_00000000000000000000000000000001",
           "generation": 2,
@@ -42,13 +43,12 @@
             }
           ],
           "page_path": null,
-          "answered_at": null,
-          "answered_value": null,
-          "answered_from": null,
-          "answered_by": null,
+          "answer": null,
           "addressee": {
             "kind": "person"
-          }
+          },
+          "run_id": "run_00000000000000000000000000000001",
+          "work_id": "00000000-0000-4000-8000-000000000004"
         }
       }
     ],

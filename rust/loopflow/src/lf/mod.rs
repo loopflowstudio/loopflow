@@ -2312,7 +2312,7 @@ enum RunCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Continue the Work's standing Run (same as `lf run WORK`)
+    /// Continue the Work's primary Run (same as `lf run WORK`)
     Resume(Box<TaskRunArgs>),
     /// Answer a waiting checkpoint by its exact step and generation
     Answer(CheckpointAnswerArgs),

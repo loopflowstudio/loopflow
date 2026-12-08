@@ -591,6 +591,47 @@ mod tests {
     }
 
     #[test]
+    fn live_tail_request_uses_work_and_machine_selectors() {
+        use crate::server::wire::ClientMessage;
+
+        let fixture = fixtures().remove("session_live_tail").unwrap();
+        let request: ClientMessage = serde_json::from_value(fixture.clone()).unwrap();
+        assert_eq!(serde_json::to_value(request).unwrap(), fixture);
+
+        let schema = describe();
+        let operation = &operations(&schema)["session.live_tail"];
+        let properties: BTreeSet<_> = operation["properties"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(
+            properties,
+            BTreeSet::from(["kind", "machine", "session", "work"])
+        );
+        let validator = validator(&schema, operation);
+
+        let mut legacy = fixture.clone();
+        legacy["operation"]["task"] = serde_json::Value::Null;
+        assert!(!validator.is_valid(&legacy["operation"]));
+        assert!(serde_json::from_value::<ClientMessage>(legacy).is_err());
+
+        for key in ["work", "machine"] {
+            let mut incomplete = fixture.clone();
+            incomplete["operation"].as_object_mut().unwrap().remove(key);
+            assert!(
+                !validator.is_valid(&incomplete["operation"]),
+                "{key} is required"
+            );
+            assert!(
+                serde_json::from_value::<ClientMessage>(incomplete).is_err(),
+                "{key} is required"
+            );
+        }
+    }
+
+    #[test]
     fn a_memory_entry_requires_its_nullable_fields_and_names_its_owner() {
         use loopflow_storage::sqlite::work_memories::MemoryEntry;
 

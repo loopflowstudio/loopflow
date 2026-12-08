@@ -229,7 +229,6 @@ async fn find(store: &SharedStore, id: &str) -> Result<Vec<NativeConversation>> 
 #[cfg(test)]
 mod tests {
     use super::recorded;
-    use crate::session::LfSession;
     use crate::store::SharedStore;
     use std::fs;
 
@@ -404,7 +403,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_provider_conversation_id_names_the_session_that_recorded_it() {
+    async fn a_provider_conversation_id_resolves_one_owner_per_provider() {
         let directory = tempfile::tempdir().unwrap();
         let store: SharedStore = std::sync::Arc::new(
             crate::store::open_ephemeral_store(&crate::store::StorageConfig::sqlite(
@@ -413,44 +412,48 @@ mod tests {
             .await
             .unwrap(),
         );
-        let input = crate::session_record::new_artifact_key();
-        let session = store.sqlite.test_session("conversation", &input);
-        let observe = |session: &LfSession, source: &str| {
+        let record_conversation = |id: &str, provider: &str| {
+            let input = crate::session_record::new_artifact_key();
+            let session = store.sqlite.test_session(id, &input);
+            store
+                .sqlite
+                .conn
+                .lock()
+                .unwrap()
+                .execute(
+                    "UPDATE agent_sessions SET provider=?2 WHERE id=?1",
+                    [id, provider],
+                )
+                .unwrap();
             store
                 .sqlite
                 .retain_session_observation(
-                    session,
-                    &crate::session::SessionObservation {
-                        artifact_key: session.input_key().unwrap().clone(),
-                        source: source.into(),
-                        observed_at: 1,
-                        task_id: None,
-                        wave_id: None,
-                        payload: serde_json::json!({
-                            "input_id": session.artifact_key,
-                            "source": source,
-                            "evidence": {"schema_version": 1, "provider_session_id": ID, "account_id": null},
-                        }),
-                    },
+                    &session,
+                    &crate::session_record::provider_session_observation(
+                        &session,
+                        &input,
+                        &ID.into(),
+                        None,
+                    ),
                 )
                 .unwrap();
+            session.id
         };
         assert!(recorded(&store, ID).await.unwrap().is_none());
 
-        observe(&session, "provider-session:one");
-        assert_eq!(recorded(&store, ID).await.unwrap().unwrap().id, session.id);
+        let owner = record_conversation("codex-owner", "codex");
+        record_conversation("codex-duplicate", "codex");
+        assert_eq!(recorded(&store, ID).await.unwrap().unwrap().id, owner);
         let by_id = super::super::session_by_id(&store, ID).await.unwrap();
-        assert_eq!(by_id.unwrap().id, session.id);
+        assert_eq!(by_id.unwrap().id, owner);
 
-        let other = store
-            .sqlite
-            .test_session("other", &crate::session_record::new_artifact_key());
-        observe(&other, "provider-session:two");
+        record_conversation("claude-owner", "claude");
         let error = recorded(&store, ID).await.unwrap_err().to_string();
         assert!(
             error.contains("ambiguous")
-                && error.contains("conversation")
-                && error.contains("other")
+                && error.contains("codex-owner")
+                && error.contains("claude-owner")
+                && !error.contains("codex-duplicate")
         );
     }
 }

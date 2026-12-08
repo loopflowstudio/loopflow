@@ -27,6 +27,7 @@ pub struct WorkspaceRecord {
     pub base_commit: String,
     pub stack_parent_work_id: Option<TaskId>,
     pub stack_parent_branch: Option<String>,
+    pub ended_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -52,7 +53,7 @@ pub struct AttachedPr {
 }
 
 const COLUMNS: &str =
-    "id,work_id,repo_id,path,branch,base_commit,stack_parent_work_id,stack_parent_branch";
+    "id,work_id,repo_id,path,branch,base_commit,stack_parent_work_id,stack_parent_branch,ended_at";
 
 pub(crate) const WORKSPACE_PR: &str =
     "SELECT github_number,github_url,github_head_sha,merge_mode,merge_requested_at,merge_head_sha,
@@ -96,7 +97,18 @@ fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<WorkspaceRecord> {
         base_commit: r.get(5)?,
         stack_parent_work_id: r.get::<_, Option<String>>(6)?.map(TaskId::from_raw),
         stack_parent_branch: r.get(7)?,
+        ended_at: r.get(8)?,
     })
+}
+
+pub(super) fn workspace_in(
+    conn: &Connection,
+    id: &WorkspaceId,
+) -> StoreResult<Option<WorkspaceRecord>> {
+    Ok(conn
+        .prepare_cached(&format!("SELECT {COLUMNS} FROM workspaces WHERE id=?1"))?
+        .query_row([id.as_str()], row)
+        .optional()?)
 }
 
 pub(super) fn live_workspace_in(
@@ -307,16 +319,31 @@ impl SqliteStore {
             .ok_or(StoreError::NotFound)?;
         let now = now.unix_timestamp();
         if let Some(owner) = &owner {
-            let conflict: bool = tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM pull_requests WHERE task_id=?1 AND historical=0
-                    AND workspace_id IS NOT ?2 AND merge_commit IS NULL AND abandoned_at IS NULL)",
-                params![owner, id.as_str()],
-                |row| row.get(0),
-            )?;
-            if conflict {
-                return Err(StoreError::InvalidAuthority(
-                    "Task has an unsettled pull request outside this Workspace".into(),
-                ));
+            let conflict = tx
+                .query_row(
+                    "SELECT id,github_number,github_url FROM pull_requests
+                     WHERE task_id=?1 AND historical=0 AND workspace_id IS NOT ?2
+                       AND merge_commit IS NULL AND abandoned_at IS NULL
+                     ORDER BY sequence DESC LIMIT 1",
+                    params![owner, id.as_str()],
+                    |row| {
+                        Ok((
+                            row.get::<_, String>(0)?,
+                            row.get::<_, Option<u32>>(1)?,
+                            row.get::<_, Option<String>>(2)?,
+                        ))
+                    },
+                )
+                .optional()?;
+            if let Some((pr, number, url)) = conflict {
+                let reference = match (number, url) {
+                    (Some(number), Some(url)) => format!("#{number}, {url}"),
+                    (Some(number), None) => format!("#{number}"),
+                    (None, _) => pr,
+                };
+                return Err(StoreError::InvalidAuthority(format!(
+                    "Work has an unsettled pull request outside this Workspace ({reference})"
+                )));
             }
         }
         if tx.execute(RESERVE_WORKSPACE_PR, params![id.as_str(), now])? != 0 {
@@ -1021,6 +1048,17 @@ pub(super) fn task_pr_on(conn: &Connection, pr_id: &TaskPrId) -> StoreResult<Opt
     .query_row(params![pr_id.as_str()], map_task_pr_row)
     .optional()
     .map_err(StoreError::from)
+}
+
+pub(super) fn workspace_task_pr_in(
+    conn: &Connection,
+    id: &WorkspaceId,
+) -> StoreResult<Option<TaskPr>> {
+    let columns = TASK_PR_COLUMNS.replacen("task_id", "COALESCE(task_id,workspace_id)", 1);
+    Ok(conn
+        .prepare_cached(&format!("{columns} WHERE workspace_id=?1 AND historical=0"))?
+        .query_row([id.as_str()], map_task_pr_row)
+        .optional()?)
 }
 
 pub(super) fn active_task_pr_on(

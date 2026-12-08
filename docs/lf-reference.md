@@ -45,7 +45,7 @@ lf run status RUN_ID --json                                   # inspect one Run
 lf run answer STEP_ID --generation 1 continue [--work EXP-12] # answer a parked checkpoint
 lf run pause EXP-12                                           # pause the Run and keep the conversation open
 lf run pause --stop EXP-12                                    # stop the current Run
-lf run EXP-12                                                 # continue the standing Run
+lf run EXP-12                                                 # continue the primary Run
 lf run standalone pursue                                     # run a Flow beside any primary Run
 lf run continue PROCESS_ID                                   # continue a parked standalone Run
 ```

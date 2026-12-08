@@ -14,10 +14,10 @@ running build as JSON without installing or modifying anything. `ready` means
 the server answers at a protocol revision this `lf` speaks, whichever build is
 asking; `executable_sha256` names the server's own executable.
 
-Server protocol revision 25 includes the effective harness, model, and model
-switch capability on Session transcript pages. Update the Desktop app, iPhone
-app, CLI, and servers on the Machines you connect to together so they can
-negotiate the same revision.
+Server protocol revision 26 serves typed Run stops and usage, explicit
+`machine` routing on target operations, and Session transcript metadata for
+model switching. Update the Desktop app, iPhone app, CLI, and servers on the
+Machines you connect to together so they can negotiate the same revision.
 
 ## Pick the right command
 
@@ -116,7 +116,7 @@ $ lf machine ready --json
             "checkpoints": [ { "run_step_id": "step_00000000000000000000000000000001", "generation": 2, "...": "..." } ],
             "workspaces": [],
             "sessions": [],
-            "sentence": "ship-review is waiting for your answer."
+            "sentence": "Waiting for your reply at ship-review."
           }
         ],
         "unbound_workspaces": [],
@@ -155,15 +155,19 @@ $ lf run answer step_00000000000000000000000000000009 --generation 1 continue --
 | `work.tree` | Subscribable planning tree (`{ root, depth, include_ended }`) returning `WorkList`. Starts at `My Work` when `root` is null. Depth counts levels below the root and is capped at 64. The root stays visible when ended subtrees are pruned (`include_ended: false`). Each `Work` carries optional typed modalities (`repository`, `tracker`, `doc`, `chat`) plus `ended`, `rank`, and `owner`. |
 | `machines.state` | Returns an array of `MachineReading<MachineState>` for this Machine and registered peers with a route. Accepts the same `status` filter as `machine.state`. `lf machine state --json` passes `status: null` and `lf machine ready --json` passes `status: ["ready"]`. |
 | `machine.state` | Returns local `MachineState` with `observed_at`, `works`, `unbound_workspaces`, `unbound_sessions`, and `provider_limits`. The `works` entries are `WorkExecution` records for Work with local activity, a watch, or a hold. A `status` filter retains matching `works`, clears both unbound lists, and passes active provider waits through. |
-| `run.get` | A Run with its named or frozen ephemeral Flow and steps. |
-| `harness.catalog` | Installed harnesses (`claude`, `codex`, `agy`, `opencode`, `pi`), each harness's `model_switch` capability (`live_model_switch` or `restart_required`), discovered models, and any per-harness `models_error`, cached on the owning Machine. Pass `refresh: false` to use the cache or `refresh: true` to re-probe. |
-| `session.get` | A Session with presence, bind-once `work_id`, viewers, usage and recorded route. Unrecorded `routed_agent` and `fallback_reason` are `null`. |
-| `session.switch` | Changes an interactive Session's `agent` (`harness[:model]`) on its owning Machine. Pass `confirm_restart: false` unless a restart has been confirmed. Switches OpenCode and Pi live when the running process serves its model socket. A confirmed idle restart uses the same native thread or seeds a new thread across harnesses. A busy Session schedules `after_turn`, and a stopped Session records `updated_for_next_start`. |
-| `steer.get` | A saved steer with its `origin_id`, receipt `sentence`, per-Session `deliveries`, and `retractable` flag, or `null` if absent. One-shot reads and subscriptions follow the supplied Task to its Machine. A repository steer has a null target until its repository has a Work. |
-| `steer.preview` | The Sessions delivery would reach, with their receipt sentences. Wave and repository targets cover their subtree on the saving Machine. A Task preview follows its owner. An absent target returns `null`. An unreachable owner returns `unavailable`. |
-| `checkpoint.reply` | Atomically answers a step at its waiting generation and starts its continuation. The winner gets `accepted`. Repeat replies get `already_answered` with the winning answer. A stale generation returns `conflict`. |
-| `steer.retract` | Atomically retracts a steer before any Session claims it. |
+| `run.get` | Takes `run` and optional `machine`. Returns a Run with `status` (`RunStatus`), its named or frozen ephemeral Flow, and steps whose `stop` is a typed `checkpoint` or `external_wait` (or `null`). |
+| `harness.catalog` | Installed harnesses (`claude`, `codex`, `agy`, `opencode`, `pi`), each harness's `model_switch` capability (`live_model_switch` or `restart_required`), discovered models, and any per-harness `models_error`, cached on the owning Machine. Takes nullable `work` and `machine` selectors. Pass `refresh: false` to use the cache or `refresh: true` to re-probe. |
+| `session.get` | Takes `session` and optional `machine`. Returns a Session with `status` (`SessionStatus`), bind-once `work_id`, nullable `run_id`, `run_step_id`, and `ended_at`, viewers, `usage` (`TokenUsage`), and recorded route. Unrecorded `routed_agent` and `fallback_reason` are `null`. |
+| `session.live_tail` | Reads or subscribes to new screen rows from a held interactive Session. Takes `session`, nullable `work`, and nullable `machine`. With both selectors null, the operation reads locally. |
+| `session.switch` | Changes an interactive Session's `agent` (`harness[:model]`) on its owning Machine. Takes `session` and nullable `work` and `machine` selectors. Pass `confirm_restart: false` unless a restart has been confirmed. Switches OpenCode and Pi live when the running process serves its model socket. A confirmed idle restart uses the same native thread or seeds a new thread across harnesses. A busy Session schedules `after_turn`, and a stopped Session records `updated_for_next_start`. |
+| `steer.get` | A saved steer with its `origin_id`, receipt `sentence`, per-Session `deliveries`, and `retractable` flag, or `null` if absent. One-shot reads and subscriptions follow `work` to its Machine (or route to an explicit `machine`). A repository steer has a null target until its repository has a Work. |
+| `steer.preview` | The Sessions delivery would reach, with their receipt sentences. Wave and repository targets cover their subtree on the saving Machine (or an explicit `machine`). A Work preview follows its owner. An absent target returns `null`. An unreachable owner returns `unavailable`. |
+| `checkpoint.reply` | Atomically answers a step at its waiting generation and starts its continuation. The winner gets `accepted`. Repeat replies get `already_answered` with the winning answer. A stale step or generation returns `conflict`. |
+| `steer.retract` | Atomically retracts a steer before any Session claims it (accepts an optional `machine`). |
 | `work.open` | Sets `watching` (`true` or `false`) on the owning Machine and returns the updated `WorkExecution`. When the bit changes, the Machine advances its planning revision. |
+
+An explicit `machine` pins an operation to that Machine. With `machine: null`,
+operations that accept `work` can follow the Work to its owner.
 
 `machines.state` returns this Machine first, followed by registered peers in
 Machine ID order. Ended rentals and peers without a route are excluded. Each
@@ -189,10 +193,12 @@ delivery. These reads watch the `planning`, `sessions`, `graphs`, and
   and names the Machine.
 
 Rust derives `WorkExecution.status` in order of precedence. A local pause gives
-`held`. An unanswered checkpoint addressed to you or a blocked PR landing on
-one of the Work's live Workspaces gives `ready`, including when you are watching
-that Work. A running or waiting primary Run gives `running` or `waiting`.
-Everything else is `idle`.
+`held` (`"Held here."`). An unanswered checkpoint addressed to you or a blocked
+PR landing on one of the Work's live Workspaces gives `ready`, including when
+you are watching that Work; `WorkExecution.sentence` states the cause
+(`"Waiting for your reply at <question>."`, `"Landing blocked: <landing.sentence>"`,
+or both joined with `"; "`). A running or waiting primary Run gives `running` or
+`waiting`. Everything else is `idle`.
 
 Send `work` with every `checkpoint.reply`. A Work ID routes to its owner.
 A null Work answers locally. A step missing from the local store in that case
@@ -218,19 +224,22 @@ name an addressed Session. Mobile, browser and forwarded SSH clients get
 `answered_by` and the Machine that first received the reply in `answered_from`.
 Inside an agent conversation, `lf run answer` answers as that Session.
 
-Completing, abandoning, or deleting Work ends its live primary Run and clears
-`watching` on its Machine, so its waiting checkpoints leave `lf machine ready`
-(`machines.state` with `status: ["ready"]`) immediately. A Workspace or Session
-can still keep it in `machine.state` / `machines.state`. When `lf work abandon`
-removes the checkout, it retires the Workspace at once.
+Completing, abandoning, or deleting Work closes any waiting stop, ends its live
+primary Run, and clears `watching` on its Machine, so its waiting checkpoints
+leave `lf machine ready` (`machines.state` with `status: ["ready"]`) immediately.
+Reopening restores a paused Run by opening a fresh waiting step with a new
+`run_step_id`, so a delayed reply naming the pre-completion step returns
+`conflict`. A Workspace or Session can still keep it in `machine.state` /
+`machines.state`. When `lf work abandon` removes the checkout, it retires the
+Workspace at once.
 
 ```text
 $ lf machine state
 Laptop
-  LOO-12 (watching): Waiting at ship-review on feature.
+  LOO-12 (watching): Waiting for your reply at ship-review.
   LOO-14: Checked out at /Users/you/.lf/workspaces/app-30115cfb/loo-14.
 mini: as of 14:22
-  LOO-15 (watching): Waiting at explore on feature.
+  LOO-15 (watching): Waiting for your reply at explore.
 
 $ lf work abandon LOO-12
 $ lf machine state

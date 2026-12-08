@@ -58,14 +58,14 @@ fn task_wait_condition_releases_terminal_tasks() {
         if let Some(payload) = breakpoint {
             conn.execute(
                 "INSERT INTO run_steps(run_id,stop_kind,stop_generation,stop_payload)
-                 SELECT run_id,'checkpoint',1,?2 FROM standing_runs WHERE task_id=?1",
+                 SELECT run_id,'checkpoint',1,?2 FROM primary_runs WHERE task_id=?1",
                 rusqlite::params![fixture.task.id.as_str(), payload],
             )
             .unwrap();
         } else {
             conn.execute(
                 "UPDATE run_steps SET ended_at=2
-                 WHERE run_id=(SELECT run_id FROM standing_runs WHERE task_id=?1) AND stop_kind='checkpoint'",
+                 WHERE run_id=(SELECT run_id FROM primary_runs WHERE task_id=?1) AND stop_kind='checkpoint'",
                 [fixture.task.id.as_str()],
             ).unwrap();
         }

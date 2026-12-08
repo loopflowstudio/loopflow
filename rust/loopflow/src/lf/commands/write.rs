@@ -85,7 +85,7 @@ macro_rules! writes {
                     *directory = super::work_route::repository_path(&sender.repository)?;
                 }
                 if let Self::TaskSave { issue, .. }
-                | Self::SessionSteer { session: Some(_), task: Some(issue), .. }
+                | Self::SessionSteer { session: Some(_), work: Some(issue), .. }
                 | Self::RunAdmit(RunAdmitRequest { work: issue, .. })
                 | Self::SessionResume { task: Some(issue), .. }
                 | Self::SessionNew { task: Some(issue), .. } = &self
@@ -416,10 +416,12 @@ writes! {
         wave: Option<String>,
         /// The Session's Task: the server saves the steer wherever the Task runs.
         #[serde(deserialize_with = "Option::deserialize")]
-        task: Option<String>,
+        work: Option<String>,
         message: String,
         /// `after_turn` holds the steer until its reader's turn ends.
         delivery: loopflow_storage::steer::SteerDeliveryMode,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
     } => SteerReceipt;
     {
         session,
@@ -458,6 +460,8 @@ writes! {
     SteerRetract {
         directory: PathBuf,
         steer: loopflow_model::id::SteerId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
     } => loopflow_storage::steer::SteerRetraction;
     { steer, .. } => loopflow_execution::runtime::block_on(async {
         let store = super::session::open_shared_store().await?;
@@ -1087,17 +1091,71 @@ impl Write {
     }
 
     pub(crate) fn run(&self) -> anyhow::Result<WriteResult> {
-        self.run_with(SteerDeliveryContext::Offline, Remote::request)
+        self.run_with(SteerDeliveryContext::Offline, |machine, sender, change| {
+            use loopflow_execution::machine::client::Connection;
+            match sender {
+                Some(sender) => Remote::request(machine, sender, change),
+                None => Connection::open_peer(machine, None)?.request(change),
+            }
+        })
     }
 
     pub(crate) fn run_with(
         &self,
         steering: SteerDeliveryContext<'_>,
-        save: impl FnOnce(&Machine, Sender, &Write) -> anyhow::Result<Response>,
+        save: impl FnOnce(&Machine, Option<Sender>, &Write) -> anyhow::Result<Response>,
     ) -> anyhow::Result<WriteResult> {
+        match self {
+            Self::SteerRetract {
+                machine: Some(id), ..
+            } => {
+                let Some(peer) = super::work_route::explicit_peer(id)? else {
+                    return self.execute(None, None, steering);
+                };
+                let mut change = self.clone();
+                if let Self::SteerRetract { machine, .. } = &mut change {
+                    *machine = None;
+                }
+                let answer = save(&peer, None, &change)?;
+                return Ok(WriteResult::SteerRetract(serde_json::from_value(
+                    answer.result,
+                )?));
+            }
+            Self::SessionSteer {
+                machine: Some(id),
+                directory,
+                work,
+                ..
+            } => {
+                let Some(peer) = super::work_route::explicit_peer(id)? else {
+                    return self.execute(None, None, steering);
+                };
+                let directory =
+                    loopflow_execution::ops::task::task_repository(directory, work.as_deref())?;
+                let (repo, identity) =
+                    super::work_route::repository_identity(&directory, None, None)?;
+                let mut change = self.clone();
+                if let Self::SessionSteer { machine, work, .. } = &mut change {
+                    *machine = None;
+                    if let Some(selector) = work {
+                        use loopflow_execution::machine::task::{read_registry, resolve_task_id};
+                        let store = read_registry()?.context("Work registry is absent")?;
+                        *selector = resolve_task_id(&store, selector, Some(&repo.to_string()))?
+                            .with_context(|| format!("Work {selector} was not found"))?
+                            .to_string();
+                    }
+                }
+                let remote = Remote::new(peer, identity.id, change, false, None)?;
+                return Ok(WriteResult::SessionSteer(remote.call_with(
+                    |peer, sender, change| save(peer, Some(sender), change),
+                )?));
+            }
+            _ => {}
+        }
         let Some(remote) = self.remote()? else {
             return self.execute(None, None, steering);
         };
+        let save = |machine: &Machine, sender, change: &Write| save(machine, Some(sender), change);
         Ok(match self {
             Self::TaskSave { .. } => WriteResult::TaskSave(remote.call_with(save)?),
             Self::SessionSteer { .. } => WriteResult::SessionSteer(remote.call_with(save)?),
@@ -1112,6 +1170,16 @@ impl Write {
             }
             _ => return self.execute(Some(remote), None, steering),
         })
+    }
+
+    pub(crate) fn run_resident(
+        self,
+        steering: SteerDeliveryContext<'_>,
+    ) -> anyhow::Result<WriteResult> {
+        match self {
+            Self::SteerRetract { .. } => self.execute(None, None, steering),
+            _ => unreachable!("only resident writes are dispatched here"),
+        }
     }
 
     /// The Machine a Task or Session write goes to when its Work runs
@@ -1155,7 +1223,7 @@ impl Write {
             }
             | Self::SessionSteer {
                 session: Some(_),
-                task: Some(issue),
+                work: Some(issue),
                 directory,
                 ..
             } => (remote_task(issue, Some(directory))?, false),
@@ -1182,7 +1250,7 @@ impl Write {
         | Self::RunAdmit(RunAdmitRequest { work: issue, .. })
         | Self::TaskSave { issue, .. }
         | Self::SessionSteer {
-            task: Some(issue), ..
+            work: Some(issue), ..
         }
         | Self::TaskAutoOn { issue, .. }
         | Self::TaskPause { issue, .. }
@@ -1484,7 +1552,8 @@ pub(super) fn steer_delivery(
 
     let saved = match steer_read::<Option<Steer>>(super::read::Read::SteerGet {
         steer: steer.clone(),
-        task: None,
+        work: None,
+        machine: None,
     })? {
         Some(saved) => saved,
         None => {
@@ -1717,8 +1786,8 @@ mod tests {
             r#"{"kind":"task.steer","directory":"/r","issue":"FIX-1","message":"keep the API"}"#,
             r#"{"kind":"task.report","directory":"/r","issue":"FIX-1","message":"landed"}"#,
             r#"{"kind":"task.interrupt","directory":"/r","issue":"FIX-1"}"#,
-            r#"{"kind":"session.steer","directory":"/r","session":null,"wave":"product","task":null,"message":"ship by Friday","delivery":"after_turn"}"#,
-            r#"{"kind":"steer.retract","directory":"/r","steer":"9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f"}"#,
+            r#"{"kind":"session.steer","directory":"/r","session":null,"wave":"product","work":null,"machine":null,"message":"ship by Friday","delivery":"after_turn"}"#,
+            r#"{"kind":"steer.retract","machine":null,"directory":"/r","steer":"9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f"}"#,
             r#"{"kind":"checkpoint.reply","directory":"/r","work":null,"run_step_id":"step_00000000000000000000000000000001","generation":1,"value":"continue","session":null}"#,
             r#"{"kind":"work.open","directory":"/r","work":"task_00000000000040008000000000000001","watching":true}"#,
             r#"{"kind":"wave.plan.connect","directory":"/r","wave":null,"project":null,"all":true,"team_key":null,"team_name":null}"#,

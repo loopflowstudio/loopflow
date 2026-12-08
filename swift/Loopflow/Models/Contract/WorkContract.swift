@@ -193,7 +193,7 @@ public struct ChatBinding: Codable, Equatable, Sendable {
 }
 
 public struct WorkEnd: Codable, Equatable, Sendable {
-    public let at: Int64
+    public let at: UnixSeconds
     public let reason: WorkEndReason
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
@@ -203,7 +203,7 @@ public struct WorkEnd: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let fields = try decoder.contractFields(CodingKeys.self)
-        at = try fields.decode(Int64.self, forKey: .at)
+        at = try fields.decode(UnixSeconds.self, forKey: .at)
         reason = try fields.decode(WorkEndReason.self, forKey: .reason)
     }
 }
@@ -290,8 +290,7 @@ public struct MemoryNote: Codable, Equatable, Sendable {
 public struct Setting: Codable, Equatable, Sendable {
     public let workId: WorkId
     public let key: String
-    /// A null entry is a clearing tombstone at this node, not an absent entry.
-    public let value: JSONValue?
+    public let value: ConfigValue
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
         case key, value
@@ -302,7 +301,7 @@ public struct Setting: Codable, Equatable, Sendable {
         let fields = try decoder.contractFields(CodingKeys.self)
         workId = try fields.decode(WorkId.self, forKey: .workId)
         key = try fields.decode(String.self, forKey: .key)
-        value = try fields.decode(JSONValue?.self, forKey: .value)
+        value = try fields.decode(ConfigValue.self, forKey: .value)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -318,7 +317,7 @@ public struct Comment: Codable, Equatable, Sendable {
     public let workId: WorkId
     public let body: String
     public let author: TaskCommentAuthor
-    public let createdAt: String?
+    public let createdAt: ProviderTimestamp?
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
         case id, body, author
@@ -332,7 +331,7 @@ public struct Comment: Codable, Equatable, Sendable {
         workId = try fields.decode(WorkId.self, forKey: .workId)
         body = try fields.decode(String.self, forKey: .body)
         author = try TaskCommentAuthor.decodeContract(from: fields.superDecoder(forKey: .author))
-        createdAt = try fields.decode(String?.self, forKey: .createdAt)
+        createdAt = try fields.decode(ProviderTimestamp?.self, forKey: .createdAt)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -361,28 +360,22 @@ public struct WorkSpend: Codable, Equatable, Sendable {
 public struct MachineSpend: Codable, Equatable, Sendable {
     public let machineId: String
     public let completeness: SpendCompleteness
-    public let syncedAt: Int64?
-    public let costUsd: Double?
-    public let inputTokens: UInt64?
-    public let outputTokens: UInt64?
+    public let syncedAt: UnixSeconds?
+    public let usage: TokenUsage
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
+        case machineId = "machine_id"
         case completeness
         case syncedAt = "synced_at"
-        case machineId = "machine_id"
-        case costUsd = "cost_usd"
-        case inputTokens = "input_tokens"
-        case outputTokens = "output_tokens"
+        case usage
     }
 
     public init(from decoder: Decoder) throws {
         let fields = try decoder.contractFields(CodingKeys.self)
         machineId = try fields.decode(String.self, forKey: .machineId)
         completeness = try fields.decode(SpendCompleteness.self, forKey: .completeness)
-        syncedAt = try fields.decode(Int64?.self, forKey: .syncedAt)
-        costUsd = try fields.decode(Double?.self, forKey: .costUsd)
-        inputTokens = try fields.decode(UInt64?.self, forKey: .inputTokens)
-        outputTokens = try fields.decode(UInt64?.self, forKey: .outputTokens)
+        syncedAt = try fields.decode(UnixSeconds?.self, forKey: .syncedAt)
+        usage = try fields.decode(TokenUsage.self, forKey: .usage)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -390,9 +383,7 @@ public struct MachineSpend: Codable, Equatable, Sendable {
         try fields.encode(machineId, forKey: .machineId)
         try fields.encode(completeness, forKey: .completeness)
         try fields.encode(syncedAt, forKey: .syncedAt)
-        try fields.encode(costUsd, forKey: .costUsd)
-        try fields.encode(inputTokens, forKey: .inputTokens)
-        try fields.encode(outputTokens, forKey: .outputTokens)
+        try fields.encode(usage, forKey: .usage)
     }
 }
 

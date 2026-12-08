@@ -123,9 +123,12 @@ fn render_explanation(explained: &loopflow_model::contract::ConfigExplain) -> St
         let source = match &layer.source {
             ConfigLayerSource::Invocation => "Invocation".into(),
             ConfigLayerSource::WorkSetting { work_id } => config::work_label(work_id),
+            ConfigLayerSource::LocalWorkSetting { work_id } => {
+                format!("{} (local)", config::work_label(work_id))
+            }
             ConfigLayerSource::RepoFile { .. } => ".lf/config.yaml".into(),
-            ConfigLayerSource::PersonalGlobal { .. } if host_local => "~/.lf/config.yaml".into(),
-            ConfigLayerSource::PersonalGlobal { work_id } => config::work_label(work_id),
+            ConfigLayerSource::PersonalRoot if host_local => "~/.lf/config.yaml".into(),
+            ConfigLayerSource::PersonalRoot => "My Work".into(),
             ConfigLayerSource::Builtin => "Built-in".into(),
             _ => continue,
         };

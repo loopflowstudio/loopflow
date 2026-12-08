@@ -1431,9 +1431,13 @@ pub(crate) fn ended_at(store: &SqliteStore, session: &LfSession) -> Result<Optio
         loopflow_storage::rows::now_unix(),
     )?
     .ok_or_else(|| session_not_found(&session.id))?;
-    Ok(summary
+    Ok(recorded_end(&summary))
+}
+
+pub(crate) fn recorded_end(summary: &crate::session::SessionSummary) -> Option<i64> {
+    summary
         .completed_at
-        .or_else(|| summary.agent_end.map(|end| end.at)))
+        .or_else(|| summary.agent_end.as_ref().map(|end| end.at))
 }
 
 /// What a headless Session is called: a worker runs a Graph step, a batch
@@ -1509,7 +1513,7 @@ pub fn restart_provider(store: &SqliteStore, session: &LfSession) -> Result<()> 
         request: uuid::Uuid::new_v4().to_string(),
         rows: 0,
         cols: 0,
-        task: None,
+        work: None,
         machine: None,
         settings: None,
         placement: None,
@@ -1926,8 +1930,7 @@ pub(crate) fn viewed_summary(
 }
 
 /// One Session as `session.get` serves it: who it is, where it works, its
-/// current provider thread, who watches it here, and its reported usage.
-/// Routing and fallback are not recorded, so they stay null.
+/// current provider thread, linked Run step, recorded end, viewers and usage.
 pub fn session_get(
     store: &SqliteStore,
     id: &str,
@@ -1939,12 +1942,16 @@ pub fn session_get(
     };
     let root = crate::git::worktree_root(&summary.cwd).unwrap_or_else(|_| summary.cwd.clone());
     let workspace_id = store.workspace_at(&root)?.map(|workspace| workspace.id);
+    let (run_id, run_step_id) = store
+        .session_run_step(&summary.id)?
+        .map(|(run, step)| (Some(run), Some(step)))
+        .unwrap_or_default();
     let viewers = terminals
         .map(|registry| registry.viewers(&summary.id))
         .transpose()?
         .flatten();
     Ok(Some(loopflow_model::contract::Session {
-        presence: loopflow_model::contract::SessionStatus {
+        status: loopflow_model::contract::SessionStatus {
             id: summary.id.clone(),
             title: summary.title.clone(),
             state: session_state(&summary),
@@ -1952,6 +1959,9 @@ pub fn session_get(
         },
         work_id: session_work_id(summary.task_id.as_ref(), summary.wave_id.as_ref()),
         workspace_id,
+        run_id,
+        run_step_id,
+        ended_at: recorded_end(&summary).map(loopflow_model::contract::UnixSeconds),
         interactive: summary.interactive,
         agent_session_id: store.session_thread(&summary.id)?,
         routed_agent: summary.routed_agent,

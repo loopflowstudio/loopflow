@@ -1235,7 +1235,7 @@ fn public_local_task_places_and_runs_without_a_planning_provider() {
             .query_row(
                 "SELECT run_pid IS NULL AND EXISTS(
                     SELECT 1 FROM run_attempts WHERE task_id=?1 AND ended_at IS NOT NULL
-                 ) FROM standing_runs WHERE task_id=?1",
+                 ) FROM primary_runs WHERE task_id=?1",
                 [id],
                 |row| row.get(0),
             )
@@ -1778,7 +1778,7 @@ fn task_creation_and_edits_save_offline_in_both_connection_modes() {
             .all(|task| task.worktree.is_none()));
         let (sessions, graphs): (i64, i64) = conn
             .query_row(
-                "SELECT (SELECT count(*) FROM agent_sessions),(SELECT count(*) FROM standing_runs)",
+                "SELECT (SELECT count(*) FROM agent_sessions),(SELECT count(*) FROM primary_runs)",
                 [],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )

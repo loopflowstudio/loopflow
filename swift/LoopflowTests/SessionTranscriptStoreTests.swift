@@ -323,12 +323,12 @@ struct SessionTranscriptStoreTests {
         let query = registry(serve: { read in
             reads.withLock { $0.append(read) }
             switch read {
-            case .sessionTranscript(id: Self.session, task: Self.task, before: nil): return ReadOutput(RawJSON(tail))
-            case .sessionTranscript(id: Self.session, task: Self.task, before: "before-location-2"): return ReadOutput(RawJSON(earlier))
-            case .sessionTranscript(id: Self.session, task: Self.task, before: "previous-thread"): return ReadOutput(RawJSON(prior))
-            case .sessionTranscriptChunk(id: Self.session, task: Self.task, more: "first"):
+            case .sessionTranscript(id: Self.session, task: Self.task, before: nil, machine: nil): return ReadOutput(RawJSON(tail))
+            case .sessionTranscript(id: Self.session, task: Self.task, before: "before-location-2", machine: nil): return ReadOutput(RawJSON(earlier))
+            case .sessionTranscript(id: Self.session, task: Self.task, before: "previous-thread", machine: nil): return ReadOutput(RawJSON(prior))
+            case .sessionTranscriptChunk(id: Self.session, task: Self.task, more: "first", machine: nil):
                 return ReadOutput(#"{"offset":4,"text":"🦊","total_bytes":9,"more":"second"}"#)
-            case .sessionTranscriptChunk(id: Self.session, task: Self.task, more: "second"):
+            case .sessionTranscriptChunk(id: Self.session, task: Self.task, more: "second", machine: nil):
                 return ReadOutput(#"{"offset":8,"text":"!","total_bytes":9,"more":null}"#)
             default: throw RegistryQueryError("Unexpected transcript read")
             }
@@ -369,10 +369,10 @@ struct SessionTranscriptStoreTests {
                 return reads.count
             }
             switch read {
-            case .sessionTranscript(id: Self.session, task: Self.task, before: nil):
+            case .sessionTranscript(id: Self.session, task: Self.task, before: nil, machine: nil):
                 return ReadOutput(RawJSON(count == 1 ? initial : replacement))
-            case .sessionTranscript(id: Self.session, task: Self.task, before: "invalid"),
-                 .sessionTranscriptChunk(id: Self.session, task: Self.task, more: "invalid"):
+            case .sessionTranscript(id: Self.session, task: Self.task, before: "invalid", machine: nil),
+                 .sessionTranscriptChunk(id: Self.session, task: Self.task, more: "invalid", machine: nil):
                 throw ServerError(code: "invalid", message: "cursor_expired", data: .null)
             default: throw RegistryQueryError("Unexpected transcript read")
             }
@@ -385,8 +385,8 @@ struct SessionTranscriptStoreTests {
         if chunk { await store.loadMore(key(2)) } else { await store.loadEarlier() }
         #expect(store.model.reading.current?.turns.flatMap(\.items).map(\.key) == [key(2, gen: "new")])
         #expect(reads.withLock { $0 } == [
-            .sessionTranscript(id: Self.session, task: Self.task, before: nil),
-            chunk ? .sessionTranscriptChunk(id: Self.session, task: Self.task, more: "invalid") : .sessionTranscript(id: Self.session, task: Self.task, before: "invalid"),
+            .sessionTranscript(id: Self.session, task: Self.task, before: nil, machine: nil),
+            chunk ? .sessionTranscriptChunk(id: Self.session, task: Self.task, more: "invalid") : .sessionTranscript(id: Self.session, task: Self.task, before: "invalid", machine: nil),
             .sessionTranscript(id: Self.session, task: Self.task, before: nil)
         ])
     }
@@ -473,7 +473,7 @@ struct SessionTranscriptStoreTests {
         let watched = Mutex<Set<String>>([])
         let query = registry(subscribe: { read in
             let (lines, output) = AsyncThrowingStream<Data, any Error>.makeStream()
-            guard case .steerGet(let id, let task) = read else {
+            guard case .steerGet(let id, let task, _) = read else {
                 return LineSubscription(lines: lines, checkpoint: { _ in }, cancel: { output.finish() }, unreadable: { nil })
             }
             #expect(task == Self.task)
@@ -540,9 +540,9 @@ struct SessionTranscriptStoreTests {
         #expect(store.model.submissions.first?.state == .saved(saved.chatReceipt(task: Self.task)))
 
         frames.yield(try frame(page(source: ["kind": "unreadable", "reason": "Provider unavailable", "facts": []],
-                                    session: .init(interactive: false, title: "Worker", skill: "implement", endedAt: 42,
+                                    session: .init(interactive: false, title: "Worker", skill: "implement", endedAt: UnixSeconds(rawValue: 42),
                                                    harness: nil, model: nil, modelSwitch: nil))))
-        try await eventually { store.model.session?.endedAt == 42 }
+        try await eventually { store.model.session?.endedAt?.rawValue == 42 }
         #expect(store.model.reading.value?.turns.first?.items.first?.key == key(1))
         store.model.draft = "Too late"
         #expect(!store.model.canSubmit)

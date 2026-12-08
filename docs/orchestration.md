@@ -320,8 +320,14 @@ checkpoint's addressee when it reads or answers the stop.
 Replies check `(run_step_id, generation)` atomically so two clients racing on
 the same checkpoint cannot advance the Run twice: one receives `accepted` and
 advances the cursor; the other receives `already_answered` with the winning
-answer (`answered_at`, `answered_value`, `answered_from` naming the Machine
-that answered, and `answered_by`).
+`answer` (`answered_at`, `answered_value`, `answered_from` naming the Machine
+that answered, and `answered_by`). In `run.get`, each `RunStep.stop` is typed
+(`{"kind": "checkpoint", ...}` or `{"kind": "external_wait", ...}`). In Run detail
+and `machine.state`, a `Checkpoint` carries `run_id`, `work_id`, and a nullable
+`answer`. Completing or abandoning Work
+closes any waiting stop (`Interrupted` in `lf run status`); reopening opens a
+fresh waiting step with a new `run_step_id`, so a delayed reply from before
+completion returns `conflict`.
 
 After `ship-review`, the conversation links to `.lf/scratch/ship-review.html`
 and explains what ships and what was left out. If the worker recommends
@@ -363,7 +369,7 @@ lf run ls LOO-12                          # Runs for one Work
 lf run status <run-id>                    # inspect a saved or live Run
 lf run pause LOO-12                       # hold the Run and keep the conversation open
 lf run pause --stop LOO-12                # stop the current Run so another can start
-lf run resume LOO-12                      # continue the standing Run (alias for `lf run LOO-12`)
+lf run resume LOO-12                      # continue the primary Run (alias for `lf run LOO-12`)
 ```
 
 ### Ephemeral Flows and primary Runs
@@ -400,9 +406,14 @@ never re-read `.lf/scratch/migrate-flow.yaml`. `lf run status <run-id> --json`
 (`run.get`) shows it as `{"kind": "ephemeral", "compiled": …}`. Reaching the end
 of an ephemeral Flow finishes the Run without completing the Work. A primary
 Run of a named Flow still requests Work completion when it reaches the end.
-Pass `--request-id` to retry admission and recover the same Run ID. A second
-answer for an already answered checkpoint returns `already_answered` with the
-winning answer.
+Pass `--request-id` to retry admission and recover the same Run ID (on the
+socket, `run.admit` carries `request_id` in the operation body with a `null`
+envelope `request_id` and selects Flows through `flow: {"kind": "named", ...} |
+{"kind": "inline", ...}`). Replaying a completed `request_id` after the Run was
+replaced or its Workspace retired returns the live `Ended` reading (with
+`workspace.ended_at` when retired) instead of `outcome_unknown`. A second answer
+for an already answered checkpoint returns `already_answered` with the winning
+answer.
 
 At most one live primary Run holds a Workspace at a time — including while
 waiting at a checkpoint or recovering after a carrier exit — until it ends,

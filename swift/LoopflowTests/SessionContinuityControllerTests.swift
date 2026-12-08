@@ -266,7 +266,7 @@ final class ContinuityMachine {
 
     private func operate(_ operation: ServerOperation) async throws -> RawJSON {
         switch operation {
-        case .sessionDraftSet(let id, let task, let seat, let text):
+        case .sessionDraftSet(let id, let task, let seat, let text, _):
             #expect(id == session && task == route)
             try #require(holder == nil || holder == seat)
             saves.append(text)
@@ -277,7 +277,7 @@ final class ContinuityMachine {
             let response = RawJSON(try JSONSerialization.data(withJSONObject: body()))
             if let saveGate { for await _ in saveGate {} }
             return response
-        case .sessionDraftClaim(let id, let task, let seat):
+        case .sessionDraftClaim(let id, let task, let seat, _):
             #expect(id == session && task == route)
             _ = try #require(holder)
             claims.append(seat)
@@ -292,7 +292,7 @@ final class ContinuityMachine {
                 throw RegistryQueryError("Reply lost")
             }
             return RawJSON(try JSONSerialization.data(withJSONObject: ["text": draft, "continuity": body()]))
-        case .sessionReadingHandoff(let id, let task, let seat, let key):
+        case .sessionReadingHandoff(let id, let task, let seat, let key, _):
             #expect(id == session && task == route)
             handoffSeat = seat
             handoffKey = key

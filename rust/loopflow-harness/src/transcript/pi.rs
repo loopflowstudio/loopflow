@@ -61,7 +61,7 @@ pub(super) fn normalize<'a>(rows: impl Iterator<Item = Row<'a>>, mut turns: Turn
                     }
                 }
                 let usage = &message["usage"];
-                let count = |key: &str| usage[key].as_u64().unwrap_or(0);
+                let count = |key: &str| usage[key].as_u64();
                 let turn = calls.add(
                     &mut turns,
                     "pi",

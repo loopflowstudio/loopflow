@@ -1173,7 +1173,7 @@ fn repeated_status_of_merged_task_never_completes_work() {
         rusqlite::Connection::open(home.path().join("loopflow.db")).expect("open test registry");
     let moves = || -> Option<String> {
         conn.query_row(
-            "SELECT json_object('step',step,'run',lf_process_id,'at',updated_at) FROM standing_runs WHERE task_id=?1",
+            "SELECT json_object('step',step,'run',lf_process_id,'at',updated_at) FROM primary_runs WHERE task_id=?1",
             [task.task.id.as_str()],
             |row| row.get(0),
         )

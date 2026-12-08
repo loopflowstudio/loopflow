@@ -36,8 +36,8 @@ actor AtlasSnapshotCache {
     func saveMachines(_ machines: [String: AtlasMachine]) throws {
         try update { snapshot in
             snapshot.machines = machines.compactMapValues { machine in
-                guard machine.state != nil || machine.ready != nil else { return nil }
-                return AtlasMachine(state: machine.state, ready: machine.ready)
+                guard machine.state != nil else { return nil }
+                return AtlasMachine(label: machine.label, state: machine.state)
             }
         }
     }
@@ -63,12 +63,12 @@ actor AtlasSnapshotCache {
 struct AtlasMachine: Codable, Equatable, Sendable {
     enum Reach: Equatable, Sendable {
         case live
-        case cached(at: Int64?)
-        case unreachable(lastSeenAt: Int64?, reason: String)
+        case cached(at: UnixSeconds?)
+        case unreachable(lastSeenAt: UnixSeconds?, reason: String)
 
         var isLive: Bool { self == .live }
 
-        func freshness(observedAt: Int64?) -> String {
+        func freshness(observedAt: UnixSeconds?) -> String {
             switch self {
             case .live: "live"
             case .cached(let at): (at ?? observedAt).map(atlasAsOf) ?? "awaiting report"
@@ -78,7 +78,7 @@ struct AtlasMachine: Codable, Equatable, Sendable {
             }
         }
 
-        func cachedAt(observedAt: Int64) -> Int64? {
+        func cachedAt(observedAt: UnixSeconds) -> UnixSeconds? {
             switch self {
             case .live: nil
             case .cached(let at): at ?? observedAt
@@ -87,35 +87,29 @@ struct AtlasMachine: Codable, Equatable, Sendable {
         }
     }
 
+    let label: String
     var state: MachineState?
-    var ready: ReadyList?
     var stateReach: Reach = .cached(at: nil)
-    var readyReach: Reach = .cached(at: nil)
-    var reference: MachineRef?
-    var machine: MachineRef? { reference ?? state?.machine ?? ready?.machine }
 
-    // Preserve the existing disk format and restore every reading as cached.
-    private enum CodingKeys: String, CodingKey { case state, ready }
+    private enum CodingKeys: String, CodingKey { case label, state }
 
-    static func reference<Value>(in row: Remote<Value>, body: KeyPath<Value, MachineRef>) -> MachineRef {
-        switch row {
-        case .live(let value), .cached(_, let value): value[keyPath: body]
-        case .unreachable(let machine, _, _): machine
+    init(_ row: MachineReading<MachineState>, holding state: MachineState?) {
+        label = row.label
+        switch row.reading {
+        case .live(let value):
+            self.state = value
+            stateReach = .live
+        case .cached(let at, let value):
+            self.state = value
+            stateReach = .cached(at: at)
+        case .unreachable(let lastSeenAt, let reason):
+            self.state = state
+            stateReach = .unreachable(lastSeenAt: lastSeenAt, reason: reason)
         }
     }
 
-    mutating func apply<Value>(_ row: Remote<Value>, to body: WritableKeyPath<Self, Value?>,
-                              reach: WritableKeyPath<Self, Reach>, reference: MachineRef) {
-        self.reference = reference
-        switch row {
-        case .live(let value):
-            self[keyPath: body] = value
-            self[keyPath: reach] = .live
-        case .cached(let at, let value):
-            self[keyPath: body] = value
-            self[keyPath: reach] = .cached(at: at)
-        case .unreachable(_, let lastSeenAt, let reason):
-            self[keyPath: reach] = .unreachable(lastSeenAt: lastSeenAt, reason: reason)
-        }
+    init(label: String, state: MachineState?) {
+        self.label = label
+        self.state = state
     }
 }

@@ -14,9 +14,9 @@ use loopflow::server::wire::Operation;
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::machine::client::Connection;
 use loopflow_model::contract::{
-    CheckpointParty, CheckpointReplyRequest, CheckpointReplyResult, FlowSource, MachineState,
-    ReadyItemKind, ReadyList, Run, RunAdmitRequest, RunAdmitResult, RunState, RunStepState,
-    WorkState, WorkspaceList,
+    CheckpointParty, CheckpointReplyRequest, CheckpointReplyResult, FlowSelector, FlowSource,
+    MachineState, Run, RunAdmitRequest, RunAdmitResult, RunState, RunStepState, Stop,
+    WorkExecution, WorkExecutionStatus, WorkspaceList,
 };
 use loopflow_model::id::{LfSessionId, RunId, RunStepId, WorkId};
 use loopflow_test_support::{MachineServer, TestRepo};
@@ -76,7 +76,7 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
     let waiting = |step: &str| -> (RunStepId, u64) {
         wait_for(|| {
             db.query_row(
-                "SELECT s.id,s.stop_generation FROM run_steps s JOIN standing_runs r USING(run_id)
+                "SELECT s.id,s.stop_generation FROM run_steps s JOIN primary_runs r USING(run_id)
                  WHERE r.task_id=?1 AND r.step=?2 AND s.stop_kind='checkpoint'
                    AND s.ended_at IS NULL",
                 [work.as_str(), step],
@@ -89,7 +89,7 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
     let (stop, generation) = waiting("review");
     let run_id: String = db
         .query_row(
-            "SELECT run_id FROM standing_runs WHERE task_id=?1",
+            "SELECT run_id FROM primary_runs WHERE task_id=?1",
             [work.as_str()],
             |r| r.get(0),
         )
@@ -101,8 +101,9 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
             directory: path.to_owned(),
             request_id: "req-2".into(),
             work: work.clone(),
-            graph: Some("proof".into()),
-            flow: None,
+            flow: Some(FlowSelector::Named {
+                name: "proof".into(),
+            }),
             from: None,
             agent: None,
             approve: false,
@@ -137,22 +138,19 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
     let mut first = Connection::open().unwrap();
     // The Work has no open parent, so its checkpoint waits for the person.
     let ready = |connection: &mut Connection| -> Vec<(String, RunStepId, CheckpointParty)> {
-        let list: ReadyList = serde_json::from_value(
-            connection
-                .request(Operation::Read(Read::ReadyList))
-                .unwrap()
-                .result,
-        )
-        .unwrap();
-        list.items
+        let state: MachineState =
+            serde_json::from_value(connection.query(ready_state()).unwrap().result).unwrap();
+        state
+            .works
             .into_iter()
-            .filter_map(|item| match item.kind {
-                ReadyItemKind::Checkpoint { checkpoint } => Some((
-                    item.work_id?.as_str().to_owned(),
-                    checkpoint.run_step_id,
-                    checkpoint.addressee,
-                )),
-                _ => None,
+            .flat_map(|work| {
+                work.checkpoints.into_iter().map(move |checkpoint| {
+                    (
+                        work.work_id.to_string(),
+                        checkpoint.run_step_id,
+                        checkpoint.addressee,
+                    )
+                })
             })
             .collect()
     };
@@ -218,7 +216,7 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
     );
     assert_eq!(
         db.query_row(
-            "SELECT run_id FROM standing_runs WHERE task_id=?1",
+            "SELECT run_id FROM primary_runs WHERE task_id=?1",
             [work.as_str()],
             |r| r.get::<_, String>(0),
         )
@@ -229,14 +227,15 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
     let run: Run = serde_json::from_value(
         first
             .request(Operation::Read(Read::RunGet {
-                run_id: RunId::from_raw(run_id.as_str()),
+                run: RunId::from_raw(run_id.as_str()),
+                machine: None,
             }))
             .unwrap()
             .result,
     )
     .unwrap();
-    assert_eq!(run.position.state, RunState::Waiting);
-    assert_eq!(run.position.current_step_id.as_ref(), Some(&next));
+    assert_eq!(run.status.state, RunState::Waiting);
+    assert_eq!(run.status.current_step_id.as_ref(), Some(&next));
     assert_eq!(
         run.flow,
         FlowSource::Named {
@@ -247,11 +246,15 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
         .steps
         .iter()
         .filter_map(|step| {
-            let stop = step.stop.as_ref()?;
+            let Stop::Checkpoint(stop) = step.stop.as_ref()? else {
+                return None;
+            };
             Some((
                 step.name.as_str(),
                 step.state,
-                stop.answered_value.as_deref(),
+                stop.answer
+                    .as_ref()
+                    .map(|answer| answer.answered_value.as_str()),
             ))
         })
         .collect();
@@ -265,7 +268,8 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
     );
     let missing = first
         .request(Operation::Read(Read::RunGet {
-            run_id: RunId::from_raw("run_ffffffffffffffffffffffffffffffff"),
+            run: RunId::from_raw("run_ffffffffffffffffffffffffffffffff"),
+            machine: None,
         }))
         .unwrap_err();
     assert_eq!(
@@ -291,24 +295,24 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
         "one admitted attempt and one advanced by the winner"
     );
 
-    let mut open = |open: bool| -> Option<i64> {
+    let mut open = |watching: bool| -> WorkExecution {
         serde_json::from_value(
             first
                 .request(Operation::Write(Write::WorkOpen {
                     directory: path.to_owned(),
                     work: WorkId::parse(&work).unwrap(),
-                    open,
+                    watching,
                 }))
                 .unwrap()
                 .result,
         )
         .unwrap()
     };
-    let state = || -> WorkState {
+    let state = || -> WorkExecution {
         let state: MachineState = serde_json::from_value(
             Connection::open()
                 .unwrap()
-                .request(Operation::Read(Read::MachineStateGet))
+                .request(Operation::Read(machine_state()))
                 .unwrap()
                 .result,
         )
@@ -320,15 +324,13 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
             .expect("a Work with a live Run is on its Machine")
     };
     let closed = state();
-    assert!(!closed.open);
-    let opened = open(true).expect("open Work answers when it opened");
-    assert_eq!(
-        open(true),
-        Some(opened),
-        "opening again keeps the first time"
-    );
+    assert!(!closed.watching);
+    let opened = open(true);
+    assert!(opened.watching);
+    assert_eq!(opened.status, WorkExecutionStatus::Ready);
+    assert_eq!(open(true), opened);
     let shown = state();
-    assert!(shown.open, "machine.state shows the Work open");
+    assert!(shown.watching, "machine.state shows the Work open");
     let primary = shown.primary_run.expect("the Work's primary Run");
     assert_eq!(
         (
@@ -353,8 +355,8 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
         workspace.primary_run_id.as_ref().map(RunId::as_str),
         Some(run_id.as_str())
     );
-    assert_eq!(open(false), None);
-    assert!(!state().open, "closing is the same one fact");
+    assert!(!open(false).watching);
+    assert!(!state().watching, "closing is the same one fact");
 }
 
 #[test]
@@ -404,18 +406,17 @@ fn run_cli_freezes_a_local_flow_file_and_answers_its_checkpoint_once() {
     assert_eq!(admit(yaml).run_id, admitted.run_id);
 
     let checkpoint = wait_for(|| {
-        let ready: ReadyList = serde_json::from_value(
-            json_cli(path, &home, &["machine", "ready", "--json"])[0]["value"].take(),
+        let ready: MachineState = serde_json::from_value(
+            json_cli(path, &home, &["machine", "ready", "--json"])[0]["reading"]["value"].take(),
         )
         .unwrap();
-        ready.items.into_iter().find_map(|item| match item.kind {
-            ReadyItemKind::Checkpoint { checkpoint }
-                if item.work_id.as_ref() == Some(&admitted.work_id) =>
-            {
-                Some(checkpoint)
-            }
-            _ => None,
-        })
+        ready
+            .works
+            .into_iter()
+            .find(|work| work.work_id == admitted.work_id)?
+            .checkpoints
+            .into_iter()
+            .find(|stop| stop.addressee == CheckpointParty::Person)
     });
     let cli_workspaces: WorkspaceList =
         serde_json::from_value(json_cli(path, &home, &["ws", "ls", "--json"])).unwrap();
@@ -441,10 +442,10 @@ fn run_cli_freezes_a_local_flow_file_and_answers_its_checkpoint_once() {
         serde_json::from_value(json_cli(path, &home, &["run", "status", run_id, "--json"])).unwrap()
     };
     let check_listing = |run: &Run| {
-        assert_eq!(run.position.id, admitted.run_id);
+        assert_eq!(run.status.id, admitted.run_id);
         let expected = serde_json::json!([{
             "run_id": run_id,
-            "state": run.position.state,
+            "state": run.status.state,
             "sentence": run.sentence,
         }]);
         for args in [&["run", "ls", "--json"][..], &["run", "ls", work, "--json"]] {
@@ -455,7 +456,7 @@ fn run_cli_freezes_a_local_flow_file_and_answers_its_checkpoint_once() {
         assert_eq!(list.trim_end(), format!("{run_id}  {}", run.sentence));
     };
     let waiting = status();
-    assert_eq!(waiting.position.state, RunState::Waiting);
+    assert_eq!(waiting.status.state, RunState::Waiting);
     check_listing(&waiting);
 
     let inventory = json_cli(path, &home, &["work", "ls", "--state", "active", "--json"]);
@@ -467,7 +468,7 @@ fn run_cli_freezes_a_local_flow_file_and_answers_its_checkpoint_once() {
         .iter()
         .find(|row| row["task"]["id"] == id)
         .expect("the waiting Run is active in its Work inventory");
-    let execution = state[0]["value"]["works"]
+    let execution = state[0]["reading"]["value"]["works"]
         .as_array()
         .unwrap()
         .iter()
@@ -511,7 +512,7 @@ fn run_cli_freezes_a_local_flow_file_and_answers_its_checkpoint_once() {
     );
     let ended = wait_for(|| {
         let run = status();
-        (run.position.state == RunState::Ended).then_some(run)
+        (run.status.state == RunState::Ended).then_some(run)
     });
     check_listing(&ended);
     work_detail(checkout);
@@ -557,18 +558,17 @@ fn a_final_checkpoint_only_completes_work_for_a_named_flow() {
         }
         let admitted = json_cli(path, home, &args);
         let ready = wait_for(|| {
-            let ready: ReadyList = serde_json::from_value(
-                json_cli(path, home, &["machine", "ready", "--json"])[0]["value"].take(),
+            let ready: MachineState = serde_json::from_value(
+                json_cli(path, home, &["machine", "ready", "--json"])[0]["reading"]["value"].take(),
             )
             .unwrap();
-            ready.items.into_iter().find_map(|item| match item.kind {
-                ReadyItemKind::Checkpoint { checkpoint }
-                    if item.work_id.as_ref().is_some_and(|id| id.as_str() == work) =>
-                {
-                    Some(checkpoint)
-                }
-                _ => None,
-            })
+            ready
+                .works
+                .into_iter()
+                .find(|entry| entry.work_id.as_str() == work)?
+                .checkpoints
+                .into_iter()
+                .find(|stop| stop.addressee == CheckpointParty::Person)
         });
         let reply = json_cli(
             path,
@@ -586,7 +586,7 @@ fn a_final_checkpoint_only_completes_work_for_a_named_flow() {
         assert_eq!(reply["kind"], "accepted");
         let run_id = admitted["run_id"].as_str().unwrap();
         let run = json_cli(path, home, &["run", "status", run_id, "--json"]);
-        assert_eq!(run["position"]["state"], "ended");
+        assert_eq!(run["status"]["state"], "ended");
         // A named Flow's completion request is durable even if its tracker
         // has not settled it yet. Ending the draft must not file that request.
         let db = rusqlite::Connection::open(home.join("loopflow.db")).unwrap();
@@ -621,28 +621,20 @@ fn a_checkpoint_free_ephemeral_flow_runs_to_ended() {
     let work = created["task"]["id"].as_str().unwrap().to_owned();
     let _server = Server::start(path, &home);
     let mut connection = Connection::open().unwrap();
-    let admit = |graph: Option<&str>, flow: &str| {
+    let admit = |yaml: &str| {
         Operation::Write(Write::RunAdmit(RunAdmitRequest {
             directory: path.to_owned(),
             request_id: "flow-1".into(),
             work: work.clone(),
-            graph: graph.map(str::to_owned),
-            flow: Some(flow.into()),
+            flow: Some(FlowSelector::Inline { yaml: yaml.into() }),
             from: None,
             agent: None,
             approve: false,
         }))
     };
-    let both = connection
-        .request(admit(Some("proof"), "- cmd: graph show proof\n"))
-        .unwrap_err();
-    assert_eq!(
-        both.downcast_ref::<Error>().expect("typed refusal").code,
-        ErrorCode::Invalid
-    );
     let admitted: loopflow_model::contract::RunAdmitResult = serde_json::from_value(
         connection
-            .request(admit(None, "- cmd: graph show proof\n"))
+            .request(admit("- cmd: graph show proof\n"))
             .unwrap()
             .result,
     )
@@ -651,13 +643,14 @@ fn a_checkpoint_free_ephemeral_flow_runs_to_ended() {
         let run: Run = serde_json::from_value(
             connection
                 .request(Operation::Read(Read::RunGet {
-                    run_id: admitted.run_id.clone(),
+                    run: admitted.run_id.clone(),
+                    machine: None,
                 }))
                 .unwrap()
                 .result,
         )
         .unwrap();
-        (run.position.state == RunState::Ended).then_some(run)
+        (run.status.state == RunState::Ended).then_some(run)
     });
     let FlowSource::Ephemeral { compiled } = &run.flow else {
         panic!("the Run shows its frozen ephemeral Flow: {:?}", run.flow);
@@ -675,7 +668,7 @@ fn a_checkpoint_free_ephemeral_flow_runs_to_ended() {
 }
 
 /// Demo step 2's routing: a closed child's checkpoint is its open parent's
-/// Session's to answer and stays off `ready.list`; once the person opens the
+/// Session's to answer and stays off the Ready filter; once the person opens the
 /// child, the next checkpoint is theirs and the parent's reply is refused.
 #[test]
 fn a_closed_childs_checkpoint_is_its_open_parent_sessions_until_opened() {
@@ -720,12 +713,12 @@ fn a_closed_childs_checkpoint_is_its_open_parent_sessions_until_opened() {
 
     let _server = Server::start(path, &home);
     let mut connection = Connection::open().unwrap();
-    let mut open = |work: &str, open: bool| {
+    let mut open = |work: &str, watching: bool| {
         connection
             .request(Operation::Write(Write::WorkOpen {
                 directory: path.to_owned(),
                 work: WorkId::parse(work).unwrap(),
-                open,
+                watching,
             }))
             .unwrap();
     };
@@ -746,7 +739,7 @@ fn a_closed_childs_checkpoint_is_its_open_parent_sessions_until_opened() {
     let waiting = |step: &str| -> (RunStepId, u64) {
         wait_for(|| {
             db.query_row(
-                "SELECT s.id,s.stop_generation FROM run_steps s JOIN standing_runs r USING(run_id)
+                "SELECT s.id,s.stop_generation FROM run_steps s JOIN primary_runs r USING(run_id)
                  WHERE r.task_id=?1 AND r.step=?2 AND s.stop_kind='checkpoint'
                    AND s.ended_at IS NULL",
                 [child.as_str(), step],
@@ -771,20 +764,19 @@ fn a_closed_childs_checkpoint_is_its_open_parent_sessions_until_opened() {
         }))
     };
     let ready = || -> Vec<RunStepId> {
-        let list: ReadyList =
-            serde_json::from_value(request(Operation::Read(Read::ReadyList)).unwrap()).unwrap();
-        list.items
+        let state: MachineState =
+            serde_json::from_value(request(Operation::Read(ready_state())).unwrap()).unwrap();
+        state
+            .works
             .into_iter()
-            .filter_map(|item| match item.kind {
-                ReadyItemKind::Checkpoint { checkpoint } => Some(checkpoint.run_step_id),
-                _ => None,
-            })
+            .flat_map(|work| work.checkpoints)
+            .filter(|stop| stop.addressee == CheckpointParty::Person)
+            .map(|stop| stop.run_step_id)
             .collect()
     };
-    let child_state = || -> WorkState {
+    let child_state = || -> WorkExecution {
         let state: MachineState =
-            serde_json::from_value(request(Operation::Read(Read::MachineStateGet)).unwrap())
-                .unwrap();
+            serde_json::from_value(request(Operation::Read(machine_state())).unwrap()).unwrap();
         state
             .works
             .into_iter()
@@ -794,7 +786,7 @@ fn a_closed_childs_checkpoint_is_its_open_parent_sessions_until_opened() {
 
     let review = waiting("review");
     let state = child_state();
-    assert!(!state.open);
+    assert!(!state.watching);
     assert_eq!(
         state
             .checkpoints
@@ -818,28 +810,28 @@ fn a_closed_childs_checkpoint_is_its_open_parent_sessions_until_opened() {
     let second = waiting("second");
     // Subscribers learn of the opening without asking again.
     let mut watcher = Connection::open().unwrap();
-    let ready_feed = watcher.subscribe(Read::ReadyList, None).unwrap();
-    let state_feed = watcher.subscribe(Read::MachineStateGet, None).unwrap();
+    let ready_feed = watcher.subscribe(ready_state(), None).unwrap();
+    let state_feed = watcher.subscribe(machine_state(), None).unwrap();
     let mut next =
         |feed: &str| watcher.reading(feed).unwrap().expect("a live feed")["body"].clone();
-    assert_eq!(next(&ready_feed)["items"], serde_json::json!([]));
+    assert_eq!(next(&ready_feed)["works"], serde_json::json!([]));
     next(&state_feed);
     open(&child, true);
-    let opened: ReadyList = serde_json::from_value(next(&ready_feed)).unwrap();
+    let opened: MachineState = serde_json::from_value(next(&ready_feed)).unwrap();
     assert!(
-        matches!(&opened.items[..], [item] if matches!(&item.kind,
-            ReadyItemKind::Checkpoint { checkpoint } if checkpoint.run_step_id == second.0)),
-        "ready.list --subscribe delivers the opened child's checkpoint: {opened:?}"
+        matches!(&opened.works[..], [work] if work.watching && work.status == WorkExecutionStatus::Ready
+            && work.checkpoints.iter().any(|checkpoint| checkpoint.run_step_id == second.0)),
+        "the filtered feed delivers the watched child's checkpoint: {opened:?}"
     );
     let state: MachineState = serde_json::from_value(next(&state_feed)).unwrap();
     assert!(
         state
             .works
             .iter()
-            .any(|work| work.work_id.as_str() == child && work.open),
+            .any(|work| work.work_id.as_str() == child && work.watching),
         "machine.state --subscribe delivers the opening"
     );
-    assert!(child_state().open);
+    assert!(child_state().watching);
     assert_eq!(
         ready().as_slice(),
         std::slice::from_ref(&second.0),
@@ -1102,14 +1094,14 @@ exec {lf} server connect
         ],
     );
     let one = |connection: &mut Connection, read| connection.query(read).unwrap().result;
-    let has_waiting = |body: &Value| body["items"][0]["work_id"] == work;
+    let has_waiting = |body: &Value| body["works"][0]["work_id"] == work;
     let mut direct = Connection::open_peer(&peer, None).unwrap();
     let ready = wait_for(|| {
-        let ready = one(&mut direct, Read::ReadyList);
+        let ready = one(&mut direct, ready_state());
         has_waiting(&ready).then_some(ready)
     });
     share_plan(&mini_store.sqlite, &store.sqlite, &mini_id);
-    let checkpoint = &ready["items"][0]["kind"]["checkpoint"];
+    let checkpoint = &ready["works"][0]["checkpoints"][0];
     let reply = CheckpointReplyRequest {
         run_step_id: serde_json::from_value(checkpoint["run_step_id"].clone()).unwrap(),
         generation: checkpoint["generation"].as_u64().unwrap(),
@@ -1127,6 +1119,7 @@ exec {lf} server connect
         target: loopflow_model::contract::SteerTarget::Work {
             work_id: work_id.clone(),
         },
+        machine: None,
     };
     let sender = Sender {
         selection: Selection::capture(repo, None).unwrap(),
@@ -1139,10 +1132,11 @@ exec {lf} server connect
         error.message
     };
     assert_eq!(
-        one(&mut direct, Read::MachineStateGet)["machine"]["id"],
+        direct.welcome().machine.as_ref().unwrap()["id"],
         mini_id.as_str()
     );
-    for read in [Read::MachinesReady, Read::MachinesState] {
+    assert!(one(&mut direct, machine_state()).get("machine").is_none());
+    for read in [machines_ready(), machines_state()] {
         for failure in [
             direct.query(&read).unwrap_err(),
             direct.subscribe(&read, None).unwrap_err(),
@@ -1159,11 +1153,11 @@ exec {lf} server connect
     viewer
         .set_read_timeout(Some(Duration::from_secs(12)))
         .unwrap();
-    let initial = one(&mut viewer, Read::MachinesReady);
+    let initial = one(&mut viewer, machines_ready());
     assert_eq!(initial.as_array().unwrap().len(), 2, "{initial}");
-    assert_eq!(initial[0]["value"]["machine"]["id"], laptop_id.as_str());
-    assert_eq!(initial[1]["value"]["machine"]["label"], "Studio Mini");
-    assert!(has_waiting(&initial[1]["value"]));
+    assert_eq!(initial[0]["machine"], laptop_id.as_str());
+    assert_eq!(initial[1]["label"], "Studio Mini");
+    assert!(has_waiting(&initial[1]["reading"]["value"]));
     assert_eq!(
         viewer.query(preview()).unwrap().result,
         Connection::open_on(&peer, sender.clone(), None)
@@ -1192,40 +1186,44 @@ exec {lf} server connect
         &laptop,
         &["machine", "state", "--json", "--subscribe"],
     );
-    assert_eq!(cli["body"][0]["kind"], "live");
-    let waiting =
-        |entry: &Value| entry["value"]["works"][0]["checkpoints"][0]["question"] == "review";
+    assert_eq!(cli["body"][0]["reading"]["kind"], "live");
+    let waiting = |entry: &Value| {
+        entry["reading"]["value"]["works"][0]["checkpoints"][0]["question"] == "review"
+    };
 
-    let ready_feed = viewer.subscribe(Read::MachinesReady, None).unwrap();
-    let state_feed = viewer.subscribe(Read::MachinesState, None).unwrap();
+    let ready_feed = viewer.subscribe(machines_ready(), None).unwrap();
+    let state_feed = viewer.subscribe(machines_state(), None).unwrap();
     let mut selected = Connection::open().unwrap();
     let selection = selected
-        .subscribe(Read::MachinesReady, Some(vec!["kind".into()]))
+        .subscribe(machines_ready(), Some(vec!["reading.kind".into()]))
         .unwrap();
     assert_eq!(
         selected.reading(&selection).unwrap().unwrap()["body"][0],
-        serde_json::json!({"kind":"live"})
+        serde_json::json!({"reading":{"kind":"live"}})
     );
     let next = |connection: &mut Connection, feed: &str, kind: &str| loop {
         let frame = connection.reading(feed).unwrap().unwrap();
-        if frame["body"][1]["kind"] == kind {
+        if frame["body"][1]["reading"]["kind"] == kind {
             break frame["body"][1].clone();
         }
     };
     let ready = next(&mut viewer, &ready_feed, "live");
     let state = next(&mut viewer, &state_feed, "live");
-    assert!(has_waiting(&ready["value"]) && waiting(&state));
+    assert!(has_waiting(&ready["reading"]["value"]) && waiting(&state));
 
     fs::write(homes.join("down"), "").unwrap();
     drop(mini_server);
     let cached = next(&mut viewer, &ready_feed, "cached");
-    assert_eq!(cached["value"], ready["value"]);
-    assert_eq!(cached["at"], ready["value"]["observed_at"]);
+    assert_eq!(cached["reading"]["value"], ready["reading"]["value"]);
     assert_eq!(
-        next(&mut viewer, &state_feed, "cached")["value"],
-        state["value"]
+        cached["reading"]["at"],
+        ready["reading"]["value"]["observed_at"]
     );
-    assert_eq!(one(&mut viewer, Read::MachinesReady)[1], cached);
+    assert_eq!(
+        next(&mut viewer, &state_feed, "cached")["reading"]["value"],
+        state["reading"]["value"]
+    );
+    assert_eq!(one(&mut viewer, machines_ready())[1], cached);
     let unavailable = refusal(
         viewer
             .request_with_id(reply_here(), "cached-reply")
@@ -1240,19 +1238,21 @@ exec {lf} server connect
 
     let mut fresh = Connection::open().unwrap();
     let gone = wait_for(|| {
-        let view = one(&mut fresh, Read::MachinesReady);
-        (view[1]["kind"] == "unreachable").then(|| view[1].clone())
+        let view = one(&mut fresh, machines_ready());
+        (view[1]["reading"]["kind"] == "unreachable").then(|| view[1].clone())
     });
-    assert_eq!(gone["machine"]["id"], mini_id.as_str());
-    assert!(gone["last_seen_at"].is_i64());
+    assert_eq!(gone["machine"], mini_id.as_str());
+    assert!(gone["reading"]["last_seen_at"].is_i64());
     fresh
         .set_read_timeout(Some(Duration::from_secs(12)))
         .unwrap();
-    let feed = fresh.subscribe(Read::MachinesReady, None).unwrap();
+    let feed = fresh.subscribe(machines_ready(), None).unwrap();
     next(&mut fresh, &feed, "unreachable");
     let _mini_server = MachineServer::start(lf, &mini);
     fs::remove_file(homes.join("down")).unwrap();
-    assert!(has_waiting(&next(&mut fresh, &feed, "live")["value"]));
+    assert!(has_waiting(
+        &next(&mut fresh, &feed, "live")["reading"]["value"]
+    ));
 
     // A silent SSH pipe and a pipe whose stdout closes before the process
     // exits both consume the same deadline, in parallel.
@@ -1269,36 +1269,31 @@ exec {lf} server connect
         }
     }
     let began = Instant::now();
-    let state_feed = fresh.subscribe(Read::MachinesState, None).unwrap();
+    let state_feed = fresh.subscribe(machines_state(), None).unwrap();
     let first = fresh.reading(&state_feed).unwrap().unwrap();
     assert!(began.elapsed() < Duration::from_secs(2), "{first}");
-    assert_eq!(first["body"][0]["kind"], "live");
+    assert_eq!(first["body"][0]["reading"]["kind"], "live");
     assert!(first["body"]
         .as_array()
         .unwrap()
         .iter()
-        .any(|entry| entry["reason"] == "Connecting…"));
+        .any(|entry| entry["reading"]["reason"] == "Connecting…"));
 
     let began = Instant::now();
-    let all = one(&mut fresh, Read::MachinesReady);
+    let all = one(&mut fresh, machines_ready());
     assert!(began.elapsed() < Duration::from_secs(4), "{all}");
-    assert_eq!(all[0]["kind"], "live");
+    assert_eq!(all[0]["reading"]["kind"], "live");
     let all_readings = all.as_array().unwrap();
     assert_eq!(all_readings.len(), 4);
     let peers: Vec<_> = all_readings[1..]
         .iter()
-        .map(|entry| {
-            entry["machine"]["id"]
-                .as_str()
-                .or_else(|| entry["value"]["machine"]["id"].as_str())
-                .unwrap()
-        })
+        .map(|entry| entry["machine"].as_str().unwrap())
         .collect();
     assert!(peers.windows(2).all(|ids| ids[0] < ids[1]), "{all}");
     assert_eq!(
         all_readings
             .iter()
-            .filter(|entry| entry["kind"] == "unreachable")
+            .filter(|entry| entry["reading"]["kind"] == "unreachable")
             .count(),
         2,
         "{all}"
@@ -1331,7 +1326,7 @@ exec {lf} server connect
         .as_array()
         .unwrap()
         .iter()
-        .any(|entry| has_waiting(&entry["value"])));
+        .any(|entry| has_waiting(&entry["reading"]["value"])));
 
     let _laptop_server = MachineServer::start_with_path(lf, &laptop, &path);
     let mut viewer = Connection::open().unwrap();
@@ -1339,18 +1334,19 @@ exec {lf} server connect
     let open = Write::WorkOpen {
         directory: repo.to_owned(),
         work: work_id.clone(),
-        open: true,
+        watching: true,
     };
     let opened = viewer.request(&open).unwrap().result;
-    assert!(opened.is_i64());
+    assert_eq!(opened["watching"], true);
+    assert_eq!(opened["status"], "ready");
     assert_eq!(viewer.request(&open).unwrap().result, opened);
     assert_eq!(
-        one(&mut peer_connection, Read::MachineStateGet)["works"][0]["open"],
+        one(&mut peer_connection, machine_state())["works"][0]["watching"],
         true
     );
     laptop_cli(&["work", "close", work]);
     assert_eq!(
-        one(&mut peer_connection, Read::MachineStateGet)["works"][0]["open"],
+        one(&mut peer_connection, machine_state())["works"][0]["watching"],
         false
     );
 
@@ -1399,8 +1395,8 @@ exec {lf} server connect
         CheckpointReplyResult::AlreadyAnswered { answer }
     );
     let next = wait_for(|| {
-        let ready = one(&mut peer_connection, Read::ReadyList);
-        let checkpoint = &ready["items"][0]["kind"]["checkpoint"];
+        let ready = one(&mut peer_connection, ready_state());
+        let checkpoint = &ready["works"][0]["checkpoints"][0];
         (checkpoint["question"] == "verify").then(|| checkpoint.clone())
     });
     let local = std::process::Command::new(lf)
@@ -1430,4 +1426,83 @@ exec {lf} server connect
     );
     let local: Value = serde_json::from_slice(&local.stdout).unwrap();
     assert_eq!(local["answer"]["answered_from"], mini_id.as_str());
+}
+
+#[test]
+fn a_provider_wait_expires_on_the_shared_machine_feed_without_a_write() {
+    let home = tempfile::tempdir().unwrap();
+    let _env = support::EnvGuard::with_home(&[], Some(home.path()));
+    let home = home.path().canonicalize().unwrap();
+    std::env::set_var("LF_HOME", &home);
+    support::seed_store(&home);
+    let repo = TestRepo::new();
+    let path = repo.path();
+    let _server = Server::start(path, &home);
+    let created = json_cli(path, &home, &["work", "create", "Provider wait", "--json"]);
+    let work = created["task"]["id"].as_str().unwrap();
+    json_cli(
+        path,
+        &home,
+        &[
+            "run",
+            work,
+            "--flow",
+            "- cmd: help work\n- checkpoint: review\n- checkpoint: second\n",
+            "--json",
+        ],
+    );
+
+    let mut viewer = Connection::open().unwrap();
+    viewer
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    wait_for(|| {
+        let reading = viewer.query(machines_ready()).unwrap().result;
+        (reading[0]["reading"]["value"]["works"][0]["work_id"] == work).then_some(())
+    });
+    let db = rusqlite::Connection::open(home.join("loopflow.db")).unwrap();
+    let step: String = db
+        .query_row(
+            "SELECT s.lf_process_id FROM run_steps s JOIN runs r USING(run_id)
+         WHERE r.task_id=?1 AND s.lf_process_id IS NOT NULL ORDER BY s.seq LIMIT 1",
+            [work],
+            |row| row.get(0),
+        )
+        .unwrap();
+    db.execute(
+        "INSERT INTO agent_limit_recoveries(lf_process_id,provider,reason,retry_at,agent,updated_at)
+         VALUES(?1,'claude','test provider wait',unixepoch()+4,NULL,unixepoch())",
+        [step],
+    ).unwrap();
+
+    let ready = viewer.subscribe(machines_ready(), None).unwrap();
+    let state = viewer.subscribe(machines_state(), None).unwrap();
+    let limit = |frame: &Value| frame["body"][0]["reading"]["value"]["provider_limits"].clone();
+    for feed in [&ready, &state] {
+        let before = viewer.reading(feed).unwrap().unwrap();
+        assert_eq!(limit(&before)[0]["reason"], "test provider wait");
+        let after = viewer.reading(feed).unwrap().unwrap();
+        assert_eq!(limit(&after), serde_json::json!([]));
+        assert_eq!(before["read_at"], after["read_at"]);
+    }
+}
+
+fn machine_state() -> Read {
+    Read::MachineStateGet { status: None }
+}
+
+fn ready_state() -> Read {
+    Read::MachineStateGet {
+        status: Some(vec![WorkExecutionStatus::Ready]),
+    }
+}
+
+fn machines_ready() -> Read {
+    Read::MachinesState {
+        status: Some(vec![WorkExecutionStatus::Ready]),
+    }
+}
+
+fn machines_state() -> Read {
+    Read::MachinesState { status: None }
 }

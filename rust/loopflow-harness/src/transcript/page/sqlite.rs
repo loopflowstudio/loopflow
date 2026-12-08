@@ -3,7 +3,7 @@ use std::path::Path;
 use std::sync::LazyLock;
 
 use anyhow::{anyhow, Result};
-use loopflow_model::contract::{TranscriptText, TranscriptWindow};
+use loopflow_model::contract::{TranscriptText, TranscriptWindow, UnixSeconds};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 
@@ -233,7 +233,7 @@ pub(super) fn read_page(
             .map(|message| message.updated)
             .chain(store.updated)
             .max()
-            .map(|at| at / 1000),
+            .map(|at| UnixSeconds(at / 1000)),
     };
     let mut earlier = messages
         .last()

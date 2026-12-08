@@ -6,21 +6,27 @@ struct ChatComposerControls: View {
     @Bindable var model: SessionChatModel
     let actions: SessionChatActions
     let canSend: Bool
+    let modelSwitcher: HarnessModelSwitcherView?
     @Environment(\.isEnabled) private var enabled
     @Environment(\.palette) private var palette
     @Environment(\.hardwareKeyboardConnected) private var hardwareKeyboardConnected
+    @AppStorage(UserDefaults.chatBusySendModeKey) private var busySendMode: SteerDeliveryMode = .immediate
     @FocusState private var focused: Bool
+    @State private var selection: TextSelection?
 
     var body: some View {
-        ChatComposerCard(restoreStash: model.restoreStash, title: model.submitLabel(), enabled: canSend && model.canSubmit,
-                         focused: focused, submit: submit,
-                         shortcut: hardwareKeyboardConnected && focused ? .init(.return, modifiers: .command) : nil) {
-            TextField("Message", text: $model.draft,
-                      prompt: Text("Steer session").foregroundStyle(palette.textSecondary), axis: .vertical)
+        ChatComposerCard(model: model, title: model.submitLabel(busyMode: busySendMode),
+                         enabled: canSend && model.canSubmit, focused: focused, insert: insert, submit: submit,
+                         delivery: model.isBusy ? $busySendMode : nil,
+                         shortcut: hardwareKeyboardConnected && focused ? .init(.return, modifiers: .command) : nil,
+                         modelSwitcher: modelSwitcher) {
+            TextField("Message", text: $model.draft, selection: $selection,
+                      prompt: Text(model.isBusy ? "Steer …" : "Message …").foregroundStyle(palette.textSecondary),
+                      axis: .vertical)
                 .accessibilityLabel("Message")
                 .textFieldStyle(.plain)
                 .font(Typography.text)
-                .lineLimit(1...5)
+                .lineLimit(2...5)
                 .focused($focused)
                 .onKeyPress(.upArrow) {
                     hardwareKeyboardConnected && model.recallLastPrompt() ? .handled : .ignored
@@ -33,9 +39,7 @@ struct ChatComposerControls: View {
                         return true
                     }) ? .handled : .ignored
                 }
-        } feedback: {
-            if model.isBusy { Text(model.submitLabel()) }
-        }
+        } feedback: { EmptyView() }
         .onChange(of: model.composeFocus) { _, _ in if enabled { focused = true } }
         .onChange(of: enabled) { _, enabled in if !enabled { focused = false } }
         .onChange(of: focused) { _, focused in
@@ -43,7 +47,23 @@ struct ChatComposerControls: View {
         }
     }
 
-    private func submit() { Task { await model.submit(using: actions.steer) } }
+    private func insert(_ sigil: String) {
+        var draft = model.draft
+        if let selection, case .selection(let range) = selection.indices {
+            let offset = draft.distance(from: draft.startIndex, to: range.lowerBound)
+            draft.replaceSubrange(range, with: sigil)
+            model.draft = draft
+            self.selection = TextSelection(insertionPoint: draft.index(draft.startIndex, offsetBy: offset + sigil.count))
+        } else {
+            model.draft += sigil
+        }
+        focused = true
+    }
+
+    private func submit() {
+        guard canSend else { return }
+        Task { await model.submit(delivery: busySendMode, using: actions.steer) }
+    }
 }
 
 /// Check native read-only ranges before accepting a gesture that moves Chat.

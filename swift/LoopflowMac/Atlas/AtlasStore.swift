@@ -17,7 +17,6 @@ final class AtlasStore {
     private var workList: WorkList?
     private(set) var machines: [String: AtlasMachine] = [:]
     @ObservationIgnored private var fleet: [String: AtlasMachine] = [:]
-    private var stateRoster: Set<String>?
     private var confirmedOpen: [WorkId: Set<String>] = [:]
     private var pendingOpen: [WorkId: OpenChange] = [:]
     private var projectionGeneration = 0
@@ -38,9 +37,7 @@ final class AtlasStore {
 
     private(set) var projection: AtlasTreeProjection
     private(set) var workListError: String?
-    private var stateError: String?
-    private var readyError: String?
-    var fleetError: String? { stateError ?? readyError }
+    private(set) var fleetError: String?
     private(set) var canvas: AtlasCanvas
     var preferences: DesktopPreferences {
         didSet {
@@ -120,12 +117,18 @@ final class AtlasStore {
     func canSetOpen(_ work: WorkId) -> Bool {
         let change = pendingOpen[work]
         if change?.phase == .sending || change?.phase == .observed { return false }
-        if let owners = confirmedOpen[work] ?? change?.owners, !owners.isEmpty {
+        let owners = openOwners(for: work)
+        if !owners.isEmpty {
             return owners.allSatisfy(isLive)
         }
         let reports = projection.states[work] ?? []
         if reports.isEmpty { return machines.values.contains { $0.stateReach.isLive } }
         return reports.contains { $0.cachedAt == nil }
+    }
+
+    private func openOwners(for work: WorkId) -> Set<String> {
+        if let owner = projection.work(work)?.owner?.machineId { return [owner] }
+        return confirmedOpen[work] ?? pendingOpen[work]?.owners ?? []
     }
 
     @discardableResult func open(_ id: WorkId) -> Task<Void, Never>? {
@@ -146,7 +149,7 @@ final class AtlasStore {
         let previousSelection = preferences.selection
         let previousChange = pendingOpen[id]
         let parent = projection.openAncestor(of: id, in: openWork)
-        let change = OpenChange(owners: confirmedOpen[id] ?? previousChange?.owners ?? [], open: open)
+        let change = OpenChange(owners: openOwners(for: id), open: open)
         pendingOpen[id] = change
         if open {
             show(.page(.work(id)))
@@ -160,8 +163,8 @@ final class AtlasStore {
         let navigation = navigationGeneration
         return Task {
             do {
-                let openedAt = try await transport.setWorkOpen(id, open: open, requestID: change.requestID)
-                finishOpen(id, requestID: change.requestID, open: openedAt != nil)
+                let execution = try await transport.setWorkOpen(id, open: open, requestID: change.requestID)
+                finishOpen(id, requestID: change.requestID, open: execution.watching)
             } catch {
                 guard let pending = pendingOpen[id], pending.requestID == change.requestID else { return }
                 if (error as? ServerError)?.mayHaveHappened == true {
@@ -192,7 +195,7 @@ final class AtlasStore {
     }
 
     var readyCount: Int {
-        projection.readyCount(open: openWork)
+        projection.ready.count
     }
 
     func run(_ id: RunId, on machine: String) async throws -> Run {
@@ -259,7 +262,7 @@ final class AtlasStore {
     }
 
     func machineName(_ id: String) -> String {
-        machines[id]?.machine.map(atlasMachineName) ?? id
+        machines[id]?.label ?? id
     }
 
     func machineFreshness(_ id: String) -> String {
@@ -276,8 +279,8 @@ final class AtlasStore {
         }
     }
 
-    func previewSteer(_ target: SteerTarget) async throws -> SteerReaders? {
-        try await transport.previewSteer(target)
+    func previewSteer(_ target: SteerTarget, on machine: String?) async throws -> SteerReaders? {
+        try await transport.previewSteer(target, on: machine)
     }
 
     func steerTask(_ target: SteerTarget, on machine: String?) -> WorkId? {
@@ -289,20 +292,20 @@ final class AtlasStore {
         }
     }
 
-    func sendSteer(_ body: String, to target: SteerTarget, task: WorkId?,
+    func sendSteer(_ body: String, to target: SteerTarget, task: WorkId?, on machine: String?,
                    delivery: SteerDeliveryMode, requestID: String) async throws -> SteerReceipt {
         let route: WorkId?
         if case .session = target { route = task }
         else { route = nil }
-        return try await transport.sendSteer(body, to: target, task: route, delivery: delivery, requestID: requestID)
+        return try await transport.sendSteer(body, to: target, task: route, on: machine, delivery: delivery, requestID: requestID)
     }
 
-    func observeSteer(_ id: String, task: String?) async -> AsyncThrowingStream<Steer, any Error> {
-        await transport.observeSteer(id, task: task)
+    func observeSteer(_ id: String, on machine: String?) async -> AsyncThrowingStream<Steer, any Error> {
+        await transport.observeSteer(id, on: machine)
     }
 
-    func retractSteer(_ id: String) async throws -> SteerRetraction {
-        try await transport.retractSteer(id, requestID: UUID().uuidString)
+    func retractSteer(_ id: String, on machine: String?) async throws -> SteerRetraction {
+        try await transport.retractSteer(id, on: machine, requestID: UUID().uuidString)
     }
 
     func observeSession(_ address: AtlasTreeProjection.SessionAddress) async -> AsyncThrowingStream<Session, any Error> {
@@ -321,7 +324,7 @@ final class AtlasStore {
 
     private func observeWorkList() async {
         do {
-            for try await reading in await transport.observeWorkList() {
+            for try await reading in await transport.observeWorkTree() {
                 try Task.checkCancellation()
                 workListError = reading.failure
                 if let list = reading.current, list != workList {
@@ -336,69 +339,39 @@ final class AtlasStore {
     }
 
     private func observeFleet() async {
-        for await update in await transport.observeFleet() {
-            guard !Task.isCancelled else { break }
-            var latest = fleet
-            switch update {
-            case .state(let reading):
-                stateError = reading.failure
+        do {
+            for try await reading in await transport.observeFleet() {
+                try Task.checkCancellation()
+                fleetError = reading.failure
                 if let rows = reading.current {
-                    let roster = apply(rows, to: &latest, body: \.state, reach: \.stateReach, reference: \.machine)
-                    stateRoster = roster
-                    latest = latest.filter { roster.contains($0.key) }
+                    let latest = Dictionary(rows.map { row in
+                        (row.machine, AtlasMachine(row, holding: fleet[row.machine]?.state))
+                    }, uniquingKeysWith: { first, _ in first })
+                    guard latest != fleet else { continue }
+                    fleet = latest
+                    await rebuildProjection()
+                    await persist { try await self.cache.saveMachines(latest) }
                 } else {
-                    markCached(&latest, reach: \.stateReach)
-                }
-            case .ready(let reading):
-                readyError = reading.failure
-                if let rows = reading.current {
-                    let seen = apply(rows, to: &latest, body: \.ready, reach: \.readyReach, reference: \.machine)
-                    for id in latest.keys where !seen.contains(id) {
-                        let at = latest[id]?.ready?.observedAt
-                        latest[id]?.readyReach = .cached(at: at)
-                    }
-                    if let stateRoster { latest = latest.filter { stateRoster.contains($0.key) } }
-                } else {
-                    markCached(&latest, reach: \.readyReach)
+                    await markFleetCached()
                 }
             }
-            guard latest != fleet else { continue }
-            fleet = latest
-            await rebuildProjection()
-            await persist { try await self.cache.saveMachines(latest) }
+        } catch {
+            if !Task.isCancelled { fleetError = error.localizedDescription }
         }
-        var cached = fleet
-        markCached(&cached, reach: \.stateReach)
-        markCached(&cached, reach: \.readyReach)
-        fleet = cached
+        await markFleetCached()
+    }
+
+    private func markFleetCached() async {
+        let live = fleet.keys.filter { fleet[$0]?.stateReach == .live }
+        guard !live.isEmpty else { return }
+        for id in live { fleet[id]?.stateReach = .cached(at: nil) }
         await rebuildProjection()
-    }
-
-    private func apply<Value>(_ rows: [Remote<Value>], to machines: inout [String: AtlasMachine],
-                              body: WritableKeyPath<AtlasMachine, Value?>,
-                              reach: WritableKeyPath<AtlasMachine, AtlasMachine.Reach>,
-                              reference: KeyPath<Value, MachineRef>) -> Set<String> {
-        var roster: Set<String> = []
-        for row in rows {
-            let machine = AtlasMachine.reference(in: row, body: reference)
-            guard let id = machine.id else { continue }
-            roster.insert(id)
-            machines[id, default: AtlasMachine()].apply(row, to: body, reach: reach, reference: machine)
-        }
-        return roster
-    }
-
-    private func markCached(_ machines: inout [String: AtlasMachine],
-                            reach: WritableKeyPath<AtlasMachine, AtlasMachine.Reach>) {
-        for id in machines.keys where machines[id]?[keyPath: reach] == .live {
-            machines[id]?[keyPath: reach] = .cached(at: nil)
-        }
     }
 
     private static func openReports(_ machines: [String: AtlasMachine]) -> [WorkId: Set<String>] {
         var open: [WorkId: Set<String>] = [:]
         for (id, machine) in machines {
-            for row in machine.state?.works ?? [] where row.open {
+            for row in machine.state?.works ?? [] where row.watching {
                 open[row.workId, default: []].insert(id)
             }
         }

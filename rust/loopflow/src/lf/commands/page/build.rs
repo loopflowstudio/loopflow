@@ -22,7 +22,7 @@ use super::html::{
     enclosing_tag_name, escape_html, extract_title, line_at, unescape_html_attr,
     validate_repo_relative,
 };
-use super::{components, diff, is_page_source, operations};
+use super::{components, diff, is_page_source, map, operations};
 
 static FORBIDDEN_TAG_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)<\s*(html|head|style|script)\b").expect("static tag regex"));
@@ -58,6 +58,9 @@ pub(super) fn build(cli: &Cli, source: &Path, base_override: Option<&str>) -> Re
     }
 
     check_forbidden_tags(&source_text)?;
+    let mut component_styles = BTreeMap::new();
+    let expanded = components::expand(&repo_root, &source_text, &mut component_styles)?;
+    let body = map::expand_and_check_panels(&expanded)?;
 
     let base = resolve_diff_base(&repo_root, base_override)?;
     let head = git_head_short(&repo_root);
@@ -66,8 +69,6 @@ pub(super) fn build(cli: &Cli, source: &Path, base_override: Option<&str>) -> Re
     // Run `data-lf`, `data-path`, and `<code>` SHA checks before diff/file
     // expansion so error line numbers stay close to the source and deleted-file
     // `<lf-diff>` blocks are not rejected as missing on disk.
-    let mut component_styles = BTreeMap::new();
-    let body = components::expand(&repo_root, &source_text, &mut component_styles)?;
     let body = operations::expand(&repo_root, &body)?;
     check_data_paths(&repo_root, &body)?;
     check_code_shas(&repo_root, &body)?;

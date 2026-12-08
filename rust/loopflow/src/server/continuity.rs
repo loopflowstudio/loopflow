@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_model::contract::{
     ContinuitySeat, DraftText, SessionContinuity, SessionDraft, SessionDraftClaim,
-    SessionReadingHandoff, TranscriptItemKey,
+    SessionReadingHandoff, TranscriptItemKey, UnixMillis,
 };
 use loopflow_model::id::LfSessionId;
 use tokio::sync::watch;
@@ -257,10 +257,12 @@ fn admit(
     Ok(())
 }
 
-fn unix_millis(now: SystemTime) -> i64 {
-    now.duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as i64
+fn unix_millis(now: SystemTime) -> UnixMillis {
+    UnixMillis(
+        now.duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as i64,
+    )
 }
 
 fn validate_seat(seat: &ContinuitySeat) -> Result<(), Error> {

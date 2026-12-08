@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
+use tokio::sync::{oneshot, watch};
 
 use crate::engine::Error;
 use crate::harness::native_session::HeldProvider;
@@ -30,6 +31,8 @@ use loopflow_storage::sqlite::ViewerHold;
 
 use super::held::Source;
 use super::hosted::{Hosted, Pass, Watchers};
+pub use super::live_tail::ObservedScreen;
+use super::live_tail::ScreenSender;
 use super::{dimensions, drain, wait_for_activity, STREAM_ENV, WITHIN_ENV};
 
 /// How long a connection has to name its terminal.
@@ -53,6 +56,7 @@ pub enum CycleReadiness {
 
 struct CycleTarget {
     place: Place,
+    pid: u32,
     input: CycleReadiness,
 }
 
@@ -65,7 +69,7 @@ pub struct KeptTerminal {
 }
 
 /// How long a caller waits for the relay to inspect an idle prompt.
-const CYCLE_TARGET_TIMEOUT: Duration = Duration::from_secs(2);
+const REGISTRY_REPLY_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// What the server writes beside a terminal before asking its holder to start
 /// it, so that another server instance can host the same child.
@@ -205,12 +209,11 @@ pub fn refusal(line: &[u8], terminal: &TerminalId) -> Result<Option<crate::engin
     })
 }
 
-/// The answer for a terminal whose holder keeps its lock and has not answered
-/// this server: nothing ended, and asking again later attaches.
+/// The answer while the server waits for a holder or rebuilds its terminal.
 pub fn waiting(terminal: &TerminalId) -> crate::engine::Error {
     crate::engine::Error::new(
         crate::engine::ErrorCode::Unavailable,
-        format!("the holder of terminal {terminal} has not answered yet; its agent keeps running"),
+        format!("terminal {terminal} is still being recovered; its agent keeps running"),
     )
     .with(serde_json::json!({ "resource": "holder", "terminal_id": terminal, "retry": true }))
 }
@@ -256,7 +259,7 @@ struct Answer {
 enum Answered {
     /// The viewer protocol follows.
     Hosted,
-    /// Its holder has not answered this server yet; ask again.
+    /// The server is still recovering this terminal; ask again.
     Waiting,
     /// No live or pending holder could hold it.
     Ended,
@@ -281,8 +284,7 @@ struct Entry {
     hosted: Hosted,
     child: Source,
     place: Place,
-    /// A screen rebuilt from the ring asks its program to repaint once the
-    /// replay reaches this position.
+    /// A screen rebuilt from the ring asks its program to repaint.
     nudge: Nudge,
     /// The Program Status last handed to the store.
     reported: Option<Records>,
@@ -292,14 +294,14 @@ struct Entry {
 /// size meanwhile is what the program is narrowed from and returned to.
 enum Nudge {
     Idle,
-    Replaying { until: u64 },
+    Pending,
     Narrowed { restore_at: Instant },
 }
 
 impl Nudge {
-    fn resize(&mut self, position: u64, cols: u16, now: Instant) -> Option<u16> {
+    fn resize(&mut self, replaying: bool, cols: u16, now: Instant) -> Option<u16> {
         match *self {
-            Self::Replaying { until } if position >= until => {
+            Self::Pending if !replaying => {
                 *self = Self::Narrowed {
                     restore_at: now + NUDGE,
                 };
@@ -348,12 +350,13 @@ enum Command {
         entries: Vec<(TerminalId, Entry)>,
         unsettled: Vec<Unsettled>,
     },
-    ResetDraft(TerminalId, u32, Instant),
-    CycleTarget(TerminalId, u32, mpsc::Sender<Option<CycleTarget>>),
+    ResetDraft(TerminalId, Option<u32>, Instant),
+    CycleTarget(TerminalId, Option<u32>, mpsc::Sender<Option<CycleTarget>>),
     Viewers(
         TerminalId,
         mpsc::Sender<Option<loopflow_model::contract::Viewers>>,
     ),
+    ObserveSession(LfSessionId, UnixStream, oneshot::Sender<ScreenWatch>),
     /// Worker finished a settlement attempt; `retry` is `Some` when SQLite was
     /// unavailable and the exit must be retried later.
     Settled {
@@ -431,6 +434,55 @@ pub struct Registry {
 type Live = Arc<Mutex<HashMap<TerminalId, Option<LfSessionId>>>>;
 type PendingHolders = Arc<Mutex<Vec<Pending>>>;
 
+/// A passive subscription to the hosted screen for a Session. Dropping the
+/// subscription wakes the relay even when no terminal is printing.
+#[derive(Debug)]
+pub struct ScreenWatch {
+    receiver: Option<watch::Receiver<Option<Arc<ObservedScreen>>>>,
+    waker: UnixStream,
+}
+
+impl ScreenWatch {
+    pub fn snapshot(&mut self) -> Option<Arc<ObservedScreen>> {
+        self.receiver().borrow_and_update().clone()
+    }
+
+    pub async fn changed(&mut self) -> Result<(), watch::error::RecvError> {
+        self.receiver().changed().await
+    }
+
+    fn receiver(&mut self) -> &mut watch::Receiver<Option<Arc<ObservedScreen>>> {
+        self.receiver.as_mut().expect("screen watch is still alive")
+    }
+}
+
+impl Drop for ScreenWatch {
+    fn drop(&mut self) {
+        drop(self.receiver.take());
+        let _ = (&self.waker).write_all(&[1]);
+    }
+}
+
+struct SessionObservation {
+    sender: ScreenSender,
+    terminal: Option<TerminalId>,
+}
+
+impl SessionObservation {
+    fn bind(&mut self, terminal: Option<TerminalId>, terminals: &mut HashMap<TerminalId, Entry>) {
+        if self.terminal == terminal {
+            return;
+        }
+        if let Some(previous) = self.terminal.as_ref().and_then(|id| terminals.get_mut(id)) {
+            previous.hosted.stop_observing_screen();
+        }
+        if let Some(next) = terminal.as_ref().and_then(|id| terminals.get_mut(id)) {
+            next.hosted.observe_screen(self.sender.clone(), &next.child);
+        }
+        self.terminal = terminal;
+    }
+}
+
 impl std::fmt::Debug for Command {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -439,6 +491,7 @@ impl std::fmt::Debug for Command {
             Self::ResetDraft(terminal, _, _) => write!(f, "ResetDraft({terminal})"),
             Self::CycleTarget(terminal, _, _) => write!(f, "CycleTarget({terminal})"),
             Self::Viewers(terminal, _) => write!(f, "Viewers({terminal})"),
+            Self::ObserveSession(session, _, _) => write!(f, "ObserveSession({session})"),
             Self::Settled { terminal, .. } => write!(f, "Settled({terminal})"),
             #[cfg(any(test, feature = "test-support"))]
             Self::Stop => f.write_str("Stop"),
@@ -555,37 +608,78 @@ impl Registry {
         let (reply, viewers) = mpsc::channel();
         self.send(Command::Viewers(terminal, reply))?;
         viewers
-            .recv_timeout(CYCLE_TARGET_TIMEOUT)
+            .recv_timeout(REGISTRY_REPLY_TIMEOUT)
             .context("held terminal did not answer the viewer check")
     }
 
+    /// Read the Session's hosted screen without a terminal viewer.
+    pub async fn observe_session(&self, session: &LfSessionId) -> Result<ScreenWatch> {
+        let (reply, observed) = oneshot::channel();
+        self.send(Command::ObserveSession(
+            session.clone(),
+            self.waker.try_clone()?,
+            reply,
+        ))?;
+        Ok(tokio::time::timeout(REGISTRY_REPLY_TIMEOUT, observed)
+            .await
+            .context("held terminal did not answer the screen observation")??)
+    }
+
     /// A provider turn began or ended. Earlier input belongs to that turn.
-    pub fn reset_draft(&self, terminal: &TerminalId, pid: u32, at: Instant) -> Result<()> {
+    pub fn reset_draft(&self, terminal: &TerminalId, pid: Option<u32>, at: Instant) -> Result<()> {
         self.send(Command::ResetDraft(terminal.clone(), pid, at))
     }
 
     /// Can the holder end this child without dropping a draft?
     pub fn cycle_readiness(&self, terminal: &TerminalId, pid: u32) -> Result<CycleReadiness> {
         Ok(self
-            .cycle_target(terminal, pid)?
+            .cycle_target(terminal, Some(pid))?
             .map_or(CycleReadiness::Unavailable, |target| target.input))
     }
 
-    fn cycle_target(&self, terminal: &TerminalId, pid: u32) -> Result<Option<CycleTarget>> {
+    fn cycle_target(&self, terminal: &TerminalId, pid: Option<u32>) -> Result<Option<CycleTarget>> {
         let (reply, target) = mpsc::channel();
         self.send(Command::CycleTarget(terminal.clone(), pid, reply))?;
         target
-            .recv_timeout(CYCLE_TARGET_TIMEOUT)
+            .recv_timeout(REGISTRY_REPLY_TIMEOUT)
             .context("held terminal did not answer the cycle check")
     }
 
     /// Wait for an actual exit, then settle the old attachment before the
     /// caller can prepare a replacement. The current viewer remains attached.
     pub fn end_for_wake(&self, terminal: &TerminalId, pid: u32) -> Result<Option<KeptTerminal>> {
+        self.end_child(terminal, self.cycle_target(terminal, Some(pid))?)
+    }
+
+    /// A confirmed switch owns the Session launch lock. The holder names its
+    /// foreground child, which can be a client of a separate provider process.
+    pub fn end_for_switch(
+        &self,
+        terminal: &TerminalId,
+        before_end: impl FnOnce() -> Result<()>,
+    ) -> Result<KeptTerminal> {
+        let target = self.cycle_target(terminal, None)?;
+        match target.as_ref().map(|target| &target.input) {
+            Some(CycleReadiness::Ready) => before_end()?,
+            Some(CycleReadiness::Draft) => {
+                anyhow::bail!("The terminal has a draft. Submit it before switching agents.")
+            }
+            _ => anyhow::bail!("The previous terminal could not be replaced"),
+        }
+        self.end_child(terminal, target)?
+            .context("The previous terminal could not be replaced")
+    }
+
+    fn end_child(
+        &self,
+        terminal: &TerminalId,
+        target: Option<CycleTarget>,
+    ) -> Result<Option<KeptTerminal>> {
         let Some(CycleTarget {
             place,
+            pid,
             input: CycleReadiness::Ready,
-        }) = self.cycle_target(terminal, pid)?
+        }) = target
         else {
             return Ok(None);
         };
@@ -990,12 +1084,12 @@ impl Registry {
             held.ring_start,
             revision,
         )?;
-        entry.hosted.take_up(held.rows, held.cols, held.written)?;
+        entry
+            .hosted
+            .take_up(held.rows, held.cols, held.ring_start, held.written);
         // The screen is rebuilt from the ring, then the program repaints what
         // the ring no longer holds of the visible screen.
-        entry.nudge = Nudge::Replaying {
-            until: held.written,
-        };
+        entry.nudge = Nudge::Pending;
         Ok(entry)
     }
 }
@@ -1323,6 +1417,7 @@ fn run(
         tracing::warn!(%error, "held terminals' store worker did not start");
     }
     let mut terminals: HashMap<TerminalId, Entry> = adopted.into_iter().collect();
+    let mut observations: HashMap<LfSessionId, SessionObservation> = HashMap::new();
     let mut settling: HashSet<TerminalId> = HashSet::new();
     let mut arriving: Vec<Arriving> = Vec::new();
     loop {
@@ -1340,7 +1435,20 @@ fn run(
         for command in commands.try_iter() {
             match command {
                 Command::Add(terminal, entry) => {
-                    terminals.insert(terminal, *entry);
+                    terminals.insert(terminal.clone(), *entry);
+                    if !observations.is_empty() {
+                        let session = live
+                            .lock()
+                            .expect("registry lock poisoned")
+                            .get(&terminal)
+                            .cloned()
+                            .flatten();
+                        if let Some(observer) =
+                            session.as_ref().and_then(|id| observations.get_mut(id))
+                        {
+                            observer.bind(Some(terminal), &mut terminals);
+                        }
+                    }
                 }
                 Command::Resolved {
                     place,
@@ -1351,13 +1459,30 @@ fn run(
                         .lock()
                         .expect("registry lock poisoned")
                         .retain(|holder| holder.place != place);
-                    terminals.extend(entries);
+                    for (terminal, entry) in entries {
+                        terminals.insert(terminal.clone(), entry);
+                        if !observations.is_empty() {
+                            let session = live
+                                .lock()
+                                .expect("registry lock poisoned")
+                                .get(&terminal)
+                                .cloned()
+                                .flatten();
+                            if let Some(observer) = session
+                                .as_ref()
+                                .and_then(|id| observations.get_mut(id))
+                                .filter(|observer| observer.terminal.is_none())
+                            {
+                                observer.bind(Some(terminal), &mut terminals);
+                            }
+                        }
+                    }
                     unsettled.extend(ended);
                 }
                 Command::ResetDraft(terminal, pid, at) => {
                     if let Some(entry) = terminals
                         .get_mut(&terminal)
-                        .filter(|entry| entry.child.owns(pid))
+                        .filter(|entry| pid.is_none_or(|pid| entry.child.owns(pid)))
                     {
                         entry.hosted.reset_draft(at);
                     }
@@ -1369,6 +1494,34 @@ fn run(
                     let _ =
                         reply.send(terminals.get(&terminal).map(|entry| entry.hosted.viewers()));
                 }
+                Command::ObserveSession(session, waker, reply) => {
+                    let observer = observations.entry(session.clone()).or_insert_with(|| {
+                        let (sender, _) = watch::channel(None);
+                        SessionObservation {
+                            sender,
+                            terminal: None,
+                        }
+                    });
+                    let receiver = observer.sender.subscribe();
+                    if observer.terminal.is_none() {
+                        let terminal = live
+                            .lock()
+                            .expect("registry lock poisoned")
+                            .iter()
+                            .find(|(terminal, held)| {
+                                held.as_ref() == Some(&session)
+                                    && terminals
+                                        .get(*terminal)
+                                        .is_some_and(|entry| !entry.child.drained())
+                            })
+                            .map(|(terminal, _)| terminal.clone());
+                        observer.bind(terminal, &mut terminals);
+                    }
+                    let _ = reply.send(ScreenWatch {
+                        receiver: Some(receiver),
+                        waker,
+                    });
+                }
                 Command::Settled { terminal, retry } => {
                     settling.remove(&terminal);
                     if let Some(exit) = retry {
@@ -1379,6 +1532,13 @@ fn run(
                 Command::Stop => return,
             }
         }
+        observations.retain(|_, observer| {
+            if observer.sender.is_closed() {
+                observer.bind(None, &mut terminals);
+                return false;
+            }
+            true
+        });
         // Dispatch due exit settlements off-loop onto the store worker; keep
         // each terminal in `settling` so attaching views wait for its exit code.
         let now = Instant::now();
@@ -1399,21 +1559,24 @@ fn run(
                     // A terminal neither hosted here, settling its exit, nor
                     // kept by a pending holder has ended or was never started.
                     let entry = terminals.get_mut(&terminal);
-                    let answer = wire::line(&Answer {
-                        answer: if entry.is_some() {
-                            Answered::Hosted
-                        } else if settling.contains(&terminal)
+                    let answer = match &entry {
+                        Some(entry) if entry.hosted.replaying() => Answered::Waiting,
+                        Some(_) => Answered::Hosted,
+                        None if settling.contains(&terminal)
                             || unsettled.iter().any(|exit| exit.terminal == terminal)
                             || pending
                                 .lock()
                                 .expect("registry lock poisoned")
                                 .iter()
-                                .any(|holder| holder.terminals.contains(&terminal))
+                                .any(|holder| holder.terminals.contains(&terminal)) =>
                         {
                             Answered::Waiting
-                        } else {
-                            Answered::Ended
-                        },
+                        }
+                        None => Answered::Ended,
+                    };
+                    let admit = matches!(answer, Answered::Hosted) && revision == REVISION;
+                    let answer = wire::line(&Answer {
+                        answer,
                         revision: REVISION,
                     });
                     // A few bytes into an empty socket buffer.
@@ -1421,7 +1584,7 @@ fn run(
                         continue;
                     }
                     // Another build reads the revision and goes its own way.
-                    if let Some(entry) = entry.filter(|_| revision == REVISION) {
+                    if let Some(entry) = entry.filter(|_| admit) {
                         entry.hosted.admit(connection.socket);
                     }
                 }
@@ -1465,21 +1628,33 @@ fn run(
             let target = terminals
                 .get(&terminal)
                 .filter(|entry| {
-                    entry.child.supports_end() && entry.child.pid() == pid && !entry.child.drained()
+                    entry.child.supports_end()
+                        && pid.is_none_or(|pid| entry.child.pid() == pid)
+                        && !entry.child.drained()
                 })
                 .map(|entry| CycleTarget {
                     place: entry.place.clone(),
+                    pid: entry.child.pid(),
                     input: entry.hosted.cycle_readiness(),
                 });
             let _ = reply.send(target);
         }
         for (terminal, code) in ended {
+            let session = live
+                .lock()
+                .expect("registry lock poisoned")
+                .remove(&terminal)
+                .flatten();
+            if let Some(observer) = session
+                .as_ref()
+                .and_then(|id| observations.get_mut(id))
+                .filter(|observer| observer.terminal.as_ref() == Some(&terminal))
+            {
+                observer.bind(None, &mut terminals);
+            }
             let Some(entry) = terminals.remove(&terminal) else {
                 continue;
             };
-            live.lock()
-                .expect("registry lock poisoned")
-                .remove(&terminal);
             if !entry.child.drained() {
                 // The host is gone, not the child; a later server takes it up.
                 continue;
@@ -1561,9 +1736,7 @@ impl Entry {
     /// server records output and acknowledgements from typing, including
     /// an empty set of records after the last result is dismissed.
     fn report(&mut self, terminal: &TerminalId, worker: &mpsc::Sender<StoreWork>) {
-        let Some(records) = self.hosted.program_status() else {
-            return;
-        };
+        let records = self.hosted.program_status();
         if !records.seen || self.reported.as_ref() == Some(records) {
             return;
         }
@@ -1577,13 +1750,16 @@ impl Entry {
         let source = &mut self.child;
         // Output the ring dropped before it was read is missing from the
         // screen; the program is asked to draw it again.
-        if source.take_gap().is_some() && matches!(self.nudge, Nudge::Idle) {
-            self.nudge = Nudge::Replaying {
-                until: source.position(),
-            };
+        let gap = source.take_gap().is_some();
+        let redraw = self.hosted.take_redraw();
+        if (gap || redraw) && matches!(self.nudge, Nudge::Idle) {
+            self.nudge = Nudge::Pending;
         }
         let (rows, cols) = self.hosted.size();
-        if let Some(cols) = self.nudge.resize(source.position(), cols, Instant::now()) {
+        if let Some(cols) = self
+            .nudge
+            .resize(self.hosted.replaying(), cols, Instant::now())
+        {
             source.resize(rows, cols);
         }
     }

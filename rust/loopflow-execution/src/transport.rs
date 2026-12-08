@@ -7,6 +7,7 @@ mod held;
 mod hosted;
 pub mod input;
 mod lifetime;
+mod live_tail;
 mod native;
 mod output;
 mod relay;
@@ -16,7 +17,7 @@ pub mod registry;
 pub use output::local_directory_report;
 mod snapshot;
 mod stream;
-use loopflow_terminal::repaint as terminal;
+use loopflow_terminal as terminal;
 #[cfg(test)]
 mod viewer_tests;
 pub mod wire;
@@ -26,7 +27,7 @@ use std::ffi::CStr;
 use std::fs::File;
 use std::io::{self, IsTerminal, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, RawFd};
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -39,7 +40,6 @@ use anyhow::{bail, Context, Result};
 use sha2::{Digest, Sha256};
 
 use crate::harness::exit::{ExitSettlement, Settled};
-use input::PendingInput;
 use loopflow_model::id::{LfSessionId, TerminalId};
 use loopflow_storage::sqlite::ViewerHold;
 use wire::{Close, CloseReason, Decoder, Event, Incoming, Outgoing, Reply, Request, Tag};
@@ -340,7 +340,7 @@ pub(crate) fn open_session(
                 request: request.map_or_else(|| uuid::Uuid::new_v4().to_string(), str::to_owned),
                 rows,
                 cols,
-                task: None,
+                work: None,
                 machine: None,
                 settings: crate::config::settings::invocation_yaml()?,
                 placement,
@@ -377,14 +377,8 @@ pub(crate) fn private_directory_at(home: &Path) -> Result<PathBuf> {
     match std::fs::DirBuilder::new().mode(0o700).create(&dir) {
         Ok(()) => {}
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-            use std::os::unix::fs::MetadataExt;
-            let metadata = std::fs::symlink_metadata(&dir)?;
-            // SAFETY: geteuid has no preconditions.
-            let euid = unsafe { libc::geteuid() };
             anyhow::ensure!(
-                metadata.is_dir()
-                    && metadata.uid() == euid
-                    && metadata.permissions().mode() & 0o077 == 0,
+                crate::observe::is_private_directory(&dir),
                 "Transport directory is not private"
             );
         }
@@ -637,6 +631,28 @@ impl Viewer {
             return Err(io::Error::other("Viewer fell behind"));
         }
         Ok(())
+    }
+
+    fn deliver(&mut self, bytes: &[u8], span: Span, reports: Option<&[u8]>) -> io::Result<()> {
+        match span {
+            Span::Pty { start, end } => {
+                if self.position != start {
+                    self.place(start);
+                }
+                self.stream(Tag::Out, bytes)?;
+                self.position = end;
+            }
+            Span::Aside { through } => {
+                self.stream(Tag::Aside, bytes)?;
+                if let Some(at) = through.filter(|at| *at != self.position) {
+                    self.place(at);
+                }
+            }
+        }
+        if let Some(reports) = reports {
+            self.stream(Tag::Aside, reports)?;
+        }
+        self.flush()
     }
 
     fn event(&mut self, event: Event) {
@@ -908,7 +924,7 @@ fn publish_reports(output: &mut output::Output, viewers: &mut Vec<Viewer>) {
 /// feeding the raw stream to a terminal never sees one split. After the
 /// execution has ended nothing more completes, so they go at once.
 fn place_events(output: &output::Output, viewers: &mut Vec<Viewer>, announced: bool) {
-    let ready = output.ready() || announced;
+    let ready = output.terminal.at_ground() || announced;
     viewers.retain_mut(|viewer| {
         // Pending events and replies consume the same bounded queue as output,
         // including while the program leaves a terminal sequence unfinished.
@@ -930,57 +946,6 @@ enum Span {
     /// lf's own bytes, after which viewers stand at `through` when it is set:
     /// a native client's replacement for output it withheld, settled lines.
     Aside { through: Option<u64> },
-}
-
-/// Feed `bytes` to the retained screen and every current viewer. `answering`
-/// says the screen answers the program's queries: no viewer's terminal
-/// receiving this output will.
-fn deliver(
-    output: &mut output::Output,
-    viewers: &mut Vec<Viewer>,
-    pending_input: &mut PendingInput,
-    stream: u8,
-    bytes: &[u8],
-    answering: bool,
-    span: Span,
-) {
-    if bytes.is_empty() {
-        return;
-    }
-    let replies = output.process(stream, bytes, answering);
-    pending_input.push(&replies);
-    let reports = output.take_reports();
-    viewers.retain_mut(|viewer| {
-        !viewer.current() || {
-            let written = (|| {
-                match span {
-                    Span::Pty { start, end } => {
-                        // Output the ring dropped before this server read it
-                        // never reaches the viewer; its program is asked to
-                        // repaint.
-                        if viewer.position != start {
-                            viewer.place(start);
-                        }
-                        viewer.stream(Tag::Out, bytes)?;
-                        viewer.position = end;
-                    }
-                    Span::Aside { through } => {
-                        viewer.stream(Tag::Aside, bytes)?;
-                        if let Some(through) = through.filter(|through| *through != viewer.position)
-                        {
-                            viewer.place(through);
-                        }
-                    }
-                }
-                if let Some(reports) = &reports {
-                    viewer.stream(Tag::Aside, reports)?;
-                }
-                viewer.flush()
-            })();
-            written.is_ok()
-        }
-    });
-    place_events(output, viewers, false);
 }
 
 pub fn size() -> (u16, u16) {
@@ -1688,9 +1653,9 @@ mod tests {
 
     #[test]
     fn pending_events_are_bounded_even_inside_an_unfinished_terminal_sequence() {
-        let mut output = output::Output::new(true).unwrap();
-        output.process(1, b"\x1b]unfinished", false);
-        assert!(!output.ready());
+        let mut output = output::Output::new();
+        output.terminal.write(b"\x1b]unfinished", false);
+        assert!(!output.terminal.at_ground());
         let (first, _first_peer) = UnixStream::pair().unwrap();
         let (second, _second_peer) = UnixStream::pair().unwrap();
         let mut viewers = vec![Viewer::new(first), Viewer::new(second)];

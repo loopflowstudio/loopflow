@@ -25,6 +25,12 @@ public struct ChatSteerReceipt: Equatable, Sendable {
 @Observable
 public final class SessionChatModel {
     public typealias Steer = @MainActor (_ body: String, _ requestID: String, _ delivery: SteerDeliveryMode) async throws -> ChatSteerReceipt
+    public typealias SwitchModel = @MainActor (_ agent: String, _ confirmRestart: Bool) async throws -> SessionSwitchResult
+
+    enum SwitchFeedback: Equatable {
+        case receipt(String)
+        case failure(String)
+    }
 
     /// The host throws this only when it knows the write did not take effect.
     /// A lost or undecodable reply is not a rejection.
@@ -57,10 +63,13 @@ public final class SessionChatModel {
     public private(set) var reading: Reading<ChatTranscript> = .loading
     /// A live answer can update Session metadata even when its provider rows are unreadable.
     public private(set) var session: TranscriptSession?
+    private(set) var switchingAgent = false
+    private(set) var switchFeedback: SwitchFeedback?
+    @ObservationIgnored private var switchReceiptExpiry: Task<Void, Never>?
     private(set) var lastReadSucceeded = false
     public private(set) var receivedAt: Date?
-    public var density: ChatDensity = .compact {
-        didSet { if density != oldValue { projectTimeline() } }
+    var activity: ChatActivity = .grouped {
+        didSet { if activity != oldValue { projectTimeline() } }
     }
     var composerDraft = ChatDraft() {
         didSet {
@@ -87,6 +96,19 @@ public final class SessionChatModel {
     public private(set) var submissions: [Submission] = []
     @ObservationIgnored fileprivate weak var delivery: SteerDeliverySubscriptions?
     weak var continuityController: SessionContinuityController?
+    @ObservationIgnored weak var liveTailController: SessionLiveTailController?
+    var liveTailEnabled = UserDefaults.standard.showsChatLiveTail {
+        didSet {
+            guard oldValue != liveTailEnabled else { return }
+            let defaults = UserDefaults.standard
+            if defaults.showsChatLiveTail != liveTailEnabled {
+                defaults.set(liveTailEnabled, forKey: UserDefaults.chatLiveTailKey)
+            }
+            if !liveTailEnabled { liveTail = nil }
+            liveTailController?.refresh()
+        }
+    }
+    var liveTail: [String]?
     @ObservationIgnored private var applyingContinuityDraft = false
 
     private(set) var readingHandoff: SessionReadingHandoff?
@@ -124,6 +146,56 @@ public final class SessionChatModel {
 
     public init() {}
 
+    func switchAgent(_ agent: String, label: String, confirmed: Bool, session shown: TranscriptSession,
+                     using write: SwitchModel) async {
+        guard !switchingAgent else { return }
+        switchingAgent = true
+        dismissSwitchFeedback()
+        defer { switchingAgent = false }
+        do {
+            let result = try await write(agent, confirmed)
+            let current = session ?? shown
+            let capability: ModelSwitchCapability?
+            switch result.outcome {
+            case .alreadyActive, .afterTurn: capability = current.modelSwitch
+            case .switchedLive: capability = .liveModelSwitch
+            case .restarted:
+                let matches = current.harness == result.harness && current.model == result.model
+                capability = (matches ? current.modelSwitch : nil) ?? .restartRequired
+            case .updatedForNextStart: capability = nil
+            }
+            if result.outcome != .afterTurn {
+                session = TranscriptSession(interactive: current.interactive, title: current.title,
+                                            skill: current.skill, endedAt: current.endedAt, harness: result.harness,
+                                            model: result.model, modelSwitch: capability)
+            }
+            let sentence: String?
+            switch result.outcome {
+            case .switchedLive:
+                sentence = "Switched to \(label) · same process, draft kept"
+            case .restarted:
+                sentence = "Restarted with \(label) · transcript & draft kept"
+            case .afterTurn, .updatedForNextStart:
+                sentence = result.receipt.map { $0.prefix(1).uppercased() + $0.dropFirst() }
+            case .alreadyActive: sentence = nil
+            }
+            if let sentence {
+                switchFeedback = .receipt(sentence)
+                switchReceiptExpiry = Task { [weak self] in
+                    do { try await Task.sleep(for: .milliseconds(3_600)) } catch { return }
+                    self?.switchFeedback = nil
+                }
+            }
+        } catch {
+            switchFeedback = .failure(error.localizedDescription)
+        }
+    }
+
+    func dismissSwitchFeedback() {
+        switchReceiptExpiry?.cancel()
+        switchFeedback = nil
+    }
+
     /// Seed a gap from a cached tail when Chat opens without a live reading.
     public func markTranscriptGap(since: Date) {
         guard away == nil, reading.value?.source == .read, let latestKey else { return }
@@ -135,6 +207,7 @@ public final class SessionChatModel {
         if next.isLoading { return }
         let wasAvailable = reading.current != nil
         defer {
+            liveTailController?.refresh()
             if wasAvailable, reading.current == nil { markTranscriptGap(since: .now) }
             if wasAvailable != (reading.current != nil) { continuityController?.resumePendingWork() }
         }
@@ -294,7 +367,7 @@ public final class SessionChatModel {
     }
 
     private func projectTimeline() {
-        timeline = ChatTimelineProjection(turns: reading.value?.turns ?? [], density: density,
+        timeline = ChatTimelineProjection(turns: reading.value?.turns ?? [], activity: activity,
                                           handoff: readingHandoff, digest: catchUpDigest)
         timelineRevision = UUID()
         if let focusedTurn, timeline.anchor(for: focusedTurn) == nil { self.focusedTurn = nil }
@@ -374,14 +447,6 @@ public final class SessionChatModel {
 
     func cancelShell() { shellTask?.cancel() }
 
-    public func cycleDensity() {
-        switch density {
-        case .all: density = .compact
-        case .compact: density = .zen
-        case .zen: density = .all
-        }
-    }
-
     public func openFind() {
         if find == nil { find = ChatFindState() }
         findFocus = UUID()
@@ -431,12 +496,10 @@ public final class SessionChatModel {
         var bursts: [ChatTimelineProjection.WorkBurst] = []
         func collect(_ item: ChatItem, inBurst: Bool = false) {
             switch item.content {
-            case .thought where !inBurst && density != .all: items.insert(item.key)
-            case .tool(let name, let effect, let status, let subject, let input, let output, let duration)
-                where status != .failed:
-                let tool = ChatToolPresentation(name: name, effect: effect, status: status, subject: subject,
-                                                duration: duration)
-                if tool.hasDetails(input: input, output: output) { items.insert(item.key) }
+            case .thought where !inBurst && activity != .full: items.insert(item.key)
+            case .tool(_, _, let status, _, let input, let output, _)
+                where status != .failed && (input != nil || output != nil):
+                items.insert(item.key)
             default: break
             }
         }

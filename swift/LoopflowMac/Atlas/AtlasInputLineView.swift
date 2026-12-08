@@ -12,7 +12,7 @@ final class AtlasComposer {
     private(set) var draftTarget: AtlasInputTarget?
     private(set) var draft = ""
     private(set) var savedSteer: SteerReceipt?
-    private var steerTask: WorkId?
+    private var steerMachine: String?
     private var retracting = false
 
     var receipt: ReplySend.Receipt? { send.receipt }
@@ -50,8 +50,8 @@ final class AtlasComposer {
             case .steer(let target, _, let machine):
                 let task = store.steerTask(target, on: machine)
                 let delivery: SteerDeliveryMode = afterTurn == nil ? .immediate : .afterTurn
-                let saved = try await store.sendSteer(text, to: target, task: task, delivery: delivery, requestID: requestID)
-                steerTask = task
+                let saved = try await store.sendSteer(text, to: target, task: task, on: machine, delivery: delivery, requestID: requestID)
+                steerMachine = machine ?? (saved.delivery.reached == .owner ? saved.delivery.runsOn?.id : nil)
                 savedSteer = saved
                 return .saved(saved)
             }
@@ -61,7 +61,7 @@ final class AtlasComposer {
 
     func trackSteer(_ id: String, from store: AtlasStore) async {
         do {
-            for try await update in await store.observeSteer(id, task: steerTask?.rawValue) {
+            for try await update in await store.observeSteer(id, on: steerMachine) {
                 guard !Task.isCancelled, savedSteer?.steerID == id else { return }
                 send.update(update)
             }
@@ -75,7 +75,7 @@ final class AtlasComposer {
         retracting = true
         defer { retracting = false }
         do {
-            if case .claimed = try await store.retractSteer(steer.id) {
+            if case .claimed = try await store.retractSteer(steer.id, on: steerMachine) {
                 store.notices.post(Notice("A Session already read this steer."))
             }
         } catch {
@@ -101,8 +101,10 @@ struct AtlasInputLineView: View {
         let steer = steerTarget
         let defaultTarget = checkpoint.flatMap { $0 == steerOverride ? nil : $0 } ?? steer
         let target = composer.draftTarget ?? defaultTarget
-        let previewTarget = target.flatMap(steerDestination)
-        let previewScope = previewTarget.map { PreviewScope(target: $0, sessions: previewSessions(for: $0)) }
+        let previewScope = target.flatMap { target -> PreviewScope? in
+            guard case .steer(let destination, _, let machine) = target else { return nil }
+            return PreviewScope(target: destination, machine: machine, sessions: previewSessions(for: destination))
+        }
         if target != nil || composer.receipt != nil {
             VStack(alignment: .leading, spacing: Spacing.xs) {
                 Rectangle().fill(palette.border).frame(height: 1)
@@ -152,16 +154,16 @@ struct AtlasInputLineView: View {
             .task(id: previewScope) {
                 previewedTarget = nil
                 preview = nil
-                guard let previewTarget else { return }
+                guard let previewScope else { return }
                 do {
-                    let result = try await store.previewSteer(previewTarget)
+                    let result = try await store.previewSteer(previewScope.target, on: previewScope.machine)
                     try Task.checkCancellation()
                     preview = result
-                    previewedTarget = previewTarget
+                    previewedTarget = previewScope.target
                 } catch {
                     if !Task.isCancelled {
                         // The fleet still shows which Machines we could contact.
-                        previewedTarget = previewTarget
+                        previewedTarget = previewScope.target
                     }
                 }
             }
@@ -172,9 +174,8 @@ struct AtlasInputLineView: View {
     }
 
     private var checkpointTarget: AtlasInputTarget? {
-        guard case .work(let work) = selection, let report = store.projection.checkpoint(for: work),
-              let machine = report.machine.id else { return nil }
-        return .checkpoint(work: work, machine: machine, stop: report.value)
+        guard case .work(let work) = selection, let report = store.projection.checkpoint(for: work) else { return nil }
+        return .checkpoint(work: work, machine: report.machine, stop: report.value)
     }
 
     private var steerTarget: AtlasInputTarget? {
@@ -213,12 +214,12 @@ struct AtlasInputLineView: View {
                 ?? reach.sessions
             let groups = Dictionary(grouping: sessions, by: \.machine)
             let scope = groups.map { machine, sessions in
-                "\(atlasMachineName(machine)) (\(sessions.count))"
+                "\(store.machineName(machine)) (\(sessions.count))"
             }.sorted()
             VStack(alignment: .leading, spacing: Spacing.xxs) {
                 Text("Steer · \(title) and its subtree").font(Typography.textStrong)
                 Text(scope.isEmpty ? "No live Sessions confirmed" : scope.joined(separator: " · "))
-                    .help(sessions.map { "\($0.value.title) · \(atlasMachineName($0.machine))" }.joined(separator: "\n"))
+                    .help(sessions.map { "\($0.value.title) · \($0.label)" }.joined(separator: "\n"))
                 if !reach.unconfirmedMachines.isEmpty {
                     let unknown = reach.unconfirmedMachines.map { machine in
                         "\(atlasMachineName(machine)) (\(machine.id.map(store.machineFreshness) ?? "awaiting report"))"
@@ -268,12 +269,8 @@ struct AtlasInputLineView: View {
 
     private struct PreviewScope: Equatable {
         let target: SteerTarget
+        let machine: String?
         let sessions: [String]
-    }
-
-    private func steerDestination(_ target: AtlasInputTarget) -> SteerTarget? {
-        guard case .steer(let destination, _, _) = target else { return nil }
-        return destination
     }
 
     private func previewSessions(for target: SteerTarget) -> [String] {
@@ -293,10 +290,10 @@ struct AtlasInputLineView: View {
             let sessions = store.projection.steerReach(for: work).sessions.filter { report in
                 preview.sessions.contains { $0.session == report.value.id }
             }
-            let reader = sessions.first { $0.value.id == workspaceSession?.0.id && $0.machine.id == workspaceSession?.0.machine }
+            let reader = sessions.first { $0.value.id == workspaceSession?.0.id && $0.machine == workspaceSession?.0.machine }
                 ?? (sessions.count == 1 ? sessions.first : nil)
-            guard let reader, let machine = reader.machine.id else { return nil }
-            return .steer(.session(sessionId: reader.value.id), title: reader.value.title, machine: machine)
+            guard let reader else { return nil }
+            return .steer(.session(sessionId: reader.value.id), title: reader.value.title, machine: reader.machine)
         }
     }
 

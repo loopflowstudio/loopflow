@@ -17,10 +17,15 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// The newest revision this build speaks.
-pub const REVISION: u32 = 22;
-/// Revision 22 combines steer.get receipts with required-nullable transcript tool subjects.
-pub const MIN_REVISION: u32 = 22;
+/// Revision 26 combines typed Run stops and usage with Session model switching.
+pub const REVISION: u32 = 26;
+pub const MIN_REVISION: u32 = 26;
+
+pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
+    let selected = REVISION.min(revision);
+    (selected >= MIN_REVISION && selected >= min_revision).then_some(selected)
+}
+
 /// The largest message a control connection carries, so a reading never waits
 /// behind a large body. Larger messages travel on a ticketed connection.
 pub const MAX_MESSAGE: usize = 1024 * 1024;
@@ -60,7 +65,8 @@ pub enum ClientMessage<O = serde_json::Value, R = serde_json::Value> {
         /// Names one write across connections and restarts: for a day, a
         /// repeat under the same ID gets the first answer and runs nothing; a
         /// different operation under it is `invalid`. Null for reads and for
-        /// writes the client never repeats.
+        /// writes the client never repeats. For `run.admit`, send null and put
+        /// the durable request ID in the operation.
         #[serde(deserialize_with = "Option::deserialize")]
         request_id: Option<String>,
     },
@@ -78,8 +84,8 @@ pub enum ClientMessage<O = serde_json::Value, R = serde_json::Value> {
         sender: Option<Sender>,
     },
     /// Ask the live subscription `id` for a reading now; the next reading's
-    /// `answers` carries `checkpoint`, changed or not.
-    Checkpoint { id: String, checkpoint: u64 },
+    /// `answers` carries `mark` even when the reading is unchanged.
+    Mark { id: String, mark: u64 },
     /// Forget a request's answer, or end a subscription.
     Cancel { id: String },
 }
@@ -218,10 +224,10 @@ pub enum ServerOperation {
         session: loopflow_model::id::LfSessionId,
         /// Attach only to this held terminal.
         terminal_id: Option<loopflow_model::id::TerminalId>,
-        /// The Session's Task: the server attaches wherever the Task runs.
+        /// The Session's Work: route to the Machine running that Work.
         #[serde(deserialize_with = "Option::deserialize")]
-        task: Option<String>,
-        /// For a Session with no Task here, the Machine that runs it.
+        work: Option<String>,
+        /// Pin the terminal to this Machine.
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<loopflow_model::durable::MachineId>,
     },
@@ -235,10 +241,10 @@ pub enum ServerOperation {
         request: String,
         rows: u16,
         cols: u16,
-        /// The Session's Task: the server attaches wherever the Task runs.
+        /// The Session's Work: route to the Machine running that Work.
         #[serde(deserialize_with = "Option::deserialize")]
-        task: Option<String>,
-        /// For a Session with no Task here, the Machine that runs it.
+        work: Option<String>,
+        /// Pin the terminal to this Machine.
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<loopflow_model::durable::MachineId>,
         /// Command-line settings as YAML, applied only to a provider start
@@ -248,6 +254,18 @@ pub enum ServerOperation {
         /// The local terminal's validated Desktop pane, when present.
         #[serde(deserialize_with = "Option::deserialize")]
         placement: Option<String>,
+    },
+    /// Change the agent of an interactive Session on its owning Machine.
+    #[serde(rename = "session.switch")]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::SessionSwitchResult>()))]
+    SessionSwitch {
+        session: LfSessionId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        work: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<loopflow_model::durable::MachineId>,
+        agent: String,
+        confirm_restart: bool,
     },
     /// Start a Task shell in the checkout of the Machine that runs the Task
     /// and answer `{terminal_id}`. `shell_id` names it there: repeating it
@@ -317,9 +335,11 @@ pub enum ServerOperation {
     SessionDraftSet {
         session: LfSessionId,
         #[serde(deserialize_with = "Option::deserialize")]
-        task: Option<String>,
+        work: Option<String>,
         seat: ContinuitySeat,
         text: DraftText,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<loopflow_model::durable::MachineId>,
     },
     /// Transfer the draft and return its text to the claiming install.
     #[serde(rename = "session.draft.claim")]
@@ -327,8 +347,10 @@ pub enum ServerOperation {
     SessionDraftClaim {
         session: LfSessionId,
         #[serde(deserialize_with = "Option::deserialize")]
-        task: Option<String>,
+        work: Option<String>,
         seat: ContinuitySeat,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<loopflow_model::durable::MachineId>,
     },
     /// Save the source install's bottom-most visible transcript item.
     #[serde(rename = "session.reading.handoff")]
@@ -336,9 +358,11 @@ pub enum ServerOperation {
     SessionReadingHandoff {
         session: LfSessionId,
         #[serde(deserialize_with = "Option::deserialize")]
-        task: Option<String>,
+        work: Option<String>,
         seat: ContinuitySeat,
         last_read_key: TranscriptItemKey,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<loopflow_model::durable::MachineId>,
     },
     /// Who would read a steer sent now to `target`, by the resolver
     /// delivery uses: nothing is saved. Null when the target is not here.
@@ -346,14 +370,18 @@ pub enum ServerOperation {
     #[schemars(extend("x-result" = generator.subschema_for::<Option<crate::engine::steer::SteerReaders>>()))]
     SteerPreview {
         target: loopflow_model::contract::SteerTarget,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<loopflow_model::durable::MachineId>,
     },
-    /// One Session: its presence, owner Work and Workspace, current provider
+    /// One Session: its status, owner Work and Workspace, current provider
     /// thread, live views here, and reported usage. Null when this Machine
     /// never recorded it.
     #[serde(rename = "session.get")]
     #[schemars(extend("x-result" = generator.subschema_for::<Option<loopflow_model::contract::Session>>()))]
     SessionGet {
         session: loopflow_model::id::LfSessionId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<loopflow_model::durable::MachineId>,
     },
     /// A page of the steers a Session can read or has read, with why any are waiting.
     #[serde(rename = "session.steers")]
@@ -362,6 +390,8 @@ pub enum ServerOperation {
         session: loopflow_model::id::LfSessionId,
         after: i64,
         limit: usize,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<loopflow_model::durable::MachineId>,
     },
     /// Exchange the repository plan now. Null wakes the worker after hub setup.
     /// Same-user local socket only. Answers {}.
@@ -509,7 +539,7 @@ pub struct RentalPlaced {
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 pub struct RentalLaunch {
     #[serde(deserialize_with = "Option::deserialize")]
-    pub graph: Option<String>,
+    pub flow: Option<String>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub from: Option<String>,
     #[serde(deserialize_with = "Option::deserialize")]
@@ -681,7 +711,7 @@ pub enum ServerMessage {
     Reading {
         id: String,
         /// Resume this reading on another connection to the same server.
-        checkpoint: String,
+        resume: String,
         #[schemars(with = "SubscriptionFrame<'static, Untyped>")]
         frame: serde_json::Value,
     },

@@ -274,6 +274,7 @@ private func page(before: String? = nil, generation: String = "gen", thread: Str
     let session = "session_00000000000000000000000000000001"
     let metadata: [String: Any] = [
         "interactive": interactive, "title": "Fixture", "skill": NSNull(), "ended_at": endedAt as Any? ?? NSNull(),
+        "harness": NSNull(), "model": NSNull(), "model_switch": NSNull(),
     ]
     guard var content else {
         return try decode(["session_id": session, "session": metadata, "conversation": NSNull()])

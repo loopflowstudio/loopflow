@@ -5,15 +5,36 @@ use std::path::Path;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
+use loopflow_execution::engine::steer::SteerDeliveryContext;
 use loopflow_execution::engine::Error;
 use loopflow_execution::harness::native_session;
 use loopflow_execution::harness::provider_launch::LaunchContext;
 use loopflow_execution::harness::LaunchKind;
-use loopflow_execution::ops::session::{self, SessionInput};
+use loopflow_execution::ops::session::{self, switch, SessionInput};
 use loopflow_execution::steer::{self, ClaimedSteers, SteerAdapter};
+use loopflow_execution::store::SharedStore;
 use loopflow_execution::transport::registry::{CycleReadiness, KeptTerminal, Registry};
-use loopflow_model::id::{LfSessionId, TerminalId};
+use loopflow_model::contract::{SessionLiveTail, SessionSwitchResult};
+use loopflow_model::id::{AgentProcessId, LfSessionId, TerminalId};
 use loopflow_storage::sqlite::SqliteStore;
+
+/// In-memory Session state shared by requests and subscriptions on this Machine.
+#[derive(Debug, Default)]
+pub(crate) struct HostedSessions {
+    pub(super) terminals: Option<Arc<Registry>>,
+    pub(crate) continuity: super::continuity::SessionContinuityStore,
+    pub(super) live_tail: Arc<super::live_tail::LiveTailStore>,
+}
+
+impl HostedSessions {
+    pub(crate) fn steering(&self) -> SteerDeliveryContext<'_> {
+        SteerDeliveryContext::Server(self.terminals.as_deref())
+    }
+
+    pub(crate) fn read_live_tail(&self, id: &LfSessionId) -> Result<SessionLiveTail, Error> {
+        self.live_tail.read(id, self.terminals.as_deref())
+    }
+}
 
 #[derive(Debug)]
 pub(super) struct Start {
@@ -44,7 +65,54 @@ pub(super) fn start(
     progress: &(dyn Fn(String) + Sync),
 ) -> Result<TerminalId> {
     let _launch = session::lock_session_process(&start.session)?;
-    start_locked(terminals, start, progress, None)
+    start_locked(terminals, start, progress, None, None)
+}
+
+pub(crate) fn switch_agent(
+    store: &SharedStore,
+    terminals: Option<&Registry>,
+    id: &LfSessionId,
+    target: &loopflow_execution::config::Agent,
+    confirm_restart: bool,
+) -> Result<SessionSwitchResult> {
+    switch::switch_agent(store, id, target, confirm_restart, |id, agent| {
+        restart(store, terminals, id, agent)
+    })
+}
+
+pub(super) fn apply_pending_move(
+    store: &SharedStore,
+    terminals: Option<&Registry>,
+    id: &LfSessionId,
+    ended: &AgentProcessId,
+) -> Result<()> {
+    switch::apply_pending_move(store, id, ended, |id, agent| {
+        restart(store, terminals, id, agent)
+    })
+}
+
+fn restart(
+    store: &SharedStore,
+    terminals: Option<&Registry>,
+    id: &LfSessionId,
+    agent: &str,
+) -> Result<()> {
+    let terminals = terminals.context("The Machine's terminal holder is unavailable")?;
+    let remember = || Ok(store.sqlite.record_session_move(id, agent)?);
+    let kept = match store.sqlite.session_terminal(id)? {
+        Some(terminal) => Some(terminals.end_for_switch(&terminal, remember)?),
+        None => {
+            remember()?;
+            switch::stop_for_switch(&store.sqlite, id)?;
+            None
+        }
+    };
+    let mut start = Start::new(id.clone(), format!("switch:{}", uuid::Uuid::new_v4()));
+    start.settings = Some(serde_yaml_ng::to_string(
+        &std::collections::BTreeMap::from([("agent", agent)]),
+    )?);
+    start_locked(terminals, start, &|_| {}, kept, None)?;
+    Ok(())
 }
 
 pub(super) fn wake(
@@ -57,7 +125,9 @@ pub(super) fn wake(
 ) -> Result<()> {
     let session = LfSessionId::from(adapter.session.as_str());
     let _launch = session::lock_session_process(&session)?;
-    if terminals.cycle_readiness(terminal, pid)? != CycleReadiness::Ready {
+    if store.pending_session_move(&session)?.is_some()
+        || terminals.cycle_readiness(terminal, pid)? != CycleReadiness::Ready
+    {
         return Ok(());
     }
     let Some((steers, claimed_at)) = steer::claim_launch(store, cwd, adapter, true)? else {
@@ -77,7 +147,8 @@ pub(super) fn wake(
             terminals,
             Start::new(session, request),
             &|_| {},
-            Some((kept, steers)),
+            Some(kept),
+            Some(steers),
         )?;
         Ok::<_, anyhow::Error>(true)
     })();
@@ -99,7 +170,8 @@ fn start_locked(
     terminals: &Registry,
     start: Start,
     progress: &(dyn Fn(String) + Sync),
-    wake: Option<(KeptTerminal, ClaimedSteers)>,
+    kept: Option<KeptTerminal>,
+    steers: Option<ClaimedSteers>,
 ) -> Result<TerminalId> {
     if let Some(terminal) = terminals.started_session(&start.session, &start.request) {
         return Ok(terminal);
@@ -107,7 +179,6 @@ fn start_locked(
     if let Some(terminal) = terminals.pending_terminal(&start.session, None) {
         return Err(loopflow_execution::transport::registry::waiting(&terminal).into());
     }
-    let (kept, steers) = wake.unzip();
     let store = Arc::new(
         loopflow_execution::runtime::block_on(loopflow_execution::store::open_existing_store())?
             .context("Machine registry is unavailable")?,
@@ -214,6 +285,9 @@ fn start_locked(
         {
             tracing::warn!(%record, session = %start.session, "could not record Session start failure");
         }
+    }
+    if started.is_ok() {
+        switch::finish_pending_move(&store.sqlite, &start.session);
     }
     started
 }

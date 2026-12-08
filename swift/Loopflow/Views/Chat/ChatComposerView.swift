@@ -2,12 +2,22 @@ import SwiftUI
 
 struct ChatComposerView: View {
     @Bindable var model: SessionChatModel
-    let isReadOnly: Bool
+    let session: TranscriptSession?
     let actions: SessionChatActions
     let jumpToQuote: (ChatItemKey) -> Void
     var canSend = true
 
     @Environment(\.palette) private var palette
+    @Environment(\.interfaceDensity) private var density
+    @State private var compactSwitcher = true
+
+    private var isReadOnly: Bool { session?.isEndedHeadless == true }
+
+    private var modelSwitcher: HarnessModelSwitcherView? {
+        guard let session, let switcher = actions.modelSwitcher else { return nil }
+        return HarnessModelSwitcherView(model: model, session: session, switcher: switcher,
+                                       connected: canSend, compact: compactSwitcher)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
@@ -32,29 +42,16 @@ struct ChatComposerView: View {
                 if !model.composerDraft.attachments.isEmpty {
                     attachments
                 }
-                #if os(iOS)
-                ChatComposerControls(model: model, actions: actions, canSend: canSend)
-                #else
-                ChatComposerControls(model: model, actions: actions)
-                #endif
+                HarnessModelSwitchFeedback(model: model)
+                    .padding(.horizontal, Spacing.sm)
+                ChatComposerControls(model: model, actions: actions, canSend: canSend, modelSwitcher: modelSwitcher)
             }
         }
-        .padding(.horizontal, Spacing.md)
-        .padding(.top, isReadOnly ? Spacing.md : Self.topMargin)
-        .padding(.bottom, isReadOnly ? Spacing.md : Self.bottomMargin)
-        .frame(maxWidth: SessionChatView.readingWidth, alignment: .leading)
-        .frame(maxWidth: .infinity)
-        .background(palette.background)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, isReadOnly ? Spacing.md : 0)
+        .readingColumn(density)
+        .onGeometryChange(for: Bool.self) { $0.size.width < 640 } action: { compactSwitcher = $0 }
     }
-
-    #if os(iOS)
-    // The submit control's full touch target fits within the resting budget.
-    private static let topMargin: CGFloat = 0
-    private static let bottomMargin = Spacing.xxs
-    #else
-    private static let topMargin = Spacing.xs
-    private static let bottomMargin = Spacing.sm
-    #endif
 
     private var attachments: some View {
         ScrollView(.horizontal) {
@@ -159,86 +156,139 @@ private struct ChatDraftStrip: View {
     }
 }
 
+extension UserDefaults {
+    public static let chatBusySendModeKey = "chatBusySendMode"
+}
+
 struct ChatComposerCard<Input: View, Feedback: View>: View {
-    let restoreStash: (() -> Void)?
+    let model: SessionChatModel
     let title: String
     let enabled: Bool
     let focused: Bool
+    let insert: (String) -> Void
     let submit: () -> Void
+    var canRunShell = false
+    var delivery: Binding<SteerDeliveryMode>?
     var symbol = "arrow.up"
     var shortcut: KeyboardShortcut?
+    var modelSwitcher: HarnessModelSwitcherView?
     @ViewBuilder let input: () -> Input
     @ViewBuilder let feedback: () -> Feedback
     @Environment(\.palette) private var palette
+    @Environment(\.interfaceDensity) private var density
 
     var body: some View {
-        let outline = RoundedRectangle(cornerRadius: CornerRadius.floating)
+        let outline = RoundedRectangle(cornerRadius: CornerRadius.container)
         VStack(alignment: .leading, spacing: 0) {
             input()
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, Spacing.md)
+                .padding(.horizontal, density.textInset)
             HStack(spacing: Spacing.xs) {
-                if let restoreStash {
-                    Button(action: restoreStash) {
-                        Label("Restore stash", systemImage: "archivebox")
-                            .labelStyle(.iconOnly)
-                            .font(Typography.text)
-                            .foregroundStyle(palette.textSecondary)
-                            .frame(width: Self.buttonTarget, height: Self.buttonTarget)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .help("Restore stash")
-                }
+                insertMenu
+                modelSwitcher
                 Spacer(minLength: 0)
                 feedback()
                     .font(Typography.meta)
                     .foregroundStyle(palette.textSecondary)
                     .multilineTextAlignment(.trailing)
+                if let delivery { deliveryPicker(delivery) }
                 Button(action: submit) {
                     Label(title, systemImage: symbol)
                         .labelStyle(.iconOnly)
                 }
-                .buttonStyle(SubmitStyle())
+                .buttonStyle(SubmitStyle(target: buttonTarget))
                 .keyboardShortcut(shortcut)
                 .disabled(!enabled)
             }
             .padding(.horizontal, Spacing.xs)
         }
-        .padding(.top, Self.topInset)
-        .padding(.bottom, Self.bottomInset)
-        .background(palette.surface, in: outline)
+        .padding(.vertical, Spacing.xs)
+        .background(palette.stage, in: outline)
         .overlay {
-            outline.strokeBorder(focused ? palette.keyboardFocus : palette.border)
+            outline.strokeBorder(focused ? palette.keyboardFocus : palette.borderStrong)
                 .allowsHitTesting(false)
         }
     }
 
-    #if os(iOS)
-    private static var buttonTarget: CGFloat { HitTarget.touch }
-    private static var topInset: CGFloat { Spacing.xxs }
-    private static var bottomInset: CGFloat { 0 }
-    #else
-    private static var buttonTarget: CGFloat { HitTarget.comfortable }
-    private static var topInset: CGFloat { Spacing.sm }
-    private static var bottomInset: CGFloat { Spacing.xxs }
-    #endif
+    private var insertMenu: some View {
+        Menu {
+            Button("@ File") { insert("@") }
+            Button("# Work") { insert("#") }
+            Button("$ Skill") { insert("$") }
+            if canRunShell {
+                Button("! Local shell") { insert("!") }
+                    .disabled(!model.draft.isEmpty)
+            }
+            if let restoreStash = model.restoreStash {
+                Button("Restore stash", action: restoreStash)
+            }
+            ChatHandoffButton(model: model)
+        } label: {
+            Label("Insert", systemImage: "plus")
+                .labelStyle(.iconOnly)
+                .font(Typography.meta)
+                .foregroundStyle(palette.textSecondary)
+                .frame(width: buttonTarget, height: buttonTarget)
+                .contentShape(Rectangle())
+        }
+        #if os(macOS)
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        #else
+        .buttonStyle(.plain)
+        #endif
+        .fixedSize()
+        .help("Insert")
+    }
+
+    private func deliveryPicker(_ delivery: Binding<SteerDeliveryMode>) -> some View {
+        HStack(spacing: 0) {
+            ForEach(SteerDeliveryMode.allCases, id: \.self) { mode in
+                let selected = delivery.wrappedValue == mode
+                Button { delivery.wrappedValue = mode } label: {
+                    Text(verbatim: mode.label)
+                        .font(Typography.meta)
+                        .padding(.horizontal, Spacing.sm)
+                        .frame(minWidth: buttonTarget, minHeight: buttonTarget)
+                        .tabSelection(selected, palette: palette)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(mode.label) delivery")
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .fixedSize()
+        .background(palette.commandBarBase, in: RoundedRectangle(cornerRadius: CornerRadius.control))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Busy send mode")
+    }
+
+    private var buttonTarget: CGFloat {
+        #if os(iOS)
+        HitTarget.touch
+        #else
+        density.controlHeight
+        #endif
+    }
 
     private struct SubmitStyle: ButtonStyle {
+        let target: CGFloat
         @Environment(\.palette) private var palette
         @Environment(\.isEnabled) private var enabled
         @Environment(\.isFocused) private var focused
 
         func makeBody(configuration: Configuration) -> some View {
-            let diameter = HitTarget.comfortable - Spacing.xs
+            let shape = RoundedRectangle(cornerRadius: CornerRadius.control)
+            let face = min(target, HitTarget.comfortable)
             configuration.label
-                .font(Typography.textStrong)
+                .font(Typography.meta)
                 .foregroundStyle(enabled ? palette.accentText : palette.textSecondary)
-                .frame(width: diameter, height: diameter)
+                .frame(width: face, height: face)
                 .background(enabled ? (configuration.isPressed ? palette.accentPressed : palette.accent)
-                            : palette.surfaceElement, in: Circle())
-                .keyboardFocusRing(focused, cornerRadius: CornerRadius.floating)
-                .frame(width: ChatComposerCard.buttonTarget, height: ChatComposerCard.buttonTarget)
+                            : .clear, in: shape)
+                .overlay { if !enabled { shape.strokeBorder(palette.borderStrong) } }
+                .keyboardFocusRing(focused, cornerRadius: CornerRadius.control)
+                .frame(width: target, height: target)
                 .contentShape(Rectangle())
         }
     }

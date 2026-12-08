@@ -8,7 +8,10 @@
       "interactive": true,
       "title": "Retained",
       "skill": null,
-      "ended_at": null
+      "ended_at": null,
+      "harness": "claude",
+      "model": "opus",
+      "model_switch": "restart_required"
     },
     "conversation": {
       "harness": "claude",
@@ -89,7 +92,8 @@
             "usage": {
               "input_tokens": 41200,
               "cached_input_tokens": 38000,
-              "output_tokens": 1100
+              "output_tokens": 1100,
+              "cost_usd": null
             },
             "continuation": false,
             "items": [

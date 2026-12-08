@@ -55,6 +55,7 @@ struct ChatTimelineRowView: View {
     let workItemVisibility: (ChatItemKey, Bool) -> Void
 
     @Environment(\.palette) private var palette
+    @Environment(\.interfaceDensity) private var density
     @Environment(\.copyText) private var copyText
 
     private func copyTurn() {
@@ -67,7 +68,7 @@ struct ChatTimelineRowView: View {
                 if let anchor = row.turnAnchor, row.itemKey == anchor, !isRequest {
                     // Request-less turns already have an inset before the
                     // first item. Use it without changing the lazy row height.
-                    turnActions(anchor).offset(y: -Spacing.sm)
+                    turnActions(anchor).offset(y: -density.turnGap)
                 }
             }
             .overlay {
@@ -153,9 +154,9 @@ struct ChatTimelineRowView: View {
     }
 
     private var itemSpacing: CGFloat {
-        if row.content.isWork { return row.followsWork ? 0 : Spacing.sm }
-        if isRequest { return row.turnIndex == 0 ? 0 : Spacing.xl }
-        return Spacing.md
+        if row.content.isWork { return row.followsWork ? 0 : density.turnGap }
+        if isRequest { return row.turnIndex == 0 ? 0 : density.turnGap + Spacing.md }
+        return density.turnGap + Spacing.xs
     }
 
     private func workBurst(_ burst: ChatTimelineProjection.WorkBurst) -> some View {
@@ -175,8 +176,7 @@ struct ChatTimelineRowView: View {
                             .onDisappear { workItemVisibility(item.key, false) }
                     }
                 }
-                .modifier(ChatTraceGuide(color: palette.border))
-                .padding(.leading, Spacing.xs)
+                .overlay(alignment: .leading) { trace(palette.border, width: Mark.hairline) }
             }
         }
     }
@@ -185,26 +185,31 @@ struct ChatTimelineRowView: View {
     private func itemContent(_ item: ChatItem, inBurst: Bool = false) -> some View {
         switch item.content {
         case .request(let from, let body):
+            let shape = RoundedRectangle(cornerRadius: CornerRadius.row)
             VStack(alignment: .leading, spacing: Spacing.xs) {
-                HStack(spacing: Spacing.sm) {
-                    Text(from == .person ? "You" : "Injected request")
-                        .font(Typography.textStrong)
+                if from == .injected {
+                    Text("Injected request")
+                        .font(Typography.meta)
                         .foregroundStyle(palette.textSecondary)
-                    Spacer(minLength: 0)
-                    if row.turnAnchor == item.key { turnActions(item.key) }
                 }
                 prose(body, key: item.key)
             }
-            .padding(.horizontal, Spacing.md)
-            .padding(.vertical, Spacing.sm)
+            .padding(.horizontal, density.textInset)
+            .padding(.vertical, density.requestPadV)
             .background {
-                if from == .person {
-                    RoundedRectangle(cornerRadius: CornerRadius.row).fill(palette.surfaceMuted)
-                }
+                if from == .person { shape.fill(palette.requestTint) }
+            }
+            .overlay(alignment: .leading) {
+                if from == .person { trace(palette.text, width: Mark.spine) }
+            }
+            .clipShape(shape)
+            .overlay(alignment: .topTrailing) {
+                if row.turnAnchor == item.key { turnActions(item.key) }
             }
             .contextMenu { Button("Copy turn", action: copyTurn) }
         case .message(let body):
             prose(body, key: item.key, selectableCitation: true)
+                .padding(.horizontal, density.textInset)
                 .contextMenu {
                     Button("Copy turn", action: copyTurn)
                     #if canImport(AppKit)
@@ -212,12 +217,13 @@ struct ChatTimelineRowView: View {
                     #endif
                 }
         case .thought(let body):
-            let showsBody = inBurst || model.density == .all
+            let showsBody = inBurst || model.activity == .full
             let expanded = showsBody || model.isExpanded(item.key)
             VStack(alignment: .leading, spacing: Spacing.xs) {
                 if showsBody {
                     Text("Thought")
                         .font(Typography.meta)
+                        .padding(.horizontal, density.textInset)
                         .padding(.top, Spacing.xs)
                 } else {
                     disclosure(expanded, toggle: { model.toggleExpanded(item.key) }) {
@@ -226,10 +232,12 @@ struct ChatTimelineRowView: View {
                 }
                 if expanded {
                     prose(body, key: item.key, style: .secondary)
-                        .modifier(ChatTraceGuide(color: palette.border))
+                        .padding(.horizontal, density.textInset)
+                        .overlay(alignment: .leading) { trace(palette.border, width: Mark.hairline) }
                 }
             }
             .foregroundStyle(palette.textSecondary)
+            .padding(.horizontal, density.textInset)
         case .tool(let name, let effect, let status, let subject, let input, let output, let duration):
             tool(item.key, presentation: ChatToolPresentation(name: name, effect: effect, status: status,
                                                              subject: subject, duration: duration),
@@ -249,23 +257,27 @@ struct ChatTimelineRowView: View {
         _ key: ChatItemKey, presentation: ChatToolPresentation, input: ChatText?, output: ChatText?
     ) -> some View {
         let failed = presentation.status == .failed
-        let hasDetails = presentation.hasDetails(input: input, output: output)
+        let hasDetails = input != nil || output != nil
         let expanded = failed || model.isExpanded(key)
         let reference = presentation.reference(trackerPrefixes: referencePrefixes)
         return VStack(alignment: .leading, spacing: Spacing.xs) {
-            HStack(spacing: Spacing.sm) {
+            HStack(alignment: .firstTextBaseline, spacing: Spacing.sm) {
                 if hasDetails && !failed {
                     disclosure(expanded, fillsRow: reference == nil, toggle: { model.toggleExpanded(key) }) {
                         toolTitle(presentation, includesSubject: reference == nil)
                     }
                 } else {
-                    toolTitle(presentation, includesSubject: reference == nil)
+                    HStack(alignment: .firstTextBaseline, spacing: Spacing.sm) {
+                        toolTitle(presentation, includesSubject: reference == nil)
+                    }
+                    .padding(.leading, density.textInset)
                 }
                 if let reference, let subject = presentation.subject {
                     Link(destination: reference) {
                         Text(verbatim: subject.text)
-                            .font(Typography.mono)
-                            .foregroundStyle(palette.accentInk)
+                            .font(Typography.meta)
+                            .underline()
+                            .foregroundStyle(palette.linkInk)
                             .lineLimit(1)
                             .frame(minHeight: HitTarget.control)
                             .contentShape(Rectangle())
@@ -279,21 +291,24 @@ struct ChatTimelineRowView: View {
             .foregroundStyle(palette.textSecondary)
             if expanded && hasDetails {
                 VStack(alignment: .leading, spacing: Spacing.xs) {
-                    if presentation.name != presentation.title {
-                        Text(verbatim: presentation.name).font(Typography.meta)
-                    }
-                    if let input { payload(input, title: "Input", key: key, field: .input) }
+                    if let input { payload(input, title: output == nil ? nil : "Input", key: key, field: .input) }
                     if let output {
                         // The window reads input chunks before output chunks.
-                        payload(output, title: "Output", key: key, field: .output,
+                        payload(output, title: input == nil ? nil : "Output", key: key, field: .output,
                                 canLoadMore: input?.hasMore != true)
                     }
                 }
                 .foregroundStyle(palette.textSecondary)
-                .modifier(ChatTraceGuide(color: failed ? nil : palette.border))
+                .padding(.horizontal, density.textInset)
+                .overlay(alignment: .leading) {
+                    if !failed { trace(palette.border, width: Mark.hairline) }
+                }
             }
         }
-        .modifier(ChatTraceGuide(color: failed ? palette.failure : nil))
+        .overlay(alignment: .leading) {
+            if failed { trace(palette.failure, width: Mark.spine) }
+        }
+        .padding(.bottom, failed && hasDetails ? density.turnGap : 0)
     }
 
     @ViewBuilder
@@ -323,17 +338,21 @@ struct ChatTimelineRowView: View {
             willToggleDisclosure(expanded)
             toggle()
         } label: {
-            HStack(spacing: Spacing.sm) {
-                Image(systemName: expanded ? "chevron.down" : "chevron.right")
-                    .font(Typography.meta)
-                    .foregroundStyle(palette.textSecondary)
-                    .accessibilityHidden(true)
+            HStack(alignment: .firstTextBaseline, spacing: Spacing.sm) {
                 label()
                 if fillsRow { Spacer(minLength: 0) }
             }
             .font(Typography.meta)
             .foregroundStyle(palette.textSecondary)
             .frame(minHeight: HitTarget.control)
+            .padding(.leading, density.textInset)
+            .overlay(alignment: .leading) {
+                Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                    .font(Typography.meta)
+                    .foregroundStyle(palette.textSecondary)
+                    .frame(width: density.textInset)
+                    .accessibilityHidden(true)
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -355,12 +374,14 @@ struct ChatTimelineRowView: View {
         }
     }
 
-    private func payload(_ body: ChatText, title: String, key: ChatItemKey, field: ChatFindState.Field,
+    private func payload(_ body: ChatText, title: String?, key: ChatItemKey, field: ChatFindState.Field,
                          canLoadMore: Bool = true) -> some View {
         VStack(alignment: .leading, spacing: Spacing.xxs) {
-            Text(verbatim: title)
-                .font(Typography.meta)
-                .foregroundStyle(palette.textSecondary)
+            if let title {
+                Text(verbatim: title)
+                    .font(Typography.meta)
+                    .foregroundStyle(palette.textSecondary)
+            }
             Text(highlighted(body.text, key: key, field: field))
                 .font(Typography.mono)
                 .textSelection(.enabled)
@@ -388,19 +409,9 @@ struct ChatTimelineRowView: View {
             }
         }
     }
-}
-
-private struct ChatTraceGuide: ViewModifier {
-    let color: Color?
-
-    func body(content: Content) -> some View {
-        content
-            .padding(.leading, color == nil ? 0 : Spacing.sm)
-            .overlay(alignment: .leading) {
-                if let color {
-                    Rectangle().fill(color).frame(width: 1)
-                        .accessibilityHidden(true)
-                }
-            }
+    private func trace(_ color: Color, width: CGFloat) -> some View {
+        Rectangle().fill(color).frame(width: width)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }

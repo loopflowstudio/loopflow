@@ -14,7 +14,9 @@ struct OffscreenSnapshotHarnessTests {
         case atlas = "LoopflowMac.AtlasView"
         case navigator = "LoopflowMac.WorkNavigator + LoopflowMac.WorkSurfaceView"
         case chat = "Loopflow.SessionChatView"
-        case pane = "LoopflowMac.SessionPaneView"
+        case pane = "LoopflowMac.WorkspacePanesView · Chat"
+        case tui = "LoopflowMac.WorkspacePanesView · TUI"
+        case picker = "Loopflow.HarnessModelPicker"
         case taskRows = "Loopflow.TaskRow + Loopflow.TaskWorkflowControls + Loopflow.StateView"
     }
 
@@ -26,10 +28,10 @@ struct OffscreenSnapshotHarnessTests {
 
         var id: String { "\(group)-\(name)" }
 
-        static let compact = [(name: "compact", width: 390, height: 844)]
+        static let phoneViewport = [(name: "compact", width: 390, height: 844)]
+        static let mobileChat = Surface(group: "mobile", name: "chat", scene: .chat, viewports: phoneViewport)
         static let atlas = Surface(group: "desktop", name: "atlas", scene: .atlas,
                                    viewports: [("narrow", 900, 720), ("wide", 1440, 900)])
-        static let mobileChat = Surface(group: "mobile", name: "chat", scene: .chat, viewports: compact)
         static let all = [
             atlas,
             Surface(group: "desktop", name: "navigator", scene: .navigator,
@@ -38,8 +40,11 @@ struct OffscreenSnapshotHarnessTests {
                     viewports: [("narrow", 520, 720), ("wide", 960, 720)]),
             Surface(group: "desktop", name: "pane", scene: .pane,
                     viewports: [("narrow", 520, 720), ("wide", 960, 720)]),
+            Surface(group: "desktop", name: "tui", scene: .tui, viewports: [("split", 1120, 720)]),
+            Surface(group: "desktop", name: "switcher", scene: .picker, viewports: [("popover", 360, 520)]),
+            Surface(group: "mobile", name: "switcher", scene: .picker, viewports: phoneViewport),
             mobileChat,
-            Surface(group: "mobile", name: "task-rows", scene: .taskRows, viewports: compact)
+            Surface(group: "mobile", name: "task-rows", scene: .taskRows, viewports: phoneViewport)
         ]
     }
 
@@ -50,6 +55,7 @@ struct OffscreenSnapshotHarnessTests {
         let view: String
         let host: String
         let theme: String
+        let density: String
         let width: Int
         let height: Int
     }
@@ -61,7 +67,9 @@ struct OffscreenSnapshotHarnessTests {
         let environment = ProcessInfo.processInfo.environment
         let output = try #require(snapshotOutputDirectory)
         let themes = try resolveThemes(environment["LOOPFLOW_SNAPSHOT_THEMES"] ?? Self.defaultThemes)
-        try await capture(in: URL(fileURLWithPath: output, isDirectory: true), themes: themes)
+        let name = environment["LOOPFLOW_SNAPSHOT_DENSITY"] ?? InterfaceDensity.compact.rawValue
+        let density = try #require(InterfaceDensity(rawValue: name), "Choose compact or comfortable, got '\(name)'.")
+        try await capture(in: URL(fileURLWithPath: output, isDirectory: true), themes: themes, density: density)
     }
 
     @Test(arguments: [Surface.mobileChat, Surface.atlas])
@@ -70,9 +78,10 @@ struct OffscreenSnapshotHarnessTests {
         defer { try? FileManager.default.removeItem(at: directory) }
 
         let themes = try resolveThemes(Self.defaultThemes)
-        try await capture(in: directory, themes: themes, surfaces: [surface])
+        try await capture(in: directory, themes: themes, density: .compact, surfaces: [surface])
         let manifest = try Data(contentsOf: directory.appendingPathComponent("manifest.json"))
         let snapshots = try JSONDecoder().decode([Snapshot].self, from: manifest)
+        #expect(snapshots.allSatisfy { $0.density == InterfaceDensity.compact.rawValue })
         let expected = surface.viewports.flatMap { viewport in themes.map { (viewport, $0.name) } }
         #expect(snapshots.map(\.theme) == expected.map(\.1))
         var backgrounds: [String: Set<NSColor>] = [:]
@@ -91,6 +100,60 @@ struct OffscreenSnapshotHarnessTests {
         #expect(surface.viewports.allSatisfy { backgrounds[$0.name]?.count == themes.count })
     }
 
+    @Test(arguments: InterfaceDensity.allCases, [520, 960])
+    func paneTitleStartsOnTheChatRail(density: InterfaceDensity, width: Int) throws {
+        bootstrapLoopflowApp()
+        let fixtures = try Fixtures()
+        let bitmap = try render(fixtures.pane, size: NSSize(width: width, height: 720),
+                                theme: .dark, density: density)
+        let paneWidth = CGFloat(width) - 2 * PaneGeometry.spacing
+        let columnWidth = min(paneWidth, InterfaceDensity.columnMax)
+        let rail = (CGFloat(width) - columnWidth) / 2 + density.columnInset + density.textInset
+        let stripTop = Int(PaneGeometry.spacing * 2)
+        let stripBottom = stripTop + Int(density.stripHeight * 2)
+        let titleStart = try #require((0..<(width * 2 / 3)).first { x in
+            ((stripTop + 4)..<(stripBottom - 4)).contains { y in
+                guard let ink = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return false }
+                return ink.redComponent > 0.55
+            }
+        })
+        // Allow the leading glyph's side bearing and antialiasing.
+        #expect(abs(CGFloat(titleStart) / 2 - rail) <= 2)
+    }
+
+    @Test(arguments: InterfaceDensity.allCases)
+    func tuiFocusChangesTheFrameAndLeavesTheTerminalGround(density: InterfaceDensity) throws {
+        bootstrapLoopflowApp()
+        let fixtures = try Fixtures()
+        let width = 1120
+        let height = 720
+        let inset = Int(PaneGeometry.spacing)
+        let strip = inset + Int(density.stripHeight)
+        let dockY = height - inset - 2
+        let bottomGutterY = height - inset / 2
+        for theme in try resolveThemes(Self.defaultThemes) {
+            let bitmap = try render(fixtures.tui, size: NSSize(width: width, height: height),
+                                    theme: theme, density: density)
+            func pixel(_ x: Int, _ y: Int) -> NSColor? { bitmap.colorAt(x: x * 2, y: y * 2) }
+            func expectFill(_ fill: ThemeRGB, at x: Int, _ y: Int) throws {
+                let actual = try #require(pixel(x, y)?.usingColorSpace(.sRGB))
+                let channels = fill.channels
+                #expect(abs(actual.redComponent - channels[0]) < 0.01)
+                #expect(abs(actual.greenComponent - channels[1]) < 0.01)
+                #expect(abs(actual.blueComponent - channels[2]) < 0.01)
+            }
+            let left = width / 4
+            let right = width * 3 / 4
+            #expect(pixel(left, strip - 2) != pixel(right, strip - 2))
+            #expect(pixel(left, strip - 1) != pixel(left, strip - 2))
+            #expect(pixel(right, strip - 1) != pixel(right, strip - 2))
+            try expectFill(theme.terminal.background, at: left, height / 2)
+            #expect(pixel(left, height / 2) == pixel(right, height / 2))
+            try expectFill(theme.palette.definition.stage, at: right, dockY)
+            #expect(pixel(right, bottomGutterY) == pixel(width / 2, height / 2))
+        }
+    }
+
     private func resolveThemes(_ names: String) throws -> [ThemeDefinition] {
         let available = ThemeDefinition.builtins
         let names = names.components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -101,11 +164,23 @@ struct OffscreenSnapshotHarnessTests {
         }
     }
 
-    private func capture(in directory: URL, themes: [ThemeDefinition], surfaces: [Surface] = Surface.all) async throws {
+    private func capture(in directory: URL, themes: [ThemeDefinition], density: InterfaceDensity,
+                         surfaces: [Surface] = Surface.all) async throws {
         bootstrapLoopflowApp()
-        let cacheDirectory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: cacheDirectory) }
-        let fixtures = try await Fixtures(atlasCacheDirectory: cacheDirectory)
+        let fixtures = try Fixtures()
+        let cache = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: cache) }
+        let atlas: AtlasStore?
+        if surfaces.contains(where: { $0.scene == .atlas }) {
+            let fixture = try AtlasFixtureTransport()
+            let snapshot = await fixture.snapshot()
+            let work = try #require(snapshot.work?.works.first { $0.title == "Delivery" })
+            _ = try await fixture.setWorkOpen(work.id, open: true, requestID: UUID().uuidString)
+            try seedAtlasCache(await fixture.snapshot(), in: cache)
+            atlas = AtlasStore(transport: fixture, directory: cache)
+        } else {
+            atlas = nil
+        }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         var snapshots: [Snapshot] = []
         for surface in surfaces {
@@ -114,11 +189,12 @@ struct OffscreenSnapshotHarnessTests {
                     let name = theme.name.lowercased().replacingOccurrences(of: " ", with: "-")
                     let file = "\(surface.id)-\(viewport.name)-\(name).png"
                     let size = NSSize(width: viewport.width, height: viewport.height)
-                    let bitmap = try render(fixtures.view(for: surface.scene), size: size, theme: theme)
+                    let bitmap = try render(fixtures.view(for: surface.scene, atlas: atlas), size: size, theme: theme, density: density)
                     let png = try #require(bitmap.representation(using: .png, properties: [:]))
                     try png.write(to: directory.appendingPathComponent(file), options: .atomic)
                     snapshots.append(Snapshot(file: file, surface: surface.id, group: surface.group,
                                               view: surface.scene.rawValue, host: "appkit", theme: theme.name,
+                                              density: density.rawValue,
                                               width: bitmap.pixelsWide, height: bitmap.pixelsHigh))
                 }
             }
@@ -128,12 +204,14 @@ struct OffscreenSnapshotHarnessTests {
         try encoder.encode(snapshots).write(to: directory.appendingPathComponent("manifest.json"), options: .atomic)
     }
 
-    private func render<V: View>(_ view: V, size: NSSize, theme: ThemeDefinition) throws -> NSBitmapImageRep {
+    private func render<V: View>(_ view: V, size: NSSize, theme: ThemeDefinition,
+                                 density: InterfaceDensity) throws -> NSBitmapImageRep {
         let host = NSHostingView(rootView: view
             .frame(width: size.width, height: size.height)
             .background(theme.palette.background)
             .environment(\.theme, theme)
             .environment(\.palette, theme.palette)
+            .environment(\.interfaceDensity, density)
             .environment(\.colorScheme, theme.colorScheme))
         host.appearance = NSAppearance(named: theme.isDark ? .darkAqua : .aqua)
         host.frame = NSRect(origin: .zero, size: size)
@@ -157,17 +235,15 @@ struct OffscreenSnapshotHarnessTests {
         let workActivity: WorkActivitySnapshot
         let repository: String
         let active: RoadmapTask
-        let pane: SessionPaneView
-        let atlas: AtlasStore
+        let pane: WorkspacePanesView
+        let tui: WorkspacePanesView
 
-        init(atlasCacheDirectory: URL) async throws {
-            let fixture = try AtlasFixtureTransport()
-            let snapshot = await fixture.snapshot()
-            let openWork = try #require(snapshot.work?.works.first(where: { $0.title == "Delivery" }))
-            _ = try await fixture.setWorkOpen(openWork.id, open: true, requestID: UUID().uuidString)
-            try seedAtlasCache(await fixture.snapshot(), in: atlasCacheDirectory)
-            atlas = AtlasStore(transport: fixture, directory: atlasCacheDirectory)
+        private static let liveTail = [
+            "Test Case 'TaskRowStatusTests.testWaiting' started.",
+            "Checking the waiting reason on the Task row…",
+        ]
 
+        init() throws {
             let decoder = JSONDecoder()
             roadmap = try decoder.decode(RoadmapSnapshot.self, from: loadFixtureData("roadmap_snapshot.json"))
             tasks = roadmap.tasks.items.filter { !$0.isCompleted }
@@ -179,39 +255,68 @@ struct OffscreenSnapshotHarnessTests {
             let checkout = URL(fileURLWithPath: #filePath)
                 .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().path
             let location = WorkspaceIdentity(machineId: "snapshot-machine", worktree: checkout)
-            let workspaces = SessionsWorkspaceRegistry(localMachineId: location.machineId, opensUnvisitedWork: false)
             let key = WorkWorkspaceKey(repository: repository, kind: .task, id: active.id)
-            let workspace = workspaces.workspace(for: key, title: active.task.title, location: location)
             let query = RegistryQuery { _, _ in throw RegistryQueryError("Snapshots read only from fixtures") }
-            let sessions = workspace.sessionStore(repoPath: location.worktree, query: query)
-            var wire = try loadFixture("session.json")
-            wire["id"] = "chat-snapshot-\(UUID())"
-            wire["title"] = "Roadmap review"
-            wire["provider"] = "agy"
-            wire["cwd"] = location.worktree
-            wire["workspace"] = ["machine_id": location.machineId, "worktree": location.worktree,
-                                 "task_id": active.id, "unavailable": NSNull()]
-            wire["program_status"] = ["seen": true, "records": [["state": "idle"]]]
-            let record = try decoder.decode(SessionRecord.self, from: JSONSerialization.data(withJSONObject: wire))
-            sessions.reconcile([record])
-            workspace.multiplexer.load(sessionId: record.id, location: location)
-            let state = try #require(workspace.multiplexer.sessionPane)
-            let transcriptKey = try #require(SessionTranscriptKey(pane: state, workspace: workspace))
-            let transcripts = SessionTranscriptRegistry.shared
-            transcripts.setMode(.chat, for: transcriptKey)
-            transcripts.open(transcriptKey, in: sessions).model.apply(.available(Self.chatTranscript(running: false)))
             let notices = NoticeCenter()
-            pane = SessionPaneView(pane: state, isFocused: true, sessions: sessions, workspace: workspace,
-                                   context: PaneContext(notices: { notices }), onFocus: { _, _ in })
+            let context = PaneContext(notices: { notices }, showsSidebar: { true })
+            let taskID = active.id
+            let title = "Roadmap review"
+            func session() throws -> SessionRecord {
+                var wire = try loadFixture("session.json")
+                wire["id"] = "snapshot-\(UUID())"
+                wire["title"] = title
+                wire["provider"] = "agy"
+                wire["cwd"] = checkout
+                wire["workspace"] = ["machine_id": location.machineId, "worktree": checkout,
+                                     "task_id": taskID, "unavailable": NSNull()]
+                wire["program_status"] = ["seen": true, "records": [["state": "idle"]]]
+                // Preparation selects the TUI branch. The unattached AppKit host
+                // never starts a surface, even if the renderer builds its mount.
+                wire["open_argv"] = ["/usr/bin/false"]
+                return try decoder.decode(SessionRecord.self, from: JSONSerialization.data(withJSONObject: wire))
+            }
+            func workspace(_ layout: LayoutNode) -> SessionsWorkspace {
+                SessionsWorkspace(key: .legacy(key), title: title, location: location,
+                                  localMachineId: location.machineId, layout: layout)
+            }
+            func view(_ workspace: SessionsWorkspace, _ sessions: SessionsStore) -> WorkspacePanesView {
+                WorkspacePanesView(workspace: workspace, isFocused: true, sessions: sessions,
+                                   context: context, onFocus: { _, _ in })
+            }
+            func state(_ record: SessionRecord) -> PaneState {
+                PaneState(content: .session(id: record.id, location: location))
+            }
+
+            let chat = try session()
+            let chatPane = state(chat)
+            let chatWorkspace = workspace(.leaf(chatPane))
+            let chatSessions = chatWorkspace.sessionStore(repoPath: checkout, query: query)
+            chatSessions.reconcile([chat])
+            let transcriptKey = try #require(SessionTranscriptKey(pane: chatPane, workspace: chatWorkspace))
+            SessionTranscriptRegistry.shared.open(transcriptKey, in: chatSessions).model
+                .apply(.available(Self.chatTranscript(running: false)))
+            pane = view(chatWorkspace, chatSessions)
+
+            let focused = try session()
+            let unfocused = try session()
+            let tuiWorkspace = workspace(.split(.vertical, first: .leaf(state(focused)),
+                                                second: .leaf(state(unfocused)), ratio: 0.5))
+            let tuiSessions = tuiWorkspace.sessionStore(repoPath: checkout, query: query)
+            tuiSessions.reconcile([focused, unfocused])
+            tuiSessions.adoptPreparation(focused)
+            tuiSessions.adoptPreparation(unfocused)
+            tui = view(tuiWorkspace, tuiSessions)
         }
 
         @ViewBuilder
-        func view(for scene: Scene) -> some View {
+        func view(for scene: Scene, atlas: AtlasStore?) throws -> some View {
             switch scene {
-            case .atlas: AtlasView(store: atlas, deck: AtlasTerminalDeckStore())
+            case .atlas: AtlasView(store: try #require(atlas), deck: AtlasTerminalDeckStore())
             case .navigator: desktopNavigator()
-            case .chat: chat()
-            case .pane: pane.environment(\.paneWindowVisible, false)
+            case .chat: try chat()
+            case .picker: try picker()
+            case .pane: pane
+            case .tui: tui
             case .taskRows: mobileTaskRows()
             }
         }
@@ -245,13 +350,27 @@ struct OffscreenSnapshotHarnessTests {
             }
         }
 
-        private func chat() -> some View {
+        private func chat() throws -> some View {
             let model = SessionChatModel()
             model.apply(.available(Self.chatTranscript(running: true)))
+            model.liveTail = Self.liveTail
+            let catalog = try JSONDecoder().decode(HarnessCatalog.self, from: loadFixtureData("harness_models.json"))
             return SessionChatView(model: model, actions: SessionChatActions(
                 steer: { _, _, _ in throw SessionChatModel.SteerRejected("Snapshots cannot send") },
-                loadEarlier: {}, loadMore: { _ in }, retry: {}, openReference: { _ in }
+                loadEarlier: {}, loadMore: { _ in }, retry: {}, openReference: { _ in },
+                modelSwitcher: (machine: "snapshot-machine", load: { _ in catalog },
+                                switchAgent: { _, _ in throw SessionChatModel.SteerRejected("Snapshots cannot switch") })
             ))
+        }
+
+        private func picker() throws -> some View {
+            let catalog = try JSONDecoder().decode(HarnessCatalog.self, from: loadFixtureData("harness_models.json"))
+            let session = TranscriptSession(interactive: true, title: "", skill: nil, endedAt: nil,
+                                            harness: "pi", model: "anthropic/opus", modelSwitch: .liveModelSwitch)
+            return HarnessModelPicker(session: session, busy: false, catalog: .available(catalog), loading: false,
+                                      selection: HarnessModelSelection(), close: {}, retry: {}, pick: { _, _ in })
+                .padding(Spacing.md)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
 
         private static func chatTranscript(running: Bool) -> ChatTranscript {
@@ -272,7 +391,8 @@ struct OffscreenSnapshotHarnessTests {
                       input: nil, output: nil, duration: nil)
             }
             return ChatTranscript(source: .read,
-                session: TranscriptSession(interactive: true, title: "Roadmap review", skill: nil, endedAt: nil),
+                session: TranscriptSession(interactive: true, title: "Roadmap review", skill: nil, endedAt: nil,
+                    harness: "pi", model: "anthropic/opus", modelSwitch: .liveModelSwitch),
                 turns: [
                     turn(0, [
                         .request(from: .person, body: ChatText("Where does the roadmap get its Task status?")),
@@ -288,7 +408,7 @@ struct OffscreenSnapshotHarnessTests {
                         .message(body: ChatText("""
                         ### Sidebar rows
 
-                        See `docs/surfaces.md` for how the sidebar shows a Task’s lifecycle and the reason it needs attention.
+                        The [Desktop guide](https://loopflow.studio/docs/surfaces) describes how the sidebar shows a Task’s lifecycle and why it needs attention.
 
                         ```swift
                         let rows = model.sidebarRows
@@ -297,6 +417,7 @@ struct OffscreenSnapshotHarnessTests {
                     ]),
                     turn(10, state: running ? .running : .ended, [
                         .request(from: .person, body: ChatText("Check what happens when the Task is waiting.")),
+                        .message(body: ChatText("The row shows the waiting reason beside the Task title.")),
                         command("swift test --filter SidebarStatus", status: .failed,
                                 output: "No tests matched SidebarStatus."),
                         command("swift test --filter TaskRowStatusTests", status: running ? .running : .completed)

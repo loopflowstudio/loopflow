@@ -3,40 +3,62 @@
     {
       "skill": "implement",
       "turns": 17,
-      "tokens": 12400,
       "fallbacks": 2,
-      "cost_usd": 9.0,
-      "cost_share": 0.75
+      "cost_share": 0.75,
+      "usage": {
+        "input_tokens": 10000,
+        "cached_input_tokens": 2500,
+        "output_tokens": 2400,
+        "cost_usd": 9.0
+      }
     },
     {
       "skill": "review",
       "turns": 4,
-      "tokens": 3600,
       "fallbacks": 0,
-      "cost_usd": 3.0,
-      "cost_share": 0.25
+      "cost_share": 0.25,
+      "usage": {
+        "input_tokens": 2800,
+        "cached_input_tokens": 0,
+        "output_tokens": 800,
+        "cost_usd": 3.0
+      }
     },
     {
       "skill": "research",
       "turns": 2,
-      "tokens": 1800,
       "fallbacks": null,
-      "cost_usd": null,
-      "cost_share": null
+      "cost_share": null,
+      "usage": {
+        "input_tokens": 1600,
+        "cached_input_tokens": 300,
+        "output_tokens": 200,
+        "cost_usd": null
+      }
     }
   ],
   "total_cost_usd": 12.0,
-  "top_tasks": [
+  "top_works": [
     {
       "work_id": "00000000-0000-4000-8000-000000000004",
-      "cost_usd": 8.0
+      "usage": {
+        "input_tokens": 9000,
+        "cached_input_tokens": 2000,
+        "output_tokens": 2200,
+        "cost_usd": 8.0
+      }
     },
     {
       "work_id": "00000000-0000-4000-8000-000000000005",
-      "cost_usd": 4.0
+      "usage": {
+        "input_tokens": 3800,
+        "cached_input_tokens": 500,
+        "output_tokens": 1000,
+        "cost_usd": 4.0
+      }
     }
   ],
-  "average_task_cost_usd": 6.0,
-  "priced_task_count": 2,
-  "task_count": 3
+  "average_work_cost_usd": 6.0,
+  "priced_work_count": 2,
+  "work_count": 3
 }

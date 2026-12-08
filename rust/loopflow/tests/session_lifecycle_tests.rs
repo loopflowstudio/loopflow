@@ -2763,7 +2763,7 @@ fn binding_keeps_the_conversation_in_its_worktree() {
         assert_eq!(status["sessions"][0]["cwd"], after["cwd"]);
         assert_eq!(fixture.captures(), captures);
         assert_eq!(fixture.launches().len(), 1);
-        assert_eq!(fixture.count("standing_runs"), 0);
+        assert_eq!(fixture.count("primary_runs"), 0);
         id
     });
     let native_before: Value = serde_json::from_str(

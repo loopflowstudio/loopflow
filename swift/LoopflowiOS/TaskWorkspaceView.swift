@@ -81,6 +81,13 @@ struct TaskWorkspaceView: View {
 
     private var inSheet: Bool { sheet.top != nil }
     private var link: PendingChanges.Link { feed.pendingChanges.link }
+    private var previewSession: String? {
+        guard link == .connected else { return nil }
+        if inSheet { return sheet.shownSession?.id }
+        guard deck.resting == .chat, !deck.showingOverview, rawChatTerminal == nil else { return nil }
+        return session
+    }
+
     private var chatAsOf: String? {
         guard link != .connected, deck.resting == .chat, terminal.link == nil,
               let model = sessionStream?.model, model.receivedAt != nil else { return nil }
@@ -135,8 +142,8 @@ struct TaskWorkspaceView: View {
         } message: { _ in
             Text("Cancels the Task, closes its PRs and deletes its branches.")
         }
-        .onChange(of: [session, sheet.shownSession?.id], initial: true) {
-            feed.sessionChats.show(deck: sessionStream, sheet: sheetStream)
+        .onChange(of: [session, sheet.shownSession?.id, previewSession], initial: true) {
+            feed.sessionChats.show(deck: sessionStream, sheet: sheetStream, previewSessionID: previewSession)
         }
         .onChange(of: begun) { _, begun in
             if begun != nil, deck.allowsHitTesting(.checkout), checkoutSelection == .changes, !inSheet {
@@ -362,6 +369,7 @@ struct TaskWorkspaceView: View {
         Menu {
             if let chat {
                 ChatHeaderControls(model: chat.model)
+                ChatLiveTailToggle(model: chat.model)
                 if let target = terminalTarget {
                     Button("Use terminal here") {
                         if terminalTarget == target { terminal.confirm(target) }
@@ -522,7 +530,7 @@ struct TaskWorkspaceView: View {
 
     private func chat(_ stream: SessionTranscriptStream, seed: TranscriptSession?) -> some View {
         SessionChatContainerView(notices: feed.notices, stream: stream, session: seed,
-            checkout: workspace?.worktree, directory: lastRow?.task.repo ?? workspace?.worktree,
+            machine: lastRow?.ownerMachineId ?? workspace?.machineId, checkout: workspace?.worktree, directory: lastRow?.task.repo ?? workspace?.worktree,
             pullRequest: lastRow?.pr?.publication?.github?.url ?? lastRow?.reference.pullRequest?.url,
             link: link, openFile: { path in
                 if inSheet { sheet.push(.fileReference(path: path)) }

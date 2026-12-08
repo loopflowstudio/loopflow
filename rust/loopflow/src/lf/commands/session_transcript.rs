@@ -25,14 +25,16 @@ pub(super) fn run(
 ) -> Result<()> {
     let read = match more {
         Some(more) => Read::SessionTranscriptChunk {
-            id: id.into(),
-            task: task.map(str::to_owned),
+            session: id.into(),
+            work: task.map(str::to_owned),
             more: more.into(),
+            machine: None,
         },
         None => Read::SessionTranscript {
-            id: id.into(),
-            task: task.map(str::to_owned),
+            session: id.into(),
+            work: task.map(str::to_owned),
             before: before.map(str::to_owned),
+            machine: None,
         },
     };
     if follow {
@@ -94,7 +96,7 @@ pub(super) fn subscribe(id: String, transport: Transport) -> Result<Option<Subsc
         _ => {}
     }
     read_stream::start(
-        Watch::History,
+        Watch::HistoryAndCommits,
         (),
         move |store, ()| {
             let id = id.clone();

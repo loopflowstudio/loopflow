@@ -21,8 +21,9 @@ HANDWRITTEN = ("Loopflow Light", "Loopflow Dark")
 
 TERMINAL_KEYS = ["background", "foreground", "cursor-color", "cursor-text", "selection-background", "selection-foreground"]
 ROLES = [
-    "background", "surface", "surface-muted", "surface-element", "border", "border-strong",
-    "border-active", "shadow", "text", "text-secondary", "text-tertiary", "emphasis-ink",
+    "desk", "background", "surface", "surface-muted", "surface-element", "border", "border-strong",
+    "border-active", "shadow", "text", "text-secondary", "text-tertiary",
+    "link-ink", "emphasis-ink",
     "accent", "accent-hover", "accent-pressed", "accent-text", "accent-ink", "titlebar", "work-selected-fill",
     "work-selected-text", "work-selected-secondary-text", "selection-fill",
     "working-ink", "working-fill", "warning-ink", "warning-fill", "available-ink", "available-fill",
@@ -30,9 +31,11 @@ ROLES = [
 ]
 # The prototype's names for the roles it paints.
 PROTOTYPE_ROLES = {
-    "background": "background", "surface": "surface", "surface-muted": "surface-muted",
+    "desk": "desk", "background": "background", "surface": "surface",
+    "surface-muted": "surface-muted",
     "surface-element": "surface-element", "border": "border", "border-strong": "border-strong",
     "text": "text", "text-secondary": "text-secondary", "text-tertiary": "text-tertiary",
+    "link-ink": "link-ink",
     "emphasis-ink": "emphasis-ink", "accent": "accent", "accent-text": "accent-text", "titlebar": "titlebar",
     "keyboard-focus": "accent-ink", "work-selected-fill": "work-selected-fill",
     "work-selected-text": "work-selected-text", "work-selected-secondary": "work-selected-secondary-text",
@@ -41,8 +44,9 @@ PROTOTYPE_ROLES = {
 }
 # The roles the website paints, under their own names.
 WEBSITE_ROLES = [
-    "background", "surface", "surface-muted", "surface-element", "border", "border-strong", "border-active",
-    "shadow", "text", "text-secondary", "text-tertiary", "accent", "accent-hover", "accent-pressed",
+    "desk", "background", "surface", "surface-muted", "surface-element", "border",
+    "border-strong", "border-active", "shadow", "text", "text-secondary", "text-tertiary",
+    "link-ink", "accent", "accent-hover", "accent-pressed",
     "accent-text", "accent-ink", "working-ink", "working-fill", "warning-ink", "warning-fill",
     "failure-ink", "failure-fill", "success-ink", "success-fill",
 ]
@@ -78,22 +82,6 @@ def mix(a, b, amount):
 
 def over(fg, alpha, bg):
     return mix(bg, fg, alpha)
-
-
-def oklab(h):
-    r, g, b = [v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in rgb(h)]
-    l = 0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b
-    m = 0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b
-    s = 0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b
-    l, m, s = l ** (1 / 3), m ** (1 / 3), s ** (1 / 3)
-    return (0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
-            1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
-            0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s)
-
-
-def de(a, b):
-    """OKLab distance ×100. About 2 is the smallest step most people see side by side."""
-    return 100 * math.dist(oklab(a), oklab(b))
 
 
 def ok(L, C, h):
@@ -248,10 +236,12 @@ FAMILIES = [
     {
         "family": "Terracotta",
         "idea": "Fired clay with a cobalt glaze: a burnt-orange ground and the deep blue painted over it.",
-        "dark": dict(name="Terracotta", ground=(0.27, 0.045, 38), text=(0.92, 0.02, 60), accent=(0.72, 0.12, 268),
+        "dark": dict(name="Terracotta", desk="#25120d", accent_link=True,
+                     ground=(0.27, 0.045, 38), text=(0.92, 0.02, 60), accent=(0.72, 0.12, 268),
                      on_accent="dark", ink=(0.80, 0.10, 268), status_c=0.10, ansi_c=0.11,
                      hues=dict(red=18, blue=235), titlebar=(0.35, 0.07, 38)),
-        "light": dict(name="Terracotta Light", ground=(0.95, 0.03, 50), text=(0.30, 0.05, 40), accent=(0.45, 0.15, 265),
+        "light": dict(name="Terracotta Light", accent_link=True,
+                      ground=(0.95, 0.03, 50), text=(0.30, 0.05, 40), accent=(0.45, 0.15, 265),
                       on_accent="light", ink=(0.43, 0.15, 265), status_c=0.12, ansi_c=0.13,
                       hues=dict(red=18, blue=235), titlebar=(0.44, 0.11, 40)),
     },
@@ -269,26 +259,29 @@ def generate(spec, dark):
         ladder = [bg, ok(min(L0 + 0.012, 1.0), C0 * 0.6, h0), step(-0.028), step(-0.05)]
     if spec.get("ratio") == 7:
         ladder = [bg, step(0.18 if dark else -0.015), step(0.24 if dark else -0.03), step(0.30 if dark else -0.045)]
-    text = readable(ok(*spec["text"]), ladder, dark, ratio)
-
-    # File selection: the text at the least opacity that shows on every surface.
-    opacity = 0.04
-    for o in range(4, 30):
-        opacity = o / 100
-        if min(de(over(text, opacity, s), s) for s in ladder) >= 3:
-            break
-    grounds = ladder + [over(text, opacity, s) for s in ladder]
+    stage = ladder[0] if dark else ladder[1]
+    desk = spec.get("desk")
+    if desk is None:
+        toward_black = (mix(stage, "#000000", step / 255) for step in range(256))
+        desk = next((color for color in toward_black if cr(stage, color) >= 1.17), "#000000")
+    opacity = 0.12 if dark else 0.13
+    grounds = ladder + [desk]
+    text = readable(ok(*spec["text"]), grounds, dark, ratio)
+    selection = [over(text, opacity, base) for base in (desk, stage)]
+    insets = [over(text, amount, stage) for amount in (0.05, 0.085)]
 
     tL, tC, th = spec["text"]
-    secondary = readable(ok(spec.get("secondary_L", 0.82 if dark else 0.40), tC * 0.8, th), grounds, dark, ratio)
+    secondary = readable(ok(spec.get("secondary_L", 0.82 if dark else 0.40), tC * 0.8, th),
+                         grounds + selection, dark, ratio)
     # Tertiary: as far toward the ground as it can go and still read.
     tertiary = secondary
     for amount in [x / 100 for x in range(45, 4, -1)]:
         candidate = mix(secondary, bg, amount)
-        if all(cr(candidate, g) >= ratio + 0.02 for g in grounds):
+        if all(cr(candidate, g) >= ratio + 0.02 for g in grounds + insets):
             tertiary = candidate
             break
     ink = readable(ok(*spec["ink"]), grounds, dark, ratio)
+    link = ink if spec.get("accent_link") else text
     emphasis = text if spec.get("emphasis") == "text" else ink
 
     # The button: its own fill, with text that holds on rest, hover and pressed.
@@ -316,10 +309,12 @@ def generate(spec, dark):
 
     hues = dict(HUES, **spec["hues"])
     roles = {
-        "background": bg, "surface": ladder[1], "surface-muted": ladder[2], "surface-element": ladder[3],
+        "desk": desk, "background": bg, "surface": ladder[1],
+        "surface-muted": ladder[2], "surface-element": ladder[3],
         "border": mix(bg, secondary, 0.2), "border-strong": mix(bg, secondary, 0.36),
         "border-active": readable(mix(bg, secondary, 0.55), ladder, dark, 3.05), "shadow": "#000000",
-        "text": text, "text-secondary": secondary, "text-tertiary": tertiary, "emphasis-ink": emphasis,
+        "text": text, "text-secondary": secondary, "text-tertiary": tertiary,
+        "link-ink": link, "emphasis-ink": emphasis,
         "accent": fill, "accent-hover": hover, "accent-pressed": pressed, "accent-text": on, "accent-ink": ink,
         "work-selected-fill": selected, "work-selected-text": sel_text, "work-selected-secondary-text": sel_secondary,
         "selection-fill": text,

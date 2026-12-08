@@ -31,9 +31,7 @@ struct LiveAtlasTransportTests {
                 group.addTask { await store.observe() }
                 defer { group.cancelAll() }
                 try await awaitAtlasChange {
-                    store.projection.work(work) != nil && store.machines.keys.contains {
-                        store.machines[$0]?.readyReach.isLive == true && store.isLive($0)
-                    }
+                    store.projection.work(work) != nil && store.machines.keys.contains { store.isLive($0) }
                 }
                 #expect(store.projection.entries(.all).count < 250)
                 #expect(try await store.detail(for: work).work.id == work)
@@ -45,11 +43,11 @@ struct LiveAtlasTransportTests {
                 let opening = try #require(store.open(work))
                 #expect(store.openWork.contains(work))
                 await opening.value
-                try await awaitAtlasChange { store.projection.states[work]?.contains { $0.value.open } == true }
+                try await awaitAtlasChange { store.projection.states[work]?.contains { $0.value.watching } == true }
                 let closing = try #require(store.close(work))
                 #expect(!store.openWork.contains(work))
                 await closing.value
-                try await awaitAtlasChange { store.projection.states[work]?.contains { $0.value.open } != true }
+                try await awaitAtlasChange { store.projection.states[work]?.contains { $0.value.watching } != true }
                 _ = try await transport.setWorkOpen(work, open: true, requestID: UUID().uuidString)
                 try await awaitAtlasChange { store.openWork.contains(work) }
 

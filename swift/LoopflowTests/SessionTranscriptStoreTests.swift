@@ -8,6 +8,91 @@ import Testing
 
 @MainActor
 struct SessionTranscriptStoreTests {
+    @Test(arguments: [false, true])
+    func sessionLiveTailJoinsTheCanonicalPageInEitherOrder(previewFirst: Bool) async throws {
+        let (transcript, pages) = AsyncThrowingStream<Data, any Error>.makeStream()
+        let (preview, frames) = AsyncStream<Data>.makeStream()
+        let pulls = Mutex(0)
+        let cancellations = Mutex(0)
+        let query = registry(subscribe: { _ in
+            LineSubscription(lines: transcript, checkpoint: { _ in }, cancel: {}, unreadable: { nil })
+        }, liveTail: { read in
+            #expect(read == .sessionLiveTail(session: Self.session, task: Self.task))
+            let lines = AsyncThrowingStream<Data, any Error>(unfolding: {
+                pulls.withLock { $0 += 1 }
+                return await preview.first { _ in true }
+            })
+            return LineSubscription(lines: lines, checkpoint: { _ in }, cancel: {
+                cancellations.withLock { $0 += 1 }
+            }, unreadable: { nil })
+        })
+        let store = makeStore(query)
+        let host = UUID()
+        store.activate(host)
+        defer { store.deactivate(host); pages.finish(); frames.finish() }
+
+        let before = try page(items: [message(1, "Ready")])
+        let after = try page(items: [message(1, "Ready"), message(2, "Committed block")])
+        func previewFrame(_ lines: [String], after page: Data) throws -> Data {
+            let anchor = try #require(JSONDecoder().decode(SessionTranscriptPage.self, from: page).liveTailAnchor)
+            return frame(try JSONSerialization.data(withJSONObject: [
+                "session_id": Self.session, "lines": lines, "transcript_anchor": anchor,
+            ]))
+        }
+
+        pages.yield(frame(before))
+        frames.yield(try previewFrame(["Committed block"], after: before))
+        try await eventually { store.model.liveTail == ["Committed block"] }
+        if previewFirst {
+            frames.yield(try previewFrame([], after: after))
+            frames.yield(try previewFrame(["Next block"], after: after))
+            try await eventually { pulls.withLock { $0 } == 4 }
+            #expect(store.model.liveTail == ["Committed block"])
+            pages.yield(frame(after))
+        } else {
+            pages.yield(frame(after))
+            try await eventually { store.model.latestKey == key(2) }
+            #expect(store.model.liveTail == nil)
+            frames.yield(try previewFrame(["Committed block"], after: before))
+            try await eventually { pulls.withLock { $0 } == 3 }
+            #expect(store.model.liveTail == nil)
+            frames.yield(try previewFrame(["Next block"], after: after))
+        }
+        try await eventually { store.model.latestKey == key(2) && store.model.liveTail == ["Next block"] }
+        frames.yield(try previewFrame([], after: after))
+        try await eventually { store.model.liveTail == nil }
+        #expect(store.model.latestKey == key(2))
+        frames.yield(try previewFrame(["Fresh screen output"], after: after))
+        try await eventually { store.model.liveTail == ["Fresh screen output"] }
+        store.activate(host, as: .covered)
+        #expect(store.model.liveTail == nil)
+        try await eventually { cancellations.withLock { $0 } == 1 }
+        #expect(store.model.reading.current != nil)
+    }
+
+    @Test func terminalFollowsModelChangesWithoutOpeningTheLiveTail() async throws {
+        let (transcript, pages) = AsyncThrowingStream<Data, any Error>.makeStream()
+        let store = makeStore(registry(subscribe: { _ in
+            LineSubscription(lines: transcript, checkpoint: { _ in }, cancel: {}, unreadable: { nil })
+        }, liveTail: { _ in
+            Issue.record("TUI requested a second terminal stream for live Chat output")
+            return LineSubscription(lines: .init { $0.finish() }, checkpoint: { _ in }, cancel: {}, unreadable: { nil })
+        }))
+        let host = UUID()
+        store.model.draft = "Keep this draft"
+        store.activate(host, as: .terminal)
+        defer { store.deactivate(host); pages.finish() }
+        let before = TranscriptSession(interactive: true, title: "Fixture", skill: nil, endedAt: nil,
+                                       harness: "pi", model: "anthropic/opus", modelSwitch: .liveModelSwitch)
+        let after = TranscriptSession(interactive: true, title: "Fixture", skill: nil, endedAt: nil,
+                                      harness: "pi", model: "anthropic/sonnet", modelSwitch: .liveModelSwitch)
+        pages.yield(try frame(page(items: [message(1, "Ready")], session: before)))
+        try await eventually { store.model.session == before }
+        pages.yield(try frame(page(items: [message(1, "Ready")], session: after)))
+        try await eventually { store.model.session == after }
+        #expect(store.model.draft == "Keep this draft")
+    }
+
     @Test func chatModeAndReadingPlaceSurviveReloadAndLastHostDeactivation() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -17,7 +102,7 @@ struct SessionTranscriptStoreTests {
         let identity = try #require(SessionTranscriptKey(pane: pane, workspace: workspace))
         let first = SessionTranscriptRegistry(directory: directory)
         #expect(first.mode(for: identity) == .tui)
-        first.toggle(identity)
+        first.setMode(.chat, for: identity)
         let (lines, frames) = AsyncThrowingStream<Data, any Error>.makeStream()
         defer { frames.finish() }
         let sessions = workspace.sessionStore(repoPath: "/checkout", query: registry(subscribe: { _ in
@@ -135,13 +220,13 @@ struct SessionTranscriptStoreTests {
         }))
         let primary = UUID(), second = UUID()
         store.activate(primary)
-        store.activate(second, visible: false)
+        store.activate(second, as: .covered)
         defer { store.deactivate(primary); store.deactivate(second); frames.finish() }
 
         frames.yield(try frame(page(items: [message(1, "Visible despite the covered second host")])))
         try await eventually { store.model.latestKey == key(1) }
         store.model.setFollowingLatest(false)
-        store.activate(primary, visible: false)
+        store.activate(primary, as: .covered)
         frames.yield(try frame(page(items: [message(1, "Read"), message(2, "Intermediate")])))
         frames.yield(try frame(page(items: [message(1, "Read"), message(3, "Newest")])))
         if linkLost {
@@ -238,12 +323,12 @@ struct SessionTranscriptStoreTests {
         let query = registry(serve: { read in
             reads.withLock { $0.append(read) }
             switch read {
-            case .sessionTranscript(id: Self.session, task: Self.task, before: nil): return ReadOutput(RawJSON(tail))
-            case .sessionTranscript(id: Self.session, task: Self.task, before: "before-location-2"): return ReadOutput(RawJSON(earlier))
-            case .sessionTranscript(id: Self.session, task: Self.task, before: "previous-thread"): return ReadOutput(RawJSON(prior))
-            case .sessionTranscriptChunk(id: Self.session, task: Self.task, more: "first"):
+            case .sessionTranscript(id: Self.session, task: Self.task, before: nil, machine: nil): return ReadOutput(RawJSON(tail))
+            case .sessionTranscript(id: Self.session, task: Self.task, before: "before-location-2", machine: nil): return ReadOutput(RawJSON(earlier))
+            case .sessionTranscript(id: Self.session, task: Self.task, before: "previous-thread", machine: nil): return ReadOutput(RawJSON(prior))
+            case .sessionTranscriptChunk(id: Self.session, task: Self.task, more: "first", machine: nil):
                 return ReadOutput(#"{"offset":4,"text":"🦊","total_bytes":9,"more":"second"}"#)
-            case .sessionTranscriptChunk(id: Self.session, task: Self.task, more: "second"):
+            case .sessionTranscriptChunk(id: Self.session, task: Self.task, more: "second", machine: nil):
                 return ReadOutput(#"{"offset":8,"text":"!","total_bytes":9,"more":null}"#)
             default: throw RegistryQueryError("Unexpected transcript read")
             }
@@ -284,10 +369,10 @@ struct SessionTranscriptStoreTests {
                 return reads.count
             }
             switch read {
-            case .sessionTranscript(id: Self.session, task: Self.task, before: nil):
+            case .sessionTranscript(id: Self.session, task: Self.task, before: nil, machine: nil):
                 return ReadOutput(RawJSON(count == 1 ? initial : replacement))
-            case .sessionTranscript(id: Self.session, task: Self.task, before: "invalid"),
-                 .sessionTranscriptChunk(id: Self.session, task: Self.task, more: "invalid"):
+            case .sessionTranscript(id: Self.session, task: Self.task, before: "invalid", machine: nil),
+                 .sessionTranscriptChunk(id: Self.session, task: Self.task, more: "invalid", machine: nil):
                 throw ServerError(code: "invalid", message: "cursor_expired", data: .null)
             default: throw RegistryQueryError("Unexpected transcript read")
             }
@@ -300,8 +385,8 @@ struct SessionTranscriptStoreTests {
         if chunk { await store.loadMore(key(2)) } else { await store.loadEarlier() }
         #expect(store.model.reading.current?.turns.flatMap(\.items).map(\.key) == [key(2, gen: "new")])
         #expect(reads.withLock { $0 } == [
-            .sessionTranscript(id: Self.session, task: Self.task, before: nil),
-            chunk ? .sessionTranscriptChunk(id: Self.session, task: Self.task, more: "invalid") : .sessionTranscript(id: Self.session, task: Self.task, before: "invalid"),
+            .sessionTranscript(id: Self.session, task: Self.task, before: nil, machine: nil),
+            chunk ? .sessionTranscriptChunk(id: Self.session, task: Self.task, more: "invalid") : .sessionTranscript(id: Self.session, task: Self.task, before: "invalid", machine: nil),
             .sessionTranscript(id: Self.session, task: Self.task, before: nil)
         ])
     }
@@ -388,7 +473,7 @@ struct SessionTranscriptStoreTests {
         let watched = Mutex<Set<String>>([])
         let query = registry(subscribe: { read in
             let (lines, output) = AsyncThrowingStream<Data, any Error>.makeStream()
-            guard case .steerGet(let id, let task) = read else {
+            guard case .steerGet(let id, let task, _) = read else {
                 return LineSubscription(lines: lines, checkpoint: { _ in }, cancel: { output.finish() }, unreadable: { nil })
             }
             #expect(task == Self.task)
@@ -446,7 +531,8 @@ struct SessionTranscriptStoreTests {
         store.activate(host)
         defer { store.deactivate(host) }
         frames.yield(try frame(page(items: [message(1, "Implementing")],
-                                    session: .init(interactive: false, title: "Worker", skill: "implement", endedAt: nil))))
+                                    session: .init(interactive: false, title: "Worker", skill: "implement", endedAt: nil,
+                                                   harness: nil, model: nil, modelSwitch: nil))))
         try await eventually { store.model.session?.skill == "implement" }
         store.model.draft = "Check the fixture"
         #expect(store.model.canSubmit)
@@ -454,8 +540,9 @@ struct SessionTranscriptStoreTests {
         #expect(store.model.submissions.first?.state == .saved(saved.chatReceipt(task: Self.task)))
 
         frames.yield(try frame(page(source: ["kind": "unreadable", "reason": "Provider unavailable", "facts": []],
-                                    session: .init(interactive: false, title: "Worker", skill: "implement", endedAt: 42))))
-        try await eventually { store.model.session?.endedAt == 42 }
+                                    session: .init(interactive: false, title: "Worker", skill: "implement", endedAt: UnixSeconds(rawValue: 42),
+                                                   harness: nil, model: nil, modelSwitch: nil))))
+        try await eventually { store.model.session?.endedAt?.rawValue == 42 }
         #expect(store.model.reading.value?.turns.first?.items.first?.key == key(1))
         store.model.draft = "Too late"
         #expect(!store.model.canSubmit)
@@ -495,14 +582,18 @@ struct SessionTranscriptStoreTests {
 
     private func registry(serve: (@Sendable (ServedRead) async throws -> ReadOutput)? = nil,
                           subscribe: (@Sendable (ServedRead) -> LineSubscription)? = nil,
+                          liveTail: (@Sendable (ServedRead) -> LineSubscription)? = nil,
                           change: (@Sendable (ServedWrite, String) async throws -> ServerAnswer)? = nil) -> RegistryQuery {
         let transcriptReads = subscribe.map { subscribe in
             let read: @Sendable (ServedRead) -> LineSubscription = { read in
-                if case .sessionContinuity = read {
+                if case .sessionLiveTail = read, let liveTail { return liveTail(read) }
+                switch read {
+                case .sessionContinuity, .sessionLiveTail:
                     return LineSubscription(lines: AsyncThrowingStream { $0.finish() }, checkpoint: { _ in },
                                             cancel: {}, unreadable: { nil })
+                default:
+                    return subscribe(read)
                 }
-                return subscribe(read)
             }
             return read
         }
@@ -540,7 +631,8 @@ struct SessionTranscriptStoreTests {
     }
 
     private var sessionMetadata: [String: Any] {
-        ["interactive": true, "title": "Fixture", "skill": NSNull(), "ended_at": NSNull()]
+        ["interactive": true, "title": "Fixture", "skill": NSNull(), "ended_at": NSNull(),
+         "harness": NSNull(), "model": NSNull(), "model_switch": NSNull()]
     }
 
     private func wireKey(_ index: Int, gen: String) -> [String: Any] {

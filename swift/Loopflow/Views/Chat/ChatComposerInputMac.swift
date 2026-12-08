@@ -2,10 +2,6 @@
 import AppKit
 import SwiftUI
 
-extension UserDefaults {
-    public static let chatBusySendModeKey = "chatBusySendMode"
-}
-
 extension SessionChatModel {
     public static func isComposerResponder(_ responder: NSResponder?) -> Bool {
         responder is ChatComposerInputMac.Editor
@@ -15,6 +11,8 @@ extension SessionChatModel {
 struct ChatComposerControls: View {
     @Bindable var model: SessionChatModel
     let actions: SessionChatActions
+    let canSend: Bool
+    let modelSwitcher: HarnessModelSwitcherView?
     @Environment(\.palette) private var palette
     @AppStorage(UserDefaults.chatBusySendModeKey) private var busySendMode: SteerDeliveryMode = .immediate
     @State private var selection = ChatComposerInputMac.Selection(nil)
@@ -25,9 +23,13 @@ struct ChatComposerControls: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             if let trigger, let editor = selection.editor { completionList(for: trigger, editor: editor) }
-            ChatComposerCard(restoreStash: model.restoreStash, title: submitLabel, enabled: canSubmit,
-                             focused: selection.editor != nil, submit: { submit() },
-                             symbol: model.isRunningShell ? "stop.fill" : "arrow.up") {
+            ChatComposerCard(model: model, title: submitLabel, enabled: canSubmit,
+                             focused: selection.isFocused, insert: insert, submit: { submit() },
+                             canRunShell: actions.runShell != nil,
+                             delivery: model.isBusy && model.shellCommand == nil && !model.isRunningShell
+                                ? $busySendMode : nil,
+                             symbol: model.isRunningShell ? "stop.fill" : "arrow.up",
+                             modelSwitcher: modelSwitcher) {
                 editor
             } feedback: {
                 feedback
@@ -45,31 +47,18 @@ struct ChatComposerControls: View {
             } else if let error = model.shellError {
                 Text(verbatim: error).foregroundStyle(palette.failure)
             }
-        } else if model.isBusy {
-            Menu {
-                Picker("Default busy send mode", selection: $busySendMode) {
-                    ForEach(SteerDeliveryMode.allCases, id: \.self) { mode in
-                        Text(verbatim: mode.label).tag(mode)
-                    }
-                }
-            } label: {
-                Text(verbatim: "↩ \(busySendMode.label) · ⌥↩ \(busySendMode.alternate.label)")
-                    .foregroundStyle(palette.textSecondary)
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help("Change the default busy send mode")
-            .accessibilityLabel("Default busy send mode")
-            .accessibilityValue(busySendMode.label)
         }
     }
 
-    private var placeholder: String {
-        // Remote file and Work completions can exist without a local checkout.
-        guard actions.runShell != nil else { return "Steer session" }
-        if actions.completions == nil { return "Steer session · ! shell" }
-        return "Steer session · @ files, # work, $ skills, ! shell"
+    private func insert(_ sigil: String) {
+        if let editor = selection.editor, editor.isEditable, !editor.hasMarkedText(), editor.string == model.draft {
+            editor.window?.makeFirstResponder(editor)
+            editor.breakUndoCoalescing()
+            editor.insertText(sigil, replacementRange: editor.selectedRange())
+        } else {
+            model.draft += sigil
+            model.focusComposer()
+        }
     }
 
     private var editor: some View {
@@ -77,7 +66,7 @@ struct ChatComposerControls: View {
                              handleKey: handleKey, attachPaste: { model.composerDraft.attachPaste($0) })
             .overlay(alignment: .topLeading) {
                 if model.draft.isEmpty {
-                    Text(placeholder)
+                    Text(model.isBusy ? "Steer …" : "Message …")
                         .font(Typography.text)
                         .foregroundStyle(palette.textSecondary)
                         .lineLimit(1)
@@ -103,7 +92,7 @@ struct ChatComposerControls: View {
     private var canSubmit: Bool {
         if model.isRunningShell { return true }
         if let command = model.shellCommand { return !command.isEmpty && actions.runShell != nil }
-        return model.canSubmit
+        return canSend && model.canSubmit
     }
 
     private func submit(alternate: Bool = false) {
@@ -137,7 +126,7 @@ struct ChatComposerControls: View {
     }
 
     private func updateSelection(_ next: ChatComposerInputMac.Selection) {
-        if selection.editor != nil, next.editor == nil { model.continuityController?.composerBlurred() }
+        if selection.isFocused, !next.isFocused { model.continuityController?.composerBlurred() }
         selection = next
         if let dismissedTrigger, let caret = next.caret,
            ChatCompletionTrigger(in: model.draft, caret: caret) != dismissedTrigger {
@@ -234,10 +223,12 @@ struct ChatComposerInputMac: NSViewRepresentable {
     struct Selection {
         weak var editor: Editor?
         let caret: Int?
+        let isFocused: Bool
 
         @MainActor init(_ editor: Editor?) {
             self.editor = editor
-            if let editor, editor.selectedRange().length == 0, !editor.hasMarkedText() {
+            isFocused = editor != nil && editor?.window?.firstResponder === editor
+            if let editor, isFocused, editor.selectedRange().length == 0, !editor.hasMarkedText() {
                 caret = editor.selectedRange().location
             } else {
                 caret = nil
@@ -277,6 +268,7 @@ struct ChatComposerInputMac: NSViewRepresentable {
         editor.autoresizingMask = [.width]
         editor.setAccessibilityLabel("Message")
         scroll.documentView = editor
+        context.coordinator.focusChanged(editor)
         return scroll
     }
 
@@ -319,8 +311,8 @@ struct ChatComposerInputMac: NSViewRepresentable {
         layout.ensureLayout(for: container)
         let line = layout.defaultLineHeight(for: font)
         let bottom = max(layout.usedRect(for: container).maxY, layout.extraLineFragmentRect.maxY)
-        let height = min(max(bottom, line), line * 5)
-        return CGSize(width: width, height: ceil(height + 2 * inset.height))
+        let height = ceil(min(bottom, line * 5) + 2 * inset.height)
+        return CGSize(width: width, height: max(InterfaceDensity.composerWritingHeight, height))
     }
 
     @MainActor
@@ -354,7 +346,7 @@ struct ChatComposerInputMac: NSViewRepresentable {
         }
 
         private func reportSelection(_ editor: Editor) {
-            input.selectionChanged(Selection(editor.window?.firstResponder === editor ? editor : nil))
+            input.selectionChanged(Selection(editor))
         }
     }
 

@@ -4,6 +4,7 @@ use std::any::Any;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{self, Read};
+use std::os::unix::fs::{FileTypeExt, MetadataExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -19,10 +20,12 @@ use loopflow_harness::{
 };
 
 mod fs;
+mod models;
 
 pub use fs::FsWatchGuard as TranscriptWatchGuard;
 use fs::FsWatcher;
 pub(crate) use fs::{watch_checkout_paths, FsWatchGuard};
+pub use models::harness_catalog;
 
 use crate::ops::task::TaskFileInventory;
 use crate::process::OsProcess;
@@ -63,8 +66,14 @@ pub fn current_held_facts() -> u64 {
 }
 
 /// A subscriber woken whenever a held observation fact's revision advances.
-pub(crate) trait FactWatcher: Send + Sync {
+pub trait FactWatcher: Send + Sync {
     fn wake(&self);
+}
+
+impl FactWatcher for tokio::sync::Notify {
+    fn wake(&self) {
+        self.notify_one();
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -103,6 +112,8 @@ fn restored<T>(result: Result<T, Failure>) -> io::Result<T> {
 struct FileMetadata {
     kind: std::fs::FileType,
     symlink: bool,
+    owner: u32,
+    mode: u32,
 }
 
 #[derive(Debug, Clone)]
@@ -271,9 +282,12 @@ impl Fact {
                 Ok((size, bytes))
             })())),
             Self::Metadata(path) => Answer::Metadata(retained((|| {
+                let metadata = std::fs::metadata(path)?;
                 Ok(FileMetadata {
-                    kind: std::fs::metadata(path)?.file_type(),
+                    kind: metadata.file_type(),
                     symlink: std::fs::symlink_metadata(path)?.file_type().is_symlink(),
+                    owner: metadata.uid(),
+                    mode: metadata.mode(),
                 })
             })())),
             Self::FileStamp(path) => Answer::Stamp(stat_stamp(path, false)),
@@ -311,7 +325,7 @@ pub(crate) const TRANSCRIPT_HINTED: Duration = Duration::from_millis(250);
 /// How long an unheld observation entry stays cached before eviction.
 const UNHELD_TTL: Duration = Duration::from_secs(300);
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 pub(crate) struct TranscriptTail {
     pub page: Result<RawTranscriptPage, TranscriptProblem>,
     // Stateless file cursors check their own committed tail. A held reader
@@ -966,7 +980,7 @@ impl Cache {
         self.capture_inner(None, read)
     }
 
-    pub(crate) fn capture_for<T>(
+    pub fn capture_for<T>(
         self: &Arc<Self>,
         watcher: Weak<dyn FactWatcher>,
         read: impl FnOnce() -> T,
@@ -1379,6 +1393,21 @@ pub fn is_dir(path: &Path) -> bool {
 }
 pub fn is_file(path: &Path) -> bool {
     metadata(path).is_ok_and(|metadata| metadata.kind.is_file())
+}
+
+pub(crate) fn is_socket(path: &Path) -> bool {
+    metadata(path).is_ok_and(|metadata| metadata.kind.is_socket() && !metadata.symlink)
+}
+
+pub(crate) fn is_private_directory(path: &Path) -> bool {
+    // SAFETY: geteuid has no preconditions.
+    let uid = unsafe { libc::geteuid() };
+    metadata(path).is_ok_and(|metadata| {
+        metadata.kind.is_dir()
+            && !metadata.symlink
+            && metadata.owner == uid
+            && metadata.mode & 0o077 == 0
+    })
 }
 
 pub(crate) fn try_is_file(path: &Path) -> io::Result<bool> {

@@ -349,6 +349,11 @@ fn resume_keeps_the_provider_and_takes_a_model_only_from_a_matching_choice() {
         assert_eq!(resumed.pair("--model"), Some(expected), "{flags:?}");
         assert_path_eq(resumed.config.cwd.as_deref().unwrap(), table.repo.path());
     }
+    table.config(None, "agent: claude:opus");
+    for (flags, model) in [(&[][..], "sonnet"), (&["-a", "claude:haiku"], "haiku")] {
+        let resumed = table.resume(&session, flags).unwrap();
+        assert_eq!(resumed.pair("--model"), Some(model));
+    }
 }
 
 #[test]

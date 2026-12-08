@@ -10,22 +10,22 @@ struct ContractFixtureTests {
         let root = try #require(work.list.works.first)
         #expect(root.title == "My Work")
         #expect(root.parentId == nil)
-        #expect(work.list.works[1].remoteUrl == "https://example.com/studio.git")
+        #expect(work.list.works[1].repository?.remoteUrl == "https://example.com/studio.git")
         #expect(work.list.revisions.domains["planning"] == 27)
         #expect(work.detail.lineage == work.list.works)
         #expect(work.detail.lineage.last == work.detail.work)
+        #expect(work.detail.work.tracker?.identifier == "LOO-12")
+        #expect(work.detail.work.chat?.kind == "thread")
+        #expect(work.detail.work.owner?.person == "Maya")
         #expect(work.detail.memory.first?.workId == work.list.works[1].id)
         let tombstone = try #require(work.detail.settings.last)
         #expect(tombstone.workId == work.detail.work.id)
-        #expect(tombstone.value == nil)
+        #expect(tombstone.value == .cleared)
         #expect(work.detail.comments[1].author == .person(name: nil))
-        guard case .cached(let at, let spend) = work.detail.spend.machines[1] else {
-            Issue.record("Expected cached spend")
-            return
-        }
-        #expect(at == 1796506980)
+        let spend = work.detail.spend.machines[1]
+        #expect(spend.syncedAt?.rawValue == 1796506980)
         #expect(spend.completeness == .partial)
-        #expect(spend.costUsd == nil)
+        #expect(spend.usage.costUsd == nil)
     }
 
     @Test func repositoryWorkDoesNotNeedARemote() throws {
@@ -35,17 +35,23 @@ struct ContractFixtureTests {
           "parent_id": "6a270ff8-8482-5c54-9ba6-23d2786d9769",
           "short_name": null,
           "title": "local-only",
-          "repository_id": "repo_00000000000000000000000000000002",
-          "remote_url": null
+          "repository": { "remote_url": null },
+          "tracker": null,
+          "doc": null,
+          "chat": null,
+          "ended": null,
+          "rank": 0,
+          "owner": null
         }
         """.utf8))
         #expect(work.isRepository)
-        #expect(work.remoteUrl == nil)
+        #expect(work.repository?.remoteUrl == nil)
     }
 
     @Test func workspaceDistinguishesAReservationFromAnOpenPR() throws {
         let response = try check(WorkspaceList.self, "workspace")
         let owned = try #require(response.workspaces.first)
+        #expect(owned.repository == WorkId("repo_00000000000000000000000000000002"))
         #expect(owned.pullRequest?.phase == .open)
         #expect(owned.pullRequest?.number == 42)
         #expect(owned.landing?.state == .blocked)
@@ -75,16 +81,28 @@ struct ContractFixtureTests {
 
     @Test func runKeepsTheWaitingGenerationAndWinningAnswer() throws {
         let fixture = try check(RunFixture.self, "run", openObjects: ["/runs/1/flow/compiled"])
-        #expect(fixture.page.entries.first?.runId == fixture.runs.first?.position.id)
+        #expect(fixture.page.entries.first?.runId == fixture.runs.first?.status.id)
         let run = try #require(fixture.runs.first)
-        let stop = try #require(run.steps.last?.stop)
+        guard case .checkpoint(let stop) = run.steps.last?.stop,
+              case .externalWait(let wait) = fixture.runs[1].steps.last?.stop else {
+            Issue.record("Expected a checkpoint and an external wait")
+            return
+        }
+        #expect(stop.runId == run.status.id && stop.workId == run.workId)
+        #expect(wait.runId == fixture.runs[1].status.id && wait.workId == nil)
+        #expect(wait.runStepId == fixture.runs[1].steps.last?.id)
+        if case .checkpoint(let answered) = run.steps[1].stop {
+            #expect(answered.answer?.answeredValue == "land")
+        } else {
+            Issue.record("Expected an answered checkpoint")
+        }
         #expect(run.flow == .named(name: "deliver"))
         #expect(run.isPrimary)
-        #expect(run.position.state == .waiting)
-        #expect(run.steps.map(\.executionOrdinal) == [1, 2])
-        #expect(run.position.currentStepId == stop.runStepId)
+        #expect(run.status.state == .waiting)
+        #expect(run.steps.map(\.executionOrdinal) == [1, 2, 3])
+        #expect(run.status.currentStepId == stop.runStepId)
         #expect(fixture.answerRequest.generation == stop.generation)
-        #expect(stop.answeredAt == nil)
+        #expect(stop.answer == nil)
         #expect(fixture.runs[1].flow == .ephemeral(compiled: .object(["steps": .array([.string("verify")])])))
         guard case .accepted(let winner) = fixture.answerResponses[0],
               case .alreadyAnswered(let existing) = fixture.answerResponses[1] else {
@@ -98,17 +116,22 @@ struct ContractFixtureTests {
     @Test func sessionKeepsRoutingSeparateFromActualAgentAndSpend() throws {
         let fixture = try check(SessionFixture.self, "session")
         let bound = try #require(fixture.sessions.first)
-        #expect(bound.presence.state == .detached)
-        #expect(bound.presence.availability == .available)
+        #expect(bound.status.state == .detached)
+        #expect(bound.status.availability == .available)
         #expect(bound.routedAgent == "claude:fable")
         #expect(bound.actualAgent == "codex:sol")
         #expect(bound.viewers?.sizeOwner == "desktop-view-8")
         #expect(bound.usage.costUsd == nil && bound.usage.inputTokens == 136)
+        #expect(bound.runId?.rawValue == "run_00000000000000000000000000000001")
+        #expect(bound.runStepId?.rawValue == "step_00000000000000000000000000000002")
+        #expect(bound.endedAt?.rawValue == 1796507000)
+        #expect(bound.usage.cachedInputTokens == 48)
         let unbound = try #require(fixture.sessions.last)
+        #expect(unbound.runId == nil && unbound.runStepId == nil && unbound.endedAt == nil)
         #expect(unbound.workId == nil && unbound.usage.inputTokens == nil)
-        #expect(fixture.steers[0].deliveries.map(\.session) == [bound.presence.id, unbound.presence.id])
-        #expect(fixture.steers[1].target == .session(sessionId: unbound.presence.id))
-        #expect(fixture.steers[1].retractedAt == 1796507000)
+        #expect(fixture.steers[0].deliveries.map(\.session) == [bound.status.id, unbound.status.id])
+        #expect(fixture.steers[1].target == .session(sessionId: unbound.status.id))
+        #expect(fixture.steers[1].retractedAt?.rawValue == 1796507000)
         #expect(fixture.steers[1].sentence == "Retracted \(fixture.steers[1].id).")
         #expect(fixture.steers[2].target == nil)
     }
@@ -127,64 +150,63 @@ struct ContractFixtureTests {
     @Test func machineStateJoinsWorkAndKeepsUnboundActivity() throws {
         let overlay = try check(MachineState.self, "machine_state")
         let work = try #require(overlay.works.first)
+        #expect(work.status == .ready && !work.watching)
         #expect(work.primaryRun?.state == .waiting)
         #expect(work.checkpoints.first?.runStepId == work.primaryRun?.currentStepId)
         #expect(work.workspaces.first?.workId == work.workId)
         #expect(work.sentence == "Waiting for review.")
         #expect(overlay.unboundWorkspaces.first?.workId == nil)
         #expect(overlay.unboundSessions.first?.state == .active)
-    }
-
-    @Test func readyKeysIdentifyTheTargetRatherThanTheObservingMachine() throws {
-        let attention = try check(ReadyList.self, "ready_list")
-        #expect(Set(attention.items.map(\.key)).count == 3)
-        for item in attention.items {
-            let expected: String
-            switch item.kind {
-            case .checkpoint(let checkpoint):
-                expected = "checkpoint:\(checkpoint.stopId.rawValue):\(checkpoint.generation)"
-            case .landingBlocked(_, let landing):
-                expected = "landing:\(landing.id.rawValue):\(landing.generation)"
-            case .quotaLimit(let account, let limit, let resetsAt):
-                expected = "quota:\(account):\(limit)"
-                #expect(item.workId == nil && resetsAt == 1796510600)
-            }
-            #expect(item.key == expected)
-        }
+        #expect(overlay.providerLimits.first?.provider == "claude")
     }
 
     @Test func readerDistinguishesLiveCachedAndUnreachable() throws {
-        let readings = try check(ReadingFixture.self, "remote")
-        guard case .live(let live) = readings.overlays[0],
-              case .cached(let at, let cached) = readings.overlays[1],
-              case .unreachable(let machine, let lastSeen, _) = readings.attention[2] else {
+        let readings = try check([MachineReading<MachineState>].self, "machine_reading")
+        guard case .live(let live) = readings[0].reading,
+              case .cached(let at, let cached) = readings[1].reading,
+              case .unreachable(let lastSeen, _) = readings[2].reading,
+              case .unreachable(let unknownLastSeen, _) = readings[3].reading else {
             Issue.record("Expected live, cached, and unreachable readings")
             return
         }
-        #expect(live.machine == cached.machine)
-        #expect(live.observedAt > at && at > cached.observedAt)
-        #expect(machine.label == nil && lastSeen == nil)
+        #expect(Set(readings.map(\.machine)).count == readings.count)
+        #expect(readings[0].label == "Laptop" && readings[2].label == "Mini")
+        #expect(live.observedAt.rawValue > at.rawValue && at == cached.observedAt)
+        #expect(lastSeen?.rawValue == 1796506970 && unknownLastSeen == nil)
     }
 
-    @Test func unreachableReadingsRejectABodyEvenWhenNull() throws {
-        let fixture = try loadFixture("contract_remote.json")
-        try rejectUnreachableBody(Remote<MachineState>.self, readings: fixture["overlays"])
-        try rejectUnreachableBody(Remote<ReadyList>.self, readings: fixture["attention"])
-    }
-
-    @Test func machinePayloadsCannotSupplyReaderFreshnessOrRevisions() throws {
-        var overlay = try loadFixture("contract_machine_state.json")
-        overlay["revisions"] = ["planning": 27]
-        let overlayData = try JSONSerialization.data(withJSONObject: overlay)
-        #expect(throws: DecodingError.self) {
-            try JSONDecoder().decode(MachineState.self, from: overlayData)
+    @Test func unreachableReadingsRejectBodiesAndRequireIdentity() throws {
+        let data = try loadFixtureData("contract_machine_reading.json")
+        let entries = try #require(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+        var unreachable = entries[2]
+        var reading = try #require(unreachable["reading"] as? [String: Any])
+        let live = try #require(entries[0]["reading"] as? [String: Any])
+        let liveBody = try #require(live["value"])
+        for body in [NSNull(), liveBody] {
+            reading["value"] = body
+            unreachable["reading"] = reading
+            let changed = try JSONSerialization.data(withJSONObject: unreachable)
+            #expect(throws: DecodingError.self) {
+                try JSONDecoder().decode(MachineReading<MachineState>.self, from: changed)
+            }
         }
-
-        var attention = try loadFixture("contract_ready_list.json")
-        attention["freshness"] = "live"
-        let attentionData = try JSONSerialization.data(withJSONObject: attention)
+        var missingIdentity = entries[2]
+        missingIdentity["machine"] = NSNull()
+        let changed = try JSONSerialization.data(withJSONObject: missingIdentity)
         #expect(throws: DecodingError.self) {
-            try JSONDecoder().decode(ReadyList.self, from: attentionData)
+            try JSONDecoder().decode(MachineReading<MachineState>.self, from: changed)
+        }
+    }
+
+    @Test func machinePayloadsCannotSupplyIdentityFreshnessOrRevisions() throws {
+        let overlay = try loadFixture("contract_machine_state.json")
+        for key in ["machine", "freshness", "revisions"] {
+            var extra = overlay
+            extra[key] = NSNull()
+            let data = try JSONSerialization.data(withJSONObject: extra)
+            #expect(throws: DecodingError.self) {
+                try JSONDecoder().decode(MachineState.self, from: data)
+            }
         }
     }
 
@@ -193,9 +215,11 @@ struct ContractFixtureTests {
         #expect(config.key == "agent")
         #expect(config.value == .string("codex:sol"))
         #expect(config.layers.first?.source == .invocation)
-        #expect(config.layers[1].value == .cleared)
-        #expect(config.layers[4].source == .repoGitConfig(repositoryId: "repo_00000000000000000000000000000002"))
-        #expect(config.layers[5].source == .workSetting(workId: WorkId("00000000-0000-4000-8000-000000000002")))
+        #expect(config.layers[2].value == .cleared)
+        #expect(config.layers[5].source == .repoFile(workId: WorkId("repo_00000000000000000000000000000002")))
+        #expect(config.layers[6].source == .workSetting(workId: WorkId("00000000-0000-4000-8000-000000000002")))
+        #expect(config.layers[1].source == .localWorkSetting(workId: WorkId("00000000-0000-4000-8000-000000000004")))
+        #expect(config.layers[7].source == .personalRoot)
         #expect(config.layers.last?.source == .builtin)
     }
 
@@ -204,10 +228,10 @@ struct ContractFixtureTests {
         #expect(report.skills[0].fallbacks == 2)
         #expect(report.skills[1].fallbacks == 0)
         #expect(report.skills[2].fallbacks == nil)
-        #expect(report.skills[2].costUsd == nil && report.skills[2].costShare == nil)
-        #expect(report.topTasks.map(\.costUsd) == [8, 4])
-        #expect(report.averageTaskCostUsd == 6)
-        #expect(report.pricedTaskCount == 2 && report.taskCount == 3)
+        #expect(report.skills[2].usage.costUsd == nil && report.skills[2].costShare == nil)
+        #expect(report.topWorks.map(\.usage.costUsd) == [8, 4])
+        #expect(report.averageWorkCostUsd == 6)
+        #expect(report.pricedWorkCount == 2 && report.workCount == 3)
     }
 
     @Test func syncKeepsRepositoryAndPersonalRootChannelsSeparate() throws {
@@ -291,17 +315,6 @@ struct ContractFixtureTests {
         return decoded
     }
 
-    private func rejectUnreachableBody<T: Decodable>(_ type: T.Type, readings: Any?) throws {
-        let entries = try #require(readings as? [[String: Any]])
-        var unreachable = try #require(entries.first { $0["kind"] as? String == "unreachable" })
-        let liveBody = try #require(entries.first { $0["kind"] as? String == "live" }?["value"])
-        for body in [NSNull(), liveBody] {
-            unreachable["value"] = body
-            let data = try JSONSerialization.data(withJSONObject: unreachable)
-            #expect(throws: DecodingError.self) { try JSONDecoder().decode(type, from: data) }
-        }
-    }
-
     private struct WorkFixture: Codable {
         let list: WorkList
         let detail: WorkDetail
@@ -328,10 +341,5 @@ struct ContractFixtureTests {
     private struct AdmissionFixture: Codable {
         let request: RunAdmitRequest
         let result: RunAdmitResult
-    }
-
-    private struct ReadingFixture: Codable {
-        let overlays: [Remote<MachineState>]
-        let attention: [Remote<ReadyList>]
     }
 }

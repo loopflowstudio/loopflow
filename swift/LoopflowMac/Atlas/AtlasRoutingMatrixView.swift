@@ -93,7 +93,11 @@ struct AtlasRoutingTable: View {
                         let skill = atlasSkillName(key)
                         let route = byKey[key]
                         let stats = bySkill[skill]
-                        let spend = atlasCost(stats?.costUsd)
+                        let tokens = stats.flatMap { stats -> UInt64? in
+                            guard let input = stats.usage.inputTokens, let output = stats.usage.outputTokens else { return nil }
+                            return input + output
+                        }
+                        let spend = atlasCost(stats?.usage.costUsd)
                         let share = stats?.costShare.map { $0.formatted(.percent.precision(.fractionLength(0...1))) } ?? "—"
                         GridRow {
                             Text(skill).font(Typography.textStrong)
@@ -101,7 +105,7 @@ struct AtlasRoutingTable: View {
                             Text(route?.layers.first(where: { if case .set = $0.value { true } else { false } })
                                 .map { "Set by \(store.routingSource($0.source))" } ?? "—")
                             Text(stats?.turns.formatted() ?? "—")
-                            Text(stats?.tokens.formatted() ?? "—")
+                            Text(tokens?.formatted() ?? "—")
                             Text(spend).accessibilityLabel("Spend: \(spend)")
                             Text(share).accessibilityLabel("Share of spend: \(share)")
                             Text(stats?.fallbacks?.formatted() ?? "—")
@@ -123,17 +127,17 @@ struct AtlasRoutingTable: View {
         Group {
             Text("Total spend · \(atlasCost(usage?.totalCostUsd))")
             if let usage {
-                Text("Average per Task · \(atlasCost(usage.averageTaskCostUsd)) · \(usage.pricedTaskCount) of \(usage.taskCount) priced")
-                if !usage.topTasks.isEmpty {
-                    Text("Top 10 Tasks by spend").font(Typography.textStrong)
-                    ForEach(usage.topTasks, id: \.workId) { task in
+                Text("Average per Work · \(atlasCost(usage.averageWorkCostUsd)) · \(usage.pricedWorkCount) of \(usage.workCount) priced")
+                if !usage.topWorks.isEmpty {
+                    Text("Top 10 Work items by spend").font(Typography.textStrong)
+                    ForEach(usage.topWorks, id: \.workId) { task in
                         HStack(spacing: Spacing.sm) {
                             if let work = store.projection.work(task.workId) {
                                 Button(work.title) { store.show(.page(.work(work.id))) }.buttonStyle(.borderless)
                             } else {
                                 Text(task.workId.rawValue)
                             }
-                            Text(atlasCost(task.costUsd))
+                            Text(atlasCost(task.usage.costUsd))
                         }
                     }
                 }
@@ -160,7 +164,7 @@ struct AtlasRoutingLayers: View {
                     case .cleared: Text("Cleared · inherits")
                     case .set(let token): Text(atlasAgent(token))
                     }
-                    if case .repoGitConfig = layer.source {
+                    if case .repoFile = layer.source {
                         Text("Read-only").foregroundStyle(palette.textSecondary)
                     }
                 }
@@ -263,10 +267,10 @@ private extension AtlasStore {
     func routingSource(_ source: ConfigLayerSource) -> String {
         switch source {
         case .invocation: "Invocation"
-        case .workSetting(let id):
+        case .workSetting(let id), .localWorkSetting(let id):
             projection.work(id).map { $0.isRepository ? "\($0.title) personal" : $0.title } ?? id.rawValue
-        case .personalGlobal(let id): projection.work(id)?.title ?? "My Work"
-        case .repoGitConfig: ".lf/config.yaml"
+        case .personalRoot: "My Work"
+        case .repoFile: ".lf/config.yaml"
         case .builtin: "Built-in"
         }
     }

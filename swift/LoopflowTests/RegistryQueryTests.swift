@@ -6,6 +6,19 @@ import Testing
 
 @Suite("RegistryQuery")
 struct RegistryQueryTests {
+    @Test func sessionLiveTailSubscriptionCarriesAnExplicitMachinePin() throws {
+        let session = "session_00000000000000000000000000000001"
+        let task = "LOO-12"
+        let machine = "home_studio"
+        let query = RegistryQuery(subscribeRead: { read in
+            #expect(read == .sessionLiveTail(session: session, task: task, machine: machine))
+            return LineSubscription(lines: AsyncThrowingStream { $0.finish() }, checkpoint: { _ in },
+                                    cancel: {}, unreadable: { nil })
+        }) { _, _ in throw RegistryQueryError("Unexpected CLI invocation") }
+
+        _ = try query.subscribeSessionLiveTail(session: session, task: task, machine: machine)
+    }
+
     @Test func sessionTranscriptUsesTypedReadsAndSubscribesOnlyToTheTail() async throws {
         let id = "session_00000000000000000000000000000001"
         let task = "task_00000000000000000000000000000001"
@@ -13,6 +26,11 @@ struct RegistryQueryTests {
         let pageData = try JSONSerialization.data(withJSONObject: #require((fixture["pages"] as? [Any])?[1]))
         let chunkData = try JSONSerialization.data(withJSONObject: #require((fixture["chunks"] as? [Any])?.last))
         let tail = ServedRead.sessionTranscript(id: id, task: task, before: nil)
+        let pinned = ServedRead.sessionTranscript(id: id, task: task, before: nil, machine: "home_studio")
+        let wire = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(pinned))
+        #expect(wire == .object(["kind": .string("session.transcript"), "session": .string(id),
+                                 "work": .string(task), "before": .null, "machine": .string("home_studio")]))
+        #expect(pinned.argv == ["--machine", "home_studio", "--work", task, "session", "transcript", id, "--json"])
         let earlier = ServedRead.sessionTranscript(id: id, task: task, before: "v1:older")
         let more = ServedRead.sessionTranscriptChunk(id: id, task: task, more: "v1:next")
         #expect(tail.argv == ["--work", task, "session", "transcript", id, "--json"])
@@ -135,7 +153,7 @@ struct RegistryQueryTests {
         let data = try JSONEncoder().encode(read)
         let value = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
         #expect(value["kind"] as? String == "config.settings")
-        #expect(value["graph"] as? String == "release")
+        #expect(value["flow"] as? String == "release")
         #expect(value["step"] as? String == "write-code")
     }
 
@@ -191,10 +209,10 @@ struct RegistryQueryTests {
         #expect(try object(ServedRead.taskFilesWatch(issue: "FIX-1"))
             == object(#"{"kind":"task.files.watch","issue":"FIX-1"}"#))
         let receipt = ServedRead.creationGet(requestID: "reset", task: "LOO-1")
-        #expect(try object(receipt) == object(#"{"kind":"creation.get","request_id":"reset","task":"LOO-1"}"#))
+        #expect(try object(receipt) == object(#"{"kind":"creation.get","request_id":"reset","work":"LOO-1"}"#))
         #expect(receipt.argv == ["server", "receipt", "reset", "--task", "LOO-1", "--json"])
         #expect(try object(ServedRead.creationGet(requestID: "new", task: nil))
-            == object(#"{"kind":"creation.get","request_id":"new","task":null}"#))
+            == object(#"{"kind":"creation.get","request_id":"new","work":null}"#))
     }
 
     /// The JSON `write::tests::desktop_encodings_name_their_writes` decodes in Rust.

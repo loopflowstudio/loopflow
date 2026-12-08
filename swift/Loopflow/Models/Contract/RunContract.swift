@@ -3,23 +3,20 @@ public struct RunAdmitRequest: Codable, Equatable, Sendable {
     public let directory: String
     public let requestId: String
     public let work: String
-    public let graph: String?
-    /// An ephemeral Flow: Graph YAML frozen into this Run alone.
-    public let flow: String?
+    public let flow: FlowSelector?
     public let from: String?
     public let agent: String?
     public let approve: Bool
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case directory, work, graph, flow, from, agent, approve
+        case directory, work, flow, from, agent, approve
         case requestId = "request_id"
     }
 
-    public init(directory: String, requestId: String, work: String, graph: String?, flow: String?, from: String?, agent: String?, approve: Bool) {
+    public init(directory: String, requestId: String, work: String, flow: FlowSelector?, from: String?, agent: String?, approve: Bool) {
         self.directory = directory
         self.requestId = requestId
         self.work = work
-        self.graph = graph
         self.flow = flow
         self.from = from
         self.agent = agent
@@ -31,8 +28,7 @@ public struct RunAdmitRequest: Codable, Equatable, Sendable {
         directory = try fields.decode(String.self, forKey: .directory)
         requestId = try fields.decode(String.self, forKey: .requestId)
         work = try fields.decode(String.self, forKey: .work)
-        graph = try fields.decode(String?.self, forKey: .graph)
-        flow = try fields.decode(String?.self, forKey: .flow)
+        flow = try fields.decode(FlowSelector?.self, forKey: .flow)
         from = try fields.decode(String?.self, forKey: .from)
         agent = try fields.decode(String?.self, forKey: .agent)
         approve = try fields.decode(Bool.self, forKey: .approve)
@@ -43,11 +39,48 @@ public struct RunAdmitRequest: Codable, Equatable, Sendable {
         try fields.encode(directory, forKey: .directory)
         try fields.encode(requestId, forKey: .requestId)
         try fields.encode(work, forKey: .work)
-        try fields.encode(graph, forKey: .graph)
         try fields.encode(flow, forKey: .flow)
         try fields.encode(from, forKey: .from)
         try fields.encode(agent, forKey: .agent)
         try fields.encode(approve, forKey: .approve)
+    }
+}
+
+public enum FlowSelector: Codable, Equatable, Sendable {
+    case named(name: String)
+    case inline(yaml: String)
+
+    private enum CodingKeys: String, CodingKey {
+        case kind, name, yaml
+    }
+
+    private enum Kind: String, Codable {
+        case named
+        case inline
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        switch try fields.decode(Kind.self, forKey: .kind) {
+        case .named:
+            try decoder.rejectUnknownContractFields(except: [CodingKeys.kind, .name])
+            self = .named(name: try fields.decode(String.self, forKey: .name))
+        case .inline:
+            try decoder.rejectUnknownContractFields(except: [CodingKeys.kind, .yaml])
+            self = .inline(yaml: try fields.decode(String.self, forKey: .yaml))
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .named(name):
+            try fields.encode(Kind.named, forKey: .kind)
+            try fields.encode(name, forKey: .name)
+        case let .inline(yaml):
+            try fields.encode(Kind.inline, forKey: .kind)
+            try fields.encode(yaml, forKey: .yaml)
+        }
     }
 }
 
@@ -78,7 +111,7 @@ public struct RunAdmitResult: Codable, Equatable, Sendable {
 }
 
 public struct Run: Codable, Equatable, Sendable {
-    public let position: RunStatus
+    public let status: RunStatus
     public let workId: WorkId?
     public let workspaceId: WorkspaceId?
     public let isPrimary: Bool
@@ -87,7 +120,7 @@ public struct Run: Codable, Equatable, Sendable {
     public let sentence: String
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case position, flow, steps, sentence
+        case status, flow, steps, sentence
         case workId = "work_id"
         case workspaceId = "workspace_id"
         case isPrimary = "is_primary"
@@ -95,7 +128,7 @@ public struct Run: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let fields = try decoder.contractFields(CodingKeys.self)
-        position = try fields.decode(RunStatus.self, forKey: .position)
+        status = try fields.decode(RunStatus.self, forKey: .status)
         workId = try fields.decode(WorkId?.self, forKey: .workId)
         workspaceId = try fields.decode(WorkspaceId?.self, forKey: .workspaceId)
         isPrimary = try fields.decode(Bool.self, forKey: .isPrimary)
@@ -106,7 +139,7 @@ public struct Run: Codable, Equatable, Sendable {
 
     public func encode(to encoder: Encoder) throws {
         var fields = encoder.container(keyedBy: CodingKeys.self)
-        try fields.encode(position, forKey: .position)
+        try fields.encode(status, forKey: .status)
         try fields.encode(workId, forKey: .workId)
         try fields.encode(workspaceId, forKey: .workspaceId)
         try fields.encode(isPrimary, forKey: .isPrimary)
@@ -228,7 +261,7 @@ public struct RunStep: Codable, Equatable, Sendable {
     public let name: String
     public let state: RunStepState
     public let sessionId: String?
-    public let stop: Checkpoint?
+    public let stop: Stop?
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
         case id, name, state, stop
@@ -243,7 +276,7 @@ public struct RunStep: Codable, Equatable, Sendable {
         name = try fields.decode(String.self, forKey: .name)
         state = try fields.decode(RunStepState.self, forKey: .state)
         sessionId = try fields.decode(String?.self, forKey: .sessionId)
-        stop = try fields.decode(Checkpoint?.self, forKey: .stop)
+        stop = try fields.decode(Stop?.self, forKey: .stop)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -261,42 +294,101 @@ public enum RunStepState: String, Codable, Sendable, Equatable {
     case running, waiting, succeeded, failed, interrupted
 }
 
+public enum Stop: Codable, Equatable, Sendable {
+    case checkpoint(Checkpoint)
+    case externalWait(ExternalWait)
+
+    private enum CodingKeys: String, CodingKey { case kind }
+    private enum Kind: String, Codable {
+        case checkpoint
+        case externalWait = "external_wait"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        switch try fields.decode(Kind.self, forKey: .kind) {
+        case .checkpoint: self = .checkpoint(try Checkpoint(from: decoder, tagged: true))
+        case .externalWait: self = .externalWait(try ExternalWait(from: decoder))
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .checkpoint(checkpoint):
+            try fields.encode(Kind.checkpoint, forKey: .kind)
+            try checkpoint.encode(to: encoder)
+        case let .externalWait(wait):
+            try fields.encode(Kind.externalWait, forKey: .kind)
+            try wait.encode(to: encoder)
+        }
+    }
+}
+
+public struct ExternalWait: Codable, Equatable, Sendable {
+    public let runStepId: RunStepId
+    public let runId: RunId
+    public let workId: WorkId?
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case runStepId = "run_step_id"
+        case runId = "run_id"
+        case workId = "work_id"
+    }
+
+    public init(from decoder: Decoder) throws {
+        try decoder.rejectUnknownContractFields(except: CodingKeys.allCases.map(\.stringValue) + ["kind"])
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        runStepId = try fields.decode(RunStepId.self, forKey: .runStepId)
+        runId = try fields.decode(RunId.self, forKey: .runId)
+        workId = try fields.decode(WorkId?.self, forKey: .workId)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(runStepId, forKey: .runStepId)
+        try fields.encode(runId, forKey: .runId)
+        try fields.encode(workId, forKey: .workId)
+    }
+}
+
 public struct Checkpoint: Codable, Equatable, Sendable {
     public let stopId: StopId
     public let runStepId: RunStepId
+    public let runId: RunId
+    public let workId: WorkId?
     public let generation: UInt64
     public let question: String
     public let options: [CheckpointOption]
     public let pagePath: String?
-    public let answeredAt: Int64?
-    public let answeredValue: String?
-    public let answeredFrom: String?
-    public let answeredBy: CheckpointParty?
+    public let answer: CheckpointAnswer?
     public let addressee: CheckpointParty
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case generation, question, options, addressee
+        case generation, question, options, addressee, answer
         case stopId = "stop_id"
         case runStepId = "run_step_id"
+        case runId = "run_id"
+        case workId = "work_id"
         case pagePath = "page_path"
-        case answeredAt = "answered_at"
-        case answeredValue = "answered_value"
-        case answeredFrom = "answered_from"
-        case answeredBy = "answered_by"
     }
 
     public init(from decoder: Decoder) throws {
-        let fields = try decoder.contractFields(CodingKeys.self)
+        try self.init(from: decoder, tagged: false)
+    }
+
+    fileprivate init(from decoder: Decoder, tagged: Bool) throws {
+        try decoder.rejectUnknownContractFields(except: CodingKeys.allCases.map(\.stringValue) + (tagged ? ["kind"] : []))
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
         stopId = try fields.decode(StopId.self, forKey: .stopId)
         runStepId = try fields.decode(RunStepId.self, forKey: .runStepId)
+        runId = try fields.decode(RunId.self, forKey: .runId)
+        workId = try fields.decode(WorkId?.self, forKey: .workId)
         generation = try fields.decode(UInt64.self, forKey: .generation)
         question = try fields.decode(String.self, forKey: .question)
         options = try fields.decode([CheckpointOption].self, forKey: .options)
         pagePath = try fields.decode(String?.self, forKey: .pagePath)
-        answeredAt = try fields.decode(Int64?.self, forKey: .answeredAt)
-        answeredValue = try fields.decode(String?.self, forKey: .answeredValue)
-        answeredFrom = try fields.decode(String?.self, forKey: .answeredFrom)
-        answeredBy = try fields.decode(CheckpointParty?.self, forKey: .answeredBy)
+        answer = try fields.decode(CheckpointAnswer?.self, forKey: .answer)
         addressee = try fields.decode(CheckpointParty.self, forKey: .addressee)
     }
 
@@ -304,14 +396,13 @@ public struct Checkpoint: Codable, Equatable, Sendable {
         var fields = encoder.container(keyedBy: CodingKeys.self)
         try fields.encode(stopId, forKey: .stopId)
         try fields.encode(runStepId, forKey: .runStepId)
+        try fields.encode(runId, forKey: .runId)
+        try fields.encode(workId, forKey: .workId)
         try fields.encode(generation, forKey: .generation)
         try fields.encode(question, forKey: .question)
         try fields.encode(options, forKey: .options)
         try fields.encode(pagePath, forKey: .pagePath)
-        try fields.encode(answeredAt, forKey: .answeredAt)
-        try fields.encode(answeredValue, forKey: .answeredValue)
-        try fields.encode(answeredFrom, forKey: .answeredFrom)
-        try fields.encode(answeredBy, forKey: .answeredBy)
+        try fields.encode(answer, forKey: .answer)
         try fields.encode(addressee, forKey: .addressee)
     }
 }
@@ -431,7 +522,7 @@ public enum CheckpointReplyResult: Codable, Equatable, Sendable {
 public struct CheckpointAnswer: Codable, Equatable, Sendable {
     public let runStepId: RunStepId
     public let generation: UInt64
-    public let answeredAt: Int64
+    public let answeredAt: UnixSeconds
     public let answeredValue: String
     public let answeredFrom: String
     public let answeredBy: CheckpointParty
@@ -449,7 +540,7 @@ public struct CheckpointAnswer: Codable, Equatable, Sendable {
         let fields = try decoder.contractFields(CodingKeys.self)
         runStepId = try fields.decode(RunStepId.self, forKey: .runStepId)
         generation = try fields.decode(UInt64.self, forKey: .generation)
-        answeredAt = try fields.decode(Int64.self, forKey: .answeredAt)
+        answeredAt = try fields.decode(UnixSeconds.self, forKey: .answeredAt)
         answeredValue = try fields.decode(String.self, forKey: .answeredValue)
         answeredFrom = try fields.decode(String.self, forKey: .answeredFrom)
         answeredBy = try fields.decode(CheckpointParty.self, forKey: .answeredBy)

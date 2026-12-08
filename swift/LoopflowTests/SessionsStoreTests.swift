@@ -16,103 +16,87 @@ struct SessionsStoreTests {
         record.openArgv = ["/bin/lf", "session", "attach"] + ssh
         let store = SessionsStore(repoPath: "/tmp/repo", query: RegistryQuery { _, _ in "" })
         store.reconcile([record])
-        #expect(item(store, "remote")?.launchArguments == record.openArgv)
+        #expect(item(store, "remote")?.record.openArgv == record.openArgv)
     }
 
-    @Test("Provider switching keeps the Session and prepares an explicit provider launch", arguments: ["claude", "codex", "opencode", "pi", "agy"])
-    func switchingProviderKeepsSession(agent: String) async throws {
-        let store = SessionsStore(repoPath: "/tmp/repo", query: RegistryQuery { _, _ in
-            session(id: "main", state: "closed")
+    @Test(arguments: [SessionSwitchOutcome.switchedLive, .afterTurn, .restarted])
+    func switchingAgentUsesTheSessionRouteAndKeepsItsViewer(outcome: SessionSwitchOutcome) async throws {
+        let result = Data("""
+            {"session_id":"main","outcome":"\(outcome.rawValue)","harness":"pi","model":"openai/gpt-5","receipt":null}
+            """.utf8)
+        let store = SessionsStore(repoPath: "/tmp/repo", query: RegistryQuery(operate: { operation in
+            let body = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(operation))
+            #expect(body["kind"] == .string("session.switch"))
+            #expect(body["session"] == .string("main"))
+            #expect(body["work"] == .string("task_1"))
+            #expect(body["machine"] == .string("mini"))
+            #expect(body["agent"] == .string("pi:openai/gpt-5"))
+            #expect(body["confirm_restart"] == .bool(outcome != .switchedLive))
+            return RawJSON(result)
+        }) { _, _ in
+            Issue.record("An attached Session asked to prepare again")
+            throw CancellationError()
         })
-        store.reconcile(try records([session(id: "main", state: "active"), session(id: "other", state: "available")]))
+        let original = try #require(records([session(id: "main", state: "active")]).first)
+        store.reconcile([original])
+        store.adoptPreparation(original)
+        store.recordPaneLive("main")
         let previous = try #require(item(store, "main"))
-        try await store.switchProvider("main", to: agent)
-        let prepared = try #require(item(store, "main"))
-        #expect(prepared.state == .prepared)
-        #expect(prepared.id == previous.id)
-        #expect(prepared.record.title == previous.record.title)
-        #expect(prepared.launchId != previous.launchId)
-        #expect(prepared.launchArguments == ["lf", "session", "resume", "main", "--agent", agent])
-        #expect(prepared.presentationProvider == agent)
-        #expect(item(store, "other")?.state == .pending)
+
+        let switched = try await store.switchAgent("main", task: "task_1", machine: "mini", agent: "pi:openai/gpt-5",
+                                                   confirmRestart: outcome != .switchedLive)
+        #expect(switched.outcome == outcome)
+        #expect(item(store, "main") == previous)
     }
 
     @Test("Prepared Sessions accept current provider and terminal evidence without losing their launch",
           arguments: ["current-terminal", #"desktop:{"bundle":"com.loopflow.mac.dev","pane":"current-terminal"}"#])
-    func preparationRetainsCommandButRefreshesProvider(placement: String) async throws {
-        let store = SessionsStore(repoPath: "/tmp/repo", query: RegistryQuery { _, _ in
-            session(id: "main", state: "closed")
-        })
-        store.reconcile(try records([session(id: "main", state: "active")]))
-        try await store.switchProvider("main", to: "claude")
-        let launch = try #require(item(store, "main")).launchArguments
+    func preparationRetainsCommandButRefreshesProvider(placement: String) throws {
+        let store = SessionsStore(repoPath: "/tmp/repo", query: RegistryQuery { _, _ in "" })
+        let preparation = try #require(records([session(id: "main", state: "closed")]).first)
+        store.reconcile([preparation])
+        store.adoptPreparation(preparation)
         var wire = try #require(JSONSerialization.jsonObject(with: Data(session(id: "main", state: "active").utf8)) as? [String: Any])
         wire["provider"] = "claude"
         wire["agent_process_id"] = "new-agent"
         wire["terminal_ids"] = [placement]
+        wire["open_argv"] = []
         let observed = try JSONDecoder().decode(SessionRecord.self, from: JSONSerialization.data(withJSONObject: wire))
         store.reconcile([observed])
         let prepared = try #require(item(store, "main"))
         #expect(prepared.record.provider == "claude")
         #expect(prepared.record.agentProcessId == AgentProcessId(rawValue: "new-agent"))
-        #expect(prepared.launchArguments == launch)
+        #expect(prepared.record.openArgv == preparation.openArgv)
         let provider = try #require(SessionProviderReading(record: prepared.record, terminal: "current-terminal"))
         #expect(provider.agentProcessId == AgentProcessId(rawValue: "new-agent"))
         #expect(provider.placement == placement)
         #expect(SessionProviderReading(record: prepared.record, terminal: "previous-terminal") == nil)
-        store.recordPaneLive("main")
-        store.reconcile([observed])
-        #expect(item(store, "main")?.agentOverride == nil)
-        #expect(item(store, "main")?.presentationProvider == "claude")
     }
 
-    @Test("A refused provider change preserves the original Session presentation")
-    func refusedProviderChangeKeepsSession() async throws {
-        let store = SessionsStore(repoPath: "/tmp/repo", query: RegistryQuery { _, _ in
+    @Test("A refused agent switch preserves concurrent Session updates")
+    func refusedSwitchKeepsSession() async throws {
+        let (requests, requested) = AsyncStream<Void>.makeStream()
+        let (responses, respond) = AsyncStream<Void>.makeStream()
+        defer { requested.finish(); respond.finish() }
+        let store = SessionsStore(repoPath: "/tmp/repo", query: RegistryQuery(operate: { _ in
+            requested.yield(())
+            for await _ in responses { break }
             throw RegistryQueryError("Provider unavailable")
-        })
+        }) { _, _ in throw CancellationError() })
         store.reconcile(try records([session(id: "main", state: "active")]))
-        let previous = item(store, "main")
-        await #expect(throws: RegistryQueryError.self) { try await store.switchProvider("main", to: "claude") }
-        #expect(item(store, "main") == previous)
-    }
-
-    @Test("A failed transfer retains concurrent Session updates and can retry")
-    func failedTransferCanRetry() async throws {
-        let (requests, request) = AsyncStream<Void>.makeStream()
-        let (responses, response) = AsyncStream<Bool>.makeStream()
-        let store = SessionsStore(repoPath: "/tmp/repo", query: RegistryQuery { args, _ in
-            guard args.starts(with: ["--agent", "codex"]) else {
-                throw RegistryQueryError("Transfer preparation did not select Codex")
-            }
-            request.yield(())
-            for await fails in responses {
-                if fails { throw RegistryQueryError("Claude transcript was not found. Retry after Claude saves its first turn.") }
-                break
-            }
-            return session(id: "main", state: "closed")
-        })
-        let original = try #require(records([session(id: "main", state: "closed")]).first)
-        store.reconcile([original])
-        store.adoptPreparation(original)
-        store.recordPaneLive("main")
         let previous = try #require(item(store, "main"))
-        let transfer = Task { try await store.switchProvider("main", to: "codex") }
+        let switchRequest = Task {
+            try await store.switchAgent("main", task: nil, machine: "mini", agent: "claude:sonnet", confirmRestart: true)
+        }
         for await _ in requests { break }
         #expect(item(store, "main") == previous)
         let updated = try #require(records([session(id: "main", state: "active")
             .replacingOccurrences(of: "Design the control surface", with: "Retained conversation")]).first)
         store.reconcile([updated])
-        response.yield(true)
-        await #expect(throws: RegistryQueryError.self) { try await transfer.value }
+        respond.yield(())
+        await #expect(throws: RegistryQueryError.self) { try await switchRequest.value }
         #expect(item(store, "main")?.record.title == "Retained conversation")
         #expect(item(store, "main")?.launchId == previous.launchId)
-        #expect(item(store, "main")?.agentOverride == nil)
-        response.yield(false)
-        try await store.switchProvider("main", to: "codex")
-        #expect(item(store, "main")?.id == original.id)
-        #expect(item(store, "main")?.state == .prepared)
-        #expect(item(store, "main")?.presentationProvider == "codex")
     }
 
     @Test("Refresh replaces the viewer and opens the same conversation without resetting it")
@@ -132,7 +116,6 @@ struct SessionsStoreTests {
         #expect(item(store, "main")?.state == .prepared)
         #expect(item(store, "main")?.launchId != previous.launchId)
         #expect(item(store, "main")?.record.id == original.id)
-        #expect(item(store, "main")?.agentOverride == nil)
         store.recordPaneFailure(previous, reason: "Retired viewer failed")
         #expect(item(store, "main")?.state == .prepared)
         store.recordPaneFailure(try #require(item(store, "main")), reason: "Current viewer failed")
@@ -172,7 +155,7 @@ struct SessionsStoreTests {
         #expect(restarted.id == "main")
         #expect(item(store, "main")?.state == .prepared)
         #expect(item(store, "main")?.launchId != previous.launchId)
-        #expect(item(store, "main")?.launchArguments == ["lf", "session", "resume", "main"])
+        #expect(item(store, "main")?.record.openArgv == ["lf", "session", "resume", "main"])
         #expect(item(store, "other")?.state == .pending)
         let requestID = try #require(submitted.withLock { $0 })
         #expect(CreationRecovery.shared.requests(for: .session("main")).contains(requestID))
@@ -441,7 +424,7 @@ struct WorkspaceSessionLifecycleTests {
         for id in ids { await store.select(id) }
         let prepared = store.sessions
         #expect(prepared.allSatisfy { $0.state == .prepared })
-        #expect(prepared.allSatisfy { $0.launchArguments == ["lf", "session", "resume", $0.id] })
+        #expect(prepared.allSatisfy { $0.record.openArgv == ["lf", "session", "resume", $0.id] })
         for _ in 0..<20 {
             for id in ids.reversed() { await store.select(id) }
         }
@@ -460,7 +443,7 @@ struct WorkspaceSessionLifecycleTests {
         store.adoptPreparation(ensured)
         await store.select(ensured.id)
         #expect(store.sessions.first?.state == .prepared)
-        #expect(store.sessions.first?.launchArguments == ["lf", "session", "resume", "primary"])
+        #expect(store.sessions.first?.record.openArgv == ["lf", "session", "resume", "primary"])
     }
 
     @Test("Showing a pane opens it whatever its client is doing", arguments: ["detached", "active", "closed"])
@@ -504,20 +487,17 @@ struct WorkspaceSessionLifecycleTests {
         })
         let closed = try #require(records([session(id: "retry", state: "closed")]).first)
         store.reconcile([closed])
-        await store.select(closed.id)
+        let view = recoveryPane(store, session: closed)
+        try view.inspect().find(viewWithAccessibilityIdentifier: "session-mode-tui").button().tap()
+        try await eventually("first opening failed", timeout: .seconds(3)) { store.sessions.first?.error != nil }
         store.reconcile([closed])
-        let failed = try #require(store.sessions.first)
-        #expect(failed.surface == nil)
-        let view = recoveryPane(store)._sessionPlaceholder(failed)
         let button = try view.inspect().find(viewWithAccessibilityIdentifier: "session-open-here-retry").button()
         #expect(try button.labelView().text().string() == closed.action?.label)
         try button.tap()
-        let deadline = ContinuousClock.now + .seconds(3)
-        while store.sessions.first?.state != .prepared, ContinuousClock.now < deadline { await Task.yield() }
-        #expect(store.sessions.first?.state == .prepared)
+        try await eventually("session prepared", timeout: .seconds(3)) { store.sessions.first?.state == .prepared }
     }
 
-    @Test("A consumed first launch offers Try again from the pane")
+    @Test("Choosing TUI retries a consumed first launch")
     func consumedLaunchRecoversFromThePane() async throws {
         let reads = RecordedArguments()
         let store = SessionsStore(repoPath: "/tmp/repo", query: RegistryQuery { args, _ in
@@ -531,13 +511,9 @@ struct WorkspaceSessionLifecycleTests {
         #expect(pending.state == .pending)
         #expect(await reads.all.isEmpty)
 
-        let view = recoveryPane(store)._sessionPlaceholder(pending)
-        let button = try view.inspect().find(viewWithAccessibilityIdentifier: "session-open-here-consumed").button()
-        #expect(try button.labelView().text().string() == "Try again")
-        try button.tap()
-        let deadline = ContinuousClock.now + .seconds(3)
-        while store.sessions.first?.state != .prepared, ContinuousClock.now < deadline { await Task.yield() }
-        #expect(store.sessions.first?.state == .prepared)
+        let view = recoveryPane(store, session: consumed)
+        try view.inspect().find(viewWithAccessibilityIdentifier: "session-mode-tui").button().tap()
+        try await eventually("session prepared", timeout: .seconds(3)) { store.sessions.first?.state == .prepared }
         #expect(await reads.all == [["session", "resume", "consumed", "--prepare", "--json"]])
     }
 
@@ -564,34 +540,36 @@ struct WorkspaceSessionLifecycleTests {
         let reads = RevealReads()
         let response = AsyncStream<Void>.makeStream()
         let store = SessionsStore(repoPath: "/tmp/repo", query: RegistryQuery { args, _ in
-            let id = args[2]
+            #expect(args.prefix(3) == ["session", "resume", "--task"])
+            let id = args[3]
             await reads.record(id)
             for await _ in response.stream { break }
             return session(id: id, state: "closed")
         })
-        store.reconcile(try records(["a", "b", "c", "unseen"].map { session(id: $0, state: "closed") }))
+        store.reconcile(try records([session(id: "named", state: "closed")]))
         let registry = SessionsWorkspaceRegistry(localMachineId: fixtureMachineId)
         var workspaces: [SessionsWorkspace] = []
-        for id in ["a", "b", "c"] {
-            let workspace = registry.open(WorkWorkspaceKey(repository: "repo", kind: .task, id: id), title: id, location: nil)
-            workspace.multiplexer.load(sessionId: id)
+        for id in ["named", "a", "b", "c"] {
+            let place = WorkspaceIdentity(machineId: fixtureMachineId, worktree: "/tmp/repo.\(id)")
+            let workspace = registry.open(WorkWorkspaceKey(repository: "repo", kind: .task, id: id), title: id, location: place)
+            if id == "named" { workspace.multiplexer.load(sessionId: id, location: place) }
             workspaces.append(workspace)
         }
         registry.openWarmConversations(store: store)
         let deadline = ContinuousClock.now + .seconds(3)
         while await reads.ids.count < 2, ContinuousClock.now < deadline { await Task.yield() }
         // Slots go out in this order; arrival at the query crosses actors and may swap.
-        #expect(registry.warmWork.map(\.id) == ["c", "b", "a"])
+        #expect(registry.warmWork.map(\.id) == ["c", "b", "a", "named"])
         #expect(await reads.ids.sorted() == ["b", "c"])
         #expect(registry.preparationCount == 2)
-        workspaces[0].closePane(workspaces[0].multiplexer.sessionPane!.id)
-        workspaces[2].closePane(workspaces[2].multiplexer.sessionPane!.id)
+        workspaces[1].closePane(try #require(workspaces[1].multiplexer.sessionPane?.id))
+        workspaces[3].closePane(try #require(workspaces[3].multiplexer.sessionPane?.id))
         response.continuation.finish()
         while registry.preparationCount > 0, ContinuousClock.now < deadline { await Task.yield() }
         #expect(item(store, "b")?.state == .prepared)
         #expect(item(store, "c")?.surface == nil)
         #expect(item(store, "a")?.surface == nil)
-        #expect(item(store, "unseen")?.surface == nil)
+        #expect(item(store, "named")?.state == .pending)
         #expect(await reads.ids.sorted() == ["b", "c"])
     }
 
@@ -631,9 +609,10 @@ private actor RecordedArguments {
 }
 
 @MainActor
-private func recoveryPane(_ store: SessionsStore) -> SessionPaneView {
+private func recoveryPane(_ store: SessionsStore, session: SessionRecord) -> SessionPaneView {
     let workspace = SessionsWorkspace(key: .init(repository: "repo", kind: .task, id: "task"),
         title: "Task", location: nil, localMachineId: fixtureMachineId)
+    workspace.multiplexer.load(sessionId: session.id, location: session.workspace?.identity)
     let notices = NoticeCenter()
     return SessionPaneView(pane: workspace.multiplexer.focusedPane, isFocused: true,
         sessions: store, workspace: workspace, context: PaneContext(notices: { notices }), onFocus: { _, _ in })

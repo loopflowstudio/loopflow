@@ -65,6 +65,65 @@ fn turns(conversation: &TranscriptConversation) -> &[loopflow_model::contract::T
 }
 
 #[test]
+fn token_usage_agrees_across_session_transcript_work_and_report() {
+    use loopflow_model::contract::TokenUsage;
+    use loopflow_model::id::WorkId;
+
+    let ledger = crate::journal::TestLedgerGuard::new();
+    let home = ledger.home();
+    let store = store(home);
+    let file = home.join("pi.jsonl");
+    let thread = file.to_str().unwrap();
+    active(&store, "pi", thread);
+    append(
+        &file,
+        [
+            json!({"type":"message","id":"u","parentId":null,"message":{"role":"user","content":"Hello"}}),
+            json!({"type":"message","id":"a","parentId":"u","message":{"role":"assistant","stopReason":"stop",
+                "usage":{"input":10,"cacheRead":20,"cacheWrite":5,"output":4},
+                "content":[{"type":"text","text":"Hello"}]}}),
+            json!({"type":"message","id":"u2","parentId":"a","message":{"role":"user","content":"Continue"}}),
+            json!({"type":"message","id":"a2","parentId":"u2","message":{"role":"assistant",
+                "content":[{"type":"text","text":"No usage recorded"}]}}),
+        ],
+    );
+    let work = WorkId::personal_root();
+    store
+        .execute_history(
+            "INSERT INTO turns(session_id,provider_thread,provider_turn,task_id,started_at,
+                               skill,input_tokens,cached_input_tokens,cache_write_tokens,output_tokens)
+             VALUES(?1,?2,'u',?3,1796428800,'implement',10,20,5,4),
+                   (?1,?2,'u2',?3,1796428800,'unmetered',NULL,NULL,NULL,NULL)",
+            params![SESSION, thread, work],
+        )
+        .unwrap();
+    store.refresh_local_usage_rollups().unwrap();
+
+    let expected = TokenUsage {
+        input_tokens: Some(35),
+        cached_input_tokens: Some(20),
+        output_tokens: Some(4),
+        cost_usd: None,
+    };
+    let session = crate::ops::session::session_get(&store, SESSION, None)
+        .unwrap()
+        .unwrap();
+    assert_eq!(session.usage, expected);
+    let conversation = page(&store, None);
+    assert_eq!(turns(&conversation)[0].usage, Some(expected));
+    assert_eq!(turns(&conversation)[1].usage, None);
+    let detail = crate::ops::work::detail(None, None, work.as_str())
+        .unwrap()
+        .unwrap();
+    assert_eq!(detail.spend.machines[0].usage, expected);
+    let from = time::Date::from_calendar_date(2026, time::Month::December, 5).unwrap();
+    let report =
+        crate::ops::work::usage_report(Some(&work), from, from.next_day().unwrap()).unwrap();
+    assert_eq!(report.skills[0].usage, expected);
+    assert_eq!(report.skills[1].usage, TokenUsage::UNREPORTED);
+}
+
+#[test]
 fn missing_session_no_conversation_and_unreadable_provider_are_distinct() {
     let home = tempfile::tempdir().unwrap();
     let store = store(home.path());
@@ -77,7 +136,8 @@ fn missing_session_no_conversation_and_unreadable_provider_are_distinct() {
         serde_json::to_value(empty).unwrap(),
         json!({
             "session_id": SESSION,
-            "session": {"interactive": true, "title": "Retained", "skill": null, "ended_at": null},
+            "session": {"interactive": true, "title": "Retained", "skill": null, "ended_at": null,
+                        "harness": null, "model": null, "model_switch": null},
             "conversation": null
         })
     );
@@ -94,7 +154,7 @@ fn missing_session_no_conversation_and_unreadable_provider_are_distinct() {
     fs::write(path, "not JSON\n").unwrap();
     let bad = page(&store, None);
     assert!(
-        matches!(bad.content, TranscriptContent::Unreadable { facts, .. } if facts[0].started_at == Some(10))
+        matches!(bad.content, TranscriptContent::Unreadable { facts, .. } if facts[0].started_at == Some(UnixSeconds(10)))
     );
 }
 
@@ -108,7 +168,7 @@ fn every_headless_harness_has_bounded_session_metadata_before_its_first_turn() {
         .lock()
         .unwrap()
         .execute(
-            "UPDATE agent_sessions SET interactive=0, title=?2, skill=?2 WHERE id=?1",
+            "UPDATE agent_sessions SET interactive=0, title=?2, skill=?2, model=?2 WHERE id=?1",
             params![SESSION, title],
         )
         .unwrap();
@@ -127,6 +187,9 @@ fn every_headless_harness_has_bounded_session_metadata_before_its_first_turn() {
         assert_eq!(page.session.title, title[..1021]);
         assert_eq!(page.session.skill.as_deref(), Some(&title[..1021]));
         assert_eq!(page.session.ended_at, None);
+        assert_eq!(page.session.harness.as_deref(), Some(harness.as_str()));
+        assert_eq!(page.session.model.as_deref(), Some(&title[..1021]));
+        assert_eq!(page.session.model_switch, None);
         assert!(page.conversation.is_none());
     }
 }
@@ -147,7 +210,7 @@ fn a_recorded_thread_without_a_provider_keeps_its_identity_and_turn_facts() {
     assert_eq!(reason, "provider not recorded");
     assert_eq!(facts.len(), 1);
     assert_eq!(facts[0].turn, "kept-turn");
-    assert_eq!(facts[0].started_at, Some(10));
+    assert_eq!(facts[0].started_at, Some(UnixSeconds(10)));
 }
 
 #[test]
@@ -177,7 +240,7 @@ fn bounded_facts_continue_without_losing_older_turns() {
             facts
                 .iter()
                 .rev()
-                .map(|fact| fact.started_at.unwrap() as usize),
+                .map(|fact| fact.started_at.unwrap().0 as usize),
         );
         before = page.window.older;
         if before.is_none() {
@@ -237,7 +300,7 @@ fn recorded_turn_end_waits_for_the_final_jsonl_record() {
     assert!(!complete.window.trailing_partial);
     let ended = &turns(&complete)[0];
     assert_eq!(ended.state, TranscriptTurnState::Ended);
-    assert_eq!(ended.ended_at, rfc3339(ended_at));
+    assert_eq!(ended.ended_at, rfc3339(ended_at).map(ProviderTimestamp));
     assert_eq!(ended.items[0].key, running.items[0].key);
     assert_eq!(ended.items.len(), 2);
     assert!(matches!(

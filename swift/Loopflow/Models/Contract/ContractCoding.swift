@@ -7,7 +7,11 @@ extension Decoder {
     }
 
     func rejectUnknownContractFields<Keys: Sequence>(except keys: Keys) throws where Keys.Element: CodingKey {
-        let allowed = Set(keys.map(\.stringValue))
+        try rejectUnknownContractFields(except: keys.map(\.stringValue))
+    }
+
+    func rejectUnknownContractFields(except keys: [String]) throws {
+        let allowed = Set(keys)
         let fields = try container(keyedBy: ContractKey.self)
         if let unexpected = fields.allKeys.first(where: { !allowed.contains($0.stringValue) }) {
             throw DecodingError.dataCorruptedError(

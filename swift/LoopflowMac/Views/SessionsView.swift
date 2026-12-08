@@ -33,6 +33,7 @@ struct ConsoleCommands: Commands {
     @Environment(\.undoManager) private var undoManager
     @FocusedValue(\.consoleActions) private var actions
     @FocusedValue(\.atlasStore) private var atlas
+    @AppStorage(UserDefaults.interfaceDensityKey) private var density = InterfaceDensity.compact
     var body: some Commands {
         CommandGroup(after: .newItem) {
             action("new-task")
@@ -56,6 +57,11 @@ struct ConsoleCommands: Commands {
                 ForEach(AppearanceMode.allCases, id: \.self) { Text($0.menuTitle).tag($0) }
             }
             .disabled(appearance.saving || appearance.editing)
+            Picker("Interface Density", selection: $density) {
+                ForEach(InterfaceDensity.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            ChatActivityPicker()
+            action("chat-activity")
             if atlas == nil {
                 Button("Navigator") { actions?.navigate() }.keyboardShortcut("k")
             }
@@ -81,11 +87,12 @@ struct ConsoleCommands: Commands {
         }
     }
 
-    /// One menu item per default key binding, titled and keyed from the registry.
+    /// Reading keys belong to the pane's event monitor.
     @MainActor @ViewBuilder
     private func action(_ name: String) -> some View {
         if let action = try? DesktopAction.named(name) {
-            let bindings: [DesktopKeyBinding?] = action.keys.isEmpty ? [nil] : action.keys
+            let menuKeys = action.keys.filter { !$0.eventModifiers.isEmpty }
+            let bindings: [DesktopKeyBinding?] = menuKeys.isEmpty ? [nil] : menuKeys
             ForEach(Array(bindings.enumerated()), id: \.offset) { _, binding in
                 let args = binding?.args ?? [:]
                 let direction = args["direction"].map { $0.capitalized }
@@ -645,7 +652,7 @@ final class SessionsWorkspaceRegistry {
         await store(for: workspace)?.refresh(id)
     }
 
-    private func store(for workspace: SessionsWorkspace) -> SessionsStore? {
+    func store(for workspace: SessionsWorkspace) -> SessionsStore? {
         guard let key = workspace.key.legacy else { return nil }
         let repository = WorkWorkspaceKey(repository: key.repository, kind: .repository, id: key.repository)
         return workspaces[repository]?.retainedStore
@@ -765,23 +772,14 @@ final class SessionsWorkspaceRegistry {
             guard let workspace = workspaces[key], !workspace.conversationClosed, openings[key] == nil,
                   !workspace.isLoadingSavedLayout, !workspace.openingConversation, workspace.conversationError == nil
             else { continue }
-            let id = workspace.multiplexer.sessionPane?.sessionId
-            let existing = id.flatMap { id in store.sessions.first { $0.id == id } }
-            guard canPrepareConversation(id, existing: existing, in: key) else { continue }
-            if let existing {
-                guard existing.state == .pending else { continue }
-            } else {
-                // A started Task another Machine runs opens there through the
-                // server once shown; prefetching stays with checkouts read here.
-                let shown = key == selectedWork || visibleWork.contains(key)
-                guard workspace.location != nil || (shown && workspace.owner != nil && !workspace.awaitsStart)
-                else { continue }
-                // Opening creates a missing conversation, so a tile of a Task that
-                // is not working waits for a click; a visited Task opens.
-                guard id != nil || workspace.opensConversationAutomatically || key == selectedWork
-                        || recentTasks.contains(key) else { continue }
-            }
-            openings[key] = opening(workspace, key: key, existing: existing, store: store)
+            // A named Session already has a Chat address. Browsing the Work
+            // never prepares a viewer for it.
+            guard workspace.multiplexer.sessionPane?.sessionId == nil else { continue }
+            let shown = key == selectedWork || visibleWork.contains(key)
+            guard workspace.location != nil || (shown && workspace.owner != nil && !workspace.awaitsStart),
+                  workspace.opensConversationAutomatically || key == selectedWork || recentTasks.contains(key)
+            else { continue }
+            openings[key] = opening(workspace, key: key, existing: nil, store: store)
         }
     }
 
@@ -817,7 +815,8 @@ final class SessionsWorkspaceRegistry {
     /// One opening in the preparation slots.
     private func opening(_ workspace: SessionsWorkspace, key: WorkWorkspaceKey, existing: SessionItem?,
                          store: SessionsStore) -> Task<Void, Never> {
-        Task { [weak self, weak workspace] in
+        let sessionID = workspace.multiplexer.sessionPane?.sessionId
+        return Task { [weak self, weak workspace] in
             guard let self, let workspace else { return }
             defer {
                 if !Task.isCancelled {
@@ -827,18 +826,17 @@ final class SessionsWorkspaceRegistry {
                 }
             }
             await workspace.openConversation {
-                try await self.openWarmConversation(in: workspace, existing: existing, store: store)
+                try await self.openWarmConversation(in: workspace, id: sessionID, existing: existing, store: store)
             }
         }
     }
 
     /// Prepare the conversation through the server, which answers it from
     /// wherever the Task runs; its record says where that is.
-    private func openWarmConversation(in workspace: SessionsWorkspace, existing: SessionItem?,
+    private func openWarmConversation(in workspace: SessionsWorkspace, id: String?, existing: SessionItem?,
                                       store: SessionsStore) async throws {
-        guard let key = workspace.key.legacy, !workspace.isLoadingSavedLayout else { return }
-        let id = workspace.multiplexer.sessionPane?.sessionId
-        guard existing == nil || existing?.id == id,
+        guard let key = workspace.key.legacy, !workspace.isLoadingSavedLayout,
+              workspace.multiplexer.sessionPane?.sessionId == id,
               canPrepareConversation(id, existing: existing, in: key) else { return }
         if let existing {
             await store.select(existing.id)
@@ -1167,7 +1165,6 @@ struct SessionItem: Identifiable, Equatable {
 
     var record: SessionRecord
     var state: State
-    var agentOverride: String?
     var launchId = UUID()
     private(set) var lastScreen: String?
 
@@ -1185,11 +1182,6 @@ struct SessionItem: Identifiable, Equatable {
     }
 
     var id: String { record.id }
-    var presentationProvider: String? { agentOverride ?? record.provider }
-
-    var launchArguments: [String] {
-        record.openArgv + (agentOverride.map { ["--agent", $0] } ?? [])
-    }
 
     var surface: SessionRecord? {
         switch state {
@@ -1291,9 +1283,6 @@ final class SessionsStore {
                     continue
                 }
                 next[index].record = record
-                if record.provider == next[index].agentOverride {
-                    next[index].agentOverride = nil
-                }
                 if case .opening = next[index].state { continue }
                 if observedState == .live {
                     // A retained surface does not repair its failed attachment.
@@ -1333,7 +1322,7 @@ final class SessionsStore {
         case .opening, .prepared, .live:
             return
         }
-        // Release, reset and provider switches invalidate preparation and its surface together.
+        // Release and reset invalidate preparation and its surface together.
         let generation = sessions[index].launchId
         do {
             Perf.agentInput("connect_prepare_begin", session: id)
@@ -1374,7 +1363,7 @@ final class SessionsStore {
         guard let workspace = item.record.workspace, workspace.unavailable == nil else { return }
         surfaces.start(TerminalIdentity.session(id, machineId: workspace.machineId),
             workingDirectory: presentationDirectory(for: item.record, checkout: workspace.worktree),
-            argv: item.launchArguments,
+            argv: item.record.openArgv,
             onSurfaceCreated: { [weak self] in
                 Perf.agentInput("surface_created", session: id)
                 self?.beginPaneLoad(id)
@@ -1425,22 +1414,19 @@ final class SessionsStore {
         await select(id)
     }
 
-    @discardableResult
-    func switchProvider(_ id: String, to agent: String) async throws -> SessionRecord {
-        guard let index = _index(id) else { throw RegistryQueryError("Session is unavailable.") }
-        let previous = sessions[index]
-        // Preparation checks the requested provider's continuation before releasing
-        // the retained terminal. Failed reads leave current drafts and updates intact.
-        let prepared = try await query.prepareSession(id: id, work: preparationWork(previous.record), agent: agent, cwd: repoPath)
-        guard let current = _index(id) else { throw RegistryQueryError("Session is unavailable.") }
-        if let terminal = localTerminal(for: previous.record) { surfaces.release(terminal) }
-        sessions[current].record = prepared
-        onPrepared?(prepared)
-        sessions[current].agentOverride = agent
-        sessions[current].launchId = UUID()
-        sessions[current].state = .prepared
-        startTerminal(id)
-        return prepared
+    func switchAgent(_ id: String, task: String?, machine: String?, agent: String,
+                     confirmRestart: Bool) async throws -> SessionSwitchResult {
+        let viewer = sessions.first { $0.id == id && $0.surface != nil }
+        let result = try await query.switchSession(id: id, task: task, machine: machine, agent: agent,
+                                                   confirmRestart: confirmRestart)
+        // The holder keeps the terminal and its viewers across a child restart.
+        // If this viewer dropped during the switch, attach it to the replacement.
+        if result.outcome == .restarted, let viewer,
+           sessions.first(where: { $0.id == id })?.launchId == viewer.launchId,
+           attachment(id) == .failed {
+            await refresh(id)
+        }
+        return result
     }
 
     func reset(_ id: String) async throws -> SessionRecord {

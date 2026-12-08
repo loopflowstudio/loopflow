@@ -81,6 +81,7 @@ export default function (pi) {
   // The conversation Pi runs now, by its session file and entries.
   let sessionFile;
   let sessionManager;
+  let modelRegistry;
   // A work session takes the server's steers while idle, as a turn Pi starts;
   // one already running queues the message as a steer.
   const delivery = process.env.LF_CONTEXT_DELIVERY;
@@ -99,6 +100,12 @@ export default function (pi) {
       if (!held.has(step.key)) pi.appendEntry("loopflow-step", step);
     }
   }) : null;
+  modelSocket(wake, async (thread, provider, id) => {
+    if (thread !== sessionFile) throw new Error(`this Pi runs ${sessionFile}, not ${thread}`);
+    const model = modelRegistry.find(provider, id);
+    if (!model) throw new Error(`Pi has no model ${provider}/${id}`);
+    if (!await pi.setModel(model)) throw new Error(`Pi cannot authenticate ${provider}/${id}`);
+  }, log);
   // One dim row cut to the width, drawn without importing Pi's TUI package,
   // which an extension loaded outside Pi cannot resolve.
   pi.registerEntryRenderer("loopflow-step", (entry, _options, theme) => ({
@@ -150,6 +157,7 @@ export default function (pi) {
       shutdown(ctx);
       throw error;
     }
+    modelRegistry = ctx.modelRegistry;
     await report({ type: "session_start" }, ctx);
     started = true;
   });

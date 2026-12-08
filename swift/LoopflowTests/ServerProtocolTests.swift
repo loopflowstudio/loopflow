@@ -12,6 +12,77 @@ struct ServerProtocolTests {
         try Data(contentsOf: fixtures.appendingPathComponent("\(name).json"))
     }
 
+    @Test func harnessCatalogAndSessionSwitchMatchTheWire() throws {
+        let read = ServedRead.harnessCatalog(task: nil, machine: nil, refresh: false)
+        let session = "session_00000000000000000000000000000001"
+        let change = ServerOperation.sessionSwitch(
+            session: session, task: nil, machine: nil, agent: "claude:sonnet", confirmRestart: true)
+        #expect(read.argv == nil)
+        #expect(try encoded(.request(id: "harness-catalog-1", operation: .read(read), select: nil, requestID: nil))
+                == value("harness_catalog"))
+        #expect(try encoded(.request(id: "session-switch-1", operation: change, select: nil, requestID: nil))
+                == value("session_switch"))
+        guard case .response(_, _, let catalogBody, _) = try message("harness_catalog_answer"),
+              case .response(_, _, let switchBody, _) = try message("session_switch_answer") else {
+            Issue.record("Missing switcher answers")
+            return
+        }
+        let catalog = try catalogBody.decode(HarnessCatalog.self)
+        let result = try switchBody.decode(SessionSwitchResult.self)
+        #expect(catalog.harnesses.map(\.harness) == ["claude", "codex", "agy", "opencode", "pi"])
+        #expect(catalog.harnesses.last?.modelSwitch == .liveModelSwitch)
+        #expect(result.outcome == .restarted)
+        #expect(result.model == "sonnet")
+        #expect(try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(catalog))
+                == JSONDecoder().decode(JSONValue.self, from: loadFixtureData("harness_models.json")))
+        #expect(try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(result))
+                == value("session_switch_answer")["result"])
+    }
+
+    @Test func harnessCatalogAndSessionSwitchRequireTheirStatusFields() throws {
+        let catalog = try value("harness_catalog_answer")["result"]["harnesses"]
+        guard case .array(let entries) = catalog,
+              case .object(var entry) = try #require(entries.first),
+              case .object(var switched) = try value("session_switch_answer")["result"] else {
+            Issue.record("Missing switcher fixtures")
+            return
+        }
+        entry.removeValue(forKey: "model_switch")
+        switched.removeValue(forKey: "outcome")
+        let encoder = JSONEncoder()
+        let catalogEntry = try encoder.encode(JSONValue.object(entry))
+        let switchResult = try encoder.encode(JSONValue.object(switched))
+        #expect(throws: DecodingError.self) {
+            try JSONDecoder().decode(HarnessDetail.self, from: catalogEntry)
+        }
+        #expect(throws: DecodingError.self) {
+            try JSONDecoder().decode(SessionSwitchResult.self, from: switchResult)
+        }
+    }
+
+    @Test func sessionLiveTailRequestsAndAnswersMatchTheWire() throws {
+        let id = "live-tail-1"
+        let read = ServedRead.sessionLiveTail(
+            session: "session_00000000000000000000000000000001",
+            task: "LOO-12",
+            machine: "home_00000000000000000000000000000001"
+        )
+        let request = try value("session_live_tail")
+        #expect(try encoded(.request(id: id, operation: .read(read), select: nil, requestID: nil)) == request)
+        #expect(try encoded(.subscribe(id: id, operation: read, select: nil, resume: nil)) == .object([
+            "type": .string("subscribe"), "id": .string(id), "select": .null, "resume": .null, "sender": .null,
+            "operation": request["operation"],
+        ]))
+        guard case .response(let responseID, _, let result, _) = try message("session_live_tail_answer") else {
+            Issue.record("Missing live-tail response")
+            return
+        }
+        let fixtures = try JSONDecoder().decode([String: SessionLiveTail].self, from: loadFixtureData("session_live_tail.json"))
+        let active = try #require(fixtures["active"])
+        #expect(responseID == id)
+        #expect(try result.decode(SessionLiveTail.self) == active)
+    }
+
     @Test func sessionContinuityRequestsAndAnswersMatchTheWire() throws {
         let session = "session_00000000000000000000000000000001"
         let mac = ContinuitySeat(id: "seat_mac_1", device: "Mac")
@@ -63,7 +134,10 @@ struct ServerProtocolTests {
         }
         let transcript = try page.decode(SessionTranscriptPage.self)
         #expect(transcript.sessionId == id)
-        #expect(transcript.session == TranscriptSession(interactive: true, title: "Retained", skill: nil, endedAt: nil))
+        #expect(transcript.session == TranscriptSession(
+            interactive: true, title: "Retained", skill: nil, endedAt: nil,
+            harness: "claude", model: "opus", modelSwitch: .restartRequired
+        ))
         #expect(try chunk.decode(TranscriptItemChunk.self).text == "🦊")
     }
 
@@ -88,8 +162,8 @@ struct ServerProtocolTests {
         #expect(receipt.delivery.sessions.first?.session == "session_11111111111111111111111111111111")
 
         let described = try schema()
-        #expect(try arms("Write", tag: "kind", of: described)["session.steer"] == ["directory", "session", "wave", "task", "message", "delivery"])
-        #expect(try arms("Read", tag: "kind", of: described)["steer.get"] == ["steer", "task"])
+        #expect(try arms("Write", tag: "kind", of: described)["session.steer"] == ["directory", "session", "wave", "work", "machine", "message", "delivery"])
+        #expect(try arms("Read", tag: "kind", of: described)["steer.get"] == ["steer", "work", "machine"])
         #expect(try arms("ServerOperation", tag: "kind", of: described)["steer.get"] == nil)
         let read = ServedRead.steerGet(steer: "11111111-1111-4111-8111-111111111111", task: "MTG-419")
         #expect(read.argv == nil)
@@ -232,6 +306,21 @@ struct ServerProtocolTests {
         #expect(machine["label"] == .string("studio"))
     }
 
+    @Test(arguments: ["status", "welcome"], [24, 25])
+    func rejectsEarlierGreetings(_ name: String, revision: Int) throws {
+        var greeting = try #require(JSONSerialization.jsonObject(with: fixture(name)) as? [String: Any])
+        greeting["revision"] = revision
+        greeting["min_revision"] = revision
+        if name == "welcome" { greeting["server_revision"] = revision }
+        let line = try JSONSerialization.data(withJSONObject: greeting)
+        do {
+            _ = try ServerMessage(line: line)
+            Issue.record("The earlier greeting must be refused")
+        } catch let error as ServerError {
+            #expect(error.code == .incompatible)
+        }
+    }
+
     @Test func measuredReadsShareTheRustReceiptContract() throws {
         #expect(try encoded(.request(id: "measured", operation: .measuredRead(.machineSelf), select: nil, requestID: nil)) == value("performance_read"))
     }
@@ -273,7 +362,7 @@ struct ServerProtocolTests {
         guard case .object(let fields) = frame else { Issue.record("Missing subscription frame"); return }
         #expect(fields["body"] == .null)
         #expect(fields["unavailable"] == .string("repository is unavailable"))
-        #expect(try encoded(.checkpoint(id: "tasks-1", checkpoint: 3)) == value("checkpoint"))
+        #expect(try encoded(.mark(id: "tasks-1", mark: 3)) == value("mark"))
         #expect(try encoded(.cancel(id: "tasks-1")) == value("cancel"))
     }
 
@@ -388,14 +477,18 @@ struct ServerProtocolTests {
         let read = ServerClientMessage.request(id: "wg-1", operation: .read(
             .workGet(directory: "/repo", work: "record-run")), select: nil, requestID: nil)
         let request = RunAdmitRequest(directory: "/repo", requestId: "req-1", work: "LOO-12",
-                                      graph: nil, flow: nil, from: nil, agent: nil, approve: false)
+                                      flow: .named(name: "deliver"), from: nil, agent: nil, approve: false)
         let write = ServerClientMessage.request(id: "run-1", operation: .command(.runAdmit(request)),
                                                 select: nil, requestID: nil)
         #expect(try encoded(read) == value("work_get"))
         #expect(try encoded(write) == value("run_admit"))
         let flow = "- cmd: help task\n- checkpoint: review\n"
         let ephemeral = ServedWrite.runAdmit(RunAdmitRequest(directory: "/repo", requestId: "req-2", work: "LOO-12",
-            graph: nil, flow: flow, from: nil, agent: nil, approve: false))
+            flow: .inline(yaml: flow), from: nil, agent: nil, approve: false))
+        var inline = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(ephemeral)) as? [String: Any])
+        inline.removeValue(forKey: "kind")
+        let decoded = try JSONDecoder().decode(RunAdmitRequest.self, from: JSONSerialization.data(withJSONObject: inline))
+        #expect(decoded.flow == .inline(yaml: flow))
         #expect(ephemeral.argv?.contains("--flow=\(flow)") == true)
     }
 
@@ -499,13 +592,33 @@ struct ServerProtocolTests {
         #expect(schema["x-min-revision"] as? Int == ServerProtocol.minRevision)
     }
 
+    @Test func carriesPlanningAndExecutionAnswers() throws {
+        guard case .response("work-tree-1", _, let tree, _) = try message("work_tree_result"),
+              case .response("open-1", _, let opened, _) = try message("work_opened"),
+              case .response("machines-state-1", _, let machines, _) = try message("machines_stated") else {
+            Issue.record("Missing Work tree, watch, or Machine answer")
+            return
+        }
+        let works = try tree.decode(WorkList.self)
+        #expect(works.works.last?.parentId == works.works.first?.id)
+        let execution = try opened.decode(WorkExecution.self)
+        #expect(execution.watching && execution.status == .idle)
+        let first = try #require(try machines.decode([MachineReading<MachineState>].self).first)
+        #expect(first.machine == "home_00000000000000000000000000000002")
+        guard case .live(let state) = first.reading else {
+            Issue.record("Missing live Machine reading")
+            return
+        }
+        #expect(state.observedAt.rawValue == 1796507000)
+    }
+
     @Test func atlasOperationsMatchTheWire() throws {
         let work = WorkId("task_00000000000040008000000000000001")
         let reply = CheckpointReplyRequest(runStepId: RunStepId(rawValue: "step_00000000000000000000000000000001"),
                                            generation: 2, value: "continue")
         let samples: [(String, String, ServerOperation)] = [
-            ("machines_state_request", "machines-state-1", .read(.machinesState)),
-            ("machines_ready_request", "machines-ready-1", .read(.machinesReady)),
+            ("machines_state_request", "machines-state-1", .read(.machinesState())),
+            ("work_tree", "work-tree-1", .read(.workTree(root: WorkId("repo_00000000000000000000000000000002"), depth: 1))),
             ("run_get", "run-1", .read(.runGet(RunId(rawValue: "run_00000000000000000000000000000001")))),
             ("usage_report", "usage-1", .read(.usageReport(work: nil, from: "2026-12-01", before: "2026-12-08"))),
             ("session_get", "session-get-1", .sessionGet(session: "session_5e55105e000040008000000000000001")),
@@ -513,7 +626,7 @@ struct ServerProtocolTests {
             ("task_steer", "steer-1", .command(.taskSteer(directory: "/repo", issue: "LOO-1", message: "Keep the API small"))),
             ("steer_retract", "retract-1", .command(.steerRetract(directory: "/repo", steer: "9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f"))),
             ("checkpoint_reply", "reply-1", .command(.checkpointReply(directory: "/repo", work: nil, reply: reply))),
-            ("work_open", "open-1", .command(.workOpen(directory: "/repo", work: work, open: true))),
+            ("work_open", "open-1", .command(.workOpen(directory: "/repo", work: work, watching: true))),
         ]
         for (name, id, operation) in samples {
             #expect(try encoded(.request(id: id, operation: operation, select: nil, requestID: nil)) == value(name))
@@ -522,7 +635,7 @@ struct ServerProtocolTests {
         let schema = try schema()
         let reads = try arms("Read", tag: "kind", of: schema)
         let writes = try arms("Write", tag: "kind", of: schema)
-        for read in [ServedRead.workList, .workspaceList, .syncStatus,
+        for read in [ServedRead.workTree(), .workspaceList, .syncStatus,
                      .configExplain(destination: .object(["kind": .string("personal_global")]), key: "agents.implement")] {
             let request = try encoded(.request(id: "read", operation: .read(read), select: nil, requestID: nil))
             guard case .object(let operation) = request["operation"], case .string(let kind) = operation["kind"] else {

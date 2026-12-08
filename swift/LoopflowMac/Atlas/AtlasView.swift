@@ -56,16 +56,14 @@ struct AtlasFreshnessStrip: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        let reports = store.machines.filter { !$0.value.stateReach.isLive || !$0.value.readyReach.isLive }
+        let reports = store.machines.filter { !$0.value.stateReach.isLive }
         if !reports.isEmpty || store.workListError != nil || store.fleetError != nil {
             ScrollView(.horizontal) {
                 HStack(spacing: Spacing.lg) {
                     ForEach(reports.keys.sorted(), id: \.self) { id in
                         if let machine = reports[id] {
                             let state = machine.stateReach.freshness(observedAt: machine.state?.observedAt)
-                            let ready = machine.readyReach.freshness(observedAt: machine.ready?.observedAt)
-                            let status = state == ready ? state : "State \(state) · Ready \(ready)"
-                            Text("\(store.machineName(id)) · \(status)")
+                            Text("\(store.machineName(id)) · \(state)")
                         }
                     }
                     if let error = store.workListError { Text("Work list unavailable · \(error)") }
@@ -85,12 +83,12 @@ func atlasMachineName(_ machine: MachineRef) -> String {
     machine.label ?? machine.id ?? "Unknown Machine"
 }
 
-func atlasAsOf(_ at: Int64) -> String {
-    "as of " + Date(timeIntervalSince1970: TimeInterval(at)).formatted(.dateTime.hour().minute())
+func atlasAsOf(_ at: UnixSeconds) -> String {
+    "as of " + at.date.formatted(.dateTime.hour().minute())
 }
 
 func atlasEvidence<Value: Sendable>(_ report: AtlasTreeProjection.Report<Value>) -> String {
-    [atlasMachineName(report.machine), report.cachedAt.map(atlasAsOf)].compactMap { $0 }.joined(separator: " · ")
+    [report.label, report.cachedAt.map(atlasAsOf)].compactMap { $0 }.joined(separator: " · ")
 }
 
 func atlasFlowName(_ run: Run) -> String {
@@ -104,15 +102,15 @@ func atlasFlowName(_ run: Run) -> String {
 /// triggers a Run request, and a new position cancels the old request.
 struct AtlasRunRead<Content: View>: View {
     let store: AtlasStore
-    let report: AtlasTreeProjection.Report<WorkState>
+    let report: AtlasTreeProjection.Report<WorkExecution>
     @ViewBuilder let content: (Run?) -> Content
     @State private var run: Run?
 
     var body: some View {
-        if let machine = report.machine.id, report.cachedAt == nil, let position = report.value.primaryRun {
-            content(run?.position == position ? run : nil)
+        if report.cachedAt == nil, let position = report.value.primaryRun {
+            content(run?.status == position ? run : nil)
                 .task(id: position) {
-                    let value = try? await store.run(position.id, on: machine)
+                    let value = try? await store.run(position.id, on: report.machine)
                     guard !Task.isCancelled else { return }
                     run = value
                 }

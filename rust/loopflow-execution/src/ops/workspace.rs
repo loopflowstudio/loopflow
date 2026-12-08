@@ -30,7 +30,9 @@ use loopflow_storage::work::task::{
     GithubPr, PrMergeMode, PrPresentation, PrPublication, Task, TaskEventKind, TaskPr, TaskPrId,
 };
 
-use loopflow_model::contract::{CiIncident, Landing, PullRequest, Workspace, WorkspaceList};
+use loopflow_model::contract::{
+    CiIncident, Landing, PullRequest, UnixSeconds, Workspace, WorkspaceList,
+};
 use loopflow_model::id::WorkId;
 use loopflow_storage::sqlite::machine_state::WorkspaceFacts;
 
@@ -49,7 +51,7 @@ pub fn list() -> anyhow::Result<WorkspaceList> {
     Ok(WorkspaceList { workspaces })
 }
 
-/// A live Workspace as the wire shows it.
+/// A Workspace as the wire shows it.
 pub(super) fn project(facts: WorkspaceFacts) -> anyhow::Result<Workspace> {
     let WorkspaceFacts {
         workspace,
@@ -89,7 +91,7 @@ pub(super) fn project(facts: WorkspaceFacts) -> anyhow::Result<Workspace> {
             .work_id
             .map(|work| WorkId::parse(work.as_str()))
             .transpose()?,
-        repository_id: workspace.repo_id,
+        repository: WorkId::parse(workspace.repo_id.as_str())?,
         path: workspace.path.to_string_lossy().into_owned(),
         branch: workspace.branch,
         base_commit: workspace.base_commit,
@@ -102,7 +104,7 @@ pub(super) fn project(facts: WorkspaceFacts) -> anyhow::Result<Workspace> {
         landing,
         ci_incident,
         primary_run_id,
-        ended_at: None,
+        ended_at: workspace.ended_at.map(UnixSeconds),
     })
 }
 

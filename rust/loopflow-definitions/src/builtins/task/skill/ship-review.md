@@ -13,8 +13,8 @@ Read `.lf/scratch/plan.md` (including `## Deferred findings`), `.lf/scratch/conc
 
 Write `.lf/scratch/ship-review.page.html` (`lf help page`) covering what matters for this change (omit routine passing test counts and empty sections):
 - **What changes for the person** — real output and a one-line command to try it when helpful.
-- **How it works** — real `<lf-diff>` / `<lf-file>` hunks with `<lf-note>` callouts, plus key types, schemas, wire formats, or tables future work builds on.
-- **Trade-offs & security** — choices made on their behalf, alternatives passed over, intentional behavior changes; flag security-relevant areas and suggest `lf security-review` when relevant.
+- **How it works** — real `<lf-diff>` / `<lf-file>` hunks with `<lf-note>` callouts, plus key types, schemas, wire formats, or tables future work builds on; use `<lf-map>` or `data-show`/`data-panel` when the change spans several interacting subsystems.
+- **Trade-offs & security** — choices made on their behalf, alternatives passed over, intentional behavior changes; flag security-relevant areas and suggest `lf security-review` when relevant, and suggest `lf arch-map` or `lf run <parent> arch-review` when the change shifts core contracts/schema or caps a multi-Task batch.
 - **Outside findings** — everything left outside the PR as `<lf-component name="decision" id="…" title="…" recommendation="…">` (Fix here, File Task, or Drop), adding a `data-lf` action button only where direct action helps, plus any specific open questions.
 
 Compile with `lf page build ".lf/scratch/ship-review.page.html"` and open it in conversation with `lf page open ".lf/scratch/ship-review.html"`.

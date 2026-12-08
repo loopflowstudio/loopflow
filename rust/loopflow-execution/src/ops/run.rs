@@ -4,7 +4,7 @@ mod legacy;
 mod read;
 
 pub(super) use admission::admit;
-pub(in crate::ops) use admission::standing_state;
+pub(in crate::ops) use admission::primary_state;
 pub use admission::Admission;
 pub(super) use legacy::continue_run;
 pub use read::{list, status, status_for_selector};

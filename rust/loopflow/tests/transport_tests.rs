@@ -7,9 +7,6 @@ mod support;
 #[path = "support/tailscale.rs"]
 mod tailscale;
 
-// Decode a terminal's persisted screen with the same pinned Ghostty library.
-use loopflow_terminal::ghostty_vt;
-
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::fs::PermissionsExt;
@@ -294,9 +291,16 @@ read -r answer < /dev/tty
     /// A view of a held terminal attached with `request`.
     #[track_caller]
     fn held_attach(&self, terminal: &str, request: Value) -> Viewer {
-        let (socket, answer) = self.held_entrance(terminal);
-        assert_eq!(answer, "hosted", "{terminal} is not hosted");
-        Viewer::new(socket).attach(request)
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            let (socket, answer) = self.held_entrance(terminal);
+            if answer == "hosted" {
+                return Viewer::new(socket).attach(request);
+            }
+            assert_eq!(answer, "waiting", "{terminal} is not hosted");
+            assert!(Instant::now() < deadline, "{terminal} is still recovering");
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
     /// Whether a holder still runs `terminal`, as recorded.
     fn held_running(&self, terminal: &str) -> bool {
@@ -1845,31 +1849,110 @@ exit 7
 }
 
 #[test]
-fn first_snapshot_uses_the_new_viewers_dimensions() {
+fn fresh_attach_replays_history_and_resizes_the_pty() {
     let fixture = Fixture::new();
     let _server = fixture.machine_server();
     let held = fixture.start_held(&[
-        "/bin/sh", "-c",
-        "i=1; while [ $i -le 20 ]; do printf 'line %s: abcdefghijklmnopqrstuvwxyz0123456789\\r\\n' \"$i\"; i=$((i+1)); done; printf 'ready> '; read -r answer",
+        "/bin/sh",
+        "-c",
+        "printf 'ready> '; read -r answer; stty size",
     ]);
     let mut first = fixture.held_viewer(&held);
-    let mut expected = ghostty_vt::Terminal::new(80, 24).unwrap();
-    for item in until_out(&mut first, "ready> ") {
-        if let Item::Snapshot(bytes) | Item::Out(bytes) = item {
-            expected.write(&bytes);
-        }
-    }
-    expected.resize(40, 12).unwrap();
+    until_out(&mut first, "ready> ");
     let mut second = fixture.held_attach(&held, json!({"kind":"attach", "rows":12, "cols":40}));
     let Some(Item::Snapshot(snapshot)) = second.next() else {
-        panic!("fresh viewer must start with its screen");
+        panic!("fresh viewer must start with terminal history");
     };
-    let mut display = ghostty_vt::Terminal::new(40, 12).unwrap();
-    display.write(&snapshot);
-    assert_eq!(display.text().unwrap(), expected.text().unwrap());
-    assert_eq!(display.cursor(), expected.cursor());
+    assert!(snapshot.windows(7).any(|bytes| bytes == b"ready> "));
     second.input("done\n");
+    until_out(&mut second, "12 40");
     second.finish();
+}
+
+#[test]
+fn wrapped_alt_screen_redraws_and_leaves_a_bounded_preview() {
+    let fixture = Fixture::new();
+    let _server = fixture.machine_server();
+    let held = fixture.start_held(&[
+        "/bin/sh",
+        "-c",
+        r#"stty raw -echo
+trap 'printf "\r\nredraw:%s\r\n" "$(stty size)"' WINCH
+printf '\033[?1049h\033[?2004h\033[?1000h\033[?1006h\033[>1u'
+for batch in 1 2 3 4 5 6 7; do
+    awk 'BEGIN { for (i = 0; i < 10000; i++) printf "\033[H%064d", i }'
+    printf '\033[6n'
+    dd bs=1 count=6 of=/dev/null 2>/dev/null
+done
+printf 'frames-complete\033[6n'
+dd ibs=1 obs=6 count=6 of="$HOME/frames-answered" 2>/dev/null
+while [ ! -e "$HOME/stop-wrap" ]; do sleep 0.02; done
+printf 'preview-end\033[6n\033]52;c;aGlzdG9yeQ==\007'
+"#,
+    ]);
+    assert_eq!(fixture.wait_file("frames-answered"), "\x1b[1;1R");
+    let dir = fixture.home.path().join("screens");
+    std::fs::create_dir_all(&dir).unwrap();
+    let legacy = dir.join(format!("{held}.ghostsnp"));
+    std::fs::write(&legacy, b"legacy preview").unwrap();
+
+    let mut same = fixture.held_viewer(&held);
+    let initial = same.until_event("owner");
+    assert!(matches!(initial.first(), Some(Item::Snapshot(_))));
+    let snapshot = initial
+        .iter()
+        .filter_map(|item| match item {
+            Item::Snapshot(bytes) => Some(bytes.as_slice()),
+            _ => None,
+        })
+        .flatten()
+        .copied()
+        .collect();
+    let snapshot = String::from_utf8(snapshot).unwrap();
+    assert!(snapshot.len() <= 2_100_000);
+    assert!(snapshot.contains("frames-complete"));
+    assert!(!snapshot.contains("\x1b[6n"));
+    for mode in [
+        "\x1b[?1049h",
+        "\x1b[?2004h",
+        "\x1b[?1000h",
+        "\x1b[?1006h",
+        "\x1b[>1u",
+    ] {
+        assert!(snapshot.contains(mode), "missing replayed mode {mode:?}");
+    }
+    let redraw = until(&mut same, |items| {
+        let stream = out(items);
+        String::from_utf8_lossy(&stream)
+            .split_once("redraw:24 79")
+            .is_some_and(|(_, later)| later.contains("redraw:24 80"))
+    });
+    let sizes = events(&initial, "resize");
+    assert_eq!(sizes.len(), 1);
+    assert_eq!(sizes[0]["rows"], 24);
+    assert_eq!(sizes[0]["cols"], 80);
+    assert!(events(&redraw, "resize").is_empty());
+
+    let mut changed = fixture.held_attach(&held, json!({"kind":"attach","rows":30,"cols":100}));
+    let redraw = until(&mut changed, |items| {
+        !events(items, "owner").is_empty()
+            && String::from_utf8_lossy(&out(items)).contains("redraw:30 100")
+    });
+    assert!(matches!(redraw.first(), Some(Item::Snapshot(_))));
+    let sizes = events(&redraw, "resize");
+    assert_eq!(sizes.len(), 1);
+    assert_eq!(sizes[0]["rows"], 30);
+    assert_eq!(sizes[0]["cols"], 100);
+    std::fs::write(fixture.home.path().join("stop-wrap"), "").unwrap();
+    changed.finish();
+    fixture.held_ends(&held);
+    let preview = fixture.wait_file(&format!("screens/{held}.screen"));
+    let body = preview.strip_prefix("lf-terminal-screen/1\n").unwrap();
+    assert!(body.len() <= 256 * 1024);
+    assert!(body.contains("\x1b[?1049h"));
+    assert!(body.contains("preview-end"));
+    assert!(!body.contains("\x1b[6n") && !body.contains("\x1b]52"));
+    assert!(!legacy.exists());
 }
 
 #[test]
@@ -3957,10 +4040,67 @@ fn held_session_open(session: &LfSessionId, request: &str) -> ServerOperation {
         request: request.to_owned(),
         rows: 40,
         cols: 60,
-        task: None,
+        work: None,
         machine: None,
         settings: None,
         placement: None,
+    }
+}
+
+#[test]
+fn held_harnesses_hand_detached_queries_over_to_the_viewer() {
+    use loopflow_harness::HarnessKind;
+
+    for harness in HarnessKind::ALL {
+        let fixture = Fixture::new();
+        let name = harness.as_str();
+        fixture.named_provider(
+            name,
+            concat!(
+                "#!/bin/sh\n",
+                "case \" $* \" in *' app-server '*) exec python3 '",
+                env!("CARGO_MANIFEST_DIR"),
+                "/../loopflow-execution/tests/support/native_codex.py' \"$@\";; esac\n",
+                r#"
+if [ "$1" = --version ]; then echo '2.1.302'; exit; fi
+stty raw -echo < /dev/tty || exit 1
+printf '\033[2Jone\r\ntwo\r\n\033[6n'
+dd ibs=1 obs=6 count=6 of="$HOME/detached-answer" < /dev/tty 2>/dev/null
+while [ ! -e "$HOME/start-live-query" ]; do sleep 0.02; done
+printf 'live-query\033[6n'
+dd ibs=1 obs=7 count=7 of="$HOME/live-answer" < /dev/tty 2>/dev/null
+"#,
+            ),
+        );
+        let _server = fixture.machine_server();
+        let prepared = fixture
+            .command(&["-a", name, "resume", "--prepare", "--json"])
+            .output()
+            .unwrap();
+        assert!(prepared.status.success(), "{name}: {prepared:?}");
+        let prepared: Value = serde_json::from_slice(&prepared.stdout).unwrap();
+        let session = prepared["id"].as_str().unwrap().into();
+        let started =
+            loopflow_execution::machine::client::Connection::open_at(&fixture.endpoint("machine"))
+                .unwrap()
+                .request(held_session_open(&session, "detached-query"))
+                .unwrap_or_else(|error| panic!("{name} did not start: {error:#}"));
+        let terminal = started.result["terminal_id"].as_str().unwrap();
+        assert_eq!(fixture.wait_file("detached-answer"), "\x1b[3;1R", "{name}");
+
+        let mut view = fixture.held_viewer(terminal);
+        let Some(Item::Snapshot(snapshot)) = view.next() else {
+            panic!("{name} must start with replay");
+        };
+        let replay = String::from_utf8_lossy(&snapshot);
+        assert!(replay.contains("one\r\ntwo"), "{name}: {replay:?}");
+        assert!(!replay.contains("\x1b[6n"), "{name}: {replay:?}");
+        std::fs::write(fixture.home.path().join("start-live-query"), "").unwrap();
+        until_out(&mut view, "live-query\x1b[6n");
+        view.input("\x1b[9;27R");
+        assert_eq!(fixture.wait_file("live-answer"), "\x1b[9;27R", "{name}");
+        view.finish();
+        fixture.held_ends(terminal);
     }
 }
 
@@ -4577,9 +4717,9 @@ fn sigterm_drains_personal_plan_apply_without_accepting_another() {
     send(&mut connection, &upload(1));
     send(
         &mut connection,
-        &ClientMessage::Checkpoint {
+        &ClientMessage::Mark {
             id: "after-upload".into(),
-            checkpoint: 1,
+            mark: 1,
         },
     );
     assert!(
@@ -4854,7 +4994,7 @@ fn session_attach_waits_for_a_holder_stopped_at_server_startup() {
             .request(Operation::Server(ServerOperation::SessionAttach {
                 session: session.clone(),
                 terminal_id: terminal_id.map(|id| serde_json::from_value(json!(id)).unwrap()),
-                task: None,
+                work: None,
                 machine: None,
             }))
     };

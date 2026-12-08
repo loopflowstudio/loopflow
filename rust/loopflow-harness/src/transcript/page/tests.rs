@@ -5,7 +5,7 @@ use std::path::Path;
 
 use loopflow_model::chat::types::Lifecycle;
 use loopflow_model::contract::{
-    TranscriptToolEffect, TranscriptToolSubject, TranscriptToolSubjectKind,
+    TranscriptToolEffect, TranscriptToolSubject, TranscriptToolSubjectKind, UnixSeconds,
 };
 use serde_json::{json, Value};
 use tempfile::tempdir;
@@ -450,7 +450,7 @@ fn opencode_wal_updates_keep_tool_identity_while_sqlite_slices_large_fields() {
     let settled = page(harness, &source, 1, None);
     let done = items(&settled).next().unwrap();
     assert_eq!(settled.window.source_gen, pending.window.source_gen);
-    assert_eq!(settled.window.last_written_at, Some(2));
+    assert_eq!(settled.window.last_written_at, Some(UnixSeconds(2)));
     assert_eq!(done.key, tool.key);
     assert_eq!(done.key.part_ordinal, 2);
     assert_eq!(done.key.record_locator, "1");

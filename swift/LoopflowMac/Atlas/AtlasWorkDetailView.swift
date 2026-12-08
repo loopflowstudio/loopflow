@@ -88,7 +88,7 @@ struct AtlasWorkDetailView: View {
     }
 
     @ViewBuilder private func workFacets(_ work: Work) -> some View {
-        heading(work.title, work.shortName ?? work.remoteUrl)
+        heading(work.title, work.shortName ?? work.repository?.remoteUrl)
         if let detailError {
             Text("Page details unavailable · \(detailError)").foregroundStyle(palette.textSecondary)
         }
@@ -127,7 +127,7 @@ struct AtlasWorkDetailView: View {
         }
     }
 
-    private func runFacet(_ report: AtlasTreeProjection.Report<WorkState>) -> some View {
+    private func runFacet(_ report: AtlasTreeProjection.Report<WorkExecution>) -> some View {
         AtlasFacet("Run") {
             Text(atlasEvidence(report)).font(Typography.meta).foregroundStyle(palette.textSecondary)
             AtlasRunRead(store: store, report: report) { run in
@@ -138,10 +138,10 @@ struct AtlasWorkDetailView: View {
                         HStack(spacing: Spacing.xs) {
                             ForEach(run.steps, id: \.id) { step in
                                 Text(step.name)
-                                    .font(step.id == run.position.currentStepId ? Typography.textStrong : Typography.text)
+                                    .font(step.id == run.status.currentStepId ? Typography.textStrong : Typography.text)
                                     .padding(.horizontal, Spacing.sm)
                                     .padding(.vertical, Spacing.xs)
-                                    .background(step.id == run.position.currentStepId ? palette.selectionFill : palette.surfaceMuted)
+                                    .background(step.id == run.status.currentStepId ? palette.selectionFill : palette.surfaceMuted)
                                     .help(step.state.rawValue)
                             }
                         }
@@ -156,9 +156,8 @@ struct AtlasWorkDetailView: View {
                         Text(checkpoint.options.map(\.label).joined(separator: " · "))
                             .font(Typography.meta).foregroundStyle(palette.textSecondary)
                     }
-                    if let answer = checkpoint.answeredValue {
-                        Text(["Answered \(answer)", checkpoint.answeredBy.map { "by \($0.answerer)" }, checkpoint.answeredFrom]
-                            .compactMap { $0 }.joined(separator: " · "))
+                    if let answer = checkpoint.answer {
+                        Text("Answered \(answer.answeredValue) · by \(answer.answeredBy.answerer) · \(answer.answeredFrom)")
                             .font(Typography.meta).foregroundStyle(palette.textSecondary)
                     }
                 }
@@ -173,8 +172,8 @@ struct AtlasWorkDetailView: View {
         let workspace = report.value
         return AtlasFacet("Workspace") {
             Text(atlasEvidence(report)).font(Typography.meta).foregroundStyle(palette.textSecondary)
-            if case .work = selection, let machine = report.machine.id {
-                Button(workspace.branch) { store.show(.page(.workspace(machineId: machine, id: workspace.id))) }
+            if case .work = selection {
+                Button(workspace.branch) { store.show(.page(.workspace(machineId: report.machine, id: workspace.id))) }
                     .buttonStyle(.borderless).font(Typography.textStrong)
             } else {
                 Text(workspace.branch).font(Typography.textStrong)
@@ -194,9 +193,7 @@ struct AtlasWorkDetailView: View {
                 Text("Failing checks · \(ci.failingChecks.joined(separator: ", "))")
                     .foregroundStyle(palette.textSecondary)
             }
-            if let machine = report.machine.id {
-                AtlasWorkspaceActions(store: store, selection: .workspace(machineId: machine, id: workspace.id))
-            }
+            AtlasWorkspaceActions(store: store, selection: .workspace(machineId: report.machine, id: workspace.id))
         }
     }
 
@@ -298,12 +295,10 @@ struct AtlasPlanningFacets: View {
         }
         if !detail.spend.machines.isEmpty {
             AtlasFacet("Spend by Machine") {
-                ForEach(detail.spend.machines.indices, id: \.self) { index in
-                    switch detail.spend.machines[index] {
-                    case .live(let spend): spendLine(spend.machineId, spend.costUsd)
-                    case .cached(let at, let spend): spendLine("\(spend.machineId) · \(atlasAsOf(at))", spend.costUsd)
-                    case .unreachable(let machine, _, _): spendLine("\(atlasMachineName(machine)) · unreachable", nil)
-                    }
+                ForEach(detail.spend.machines, id: \.machineId) { spend in
+                    let source = [spend.machineId, spend.syncedAt.map(atlasAsOf)]
+                        .compactMap { $0 }.joined(separator: " · ")
+                    spendLine(source, spend.usage.costUsd)
                 }
             }
         }

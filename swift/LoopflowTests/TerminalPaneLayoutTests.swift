@@ -61,18 +61,11 @@ struct TerminalPaneLayoutTests {
         #expect(radius - gap == PaneGeometry.cornerRadius)
         let panes = outer.findAll(where: { (try? $0.accessibilityIdentifier())?.hasPrefix("session-pane-") == true })
         #expect(panes.count == 2)
-        // Strip controls (zoom, hide) sit as far from the border as the corner is round.
-        for pane in [first.id, shell.id] {
-            let strip = try inspection.find(viewWithAccessibilityIdentifier: "pane-strip-\(pane)")
-            #expect(try strip.padding(.leading) == PaneGeometry.inset)
-            #expect(try strip.padding(.trailing) == PaneGeometry.inset)
-        }
         let bounds = CGRect(x: 0, y: 0, width: 500, height: 400)
         let outerPath = shape.path(in: bounds)
+        let paneBounds = bounds.insetBy(dx: gap, dy: gap)
         let innerPaths = try panes.map { pane in
-            let innerStroke = try pane.overlay(0).find(ViewType.Shape.self)
-            #expect(try innerStroke.strokeStyle().lineWidth == 1)
-            return try innerStroke.path(in: bounds.insetBy(dx: gap, dy: gap)).strokedPath(innerStroke.strokeStyle())
+            try pane.clipShape(RoundedRectangle.self).path(in: paneBounds)
         }
         let samples = Array(stride(from: 0.0, through: Double(radius * 2), by: 0.01))
         // Sample both lower corners, including tangent points. Each pane outline

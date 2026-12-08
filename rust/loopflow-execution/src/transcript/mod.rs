@@ -11,7 +11,7 @@ mod session;
 pub mod summary;
 pub mod watch;
 
-pub use page::{session_transcript_chunk, session_transcript_page};
+pub use page::{session_running_turn, session_transcript_chunk, session_transcript_page};
 pub use session::threads;
 pub use session::{
     session_transcript, Conversation, Retention, RetentionState, SessionTranscript, ThreadFacts,

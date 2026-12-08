@@ -14,7 +14,7 @@ use loopflow::lf::commands::{read::Read, write::Write};
 use loopflow::server::wire::{Operation, REVISION};
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::machine::client::Connection;
-use loopflow_model::contract::{RunAdmitResult, RunState, WorkDetail};
+use loopflow_model::contract::{FlowSelector, RunAdmitResult, RunState, WorkDetail};
 use loopflow_test_support::TestRepo;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -23,6 +23,7 @@ fn json_cli(repo: &Path, home: &Path, args: &[&str]) -> Value {
     serde_json::from_str(&read(repo, home, args, None)).unwrap()
 }
 
+#[track_caller]
 fn wait_for<T>(mut read: impl FnMut() -> Option<T>) -> T {
     let deadline = Instant::now() + Duration::from_secs(15);
     loop {
@@ -42,8 +43,9 @@ fn change(repo: &Path, work: &str, id: &str, from: Option<&str>) -> Write {
         directory: repo.to_owned(),
         request_id: id.to_owned(),
         work: work.to_owned(),
-        graph: Some("proof".into()),
-        flow: None,
+        flow: Some(FlowSelector::Named {
+            name: "proof".into(),
+        }),
         from: from.map(str::to_owned),
         agent: None,
         approve: false,
@@ -147,17 +149,23 @@ fn work_show_matches_work_get_without_local_history() {
         detail.lineage[0].id,
         loopflow_model::id::WorkId::personal_root()
     );
-    assert!(detail.lineage[1].repository_id.is_some());
+    assert!(detail.lineage[1].repository.is_some());
     assert_eq!(detail.lineage.last(), Some(&detail.work));
     assert_eq!(detail.brief, "No checkout");
     let [machine] = served["spend"]["machines"].as_array().unwrap().as_slice() else {
         panic!("one answering Machine");
     };
-    assert_eq!(machine["kind"], "live");
-    assert_eq!(machine["value"]["completeness"], "unavailable");
-    for field in ["input_tokens", "output_tokens", "cost_usd"] {
-        assert_eq!(machine["value"].get(field), Some(&Value::Null));
-    }
+    assert_eq!(machine["completeness"], "unavailable");
+    assert_eq!(machine.get("synced_at"), Some(&Value::Null));
+    assert_eq!(
+        machine["usage"],
+        json!({
+            "input_tokens": null,
+            "cached_input_tokens": null,
+            "output_tokens": null,
+            "cost_usd": null
+        })
+    );
     let error = peer.request(operation("missing")).unwrap_err();
     assert_eq!(
         error.downcast_ref::<Error>().unwrap().code,
@@ -208,13 +216,14 @@ fn work_open_close_and_spend_use_the_saved_machine_facts() {
     let state = || json_cli(path, home, &["machine", "state", "--json"]);
     let open = || json_cli(path, home, &["work", "open", "viewer", "--json"]);
     let opened = open();
-    assert!(opened.as_i64().is_some());
+    assert_eq!(opened["watching"], true);
+    assert_eq!(opened["status"], "idle");
     assert_eq!(open(), opened);
-    assert!(state()[0]["value"]["works"]
+    assert!(state()[0]["reading"]["value"]["works"]
         .as_array()
         .unwrap()
         .iter()
-        .any(|entry| entry["work_id"] == *id && entry["open"] == true));
+        .any(|entry| entry["work_id"] == *id && entry["watching"] == true));
     assert_eq!(
         json_cli(path, home, &["work", "ls", "--pinned", "--json"])[0]["task"]["id"],
         *id,
@@ -222,11 +231,13 @@ fn work_open_close_and_spend_use_the_saved_machine_facts() {
     let rendered = read(path, home, &["work", "show", "viewer"], None);
     assert!(rendered.contains("viewer · viewer"), "{rendered}");
     assert!(
-        rendered.contains("Open here with nothing running."),
+        rendered.contains("Watching here with nothing running."),
         "{rendered}"
     );
-    assert!(json_cli(path, home, &["work", "close", "viewer", "--json"]).is_null());
-    assert!(state()[0]["value"]["works"]
+    let closed = json_cli(path, home, &["work", "close", "viewer", "--json"]);
+    assert_eq!(closed["watching"], false);
+    assert_eq!(closed["status"], "idle");
+    assert!(state()[0]["reading"]["value"]["works"]
         .as_array()
         .unwrap()
         .iter()
@@ -277,8 +288,8 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
     let wait_for_breakpoint = |work: &str, step: &str| {
         wait_for(|| {
             db.query_row(
-                "SELECT EXISTS(SELECT 1 FROM standing_runs
-                  WHERE task_id=?1 AND step=?2 AND breakpoint IS NOT NULL)",
+                "SELECT EXISTS(SELECT 1 FROM primary_runs
+                  WHERE task_id=?1 AND step=?2 AND checkpoint IS NOT NULL)",
                 [work, step],
                 |r| r.get::<_, bool>(0),
             )
@@ -332,19 +343,38 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
         serde_json::from_str::<Value>(&welcome).unwrap()["type"],
         "welcome"
     );
-    writeln!(
-        peer.get_mut(),
-        "{}",
-        json!({
-            "type":"request","id":"lost","select":null,"sender":null,
-            "request_id":"different-envelope-id","operation":original
-        })
-    )
-    .unwrap();
+    // The envelope cannot supply a second durable identity, even when it
+    // matches the operation. The same connection can submit the valid request.
+    let mut message = json!({
+        "type":"request","id":"admit","select":null,"sender":null,
+        "request_id":"req-1","operation":original
+    });
+    writeln!(peer.get_mut(), "{message}").unwrap();
+    let mut refusal = String::new();
+    peer.read_line(&mut refusal).unwrap();
+    let refusal: Value = serde_json::from_str(&refusal).unwrap();
+    assert_eq!(refusal["id"], "admit");
+    assert_eq!(refusal["code"], "invalid");
+    assert!(refusal["message"]
+        .as_str()
+        .unwrap()
+        .contains("null envelope request_id"));
+    let admissions: i64 = db
+        .query_row(
+            "SELECT count(*) FROM creation_receipts WHERE kind='run.admit'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(admissions, 0);
+    assert_eq!(count("runs"), 0);
+    assert_eq!(count_workspaces(), 0);
+    message["request_id"] = Value::Null;
+    writeln!(peer.get_mut(), "{message}").unwrap();
     // Wait for the commit without reading the reply (or any later frame).
     let (workspace_id, run_id, carrier): (String, String, i32) = wait_for(|| {
         db.query_row("SELECT json_extract(r.result,'$.workspace_id'),json_extract(r.result,'$.run_id'),g.run_pid
-                      FROM creation_receipts r JOIN standing_runs g ON g.task_id=r.task_id
+                      FROM creation_receipts r JOIN primary_runs g ON g.task_id=r.task_id
                       WHERE r.request_id='req-1' AND r.milestone='admitted'",
             [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).ok()
     });
@@ -381,7 +411,7 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
     assert!(checkout.join(".git").is_file());
     assert_eq!(count("run_attempts"), 1);
     assert_eq!(count_workspaces(), 1);
-    assert_eq!(count("standing_runs"), 1);
+    assert_eq!(count("primary_runs"), 1);
     wait_for_breakpoint(work, "review");
     let legacy: (i64, i64, i64) = db
         .query_row(
@@ -393,13 +423,13 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
         .unwrap();
     assert_eq!(legacy, (0, 0, 0));
 
-    // A new server and a different envelope ID still find the same admission.
+    // A new server still finds the same admission via the operation's ID.
     drop(server);
     let _server = Server::start(path, &home);
     let mut peer = Connection::open().unwrap();
     let answer = |peer: &mut Connection| -> RunAdmitResult {
         serde_json::from_value(
-            peer.request_with_id(Operation::Write(original.clone()), "different-envelope-id")
+            peer.request(Operation::Write(original.clone()))
                 .unwrap()
                 .result,
         )
@@ -413,7 +443,7 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
     let receipt = peer
         .request(Operation::Read(Read::CreationGet {
             request_id: "req-1".into(),
-            task: None,
+            work: None,
         }))
         .unwrap()
         .result;
@@ -423,11 +453,7 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
         json!({"workspace_id":workspace_id,"run_id":run_id})
     );
     let remembered: i64 = db
-        .query_row(
-            "SELECT count(*) FROM command_answers WHERE request_id='different-envelope-id'",
-            [],
-            |r| r.get(0),
-        )
+        .query_row("SELECT count(*) FROM command_answers", [], |r| r.get(0))
         .unwrap();
     assert_eq!(remembered, 0);
 
@@ -480,6 +506,56 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
     assert_eq!(advanced.run_id, served.run_id);
     assert!(advanced.sentence.contains("second"));
 
+    let step: String = db
+        .query_row(
+            "SELECT id FROM run_steps WHERE run_id=?1 AND ended_at IS NULL",
+            [&run_id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    read(
+        path,
+        &home,
+        &[
+            "run",
+            "answer",
+            &step,
+            "--generation",
+            "1",
+            "continue",
+            "--work",
+            work,
+        ],
+        None,
+    );
+    wait_for(|| {
+        db.query_row(
+            "SELECT ended_at IS NOT NULL FROM runs WHERE run_id=?1",
+            [&run_id],
+            |r| r.get::<_, bool>(0),
+        )
+        .unwrap()
+        .then_some(())
+    });
+    let next: RunAdmitResult = serde_json::from_value(
+        peer.request(Operation::Write(change(
+            path,
+            work,
+            "replacement",
+            Some("review"),
+        )))
+        .unwrap()
+        .result,
+    )
+    .unwrap();
+    assert_ne!(next.run_id, advanced.run_id);
+    assert_eq!(next.workspace.id, advanced.workspace.id);
+    let replaced = answer(&mut peer);
+    assert_eq!(replaced.run_id, advanced.run_id);
+    assert_eq!(replaced.state, RunState::Ended);
+    assert!(replaced.sentence.contains("replaced"));
+    assert!(replaced.workspace.ended_at.is_none());
+
     let existing = json_cli(
         path,
         &home,
@@ -521,6 +597,26 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
     assert_eq!(settled.workspace, served.workspace);
     assert_eq!(settled.run_id, served.run_id);
     assert_eq!(settled.state, RunState::Waiting);
+    // Record Workspace retirement independently of its Run, then replay the
+    // receipt over the socket. Retirement itself is tested in storage.
+    db.execute("UPDATE workspaces SET ended_at=42 WHERE id=?1", [&reserved])
+        .unwrap();
+    let retired: RunAdmitResult = serde_json::from_value(
+        peer.request(Operation::Write(change(
+            path,
+            existing,
+            "req-2",
+            Some("review"),
+        )))
+        .unwrap()
+        .result,
+    )
+    .unwrap();
+    assert_eq!(retired.run_id, settled.run_id);
+    assert_eq!(retired.workspace.id, settled.workspace.id);
+    assert!(retired.workspace.ended_at.is_some());
+    assert_eq!(retired.state, RunState::Ended);
+    assert!(retired.sentence.contains("retired"));
 }
 
 #[test]
@@ -590,8 +686,8 @@ fn unplaced_task_runs_use_the_fetched_revision_without_updating_the_default_chec
         let (checkout, ephemeral) = wait_for(|| {
             db.query_row(
                 "SELECT w.path, coalesce(json_extract(g.graph, '$.ephemeral'), 0)
-                 FROM workspaces w JOIN standing_runs g ON w.id=g.workspace_id
-                 WHERE w.work_id=?1 AND g.step='review' AND g.breakpoint IS NOT NULL",
+                 FROM workspaces w JOIN primary_runs g ON w.id=g.workspace_id
+                 WHERE w.work_id=?1 AND g.step='review' AND g.checkpoint IS NOT NULL",
                 [work],
                 |row| Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?)),
             )

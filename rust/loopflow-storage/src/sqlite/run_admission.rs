@@ -13,7 +13,7 @@ use super::task_ownership::OwnershipFacts;
 use super::task_work::{self, END, START};
 use super::{Auto, AutoState, SqliteStore};
 use crate::graph_process::{Execution, ExecutionStart};
-use crate::work::task::{Task, TaskPr};
+use crate::work::task::TaskPr;
 use crate::{StoreError, StoreResult};
 
 pub const KIND: &str = "run.admit";
@@ -36,7 +36,7 @@ pub enum InitialRun {
 }
 
 #[derive(Debug, Clone, Copy)]
-pub enum StandingRun<'a> {
+pub enum PrimaryRun<'a> {
     Refuse(&'a CreationIdentity),
     Continue {
         expected: Option<&'a task_work::SavedTaskGraphRow>,
@@ -49,7 +49,7 @@ pub enum StandingRun<'a> {
 #[derive(Debug)]
 pub struct PreparedRunAdmission<'a> {
     pub task: &'a TaskId,
-    pub standing: StandingRun<'a>,
+    pub primary: PrimaryRun<'a>,
     pub ownership: &'a OwnershipFacts,
     /// Path and initial PR evidence, if a reservation is needed.
     pub placement: Option<(&'a Path, TaskPr)>,
@@ -66,7 +66,7 @@ pub(super) fn ids_in(conn: &Connection, task: &str) -> StoreResult<Option<RunAdm
         .query_row(
             "SELECT c.id,g.run_id FROM tasks t
          JOIN workspaces c ON c.work_id=t.id AND c.repo_id=t.repository_id AND c.ended_at IS NULL
-         JOIN standing_runs g ON g.task_id=t.id AND g.workspace_id=c.id
+         JOIN primary_runs g ON g.task_id=t.id AND g.workspace_id=c.id
          WHERE t.id=?1 AND t.planning_deleted_at IS NULL",
             [task],
             |row| {
@@ -114,11 +114,8 @@ pub struct AdmissionCarrier {
 
 #[derive(Debug)]
 pub struct AdmittedWorkspace {
-    pub ids: RunAdmissionIds,
-    pub task: Task,
     pub workspace: super::machine_state::WorkspaceFacts,
-    pub graph: task_work::SavedTaskGraphRow,
-    pub latest_attempt: Option<Execution>,
+    pub run: super::runs::RunHeader,
 }
 
 /// The newest Graph attempt of the carrier now holding `task`'s Run.
@@ -156,26 +153,20 @@ impl SqliteStore {
         task_id: &TaskId,
         expected: &RunAdmissionIds,
     ) -> StoreResult<Option<AdmittedWorkspace>> {
-        use super::children::task_on;
-
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let conn = conn.savepoint()?;
-        let Some(ids) = ids_in(&conn, task_id.as_str())?.filter(|ids| ids == expected) else {
+        let Some(workspace) = super::workspaces::workspace_in(&conn, &expected.workspace_id)?
+            .filter(|workspace| workspace.work_id.as_ref() == Some(task_id))
+        else {
             return Ok(None);
         };
-        let task = task_on(&conn, task_id)?.ok_or(StoreError::NotFound)?;
-        let workspace = super::workspaces::live_workspace_in(&conn, &ids.workspace_id)?
-            .ok_or(StoreError::NotFound)?;
+        let Some(run) = super::runs::run_header_in(&conn, &expected.run_id)?
+            .filter(|run| run.work.as_ref() == Some(task_id))
+        else {
+            return Ok(None);
+        };
         let workspace = super::machine_state::workspace_facts_in(&conn, workspace)?;
-        let graph = task_work::task_graph_row(&conn, task_id)?.ok_or(StoreError::NotFound)?;
-        let latest_attempt = latest_attempt_in(&conn, task_id, &graph)?;
-        Ok(Some(AdmittedWorkspace {
-            ids,
-            task,
-            workspace,
-            graph,
-            latest_attempt,
-        }))
+        Ok(Some(AdmittedWorkspace { workspace, run }))
     }
 
     /// Reserve a Workspace, take up a new Run and record the receipt in one
@@ -187,7 +178,7 @@ impl SqliteStore {
     ) -> StoreResult<RunAdmissionIds> {
         let PreparedRunAdmission {
             task,
-            standing,
+            primary,
             ownership,
             placement,
             graph,
@@ -196,21 +187,21 @@ impl SqliteStore {
             auto,
         } = input;
         let mut conn = self.conn.lock().expect("store mutex poisoned");
-        if let StandingRun::Refuse(identity) = standing {
+        if let PrimaryRun::Refuse(identity) = primary {
             if let Some(ids) = replay_in(&conn, identity)? {
                 return Ok(ids);
             }
         }
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let (receipt, existing) = match standing {
-            StandingRun::Refuse(identity) => {
+        let (receipt, existing) = match primary {
+            PrimaryRun::Refuse(identity) => {
                 if let Some(ids) = replay_in(&tx, identity)? {
                     return Ok(ids);
                 }
                 require_new_run_in(&tx, task)?;
                 (Some(identity), None)
             }
-            StandingRun::Continue {
+            PrimaryRun::Continue {
                 expected, replace, ..
             } => {
                 let current = task_work::task_graph_row(&tx, task)?;
@@ -227,7 +218,7 @@ impl SqliteStore {
                 "The Work's auto setting changed while preparing admission".into(),
             ));
         }
-        if matches!(standing, StandingRun::Continue { .. }) {
+        if matches!(primary, PrimaryRun::Continue { .. }) {
             super::task_pause::clear_in(&tx, task)?;
         }
         super::durable::require_task_launch_in(&tx, task)?;
@@ -267,8 +258,8 @@ impl SqliteStore {
                 graph,
                 initial_step,
                 matches!(
-                    standing,
-                    StandingRun::Refuse(_) | StandingRun::Continue { replace: true, .. }
+                    primary,
+                    PrimaryRun::Refuse(_) | PrimaryRun::Continue { replace: true, .. }
                 ),
             )?;
         }
@@ -286,9 +277,9 @@ impl SqliteStore {
                 id,
                 started,
             } => {
-                let arrival = match standing {
-                    StandingRun::Continue { arrival, .. } => arrival,
-                    StandingRun::Refuse(_) => None,
+                let arrival = match primary {
+                    PrimaryRun::Continue { arrival, .. } => arrival,
+                    PrimaryRun::Refuse(_) => None,
                 };
                 let from = task_work::TaskGraphClaim {
                     graph: existing.as_ref().map_or(graph, |row| row.graph.as_str()),
@@ -307,8 +298,8 @@ impl SqliteStore {
             }
         }
         if matches!(
-            standing,
-            StandingRun::Continue {
+            primary,
+            PrimaryRun::Continue {
                 converted: true,
                 ..
             }
@@ -377,7 +368,7 @@ impl SqliteStore {
 fn require_new_run_in(conn: &Connection, task: &TaskId) -> StoreResult<()> {
     let run: Option<String> = conn
         .query_row(
-            "SELECT run_id FROM standing_runs WHERE task_id=?1 AND ended_at IS NULL",
+            "SELECT run_id FROM primary_runs WHERE task_id=?1 AND ended_at IS NULL",
             [task.as_str()],
             |row| row.get(0),
         )
@@ -450,7 +441,7 @@ mod tests {
         let elsewhere = InitialRun::At("elsewhere".into());
         let prepared = |initial| PreparedRunAdmission {
             task: &task.id,
-            standing: StandingRun::Refuse(&original),
+            primary: PrimaryRun::Refuse(&original),
             ownership: &me,
             placement: Some((&path, pr.clone())),
             graph: GRAPH,
@@ -507,7 +498,7 @@ mod tests {
         changed.fingerprint = "changed".into();
         for rejected in [&changed, &identity("fresh")] {
             let result = store.admit_workspace_and_run(PreparedRunAdmission {
-                standing: StandingRun::Refuse(rejected),
+                primary: PrimaryRun::Refuse(rejected),
                 ..prepared(&elsewhere)
             });
             let Err(StoreError::Stale(message)) = result else {
@@ -547,6 +538,19 @@ mod tests {
         store
             .take_up_task_graph(&task.id, r#"{"name":"other","steps":[]}"#)
             .unwrap();
+        let traced = statements(&store, || {
+            assert_eq!(
+                store
+                    .creation_receipt("original")
+                    .unwrap()
+                    .unwrap()
+                    .disposition,
+                RecoveryDisposition::Complete
+            );
+        });
+        let scans = growing_scans(&store, &traced);
+        assert!(scans.is_empty(), "{scans:#?}");
+        store.advance_creation("original", "placed", None).unwrap();
         assert_eq!(
             store
                 .creation_receipt("original")
@@ -577,7 +581,7 @@ mod tests {
             barrier.wait();
             store.admit_workspace_and_run(PreparedRunAdmission {
                 task: &task,
-                standing: StandingRun::Refuse(&identity(request)),
+                primary: PrimaryRun::Refuse(&identity(request)),
                 ownership: &me,
                 placement: None,
                 graph: GRAPH,
@@ -623,7 +627,7 @@ mod tests {
         let request = |identity, step: &str| {
             store.admit_workspace_and_run(PreparedRunAdmission {
                 task: &task,
-                standing: StandingRun::Refuse(identity),
+                primary: PrimaryRun::Refuse(identity),
                 ownership: &ownership,
                 placement: None,
                 graph: GRAPH,
@@ -642,15 +646,27 @@ mod tests {
         assert!(
             matches!(store.require_new_run(&task), Err(StoreError::Stale(message)) if message.contains(new.run_id.as_str()))
         );
-        let conn = store.conn.lock().unwrap();
-        let retained: bool = conn
-            .query_row(
-                "SELECT ended_at IS NOT NULL AND replaced_at IS NOT NULL FROM runs WHERE run_id=?1",
-                [old.run_id.as_str()],
-                |row| row.get(0),
+        let answer = store.admitted_workspace(&task, &old).unwrap().unwrap();
+        assert!(matches!(
+            answer.run.position,
+            super::super::runs::RunPosition::Replaced
+        ));
+        assert_eq!(answer.workspace.workspace.ended_at, None);
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE workspaces SET ended_at=42 WHERE id=?1",
+                [old.workspace_id.as_str()],
             )
             .unwrap();
-        assert!(retained);
+        let answer = store.admitted_workspace(&task, &old).unwrap().unwrap();
+        assert!(matches!(
+            answer.run.position,
+            super::super::runs::RunPosition::Replaced
+        ));
+        assert_eq!(answer.workspace.workspace.ended_at, Some(42));
     }
 
     #[test]
@@ -662,7 +678,7 @@ mod tests {
         let first = store
             .admit_workspace_and_run(PreparedRunAdmission {
                 task: &task,
-                standing: StandingRun::Refuse(&identity("first")),
+                primary: PrimaryRun::Refuse(&identity("first")),
                 ownership: &ownership,
                 placement: None,
                 graph: GRAPH,
@@ -723,7 +739,7 @@ mod tests {
         let admit = |initial| {
             store.admit_workspace_and_run(PreparedRunAdmission {
                 task: &task,
-                standing: StandingRun::Continue {
+                primary: PrimaryRun::Continue {
                     expected: Some(&expected),
                     replace: false,
                     converted: false,
@@ -777,7 +793,7 @@ mod tests {
         let ids = store
             .admit_workspace_and_run(PreparedRunAdmission {
                 task: &task.id,
-                standing: StandingRun::Refuse(&launch),
+                primary: PrimaryRun::Refuse(&launch),
                 ownership: &me,
                 placement: None,
                 graph: GRAPH,
@@ -828,9 +844,13 @@ mod tests {
         );
         let traced = statements(&store, || {
             let live = store.admitted_workspace(&task.id, &ids).unwrap().unwrap();
-            assert_eq!(live.ids, ids);
+            assert_eq!(live.workspace.workspace.id, ids.workspace_id);
+            assert_eq!(live.run.run_id, ids.run_id);
+            let super::super::runs::RunPosition::Primary(primary) = live.run.position else {
+                panic!("admitted Run should be the primary");
+            };
             assert_eq!(
-                live.latest_attempt.as_ref().map(|run| &run.id),
+                primary.latest_attempt.as_ref().map(|run| &run.id),
                 Some(&attempt)
             );
         });

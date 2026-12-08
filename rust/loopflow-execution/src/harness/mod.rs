@@ -19,6 +19,7 @@ pub(crate) mod exit;
 mod fact_writer;
 #[cfg(all(test, unix))]
 mod launch_matrix;
+pub(crate) mod models;
 pub mod native_session;
 pub mod opencode;
 pub mod pi;

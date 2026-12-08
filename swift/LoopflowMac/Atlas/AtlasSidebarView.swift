@@ -122,7 +122,7 @@ private struct AtlasOpenRow: View {
         return Group {
             if reports.count == 1, checkpoint.cachedAt == nil,
                let state = store.projection.states[entry.id]?.first(where: {
-                   $0.cachedAt == nil && $0.machine.id == checkpoint.machine.id &&
+                   $0.cachedAt == nil && $0.machine == checkpoint.machine &&
                    $0.value.primaryRun?.currentStepId == checkpoint.value.runStepId
                }) {
                 AtlasRunRead(store: store, report: state) { run in
@@ -131,7 +131,7 @@ private struct AtlasOpenRow: View {
                 }
             } else {
                 let title = reports.count == 1 ? "Checkpoint" : "\(reports.count) Checkpoints"
-                let freshness = reports.compactMap(\.cachedAt).min().map(atlasAsOf)
+                let freshness = reports.compactMap(\.cachedAt).min(by: { $0.rawValue < $1.rawValue }).map(atlasAsOf)
                 Text([title, freshness].compactMap { $0 }.joined(separator: " · "))
             }
         }

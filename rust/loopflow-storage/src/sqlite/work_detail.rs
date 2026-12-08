@@ -1,16 +1,19 @@
 //! One planning snapshot, with optional Machine-local usage evidence.
 
-use std::path::Path;
+use std::{collections::HashMap, path::Path};
 
 use loopflow_model::contract::{
-    Comment, MemoryNote, Setting, Work, WorkDetail, WorkList, WorkSpend,
+    ChatBinding, Comment, ConfigValue, DocBinding, MemoryNote, ProviderTimestamp, Repository,
+    Setting, TrackerBinding, UnixSeconds, Work, WorkDetail, WorkEnd, WorkEndReason, WorkList,
+    WorkOwner, WorkSpend,
 };
-use loopflow_model::durable::{MemoryId, RepositoryId};
+use loopflow_model::durable::{MemoryId, TaskId, TaskOwner};
 use loopflow_model::id::WorkId;
 use rusqlite::{params, Connection, Row};
 
 use super::usage_rollups::subtree_spend;
-use crate::work::ancestry::{full_lineage, spend_subtree};
+use super::work_tree::WorkLink;
+use crate::work::ancestry::full_lineage;
 use crate::{StoreError, StoreResult};
 
 pub fn work_detail(
@@ -38,7 +41,11 @@ pub fn work_detail(
                     .map(|(key, value)| Setting {
                         work_id: owner.id.clone(),
                         key,
-                        value: (!value.is_null()).then_some(value),
+                        value: if value.is_null() {
+                            ConfigValue::Cleared
+                        } else {
+                            ConfigValue::Set { value }
+                        },
                     }),
             );
         }
@@ -95,20 +102,54 @@ fn read_work<T>(
 pub(super) const WORK_COLUMNS: &str =
     "w.id,w.parent_task_id,w.short_name,COALESCE(w.issue_title,w.issue_identifier,w.id)";
 
+// A retirement from the tracker is an abandonment when no explicit end is stored.
+const WORK_FACETS: &str = "w.id IS w.sync_channel,w.remote_url,
+    CASE
+        WHEN w.superseded_by_id IS NOT NULL THEN 'superseded'
+        WHEN w.abandoned_at IS NOT NULL THEN 'abandoned'
+        WHEN w.planning_completed_at IS NOT NULL THEN 'completed'
+        WHEN w.planning_deleted_at IS NOT NULL THEN 'abandoned'
+    END,
+    COALESCE(w.abandoned_at,unixepoch(w.planning_completed_at),w.planning_deleted_at,
+             w.updated_at,w.created_at),
+    w.planning_rank";
+
+const WORK_OPEN: &str = "w.abandoned_at IS NULL AND w.planning_completed_at IS NULL
+    AND w.planning_deleted_at IS NULL AND w.superseded_by_id IS NULL";
+
 impl super::SqliteStore {
-    /// The complete saved tree and its planning revision, read in one snapshot.
-    pub fn planning_tree(&self) -> StoreResult<WorkList> {
+    /// A bounded subtree and its planning revision, read in one snapshot.
+    pub fn planning_tree(
+        &self,
+        root: Option<&WorkId>,
+        depth: Option<u32>,
+        include_ended: bool,
+    ) -> StoreResult<WorkList> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
         let mut query = snapshot.prepare_cached(&format!(
-            "{} SELECT {WORK_COLUMNS},
-                CASE WHEN w.id=s.repository THEN s.repository END,w.remote_url
-             FROM subtree s CROSS JOIN tasks w ON w.id=s.id ORDER BY s.depth,w.id",
-            spend_subtree("?1"),
+            "WITH RECURSIVE subtree(id,depth,walk) AS (
+                SELECT w.id,0,?3 OR ({WORK_OPEN}) FROM tasks w WHERE w.id=?1
+                UNION ALL
+                SELECT w.id,s.depth+1,1 FROM subtree s
+                CROSS JOIN tasks w ON w.parent_task_id=s.id
+                WHERE s.depth<?2 AND s.walk AND (?3 OR ({WORK_OPEN}))
+             )
+             SELECT {WORK_COLUMNS},{WORK_FACETS},NULL
+             FROM subtree s CROSS JOIN tasks w ON w.id=s.id
+             ORDER BY s.depth,w.planning_rank,w.id",
         ))?;
-        let works = query
-            .query_map([WorkId::personal_root()], work_row)?
+        let entities = query
+            .query_map(
+                params![
+                    root.cloned().unwrap_or_else(WorkId::personal_root),
+                    depth.unwrap_or(64).min(64),
+                    include_ended
+                ],
+                WorkEntity::read,
+            )?
             .collect::<Result<_, _>>()?;
+        let works = project_works(&snapshot, entities)?;
         let revisions = snapshot
             .prepare_cached("SELECT domain,revision FROM store_revisions WHERE domain='planning'")?
             .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
@@ -120,33 +161,162 @@ impl super::SqliteStore {
     }
 }
 
-fn work_row(row: &Row<'_>) -> rusqlite::Result<Work> {
-    Ok(Work {
-        id: row.get(0)?,
-        parent_id: row.get(1)?,
-        short_name: row.get(2)?,
-        title: row.get(3)?,
-        repository_id: row.get::<_, Option<String>>(4)?.map(RepositoryId::from_raw),
-        remote_url: row.get(5)?,
-    })
+struct WorkEntity {
+    id: WorkId,
+    parent_id: Option<WorkId>,
+    short_name: Option<String>,
+    title: String,
+    repository: Option<Repository>,
+    ended: Option<WorkEnd>,
+    rank: u32,
+    brief: Option<String>,
+}
+
+impl WorkEntity {
+    fn read(row: &Row<'_>) -> rusqlite::Result<Self> {
+        let is_repository: bool = row.get(4)?;
+        let remote_url = row.get(5)?;
+        let at = row.get(7)?;
+        let ended = row.get::<_, Option<String>>(6)?.map(|reason| WorkEnd {
+            at: UnixSeconds(at),
+            reason: match reason.as_str() {
+                "superseded" => WorkEndReason::Superseded,
+                "completed" => WorkEndReason::Completed,
+                _ => WorkEndReason::Abandoned,
+            },
+        });
+        Ok(Self {
+            id: row.get(0)?,
+            parent_id: row.get(1)?,
+            short_name: row.get(2)?,
+            title: row.get(3)?,
+            repository: is_repository.then_some(Repository { remote_url }),
+            ended,
+            rank: row.get(8)?,
+            brief: row.get(9)?,
+        })
+    }
+}
+
+fn project_work(entity: WorkEntity, links: Vec<WorkLink>, owner: Option<TaskOwner>) -> Work {
+    let mut work = Work {
+        id: entity.id,
+        parent_id: entity.parent_id,
+        short_name: entity.short_name,
+        title: entity.title,
+        repository: entity.repository,
+        tracker: None,
+        doc: None,
+        chat: None,
+        ended: entity.ended,
+        rank: entity.rank,
+        owner: owner.map(|owner| WorkOwner {
+            person: owner.person,
+            person_key: owner.person_key,
+            person_id: owner.person_id,
+            machine_id: owner.machine.id,
+        }),
+    };
+    for WorkLink {
+        domain,
+        provider,
+        kind,
+        external_id,
+        identifier,
+        url,
+        ..
+    } in links
+    {
+        match domain.as_str() {
+            "tracker" => {
+                work.tracker = Some(TrackerBinding {
+                    provider,
+                    kind,
+                    external_id,
+                    identifier,
+                    url,
+                })
+            }
+            "docs" => {
+                work.doc = Some(DocBinding {
+                    provider,
+                    kind,
+                    external_id,
+                    url,
+                })
+            }
+            "chat" => {
+                work.chat = Some(ChatBinding {
+                    provider,
+                    kind,
+                    external_id,
+                    url,
+                })
+            }
+            _ => {}
+        }
+    }
+    work
+}
+
+fn project_works(conn: &Connection, entities: Vec<WorkEntity>) -> StoreResult<Vec<Work>> {
+    if entities.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ids = super::children::ids_json(entities.iter().map(|entity| entity.id.as_str()));
+    let mut links = direct_modalities(conn, &ids)?;
+    let task_ids: Vec<_> = entities
+        .iter()
+        .map(|entity| TaskId::from_raw(entity.id.as_str()))
+        .collect();
+    let mut owners = super::task_ownership::planning_owners(conn, &task_ids)?;
+    Ok(entities
+        .into_iter()
+        .zip(task_ids)
+        .map(|(entity, task_id)| {
+            let links = links.remove(&entity.id).unwrap_or_default();
+            project_work(entity, links, owners.remove(&task_id))
+        })
+        .collect())
+}
+
+fn direct_modalities(conn: &Connection, ids: &str) -> StoreResult<HashMap<WorkId, Vec<WorkLink>>> {
+    let mut query = conn.prepare_cached(
+        "WITH modalities AS (
+             SELECT l.work_id,l.domain,l.provider,l.external_kind,l.external_id,
+                    l.external_identifier,l.external_url,
+                    row_number() OVER (
+                        PARTITION BY l.work_id,l.domain ORDER BY l.created_at DESC,l.id DESC
+                    ) AS newest
+             FROM json_each(?1) selected CROSS JOIN work_links l ON l.work_id=selected.value
+             WHERE l.unlinked_at IS NULL AND l.domain IN ('tracker','docs','chat')
+         )
+         SELECT work_id,domain,provider,external_kind,external_id,external_identifier,external_url
+         FROM modalities WHERE newest=1",
+    )?;
+    let mut links = HashMap::<_, Vec<_>>::new();
+    for link in query.query_map([ids], WorkLink::read)? {
+        let link = link?;
+        links.entry(link.work_id.clone()).or_default().push(link);
+    }
+    Ok(links)
 }
 
 fn work_lineage(conn: &Connection, id: &WorkId) -> StoreResult<(Vec<Work>, String)> {
     let mut query = conn.prepare_cached(&format!(
-        "{} SELECT {WORK_COLUMNS},
-              CASE WHEN w.id=l.repository THEN l.repository END,w.remote_url,
+        "{} SELECT {WORK_COLUMNS},{WORK_FACETS},
               CASE WHEN l.depth=0 THEN w.issue_description END
          FROM lineage l CROSS JOIN tasks w ON w.id=l.id ORDER BY l.depth DESC",
         full_lineage("?1"),
     ))?;
-    let mut lineage = Vec::new();
-    let mut brief = None;
-    let mut rows = query.query([id])?;
-    while let Some(row) = rows.next()? {
-        lineage.push(work_row(row)?);
-        brief = row.get(6)?;
-    }
-    Ok((lineage, brief.unwrap_or_default()))
+    let mut entities = query
+        .query_map([id], WorkEntity::read)?
+        .collect::<Result<Vec<_>, _>>()?;
+    let brief = entities
+        .last_mut()
+        .and_then(|work| work.brief.take())
+        .unwrap_or_default();
+    Ok((project_works(conn, entities)?, brief))
 }
 
 fn memory_in(conn: &Connection, repo: &str, owner: &Work) -> StoreResult<Vec<MemoryNote>> {
@@ -181,7 +351,7 @@ fn comments_in(conn: &Connection, id: &WorkId) -> StoreResult<Vec<Comment>> {
                 work_id: id.clone(),
                 body: comment.body,
                 author: comment.author,
-                created_at: comment.created_at,
+                created_at: comment.created_at.map(ProviderTimestamp),
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
@@ -193,7 +363,7 @@ mod tests {
     use super::*;
     use crate::sqlite::SqliteStore;
     use loopflow_model::comment::{TaskComment, TaskCommentAuthor};
-    use loopflow_model::contract::{MachineSpend, Remote, SpendCompleteness};
+    use loopflow_model::contract::{MachineSpend, SpendCompleteness};
     use loopflow_model::durable::{MachineId, TaskId};
     use loopflow_model::plan::PlanField;
     use serde_json::{json, Value};
@@ -233,7 +403,7 @@ mod tests {
             .unwrap();
         let traced = statements(&store, || {
             assert_no_empty_writes(&store, || {
-                let tree = store.planning_tree().unwrap();
+                let tree = store.planning_tree(None, None, false).unwrap();
                 assert_eq!(tree.works[0].id, WorkId::personal_root());
                 assert_eq!(tree.works[1].id, repo);
                 assert!(tree.revisions.0.contains_key("planning"));
@@ -264,10 +434,90 @@ mod tests {
         id
     }
 
+    #[test]
+    fn scoped_tree_and_detail_share_direct_modalities_and_lifecycle() {
+        use crate::query_plans::{growing_scans, statements};
+
+        let (_home, store, repo) = fixture();
+        let area = create(&store, &repo, "area", None);
+        let later = create(&store, &area, "later", None);
+        let leaf = create(&store, &area, "leaf", None);
+        let ended = create(&store, &area, "ended", None);
+        let descendant = create(&store, &ended, "descendant", None);
+        {
+            let conn = store.conn.lock().unwrap();
+            conn.execute("UPDATE tasks SET planning_rank=2 WHERE id=?1", [&later])
+                .unwrap();
+            conn.execute("UPDATE tasks SET abandoned_at=7 WHERE id=?1", [&ended])
+                .unwrap();
+            // A released writer can still leave multiple active links in one modality.
+            conn.execute(
+                "INSERT INTO work_links(id,repo_id,work_id,domain,provider,external_kind,external_id,
+                                        external_identifier,created_at,updated_at)
+                 VALUES('link_new',?1,?2,'tracker','linear','issue','new','LOO-12',4,4),
+                       ('link_old',?1,?2,'tracker','asana','task','old',NULL,3,3),
+                       ('link_doc',?1,?2,'docs','notion','page','guide',NULL,2,2),
+                       ('link_chat',?1,?3,'chat','slack','thread','chat',NULL,1,1)",
+                params![repo, leaf, area],
+            ).unwrap();
+        }
+        let task = TaskId::from_raw(leaf.as_str());
+        let mut claimant = crate::test_fixture::ownership(&store, store.task_scope(&task).unwrap());
+        claimant.person.name = Some("Maya".into());
+        assert!(store
+            .claim_task_prepared(&task, &claimant)
+            .unwrap()
+            .flatten()
+            .is_some());
+
+        let traced = statements(&store, || {
+            let tree = store.planning_tree(Some(&area), Some(1), false).unwrap();
+            assert_eq!(
+                tree.works.iter().map(|work| &work.id).collect::<Vec<_>>(),
+                [&area, &leaf, &later],
+            );
+            let work = &tree.works[1];
+            assert_eq!(
+                work.tracker.as_ref().unwrap().identifier.as_deref(),
+                Some("LOO-12")
+            );
+            assert_eq!(work.doc.as_ref().unwrap().external_id, "guide");
+            assert_eq!(work.owner.as_ref().unwrap().person.as_deref(), Some("Maya"));
+            assert!(work.chat.is_none());
+            let detail = work_detail(&store.path().unwrap(), REPO, None, leaf.as_str())
+                .unwrap()
+                .unwrap();
+            assert_eq!(&detail.work, work);
+            let conn = store.conn.lock().unwrap();
+            let (lineage, _) = work_lineage(&conn, &leaf).unwrap();
+            assert_eq!(lineage.last(), Some(work));
+        });
+        let scans = growing_scans(&store, &traced);
+        assert!(scans.is_empty(), "{}", scans.join("\n"));
+
+        let included = store.planning_tree(Some(&area), None, true).unwrap();
+        let ended_work = included.works.iter().find(|work| work.id == ended).unwrap();
+        assert_eq!(
+            ended_work.ended,
+            Some(WorkEnd {
+                at: UnixSeconds(7),
+                reason: WorkEndReason::Abandoned
+            })
+        );
+        assert!(included.works.iter().any(|work| work.id == descendant));
+        let pruned = store.planning_tree(Some(&area), None, false).unwrap();
+        assert!(!pruned.works.iter().any(|work| work.id == descendant));
+        let explicit = store.planning_tree(Some(&ended), None, false).unwrap();
+        assert_eq!(explicit.works.as_slice(), std::slice::from_ref(ended_work));
+        let root_only = store.planning_tree(Some(&area), Some(0), true).unwrap();
+        assert_eq!(root_only.works.len(), 1);
+    }
+
     fn spend(detail: &WorkDetail) -> &MachineSpend {
-        let [Remote::Live { value }] = detail.spend.machines.as_slice() else {
+        let [value] = detail.spend.machines.as_slice() else {
             panic!("one answering Machine");
         };
+        assert_eq!(value.synced_at, None);
         value
     }
 
@@ -342,20 +592,17 @@ mod tests {
         );
         assert_eq!(detail.lineage[0].title, "My Work");
         assert_eq!(detail.lineage[0].parent_id, None);
-        assert_eq!(detail.lineage[0].repository_id, None);
+        assert_eq!(detail.lineage[0].repository, None);
         assert_eq!(detail.lineage[1].parent_id.as_ref(), Some(&personal));
         assert_eq!(detail.lineage[2].parent_id.as_ref(), Some(&org));
-        assert_eq!(detail.lineage[2].remote_url.as_deref(), Some(remote));
         assert_eq!(
-            detail
-                .lineage
-                .get(2)
-                .unwrap()
-                .repository_id
+            detail.lineage[2]
+                .repository
                 .as_ref()
                 .unwrap()
-                .as_str(),
-            root.as_str()
+                .remote_url
+                .as_deref(),
+            Some(remote)
         );
         assert_eq!(detail.lineage.last(), Some(&detail.work));
         assert_eq!(
@@ -377,12 +624,14 @@ mod tests {
                 Setting {
                     work_id: area,
                     key: "agent".into(),
-                    value: Some(json!("codex"))
+                    value: ConfigValue::Set {
+                        value: json!("codex")
+                    }
                 },
                 Setting {
                     work_id: leaf,
                     key: "agent".into(),
-                    value: None
+                    value: ConfigValue::Cleared
                 },
             ]
         );
@@ -397,10 +646,13 @@ mod tests {
         );
         let measured = spend(&detail);
         assert_eq!(measured.completeness, SpendCompleteness::Partial);
-        assert_eq!(measured.input_tokens, Some(24));
-        assert_eq!(measured.output_tokens, Some(5));
-        assert_eq!(measured.cost_usd, Some(0.25));
-        assert_eq!(measured.cost_usd, store.work_cost(&detail.work.id).unwrap());
+        assert_eq!(measured.usage.input_tokens, Some(24));
+        assert_eq!(measured.usage.output_tokens, Some(5));
+        assert_eq!(measured.usage.cost_usd, Some(0.25));
+        assert_eq!(
+            measured.usage.cost_usd,
+            store.work_cost(&detail.work.id).unwrap()
+        );
         let sibling = work_detail(&path, REPO, None, sibling.as_str())
             .unwrap()
             .unwrap();
@@ -425,9 +677,9 @@ mod tests {
             .unwrap();
         assert_eq!(detail.work.id, root);
         assert_eq!(spend(&detail).completeness, SpendCompleteness::Unavailable);
-        assert_eq!(spend(&detail).input_tokens, None);
-        assert_eq!(spend(&detail).output_tokens, None);
-        assert_eq!(spend(&detail).cost_usd, None);
+        assert_eq!(spend(&detail).usage.input_tokens, None);
+        assert_eq!(spend(&detail).usage.output_tokens, None);
+        assert_eq!(spend(&detail).usage.cost_usd, None);
         held.rollback().unwrap();
     }
 
@@ -465,16 +717,15 @@ mod tests {
             .collect::<rusqlite::Result<Vec<_>>>()
             .unwrap();
         assert!(
-            plan.iter().any(
-                |line| line.contains("SEARCH history.turns USING INDEX turns_work")
-                    || line.contains("SEARCH turns USING INDEX turns_work")
-            ),
+            plan.iter().any(|line| {
+                line.starts_with("SEARCH ") && line.contains(" USING INDEX turns_work ")
+            }),
             "{plan:?}"
         );
         let detail = work_detail(&path, REPO, None, root.as_str())
             .unwrap()
             .unwrap();
-        assert_eq!(spend(&detail).input_tokens, Some(12));
-        assert_eq!(spend(&detail).cost_usd, None);
+        assert_eq!(spend(&detail).usage.input_tokens, Some(12));
+        assert_eq!(spend(&detail).usage.cost_usd, None);
     }
 }

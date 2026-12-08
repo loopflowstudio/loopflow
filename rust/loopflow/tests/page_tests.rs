@@ -305,6 +305,125 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
 }
 
 #[test]
+fn page_build_compiles_map_with_live_file_panels() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    let source = r#"<h1>Architecture</h1>
+<lf-map>
+  <lf-node key="work" title="Work">Contract</lf-node>
+  <lf-node key="session" title="Session">Continuity</lf-node>
+  <lf-node key="run" title="Run">Execution</lf-node>
+  <lf-node key="config" title="Config">Settings</lf-node>
+  <lf-lens key="core" label="Core → Out">
+    <lf-tier>work session</lf-tier>
+    <lf-tier>run config</lf-tier>
+  </lf-lens>
+  <lf-lens key="ux" label="Experience → In">
+    <lf-tier>run config</lf-tier>
+    <lf-tier>work session</lf-tier>
+  </lf-lens>
+  <lf-edge from="work" to="config"/>
+</lf-map>
+<button data-show="lens:ux node:work">Open contract in experience lens</button>
+<section data-panel="node:work"><lf-file path="work.rs" lines="1-1"/></section>
+<section data-panel="node:session">Session</section>
+<section data-panel="node:run">Run</section>
+<section data-panel="node:config">Config</section>"#;
+    fs::write(repo.path().join("work.rs"), "pub struct Work;\n").unwrap();
+    let build = |source: &str| {
+        let path = "architecture.page.html";
+        fs::write(repo.path().join(path), source).unwrap();
+        lf_cmd(repo.path(), home.path())
+            .args(["page", "build", path, "--base", "HEAD"])
+            .output()
+            .unwrap()
+    };
+
+    let result = build(source);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let html = fs::read_to_string(repo.path().join("architecture.html")).unwrap();
+    for expected in [
+        "data-panel=\"lens:core\"",
+        "data-panel=\"lens:ux\"",
+        "data-show=\"node:work\"",
+        "data-lf-edges=",
+        "pub struct Work;",
+    ] {
+        assert!(html.contains(expected), "compiled page omitted {expected}");
+    }
+
+    let crossed = source.replace(
+        "</lf-map>",
+        "  <lf-edge from=\"session\" to=\"run\"/>\n</lf-map>",
+    );
+    let result = build(&crossed);
+    assert!(!result.status.success());
+    let error = String::from_utf8_lossy(&result.stderr);
+    assert!(error.contains("work → config (line 15) crosses session → run (line 16) in lens \"core\". Reorder tier 2"), "{error}");
+
+    let dangling = source.replace("data-panel=\"node:run\"", "id=\"run\"");
+    let result = build(&dangling);
+    assert!(!result.status.success());
+    let error = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        error.contains("line 5: <lf-node> data-show targets missing data-panel=\"node:run\""),
+        "{error}"
+    );
+}
+
+#[test]
+fn page_build_checks_component_focus_bindings_at_original_source_lines() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    let component = repo.path().join(".lf/components/pane");
+    fs::create_dir_all(&component).unwrap();
+    let template = component.join("template.html");
+    let source = r#"<h1>Architecture</h1>
+<lf-component name="pane" key="node:work">
+  <slot name="unused"><button data-show="node:discarded">Discarded</button></slot>
+  <button data-show="node:work">Show contract</button>
+</lf-component>"#;
+    fs::write(repo.path().join("architecture.page.html"), source).unwrap();
+    let build = |template_text| {
+        fs::write(&template, template_text).unwrap();
+        lf_cmd(repo.path(), home.path())
+            .args(["page", "build", "architecture.page.html", "--base", "HEAD"])
+            .output()
+            .unwrap()
+    };
+
+    let result = build("<section data-panel=\"{{key}}\"><slot></slot></section>");
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let html = fs::read_to_string(repo.path().join("architecture.html")).unwrap();
+    assert!(html.contains(r#"<section data-panel="node:work">"#));
+    assert!(!html.contains("node:discarded"));
+
+    let result = build("<article>\n<div>\n<slot></slot>\n</div>\n</article>");
+    assert!(!result.status.success());
+    let error = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        error.contains(r#"line 4: <button> data-show targets missing data-panel="node:work""#),
+        "{error}"
+    );
+
+    let result = build("<section data-panel=\"{{key}}\">\n<section data-panel=\"node:orphan\">\n<slot></slot></section>\n</section>");
+    assert!(!result.status.success());
+    let error = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        error.contains(r#"line 2: <section> unreachable data-panel="node:orphan""#),
+        "{error}"
+    );
+}
+
+#[test]
 fn page_build_expands_diffs_components_data_lf_and_rejects_broken_references() {
     let repo = TestRepo::new();
     let home = tempfile::tempdir_in("/tmp").unwrap();

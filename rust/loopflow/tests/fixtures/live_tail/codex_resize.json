@@ -1,0 +1,126 @@
+{
+  "before_resize": {
+    "ms": 10499,
+    "size": [
+      34,
+      100
+    ],
+    "rows": [
+      "› Give three sentences of commentary starting with 'A sundial uses a shadow'. Then call your shell",
+      "  tool to pause for nine seconds using the system sleep executable. After it returns say 'Shadow",
+      "  timekeeper ready'.",
+      "",
+      "",
+      "• A sundial uses a shadow to show the time. The shadow moves across the dial as Earth turns. Its",
+      "  position against the hour lines gives the local solar time.",
+      "",
+      "    ▸ Running /bin/sleep 9",
+      "",
+      "",
+      "",
+      "",
+      "◦ Working (3s • esc to interrupt) · 1 background terminal running · /ps to view · /stop to close",
+      "",
+      "",
+      "› Ask Codex to do anything",
+      "",
+      "  GPT-6.2-Astra high · [checkout] · Explain sundial timing",
+      "  ← for agents · ? for shortcuts"
+    ]
+  },
+  "resized": {
+    "ms": 10589,
+    "size": [
+      34,
+      63
+    ],
+    "rows": [
+      "› Give three sentences of commentary starting with 'A sundial u",
+      "  tool to pause for nine seconds using the system sleep executa",
+      "  timekeeper ready'.",
+      "",
+      "",
+      "• A sundial uses a shadow to show the time. The shadow moves ac",
+      "  position against the hour lines gives the local solar time.",
+      "",
+      "    ▸ Running /bin/sleep 9",
+      "",
+      "",
+      "",
+      "",
+      "◦ Working (3s • esc to interrupt) · 1 background terminal runni",
+      "",
+      "",
+      "› Ask Codex to do anything",
+      "",
+      "  GPT-6.2-Astra high · [checkout]/cali",
+      "  ← for agents · ? for shortcuts"
+    ]
+  },
+  "cleared": {
+    "ms": 12557,
+    "size": [
+      34,
+      63
+    ],
+    "rows": []
+  },
+  "repaint": {
+    "ms": 12647,
+    "size": [
+      34,
+      63
+    ],
+    "rows": [
+      "› Give three sentences of commentary starting with 'A sundial",
+      "  uses a shadow'. Then call your shell tool to pause for nine",
+      "  seconds using the system sleep executable. After it returns",
+      "  say 'Shadow timekeeper ready'.",
+      "",
+      "",
+      "• A sundial uses a shadow to show the time. The shadow moves",
+      "  across the dial as Earth turns. Its position against the hour",
+      "  lines gives the local solar time.",
+      "",
+      "    ▸ Running /bin/sleep 9",
+      "",
+      "• Working (5s • esc to interrupt) · 1 background terminal runn…",
+      "",
+      "",
+      "› Ask Codex to do anything",
+      "",
+      "  GPT-6.2-Astra high · [checkout]/",
+      "  calibration · Explain sundial timing",
+      "  ← for agents · ? for shortcuts"
+    ]
+  },
+  "later": {
+    "ms": 19413,
+    "size": [
+      34,
+      63
+    ],
+    "rows": [
+      "› Give three sentences of commentary starting with 'A sundial",
+      "  uses a shadow'. Then call your shell tool to pause for nine",
+      "  seconds using the system sleep executable. After it returns",
+      "  say 'Shadow timekeeper ready'.",
+      "",
+      "",
+      "• A sundial uses a shadow to show the time. The shadow moves",
+      "  across the dial as Earth turns. Its position against the hour",
+      "  lines gives the local solar time.",
+      "    ▸ Ran /bin/sleep 9",
+      "",
+      "",
+      "• Working (12s • esc to interrupt)",
+      "",
+      "",
+      "› Ask Codex to do anything",
+      "",
+      "  GPT-6.2-Astra high · [checkout]/",
+      "  calibration · Explain sundial timing",
+      "  ← for agents · ? for shortcuts"
+    ]
+  }
+}

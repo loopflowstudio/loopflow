@@ -31,6 +31,7 @@ pub mod primary;
 pub use primary::ensure_scope_worktree;
 pub mod provider_conversation;
 mod setup;
+pub mod switch;
 
 /// Launch exclusion is process state beside the Machine, not a Session record.
 const LAUNCH_LOCK_DIRECTORY: &str = "human-sessions";
@@ -886,7 +887,8 @@ pub async fn list(
     }
     let now = time::OffsetDateTime::now_utc().unix_timestamp();
     let mut sessions = Vec::new();
-    for summary in store.session_summaries(&selection, now).await? {
+    for mut summary in store.session_summaries(&selection, now).await? {
+        switch::project_pending_agent(&store.sqlite, &mut summary)?;
         if on.as_ref().is_some_and(|agent| !runs_on(agent, &summary)) {
             continue;
         }
@@ -951,18 +953,18 @@ fn graph_occurrence(
 /// open raw conversation whose provider ID it is. `None` once it is gone.
 pub fn listed(store: &SharedStore, id: &str) -> Result<Option<SessionRecord>> {
     let now = time::OffsetDateTime::now_utc().unix_timestamp();
-    let Some(mut session) = session_projection::session_summary(&store.sqlite, id, now)?
-        .map(|session| summary_surface(&session, ending_here(&store.sqlite, &session, now)))
-    else {
+    let Some(mut summary) = session_projection::session_summary(&store.sqlite, id, now)? else {
         return Ok(turns::raw(&store.sqlite, None)?
             .into_iter()
             .find(|raw| raw.id.as_str() == id));
     };
+    switch::project_pending_agent(&store.sqlite, &mut summary)?;
+    let mut session = summary_surface(&summary, ending_here(&store.sqlite, &summary, now));
     turns::read(&store.sqlite, std::slice::from_mut(&mut session))?;
     Ok(Some(session))
 }
 
-/// Whether `session` ran on the `--on` harness, and on its model when one is named.
+/// Whether `session` uses the `--on` harness, and its model when one is named.
 fn runs_on(on: &crate::config::Agent, session: &crate::session::SessionSummary) -> bool {
     session.provider.as_deref() == Some(on.harness.as_str())
         && (on.model.is_none() || on.model == session.model)
@@ -1224,6 +1226,7 @@ pub async fn open(
     drop(progress);
     // Another harness starts a new thread from the log.
     if intent == NewThread {
+        switch::pending_input_agent(&store.sqlite, &session.id)?;
         drop(launch_lock);
         let (_, launch) = new_thread(
             store,
@@ -1428,9 +1431,13 @@ pub(crate) fn ended_at(store: &SqliteStore, session: &LfSession) -> Result<Optio
         loopflow_storage::rows::now_unix(),
     )?
     .ok_or_else(|| session_not_found(&session.id))?;
-    Ok(summary
+    Ok(recorded_end(&summary))
+}
+
+pub(crate) fn recorded_end(summary: &crate::session::SessionSummary) -> Option<i64> {
+    summary
         .completed_at
-        .or_else(|| summary.agent_end.map(|end| end.at)))
+        .or_else(|| summary.agent_end.as_ref().map(|end| end.at))
 }
 
 /// What a headless Session is called: a worker runs a Graph step, a batch
@@ -1506,7 +1513,7 @@ pub fn restart_provider(store: &SqliteStore, session: &LfSession) -> Result<()> 
         request: uuid::Uuid::new_v4().to_string(),
         rows: 0,
         cols: 0,
-        task: None,
+        work: None,
         machine: None,
         settings: None,
         placement: None,
@@ -1569,8 +1576,9 @@ async fn open_waiting_locked(
                 departure_here(),
             )?;
             crate::agent_input_timing::record("native_resume_selected", &session.id);
-            crate::harness::native_session::resume_session(
-                session.input_key()?,
+            crate::harness::native_session::resume_recorded_session(
+                &store.sqlite,
+                &session,
                 thread.as_ref(),
                 Some(launch_lock),
                 kind,
@@ -1593,6 +1601,7 @@ async fn prepare_input(
     env: Option<&BTreeMap<String, String>>,
     progress: &(dyn Fn(String) + Sync),
 ) -> Result<SessionInput> {
+    let session = switch::prepare_pending_input(store, session).await?;
     // A provider's native thread belongs to its harness.
     if session.captured.is_none() || handoff_agent(&session).is_some() {
         return Ok(SessionInput::Fresh(append_input(store, session).await?));
@@ -1670,6 +1679,7 @@ pub async fn prepare_held_input(
     let summary = current_summary(store, &session.id)?;
     let intent = invocation_intent(&session, &summary, false, false);
     if intent == NewThread {
+        switch::pending_input_agent(&store.sqlite, &session.id)?;
         let request = uuid::Uuid::new_v4().to_string();
         let identity = crate::engine::creation::identity(
             "session.new",
@@ -1707,7 +1717,7 @@ pub fn handoff_agent(session: &LfSession) -> Option<String> {
     }
 }
 
-fn switch_agent(session: &mut LfSession, agent: &str) {
+fn set_input_agent(session: &mut LfSession, agent: &str) {
     let (provider, model) = crate::config::parse_agent(agent);
     session.provider = Some(provider);
     session.model = model;
@@ -1810,7 +1820,7 @@ async fn create_thread(
     )?;
     let mut next = session;
     if let Some(agent) = agent {
-        switch_agent(&mut next, agent);
+        set_input_agent(&mut next, agent);
     }
     // The skill ran in the earlier conversation and is in its log. The
     // continuation is stored so a relaunch after a failed start still carries it.
@@ -1874,7 +1884,7 @@ pub async fn append_input(store: &SharedStore, mut next: LfSession) -> Result<Lf
         next.provider = Some(agent.harness.as_str().to_owned());
         next.model = agent.model;
     } else if let Some(agent) = handoff_agent(&next) {
-        switch_agent(&mut next, &agent);
+        set_input_agent(&mut next, &agent);
     }
     next.artifact_key = Some(crate::session_record::new_artifact_key());
     next.input_published = false;
@@ -1920,8 +1930,7 @@ pub(crate) fn viewed_summary(
 }
 
 /// One Session as `session.get` serves it: who it is, where it works, its
-/// current provider thread, who watches it here, and its reported usage.
-/// Routing and fallback are not recorded, so they stay null.
+/// current provider thread, linked Run step, recorded end, viewers and usage.
 pub fn session_get(
     store: &SqliteStore,
     id: &str,
@@ -1933,12 +1942,16 @@ pub fn session_get(
     };
     let root = crate::git::worktree_root(&summary.cwd).unwrap_or_else(|_| summary.cwd.clone());
     let workspace_id = store.workspace_at(&root)?.map(|workspace| workspace.id);
+    let (run_id, run_step_id) = store
+        .session_run_step(&summary.id)?
+        .map(|(run, step)| (Some(run), Some(step)))
+        .unwrap_or_default();
     let viewers = terminals
         .map(|registry| registry.viewers(&summary.id))
         .transpose()?
         .flatten();
     Ok(Some(loopflow_model::contract::Session {
-        presence: loopflow_model::contract::SessionStatus {
+        status: loopflow_model::contract::SessionStatus {
             id: summary.id.clone(),
             title: summary.title.clone(),
             state: session_state(&summary),
@@ -1946,6 +1959,9 @@ pub fn session_get(
         },
         work_id: session_work_id(summary.task_id.as_ref(), summary.wave_id.as_ref()),
         workspace_id,
+        run_id,
+        run_step_id,
+        ended_at: recorded_end(&summary).map(loopflow_model::contract::UnixSeconds),
         interactive: summary.interactive,
         agent_session_id: store.session_thread(&summary.id)?,
         routed_agent: summary.routed_agent,

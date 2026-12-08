@@ -17,10 +17,11 @@ use loopflow_model::id::TerminalId;
 
 use super::held::Source;
 use super::input::{self, PendingInput};
+use super::live_tail::{ScreenObserver, ScreenSender};
 use super::registry::{CycleReadiness, ProviderReceipt, StoreWork};
 use super::wire::{CloseReason, Event, Incoming, Reply, Request, Tag};
 use super::{
-    close_viewers, deliver, dimensions, end_viewers, lifetime, native, output, place_events,
+    close_viewers, dimensions, end_viewers, lifetime, native, output, place_events,
     provider_exit_code, publish_reports, snapshot, viewer_hold, Settling, Sizing, Span, Viewer,
     HEARTBEAT_TIMEOUT, LIMIT,
 };
@@ -51,8 +52,10 @@ pub(super) struct Hosted {
     writer: Option<String>,
     sizing: Sizing,
     size: (u16, u16),
+    grid_revision: u64,
     pending_input: PendingInput,
-    output: output::Output,
+    output: Box<output::Output>,
+    screen: Option<ScreenObserver>,
     exit: Option<(u8, Instant)>,
     client: Option<native::NativeClient>,
     announced: bool,
@@ -74,10 +77,10 @@ pub(super) struct Hosted {
     title: crate::terminal_title::OutputTitle,
     /// The Program Status viewers were last sent.
     reported_status: Option<loopflow_model::program_status::Records>,
-    /// A taken-up terminal's output through this PTY position is replayed
-    /// from the ring: its queries were answered when it was printed, or
-    /// went unanswered while no server ran. Nothing answers them now.
-    replayed_through: u64,
+    /// Rebuild an adopted screen through this PTY position before admitting
+    /// viewers. Queries through this position have already had their chance.
+    replayed_through: Option<u64>,
+    redraw: bool,
     /// Editing input that arrived after the last turn boundary.
     draft: Option<Instant>,
 }
@@ -123,8 +126,10 @@ impl Hosted {
             writer: None,
             sizing: Sizing::default(),
             size: (24, 80),
+            grid_revision: 0,
             pending_input: PendingInput::default(),
-            output: output::Output::new(true)?,
+            output: Box::new(output::Output::new()),
+            screen: None,
             exit: None,
             client: None,
             announced: false,
@@ -141,7 +146,8 @@ impl Hosted {
             directory,
             title,
             reported_status: None,
-            replayed_through: 0,
+            replayed_through: None,
+            redraw: false,
             draft: None,
             id,
         };
@@ -152,11 +158,21 @@ impl Hosted {
     /// Take up a terminal already running at `rows` by `cols` whose output
     /// through PTY position `through` is replayed from its ring: the screen is
     /// built at the size its program last drew for.
-    pub fn take_up(&mut self, rows: u16, cols: u16, through: u64) -> Result<()> {
+    pub fn take_up(&mut self, rows: u16, cols: u16, start: u64, through: u64) {
         self.size = dimensions(rows, cols);
-        self.output.resize(self.size.0, self.size.1)?;
-        self.replayed_through = through;
-        Ok(())
+        self.output.terminal.resize(self.size.0);
+        if start != 0 {
+            self.output.terminal.restart_at_gap();
+        }
+        self.replayed_through = (start < through).then_some(through);
+    }
+
+    pub fn replaying(&self) -> bool {
+        self.replayed_through.is_some()
+    }
+
+    pub fn take_redraw(&mut self) -> bool {
+        std::mem::take(&mut self.redraw)
     }
 
     /// Reload the receipts when taking up a terminal or replacing its child.
@@ -183,14 +199,45 @@ impl Hosted {
         self.size
     }
 
+    pub fn observe_screen(&mut self, sender: ScreenSender, child: &Source) {
+        self.screen = Some(ScreenObserver::new(
+            sender,
+            self.size,
+            &self.output.terminal,
+        ));
+        self.publish_screen(child);
+    }
+
+    pub fn stop_observing_screen(&mut self) {
+        if let Some(mut screen) = self.screen.take() {
+            screen.clear();
+        }
+    }
+
+    fn publish_screen(&mut self, child: &Source) {
+        if let Some(screen) = &mut self.screen {
+            if self.exit.is_some() || child.drained() {
+                screen.clear();
+            } else if self.replayed_through.is_none() {
+                screen.publish(
+                    &self.id,
+                    self.size,
+                    self.grid_revision,
+                    self.output.terminal.at_ground(),
+                    Instant::now(),
+                );
+            }
+        }
+    }
+
     /// A connection that may become a viewer or carry the execution's requests.
     pub fn admit(&mut self, socket: UnixStream) {
         self.viewers.push(Viewer::new(socket));
     }
 
-    /// The Program Status the execution's output reported, once it has a screen.
-    pub fn program_status(&self) -> Option<&loopflow_model::program_status::Records> {
-        self.output.program_status()
+    /// The Program Status the execution has reported.
+    pub fn program_status(&self) -> &loopflow_model::program_status::Records {
+        self.output.terminal.program_status()
     }
 
     pub fn reset_draft(&mut self, at: Instant) {
@@ -277,7 +324,7 @@ impl Hosted {
                                     "Provider input is busy"
                                 );
                                 if input::keys(&typed).next().is_some() {
-                                    output.acknowledge_results();
+                                    output.terminal.acknowledge_results();
                                 }
                                 if input::edits_prompt(&typed) {
                                     *draft = Some(Instant::now());
@@ -301,11 +348,7 @@ impl Hosted {
                                 if focused {
                                     sizing.touch(viewer);
                                 }
-                                if sizing.held_by(viewer)
-                                    && output
-                                        .terminal()
-                                        .is_some_and(|terminal| terminal.focus_reporting())
-                                {
+                                if sizing.held_by(viewer) && output.terminal.focus_reporting() {
                                     let report: &[u8] = if focused { b"\x1b[I" } else { b"\x1b[O" };
                                     let _ = pending_input.push(report);
                                 }
@@ -388,11 +431,18 @@ impl Hosted {
         let theme = owner
             .filter(|_| owner_change || theme_change || !attaching.is_empty())
             .and_then(|viewer| viewer.theme.clone());
+        let resized = new_size.is_some_and(|size| size != self.size);
         if let Some((rows, cols)) = new_size {
+            if resized {
+                self.grid_revision += 1;
+                if let Some(screen) = &mut self.screen {
+                    screen.resize(rows, cols);
+                }
+            }
             self.size = (rows, cols);
-            child.resize(rows, cols);
-            self.output.resize(rows, cols)?;
+            self.output.terminal.resize(rows);
         }
+        let mut continuing_owner = false;
         for viewer in self.viewers.iter_mut().filter(|viewer| viewer.attached) {
             // Fresh streams and ownership changes share the same appearance.
             let fresh = attaching.contains(&viewer.id);
@@ -404,7 +454,9 @@ impl Hosted {
                 if let (Some(from), Some(_)) = (from, &viewer.catch_up) {
                     viewer.position = from;
                     viewer.catching_up = true;
+                    continuing_owner |= self.sizing.held_by(viewer);
                 } else {
+                    self.redraw |= !resized && self.output.terminal.history_truncated();
                     // Select the new owner's dimensions before painting its first
                     // screen, without waiting for a provider redraw.
                     paint(&self.output, child, viewer)?;
@@ -434,11 +486,9 @@ impl Hosted {
                 });
             }
             if fresh {
-                if let Some(status) = self.output.program_status() {
-                    viewer.event(Event::ProgramStatus {
-                        status: status.clone(),
-                    });
-                }
+                viewer.event(Event::ProgramStatus {
+                    status: self.output.terminal.program_status().clone(),
+                });
                 if let Some(client) = &self.client {
                     viewer.event(Event::Return {
                         detach: client.detach.clone(),
@@ -449,6 +499,11 @@ impl Hosted {
                         viewer.event(Event::ChildExited { code });
                     }
                 }
+            }
+        }
+        if let Some((rows, cols)) = new_size {
+            if resized || !continuing_owner {
+                child.resize(rows, cols);
             }
         }
         // The view that sizes the terminal answers the agent's queries. While
@@ -463,36 +518,37 @@ impl Hosted {
             self.output.title(&name);
         }
         child.forward(&mut self.pending_input);
+        let mut at = child.position();
         let chunks = child.read(16);
         if child.pid() != child_pid {
             self.read_provider();
         }
         for chunk in chunks {
-            let answering = answering && chunk.end > self.replayed_through;
-            let pty = Span::Pty {
-                start: chunk.end - chunk.bytes.len() as u64,
-                end: chunk.end,
-            };
-            let aside = Span::Aside {
-                through: Some(chunk.end),
-            };
-            let (ready, span) = match self.client.as_mut() {
-                Some(client) => {
-                    // A native client that changed the output sends lf's text.
-                    let ready = client.accept(chunk.raw, &chunk.bytes);
-                    let span = if ready == chunk.bytes { pty } else { aside };
-                    (ready, span)
-                }
-                None => (chunk.bytes, pty),
-            };
-            self.deliver(1, &ready, answering, span);
+            let start = chunk.end - chunk.bytes.len() as u64;
+            self.check_gap(at, start);
+            at = chunk.end;
+            let replayed = self.replayed_through.unwrap_or(0).saturating_sub(start);
+            let split = replayed.min(chunk.bytes.len() as u64) as usize;
+            let (history, live) = chunk.bytes.split_at(split);
+            self.deliver_chunk(start, chunk.raw, history, false);
+            self.deliver_chunk(start + split as u64, chunk.raw, live, answering);
         }
-        self.catch_up(child)?;
+        self.check_gap(at, child.position());
+        self.catch_up(child, resized)?;
         // After the reads: a provider that prints once and waits wakes nothing further.
         publish_reports(&mut self.output, &mut self.viewers);
         place_events(&self.output, &mut self.viewers, self.announced);
         if let Some(held) = self.client.as_mut().map(native::NativeClient::expire) {
-            self.deliver(1, &held, answering, Span::Aside { through: None });
+            self.deliver(
+                &held,
+                answering && !self.replaying(),
+                Span::Aside { through: None },
+            );
+        }
+        // A detached program can stop printing while it waits for a reply.
+        // Open its input connection before polling for more holder output.
+        if !self.pending_input.is_empty() {
+            child.forward(&mut self.pending_input);
         }
         // The holder reports the provider exit.
         let status = child.exited().map(|ended| ended.status());
@@ -535,10 +591,23 @@ impl Hosted {
                 // A launch that died before reporting its client's end.
                 if let Some(held) = self.client.take().map(native::NativeClient::release) {
                     remove_kept(&self.directory.join(NATIVE_CLIENT));
-                    self.deliver(1, &held, answering, Span::Aside { through: None });
+                    self.deliver(&held, answering, Span::Aside { through: None });
                 }
                 self.exit = Some((provider_exit_code(status), Instant::now()));
             }
+        }
+        // A native client can still release reconstructed output after the
+        // holder read reaches the watermark. Include it in the snapshot too.
+        if self.replayed_through.is_some_and(|through| {
+            child.drained()
+                || (child.position() >= through
+                    && self
+                        .client
+                        .as_ref()
+                        .and_then(native::NativeClient::expires_at)
+                        .is_none())
+        }) {
+            self.replayed_through = None;
         }
         let delivered = self.settling.as_mut().and_then(|settling| {
             let settled = settling.poll()?;
@@ -552,7 +621,6 @@ impl Hosted {
             remove_kept(&self.directory.join(EXIT_RECORD));
             for line in &settled.lines {
                 self.deliver(
-                    1,
                     format!("\r\n{line}\r\n").as_bytes(),
                     answering,
                     Span::Aside { through: None },
@@ -575,16 +643,15 @@ impl Hosted {
             self.exit = Some((settled.code, Instant::now()));
         }
         // Include held native output and exit reports before announcing the end.
-        if self.output.ready() && self.output.program_status() != self.reported_status.as_ref() {
-            self.reported_status = self.output.program_status().cloned();
-            if let Some(status) = &self.reported_status {
-                for viewer in self.viewers.iter_mut().filter(|viewer| viewer.attached) {
-                    viewer.event(Event::ProgramStatus {
-                        status: status.clone(),
-                    });
-                }
-                place_events(&self.output, &mut self.viewers, self.announced);
+        let status = self.output.terminal.program_status();
+        if self.output.terminal.at_ground() && self.reported_status.as_ref() != Some(status) {
+            self.reported_status = Some(status.clone());
+            for viewer in self.viewers.iter_mut().filter(|viewer| viewer.attached) {
+                viewer.event(Event::ProgramStatus {
+                    status: status.clone(),
+                });
             }
+            place_events(&self.output, &mut self.viewers, self.announced);
         }
         if let Some((code, at)) = self.exit {
             if !self.announced && child.drained() && at.elapsed() > Duration::from_millis(50) {
@@ -618,7 +685,6 @@ impl Hosted {
         if let Some((requester, answers, text)) = self.close_notice.take() {
             self.close_reason = CloseReason::Retired;
             self.deliver(
-                1,
                 format!("\r\n{text}\r\n").as_bytes(),
                 answering,
                 Span::Aside { through: None },
@@ -635,16 +701,15 @@ impl Hosted {
             self.leave_on_worker(worker);
             child.retire();
         }
+        self.publish_screen(child);
         Ok(Pass::Continue)
     }
 
     fn leave_on_worker(&self, worker: &mpsc::Sender<StoreWork>) {
-        if let Some(bytes) = snapshot::encode(&self.output) {
-            let _ = worker.send(StoreWork::LeaveSnapshot {
-                terminal: self.id.clone(),
-                bytes,
-            });
-        }
+        let _ = worker.send(StoreWork::LeaveSnapshot {
+            terminal: self.id.clone(),
+            bytes: snapshot::encode(&self.output),
+        });
         let _ = worker.send(StoreWork::ReleaseViewerHold {
             terminal: self.id.clone(),
             previous: self.observed_hold,
@@ -662,22 +727,50 @@ impl Hosted {
         }
     }
 
-    fn deliver(&mut self, stream: u8, bytes: &[u8], answering: bool, span: Span) {
-        deliver(
-            &mut self.output,
-            &mut self.viewers,
-            &mut self.pending_input,
-            stream,
-            bytes,
-            answering,
-            span,
-        );
+    fn deliver(&mut self, bytes: &[u8], answering: bool, span: Span) {
+        if bytes.is_empty() {
+            return;
+        }
+        let replies = self.output.terminal.write(bytes, answering);
+        if let Some(screen) = &mut self.screen {
+            screen.write(bytes);
+        }
+        self.pending_input.push(&replies);
+        let reports = self.output.take_reports();
+        self.viewers.retain_mut(|viewer| {
+            !viewer.current() || viewer.deliver(bytes, span, reports.as_deref()).is_ok()
+        });
+        place_events(&self.output, &mut self.viewers, false);
+    }
+
+    fn deliver_chunk(&mut self, start: u64, raw: bool, bytes: &[u8], answering: bool) {
+        if bytes.is_empty() {
+            return;
+        }
+        let end = start + bytes.len() as u64;
+        if let Some(client) = &mut self.client {
+            let ready = client.accept(raw, bytes);
+            if ready != bytes {
+                let span = Span::Aside { through: Some(end) };
+                // During adoption the client's buffered prefix may predate
+                // this chunk. Only answer queries completed in the new bytes.
+                if answering && self.replaying() {
+                    let (held, new) = ready.split_at(ready.len().saturating_sub(bytes.len()));
+                    self.deliver(held, false, Span::Aside { through: None });
+                    self.deliver(new, true, span);
+                } else {
+                    self.deliver(&ready, answering, span);
+                }
+                return;
+            }
+        }
+        self.deliver(bytes, answering, Span::Pty { start, end });
     }
 
     /// Bring views that continued from a position to the live stream with
     /// PTY bytes from the holder's ring. One that reaches it receives the
     /// current state again; one the ring no longer reaches is painted afresh.
-    fn catch_up(&mut self, child: &Source) -> Result<()> {
+    fn catch_up(&mut self, child: &Source, resized: bool) -> Result<()> {
         let live = child.position();
         for viewer in self.viewers.iter_mut().filter(|v| v.catching_up) {
             let at = viewer.position;
@@ -703,6 +796,7 @@ impl Hosted {
                     Err(error) => {
                         tracing::debug!(%error, viewer = %viewer.id, "view cannot continue from its position; painting it afresh");
                         viewer.catch_up = None;
+                        self.redraw |= !resized && self.output.terminal.history_truncated();
                         paint(&self.output, child, viewer)?;
                         viewer.event(Event::Live);
                         continue;
@@ -719,6 +813,16 @@ impl Hosted {
         Ok(())
     }
 
+    fn check_gap(&mut self, previous: u64, next: u64) {
+        if previous != next {
+            self.output.terminal.restart_at_gap();
+            self.grid_revision += 1;
+            if let Some(screen) = &mut self.screen {
+                screen.reset(self.size);
+            }
+        }
+    }
+
     /// Drain and deliver what a finished native client still held, then its exit line.
     fn finish_client(
         &mut self,
@@ -726,16 +830,20 @@ impl Hosted {
         child: &mut Source,
         answering: bool,
     ) {
+        let mut at = child.position();
         for chunk in child.read(LIMIT / 16384) {
+            self.check_gap(at, chunk.end - chunk.bytes.len() as u64);
+            at = chunk.end;
             let ready = ended.accept(chunk.raw, &chunk.bytes);
             let span = Span::Aside {
                 through: Some(chunk.end),
             };
-            self.deliver(1, &ready, answering, span);
+            self.deliver(&ready, answering, span);
         }
+        self.check_gap(at, child.position());
         let raw = child.is_raw();
         let exit = ended.finish(raw, || child.restore_modes());
-        self.deliver(1, &exit, answering, Span::Aside { through: None });
+        self.deliver(&exit, answering, Span::Aside { through: None });
     }
 
     /// When this execution next needs a pass with no descriptor ready: held
@@ -757,6 +865,11 @@ impl Hosted {
             .chain(Some(Instant::now() + Duration::from_secs(10)))
             .chain(child.retry_at())
             .chain(self.settling.as_ref().and_then(Settling::deadline))
+            .chain(
+                self.screen
+                    .as_ref()
+                    .and_then(|screen| screen.deadline(self.output.terminal.at_ground())),
+            )
             .min()
     }
 
@@ -824,12 +937,7 @@ pub(super) fn remove_kept(file: &std::path::Path) {
 /// Paint `viewer` the retained screen; it then stands at the PTY position
 /// that screen covers.
 fn paint(output: &output::Output, child: &Source, viewer: &mut Viewer) -> Result<()> {
-    if let Some(snapshot) = output.snapshot()? {
-        viewer.stream(Tag::Snapshot, &snapshot)?;
-    }
-    for (stream, bytes) in output.tail() {
-        viewer.stream(Tag::stream(stream), bytes)?;
-    }
+    viewer.stream(Tag::Snapshot, &output.snapshot())?;
     viewer.catching_up = false;
     viewer.place(child.position());
     Ok(())

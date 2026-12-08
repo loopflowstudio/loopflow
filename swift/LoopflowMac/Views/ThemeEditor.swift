@@ -12,12 +12,13 @@ struct ThemeEditor: View {
                 .accessibilityIdentifier("appearance-theme-name")
             if appearance.removingTheme == nil {
                 colors("Surfaces", fields: [
-                    ("Background", \.background), ("Surface", \.surface), ("Muted surface", \.surfaceMuted),
+                    ("Desk", \.desk), ("Background", \.background), ("Surface", \.surface), ("Muted surface", \.surfaceMuted),
                     ("Raised surface", \.surfaceElement), ("Border", \.border), ("Strong border", \.borderStrong),
                     ("Active border", \.borderActive), ("Shadow", \.shadow),
                 ])
                 colors("Text", fields: [
-                    ("Body", \.text), ("Secondary", \.textSecondary), ("Tertiary", \.textTertiary), ("Headings", \.emphasisInk),
+                    ("Body", \.text), ("Secondary", \.textSecondary), ("Tertiary", \.textTertiary),
+                    ("Headings", \.emphasisInk), ("Links", \.linkInk),
                 ])
                 colors("Actions and focus", fields: [
                     ("Button", \.accent), ("Button hover", \.accentHover), ("Button pressed", \.accentPressed),

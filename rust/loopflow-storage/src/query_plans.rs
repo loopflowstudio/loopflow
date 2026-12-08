@@ -13,8 +13,9 @@ use rusqlite::OptionalExtension;
 use super::sqlite::SqliteStore;
 
 /// Tables that grow with every Task, Session, turn, steer or Process.
-const GROWING: [&str; 24] = [
+const GROWING: [&str; 25] = [
     "agent_sessions",
+    "agent_limit_recoveries",
     "processes",
     "run_attempts",
     "run_steps",
@@ -71,15 +72,23 @@ const GROWING: [&str; 24] = [
 /// Run statistics are from the December 6 execution-only replay of 1,023
 /// saved cursors, 4,186 attempts and 33,879 executed steps. The released copy
 /// predates durable breakpoint payloads; the migration test supplies a parked one.
+/// `run_steps_session` counts 29,454 linked steps after applying the Session
+/// backfill to a copy of the December 7 Machine store's Run steps.
 /// Work memory statistics count 271 stored notes on December 6.
+/// December 7's copy had three held Works and no non-null provider wait deadlines.
 const MEASURED: &str = "DELETE FROM sqlite_stat1 WHERE tbl IN (
          'agent_sessions','processes','session_events','session_inputs','tasks','steer_delivered',
          'steer_adapters','projects','waves',
          'repository_plans','steers',
          'task_retirements','task_checkouts','workspaces','task_primary_sessions','task_auto',
          'task_ownership','task_update_readings','session_activity','usage_daily_rollups',
-         'run_attempts','run_steps','runs','work_memories');
+         'run_attempts','run_steps','runs','work_memories','work_local','agent_limit_recoveries');
      INSERT INTO sqlite_stat1(tbl,idx,stat) VALUES
+         ('work_local','work_local','79 1'),
+         ('work_local','work_local_open','79 2'),
+         ('work_local','work_local_paused','3 1'),
+         ('agent_limit_recoveries','sqlite_autoindex_agent_limit_recoveries_1','1446 1'),
+         ('agent_limit_recoveries','agent_limit_recoveries_waiting','0 0'),
          ('run_attempts','run_attempts_carrier','0 0 0 0 0'),
          ('run_attempts','run_attempts_run','4186 1'),
          ('run_attempts','run_attempts_task','3968 5'),
@@ -89,6 +98,7 @@ const MEASURED: &str = "DELETE FROM sqlite_stat1 WHERE tbl IN (
          ('run_steps','run_steps_graph','33879 9 1'),
          ('run_steps','run_steps_open_stops','0 0'),
          ('run_steps','run_steps_run','33879 9 1'),
+         ('run_steps','run_steps_session','29454 1 1'),
          ('run_steps','run_steps_unended','10 1'),
          ('run_steps','sqlite_autoindex_run_steps_1','33879 1'),
          ('run_steps','sqlite_autoindex_run_steps_2','33879 1'),
@@ -553,6 +563,9 @@ mod tests {
             statements(&store, || {
                 store
                     .sessions_for_agent_session(&loopflow_model::id::AgentSessionId::from("thread"))
+                    .unwrap();
+                store
+                    .sessions_of_provider_threads([("codex", "thread")])
                     .unwrap();
                 assert!(matches!(
                     store.resolve_history_input("missing-capture"),

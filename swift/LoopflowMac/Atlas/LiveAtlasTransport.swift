@@ -15,20 +15,12 @@ actor LiveAtlasTransport: AtlasTransport {
         self.runLf = runLf
     }
 
-    nonisolated func observeWorkList() -> AsyncThrowingStream<Reading<WorkList>, any Error> {
-        readings(.workList)
+    nonisolated func observeWorkTree() -> AsyncThrowingStream<Reading<WorkList>, any Error> {
+        readings(.workTree())
     }
 
-    nonisolated func observeFleet() -> AsyncStream<AtlasFleetUpdate> {
-        AsyncStream { continuation in
-            let task = Task {
-                async let state: Void = forward(.machinesState, as: AtlasFleetUpdate.state, to: continuation)
-                async let ready: Void = forward(.machinesReady, as: AtlasFleetUpdate.ready, to: continuation)
-                _ = await (state, ready)
-                continuation.finish()
-            }
-            continuation.onTermination = { _ in task.cancel() }
-        }
+    nonisolated func observeFleet() -> AsyncThrowingStream<Reading<[MachineReading<MachineState>]>, any Error> {
+        readings(.machinesState())
     }
 
     func workDetail(_ work: WorkId) async throws -> WorkDetail {
@@ -36,8 +28,8 @@ actor LiveAtlasTransport: AtlasTransport {
         try await read(.workGet(directory: "/", work: work.rawValue))
     }
 
-    func setWorkOpen(_ work: WorkId, open: Bool, requestID: String) async throws -> Int64? {
-        try await write(.workOpen(directory: "/", work: work, open: open), requestID: requestID).decode()
+    func setWorkOpen(_ work: WorkId, open: Bool, requestID: String) async throws -> WorkExecution {
+        try await write(.workOpen(directory: "/", work: work, watching: open), requestID: requestID).decode()
     }
 
     func reply(_ request: CheckpointReplyRequest, work: WorkId, requestID: String) async throws -> CheckpointReplyResult {
@@ -47,7 +39,7 @@ actor LiveAtlasTransport: AtlasTransport {
     func routing(for work: WorkId) async throws -> [ConfigExplain] {
         let detail = try await workDetail(work)
         let directory: String
-        if let repository = detail.lineage.first(where: \.isRepository)?.repositoryId {
+        if let repository = detail.lineage.first(where: \.isRepository)?.id.rawValue {
             directory = try await repositoryPath(repository)
         } else {
             directory = "/"
@@ -94,30 +86,30 @@ actor LiveAtlasTransport: AtlasTransport {
         return "skill.\(key.dropFirst("agents.".count)).agent"
     }
 
-    func previewSteer(_ target: SteerTarget) async throws -> SteerReaders? {
-        try await operation(.steerPreview(target: target)).decode()
+    func previewSteer(_ target: SteerTarget, on machine: String?) async throws -> SteerReaders? {
+        try await operation(.steerPreview(target: target, machine: machine)).decode()
     }
 
-    func sendSteer(_ body: String, to target: SteerTarget, task: WorkId?,
+    func sendSteer(_ body: String, to target: SteerTarget, task: WorkId?, on machine: String?,
                    delivery: SteerDeliveryMode, requestID: String) async throws -> SteerReceipt {
         let change: ServedWrite
         switch target {
         case .session(let id):
             change = .sessionSteer(directory: "/", session: id, wave: nil, task: task?.rawValue,
-                                   message: body, delivery: delivery)
+                                   message: body, delivery: delivery, machine: machine)
         case .work(let id):
             let detail = try await workDetail(id)
-            guard let repository = detail.lineage.first(where: \.isRepository)?.repositoryId else {
+            guard let repository = detail.lineage.first(where: \.isRepository)?.id.rawValue else {
                 throw AtlasTransportUnavailable(action: "Steering", target: detail.work.title)
             }
             let directory = try await repositoryPath(repository)
             if detail.work.isRepository {
-                change = .sessionSteer(directory: directory, session: nil, wave: nil, task: nil, message: body, delivery: delivery)
+                change = .sessionSteer(directory: directory, session: nil, wave: nil, task: nil, message: body, delivery: delivery, machine: machine)
             } else {
                 let areas: [WaveSnapshot] = try await read(.waveList)
                 if let area = areas.first(where: { $0.id == id.rawValue }) {
                     change = .sessionSteer(directory: directory, session: nil, wave: area.name, task: nil,
-                                           message: body, delivery: delivery)
+                                           message: body, delivery: delivery, machine: machine)
                 } else {
                     guard delivery == .immediate else {
                         throw AtlasTransportUnavailable(action: "After-turn Work steering", target: detail.work.title)
@@ -129,8 +121,8 @@ actor LiveAtlasTransport: AtlasTransport {
         return try await write(change, requestID: requestID).decode()
     }
 
-    nonisolated func observeSteer(_ id: String, task: String?) -> AsyncThrowingStream<Steer, any Error> {
-        let updates: AsyncThrowingStream<Reading<Steer?>, any Error> = readings(.steerGet(steer: id, task: task))
+    nonisolated func observeSteer(_ id: String, on machine: String?) -> AsyncThrowingStream<Steer, any Error> {
+        let updates: AsyncThrowingStream<Reading<Steer?>, any Error> = readings(.steerGet(steer: id, task: nil, machine: machine))
         return Self.stream { continuation in
             for try await reading in updates {
                 if let value = reading.current, let steer = value { continuation.yield(steer) }
@@ -141,22 +133,20 @@ actor LiveAtlasTransport: AtlasTransport {
         }
     }
 
-    func retractSteer(_ id: String, requestID: String) async throws -> SteerRetraction {
-        try await write(.steerRetract(directory: "/", steer: id), requestID: requestID).decode()
+    func retractSteer(_ id: String, on machine: String?, requestID: String) async throws -> SteerRetraction {
+        try await write(.steerRetract(directory: "/", steer: id, machine: machine), requestID: requestID).decode()
     }
 
     func run(_ id: RunId, on machine: String) async throws -> Run {
-        try await requireLocal(machine, action: "Run details")
-        return try await read(.runGet(id))
+        try await read(.runGet(id, machine: machine))
     }
 
     nonisolated func observeSession(_ id: String, on machine: String) -> AsyncThrowingStream<Session, any Error> {
         Self.stream { continuation in
-            try await self.requireLocal(machine, action: "Session details")
-            let updates: AsyncThrowingStream<Reading<[Remote<MachineState>]>, any Error> = self.readings(.machinesState)
+            let updates: AsyncThrowingStream<Reading<[MachineReading<MachineState>]>, any Error> = self.readings(.machinesState())
             var last: Session?
             for try await reading in updates where reading.current != nil {
-                let session = try await self.operation(.sessionGet(session: id)).decode(Session?.self)
+                let session = try await self.operation(.sessionGet(session: id, machine: machine)).decode(Session?.self)
                 guard let session else { return }
                 if session != last { continuation.yield(session) }
                 last = session
@@ -198,10 +188,11 @@ actor LiveAtlasTransport: AtlasTransport {
             }
             _ = try await write(.taskMove(directory: checkout.path, issue: work.rawValue, wave: nil, machine: destination),
                                 requestID: UUID().uuidString)
-            let rows: [Remote<MachineState>] = try await read(.machinesState)
-            for case .live(let state) in rows where state.machine.id == destination {
+            let rows: [MachineReading<MachineState>] = try await read(.machinesState())
+            for row in rows where row.machine == destination {
+                guard case .live(let state) = row.reading else { break }
                 if let moved = state.works.first(where: { $0.workId == work })?.workspaces
-                    .first(where: { $0.repositoryId == checkout.repositoryId }) { return moved }
+                    .first(where: { $0.repository == checkout.repository }) { return moved }
             }
             throw RegistryQueryError("Work moved to \(destination); its Workspace report is unavailable.")
         }
@@ -280,22 +271,6 @@ actor LiveAtlasTransport: AtlasTransport {
             } catch where ServerLink.lostLink(error) {
                 try await Task.sleep(for: delay)
                 delay = min(delay * 2, .seconds(4))
-            }
-        }
-    }
-
-    private nonisolated func forward<Value: Decodable & Sendable>(
-        _ query: ServedRead,
-        as update: @Sendable (Reading<Value>) -> AtlasFleetUpdate,
-        to continuation: AsyncStream<AtlasFleetUpdate>.Continuation
-    ) async {
-        do {
-            for try await reading: Reading<Value> in readings(query) {
-                continuation.yield(update(reading))
-            }
-        } catch {
-            if !Task.isCancelled {
-                continuation.yield(update(.unavailable(lastGood: nil, reason: error.localizedDescription)))
             }
         }
     }

@@ -23,7 +23,7 @@ use super::memory::{self, ListArgs};
 use super::usage;
 use super::waves::desktop_waves;
 use crate::lf::SessionListArgs;
-use crate::server::continuity::SessionContinuityStore;
+use crate::server::HostedSessions;
 use loopflow_execution::engine::steer::SteerDeliveryContext;
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::machine::client::{Connection, Response};
@@ -36,9 +36,11 @@ use loopflow_execution::ops::task::{
 use loopflow_execution::read_stream::{Subscription, Transport};
 use loopflow_execution::session::SessionFilter;
 use loopflow_execution::transport::registry::Registry;
-use loopflow_model::contract::SessionContinuity;
-use loopflow_model::durable::{Machine, RepositoryId};
-use loopflow_model::id::{LfSessionId, SteerId};
+use loopflow_model::contract::{
+    MachineReading, MachineState, SessionContinuity, SessionLiveTail, WorkExecutionStatus,
+};
+use loopflow_model::durable::{Machine, MachineId, RepositoryId};
+use loopflow_model::id::{LfSessionId, SteerId, WorkId};
 
 fn words(words: &[&str]) -> Vec<String> {
     words.iter().map(|word| word.to_string()).collect()
@@ -91,6 +93,16 @@ fn at(directory: &Path, command: &[&str]) -> Vec<String> {
 #[serde(tag = "kind", deny_unknown_fields)]
 // Exhaustive on purpose: the equivalence test matches every variant.
 pub enum Read {
+    /// Models discovered by the Machine that runs the Session.
+    #[serde(rename = "harness.catalog")]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::HarnessCatalog>()))]
+    HarnessCatalog {
+        #[serde(deserialize_with = "Option::deserialize")]
+        work: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
+        refresh: bool,
+    },
     /// `lf session history show <id>`: one Session's history, as display text.
     #[serde(rename = "session.history.get")]
     #[schemars(extend("x-result" = generator.subschema_for::<String>()))]
@@ -99,22 +111,26 @@ pub enum Read {
     #[serde(rename = "session.transcript")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::SessionTranscriptPage>()))]
     SessionTranscript {
-        id: String,
-        /// The Session's Task: the server reads wherever the Task runs.
+        session: String,
+        /// The Session's Work: route to the Machine running that Work.
         #[serde(deserialize_with = "Option::deserialize")]
-        task: Option<String>,
+        work: Option<String>,
         #[serde(deserialize_with = "Option::deserialize")]
         before: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
     },
     /// Continue reading a text field cut in a transcript page.
     #[serde(rename = "session.transcript.chunk")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::TranscriptItemChunk>()))]
     SessionTranscriptChunk {
-        id: String,
-        /// The Session's Task: the server reads wherever the Task runs.
+        session: String,
+        /// The Session's Work: route to the Machine running that Work.
         #[serde(deserialize_with = "Option::deserialize")]
-        task: Option<String>,
+        work: Option<String>,
         more: String,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
     },
     /// The held draft's metadata and last reading handoff. Never draft text.
     #[serde(rename = "session.continuity")]
@@ -122,16 +138,30 @@ pub enum Read {
     SessionContinuity {
         session: LfSessionId,
         #[serde(deserialize_with = "Option::deserialize")]
-        task: Option<String>,
+        work: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
+    },
+    /// New screen rows from a held interactive Session.
+    #[serde(rename = "session.live_tail")]
+    #[schemars(extend("x-result" = generator.subschema_for::<SessionLiveTail>()))]
+    SessionLiveTail {
+        session: LfSessionId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        work: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
     },
     /// A saved steer and its delivery. Null when the answering Machine never saved it.
     #[serde(rename = "steer.get")]
     #[schemars(extend("x-result" = generator.subschema_for::<Option<loopflow_model::contract::Steer>>()))]
     SteerGet {
         steer: SteerId,
-        /// The Session's Task: read delivery wherever the Task runs.
+        /// The Work whose Machine holds the delivery.
         #[serde(deserialize_with = "Option::deserialize")]
-        task: Option<String>,
+        work: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
     },
     /// Look up a creation without starting or retrying it. Null confirms absence.
     #[serde(rename = "creation.get")]
@@ -141,7 +171,7 @@ pub enum Read {
         /// The Task the creation was for: a Task another Machine runs keeps
         /// its receipt there, as `--task <task>` reads it.
         #[serde(deserialize_with = "Option::deserialize")]
-        task: Option<String>,
+        work: Option<String>,
     },
     /// `lf --cwd <directory> desktop view list`: the plans a repository window shows.
     #[serde(rename = "desktop.view.list")]
@@ -192,10 +222,16 @@ pub enum Read {
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::WorkDetail>()))]
     WorkGet { directory: PathBuf, work: String },
 
-    /// `lf work tree --json`: the saved Personal Work tree.
-    #[serde(rename = "work.list")]
+    /// `lf work tree --json`: a scoped, subscribable planning tree.
+    #[serde(rename = "work.tree")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::WorkList>()))]
-    WorkList,
+    WorkTree {
+        #[serde(deserialize_with = "Option::deserialize")]
+        root: Option<WorkId>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        depth: Option<u32>,
+        include_ended: bool,
+    },
     /// `lf work sync-status --json`: delivery for the Personal and repository channels.
     #[serde(rename = "sync.status")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::SyncStatus>()))]
@@ -278,22 +314,20 @@ pub enum Read {
     #[serde(rename = "wave.list")]
     #[schemars(extend("x-result" = generator.subschema_for::<Vec<crate::lf::commands::waves::WaveSnapshot>>()))]
     WaveList,
-    /// What waits for the person on this Machine.
-    #[serde(rename = "ready.list")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::ReadyList>()))]
-    ReadyList,
     /// This Machine's Works, Workspaces and Sessions.
     #[serde(rename = "machine.state")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::MachineState>()))]
-    MachineStateGet,
-    /// `lf machine state --json`: execution across registered Machines.
+    #[schemars(extend("x-result" = generator.subschema_for::<MachineState>()))]
+    MachineStateGet {
+        #[serde(deserialize_with = "Option::deserialize")]
+        status: Option<Vec<WorkExecutionStatus>>,
+    },
+    /// Execution across registered Machines, optionally filtered by Work status.
     #[serde(rename = "machines.state")]
-    #[schemars(extend("x-result" = generator.subschema_for::<Vec<loopflow_model::contract::Remote<loopflow_model::contract::MachineState>>>()))]
-    MachinesState,
-    /// `lf machine ready --json`: what waits for the person across registered Machines.
-    #[serde(rename = "machines.ready")]
-    #[schemars(extend("x-result" = generator.subschema_for::<Vec<loopflow_model::contract::Remote<loopflow_model::contract::ReadyList>>>()))]
-    MachinesReady,
+    #[schemars(extend("x-result" = generator.subschema_for::<Vec<MachineReading<MachineState>>>()))]
+    MachinesState {
+        #[serde(deserialize_with = "Option::deserialize")]
+        status: Option<Vec<WorkExecutionStatus>>,
+    },
     /// `lf ws ls --json`: live managed Workspaces on this Machine.
     #[serde(rename = "workspace.list")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::WorkspaceList>()))]
@@ -301,7 +335,11 @@ pub enum Read {
     /// `lf run status <run_id> --json`: one Run and every step it took or stopped at.
     #[serde(rename = "run.get")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::Run>()))]
-    RunGet { run_id: loopflow_model::id::RunId },
+    RunGet {
+        run: loopflow_model::id::RunId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
+    },
     /// `lf machine id`: this Machine's identity.
     #[serde(rename = "machine.self")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::durable::Machine>()))]
@@ -322,7 +360,7 @@ pub enum Read {
         directory: PathBuf,
         wave: Option<String>,
         skill: Option<String>,
-        graph: Option<String>,
+        flow: Option<String>,
         step: Option<String>,
     },
     /// Effective settings and editable declarations for Global, a checkout or a Wave.
@@ -342,12 +380,12 @@ pub enum Read {
         destination: loopflow_execution::config::files::Destination,
         key: String,
     },
-    /// Synced per-Skill usage and Task spend, over a half-open UTC date range.
+    /// Synced per-Skill usage and Work spend, over a half-open UTC date range.
     #[serde(rename = "usage.report")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::UsageReport>()))]
     UsageReport {
         #[serde(deserialize_with = "Option::deserialize")]
-        work_id: Option<loopflow_model::id::WorkId>,
+        work: Option<loopflow_model::id::WorkId>,
         from: String,
         before: String,
     },
@@ -507,22 +545,33 @@ impl Read {
     /// The equivalent CLI read where one exists, including `--json`.
     pub fn argv(&self) -> Option<Vec<String>> {
         Some(match self {
-            Self::WaveList
-            | Self::ReadyList
-            | Self::MachineStateGet
+            Self::HarnessCatalog { .. }
+            | Self::WaveList
+            | Self::MachineStateGet { .. }
             | Self::WavePlan { .. }
             | Self::WaveGraph { .. }
             | Self::SteerGet { .. }
             | Self::UsageReport { .. }
-            | Self::SessionContinuity { .. } => return None,
+            | Self::SessionContinuity { .. }
+            | Self::SessionLiveTail { .. } => return None,
             Self::SessionHistoryGet { id } => words(&["session", "history", "show", id]),
-            Self::SessionTranscript { id, task, before } => {
+            Self::SessionTranscript {
+                session: id,
+                work: task,
+                before,
+                ..
+            } => {
                 let mut argv = optional("--work", task.as_ref());
                 argv.extend(words(&["session", "transcript", id, "--json"]));
                 argv.extend(optional("--before", before.as_ref()));
                 argv
             }
-            Self::SessionTranscriptChunk { id, task, more } => {
+            Self::SessionTranscriptChunk {
+                session: id,
+                work: task,
+                more,
+                ..
+            } => {
                 let mut argv = optional("--work", task.as_ref());
                 argv.extend(words(&[
                     "session",
@@ -534,7 +583,10 @@ impl Read {
                 ]));
                 argv
             }
-            Self::CreationGet { request_id, task } => {
+            Self::CreationGet {
+                request_id,
+                work: task,
+            } => {
                 let mut argv = words(&["server", "receipt", request_id]);
                 argv.extend(optional("--task", task.as_ref()));
                 argv.push("--json".into());
@@ -588,7 +640,19 @@ impl Read {
             }
             Self::TaskGet { directory, issue } => at(directory, &["task", "pane", issue, "--json"]),
             Self::WorkGet { directory, work } => at(directory, &["work", "show", work, "--json"]),
-            Self::WorkList => words(&["work", "tree", "--json"]),
+            Self::WorkTree {
+                root,
+                depth,
+                include_ended,
+            } => {
+                let mut argv = words(&["work", "tree", "--json"]);
+                argv.extend(optional("--root", root.as_ref()));
+                argv.extend(optional("--depth", *depth));
+                if *include_ended {
+                    argv.push("--include-ended".into());
+                }
+                argv
+            }
             Self::SyncStatus => words(&["work", "sync-status", "--json"]),
             Self::TaskStatus { directory, issue } => {
                 at(directory, &["task", "status", issue, "--json"])
@@ -667,10 +731,17 @@ impl Read {
             // No command streams it; this is the read each revision repeats.
             Self::TaskFilesWatch { issue } => words(&["task", "files", issue, ".", "--json"]),
             Self::MachineSelf => words(&["machine", "self", "--json"]),
-            Self::MachinesReady => words(&["machine", "ready", "--json"]),
-            Self::MachinesState => words(&["machine", "state", "--json"]),
+            Self::MachinesState { status }
+                if status.as_deref() == Some(&[WorkExecutionStatus::Ready]) =>
+            {
+                words(&["machine", "ready", "--json"])
+            }
+            Self::MachinesState { status: None } => words(&["machine", "state", "--json"]),
+            Self::MachinesState { .. } => return None,
             Self::WorkspaceList => words(&["ws", "ls", "--json"]),
-            Self::RunGet { run_id } => words(&["run", "status", run_id.as_str(), "--json"]),
+            Self::RunGet { run: run_id, .. } => {
+                words(&["run", "status", run_id.as_str(), "--json"])
+            }
             Self::DesktopPortfolio => words(&["desktop", "portfolio", "--json"]),
             Self::ConfigCatalog => words(&["config", "catalog", "--json"]),
             Self::ConfigScope {
@@ -703,7 +774,7 @@ impl Read {
                 directory,
                 wave,
                 skill,
-                graph,
+                flow: graph,
                 step,
             } => {
                 let mut argv = at(directory, &["config", "settings", "--json"]);
@@ -850,45 +921,39 @@ impl Read {
     /// What `lf <argv>` prints, as a JSON value, read on the caller's thread.
     /// A Task another Machine runs is read by that Machine's server.
     pub fn read(self) -> anyhow::Result<serde_json::Value> {
-        if let Some(source) = self.machine_source() {
-            return crate::server::machines::read_offline(source);
+        if let Self::MachinesState { status } = &self {
+            return crate::server::machines::read_offline(status.as_deref());
         }
-        self.read_with(
-            SteerDeliveryContext::Offline,
-            None,
-            &|| false,
-            |machine, sender, read| Connection::open_on(machine, sender, None)?.query(read),
-        )
-    }
-
-    /// The single-Machine read that an aggregate asks here and of every peer.
-    pub(crate) fn machine_source(&self) -> Option<Self> {
-        match self {
-            Self::MachinesState => Some(Self::MachineStateGet),
-            Self::MachinesReady => Some(Self::ReadyList),
-            _ => None,
-        }
+        self.read_with(None, &|| false, |machine, sender, read| match sender {
+            Some(sender) => Connection::open_on(machine, sender, None)?.query(read),
+            None => Connection::open_peer(machine, None)?.query(read),
+        })
     }
 
     pub(crate) fn read_with(
         mut self,
-        steering: SteerDeliveryContext<'_>,
-        continuity: Option<&SessionContinuityStore>,
+        hosted: Option<&HostedSessions>,
         cancelled: &dyn Fn() -> bool,
-        query: impl FnOnce(&Machine, Sender, &Read) -> anyhow::Result<Response>,
+        query: impl FnOnce(&Machine, Option<Sender>, &Read) -> anyhow::Result<Response>,
     ) -> anyhow::Result<serde_json::Value> {
         // A status asks whichever Machine claims the Task and reads here
         // when that Machine cannot answer.
         if let Self::TaskStatus { directory, issue } = &self {
             return value(&super::waves::read_task_detail(directory, issue, true)?);
         }
+        if let Some(id) = self.take_machine() {
+            if let Some(peer) = super::work_route::explicit_peer(&id)? {
+                return Ok(query(&peer, None, &self)?.result);
+            }
+            return self.read_here_until(hosted, cancelled);
+        }
         if let Some(route) = self.peer_route()? {
             let (machine, sender) = self.address_peer(route.clone())?;
-            let mut result = query(&machine, sender, &self)?.result;
+            let mut result = query(&machine, Some(sender), &self)?.result;
             self.localize_peer_reading(&mut result, &machine, &route)?;
             return Ok(result);
         }
-        self.read_here_until(steering, continuity, cancelled)
+        self.read_here_until(hosted, cancelled)
     }
 
     /// What `machine` answered for this read, as this Machine names it: the
@@ -945,17 +1010,44 @@ impl Read {
         Ok(())
     }
 
+    pub(crate) fn take_machine(&mut self) -> Option<MachineId> {
+        match self {
+            Self::HarnessCatalog { machine, .. }
+            | Self::RunGet { machine, .. }
+            | Self::SessionTranscript { machine, .. }
+            | Self::SessionTranscriptChunk { machine, .. }
+            | Self::SessionContinuity { machine, .. }
+            | Self::SessionLiveTail { machine, .. }
+            | Self::SteerGet { machine, .. } => machine.take(),
+            _ => None,
+        }
+    }
+
     pub(crate) fn follows_task(&self) -> bool {
         matches!(
             self,
             Self::TaskGet { .. }
                 | Self::TaskStatus { .. }
                 | Self::TaskFilesWatch { .. }
-                | Self::SteerGet { task: Some(_), .. }
-                | Self::SessionContinuity { task: Some(_), .. }
+                | Self::SteerGet {
+                    work: Some(_),
+                    machine: None,
+                    ..
+                }
+                | Self::SessionContinuity {
+                    work: Some(_),
+                    machine: None,
+                    ..
+                }
+                | Self::SessionLiveTail {
+                    work: Some(_),
+                    machine: None,
+                    ..
+                }
                 | Self::SessionTranscript {
-                    task: Some(_),
+                    work: Some(_),
                     before: None,
+                    machine: None,
                     ..
                 }
         )
@@ -970,19 +1062,25 @@ impl Read {
                 task: Some(issue), ..
             }
             | Self::SteerGet {
-                task: Some(issue), ..
+                work: Some(issue), ..
             }
             | Self::SessionContinuity {
-                task: Some(issue), ..
+                work: Some(issue), ..
+            }
+            | Self::HarnessCatalog {
+                work: Some(issue), ..
+            }
+            | Self::SessionLiveTail {
+                work: Some(issue), ..
             }
             | Self::SessionTranscript {
-                task: Some(issue), ..
+                work: Some(issue), ..
             }
             | Self::SessionTranscriptChunk {
-                task: Some(issue), ..
+                work: Some(issue), ..
             }
             | Self::CreationGet {
-                task: Some(issue), ..
+                work: Some(issue), ..
             }
             | Self::TaskChanges { issue, .. }
             | Self::TaskDiff { issue, .. }
@@ -1031,11 +1129,13 @@ impl Read {
     /// string.
     pub(crate) fn read_here_until(
         &self,
-        steering: SteerDeliveryContext<'_>,
-        continuity: Option<&SessionContinuityStore>,
+        hosted: Option<&HostedSessions>,
         cancelled: &dyn Fn() -> bool,
     ) -> anyhow::Result<serde_json::Value> {
         match self {
+            Self::HarnessCatalog { refresh, .. } => {
+                value(&*loopflow_execution::observe::harness_catalog(*refresh))
+            }
             Self::SessionHistoryGet { id } => value(&super::history::render(
                 id,
                 false,
@@ -1046,18 +1146,27 @@ impl Read {
                 let store = loopflow_execution::store::read_existing_registry()?
                     .ok_or_else(|| anyhow::anyhow!("no Loopflow store exists on this Machine"))?;
                 let _snapshot = store.sqlite.read_snapshot()?;
+                let steering =
+                    hosted.map_or(SteerDeliveryContext::Offline, HostedSessions::steering);
                 value(&steering.steer(&store.sqlite, steer)?)
             }
-            Self::SessionTranscript { id, before, .. } => {
-                value(&super::session_transcript::page(id, before.as_deref())?)
-            }
-            Self::SessionTranscriptChunk { id, more, .. } => {
-                value(&super::session_transcript::chunk(id, more)?)
-            }
+            Self::SessionTranscript {
+                session: id,
+                before,
+                ..
+            } => value(&super::session_transcript::page(id, before.as_deref())?),
+            Self::SessionTranscriptChunk {
+                session: id, more, ..
+            } => value(&super::session_transcript::chunk(id, more)?),
             Self::SessionContinuity { session, .. } => {
-                let continuity = continuity
+                let hosted = hosted
                     .ok_or_else(|| invalid("Session continuity requires the Machine server"))?;
-                value(&continuity.read(session)?)
+                value(&hosted.continuity.read(session)?)
+            }
+            Self::SessionLiveTail { session, .. } => {
+                let hosted = hosted
+                    .ok_or_else(|| invalid("Session live tail requires the Machine server"))?;
+                value(&hosted.read_live_tail(session)?)
             }
             Self::CreationGet { request_id, .. } => {
                 value(&loopflow_execution::engine::creation::lookup(request_id)?)
@@ -1100,7 +1209,15 @@ impl Read {
                 value(&super::desktop::read_task_pane(directory, issue)?)
             }
             Self::WorkGet { directory, work } => value(&super::work::detail(directory, work)?),
-            Self::WorkList => value(&loopflow_execution::ops::work::list()?),
+            Self::WorkTree {
+                root,
+                depth,
+                include_ended,
+            } => value(&loopflow_execution::ops::work::tree(
+                root.as_ref(),
+                *depth,
+                *include_ended,
+            )?),
             Self::SyncStatus => value(&loopflow_execution::ops::work::sync_status()?),
             Self::TaskStatus { directory, issue } => {
                 value(&super::waves::read_task_detail(directory, issue, false)?)
@@ -1151,19 +1268,26 @@ impl Read {
                 value(&waves.unwrap_or_default())
             }
             Self::MachineSelf => value(&block_on(local_machine())??),
-            Self::ReadyList => value(&machine_state::ready()?),
-            Self::MachineStateGet => value(&machine_state::machine()?),
-            Self::MachinesState | Self::MachinesReady => {
+            Self::MachineStateGet { status } => {
+                let mut state = machine_state::machine()?;
+                if let Some(status) = status {
+                    state.filter(status);
+                }
+                value(&state)
+            }
+            Self::MachinesState { .. } => {
                 Err(invalid("An all-Machines read needs a local client").into())
             }
             Self::WorkspaceList => value(&loopflow_execution::ops::workspace::list()?),
-            Self::RunGet { run_id } => value(&loopflow_execution::ops::run::status(run_id)?),
+            Self::RunGet { run: run_id, .. } => {
+                value(&loopflow_execution::ops::run::status(run_id)?)
+            }
             Self::DesktopPortfolio => value(&loopflow_execution::portfolio::read()?),
             Self::ConfigSettings {
                 directory,
                 wave,
                 skill,
-                graph,
+                flow: graph,
                 step,
             } => value(&loopflow_execution::engine::config::settings(
                 directory,
@@ -1187,7 +1311,7 @@ impl Read {
                 value(&loopflow_execution::engine::config::get(destination, key)?)
             }
             Self::UsageReport {
-                work_id,
+                work: work_id,
                 from,
                 before,
             } => {
@@ -1384,10 +1508,12 @@ impl Read {
             | Self::WaveGraph { directory, .. }
             | Self::SkillList { directory, .. } => Some(directory),
             Self::ConfigScope { directory, .. } => directory.as_mut(),
-            Self::SessionHistoryGet { .. }
+            Self::HarnessCatalog { .. }
+            | Self::SessionHistoryGet { .. }
             | Self::SessionTranscript { .. }
             | Self::SessionTranscriptChunk { .. }
             | Self::SessionContinuity { .. }
+            | Self::SessionLiveTail { .. }
             | Self::SteerGet { .. }
             | Self::CreationGet { .. }
             | Self::ViewSelect { .. }
@@ -1402,18 +1528,16 @@ impl Read {
             | Self::TaskFiles { .. }
             | Self::WaveList
             | Self::MachineSelf
-            | Self::ReadyList
             | Self::RunGet { .. }
-            | Self::MachineStateGet
-            | Self::MachinesState
-            | Self::MachinesReady
+            | Self::MachineStateGet { .. }
+            | Self::MachinesState { .. }
             | Self::WorkspaceList
             | Self::DesktopPortfolio
             | Self::ConfigCatalog
             | Self::ConfigGet { .. }
             | Self::ConfigExplain { .. }
             | Self::UsageReport { .. }
-            | Self::WorkList
+            | Self::WorkTree { .. }
             | Self::SyncStatus
             | Self::GraphRunGet { .. }
             | Self::SessionUsage { .. }
@@ -1482,10 +1606,14 @@ impl Read {
             Self::TaskGet { directory, issue } => {
                 super::desktop::subscribe_task_pane(&directory, &issue, transport)
             }
+            Self::WorkTree {
+                root,
+                depth,
+                include_ended,
+            } => super::work::subscribe_tree(root, depth, include_ended, transport),
             Self::WorkGet { directory, work } => {
                 super::work::subscribe_detail(directory, work, transport)
             }
-            Self::WorkList => super::work::subscribe_tree(transport),
             Self::TaskStatus { directory, issue } => {
                 super::waves::subscribe_task_status(&directory, issue, transport)
             }
@@ -1507,7 +1635,9 @@ impl Read {
                 )
             }
             Self::SessionTranscript {
-                id, before: None, ..
+                session: id,
+                before: None,
+                ..
             } => super::session_transcript::subscribe(id, transport),
             Self::SessionTranscript { .. } | Self::SessionTranscriptChunk { .. } => {
                 return Err(invalid(
@@ -1524,8 +1654,23 @@ impl Read {
             Self::MemoryList { directory, args } => {
                 memory::subscribe_list(directory, args, transport)
             }
-            Self::ReadyList => watch_machine(machine_state::ready_list, transport),
-            Self::MachineStateGet => watch_machine(machine_state::machine_state, transport),
+            Self::MachineStateGet { status } => {
+                use loopflow_execution::read_stream::{self, Watch};
+                read_stream::start(
+                    Watch::State,
+                    status,
+                    |store, status| async move {
+                        let mut state = machine_state::machine_state(
+                            &read_stream::require_store(store)?.sqlite,
+                        )?;
+                        if let Some(status) = status {
+                            state.filter(&status);
+                        }
+                        Ok(state)
+                    },
+                    transport,
+                )
+            }
             Self::RepoTracker { directory } => super::tracker::subscribe_status(
                 &super::tracker::status_repository(&directory)?,
                 transport,
@@ -1575,19 +1720,6 @@ impl Read {
         let args = SessionListArgs::from_arg_matches(&command.try_get_matches_from(flags)?)?;
         super::session::list_filter(&args, directory)
     }
-}
-
-fn watch_machine<T: Serialize + 'static>(
-    read: fn(&loopflow_storage::sqlite::SqliteStore) -> anyhow::Result<T>,
-    transport: Transport,
-) -> anyhow::Result<Option<Subscription>> {
-    use loopflow_execution::read_stream::{self, Watch};
-    read_stream::start(
-        Watch::State,
-        (),
-        move |store, ()| async move { read(&read_stream::require_store(store)?.sqlite) },
-        transport,
-    )
 }
 
 fn session_flags(headless: bool) -> &'static [&'static str] {
@@ -1753,7 +1885,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            read(r#"{"kind":"creation.get","request_id":"reset","task":"LOO-1"}"#),
+            read(r#"{"kind":"creation.get","request_id":"reset","work":"LOO-1"}"#),
             ["server", "receipt", "reset", "--task", "LOO-1", "--json"]
         );
     }
@@ -1926,7 +2058,7 @@ mod tests {
             });
             Read::CreationGet {
                 request_id: "r1".into(),
-                task: Some("LOO-7".into()),
+                work: Some("LOO-7".into()),
             }
             .localize_peer_reading(&mut receipt, &machine, &route)
             .unwrap();

@@ -4,7 +4,9 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 use loopflow_model::comment::TaskComment;
-use loopflow_model::contract::{RunState, SyncStatus, WorkDetail, WorkList, WorkSpend, WorkState};
+use loopflow_model::contract::{
+    RunState, SyncStatus, WorkDetail, WorkExecution, WorkList, WorkSpend,
+};
 use loopflow_model::durable::{MemoryId, RepositoryId, TaskId};
 use loopflow_model::id::WorkId;
 use loopflow_model::plan::PlanField;
@@ -69,13 +71,27 @@ fn open_existing_validated() -> anyhow::Result<Option<SqliteStore>> {
     )?))
 }
 
-pub fn list() -> anyhow::Result<WorkList> {
-    planning_tree(open_existing_validated()?.as_ref())
+pub fn tree(
+    root: Option<&WorkId>,
+    depth: Option<u32>,
+    include_ended: bool,
+) -> anyhow::Result<WorkList> {
+    tree_in(
+        open_existing_validated()?.as_ref(),
+        root,
+        depth,
+        include_ended,
+    )
 }
 
-pub fn planning_tree(store: Option<&SqliteStore>) -> anyhow::Result<WorkList> {
+pub fn tree_in(
+    store: Option<&SqliteStore>,
+    root: Option<&WorkId>,
+    depth: Option<u32>,
+    include_ended: bool,
+) -> anyhow::Result<WorkList> {
     match store {
-        Some(store) => Ok(store.planning_tree()?),
+        Some(store) => Ok(store.planning_tree(root, depth, include_ended)?),
         None => Ok(WorkList {
             works: Vec::new(),
             revisions: Default::default(),
@@ -86,7 +102,7 @@ pub fn planning_tree(store: Option<&SqliteStore>) -> anyhow::Result<WorkList> {
 #[derive(Debug)]
 pub struct InventoryRow {
     pub planning: ListedWork,
-    pub execution: Option<WorkState>,
+    pub execution: Option<WorkExecution>,
     pub lifecycle: Option<TaskState>,
     pub section: TaskSection,
     pub moving: Option<String>,
@@ -210,8 +226,9 @@ pub fn register_repository(
     store.register_repository(repo, registration, id, bind, remote)
 }
 
-pub fn set_open(store: &SqliteStore, id: &WorkId, open: bool) -> StoreResult<Option<i64>> {
-    store.set_work_open(id, open)
+pub fn set_open(store: &SqliteStore, id: &WorkId, watching: bool) -> anyhow::Result<WorkExecution> {
+    store.set_work_open(id, watching)?;
+    super::machine_state::execution(store, id)
 }
 
 pub fn retire(store: &SqliteStore, id: &WorkId, reason: &str) -> StoreResult<WorkRetirement> {

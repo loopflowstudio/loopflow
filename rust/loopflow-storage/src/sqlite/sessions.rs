@@ -440,6 +440,12 @@ fn inventory_query(
             ) {sql} AND s.id IN work_sessions"
         );
     }
+    if let Some(work) = &filter.bound_work {
+        let id = bind(Value::Text(work.to_string()));
+        sql.push_str(&format!(
+            " AND (s.task_id={id} OR (s.task_id IS NULL AND s.wave_id={id}))"
+        ));
+    }
     if let Some(primary) = filter.primary {
         use crate::session::SessionPrimary;
         let scope = primary_scope_sql("s");
@@ -1294,11 +1300,8 @@ impl SqliteStore {
     /// Sessions that recorded `thread` as their provider's own conversation id.
     pub fn sessions_for_agent_session(&self, thread: &AgentSessionId) -> StoreResult<Vec<String>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        // An input's captured row names the conversation that resumes it.
         let mut query = conn.prepare_cached(
-            "SELECT id FROM agent_sessions WHERE provider_thread=?1
-             UNION SELECT session_id FROM session_inputs WHERE provider_thread=?1
-             ORDER BY 1",
+            "SELECT session_id FROM session_threads WHERE provider_thread=?1 ORDER BY session_id",
         )?;
         let ids = query
             .query_map([thread], |row| row.get(0))?

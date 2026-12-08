@@ -8,6 +8,7 @@ struct ThemeChooser: View {
     var highlightedKey: String?
     @Environment(\.undoManager) private var undoManager
     @Environment(\.palette) private var palette
+    @AppStorage(UserDefaults.interfaceDensityKey) private var density = InterfaceDensity.compact
 
     var body: some View {
         Form {
@@ -30,6 +31,12 @@ struct ThemeChooser: View {
                     .pickerStyle(.segmented)
                     .accessibilityIdentifier("appearance-mode")
                     .settingsRow(SettingsMatch.appearanceMode.id, highlighted: highlightedKey)
+
+                    Picker("Interface density", selection: $density) {
+                        ForEach(InterfaceDensity.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .settingsRow(SettingsMatch.interfaceDensity.id, highlighted: highlightedKey)
 
                     Button("Customize \(appearance.selectedName)") { appearance.customize() }
                         .accessibilityIdentifier("appearance-customize-theme")

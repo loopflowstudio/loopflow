@@ -102,37 +102,36 @@ fn close(
 /// process's.
 pub fn raw(store: &SqliteStore, repo: Option<&str>) -> Result<Vec<SessionRecord>> {
     let open = crate::observe::raw_conversations();
-    let recorded = store.sessions_of_provider_threads(
-        &open
-            .iter()
-            .flat_map(|directory| directory.ids())
-            .map(str::to_owned)
-            .collect::<Vec<_>>(),
-    )?;
+    let recorded = store.sessions_of_provider_threads(open.iter().flat_map(|directory| {
+        directory
+            .ids()
+            .map(|thread| (directory.harness().as_str(), thread))
+    }))?;
     let now = time::OffsetDateTime::now_utc().unix_timestamp();
     let mut summaries = HashMap::new();
-    for (thread, session) in &recorded {
-        if let Some(summary) = session_projection::session_summary(store, session, now)? {
-            summaries.insert(thread.as_str(), summary);
+    for (thread, session) in recorded {
+        if let Some(summary) = session_projection::session_summary(store, &session, now)? {
+            summaries.insert(thread, summary);
         }
     }
     let running =
         |session: &crate::session::SessionSummary| super::is_running(super::session_state(session));
     // Written no later than its Session ended; one that stopped with no end
     // recorded, a failed launch, is taken for the Session's too.
-    let launched = |thread: &str, written: i64| {
-        summaries.get(thread).is_some_and(|session| {
+    let launched = |provider, thread: &str, written: i64| {
+        summaries.get(&(provider, thread)).is_some_and(|session| {
             running(session) || session.completed_at.is_none_or(|ended| written <= ended)
         })
     };
     let mut records = Vec::new();
-    for conversation in open
-        .iter()
-        .flat_map(|directory| directory.conversations(launched))
-    {
+    for conversation in open.iter().flat_map(|directory| {
+        directory.conversations(|thread, at| launched(directory.harness().as_str(), thread, at))
+    }) {
         let mut title = home_relative(&conversation.cwd);
         let mut title_source = SessionTitleSource::Generated;
-        if let Some(session) = summaries.get(conversation.id.as_str()) {
+        if let Some(session) =
+            summaries.get(&(conversation.harness.as_str(), conversation.id.as_str()))
+        {
             match session {
                 // Its Session lists it.
                 session if running(session) => continue,
@@ -247,6 +246,31 @@ mod tests {
             turn,
             None,
         )
+    }
+
+    #[test]
+    fn a_raw_conversation_uses_its_provider_thread_owners_title() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("store.db");
+        let store = loopflow_storage::test_fixture::open(&path).unwrap();
+        let conn = rusqlite::Connection::open(path).unwrap();
+        conn.execute_batch(
+            "INSERT INTO agent_sessions(id,title,title_source,input_published,cwd,created_at,completed_at,provider,provider_thread)
+             VALUES('claude-owner','Claude title','human',1,'/work',1,3,'claude','shared'),
+                   ('codex-owner','Codex title','human',1,'/work',2,4,'codex','shared');
+             UPDATE agent_sessions SET provider_thread='current' WHERE id='claude-owner';",
+        ).unwrap();
+        assert_eq!(
+            store.sessions_for_agent_session(&"shared".into()).unwrap(),
+            ["claude-owner", "codex-owner"]
+        );
+        let open = crate::observe::Cache::with_raw_conversations(vec![
+            crate::transcript::raw::RawDirectory::fixture(home.path().to_path_buf(), "shared"),
+        ]);
+        let (conversations, _) = open.capture(|| super::raw(&store, None).unwrap());
+        assert_eq!(conversations.len(), 1);
+        assert_eq!(conversations[0].title, "Claude title");
+        assert_eq!(conversations[0].title_source, SessionTitleSource::Human);
     }
 
     #[test]

@@ -8,12 +8,13 @@ struct AtlasTreeProjection: Sendable {
     /// A payload remains attributable to the reporting Machine even when its
     /// Work appears on another Machine too. nil cachedAt means a live report.
     struct Report<Value: Sendable>: Sendable {
-        let machine: MachineRef
-        let cachedAt: Int64?
+        let machine: String
+        let label: String
+        let cachedAt: UnixSeconds?
         let value: Value
 
         func withValue<Other: Sendable>(_ value: Other) -> Report<Other> {
-            Report<Other>(machine: machine, cachedAt: cachedAt, value: value)
+            Report<Other>(machine: machine, label: label, cachedAt: cachedAt, value: value)
         }
     }
 
@@ -28,16 +29,6 @@ struct AtlasTreeProjection: Sendable {
         var id: WorkId { work.id }
     }
 
-    struct ReadyLine: Identifiable, Sendable {
-        enum ID: Hashable, Sendable {
-            case quota(String)
-            case item(machine: String, key: String)
-        }
-
-        let id: ID
-        var reports: [Report<ReadyItem>]
-    }
-
     struct SteerReach {
         let sessions: [Report<SessionStatus>]
         let unconfirmedMachines: [MachineRef]
@@ -50,9 +41,9 @@ struct AtlasTreeProjection: Sendable {
     private let works: [WorkId: Work]
     private let rootIds: [WorkId]
     private let childIds: [WorkId: [WorkId]]
-    private(set) var states: [WorkId: [Report<WorkState>]] = [:]
-    private(set) var ready: [WorkId: [Report<ReadyItem>]] = [:]
-    private(set) var worklessReady: [ReadyLine] = []
+    private(set) var states: [WorkId: [Report<WorkExecution>]] = [:]
+    private(set) var ready: [WorkId: [Report<WorkExecution>]] = [:]
+    private(set) var providerLimits: [Report<ProviderLimit>] = []
     private(set) var unboundWorkspaces: [Report<Workspace>] = []
     private(set) var unboundSessions: [Report<SessionStatus>] = []
     private var workspaces: [String: [WorkspaceId: Report<Workspace>]] = [:]
@@ -72,55 +63,34 @@ struct AtlasTreeProjection: Sendable {
         rootIds = roots
         childIds = children
 
-        var quotaLines: [String: Int] = [:]
         for id in machines.keys.sorted() {
-            guard let machine = machines[id], let reference = machine.machine else { continue }
-            if let body = machine.state {
-                let state = Report(machine: reference, cachedAt: machine.stateReach.cachedAt(observedAt: body.observedAt),
-                                   value: body)
-                for session in body.unboundSessions where Self.isAttachable(session) {
+            guard let machine = machines[id], let body = machine.state else { continue }
+            let state = Report(machine: id, label: machine.label, cachedAt: machine.stateReach.cachedAt(observedAt: body.observedAt),
+                               value: body)
+            for session in body.unboundSessions where Self.isAttachable(session) {
+                let address = SessionAddress(machine: id, id: session.id)
+                sessionStatuses[address] = state.withValue(session)
+            }
+            for work in state.value.works {
+                let report = state.withValue(work)
+                states[work.workId, default: []].append(report)
+                if work.status == .ready { ready[work.workId, default: []].append(report) }
+                for session in work.sessions where Self.isAttachable(session) {
                     let address = SessionAddress(machine: id, id: session.id)
                     sessionStatuses[address] = state.withValue(session)
+                    sessionWork[address] = work.workId
                 }
-                for work in state.value.works {
-                    states[work.workId, default: []].append(state.withValue(work))
-                    for session in work.sessions where Self.isAttachable(session) {
-                        let address = SessionAddress(machine: id, id: session.id)
-                        sessionStatuses[address] = state.withValue(session)
-                        sessionWork[address] = work.workId
-                    }
-                    for workspace in work.workspaces {
-                        workspaces[id, default: [:]][workspace.id] = state.withValue(workspace)
-                    }
-                }
-                for workspace in state.value.unboundWorkspaces {
-                    let report = state.withValue(workspace)
-                    unboundWorkspaces.append(report)
-                    workspaces[id, default: [:]][workspace.id] = report
-                }
-                unboundSessions += state.value.unboundSessions.map(state.withValue)
-            }
-            guard let body = machine.ready else { continue }
-            let list = Report(machine: reference, cachedAt: machine.readyReach.cachedAt(observedAt: body.observedAt),
-                              value: body)
-            for item in body.items {
-                let report = list.withValue(item)
-                switch item.kind {
-                case .checkpoint, .landingBlocked:
-                    if let work = item.workId, self.works[work] != nil {
-                        ready[work, default: []].append(report)
-                    } else {
-                        worklessReady.append(ReadyLine(id: .item(machine: id, key: item.key), reports: [report]))
-                    }
-                case .quotaLimit:
-                    if let line = quotaLines[item.key] {
-                        worklessReady[line].reports.append(report)
-                    } else {
-                        quotaLines[item.key] = worklessReady.count
-                        worklessReady.append(ReadyLine(id: .quota(item.key), reports: [report]))
-                    }
+                for workspace in work.workspaces {
+                    workspaces[id, default: [:]][workspace.id] = state.withValue(workspace)
                 }
             }
+            for workspace in state.value.unboundWorkspaces {
+                let report = state.withValue(workspace)
+                unboundWorkspaces.append(report)
+                workspaces[id, default: [:]][workspace.id] = report
+            }
+            unboundSessions += state.value.unboundSessions.map(state.withValue)
+            providerLimits += body.providerLimits.map(state.withValue)
         }
     }
 
@@ -137,7 +107,7 @@ struct AtlasTreeProjection: Sendable {
 
     func session(_ selection: AtlasSelection) -> Report<SessionStatus>? {
         guard case .session(let machine, let id) = selection else { return nil }
-        return unboundSessions.first { $0.machine.id == machine && $0.value.id == id }
+        return unboundSessions.first { $0.machine == machine && $0.value.id == id }
     }
 
     /// Nearest parent first.
@@ -168,20 +138,10 @@ struct AtlasTreeProjection: Sendable {
         return result
     }
 
-    func readyReports(for id: WorkId, open: Set<WorkId>) -> [Report<ReadyItem>] {
-        let reports = ready[id] ?? []
-        guard open.contains(id) else { return reports }
-        return reports.filter { $0.value.checkpoint == nil }
-    }
-
     func reportedCheckpoints(for id: WorkId) -> [Report<Checkpoint>] {
-        (ready[id] ?? []).compactMap { report in
-            report.value.checkpoint.map(report.withValue)
+        (states[id] ?? []).flatMap { report in
+            report.value.checkpoints.filter { $0.answer == nil }.map(report.withValue)
         }
-    }
-
-    func readyCount(open: Set<WorkId>) -> Int {
-        worklessReady.count + ready.keys.reduce(0) { $0 + readyReports(for: $1, open: open).count }
     }
 
     func entries(_ filter: AtlasFilter, open: Set<WorkId> = [], search: String = "") -> [Entry] {
@@ -189,10 +149,10 @@ struct AtlasTreeProjection: Sendable {
         switch filter {
         case .notStarted: return []
         case .all: matches = []
-        case .ready: matches = ready.keys.filter { !readyReports(for: $0, open: open).isEmpty }
+        case .ready: matches = Array(ready.keys)
         case .running:
             matches = states.compactMap { id, reports in
-                reports.contains { $0.value.primaryRun?.state == .running } ? id : nil
+                reports.contains { $0.value.status == .running } ? id : nil
             }
         case .active:
             matches = Array(open) + states.compactMap { id, reports in
@@ -246,7 +206,7 @@ struct AtlasTreeProjection: Sendable {
         let sessions = subtree(id).flatMap(workSessions).filter(Self.liveSession)
         let unconfirmed = machines.keys.sorted().compactMap { id -> MachineRef? in
             guard let machine = machines[id], !machine.stateReach.isLive else { return nil }
-            return machine.machine
+            return MachineRef(id: id, label: machine.label)
         }
         return SteerReach(sessions: sessions, unconfirmedMachines: unconfirmed)
     }
@@ -259,14 +219,13 @@ struct AtlasTreeProjection: Sendable {
         case .workspace(let machine, _):
             guard let workspace = workspace(selection), workspace.cachedAt == nil else { return [] }
             let candidates = workspace.value.workId.map(workSessions) ?? unboundSessions
-            reports = candidates.filter { $0.machine.id == machine }
+            reports = candidates.filter { $0.machine == machine }
         case .session:
             reports = session(selection).map { [$0] } ?? []
         }
         var seen: Set<SessionAddress> = []
         return reports.filter(Self.liveSession).compactMap { report in
-            guard let machine = report.machine.id else { return nil }
-            let address = SessionAddress(machine: machine, id: report.value.id)
+            let address = SessionAddress(machine: report.machine, id: report.value.id)
             return seen.insert(address).inserted ? address : nil
         }
     }
@@ -292,7 +251,7 @@ struct AtlasTreeProjection: Sendable {
             for report in reports where (report.cachedAt != nil) == cached {
                 guard let step = report.value.primaryRun?.currentStepId,
                       let checkpoint = report.value.checkpoints.first(where: {
-                          $0.runStepId == step && $0.answeredAt == nil
+                          $0.runStepId == step && $0.answer == nil
                       }) else { continue }
                 return report.withValue(checkpoint)
             }
@@ -324,14 +283,5 @@ struct AtlasTreeProjection: Sendable {
             pending.append(contentsOf: (childIds[id] ?? []).reversed())
         }
         return result
-    }
-
-
-}
-
-private extension ReadyItem {
-    var checkpoint: Checkpoint? {
-        guard case .checkpoint(let checkpoint) = kind else { return nil }
-        return checkpoint
     }
 }

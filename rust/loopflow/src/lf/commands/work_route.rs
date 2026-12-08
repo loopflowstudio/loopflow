@@ -86,6 +86,16 @@ pub(super) fn owner_machine(id: &MachineId) -> Result<Machine> {
     ))
 }
 
+/// Resolve an explicit destination. Naming this Machine executes locally.
+pub(crate) fn explicit_peer(id: &MachineId) -> Result<Option<Machine>> {
+    if let Some(store) = read_registry()? {
+        if store.saved_local_machine()?.id == *id {
+            return Ok(None);
+        }
+    }
+    owner_machine(id).map(Some)
+}
+
 pub fn identity(
     bind: Option<&RepositoryId>,
     relocate: Option<&RepositoryId>,
@@ -674,8 +684,8 @@ fn session_machine(store: &SqliteStore, id: &str) -> Result<Option<MachineId>> {
     other_machine(store, &id)
 }
 
-/// The other Machine whose held terminal runs `session`: the Task's owner
-/// when `task` is named, else `machine`, else what this Machine's records say.
+/// The other Machine whose held terminal runs `session`: the explicit
+/// Machine, the Work's owner, or where this Machine's records say it went.
 /// `None` runs it here.
 pub(crate) fn terminal_machine(
     session: &loopflow_model::id::LfSessionId,
@@ -683,15 +693,9 @@ pub(crate) fn terminal_machine(
     machine: Option<MachineId>,
 ) -> Result<Option<loopflow_model::durable::Machine>> {
     let runs_on = match (task, machine) {
-        (Some(task), _) => loopflow_execution::machine::task::remote_task(task, None)?
+        (_, Some(machine)) => return explicit_peer(&machine),
+        (Some(task), None) => loopflow_execution::machine::task::remote_task(task, None)?
             .map(|route| route.machine_id),
-        (None, Some(machine)) => {
-            let here = match read_registry()? {
-                Some(store) => Some(loopflow_execution::store::machines::local_machine(&store)?.id),
-                None => None,
-            };
-            (here.as_ref() != Some(&machine)).then_some(machine)
-        }
         (None, None) => match read_registry()? {
             Some(store) => session_machine(&store, session.as_str())?,
             None => None,

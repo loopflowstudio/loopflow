@@ -35,6 +35,7 @@ impl Operation {
                 self,
                 Self::Server(
                     ServerOperation::RentalRent { .. }
+                        | ServerOperation::SessionSwitch { .. }
                         | ServerOperation::SessionDraftSet { .. }
                         | ServerOperation::SessionDraftClaim { .. }
                         | ServerOperation::SessionReadingHandoff { .. }
@@ -66,7 +67,7 @@ mod tests {
     use super::ClientMessage;
 
     #[test]
-    fn session_routing_requires_an_explicit_task_key() {
+    fn target_routing_requires_explicit_nullable_keys() {
         use serde_json::{from_str, from_value, Value};
 
         for fixture in [
@@ -83,9 +84,11 @@ mod tests {
             include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_draft_claim.json"),
             include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_reading_handoff.json"),
         ] {
-            let mut request: Value = from_str(fixture).unwrap();
-            request["operation"].as_object_mut().unwrap().remove("task");
-            assert!(from_value::<ClientMessage>(request).is_err());
+            for key in ["work", "machine"] {
+                let mut request: Value = from_str(fixture).unwrap();
+                request["operation"].as_object_mut().unwrap().remove(key);
+                assert!(from_value::<ClientMessage>(request).is_err(), "missing {key}");
+            }
         }
     }
 
@@ -174,7 +177,7 @@ mod tests {
                 "../../../loopflow-execution/tests/fixtures/dto/server/attach_ticket.json"
             ),
             include_str!("../../../loopflow-execution/tests/fixtures/dto/server/cancel.json"),
-            include_str!("../../../loopflow-execution/tests/fixtures/dto/server/checkpoint.json"),
+            include_str!("../../../loopflow-execution/tests/fixtures/dto/server/mark.json"),
             include_str!("../../../loopflow-execution/tests/fixtures/dto/server/hello.json"),
             include_str!(
                 "../../../loopflow-execution/tests/fixtures/dto/server/status_request.json"

@@ -31,6 +31,14 @@ public final class SessionTranscriptStream {
     @ObservationIgnored private lazy var continuity = SessionContinuityController(
         model: model, query: client.query, session: sessionID, task: task, device: "iPhone"
     )
+    @ObservationIgnored private lazy var liveTail = SessionLiveTailController(
+        model: model, query: client.query, session: sessionID, task: task
+    )
+    fileprivate var liveTailVisible = true {
+        didSet {
+            if active != nil, liveTailVisible != oldValue { liveTail.setVisible(liveTailVisible) }
+        }
+    }
 
     private static let log = Logger(subsystem: "studio.loopflow", category: "SessionChat")
 
@@ -58,6 +66,7 @@ public final class SessionTranscriptStream {
         guard active == nil, !forgotten else { return }
         restoreDraft()
         continuity.start()
+        liveTail.setVisible(liveTailVisible)
         let run = UUID()
         active = run
         sessionMissing = false
@@ -134,6 +143,7 @@ public final class SessionTranscriptStream {
         delivery = nil
         pageRead = nil
         continuity.stop()
+        liveTail.setVisible(false)
     }
 
     private func connecting(_ run: UUID) {
@@ -192,6 +202,7 @@ public final class SessionTranscriptStream {
                 catch { Self.log.error("Couldn't cache a Session transcript") }
             }
             applyWindow(receivedAt: update.receivedAt)
+            liveTail.setTranscriptAnchor(update.anchor)
         }
     }
 
@@ -200,6 +211,7 @@ public final class SessionTranscriptStream {
         let receivedAt: Date
         let unavailable: String?
         let page: SessionTranscriptPage?
+        let anchor: String?
         let cacheBytes: Data?
 
         init(_ raw: RawJSON) throws {
@@ -208,6 +220,7 @@ public final class SessionTranscriptStream {
             confirmed = frame.answers ?? 0
             unavailable = frame.unavailable
             page = frame.body
+            anchor = page?.liveTailAnchor
             if let page, unavailable == nil, case .unreadable = page.conversation?.content {
                 cacheBytes = nil
             } else if let page, unavailable == nil {
@@ -325,6 +338,16 @@ public final class SessionTranscriptStream {
         }
     }
 
+    public func loadHarnessCatalog(machine: String, refresh: Bool) async throws -> HarnessCatalog {
+        try await client.query.harnessCatalog(machine: machine, refresh: refresh)
+    }
+
+    public func switchAgent(_ agent: String, confirmRestart: Bool) async throws -> SessionSwitchResult {
+        guard isLive else { throw RegistryQueryError("Wait for a live transcript.") }
+        return try await client.query.switchSession(id: sessionID, task: task, machine: nil, agent: agent,
+                                                    confirmRestart: confirmRestart)
+    }
+
     public func steer(body: String, requestID: String, delivery: SteerDeliveryMode = .immediate,
                       directory: String?) async throws -> ChatSteerReceipt {
         guard isLive else {
@@ -398,8 +421,9 @@ public final class SessionChats {
         return stream
     }
 
-    public func show(deck: SessionTranscriptStream?, sheet: SessionTranscriptStream?) {
+    public func show(deck: SessionTranscriptStream?, sheet: SessionTranscriptStream?, previewSessionID: String? = nil) {
         let next = [deck, sheet === deck ? nil : sheet].compactMap { $0 }
+        for stream in next { stream.liveTailVisible = stream.sessionID == previewSessionID }
         if foreground {
             for stream in shown where !next.contains(where: { $0 === stream }) { stream.suspend() }
             for stream in next where !shown.contains(where: { $0 === stream }) { stream.resume() }

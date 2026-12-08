@@ -40,13 +40,20 @@ export default {
     // configuration says: the launch's model is set before its first turn,
     // typed or woken, and a model picked in the TUI after that holds.
     let model = spec.model;
+    let switching = Promise.resolve();
+    const setModel = (providerID, id) => {
+      const change = switching.then(() =>
+        session.switchModel({ sessionID: owner, model: { providerID, id } }));
+      switching = change.catch(() => {});
+      return change;
+    };
     const takeModel = async () => {
       if (!model) return;
       const at = model.indexOf("/");
       const ref = { providerID: model.slice(0, at), id: model.slice(at + 1) };
       model = undefined;
       try {
-        await session.switchModel({ sessionID: owner, model: ref });
+        await setModel(ref.providerID, ref.id);
       } catch (error) {
         log(`model ${ref.providerID}/${ref.id} not set: ${String(error?.message ?? error).split("\n")[0]}`);
       }
@@ -56,6 +63,11 @@ export default {
       await takeModel();
       await session.synthetic({ sessionID: owner, text });
     }, log) : null;
+    modelSocket(wake, async (thread, providerID, id) => {
+      if (thread !== owner) throw new Error(`this OpenCode runs ${owner}, not ${thread}`);
+      await takeModel();
+      await setModel(providerID, id);
+    }, log);
     // A launch that reports no turns opens no connection and reports no turn end.
     const server = spec.turns ? machineServer(delivery, log, wake) : undefined;
     // A reopened work session runs no turn until someone types: it names its

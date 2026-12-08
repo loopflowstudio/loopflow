@@ -4,6 +4,95 @@ const WAVE_DETAIL: &str = include_str!("../../../tests/fixtures/dto/wave_detail.
 const ROADMAP: &str = include_str!("../../../tests/fixtures/dto/roadmap_snapshot.json");
 
 #[test]
+fn harness_catalog_requires_fields_and_keeps_the_discovery_error_nullable() {
+    use loopflow::lf::commands::read::Read;
+    use loopflow_model::contract::{HarnessCatalog, HarnessDetail};
+    use serde_json::{from_str, from_value, to_value, Value};
+
+    let catalog: Value = from_str(include_str!(
+        "../../../tests/fixtures/dto/harness_models.json"
+    ))
+    .unwrap();
+    let answer: Value = from_str(include_str!(
+        "../../loopflow-execution/tests/fixtures/dto/server/harness_catalog_answer.json"
+    ))
+    .unwrap();
+    assert_eq!(answer["result"], catalog);
+    assert_eq!(
+        to_value(from_value::<HarnessCatalog>(catalog.clone()).unwrap()).unwrap(),
+        catalog
+    );
+    for field in ["model_switch", "models_error"] {
+        let mut missing = catalog["harnesses"][0].clone();
+        missing.as_object_mut().unwrap().remove(field);
+        assert!(from_value::<HarnessDetail>(missing).is_err(), "{field}");
+    }
+    let request: Value = from_str(include_str!(
+        "../../loopflow-execution/tests/fixtures/dto/server/harness_catalog.json"
+    ))
+    .unwrap();
+    let mut read = request["operation"].clone();
+    assert!(from_value::<Read>(read.clone()).is_ok());
+    read.as_object_mut().unwrap().remove("refresh");
+    assert!(from_value::<Read>(read).is_err());
+}
+
+#[test]
+fn session_switch_requires_outcome_and_keeps_nullable_fields() {
+    use loopflow_model::contract::SessionSwitchResult;
+    use serde_json::{from_str, from_value, to_value, Value};
+
+    let answer: Value = from_str(include_str!(
+        "../../loopflow-execution/tests/fixtures/dto/server/session_switch_answer.json"
+    ))
+    .unwrap();
+    let wire = &answer["result"];
+    assert_eq!(
+        to_value(from_value::<SessionSwitchResult>(wire.clone()).unwrap()).unwrap(),
+        *wire
+    );
+    let mut missing = wire.clone();
+    missing.as_object_mut().unwrap().remove("outcome");
+    assert!(from_value::<SessionSwitchResult>(missing).is_err());
+    for field in ["model", "receipt"] {
+        let mut nullable = wire.clone();
+        nullable[field] = Value::Null;
+        assert!(from_value::<SessionSwitchResult>(nullable.clone()).is_ok());
+        nullable.as_object_mut().unwrap().remove(field);
+        assert!(from_value::<SessionSwitchResult>(nullable).is_err());
+    }
+}
+
+#[test]
+fn session_live_tail_requires_nullable_lines() {
+    use loopflow_model::contract::SessionLiveTail;
+    use serde_json::{from_str, from_value, to_value, Value};
+
+    let wire: Value = from_str(include_str!(
+        "../../../tests/fixtures/dto/session_live_tail.json"
+    ))
+    .unwrap();
+    let response: Value = from_str(include_str!(
+        "../../loopflow-execution/tests/fixtures/dto/server/session_live_tail_answer.json"
+    ))
+    .unwrap();
+    assert_eq!(response["result"], wire["active"]);
+    for name in ["active", "waiting", "inactive"] {
+        let value = &wire[name];
+        let tail = from_value::<SessionLiveTail>(value.clone()).unwrap();
+        assert_eq!(to_value(tail).unwrap(), *value);
+        for field in ["session_id", "lines", "transcript_anchor"] {
+            let mut missing = value.clone();
+            missing.as_object_mut().unwrap().remove(field);
+            assert!(from_value::<SessionLiveTail>(missing).is_err());
+        }
+        let mut unknown = value.clone();
+        unknown["revision"] = 1.into();
+        assert!(from_value::<SessionLiveTail>(unknown).is_err());
+    }
+}
+
+#[test]
 fn session_continuity_keeps_nullable_metadata_and_private_claim_text_distinct() {
     use loopflow_model::contract::{SessionContinuity, SessionDraftClaim};
     use serde_json::{from_str, from_value, to_value, Value};

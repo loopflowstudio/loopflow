@@ -33,6 +33,8 @@ struct ScopedSettings: View {
                         }
                     }
                     .settingsRow(SettingsMatch.chatBusySendMode.id, highlighted: highlightedKey)
+                    ChatActivityPicker()
+                        .settingsRow(SettingsMatch.chatActivity.id, highlighted: highlightedKey)
                 }
             } else if pane == .project {
                 scopeSelector

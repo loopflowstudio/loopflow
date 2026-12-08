@@ -1200,7 +1200,7 @@ pub(crate) fn place_here(
                 directory: repo.clone(),
                 issue: task.id.to_string(),
                 request: loopflow_execution::engine::task::TaskRunRequest {
-                    graph: launch.graph,
+                    graph: launch.flow,
                     from: launch.from,
                     agent: launch.agent,
                     approve: false,

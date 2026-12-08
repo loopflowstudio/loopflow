@@ -9,6 +9,29 @@ import XCTest
 
 @MainActor
 final class SessionChatTests: XCTestCase {
+    func testLiveTailToggleLivesInTheChatMenu() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.forget() }
+        await fixture.server.showTranscript(try fixture.page())
+        let workspace = try fixture.openWorkspace()
+        let stream = fixture.feed.sessionChats.stream(for: fixture.sessionID, task: fixture.task.id)
+        stream.resume()
+        defer { stream.suspend() }
+        try await Self.until { stream.isLive }
+
+        let menu = try workspace.inspect().find(viewWithAccessibilityIdentifier: "task-metadata-menu")
+        let toggle = try menu.find(ViewType.Toggle.self, where: { try $0.labelView().text().string() == "Live tail" })
+        let defaults = UserDefaults.standard
+        let key = UserDefaults.chatLiveTailKey
+        let saved = defaults.object(forKey: key)
+        defer { defaults.set(saved, forKey: key) }
+        XCTAssertTrue(try toggle.isOn())
+        try toggle.tap()
+        XCTAssertFalse(try toggle.isOn())
+        XCTAssertEqual(defaults.object(forKey: key) as? Bool, false)
+        XCTAssertNoThrow(try workspace.inspect().find(text: "Check the retry"))
+    }
+
     func testCachedChatKeepsItsRowsAndDisablesSendUntilRetryReadsLive() async throws {
         let fixture = try await Fixture()
         defer { fixture.forget() }
@@ -26,12 +49,15 @@ final class SessionChatTests: XCTestCase {
         XCTAssertNoThrow(try workspace.inspect().find(text: "Check the retry"))
         XCTAssertTrue(try workspace.inspect().find(button: "Send").isDisabled())
 
+        XCTAssertTrue(try workspace.inspect().find(viewWithAccessibilityIdentifier: "harness-model-switcher").isDisabled())
+
         await fixture.server.showTranscript(page)
         try workspace.inspect().find(button: "Retry").tap()
         try await Self.until { stream.isLive }
         XCTAssertThrowsError(try workspace.inspect().find(button: "Retry"))
         XCTAssertFalse(try workspace.inspect().find(button: "Send").isDisabled())
         XCTAssertEqual(stream.model.draft, "Keep this draft")
+        XCTAssertFalse(try workspace.inspect().find(viewWithAccessibilityIdentifier: "harness-model-switcher").isDisabled())
         let reads = await fixture.server.subscriptions.filter { $0 == "session.transcript" }
         XCTAssertEqual(reads.count, 2)
         let terminalOperations = await fixture.server.terminalOperations
@@ -228,7 +254,7 @@ final class SessionChatTests: XCTestCase {
         let writes = await fixture.server.sessionSteers
         XCTAssertEqual(writes.count, 1)
         XCTAssertEqual(writes.first?["request_id"], .string(pending.id))
-        XCTAssertEqual(writes.first?["operation"]["task"], .string(fixture.task.id))
+        XCTAssertEqual(writes.first?["operation"]["work"], .string(fixture.task.id))
         XCTAssertEqual(writes.first?["operation"]["directory"], .string(pending.directory))
         XCTAssertEqual(writes.first?["operation"]["message"], .string(pending.body))
         let saved = try workspace.inspect().find(SessionChatView.self)
@@ -296,7 +322,7 @@ final class SessionChatTests: XCTestCase {
             let handoffs = await fixture.server.readingHandoffs
             XCTAssertEqual(handoffs.count, 1)
             let handoff = try XCTUnwrap(handoffs.first)
-            XCTAssertEqual(handoff["task"], .string(fixture.task.id))
+            XCTAssertEqual(handoff["work"], .string(fixture.task.id))
             XCTAssertEqual(handoff["session"], .string(fixture.sessionID))
             XCTAssertEqual(handoff["seat"]["device"], .string("iPhone"))
             let cursor = try XCTUnwrap(stream.model.latestKey)
@@ -304,8 +330,8 @@ final class SessionChatTests: XCTestCase {
         }
         let reads = await fixture.server.transcriptSubscriptions
         XCTAssertEqual(reads, [.object([
-            "kind": .string("session.transcript"), "id": .string(fixture.sessionID),
-            "task": .string(fixture.task.id), "before": .null,
+            "kind": .string("session.transcript"), "session": .string(fixture.sessionID),
+            "work": .string(fixture.task.id), "before": .null, "machine": .null,
         ])])
         let terminalOperations = await fixture.server.terminalOperations
         XCTAssertEqual(terminalOperations, [])
@@ -351,7 +377,8 @@ final class SessionChatTests: XCTestCase {
     func testHeadlessChatSteersThenBecomesReadOnlyWithoutTakingOverTheTerminal() async throws {
         let fixture = try await Fixture()
         defer { fixture.forget() }
-        let running = TranscriptSession(interactive: false, title: "Task build worker", skill: "implement", endedAt: nil)
+        let running = TranscriptSession(interactive: false, title: "Task build worker", skill: "implement", endedAt: nil,
+            harness: nil, model: nil, modelSwitch: nil)
         await fixture.server.showTranscript(try fixture.page(message: "Working on it", session: running))
         fixture.feed.sessionChats.setForeground(true)
         let workspace = try fixture.openWorkspace()
@@ -380,7 +407,8 @@ final class SessionChatTests: XCTestCase {
             XCTAssertEqual(writes.first?["operation"]["session"], .string(fixture.sessionID))
             XCTAssertEqual(writes.first?["operation"]["message"], .string("Keep the smaller diff"))
 
-            let ended = TranscriptSession(interactive: false, title: running.title, skill: running.skill, endedAt: 1_000)
+            let ended = TranscriptSession(interactive: false, title: running.title, skill: running.skill, endedAt: UnixSeconds(rawValue: 1_000),
+                harness: nil, model: nil, modelSwitch: nil)
             try await fixture.server.updateTranscript(fixture.page(message: "Finished the diff", session: ended))
             try await Self.until { stream.model.session?.isEnded == true }
             let finished = try workspace.inspect()
@@ -394,13 +422,14 @@ final class SessionChatTests: XCTestCase {
         let operations = await fixture.server.terminalOperations
         XCTAssertEqual(operations, [])
         let reads = await fixture.server.transcriptSubscriptions
-        XCTAssertEqual(reads.map { $0["id"] }, [.string(fixture.sessionID)])
+        XCTAssertEqual(reads.map { $0["session"] }, [.string(fixture.sessionID)])
     }
 
     func testEndedHeadlessChatReopensFromCacheWithoutATerminal() async throws {
         let fixture = try await Fixture()
         defer { fixture.forget() }
-        let ended = TranscriptSession(interactive: false, title: "Finished review", skill: "review", endedAt: 1_000)
+        let ended = TranscriptSession(interactive: false, title: "Finished review", skill: "review", endedAt: UnixSeconds(rawValue: 1_000),
+            harness: nil, model: nil, modelSwitch: nil)
         try fixture.save(fixture.page(message: "Last recorded reply", session: ended))
         let workspace = try fixture.openWorkspace().inspect()
         XCTAssertNoThrow(try workspace.find(text: "review · Finished review"))

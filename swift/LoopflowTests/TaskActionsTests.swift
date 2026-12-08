@@ -105,16 +105,16 @@ struct TaskActionsTests {
         #expect(try play.background().shape(0).fillShapeStyle(Color.self)
             == (held ? palette.text.opacity(0.08) : palette.accent))
         let chip = try bar.find(viewWithAccessibilityIdentifier: "task-workflow-position-chip").hStack()
-        #expect(try chip.foregroundStyleShapeStyle(Color.self) == (held ? palette.textSecondary : palette.accentInk))
+        #expect(try chip.foregroundStyleShapeStyle(Color.self) == palette.text)
         #expect(try chip.background().shape(0).fillShapeStyle(Color.self)
-            == (held ? palette.surfaceMuted : palette.accentInk.opacity(0.12)))
+            == palette.commandBarBase)
         _ = try chip.find(ViewType.Image.self) { try $0.actualImage().name() == "person.fill" }
         #expect(throws: (any Error).self) { try chip.find(ViewType.Menu.self) }
         #expect(throws: (any Error).self) { try chip.find(ViewType.Button.self) }
         if index == 1 { _ = try chip.find(text: name) }
     }
 
-    @MainActor @Test func autoUsesGreenRunningControlsAndOutlinesUpcomingMarkers() throws {
+    @MainActor @Test func pauseStaysNeutralAndAutoOutlinesUpcomingMarkers() throws {
         let palette = LoopflowPalette.light
         let work = try work(.init(action: .pause, label: "build · implement"))
         for auto in [false, true] {
@@ -123,7 +123,8 @@ struct TaskActionsTests {
                 pending: nil, run: { _, _ in }, pause: {}, toggleAuto: {}, complete: {}).inspect()
             let pause = try bar.find(viewWithAccessibilityIdentifier: "task-workflow-primary").find(ViewType.Image.self)
             #expect(try pause.actualImage().name() == "pause.fill")
-            #expect(try pause.background().shape(0).fillShapeStyle(Color.self) == (auto ? palette.success : palette.working))
+            #expect(try pause.foregroundStyleShapeStyle(Color.self) == palette.text)
+            #expect(try pause.background().shape(0).fillShapeStyle(Color.self) == palette.text.opacity(0.08))
             let earlier = try bar.find(viewWithAccessibilityIdentifier: "task-workflow-step-1")
             #expect(try earlier.find(ViewType.Image.self).actualImage().name() == "person.fill")
             let upcoming = try bar.find(viewWithAccessibilityIdentifier: "task-workflow-step-3")

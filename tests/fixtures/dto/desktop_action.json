@@ -517,8 +517,8 @@
       ]
     },
     {
-      "name": "chat-density",
-      "title": "Cycle transcript detail",
+      "name": "chat-activity",
+      "title": "Cycle activity",
       "scope": "pane",
       "arguments": [],
       "keys": [

@@ -757,11 +757,11 @@ fn exchange(
             return result;
         };
         match result {
-            Err(error) if missing_checkout(&error, repository) => {
+            Err(error) if missing_checkout(&error, &repository) => {
                 let origin = location::clone_origin(Path::new(repo)).ok_or_else(|| {
                     anyhow!("this checkout has no origin; on the hub run `lf config repo --bind {repository}` in its checkout")
                 })?;
-                client.prepare_checkout(repository, origin)?;
+                client.prepare_checkout(&repository, origin)?;
                 exchange_pages(
                     store,
                     repo,
@@ -818,7 +818,7 @@ fn exchange_pages(
     )?);
     if !sent {
         if let Some(repository) = scope.repository_id() {
-            refresh_tracker(store, client, repo, repository, hub);
+            refresh_tracker(store, client, repo, &repository, hub);
         }
     }
     Ok(skipped)
@@ -903,7 +903,7 @@ fn send(
         let applied = client.apply(request)?;
         // Show a new Task in the tracker queue before removing it from "unsent".
         if let Some(repository) = scope.repository_id() {
-            refresh_tracker(store, client, repo, repository, hub);
+            refresh_tracker(store, client, repo, &repository, hub);
         }
         store.acknowledge_plan_upload(repo, scope, hub.as_str(), sequence, &applied.not_taken)?;
         sent = true;
@@ -1002,7 +1002,7 @@ fn checkout(store: &SqliteStore, repository: &RepositoryId) -> Result<String> {
 
 fn channel(store: &SqliteStore, scope: &SyncScope) -> Result<String> {
     if let Some(repository) = scope.repository_id() {
-        checkout(store, repository)
+        checkout(store, &repository)
     } else if scope == &SyncScope::personal_root() {
         Ok(PERSONAL_CHANNEL.into())
     } else {
@@ -1650,7 +1650,7 @@ mod tests {
 
     #[test]
     fn usage_rollups_follow_personal_exchange_and_rental_closeout_without_a_checkout() {
-        use loopflow_model::contract::{Remote, SpendCompleteness};
+        use loopflow_model::contract::SpendCompleteness;
         use loopflow_storage::sqlite::work_detail::work_detail;
 
         let root = tempfile::tempdir().unwrap();
@@ -1733,30 +1733,34 @@ mod tests {
                 next,
             )
             .unwrap();
-            let [first] = report.top_tasks.as_slice() else {
+            let [first] = report.top_works.as_slice() else {
                 panic!("one priced task: {report:?}")
             };
             assert_eq!(first.work_id.as_str(), measured.as_str());
-            assert_eq!(first.cost_usd, Some(3.0));
-            assert_eq!((report.priced_task_count, report.task_count), (1, 2));
-            assert_eq!(report.average_task_cost_usd, Some(3.0));
+            assert_eq!(first.usage.cost_usd, Some(3.0));
+            assert_eq!((report.priced_work_count, report.work_count), (1, 2));
+            assert_eq!(report.average_work_cost_usd, Some(3.0));
         }
         let detail = work_detail(&hub.path().unwrap(), repo, None, measured.as_str())
             .unwrap()
             .unwrap();
         assert_eq!(detail.spend.machines.len(), 3);
-        assert!(detail.spend.machines.iter().any(|row| matches!(
-            row, Remote::Cached { value, .. }
-                if value.machine_id == rental_id && value.cost_usd == Some(2.0)
-        )));
+        assert!(detail
+            .spend
+            .machines
+            .iter()
+            .any(|value| value.synced_at.is_some()
+                && value.machine_id == rental_id
+                && value.usage.cost_usd == Some(2.0)));
         let personal = hub.work_spend(&WorkId::personal_root()).unwrap();
         assert_eq!(personal.machines.len(), 3);
-        assert!(personal.machines.iter().any(|row| matches!(
-            row, Remote::Cached { value, .. }
-                if value.machine_id == rental_id
-                    && value.completeness == SpendCompleteness::Partial
-                    && value.input_tokens == Some(20)
-        )));
+        assert!(personal
+            .machines
+            .iter()
+            .any(|value| value.synced_at.is_some()
+                && value.machine_id == rental_id
+                && value.completeness == SpendCompleteness::Partial
+                && value.usage.input_tokens == Some(20)));
         assert_eq!(
             hub.work_cost(&WorkId::parse(measured.as_str()).unwrap())
                 .unwrap(),
@@ -2033,7 +2037,7 @@ mod tests {
         let error = changes_here(&store, &unbound).unwrap_err();
         assert!(!super::missing_checkout(
             &error,
-            unbound.scope.repository_id().unwrap()
+            &unbound.scope.repository_id().unwrap()
         ));
         reject(
             error,
@@ -2108,7 +2112,7 @@ mod tests {
 
         let mut cursors = Vec::new();
         let mut client = TestHub(&hub, |hub: &SqliteStore, request: &PlanChangesRequest| {
-            assert_eq!(request.scope.repository_id(), Some(&current));
+            assert_eq!(request.scope.repository_id(), Some(current.clone()));
             cursors.push(request.since);
             changes_here(hub, request)
         });

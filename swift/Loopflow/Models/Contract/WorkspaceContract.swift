@@ -16,7 +16,7 @@ public struct WorkspaceList: Codable, Equatable, Sendable {
 public struct Workspace: Codable, Equatable, Sendable {
     public let id: WorkspaceId
     public let workId: WorkId?
-    public let repositoryId: String
+    public let repository: WorkId
     public let path: String
     public let branch: String
     public let baseCommit: String
@@ -26,12 +26,12 @@ public struct Workspace: Codable, Equatable, Sendable {
     public let landing: Landing?
     public let ciIncident: CiIncident?
     public let primaryRunId: RunId?
-    public let endedAt: Int64?
+    public let endedAt: UnixSeconds?
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
         case id, path, branch, landing
         case workId = "work_id"
-        case repositoryId = "repository_id"
+        case repository
         case baseCommit = "base_commit"
         case stackParentWorkId = "stack_parent_work_id"
         case stackParentBranch = "stack_parent_branch"
@@ -45,7 +45,7 @@ public struct Workspace: Codable, Equatable, Sendable {
         let fields = try decoder.contractFields(CodingKeys.self)
         id = try fields.decode(WorkspaceId.self, forKey: .id)
         workId = try fields.decode(WorkId?.self, forKey: .workId)
-        repositoryId = try fields.decode(String.self, forKey: .repositoryId)
+        repository = try fields.decode(WorkId.self, forKey: .repository)
         path = try fields.decode(String.self, forKey: .path)
         branch = try fields.decode(String.self, forKey: .branch)
         baseCommit = try fields.decode(String.self, forKey: .baseCommit)
@@ -55,14 +55,14 @@ public struct Workspace: Codable, Equatable, Sendable {
         landing = try fields.decode(Landing?.self, forKey: .landing)
         ciIncident = try fields.decode(CiIncident?.self, forKey: .ciIncident)
         primaryRunId = try fields.decode(RunId?.self, forKey: .primaryRunId)
-        endedAt = try fields.decode(Int64?.self, forKey: .endedAt)
+        endedAt = try fields.decode(UnixSeconds?.self, forKey: .endedAt)
     }
 
     public func encode(to encoder: Encoder) throws {
         var fields = encoder.container(keyedBy: CodingKeys.self)
         try fields.encode(id, forKey: .id)
         try fields.encode(workId, forKey: .workId)
-        try fields.encode(repositoryId, forKey: .repositoryId)
+        try fields.encode(repository, forKey: .repository)
         try fields.encode(path, forKey: .path)
         try fields.encode(branch, forKey: .branch)
         try fields.encode(baseCommit, forKey: .baseCommit)

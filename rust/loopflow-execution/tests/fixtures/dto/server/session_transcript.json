@@ -1,1 +1,1 @@
-{"type":"request","id":"session-transcript-1","operation":{"kind":"session.transcript","id":"session_00000000000000000000000000000001","task":null,"before":null},"select":null,"sender":null,"request_id":null}
+{"type":"request","id":"session-transcript-1","operation":{"kind":"session.transcript","machine":null,"session":"session_00000000000000000000000000000001","work":null,"before":null},"select":null,"sender":null,"request_id":null}

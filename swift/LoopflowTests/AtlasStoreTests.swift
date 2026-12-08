@@ -116,16 +116,6 @@ struct AtlasStoreTests {
             await fixture.publishState(.live(value: opened), to: owner)
             try await awaitAtlasChange { store.canSetOpen(work) }
             store.show(.page(.work(work)))
-            await fixture.handleOpenWrites { _, _, _ in
-                throw ServerError(code: "unavailable", message: "Owner refused the change", data: .null)
-            }
-            let refused = try #require(store.close(work))
-            #expect(!store.openWork.contains(work))
-            #expect(store.canvas == .allWork)
-            await refused.value
-            #expect(store.openWork.contains(work))
-            #expect(store.canvas == .page(.work(work)))
-            #expect(store.notices.current?.text.contains("Owner refused the change") == true)
 
             let closed = try #require(initial.works.first)
             await fixture.handleOpenWrites { _, _, _ in closed }
@@ -143,6 +133,114 @@ struct AtlasStoreTests {
             await fixture.publishState(.live(value: reopened), to: owner)
             try await awaitAtlasChange { store.machines[owner]?.state == reopened }
             #expect(store.openWork.contains(work))
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    func refusedCloseRestoresTheOpenRow(navigateToReady: Bool) async throws {
+        let fixture = try AtlasFixtureTransport()
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let seed = await fixture.snapshot()
+        let owner = try #require(seed.machines.first { $0.value.label == "Laptop" }?.key)
+        let initial = try #require(seed.machines[owner]?.state)
+        let work = try #require(initial.works.first?.workId)
+        let opened = try state(initial, open: true, at: initial.observedAt)
+        await fixture.publishState(.live(value: opened), to: owner)
+        await fixture.handleOpenWrites { _, _, _ in
+            throw ServerError(code: "unavailable", message: "Owner refused the change", data: .null)
+        }
+        let store = AtlasStore(transport: fixture, directory: directory)
+        let page = AtlasCanvas.page(.work(work))
+
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask { await store.observe() }
+            defer { group.cancelAll() }
+            try await awaitAtlasChange { store.openWork.contains(work) && store.canSetOpen(work) }
+            store.show(page)
+            let closing = try #require(store.close(work))
+            #expect(!store.openWork.contains(work))
+            #expect(store.canvas == .allWork)
+            #expect(store.preferences.selection == nil)
+
+            if navigateToReady { store.show(.ready) }
+            await closing.value
+
+            #expect(store.openWork.contains(work))
+            #expect(store.canvas == (navigateToReady ? .ready : page))
+            #expect(store.preferences.selection == (navigateToReady ? nil : .work(work)))
+            #expect(store.canSetOpen(work))
+            #expect(store.notices.current?.text == "Close · Owner refused the change")
+        }
+    }
+
+    @Test(arguments: [ServerErrorCode.unavailable, .outcomeUnknown])
+    func failedFirstOpenDropsTheGuessWithoutAKnownOwner(code: ServerErrorCode) async throws {
+        let fixture = try AtlasFixtureTransport()
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let seed = await fixture.snapshot()
+        try seedAtlasCache(seed, in: directory)
+        let work = try #require(seed.machines.values.first { $0.label == "Laptop" }?.state?.works.first?.workId)
+        let previousPage = AtlasSelection.work(try #require(seed.work?.works.first?.id))
+        let failure = ServerError(code: code.rawValue, message: "Owner did not confirm Open", data: .null)
+        await fixture.handleOpenWrites { _, _, _ in throw failure }
+        let store = AtlasStore(transport: fixture, directory: directory)
+        #expect(!store.openWork.contains(work))
+        #expect(store.projection.work(work)?.owner?.machineId == nil)
+        store.show(.page(previousPage))
+        store.show(.ready)
+
+        let opening = try #require(store.open(work))
+        #expect(store.openWork.contains(work))
+        #expect(store.canvas == .page(.work(work)))
+        await opening.value
+
+        #expect(!store.openWork.contains(work))
+        #expect(store.canvas == (code == .outcomeUnknown ? .page(.work(work)) : .ready))
+        #expect(store.preferences.selection == (code == .outcomeUnknown ? .work(work) : previousPage))
+        #expect(store.notices.current?.text == "Open · \(failure.localizedDescription)")
+        #expect(await fixture.callCount == 1)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func unconfirmedCloseKeepsTheGuessUntilTheOwnerReports() async throws {
+        let fixture = try AtlasFixtureTransport()
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let seed = await fixture.snapshot()
+        let owner = try #require(seed.machines.first { $0.value.label == "Laptop" }?.key)
+        let initial = try #require(seed.machines[owner]?.state)
+        let work = try #require(initial.works.first?.workId)
+        let opened = try state(initial, open: true, at: initial.observedAt)
+        let fresh = try state(opened, open: true, at: UnixSeconds(rawValue: opened.observedAt.rawValue + 1))
+        await fixture.publishState(.live(value: opened), to: owner)
+        await fixture.handleOpenWrites { _, _, _ in
+            throw ServerError(code: "outcome_unknown", message: "Owner did not confirm Close", data: .null)
+        }
+        let store = AtlasStore(transport: fixture, directory: directory)
+
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask { await store.observe() }
+            defer { group.cancelAll() }
+            try await awaitAtlasChange { store.openWork.contains(work) && store.canSetOpen(work) }
+            store.show(.page(.work(work)))
+            let closing = try #require(store.close(work))
+            #expect(!store.openWork.contains(work))
+            await closing.value
+            #expect(!store.openWork.contains(work))
+            #expect(store.canvas == .allWork)
+            #expect(store.notices.current?.text == "Close · Owner did not confirm Close. It may have happened; refresh before retrying.")
+
+            await fixture.publishState(.cached(at: fresh.observedAt, value: fresh), to: owner)
+            try await awaitAtlasChange { store.machines[owner]?.state == fresh }
+            #expect(!store.openWork.contains(work))
+
+            await fixture.publishState(.live(value: fresh), to: owner)
+            try await awaitAtlasChange { store.isLive(owner) }
+            #expect(store.openWork.contains(work))
+            #expect(store.canSetOpen(work))
+            #expect(store.canvas == .allWork)
         }
     }
 

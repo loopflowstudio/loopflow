@@ -5,6 +5,7 @@ import SwiftUI
 struct AtlasSidebarView: View {
     let store: AtlasStore
     @Environment(\.palette) private var palette
+    @Environment(\.interfaceDensity) private var density
 
     var body: some View {
         @Bindable var store = store
@@ -23,10 +24,13 @@ struct AtlasSidebarView: View {
                 store.show(.ready)
             }
             HStack(spacing: Spacing.xs) {
-                Toggle("Needs me", isOn: $store.preferences.sidebarFilter.needsMe)
-                    .toggleStyle(.button)
-                    .controlSize(.small)
-                    .fixedSize()
+                let needsMe = store.preferences.sidebarFilter.needsMe
+                Button("Needs me") { store.preferences.sidebarFilter.needsMe.toggle() }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, Spacing.xs)
+                    .frame(height: density.slipHeight)
+                    .background(needsMe ? palette.selectionFill : .clear, in: RoundedRectangle(cornerRadius: CornerRadius.control))
+                    .accessibilityAddTraits(needsMe ? .isSelected : [])
                 let run = store.preferences.sidebarFilter.run.title
                 Menu(run) {
                     Picker("Run state", selection: $store.preferences.sidebarFilter.run) {
@@ -114,7 +118,7 @@ struct AtlasSidebarView: View {
                 }
             }
             .padding(.horizontal, Spacing.md)
-            .frame(height: 26)
+            .frame(height: density.rowHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -163,7 +167,7 @@ private struct AtlasSidebarRow: View {
                     }
                 }
                 .padding(.vertical, density == .compact ? Spacing.xs : Spacing.sm)
-                .frame(minHeight: density.stripHeight)
+                .frame(minHeight: density.rowHeight)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

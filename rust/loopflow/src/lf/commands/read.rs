@@ -2137,7 +2137,7 @@ mod tests {
                 argv[1..],
                 [
                     "open",
-                    "--task",
+                    "--work",
                     route.task_id.as_str(),
                     "--session",
                     "abc123",
@@ -2147,7 +2147,7 @@ mod tests {
             assert_eq!(
                 receipt["result"]["action"]["help"],
                 format!(
-                    "Continue with: lf open --task {} --session abc123",
+                    "Continue with: lf open --work {} --session abc123",
                     route.task_id
                 )
             );
@@ -2177,7 +2177,7 @@ mod tests {
                 "current_session": {
                     "id": "session_1",
                     "task_ids": [route.task_id.as_str()],
-                    "outlook": { "command": "lf resume --task LOO-7" },
+                    "outlook": { "command": "lf resume --work LOO-7" },
                 },
             });
             Read::TaskDetail {
@@ -2190,7 +2190,7 @@ mod tests {
             assert_eq!(detail["task"]["id"], local.as_str());
             assert_eq!(
                 detail["current_session"]["outlook"]["command"],
-                format!("lf open --task {}", route.task_id)
+                format!("lf open --work {}", route.task_id)
             );
             assert_eq!(detail["current_session"]["task_ids"][0], local.as_str());
         }

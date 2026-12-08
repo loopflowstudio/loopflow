@@ -135,11 +135,11 @@ or run `lf help page`.
 
 ## Loopflow Desktop
 
-The native macOS app connects to your local `lf` server over its private Unix
-socket (`work.tree` and `machines.state`); it keeps no
-separate source of truth. Launching Desktop paints immediately from its local
-snapshot cache (`as of HH:mm`) before any transport call, then upgrades each
-Machine independently as live reports arrive.
+Desktop opens the saved Work tree and Machine reports immediately. An
+**as of** time shows when each cached report was current. Desktop then follows
+`work.tree` and `machines.state` on your local server. If a Machine becomes
+unreachable, its last report stays visible with the reason. Controls that
+require that Machine become available again when it reports live.
 
 ```text
 ┌─────────────────────┬───────────────────────────────────────────────────────┐
@@ -157,49 +157,25 @@ Machine independently as live reports arrive.
 └─────────────────────┴───────────────────────────────────────────────────────┘
 ```
 
-- **Pages sidebar:** **Search** (**⌘K**) jumps to **All Work** and focuses the
-  filter; **All Work** (`M`) shows the unified Work tree; **Ready** shows the
-  count of waiting Flow items across Machines. **Open** lists your working set
-  from `MachineState.works[*].watching` across Machines, with waiting Checkpoints
-  surfaced right on the row. Visiting a Page does not add it to **Open**; click
-  **Open** to add it, or hover `×` / press **⌘W** to close it (or **Hand back**
-  to an open parent).
-- **All Work & Ready:** **All Work** filters the Work tree (**Whole tree**,
-  **Active only**, **Not started**) by title, ID, or Area, plus unbound
-  Workspaces and Sessions that can be bound to Work. **Not started** requires
-  Work history. **Ready** shows Work whose Machine reports it as Ready,
-  including watched Work. Checkpoints also appear on their **Open** row.
-  Provider waits appear above the Ready tree, and unbound Workspace rows show
-  their own blocked landings.
-- **Work Pages & pooled terminal deck:** Every Work, unbound Workspace, or
-  unbound Session opens a Page showing only the facets it actually has: Brief,
-  Run & Checkpoints, Workspaces (**Sync**, **Publish**, **Land…**, **Move…**),
-  Sessions, **Settings & Routing** (live Skill-to-Agent precedence and spend,
-  with unpriced spend shown as `—`), Children, and planning metadata. When a
-  Page has live attachable Sessions, switch between **Page + Terminal**,
-  **Terminal**, and **Page**. Terminal surfaces live in a shared Ghostty pool so
-  switching between Work Pages reuses warm PTYs without respawning or
-  reattaching, and quitting Desktop detaches cleanly without stopping held
-  Sessions. **Open in…** opens a Session in Ghostty, Herdr, or Rex.
-- **Shared input line:** Below each Page, the input line targets a waiting Flow
-  Checkpoint by default — press `1` / `2` for discrete choices, or click
-  **Steer instead** to target live Sessions in the Work's subtree (previewing
-  which Sessions will receive it and naming any Machines that cannot be
-  confirmed). Press `Enter` to send immediately or `⌘Enter` for after-turn
-  delivery. Receipts stream live (`sending → saved → delivered`, or
-  `sending → accepted` / `already answered`), with **Take it back** while a
-  steer is still retractable. If another answer wins a Checkpoint, your draft
-  stays pinned to its original generation instead of silently retargeting.
-- **Freshness & offline recovery:** When every Machine is live, the freshness
-  strip stays hidden. Cached or unreachable Machines appear in a single compact
-  strip (`as of HH:mm` or `as of HH:mm · unreachable: <reason>`). An unreachable
-  Machine keeps its last held report visible rather than emptying the sidebar,
-  and Open, Close, and reply controls for its Work disable until it returns.
-  Removing a Machine (unregistered or ended rental) removes it from memory and
-  the snapshot cache.
-- **Deep links & Settings:** Opening a `loopflow://` Work link opens that Work's
-  Page in Desktop. Press **⌘,** to open [Settings](#settings) for appearance,
-  shortcuts, phone access, Machines, and scoped configuration files.
+- **All Work** shows the Work tree and unbound Sessions and Workspaces. Search
+  by title, ID, or Area, or select **Active only**. **Not started** requires
+  Work history. You can bind a local unbound Session to its Work from its Page.
+- **Ready** lists Work reported ready across Machines, with provider waits
+  above the tree. **Open** lists the Work you have opened and shows waiting
+  Checkpoints on its rows. Visit a Page to inspect it, click **Open** to add it
+  to the sidebar, or hover over its row and click **×** to close it.
+- **Work Pages** show the brief, children, Runs, Checkpoints, Workspaces, and
+  Sessions where available. Expand **Settings & Routing** to see which scope
+  selected a Skill’s Agent and how much it cost. Unpriced spend appears as
+  `—`. A `loopflow://` Work link opens the corresponding Page.
+- **Page + Terminal**, **Terminal**, and **Page** switch the layout. Sessions
+  keep their terminal surfaces when you switch Work, and stay on their Machine
+  when you quit Desktop. **Open in…** opens a Session in Ghostty, Herdr, or Rex.
+- **Answer** replies to the displayed Checkpoint. If another reply wins, you
+  see the winning answer and keep your draft at its original generation.
+  **Steer instead** previews the Sessions in reach and identifies any Machines
+  it cannot confirm. The receipt shows delivery progress. **Take it back** is
+  available while the steer can still be retracted.
 
 | Key | Does |
 |---|---|

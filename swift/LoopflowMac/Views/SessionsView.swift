@@ -39,7 +39,7 @@ struct ConsoleCommands: Commands {
             action("new-task")
             action("run")
             if let atlas, let work = atlas.selectedOpenWork {
-                let parent = atlas.projection.openAncestor(of: work, in: atlas.openWork)
+                let parent = atlas.openAncestor(of: work)
                 Button(parent == nil ? "Close Work" : "Hand back") { atlas.close(work) }
                     .keyboardShortcut("w")
                     .disabled(!atlas.canSetOpen(work))

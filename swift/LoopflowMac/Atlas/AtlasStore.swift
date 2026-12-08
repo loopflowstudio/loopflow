@@ -15,9 +15,8 @@ final class AtlasStore {
     private let logger = Logger(subsystem: "studio.loopflow", category: "atlas")
 
     private var workList: WorkList?
-    private(set) var machines: [String: MachineReport] = [:]
+    var machines: [String: MachineReport] { projection.machines }
     @ObservationIgnored private var fleet: [String: MachineReport] = [:]
-    private var confirmedOpen: [WorkId: Set<String>] = [:]
     private var pendingOpen: [WorkId: OpenChange] = [:]
     private var projectionGeneration = 0
     private(set) var navigationGeneration = 0
@@ -58,9 +57,7 @@ final class AtlasStore {
         let snapshot = cache.load()
         let cachedMachines = snapshot?.machines ?? [:]
         workList = snapshot?.work
-        machines = cachedMachines
         fleet = cachedMachines
-        confirmedOpen = Self.openReports(cachedMachines)
         projection = AtlasTreeProjection(works: snapshot?.work?.works ?? [], machines: cachedMachines)
     }
 
@@ -103,20 +100,27 @@ final class AtlasStore {
     }
 
     var selectedOpenWork: WorkId? {
-        guard case .page(.work(let id)) = canvas, openWork.contains(id) else { return nil }
+        guard case .page(.work(let id)) = canvas, isOpen(id) else { return nil }
         return id
     }
 
+    func isOpen(_ id: WorkId) -> Bool {
+        pendingOpen[id]?.open ?? (projection.openOwners[id] != nil)
+    }
+
+    func openAncestor(of id: WorkId) -> Work? {
+        projection.ancestors(of: id).first { isOpen($0.id) }
+    }
+
     var openWork: Set<WorkId> {
-        pendingOpen.reduce(into: Set(confirmedOpen.keys)) { open, entry in
+        pendingOpen.reduce(into: Set(projection.openOwners.keys)) { open, entry in
             if entry.value.open { open.insert(entry.key) }
             else { open.remove(entry.key) }
         }
     }
 
     func canSetOpen(_ work: WorkId) -> Bool {
-        let change = pendingOpen[work]
-        if change?.phase == .sending || change?.phase == .observed { return false }
+        if let change = pendingOpen[work], change.phase != .answered { return false }
         let owners = openOwners(for: work)
         if !owners.isEmpty {
             return owners.allSatisfy(isLive)
@@ -128,7 +132,7 @@ final class AtlasStore {
 
     private func openOwners(for work: WorkId) -> Set<String> {
         if let owner = projection.work(work)?.owner?.machineId { return [owner] }
-        return confirmedOpen[work] ?? pendingOpen[work]?.owners ?? []
+        return projection.openOwners[work] ?? pendingOpen[work]?.owners ?? []
     }
 
     @discardableResult func open(_ id: WorkId) -> Task<Void, Never>? {
@@ -141,20 +145,19 @@ final class AtlasStore {
 
     private func changeOpen(_ id: WorkId, to open: Bool) -> Task<Void, Never>? {
         if let change = pendingOpen[id], change.phase != .answered { return nil }
-        guard openWork.contains(id) != open else {
+        guard isOpen(id) != open else {
             if open { show(.page(.work(id))) }
             return nil
         }
         let previousCanvas = canvas
         let previousSelection = preferences.selection
         let previousChange = pendingOpen[id]
-        let parent = projection.openAncestor(of: id, in: openWork)
         let change = OpenChange(owners: openOwners(for: id), open: open)
         pendingOpen[id] = change
         if open {
             show(.page(.work(id)))
         } else if canvas == .page(.work(id)) {
-            if let parent { show(.page(.work(parent.id))) }
+            if let parent = openAncestor(of: id) { show(.page(.work(parent.id))) }
             else {
                 preferences.selection = nil
                 show(.allWork)
@@ -220,9 +223,9 @@ final class AtlasStore {
         switch selection {
         case .work: throw AtlasBindingUnavailable()
         case .session(let machine, let id):
-            _ = try await transport.bindSession(id, on: machine, to: work)
+            try await transport.bindSession(id, on: machine, to: work)
         case .workspace(let machine, let id):
-            _ = try await transport.bindWorkspace(id, on: machine, to: work)
+            try await transport.bindWorkspace(id, on: machine, to: work)
         }
         if canvas == .page(selection) { show(.page(.work(work))) }
     }
@@ -283,21 +286,15 @@ final class AtlasStore {
         try await transport.previewSteer(target, on: machine)
     }
 
-    func steerTask(_ target: SteerTarget, on machine: String?) -> WorkId? {
-        switch target {
-        case .work(let work): return work
-        case .session(let id):
-            guard let machine else { return nil }
-            return projection.work(for: .init(machine: machine, id: id))
-        }
-    }
-
-    func sendSteer(_ body: String, to target: SteerTarget, task: WorkId?, on machine: String?,
+    func sendSteer(_ body: String, to target: SteerTarget, on machine: String?,
                    delivery: SteerDeliveryMode, requestID: String) async throws -> SteerReceipt {
-        let route: WorkId?
-        if case .session = target { route = task }
-        else { route = nil }
-        return try await transport.sendSteer(body, to: target, task: route, on: machine, delivery: delivery, requestID: requestID)
+        let task: WorkId?
+        if case .session(let id) = target, let machine {
+            task = projection.work(for: .init(machine: machine, id: id))
+        } else {
+            task = nil
+        }
+        return try await transport.sendSteer(body, to: target, task: task, on: machine, delivery: delivery, requestID: requestID)
     }
 
     func observeSteer(_ id: String, on machine: String?) async -> AsyncThrowingStream<Steer, any Error> {
@@ -319,7 +316,7 @@ final class AtlasStore {
 
     func openViewer(_ viewer: AtlasTerminalViewer, for address: AtlasTreeProjection.SessionAddress) async throws {
         guard projection.hasLiveSession(address) else { throw AtlasMachineUnavailable() }
-        try await transport.openViewer(viewer, argv: ["lf", "session", "resume", address.id], on: address.machine)
+        try await transport.openViewer(viewer, session: address.id, on: address.machine)
     }
 
     private func observeWorkList() async {
@@ -366,29 +363,17 @@ final class AtlasStore {
         await rebuildProjection()
     }
 
-    private static func openReports(_ machines: [String: MachineReport]) -> [WorkId: Set<String>] {
-        var open: [WorkId: Set<String>] = [:]
-        for (id, machine) in machines {
-            for row in machine.state?.works ?? [] where row.watching {
-                open[row.workId, default: []].insert(id)
-            }
-        }
-        return open
-    }
-
-    private func reconcileOpen(with latest: [String: MachineReport]) {
-        let open = Self.openReports(latest)
-        defer { confirmedOpen = open }
+    private func reconcileOpen(with next: AtlasTreeProjection) {
         guard !pendingOpen.isEmpty else { return }
         // A fleet frame can repeat held peer bodies. Before an answer only a
         // transition of this Work is evidence. Once answered, a new live
         // report from its known owner replaces the answer regardless of value.
-        let fresh = Set(latest.compactMap { id, machine in
+        let fresh = Set(next.machines.compactMap { id, machine in
             machine.stateReach.isLive && (!isLive(id) || machine.state != machines[id]?.state) ? id : nil
         })
         for (work, change) in pendingOpen {
-            let before = confirmedOpen[work] ?? []
-            let after = open[work] ?? []
+            let before = projection.openOwners[work] ?? []
+            let after = next.openOwners[work] ?? []
             let transitioned = !fresh.intersection(before.symmetricDifference(after)).isEmpty
             // A first Open can learn its owner when a held open report turns
             // live, even though the set of Machines reporting open is unchanged.
@@ -412,8 +397,7 @@ final class AtlasStore {
             AtlasTreeProjection(works: works, machines: machines)
         }.value
         guard generation == projectionGeneration else { return }
-        reconcileOpen(with: machines)
-        self.machines = machines
+        reconcileOpen(with: next)
         projection = next
     }
 

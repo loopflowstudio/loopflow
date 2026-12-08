@@ -12,8 +12,8 @@ public protocol AtlasTransport: Sendable {
     func setAgent(_ agent: String?, for key: String, in work: WorkId) async throws -> ConfigExplain
     func perform(_ action: AtlasWorkspaceAction, workspace: WorkspaceId, on machine: String) async throws -> Workspace
     func run(_ id: RunId, on machine: String) async throws -> Run
-    func bindSession(_ id: String, on machine: String, to work: WorkId) async throws -> Session
-    func bindWorkspace(_ id: WorkspaceId, on machine: String, to work: WorkId) async throws -> Workspace
+    func bindSession(_ id: String, on machine: String, to work: WorkId) async throws
+    func bindWorkspace(_ id: WorkspaceId, on machine: String, to work: WorkId) async throws
     func reply(_ request: CheckpointReplyRequest, work: WorkId, requestID: String) async throws -> CheckpointReplyResult
     func previewSteer(_ target: SteerTarget, on machine: String?) async throws -> SteerReaders?
     func sendSteer(_ body: String, to target: SteerTarget, task: WorkId?, on machine: String?,
@@ -22,7 +22,7 @@ public protocol AtlasTransport: Sendable {
     func retractSteer(_ id: String, on machine: String?, requestID: String) async throws -> SteerRetraction
     func observeSession(_ id: String, on machine: String) async -> AsyncThrowingStream<Session, any Error>
     func attachment(for session: String, on machine: String) async throws -> AtlasTerminalAttachment?
-    func openViewer(_ viewer: AtlasTerminalViewer, argv: [String], on machine: String) async throws
+    func openViewer(_ viewer: AtlasTerminalViewer, session: String, on machine: String) async throws
 }
 
 extension CheckpointReplyRequest {

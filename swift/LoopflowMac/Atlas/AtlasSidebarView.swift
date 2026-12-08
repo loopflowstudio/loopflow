@@ -68,12 +68,12 @@ private struct AtlasOpenRow: View {
     @State private var hovering = false
 
     private var parent: Work? {
-        store.projection.openAncestor(of: entry.id, in: store.openWork)
+        store.openAncestor(of: entry.id)
     }
 
     private var location: String {
         let chain = store.projection.ancestors(of: entry.id)
-            .prefix { !store.openWork.contains($0.id) }
+            .prefix { !store.isOpen($0.id) }
             .filter { $0.parentId != nil }
             .reversed()
         return ([entry.work.shortName ?? entry.id.rawValue] + chain.map(\.title)).joined(separator: " · ")

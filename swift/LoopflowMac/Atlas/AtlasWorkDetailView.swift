@@ -32,8 +32,8 @@ struct AtlasWorkDetailView: View {
                 }
                 Spacer()
                 if let work {
-                    if store.openWork.contains(work.id) {
-                        let parent = store.projection.openAncestor(of: work.id, in: store.openWork)
+                    if store.isOpen(work.id) {
+                        let parent = store.openAncestor(of: work.id)
                         Button(parent == nil ? "Close" : "Hand back") { store.close(work.id) }
                             .disabled(!store.canSetOpen(work.id))
                     } else {
@@ -243,7 +243,7 @@ struct AtlasChildrenView: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        let isOpen = store.openWork.contains(work)
+        let isOpen = store.isOpen(work)
         AtlasFacet("Children") {
             if isOpen {
                 Picker("Children scope", selection: $showingAll) {

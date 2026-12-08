@@ -179,7 +179,7 @@ struct AtlasWorkRow: View {
     private var reports: [AtlasTreeProjection.Report<WorkExecution>] {
         (ready ? store.projection.ready : store.projection.states)[entry.id] ?? []
     }
-    private var isOpen: Bool { store.openWork.contains(entry.id) }
+    private var isOpen: Bool { store.isOpen(entry.id) }
 
     var body: some View {
         VStack(spacing: 0) {

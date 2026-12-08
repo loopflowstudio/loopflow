@@ -34,7 +34,7 @@ struct AtlasTreeProjection: Sendable {
         let unconfirmedMachines: [MachineRef]
     }
 
-    private let machines: [String: MachineReport]
+    let machines: [String: MachineReport]
     private var sessionStatuses: [SessionAddress: Report<SessionStatus>] = [:]
     var retainedSessions: Set<SessionAddress> { Set(sessionStatuses.keys) }
     private var sessionWork: [SessionAddress: WorkId] = [:]
@@ -42,6 +42,7 @@ struct AtlasTreeProjection: Sendable {
     private let rootIds: [WorkId]
     private let childIds: [WorkId: [WorkId]]
     private(set) var states: [WorkId: [Report<WorkExecution>]] = [:]
+    private(set) var openOwners: [WorkId: Set<String>] = [:]
     private(set) var ready: [WorkId: [Report<WorkExecution>]] = [:]
     private(set) var providerLimits: [Report<ProviderLimit>] = []
     private(set) var unboundWorkspaces: [Report<Workspace>] = []
@@ -74,6 +75,7 @@ struct AtlasTreeProjection: Sendable {
             for work in state.value.works {
                 let report = state.withValue(work)
                 states[work.workId, default: []].append(report)
+                if work.watching { openOwners[work.workId, default: []].insert(id) }
                 if work.status == .ready { ready[work.workId, default: []].append(report) }
                 for session in work.sessions where Self.isAttachable(session) {
                     let address = SessionAddress(machine: id, id: session.id)
@@ -120,10 +122,6 @@ struct AtlasTreeProjection: Sendable {
             next = work.parentId
         }
         return chain
-    }
-
-    func openAncestor(of id: WorkId, in open: Set<WorkId>) -> Work? {
-        ancestors(of: id).first { open.contains($0.id) }
     }
 
     func reporting(to id: WorkId, open: Set<WorkId>) -> [Work] {

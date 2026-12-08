@@ -48,9 +48,8 @@ final class AtlasComposer {
                 savedSteer = nil
                 return .checkpoint(answer)
             case .steer(let target, _, let machine):
-                let task = store.steerTask(target, on: machine)
                 let delivery: SteerDeliveryMode = afterTurn == nil ? .immediate : .afterTurn
-                let saved = try await store.sendSteer(text, to: target, task: task, on: machine, delivery: delivery, requestID: requestID)
+                let saved = try await store.sendSteer(text, to: target, on: machine, delivery: delivery, requestID: requestID)
                 steerMachine = machine ?? (saved.delivery.reached == .owner ? saved.delivery.runsOn?.id : nil)
                 savedSteer = saved
                 return .saved(saved)

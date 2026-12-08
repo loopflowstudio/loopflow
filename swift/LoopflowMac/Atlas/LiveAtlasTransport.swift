@@ -154,17 +154,13 @@ actor LiveAtlasTransport: AtlasTransport {
         }
     }
 
-    func bindSession(_ id: String, on machine: String, to work: WorkId) async throws -> Session {
+    func bindSession(_ id: String, on machine: String, to work: WorkId) async throws {
         try await requireLocal(machine, action: "Binding the Session")
         _ = try await write(.sessionBind(directory: "/", id: id, task: work.rawValue, preview: false),
                             requestID: UUID().uuidString)
-        guard let session = try await operation(.sessionGet(session: id)).decode(Session?.self) else {
-            throw RegistryQueryError("Session \(id) was bound but its current details are unavailable.")
-        }
-        return session
     }
 
-    func bindWorkspace(_ id: WorkspaceId, on machine: String, to work: WorkId) throws -> Workspace {
+    func bindWorkspace(_ id: WorkspaceId, on machine: String, to work: WorkId) throws {
         throw AtlasTransportUnavailable(action: "Binding the Workspace", target: machine)
     }
 
@@ -205,8 +201,7 @@ actor LiveAtlasTransport: AtlasTransport {
                                        executable: lf, arguments: args)
     }
 
-    func openViewer(_ viewer: AtlasTerminalViewer, argv: [String], on machine: String) async throws {
-        guard let session = argv.last else { return }
+    func openViewer(_ viewer: AtlasTerminalViewer, session: String, on machine: String) async throws {
         switch viewer {
         case .ghostty:
             let lf = try LocalWaveAgentLauncher.machineLf().path

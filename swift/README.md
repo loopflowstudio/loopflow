@@ -19,18 +19,21 @@ uv run python scripts/check_desktop_launch.py
 
 ## Atlas primary surface
 
-The primary Desktop window (`swift/LoopflowMac/Atlas/`) builds directly on the frozen wire contracts in `swift/Loopflow/Models/Contract/` behind `AtlasTransport` (`swift/Loopflow/Services/AtlasTransport.swift`). Production and `.live` launches mount `AtlasView` over `LiveAtlasTransport` (`ServerClient`), subscribing to `work.tree` and `machines.state`. User-facing Desktop behavior lives in `docs/surfaces.md`.
+The primary window renders the cached Work tree and Machine reports from
+`atlas-snapshot.json` in the Desktop cache (8 MiB limit). `LiveAtlasTransport`
+then subscribes to `work.tree` and `machines.state`. The tree projection indexes
+the Machines watching each Work. `AtlasStore` overlays pending Open and Close
+requests until the owning Machine reports back.
+
+Each Page keeps its composer across navigation. The window's
+`AtlasTerminalDeckStore` owns the pane layouts and shared Ghostty surfaces.
+The test target uses `AtlasFixtureTransport` for offline scenarios and
+offscreen snapshots.
 
 ```bash
-# Headless live-server, store, ViewInspector, protocol, contract, design, and offscreen snapshot suites
 swift test --package-path swift \
   --filter 'LiveAtlasTransportTests|AtlasStoreTests|AtlasDesktopTests|ServerProtocolTests|ContractFixtureTests|DesignDisciplineTests|OffscreenSnapshotHarnessTests'
 ```
-
-- **Live transport & optimistic writes:** `AtlasStore` decodes JSON and builds `AtlasTreeProjection` off `@MainActor` with a latest-wins generation guard. Open Work derives from `MachineState.works[*].watching` patched by a `pendingOpen` table keyed by `request_id` (no `DesktopPreferences.openWork`). Open/Close (`⌘W` / Hand back), Checkpoint replies (`checkpoint.reply`), and Steers (`task.steer` / `session.steer` + `steer.get` + `steer.retract`) apply optimistically in memory and roll back with `NoticeCenter` on refusal; `outcome_unknown` never auto-retries.
-- **Freshness & snapshot cache:** `atlas-snapshot.json` lives under `<LF_HOME>/desktop-cache/` (8 MiB cap) and stores bare Machine reports for zero-transport first paint (`as of HH:mm`). An `unreachable` fleet row keeps the last report visible and updates its reachability. The cache drops Machines removed from the fleet.
-- **Page state and terminal deck:** Each Page retains its composer across navigation. `AtlasTerminalDeckStore` owns one shared `GhosttySurfacePool` and per-`AtlasSelection` `SessionsWorkspace` cache so Work switches reuse warm PTY surfaces without spawning subprocesses. Quit detaches the Atlas pool alongside the repository pools. `AtlasSidebarView` and `AtlasOutlinerView` stay isolated from terminal/viewer state.
-- **Fixtures & legacy modes:** `LOOPFLOW_UI_TEST_MODE=atlas` and `AtlasFixtureView` are retired. `AtlasFixtureTransport` stays for headless unit, ViewInspector, and offscreen snapshot tests (`desktop-atlas` at `900×720` and `1440×900` across `Loopflow Dark`, `Loopflow Light`, and `Terracotta`). `AppTestMode.mockWaves` and `emptyWorkspaces` remain routed to legacy `RepoView` until the Step 6 legacy delete sweep.
 
 ## macOS & Swift traps
 

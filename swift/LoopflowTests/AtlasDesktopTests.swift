@@ -314,7 +314,7 @@ struct AtlasDesktopTests {
             try await store.openViewer(.rex, for: address)
             let launches = await fixture.viewerLaunches
             #expect(launches.map(\.viewer) == [.ghostty, .rex])
-            #expect(launches.allSatisfy { $0.argv == ["lf", "session", "resume", address.id] && $0.machine == address.machine })
+            #expect(launches.allSatisfy { $0.session == address.id && $0.machine == address.machine })
             let updated = try #require(try await stream.next())
             _ = try AtlasTerminalStrip(presence: updated.status, viewers: updated.viewers, machine: "Laptop", open: { _ in })
                 .inspect().find(text: "Sized by desktop-view-8 · 3 views")

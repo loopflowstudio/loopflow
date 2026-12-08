@@ -1,11 +1,12 @@
 import Foundation
 import Loopflow
+@testable import LoopflowMac
 
 /// The scenario is made from the strict contract fixtures, with a second
 /// Machine and enough sibling Work to exercise the cached first paint.
 actor AtlasFixtureTransport: AtlasTransport {
-    private var list: WorkList
-    private var works: [WorkId: Work] { Dictionary(uniqueKeysWithValues: list.works.map { ($0.id, $0) }) }
+    private let list: WorkList
+    private let works: [WorkId: Work]
     private let fixtureDetail: WorkDetail
     private let routingSeed: ConfigExplain
     private let fixtureUsage: UsageReport
@@ -20,19 +21,11 @@ actor AtlasFixtureTransport: AtlasTransport {
     private var sessionFeeds: [String: [String: [UUID: AsyncThrowingStream<Session, any Error>.Continuation]]] = [:]
     private var steers: [String: Steer] = [:]
     private var steerFeeds: [String: [UUID: AsyncThrowingStream<Steer, any Error>.Continuation]] = [:]
-    private(set) var viewerLaunches: [(viewer: AtlasTerminalViewer, argv: [String], machine: String)] = []
+    private(set) var viewerLaunches: [(viewer: AtlasTerminalViewer, session: String, machine: String)] = []
     private(set) var callCount = 0
 
     init() throws {
-        let directory = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().appendingPathComponent("tests/fixtures/dto")
-        func object(_ name: String) throws -> [String: Any] {
-            let data = try Data(contentsOf: directory.appendingPathComponent("contract_\(name).json"))
-            return try Self.cast(JSONSerialization.jsonObject(with: data))
-        }
-
-        let work = try object("work")
+        let work = try loadFixture("contract_work.json")
         var listObject: [String: Any] = try Self.cast(work["list"])
         var nodes: [[String: Any]] = try Self.cast(listObject["works"])
         let task: [String: Any] = try Self.cast(nodes.last)
@@ -46,15 +39,16 @@ actor AtlasFixtureTransport: AtlasTransport {
         listObject["works"] = nodes
         let workList: WorkList = try Self.decode(listObject)
         list = workList
+        works = Dictionary(uniqueKeysWithValues: workList.works.map { ($0.id, $0) })
         let detail: [String: Any] = try Self.cast(work["detail"])
         fixtureDetail = try Self.decode(detail)
-        routingSeed = try Self.decode(object("config_explain"))
-        fixtureUsage = try Self.decode(object("usage_report"))
+        routingSeed = try Self.decode(loadFixture("contract_config_explain.json"))
+        fixtureUsage = try Self.decode(loadFixture("contract_usage_report.json"))
 
-        let readingData = try Data(contentsOf: directory.appendingPathComponent("contract_machine_reading.json"))
+        let readingData = try loadFixtureData("contract_machine_reading.json")
         let machineReadings = try JSONDecoder().decode([MachineReading<MachineState>].self, from: readingData)
         let laptopReading = try Self.cast(machineReadings.first) as MachineReading<MachineState>
-        let overlay = try object("machine_state")
+        let overlay = try loadFixture("contract_machine_state.json")
         let laptopSeed: MachineState = try Self.decode(overlay)
         var laptopFields = overlay
         var laptopUnbound: [[String: Any]] = try Self.cast(overlay["unbound_workspaces"])
@@ -120,7 +114,7 @@ actor AtlasFixtureTransport: AtlasTransport {
         ]
         second["unbound_workspaces"] = [workspace]
         let studio: MachineState = try Self.decode(second)
-        let runObjects: [[String: Any]] = try Self.cast(object("run")["runs"])
+        let runObjects: [[String: Any]] = try Self.cast(loadFixture("contract_run.json")["runs"])
         let laptopRun: Run = try Self.decode(Self.cast(runObjects.first))
         var studioRunObject: [String: Any] = try Self.cast(runObjects.first)
         studioRunObject["status"] = running["primary_run"]
@@ -135,7 +129,7 @@ actor AtlasFixtureTransport: AtlasTransport {
         let studioRun: Run = try Self.decode(studioRunObject)
         runs = [laptopId: [laptopRun.status.id: laptopRun], secondId: [studioRun.status.id: studioRun]]
 
-        let sessionObjects: [[String: Any]] = try Self.cast(object("session")["sessions"])
+        let sessionObjects: [[String: Any]] = try Self.cast(loadFixture("contract_session.json")["sessions"])
         let laptopSessions: [Session] = try sessionObjects.map(Self.decode)
         var studioSession = try Self.cast(sessionObjects.first) as [String: Any]
         studioSession["status"] = studioPresence
@@ -213,7 +207,7 @@ actor AtlasFixtureTransport: AtlasTransport {
         return run
     }
 
-    func bindSession(_ id: String, on machine: String, to work: WorkId) throws -> Session {
+    func bindSession(_ id: String, on machine: String, to work: WorkId) throws {
         callCount += 1
         let state = try stateForBinding(on: machine, to: work)
         guard let session = sessions[machine]?[id],
@@ -223,18 +217,15 @@ actor AtlasFixtureTransport: AtlasTransport {
         let bound: Session = try Self.decode(resource)
         try publishBinding(state, collection: "sessions", id: id, bound: Self.fields(bound.status), work: work, on: machine)
         publishSession(bound, on: machine)
-        return bound
     }
 
-    func bindWorkspace(_ id: WorkspaceId, on machine: String, to work: WorkId) throws -> Workspace {
+    func bindWorkspace(_ id: WorkspaceId, on machine: String, to work: WorkId) throws {
         callCount += 1
         let state = try stateForBinding(on: machine, to: work)
         guard let workspace = state.unboundWorkspaces.first(where: { $0.id == id }) else { throw FixtureError.notUnbound }
         var resource = try Self.fields(workspace)
         resource["work_id"] = work.rawValue
-        let bound: Workspace = try Self.decode(resource)
         try publishBinding(state, collection: "workspaces", id: id.rawValue, bound: resource, work: work, on: machine)
-        return bound
     }
 
     private func stateForBinding(on machine: String, to work: WorkId) throws -> MachineState {
@@ -547,13 +538,13 @@ extension AtlasFixtureTransport {
             executable: "/bin/sh", arguments: ["-c", "printf 'Atlas fixture terminal\\r\\n'; exec /bin/cat"])
     }
 
-    func openViewer(_ viewer: AtlasTerminalViewer, argv: [String], on machine: String) throws {
+    func openViewer(_ viewer: AtlasTerminalViewer, session: String, on machine: String) throws {
         callCount += 1
         guard isAvailable(machine) else { throw FixtureError.offline }
-        guard let id = argv.last, let session = sessions[machine]?[id] else { throw FixtureError.invalidFixture }
-        viewerLaunches.append((viewer, argv, machine))
-        if let viewers = session.viewers {
-            try setViewerCount(viewers.viewerCount + 1, for: id, on: machine)
+        guard let reading = sessions[machine]?[session] else { throw FixtureError.invalidFixture }
+        viewerLaunches.append((viewer, session, machine))
+        if let viewers = reading.viewers {
+            try setViewerCount(viewers.viewerCount + 1, for: session, on: machine)
         }
     }
 

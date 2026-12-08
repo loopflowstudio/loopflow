@@ -117,6 +117,7 @@ final class SessionTranscriptStore {
     private let directory: String
     private let query: RegistryQuery
     @ObservationIgnored private let continuity: SessionContinuityController
+    @ObservationIgnored private let liveTail: SessionLiveTailController
     @ObservationIgnored private let state: SessionChatStateStore?
 
     @ObservationIgnored private var window = SessionTranscriptWindow()
@@ -128,6 +129,7 @@ final class SessionTranscriptStore {
 
     private struct Tail {
         let page: SessionTranscriptPage
+        let anchor: String?
         let readAt: Revisions?
         let receivedAt = Date()
         var failure: String?
@@ -153,6 +155,7 @@ final class SessionTranscriptStore {
         self.state = state
         self.continuity = SessionContinuityController(model: model, query: query, session: sessionID,
                                                       task: task, device: "Mac")
+        self.liveTail = SessionLiveTailController(model: model, query: query, session: sessionID, task: task)
         if let state {
             model.restoreReadingPlace(state.place, savedAt: state.savedAt) { [weak self] place in
                 guard self?.drawable == true else { return }
@@ -180,10 +183,13 @@ final class SessionTranscriptStore {
             self.pendingTail = nil
             project(pendingTail)
         }
+        liveTail.setVisible(drawable && !sleeping)
     }
 
     func deactivate(_ host: UUID) {
-        guard hosts.removeValue(forKey: host) != nil, !mounted else { return }
+        guard hosts.removeValue(forKey: host) != nil else { return }
+        liveTail.setVisible(drawable && !sleeping)
+        guard !mounted else { return }
         state?.flush()
         stopReading()
         sleeping = false
@@ -201,6 +207,7 @@ final class SessionTranscriptStore {
         failed("Waiting for a fresh transcript")
         continuity.start()
         follow()
+        liveTail.setVisible(drawable)
         delivery?.refresh()
     }
 
@@ -226,6 +233,7 @@ final class SessionTranscriptStore {
         checkpoint = nil
         awaitingCheckpoint = nil
         continuity.stop()
+        liveTail.setVisible(false)
     }
 
     private func reconnecting(generation: Int) {
@@ -246,7 +254,7 @@ final class SessionTranscriptStore {
             guard let stream = try? query.subscribeSessionTranscript(id: sessionID, task: task) else {
                 do {
                     let page = try await query.sessionTranscript(id: sessionID, task: task)
-                    if !Task.isCancelled { self?.acceptTail(page, readAt: nil) }
+                    if !Task.isCancelled { self?.acceptTail(page, anchor: page.liveTailAnchor, readAt: nil) }
                 } catch {
                     if !Task.isCancelled { self?.failed(error.localizedDescription) }
                 }
@@ -259,14 +267,14 @@ final class SessionTranscriptStore {
             }
             do {
                 for try await bytes in stream.lines {
-                    let frame = try await Self.decodeFrame(bytes)
+                    let (frame, anchor) = try await Self.decodeFrame(bytes)
                     guard let self, !Task.isCancelled else { break }
                     if let awaitingCheckpoint {
                         guard let answers = frame.answers, answers >= awaitingCheckpoint else { continue }
                         self.awaitingCheckpoint = nil
                     }
                     if let reason = frame.unavailable { failed(reason) }
-                    else if let page = frame.body { acceptTail(page, readAt: frame.readAt) }
+                    else if let page = frame.body { acceptTail(page, anchor: anchor, readAt: frame.readAt) }
                     else { failed("The Machine did not return a transcript") }
                 }
                 if !Task.isCancelled { self?.failed("Transcript stream closed") }
@@ -280,13 +288,14 @@ final class SessionTranscriptStore {
     }
 
     @concurrent
-    private static func decodeFrame(_ bytes: Data) async throws -> sending SubscriptionFrame<SessionTranscriptPage> {
-        try JSONDecoder().decode(SubscriptionFrame<SessionTranscriptPage>.self, from: bytes)
+    private static func decodeFrame(_ bytes: Data) async throws -> sending (SubscriptionFrame<SessionTranscriptPage>, String?) {
+        let frame = try JSONDecoder().decode(SubscriptionFrame<SessionTranscriptPage>.self, from: bytes)
+        return (frame, frame.body?.liveTailAnchor)
     }
 
-    private func acceptTail(_ page: SessionTranscriptPage, readAt: Revisions?) {
+    private func acceptTail(_ page: SessionTranscriptPage, anchor: String?, readAt: Revisions?) {
         tailRevision += 1
-        let tail = Tail(page: page, readAt: readAt)
+        let tail = Tail(page: page, anchor: anchor, readAt: readAt)
         if drawable {
             project(tail)
         } else {
@@ -305,6 +314,7 @@ final class SessionTranscriptStore {
         } else {
             window.replaceTail(page)
             publish(readAt: tail.readAt, receivedAt: tail.receivedAt, failure: tail.failure)
+            liveTail.setTranscriptAnchor(tail.anchor)
         }
     }
 
@@ -373,7 +383,7 @@ final class SessionTranscriptStore {
         do {
             let page = try await query.sessionTranscript(id: sessionID, task: task)
             guard self.generation == generation, tailRevision == revision, !Task.isCancelled else { return }
-            acceptTail(page, readAt: nil)
+            acceptTail(page, anchor: page.liveTailAnchor, readAt: nil)
         } catch {
             guard self.generation == generation, tailRevision == revision, !Task.isCancelled else { return }
             failed(error.localizedDescription)

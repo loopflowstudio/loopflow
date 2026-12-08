@@ -1,0 +1,11 @@
+{
+  "type": "response",
+  "id": "live-tail-1",
+  "trace_id": "4b0e1f2a-9c3d-4e5f-8a6b-7c8d9e0f1a2b",
+  "result": {
+    "session_id": "session_00000000000000000000000000000001",
+    "lines": ["• Checking the build", "  └ Still running"],
+    "transcript_anchor": "391b5449105bd1012852b928471a332643c366f2c1004c4237b5a2e96b42d1e5"
+  },
+  "revisions": null
+}

@@ -254,10 +254,3 @@ private extension TranscriptText {
         totalBytes == other.totalBytes && more == other.more && text.utf8.elementsEqual(other.text.utf8)
     }
 }
-
-private extension TranscriptConversation {
-    var readTurns: [TranscriptTurn] {
-        if case .read(let turns) = content { return turns }
-        return []
-    }
-}

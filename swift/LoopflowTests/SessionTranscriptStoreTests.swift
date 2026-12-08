@@ -8,6 +8,68 @@ import Testing
 
 @MainActor
 struct SessionTranscriptStoreTests {
+    @Test(arguments: [false, true])
+    func sessionLiveTailJoinsTheCanonicalPageInEitherOrder(previewFirst: Bool) async throws {
+        let (transcript, pages) = AsyncThrowingStream<Data, any Error>.makeStream()
+        let (preview, frames) = AsyncStream<Data>.makeStream()
+        let pulls = Mutex(0)
+        let cancellations = Mutex(0)
+        let query = registry(subscribe: { _ in
+            LineSubscription(lines: transcript, checkpoint: { _ in }, cancel: {}, unreadable: { nil })
+        }, liveTail: { read in
+            #expect(read == .sessionLiveTail(session: Self.session, task: Self.task))
+            let lines = AsyncThrowingStream<Data, any Error>(unfolding: {
+                pulls.withLock { $0 += 1 }
+                return await preview.first { _ in true }
+            })
+            return LineSubscription(lines: lines, checkpoint: { _ in }, cancel: {
+                cancellations.withLock { $0 += 1 }
+            }, unreadable: { nil })
+        })
+        let store = makeStore(query)
+        let host = UUID()
+        store.activate(host)
+        defer { store.deactivate(host); pages.finish(); frames.finish() }
+
+        let before = try page(items: [message(1, "Ready")])
+        let after = try page(items: [message(1, "Ready"), message(2, "Committed block")])
+        func previewFrame(_ lines: [String], after page: Data) throws -> Data {
+            let anchor = try #require(JSONDecoder().decode(SessionTranscriptPage.self, from: page).liveTailAnchor)
+            return frame(try JSONSerialization.data(withJSONObject: [
+                "session_id": Self.session, "lines": lines, "transcript_anchor": anchor,
+            ]))
+        }
+
+        pages.yield(frame(before))
+        frames.yield(try previewFrame(["Committed block"], after: before))
+        try await eventually { store.model.liveTail == ["Committed block"] }
+        if previewFirst {
+            frames.yield(try previewFrame([], after: after))
+            frames.yield(try previewFrame(["Next block"], after: after))
+            try await eventually { pulls.withLock { $0 } == 4 }
+            #expect(store.model.liveTail == ["Committed block"])
+            pages.yield(frame(after))
+        } else {
+            pages.yield(frame(after))
+            try await eventually { store.model.latestKey == key(2) }
+            #expect(store.model.liveTail == nil)
+            frames.yield(try previewFrame(["Committed block"], after: before))
+            try await eventually { pulls.withLock { $0 } == 3 }
+            #expect(store.model.liveTail == nil)
+            frames.yield(try previewFrame(["Next block"], after: after))
+        }
+        try await eventually { store.model.latestKey == key(2) && store.model.liveTail == ["Next block"] }
+        frames.yield(try previewFrame([], after: after))
+        try await eventually { store.model.liveTail == nil }
+        #expect(store.model.latestKey == key(2))
+        frames.yield(try previewFrame(["Fresh screen output"], after: after))
+        try await eventually { store.model.liveTail == ["Fresh screen output"] }
+        store.activate(host, visible: false)
+        #expect(store.model.liveTail == nil)
+        try await eventually { cancellations.withLock { $0 } == 1 }
+        #expect(store.model.reading.current != nil)
+    }
+
     @Test func chatModeAndReadingPlaceSurviveReloadAndLastHostDeactivation() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -495,14 +557,18 @@ struct SessionTranscriptStoreTests {
 
     private func registry(serve: (@Sendable (ServedRead) async throws -> ReadOutput)? = nil,
                           subscribe: (@Sendable (ServedRead) -> LineSubscription)? = nil,
+                          liveTail: (@Sendable (ServedRead) -> LineSubscription)? = nil,
                           change: (@Sendable (ServedWrite, String) async throws -> ServerAnswer)? = nil) -> RegistryQuery {
         let transcriptReads = subscribe.map { subscribe in
             let read: @Sendable (ServedRead) -> LineSubscription = { read in
-                if case .sessionContinuity = read {
+                if case .sessionLiveTail = read, let liveTail { return liveTail(read) }
+                switch read {
+                case .sessionContinuity, .sessionLiveTail:
                     return LineSubscription(lines: AsyncThrowingStream { $0.finish() }, checkpoint: { _ in },
                                             cancel: {}, unreadable: { nil })
+                default:
+                    return subscribe(read)
                 }
-                return subscribe(read)
             }
             return read
         }

@@ -69,6 +69,11 @@ public struct TranscriptConversation: Codable, Equatable, Sendable {
     public let window: TranscriptWindow
     public let content: TranscriptContent
 
+    var readTurns: [TranscriptTurn] {
+        if case .read(let turns) = content { return turns }
+        return []
+    }
+
     private enum CodingKeys: String, CodingKey, CaseIterable {
         case harness, agentSessionId = "agent_session_id", retention, window, content
     }

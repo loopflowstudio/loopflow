@@ -7,6 +7,21 @@ import Testing
 /// the Mac app.
 @Suite("DTO Fixtures")
 struct DTOFixtureTests {
+    @Test func sessionLiveTailRoundTripsAndMatchesCanonicalTurn() throws {
+        let wire = try loadFixture("session_live_tail.json")
+        try check(SessionLiveTail.self, try ["active", "waiting", "inactive"].map { try #require(wire[$0]) },
+                  name: "live tail")
+        let fixture = try loadFixture("session_transcript.json")
+        let pages = try #require(fixture["pages"] as? [Any])
+        let raw = try JSONSerialization.data(withJSONObject: pages[1])
+        let page = try JSONDecoder().decode(SessionTranscriptPage.self, from: raw)
+        let turn = try #require(page.conversation?.readTurns.first)
+        let active = try JSONSerialization.data(withJSONObject: #require(wire["active"]))
+        let tail = try JSONDecoder().decode(SessionLiveTail.self, from: active)
+        #expect(turn.state == .running)
+        #expect(turn.liveTailAnchor == tail.transcriptAnchor)
+    }
+
     @Test func sessionContinuityRoundTripsAndRequiresNullableKeys() throws {
         let held = try loadFixture("session_continuity.json")
         let empty: [String: Any] = ["session_id": try #require(held["session_id"]), "draft": NSNull(),

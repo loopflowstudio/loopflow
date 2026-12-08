@@ -772,8 +772,20 @@ pub(crate) fn clock(at: i64) -> String {
 }
 
 pub(crate) fn session_state(session: &crate::session::SessionSummary) -> SessionState {
-    match session.agent_process_evidence {
-        crate::store::ProcessIdentityEvidence::Live if session.interactive && session.unviewed => {
+    session_state_from_evidence(
+        session.agent_process_evidence,
+        session.interactive,
+        session.unviewed,
+    )
+}
+
+pub(super) fn session_state_from_evidence(
+    evidence: crate::store::ProcessIdentityEvidence,
+    interactive: bool,
+    unviewed: bool,
+) -> SessionState {
+    match evidence {
+        crate::store::ProcessIdentityEvidence::Live if interactive && unviewed => {
             SessionState::Detached
         }
         crate::store::ProcessIdentityEvidence::Live => SessionState::Active,

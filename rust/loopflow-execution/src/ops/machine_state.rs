@@ -10,9 +10,11 @@ use loopflow_model::contract::{
 use loopflow_model::delivery::PrLandingState;
 use loopflow_model::durable::TaskId;
 use loopflow_model::id::WorkId;
-use loopflow_model::session::SessionState;
+use loopflow_model::session::{SessionAvailability, SessionState};
 use loopflow_storage::sqlite::machine_state::WorkFacts;
 use loopflow_storage::sqlite::SqliteStore;
+
+use crate::store::{session_projection, ProcessIdentityEvidence};
 
 /// This Machine's Works, Workspaces and Sessions, from its store.
 pub fn machine() -> anyhow::Result<MachineState> {
@@ -106,34 +108,29 @@ fn sessions(
     work: Option<&WorkId>,
     observed_at: i64,
 ) -> anyhow::Result<BTreeMap<Option<String>, Vec<SessionStatus>>> {
-    let filter = crate::session::SessionFilter {
-        bound_work: work.cloned(),
-        headless: true,
-        raw: false,
-        limit: 0,
-        ..Default::default()
-    };
     let mut sessions: BTreeMap<Option<String>, Vec<SessionStatus>> = BTreeMap::new();
-    for summary in crate::store::session_projection::session_summaries(store, &filter, observed_at)?
-    {
-        let state = super::session::session_state(&summary);
+    for session in store.machine_sessions(work)? {
+        let evidence = session.agent.as_ref().map_or(
+            ProcessIdentityEvidence::Unknown,
+            session_projection::agent_evidence,
+        );
+        let state = super::session::session_state_from_evidence(
+            evidence,
+            session.interactive,
+            session.unviewed,
+        );
         if state == SessionState::Closed {
             continue;
         }
-        let work = summary
-            .task_id
-            .as_ref()
-            .map(|task| task.as_str().to_owned())
-            .or_else(|| {
-                summary
-                    .wave_id
-                    .as_ref()
-                    .map(|wave| wave.as_str().to_owned())
+        let available = evidence == ProcessIdentityEvidence::Live
+            && session.available_at.is_some_and(|at| {
+                at <= observed_at || (crate::observe::active() && crate::observe::deadline(at))
             });
+        let work = session.work.map(|work| work.to_string());
         sessions.entry(work).or_default().push(SessionStatus {
-            availability: super::session::session_availability(&summary),
-            id: summary.id,
-            title: summary.title,
+            availability: available.then_some(SessionAvailability::Available),
+            id: session.id,
+            title: session.title,
             state,
         });
     }
@@ -237,8 +234,87 @@ mod tests {
     use super::*;
     use crate::store::task_work::{place_moved_task_graph, BreakpointArrival, TaskGraphRecord};
     use crate::task_graph::CapturedGraph;
-    use loopflow_model::id::{LfProcessId, WorkspaceId};
+    use loopflow_model::id::{
+        AgentProcessId, AttachmentToken, LfProcessId, TerminalId, WorkspaceId,
+    };
     use rusqlite::Connection;
+
+    #[test]
+    fn machine_and_work_read_only_sessions_that_may_still_be_here() {
+        let (_home, store, task) = loopflow_storage::test_fixture::unowned_task();
+        let work = WorkId::parse(task.as_str()).unwrap();
+        let conn = Connection::open(store.path().unwrap()).unwrap();
+        let terminal = TerminalId::new();
+        let agent = AgentProcessId::new();
+        let reserved = AgentProcessId::new();
+        let released = AgentProcessId::new();
+        let holder = LfProcessId::new();
+        let attachment = AttachmentToken::new();
+        let pid = std::process::id();
+        let started = crate::process::os_process::process_started_at(pid)
+            .unwrap()
+            .unwrap();
+        conn.execute_batch(&format!(
+            "INSERT INTO held_terminals(id,holder_build,created_at,viewed)
+                 VALUES('{terminal}','fixture',1,0);
+             INSERT INTO agent_sessions(id,title,title_source,created_at,cwd,task_id,interactive,input_published)
+                 VALUES('live','B live','human',1,'/repo','{task}',1,0),
+                       ('reserved','A reserved','human',1,'/repo','{task}',1,0),
+                       ('released','C released','human',1,'/repo','{task}',1,0),
+                       ('exited','Exited','human',1,'/repo','{task}',1,0),
+                       ('completed','Completed','human',1,'/repo','{task}',1,0),
+                       ('unbound','Unbound','human',1,'/repo',NULL,0,0);
+             UPDATE agent_sessions SET completed_at=1 WHERE id='completed';
+             UPDATE agent_sessions SET agent_ended_at=1 WHERE id='exited';
+             INSERT INTO processes(id,trace_id,started_at,pid,os_started_at)
+                 VALUES('{holder}','{holder}',{started},{pid},{started});
+             INSERT INTO processes(id,trace_id,kind,started_at,agent_session_id,
+                 attached_lf_process_id,attachment_token,pid,os_started_at)
+                 VALUES('{reserved}','{holder}','agent',{started},'reserved','{holder}',NULL,NULL,NULL),
+                       ('{released}','{holder}','agent',{started},'released',NULL,NULL,NULL,NULL),
+                       ('{agent}','{holder}','agent',{started},'live',NULL,'{attachment}',{pid},{started});
+             UPDATE agent_sessions SET agent_process_id='{released}' WHERE id='released';
+             UPDATE agent_sessions SET agent_process_id='{reserved}' WHERE id='reserved';
+             UPDATE agent_sessions SET agent_process_id='{agent}',held_terminal_id='{terminal}' WHERE id='live';
+             INSERT INTO session_activity(session_id,agent_process_id,attachment_token,
+                 observed_at,open_tools,pending_input,yielded)
+                 VALUES('live','{agent}','{attachment}',500,0,0,0);"
+        )).unwrap();
+
+        let before_quiet = sessions(&store, Some(&work), 500).unwrap();
+        assert_eq!(before_quiet[&Some(work.to_string())][1].availability, None);
+        let after_quiet = 500 + crate::session::AVAILABILITY_QUIET_SECONDS;
+        let quiet = sessions(&store, Some(&work), after_quiet).unwrap();
+        assert_eq!(
+            quiet[&Some(work.to_string())][1].availability,
+            Some(SessionAvailability::Available),
+        );
+
+        let machine = machine_state(&store).unwrap();
+        let [on_machine] = machine.works.as_slice() else {
+            panic!("the bound Sessions should bring their Work into Machine state");
+        };
+        assert_eq!(
+            on_machine.sessions,
+            execution(&store, &work).unwrap().sessions
+        );
+        let rows = |rows: &[SessionStatus]| {
+            rows.iter()
+                .map(|row| (row.id.to_string(), row.state))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            rows(&on_machine.sessions),
+            [
+                ("reserved".into(), SessionState::Unknown),
+                ("live".into(), SessionState::Detached),
+            ]
+        );
+        assert_eq!(
+            rows(&machine.unbound_sessions),
+            [("unbound".into(), SessionState::Unknown)],
+        );
+    }
 
     #[test]
     fn ready_work_names_the_checkpoint_and_the_blocked_landing() {

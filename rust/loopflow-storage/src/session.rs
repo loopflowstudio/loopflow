@@ -299,8 +299,6 @@ pub struct SessionFilter {
     pub orphan: bool,
     pub repo: Option<String>,
     pub work: Option<loopflow_model::id::WorkId>,
-    /// Sessions directly bound to this Work.
-    pub bound_work: Option<loopflow_model::id::WorkId>,
     pub task: Option<String>,
     /// This Wave and its descendants, following a Task's parent when it has one.
     pub wave: Option<WaveId>,
@@ -326,7 +324,6 @@ impl Default for SessionFilter {
             orphan: false,
             repo: None,
             work: None,
-            bound_work: None,
             task: None,
             wave: None,
             primary: None,

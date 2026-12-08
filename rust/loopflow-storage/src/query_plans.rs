@@ -76,6 +76,7 @@ const GROWING: [&str; 25] = [
 /// backfill to a copy of the December 7 Machine store's Run steps.
 /// Work memory statistics count 271 stored notes on December 6.
 /// December 7's copy had three held Works and no non-null provider wait deadlines.
+/// The frozen December 8 Atlas store had 121 open Sessions without an agent exit.
 const MEASURED: &str = "DELETE FROM sqlite_stat1 WHERE tbl IN (
          'agent_sessions','processes','session_events','session_inputs','tasks','steer_delivered',
          'steer_adapters','projects','waves',
@@ -124,6 +125,7 @@ const MEASURED: &str = "DELETE FROM sqlite_stat1 WHERE tbl IN (
          ('agent_sessions','agent_sessions_wave','10438 498'),
          ('agent_sessions','conversation_task_inventory','17206 34 3 1'),
          ('agent_sessions','open_sessions','644 1 1'),
+         ('agent_sessions','machine_session_candidates','121 2'),
          ('agent_sessions','session_inventory','17206 401 3 2 1'),
          ('agent_sessions','session_repo_inventory','17206 101 58 1 1 1'),
          ('agent_sessions','sqlite_autoindex_agent_sessions_1','17206 1'),
@@ -524,6 +526,31 @@ mod tests {
         assert_eq!(
             due, None,
             "viewing reset the deadline and absence keeps it reset"
+        );
+    }
+
+    #[test]
+    fn machine_sessions_plan_over_candidates_and_seek_by_work() {
+        let (_home, store, task, _viewer) = fixture();
+        let work = loopflow_model::id::WorkId::parse(task.as_str()).unwrap();
+        let traced = statements(&store, || {
+            assert_no_empty_writes(&store, || {
+                store.machine_sessions(None).unwrap();
+                store.machine_sessions(Some(&work)).unwrap();
+            });
+        });
+        let scans = growing_scans(&store, &traced);
+        assert!(scans.is_empty(), "{}", scans.join("\n"));
+        let conn = store.conn.lock().unwrap();
+        let scoped = traced
+            .iter()
+            .find(|sql| sql.contains("COALESCE(s.task_id,s.wave_id)=?1"))
+            .unwrap();
+        let plan = super::query_plan(&conn, scoped);
+        assert!(
+            plan.iter()
+                .any(|line| line.contains("SEARCH s USING INDEX machine_session_candidates")),
+            "{plan:?}"
         );
     }
 

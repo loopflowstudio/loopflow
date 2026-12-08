@@ -295,9 +295,9 @@ swift test --package-path swift --filter "AtlasStoreTests|LiveAtlasTransportTest
 ```
 
 - `query_plans::`: 0 growing SQLite scans and 0 empty writes across
-  `planning_tree`, `work_detail`, `machine_facts`, `set_work_open`,
-  `checkpoint_reply` and `save_session_steer` (unanalyzed and with measured
-  `sqlite_stat1`).
+  `planning_tree`, `work_detail`, Machine Session candidates, `machine_facts`,
+  `set_work_open`, `checkpoint_reply` and `save_session_steer` (unanalyzed and
+  with measured `sqlite_stat1`).
 - `read_stream::`: 0 redundant `machine.state` or `machines.state` frames
   emitted when only `observed_at` advances.
 - Swift Atlas and Session pane suites: 0 transport calls before first cached

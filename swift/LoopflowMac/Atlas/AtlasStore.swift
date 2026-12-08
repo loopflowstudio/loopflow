@@ -35,6 +35,7 @@ final class AtlasStore {
     }
 
     private(set) var projection: AtlasTreeProjection
+    private(set) var localMachineId: String?
     private(set) var workListError: String?
     private(set) var fleetError: String?
     private(set) var canvas: AtlasCanvas
@@ -64,9 +65,37 @@ final class AtlasStore {
     /// The view owns this task. Cache publication has already happened in init.
     func observe() async {
         await withTaskGroup(of: Void.self) { group in
-            group.addTask { await self.observeWorkList() }
+            group.addTask { await self.observeWorkTreeScope() }
             group.addTask { await self.observeFleet() }
+            group.addTask { await self.identifyLocalMachine() }
             await group.waitForAll()
+        }
+    }
+
+    private func identifyLocalMachine() async {
+        localMachineId = try? await transport.localMachine()
+    }
+
+    var sidebarEntries: [AtlasTreeProjection.SidebarEntry] {
+        let active: WorkId? = switch canvas {
+        case .page(.work(let id)): id
+        case .page(let selection): projection.workspace(selection)?.value.workId
+        default: nil
+        }
+        var filter = preferences.sidebarFilter
+        if machines.count <= 1 { filter.machine = nil }
+        return projection.sidebarTree(open: openWork, filter: filter, collapsed: preferences.collapsedWork, active: active)
+    }
+
+    var navigationTargets: [AtlasSelection] {
+        sidebarEntries.map { .work($0.id) }
+    }
+
+    func toggleSidebarBranch(_ id: WorkId) {
+        if preferences.collapsedWork.contains(id) {
+            preferences.collapsedWork.remove(id)
+        } else {
+            preferences.collapsedWork.insert(id)
         }
     }
 
@@ -319,9 +348,24 @@ final class AtlasStore {
         try await transport.openViewer(viewer, session: address.id, on: address.machine)
     }
 
-    private func observeWorkList() async {
+    private func observeWorkTreeScope() async {
+        var scope: Bool?
+        var reader: Task<Void, Never>?
+        let scopes = Observations { self.preferences.sidebarFilter.run == .done }
+        for await includeEnded in scopes where includeEnded != scope {
+            reader?.cancel()
+            await reader?.value
+            guard !Task.isCancelled else { break }
+            scope = includeEnded
+            reader = Task { await observeWorkList(includeEnded: includeEnded) }
+        }
+        reader?.cancel()
+        await reader?.value
+    }
+
+    private func observeWorkList(includeEnded: Bool) async {
         do {
-            for try await reading in await transport.observeWorkTree() {
+            for try await reading in await transport.observeWorkTree(includeEnded: includeEnded) {
                 try Task.checkCancellation()
                 workListError = reading.failure
                 if let list = reading.current, list != workList {

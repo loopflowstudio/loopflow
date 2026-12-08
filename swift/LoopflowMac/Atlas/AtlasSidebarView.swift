@@ -7,6 +7,7 @@ struct AtlasSidebarView: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
+        @Bindable var store = store
         VStack(alignment: .leading, spacing: 0) {
             nav("Search", icon: "magnifyingglass", hint: "⌘K", action: search)
                 .keyboardShortcut("k", modifiers: .command)
@@ -18,22 +19,45 @@ struct AtlasSidebarView: View {
                 selected: store.canvas == .ready) {
                 store.show(.ready)
             }
-            Rectangle().fill(palette.border).frame(height: 1).padding(.vertical, Spacing.sm)
-            Text("Open")
-                .font(Typography.meta)
-                .foregroundStyle(palette.textSecondary)
-                .padding(.horizontal, Spacing.md)
-                .padding(.bottom, Spacing.xs)
+            HStack(spacing: Spacing.xs) {
+                Toggle("Needs me", isOn: $store.preferences.sidebarFilter.needsMe)
+                    .toggleStyle(.button)
+                    .controlSize(.small)
+                    .fixedSize()
+                Picker("Run state", selection: $store.preferences.sidebarFilter.run) {
+                    ForEach(AtlasSidebarFilter.Run.allCases, id: \.self) { run in
+                        Text(run.title).tag(run)
+                    }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                if store.machines.count > 1 {
+                    Picker("Machine", selection: $store.preferences.sidebarFilter.machine) {
+                        Text("Machine").tag(nil as String?)
+                        ForEach(store.machines.keys.sorted(), id: \.self) { machine in
+                            Text(machine == store.localMachineId ? "This Mac" : store.machineName(machine))
+                                .tag(Optional(machine))
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .labelsHidden()
+                }
+            }
+            .font(Typography.meta)
+            .padding(.horizontal, Spacing.sm)
+            .padding(.vertical, Spacing.sm)
+            Rectangle().fill(palette.stageEdge).frame(height: Mark.hairline)
+
             ScrollView {
                 LazyVStack(spacing: 0) {
-                    ForEach(store.projection.openEntries(store.openWork)) { entry in
-                        AtlasOpenRow(store: store, entry: entry)
+                    ForEach(store.sidebarEntries) { entry in
+                        AtlasSidebarRow(store: store, entry: entry)
                     }
                 }
             }
         }
         .padding(.top, Spacing.sm)
-        .background(palette.surfaceMuted)
+        .background(palette.desk)
     }
 
     private func nav(
@@ -61,81 +85,116 @@ struct AtlasSidebarView: View {
     }
 }
 
-private struct AtlasOpenRow: View {
+private struct AtlasSidebarRow: View {
     let store: AtlasStore
-    let entry: AtlasTreeProjection.Entry
+    let entry: AtlasTreeProjection.SidebarEntry
     @Environment(\.palette) private var palette
-    @State private var hovering = false
+    @Environment(\.interfaceDensity) private var density
+    @State private var hover = HoverFlag()
 
-    private var parent: Work? {
-        store.openAncestor(of: entry.id)
-    }
-
-    private var location: String {
-        let chain = store.projection.ancestors(of: entry.id)
-            .prefix { !store.isOpen($0.id) }
-            .filter { $0.parentId != nil }
-            .reversed()
-        return ([entry.work.shortName ?? entry.id.rawValue] + chain.map(\.title)).joined(separator: " · ")
-    }
+    private var parent: Work? { store.openAncestor(of: entry.id) }
+    private var selected: Bool { store.canvas == .page(.work(entry.id)) }
+    private var leadingInset: CGFloat { Spacing.xs + CGFloat(min(entry.depth, 5)) * Spacing.xs }
 
     var body: some View {
-        let checkpoints = store.projection.reportedCheckpoints(for: entry.id)
-        HStack(spacing: 0) {
+        HStack(spacing: Spacing.xs) {
+            disclosure
+            status.frame(width: Spacing.sm)
             Button { store.show(.page(.work(entry.id))) } label: {
-                VStack(alignment: .leading, spacing: Spacing.xxs) {
-                    Text(entry.work.title).font(Typography.textStrong)
-                    if let checkpoint = checkpoints.first {
-                        checkpointLine(checkpoint, reports: checkpoints)
-                    } else {
-                        Text(location).foregroundStyle(palette.textSecondary)
+                HStack(spacing: Spacing.xs) {
+                    VStack(alignment: .leading, spacing: Spacing.xxs) {
+                        Text(entry.work.shortName ?? entry.work.title).font(Typography.textStrong)
+                        if entry.work.shortName != nil {
+                            Text(entry.work.title).font(Typography.meta).foregroundStyle(palette.textSecondary)
+                        }
+                    }
+                    .lineLimit(1)
+                    .frame(minWidth: 120, maxWidth: .infinity, alignment: .leading)
+                    .layoutPriority(1)
+                    if let machine = entry.machine, machine != store.localMachineId {
+                        ViewThatFits(in: .horizontal) {
+                            Text(store.machineName(machine))
+                                .font(Typography.meta)
+                                .foregroundStyle(palette.textSecondary)
+                                .lineLimit(1)
+                                .frame(width: 48, alignment: .trailing)
+                            Color.clear.frame(width: 0, height: 0)
+                        }
                     }
                 }
-                .font(Typography.meta)
-                .lineLimit(1)
-                .padding(.leading, Spacing.md + CGFloat(entry.depth) * Spacing.md)
-                .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+                .padding(.vertical, density == .compact ? Spacing.xs : Spacing.sm)
+                .frame(minHeight: density.stripHeight)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            Button { store.close(entry.id) } label: {
-                Image(systemName: "xmark")
-                    .font(Typography.meta)
-                    .frame(width: 24, height: 32)
-                    .contentShape(Rectangle())
-                    .opacity(hovering ? 1 : 0)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            .help(entry.work.title)
+            HoverRevealed(flag: hover) {
+                if store.isOpen(entry.id) {
+                    Button { store.close(entry.id) } label: {
+                        Image(systemName: "xmark").font(Typography.meta)
+                            .frame(width: HitTarget.minimum, height: HitTarget.minimum)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!store.canSetOpen(entry.id))
+                    .accessibilityLabel(parent == nil ? "Close \(entry.work.title)" : "Hand back \(entry.work.title)")
+                    .help(parent == nil ? "Close" : "Hand back to \(parent?.title ?? "")")
+                } else {
+                    Color.clear.frame(width: HitTarget.minimum, height: 0)
+                }
             }
-            .buttonStyle(.plain)
-            .disabled(!store.canSetOpen(entry.id))
-            .accessibilityLabel(parent == nil ? "Close \(entry.work.title)" : "Hand back \(entry.work.title)")
-            .help(parent == nil ? "Close" : "Hand back to \(parent?.title ?? "")")
         }
+        .padding(.leading, leadingInset)
         .padding(.trailing, Spacing.xs)
-        .background(store.canvas == .page(.work(entry.id)) ? palette.selectionFill : hovering ? palette.surfaceElement : .clear)
-        .onHover { hovering = $0 }
+        .background {
+            if selected || entry.hidesActive { palette.selectionFill }
+            else { HoverRevealed(flag: hover) { palette.hoverFill } }
+        }
+        .overlay(alignment: .leading) {
+            if selected || entry.hidesActive {
+                Rectangle().fill(palette.selectionEdge.opacity(selected ? 1 : 0.45))
+                    .frame(width: Mark.spine)
+                    .accessibilityHidden(true)
+            }
+        }
+        .hoverSource(hover)
     }
 
-    private func checkpointLine(
-        _ checkpoint: AtlasTreeProjection.Report<Checkpoint>, reports: [AtlasTreeProjection.Report<Checkpoint>]
-    ) -> some View {
-        let hint = reports.map { "\($0.value.question) · \(atlasEvidence($0))" }.joined(separator: "\n")
-        return Group {
-            if reports.count == 1, checkpoint.cachedAt == nil,
-               let state = store.projection.states[entry.id]?.first(where: {
-                   $0.cachedAt == nil && $0.machine == checkpoint.machine &&
-                   $0.value.primaryRun?.currentStepId == checkpoint.value.runStepId
-               }) {
-                AtlasRunRead(store: store, report: state) { run in
-                    let step = run?.steps.first { $0.id == checkpoint.value.runStepId }?.name
-                    Text(step.map { "Checkpoint \($0)" } ?? "Checkpoint")
-                }
-            } else {
-                let title = reports.count == 1 ? "Checkpoint" : "\(reports.count) Checkpoints"
-                let freshness = reports.compactMap(\.cachedAt).min(by: { $0.rawValue < $1.rawValue }).map(MachineReport.asOf)
-                Text([title, freshness].compactMap { $0 }.joined(separator: " · "))
+    @ViewBuilder private var disclosure: some View {
+        if entry.hasChildren {
+            Button { store.toggleSidebarBranch(entry.id) } label: {
+                Image(systemName: entry.collapsed ? "chevron.right" : "chevron.down")
+                    .font(Typography.meta)
+                    .foregroundStyle(palette.textSecondary)
+                    .frame(width: Spacing.lg, height: HitTarget.minimum)
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(entry.collapsed ? "Expand" : "Collapse") \(entry.work.title)")
+            .accessibilityHint(entry.hidesActive ? "Contains the current Work" : "")
+        } else {
+            Color.clear.frame(width: Spacing.lg, height: 0)
         }
-        .foregroundStyle(palette.accentInk)
-        .help(hint)
+    }
+
+    @ViewBuilder private var status: some View {
+        if let signal = entry.attention {
+            let ink: Color = switch signal.value {
+            case .stopped: palette.failure
+            case .reply, .prompt: palette.warning
+            }
+            dot(ink, "\(signal.value.sentence) · \(atlasEvidence(signal))")
+        } else if let running = entry.running {
+            dot(palette.working.opacity(0.75), "\(running.value.sentence) · \(atlasEvidence(running))")
+        } else {
+            Color.clear.frame(width: 0, height: 0)
+        }
+    }
+
+    private func dot(_ ink: Color, _ sentence: String) -> some View {
+        Circle().fill(ink).frame(width: 6, height: 6)
+            .help(sentence)
+            .accessibilityLabel(sentence)
     }
 }

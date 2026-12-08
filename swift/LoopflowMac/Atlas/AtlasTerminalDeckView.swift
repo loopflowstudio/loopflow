@@ -53,13 +53,7 @@ struct AtlasPage: View {
     @State private var readings: [Address: Session] = [:]
     @State private var errors: [Address: String] = [:]
     @State private var workspace: SessionsWorkspace?
-    @State private var layout: Layout = .both
-
-    private enum Layout: String, CaseIterable {
-        case both = "Page + Terminal"
-        case terminal = "Terminal"
-        case page = "Page"
-    }
+    @State private var layout: AtlasPageLayout = .both
 
     var body: some View {
         let candidates = store.projection.liveSessions(for: selection)
@@ -69,16 +63,6 @@ struct AtlasPage: View {
         }
         let focused = live.first { $0.paneId == workspace?.multiplexer.focusedPaneId } ?? live.first
         VStack(alignment: .leading, spacing: 0) {
-            if !live.isEmpty {
-                Picker("Page layout", selection: $layout) {
-                    ForEach(Layout.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-                .padding(.horizontal, Spacing.xxl)
-                .padding(.vertical, Spacing.xs)
-            }
             ForEach(candidates.filter { errors[$0] != nil }, id: \.self) { address in
                 Text("Session \(address.id) unavailable · \(errors[address] ?? "")")
                     .font(Typography.meta)
@@ -87,10 +71,12 @@ struct AtlasPage: View {
             }
             HSplitView {
                 if live.isEmpty || layout != .terminal {
-                    AtlasWorkDetailView(store: store, selection: selection).frame(minWidth: 250)
+                    AtlasWorkDetailView(store: store, selection: selection,
+                        layout: live.isEmpty ? nil : $layout).frame(minWidth: 250)
                 }
                 if !live.isEmpty, layout != .page, let workspace {
-                    AtlasTerminalDeckView(store: store, deck: deck, workspace: workspace, readings: readings, live: live)
+                    AtlasTerminalDeckView(store: store, deck: deck, workspace: workspace, readings: readings,
+                        live: live, layout: $layout)
                         .frame(minWidth: 280)
                 }
             }
@@ -140,20 +126,37 @@ struct AtlasPage: View {
     }
 }
 
+enum AtlasPageLayout: String, CaseIterable {
+    case both = "Page + Terminal"
+    case terminal = "Terminal"
+    case page = "Page"
+}
+
+struct AtlasPageLayoutPicker: View {
+    @Binding var layout: AtlasPageLayout
+
+    var body: some View {
+        Picker("Page layout", selection: $layout) {
+            ForEach(AtlasPageLayout.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+        }
+    }
+}
+
 struct AtlasTerminalDeckView: View {
     let store: AtlasStore
     let deck: AtlasTerminalDeckStore
     let workspace: SessionsWorkspace
     let readings: [AtlasTreeProjection.SessionAddress: Session]
     let live: [AtlasTreeProjection.SessionAddress]
+    @Binding var layout: AtlasPageLayout
 
     var body: some View {
         let byPane = Dictionary(uniqueKeysWithValues: live.map { ($0.paneId, $0) })
         VStack(spacing: 0) {
-            let layout = workspace.multiplexer
-            if !layout.collapsedPaneIds.isEmpty {
+            let collapsed = workspace.multiplexer.collapsedPaneIds
+            if !collapsed.isEmpty {
                 Menu("Show pane") {
-                    ForEach(live.filter { layout.collapsedPaneIds.contains($0.paneId) }, id: \.self) { address in
+                    ForEach(live.filter { collapsed.contains($0.paneId) }, id: \.self) { address in
                         Button(store.projection.liveSession(at: address)?.title ?? address.id) { focus(address) }
                     }
                 }
@@ -165,7 +168,8 @@ struct AtlasTerminalDeckView: View {
                 show: { workspace.multiplexer.setFocusedPane($0.id) }) { pane, focused in
                     if let address = byPane[pane.id], let presence = store.projection.liveSession(at: address) {
                         AtlasSessionPane(store: store, deck: deck, workspace: workspace, address: address,
-                            presence: presence, viewers: readings[address]?.viewers, focused: focused, focus: { focus(address) })
+                            presence: presence, viewers: readings[address]?.viewers, layout: $layout,
+                            focused: focused, focus: { focus(address) })
                     }
                 } recovery: {
                     EmptyView()
@@ -186,6 +190,7 @@ private struct AtlasSessionPane: View {
     let address: Address
     let presence: SessionStatus
     let viewers: Viewers?
+    @Binding var layout: AtlasPageLayout
     let focused: Bool
     let focus: () -> Void
     @Environment(\.theme) private var theme
@@ -195,7 +200,9 @@ private struct AtlasSessionPane: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            AtlasTerminalStrip(presence: presence, viewers: viewers, machine: store.machineName(address.machine)) { viewer in
+            AtlasTerminalStrip(presence: presence, viewers: viewers,
+                machine: address.machine == store.localMachineId ? nil : store.machineName(address.machine),
+                layout: $layout) { viewer in
                 Task {
                     do {
                         try await store.openViewer(viewer, for: address)
@@ -227,11 +234,11 @@ private struct AtlasSessionPane: View {
                 Spacer(minLength: 0)
             }
         }
-        .background(theme.terminal.background.color)
+        .background(focused ? theme.palette.stage : theme.palette.desk)
         .clipShape(.rect(cornerRadius: PaneGeometry.cornerRadius))
         .overlay {
             RoundedRectangle(cornerRadius: PaneGeometry.cornerRadius)
-                .strokeBorder(focused ? theme.palette.borderStrong : theme.palette.border, lineWidth: 1)
+                .strokeBorder(focused ? theme.palette.stageEdge : theme.palette.border, lineWidth: Mark.hairline)
                 .allowsHitTesting(false)
         }
         .task {
@@ -253,43 +260,49 @@ private struct AtlasSessionPane: View {
 struct AtlasTerminalStrip: View {
     let presence: SessionStatus
     let viewers: Viewers?
-    let machine: String
+    let machine: String?
+    @Binding var layout: AtlasPageLayout
     let open: (AtlasTerminalViewer) -> Void
     @Environment(\.palette) private var palette
+    @Environment(\.interfaceDensity) private var density
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.xxs) {
-            HStack(spacing: Spacing.sm) {
-                Text(presence.title).font(Typography.textStrong).lineLimit(1)
-                    .help(presence.title)
-                Spacer(minLength: 0)
+        HStack(spacing: Spacing.sm) {
+            Text(presence.title).font(Typography.paneTitle)
+                .tracking(Typography.paneTitleTracking)
+                .lineLimit(1)
+                .layoutPriority(1)
+                .help(presence.title)
+            if let machine {
+                Text(machine).lineLimit(1).foregroundStyle(palette.textSecondary)
+            }
+            Spacer(minLength: 0)
+            Menu {
+                AtlasPageLayoutPicker(layout: $layout)
+                Divider()
                 Menu("Open in…") {
                     ForEach(AtlasTerminalViewer.allCases, id: \.self) { viewer in
                         Button("Open in \(viewer.rawValue)") { open(viewer) }
                     }
                 }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-            }
-            HStack(spacing: Spacing.sm) {
-                Text(machine).lineLimit(1)
-                if let availability = presence.availability {
-                    Text(availability.label).foregroundStyle(palette.available)
-                }
-                Spacer(minLength: 0)
                 if let viewers {
                     let count = viewers.viewerCount
                     let views = "\(count) \(count == 1 ? "view" : "views")"
-                    let label = viewers.sizeOwner.map { "Sized by \($0) · \(views)" } ?? views
-                    Text(label).lineLimit(1).help(label)
-                        .accessibilityIdentifier("atlas-terminal-viewers")
+                    Divider()
+                    Text(viewers.sizeOwner.map { "Sized by \($0) · \(views)" } ?? views)
                 }
+            } label: {
+                Image(systemName: "ellipsis").frame(width: HitTarget.minimum)
             }
-            .foregroundStyle(palette.textSecondary)
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .accessibilityLabel("Pane options")
+            .accessibilityIdentifier("atlas-terminal-options")
         }
         .font(Typography.meta)
+        .frame(height: density.stripHeight)
         .padding(.horizontal, PaneGeometry.inset)
-        .padding(.vertical, Spacing.xs)
         .contentShape(Rectangle())
     }
 }

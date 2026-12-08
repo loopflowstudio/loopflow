@@ -37,15 +37,15 @@ struct AtlasDesktopTests {
             try areaPage.inspect().find(button: "Open").tap()
             _ = try areaPage.inspect().find(text: "Reporting here")
             _ = try sidebar.inspect().find(text: "Delivery")
-            #expect(throws: (any Error).self) { try sidebar.inspect().find(text: "Studio") }
+            _ = try sidebar.inspect().find(text: "Studio")
 
             try row.inspect().find(button: "Open").tap()
             #expect(store.selectedOpenWork == task.id)
-            #expect(store.projection.openEntries(store.openWork).map(\.depth) == [0, 1])
+            #expect(store.sidebarEntries.map(\.depth) == [0, 1, 2, 3])
             #expect(store.readyCount == 1)
-            let checkpoint = try #require(store.projection.reportedCheckpoints(for: task.id).first)
-            #expect(checkpoint.cachedAt == nil)
-            _ = try sidebar.inspect().find(text: "Checkpoint")
+            let attention = try #require(store.sidebarEntries.last?.attention)
+            #expect(attention.value == .reply(sentence: "Waiting for review."))
+            #expect(throws: (any Error).self) { try sidebar.inspect().find(text: "Checkpoint") }
             _ = try ready.inspect().find(text: sentence)
             try await awaitAtlasChange { store.canSetOpen(task.id) && store.projection.states[task.id]?.contains { $0.value.watching } == true }
             try taskPage.inspect().find(button: "Hand back").tap()
@@ -304,9 +304,12 @@ struct AtlasDesktopTests {
             let workspace = try #require(first.workspaceId)
             let workspaceSelection = AtlasSelection.workspace(machineId: address.machine, id: workspace)
             #expect(store.projection.liveSessions(for: workspaceSelection) == [address])
-            let strip = AtlasTerminalStrip(presence: first.status, viewers: first.viewers, machine: "Laptop", open: { _ in })
-            _ = try strip.inspect().find(text: "Sized by desktop-view-8 · 1 view")
-            _ = try strip.inspect().find(text: "Available")
+            let strip = AtlasTerminalStrip(presence: first.status, viewers: first.viewers,
+                machine: nil, layout: .constant(.both), open: { _ in })
+            let options = try strip.inspect().find(ViewType.Menu.self)
+            _ = try options.find(text: "Sized by desktop-view-8 · 1 view")
+            _ = try options.find(text: "Page + Terminal")
+            #expect(throws: (any Error).self) { try strip.inspect().find(text: "Available") }
             let attachment = try #require(try await store.attachment(for: address))
             #expect(attachment.argv.first == "/bin/sh")
 
@@ -316,8 +319,9 @@ struct AtlasDesktopTests {
             #expect(launches.map(\.viewer) == [.ghostty, .rex])
             #expect(launches.allSatisfy { $0.session == address.id && $0.machine == address.machine })
             let updated = try #require(try await stream.next())
-            _ = try AtlasTerminalStrip(presence: updated.status, viewers: updated.viewers, machine: "Laptop", open: { _ in })
-                .inspect().find(text: "Sized by desktop-view-8 · 3 views")
+            let updatedStrip = AtlasTerminalStrip(presence: updated.status, viewers: updated.viewers,
+                machine: nil, layout: .constant(.both), open: { _ in })
+            _ = try updatedStrip.inspect().find(ViewType.Menu.self).find(text: "Sized by desktop-view-8 · 3 views")
             await fixture.disconnect(address.machine)
             try await awaitAtlasChange { !store.isLive(address.machine) }
             #expect(store.projection.liveSessions(for: .work(work)).count == 1)

@@ -5,13 +5,14 @@ struct AtlasView: View {
     let store: AtlasStore
     let deck: AtlasTerminalDeckStore
     @Environment(\.palette) private var palette
+    @Environment(\.interfaceDensity) private var density
     @FocusState private var filterFocused: Bool
 
     var body: some View {
         HStack(spacing: 0) {
             AtlasSidebarView(store: store, search: search)
-                .frame(width: 224)
-            Rectangle().fill(palette.border).frame(width: 1)
+                .frame(width: density == .compact ? 244 : 268)
+            Rectangle().fill(palette.stageEdge).frame(width: Mark.hairline)
             VStack(alignment: .leading, spacing: 0) {
                 AtlasFreshnessStrip(store: store)
                 switch store.canvas {
@@ -25,7 +26,7 @@ struct AtlasView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(palette.background)
+            .background(palette.stage)
         }
         .font(Typography.text)
         .foregroundStyle(palette.text)

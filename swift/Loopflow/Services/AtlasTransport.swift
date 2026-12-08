@@ -1,7 +1,8 @@
 /// Atlas consumes the planning tree and fleet reports directly.
 public protocol AtlasTransport: Sendable {
-    func observeWorkTree() async -> AsyncThrowingStream<Reading<WorkList>, any Error>
+    func observeWorkTree(includeEnded: Bool) async -> AsyncThrowingStream<Reading<WorkList>, any Error>
     func observeFleet() async -> AsyncThrowingStream<Reading<[MachineReading<MachineState>]>, any Error>
+    func localMachine() async throws -> String
     func setWorkOpen(_ work: WorkId, open: Bool, requestID: String) async throws -> WorkExecution
     func workDetail(_ work: WorkId) async throws -> WorkDetail
     /// Agent declarations and explanations for Skills available at this Work scope.

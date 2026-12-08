@@ -173,9 +173,9 @@ require that Machine become available again when it reports live.
   subtle marker when they contain the active Work. Hover any dot for the full
   status sentence and Machine. Visit any Page to inspect it, click **Open** to
   watch it in the sidebar, or hover its row and click **×** to close it.
-- **Minimalist filters.** Filter the sidebar with **Needs me** (shows every
-  Work counted by the top-bar pill), **Run state** (**Any**, **Running**,
-  **Waiting**, **Stopped** — combining failed and interrupted Runs — **Idle**,
+- **Minimalist filters.** **Needs me** shows every Work counted by the top-bar
+  pill, including Work you aren’t watching. Narrow the list with **Run state**
+  (**Any**, **Running**, **Waiting**, **Stopped** — combining failed and interrupted Runs — **Idle**,
   or **Done**, which loads ended Work on demand), and **Machine** (hidden when
   only one Machine is registered).
 - **All Work and Ready.** **All Work** (`M`) shows the full Work tree plus

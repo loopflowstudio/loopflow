@@ -9,6 +9,23 @@ enum AtlasSelection: Codable, Hashable {
 
 struct DesktopPreferences: Codable, Equatable {
     var selection: AtlasSelection?
+    var sidebarFilter = AtlasSidebarFilter()
+    var collapsedWork: Set<WorkId> = []
+
+    init(selection: AtlasSelection? = nil) {
+        self.selection = selection
+    }
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        selection = try fields.decodeIfPresent(AtlasSelection.self, forKey: .selection)
+        sidebarFilter = try fields.decodeIfPresent(AtlasSidebarFilter.self, forKey: .sidebarFilter) ?? .init()
+        collapsedWork = try fields.decodeIfPresent(Set<WorkId>.self, forKey: .collapsedWork) ?? []
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case selection, sidebarFilter, collapsedWork
+    }
 }
 
 struct DesktopPreferencesStore {

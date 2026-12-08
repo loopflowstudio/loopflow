@@ -6,12 +6,13 @@ import Loopflow
 /// Machine and enough sibling Work to exercise the cached first paint.
 actor AtlasFixtureTransport: AtlasTransport {
     private let list: WorkList
+    private let listIncludingEnded: WorkList
     private let works: [WorkId: Work]
     private let fixtureDetail: WorkDetail
     private let routingSeed: ConfigExplain
     private let fixtureUsage: UsageReport
     private var routeChanges: [WorkId: [String: ConfigValue]] = [:]
-    private let localMachine: String
+    private let localMachineId: String
     private var runs: [String: [RunId: Run]]
     private var sessions: [String: [String: Session]]
     private var readings: [String: MachineReport]
@@ -23,6 +24,7 @@ actor AtlasFixtureTransport: AtlasTransport {
     private var steerFeeds: [String: [UUID: AsyncThrowingStream<Steer, any Error>.Continuation]] = [:]
     private(set) var viewerLaunches: [(viewer: AtlasTerminalViewer, session: String, machine: String)] = []
     private(set) var callCount = 0
+    private(set) var workTreeScopes: [Bool] = []
 
     init() throws {
         let work = try loadFixture("contract_work.json")
@@ -39,7 +41,15 @@ actor AtlasFixtureTransport: AtlasTransport {
         listObject["works"] = nodes
         let workList: WorkList = try Self.decode(listObject)
         list = workList
-        works = Dictionary(uniqueKeysWithValues: workList.works.map { ($0.id, $0) })
+        var ended = task
+        ended["id"] = "00000000-0000-4000-8000-000000000251"
+        ended["short_name"] = "retired-fixture"
+        ended["title"] = "Retired fixture"
+        ended["ended"] = ["at": 1_796_000_000, "reason": "completed"]
+        listObject["works"] = nodes + [ended]
+        let archived: WorkList = try Self.decode(listObject)
+        listIncludingEnded = archived
+        works = Dictionary(uniqueKeysWithValues: archived.works.map { ($0.id, $0) })
         let detail: [String: Any] = try Self.cast(work["detail"])
         fixtureDetail = try Self.decode(detail)
         routingSeed = try Self.decode(loadFixture("contract_config_explain.json"))
@@ -148,7 +158,7 @@ actor AtlasFixtureTransport: AtlasTransport {
             laptopId: Dictionary(uniqueKeysWithValues: laptopSessions.map { ($0.status.id, $0) }),
             secondId: ["session_atlas_fixture": try Self.decode(studioSession), companionId: try Self.decode(companion)],
         ]
-        localMachine = laptopId
+        localMachineId = laptopId
         readings = [
             laptopId: .init(label: laptopReading.label, state: laptop),
             secondId: .init(label: secondLabel, state: studio),
@@ -160,10 +170,13 @@ actor AtlasFixtureTransport: AtlasTransport {
         .init(work: list, machines: readings)
     }
 
-    func observeWorkTree() -> AsyncThrowingStream<Reading<WorkList>, any Error> {
+    func observeWorkTree(includeEnded: Bool) -> AsyncThrowingStream<Reading<WorkList>, any Error> {
         callCount += 1
-        return AsyncThrowingStream { $0.yield(.available(list)) }
+        workTreeScopes.append(includeEnded)
+        return AsyncThrowingStream { $0.yield(.available(includeEnded ? listIncludingEnded : list)) }
     }
+
+    func localMachine() -> String { localMachineId }
 
     func handleOpenWrites(_ write: @escaping @Sendable (WorkId, Bool, String) async throws -> WorkExecution) {
         openWrite = write
@@ -172,7 +185,7 @@ actor AtlasFixtureTransport: AtlasTransport {
     func setWorkOpen(_ work: WorkId, open: Bool, requestID: String) async throws -> WorkExecution {
         callCount += 1
         if let openWrite { return try await openWrite(work, open, requestID) }
-        let machine = watchingMachine(for: work) ?? localMachine
+        let machine = watchingMachine(for: work) ?? localMachineId
         guard isAvailable(machine), let state = readings[machine]?.state else { throw FixtureError.offline }
         guard works[work] != nil else { throw FixtureError.missingWork }
         var body = try Self.fields(state)
@@ -361,7 +374,7 @@ extension AtlasFixtureTransport {
             readings[id]?.state?.works.contains { row in
                 row.workId == work && row.checkpoints.contains { $0.runStepId == request.runStepId }
             } == true
-        } ?? localMachine
+        } ?? localMachineId
         guard isAvailable(machine), let state = readings[machine]?.state else { throw FixtureError.offline }
         guard let index = state.works.firstIndex(where: { row in
             row.workId == work && row.checkpoints.contains { $0.runStepId == request.runStepId && $0.generation == request.generation }

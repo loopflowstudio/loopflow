@@ -4,6 +4,52 @@ enum AtlasFilter {
     case all, ready, running, active, notStarted
 }
 
+enum AtlasAttention: Hashable, Comparable, Sendable {
+    case reply(sentence: String)
+    case prompt(session: AtlasTreeProjection.SessionAddress)
+    case stopped(sentence: String)
+
+    var sentence: String {
+        switch self {
+        case .reply(let sentence), .stopped(let sentence): sentence
+        case .prompt: "Terminal is waiting for input."
+        }
+    }
+
+    private var priority: Int {
+        switch self {
+        case .reply: 0
+        case .prompt: 1
+        case .stopped: 2
+        }
+    }
+
+    static func < (lhs: Self, rhs: Self) -> Bool { lhs.priority < rhs.priority }
+}
+
+struct AtlasSidebarFilter: Codable, Equatable, Sendable {
+    enum Run: String, CaseIterable, Codable, Sendable {
+        case any, running, waiting, stopped, idle, done
+
+        var title: String { rawValue.capitalized }
+
+        func matches(_ state: RunState?) -> Bool {
+            switch self {
+            case .any: true
+            case .running: state == .running
+            case .waiting: state == .waiting
+            case .stopped: state == .failed || state == .interrupted
+            case .idle: state == nil || state == .ended
+            case .done: false // Done comes from planning, not a Run.
+            }
+        }
+    }
+
+    var run = Run.any
+    var needsMe = false
+    var machine: String?
+}
+
 struct AtlasTreeProjection: Sendable {
     /// A payload remains attributable to the reporting Machine even when its
     /// Work appears on another Machine too. nil cachedAt means a live report.
@@ -29,6 +75,32 @@ struct AtlasTreeProjection: Sendable {
         var id: WorkId { work.id }
     }
 
+    struct SidebarEntry: Identifiable {
+        let work: Work
+        let depth: Int
+        let hasChildren: Bool
+        let collapsed: Bool
+        let hidesActive: Bool
+        let attention: Report<AtlasAttention>?
+        let running: Report<WorkExecution>?
+        let machine: String?
+        var id: WorkId { work.id }
+    }
+
+    private struct SidebarBranch {
+        var attention: Report<AtlasAttention>? = nil
+        var running: Report<WorkExecution>? = nil
+        var containsActive = false
+
+        mutating func include(_ child: Self) {
+            if let candidate = child.attention, attention.map({ $0.value < candidate.value }) ?? true {
+                attention = candidate
+            }
+            running = running ?? child.running
+            containsActive = containsActive || child.containsActive
+        }
+    }
+
     struct SteerReach {
         let sessions: [Report<SessionStatus>]
         let unconfirmedMachines: [MachineRef]
@@ -44,6 +116,7 @@ struct AtlasTreeProjection: Sendable {
     private(set) var states: [WorkId: [Report<WorkExecution>]] = [:]
     private(set) var openOwners: [WorkId: Set<String>] = [:]
     private(set) var ready: [WorkId: [Report<WorkExecution>]] = [:]
+    private(set) var attention: [WorkId: [Report<AtlasAttention>]] = [:]
     private(set) var providerLimits: [Report<ProviderLimit>] = []
     private(set) var unboundWorkspaces: [Report<Workspace>] = []
     private(set) var unboundSessions: [Report<SessionStatus>] = []
@@ -76,7 +149,23 @@ struct AtlasTreeProjection: Sendable {
                 let report = state.withValue(work)
                 states[work.workId, default: []].append(report)
                 if work.watching { openOwners[work.workId, default: []].insert(id) }
-                if work.status == .ready { ready[work.workId, default: []].append(report) }
+                let countsForAttention = report.cachedAt == nil && self.works[work.workId].map { $0.ended == nil } == true
+                if work.status == .ready {
+                    ready[work.workId, default: []].append(report)
+                    if countsForAttention {
+                        attention[work.workId, default: []].append(report.withValue(.reply(sentence: work.sentence)))
+                    }
+                }
+                if countsForAttention {
+                    if work.primaryRun?.state == .failed || work.primaryRun?.state == .interrupted {
+                        attention[work.workId, default: []].append(report.withValue(.stopped(sentence: work.sentence)))
+                    }
+                    for incident in work.workspaces.filter({ $0.endedAt == nil }).compactMap(\.ciIncident) {
+                        let checks = incident.failingChecks.joined(separator: ", ")
+                        let sentence = checks.isEmpty ? "CI checks failed." : "Failing checks · \(checks)"
+                        attention[work.workId, default: []].append(report.withValue(.stopped(sentence: sentence)))
+                    }
+                }
                 for session in work.sessions where Self.isAttachable(session) {
                     let address = SessionAddress(machine: id, id: session.id)
                     sessionStatuses[address] = state.withValue(session)
@@ -136,12 +225,6 @@ struct AtlasTreeProjection: Sendable {
         return result
     }
 
-    func reportedCheckpoints(for id: WorkId) -> [Report<Checkpoint>] {
-        (states[id] ?? []).flatMap { report in
-            report.value.checkpoints.filter { $0.answer == nil }.map(report.withValue)
-        }
-    }
-
     func entries(_ filter: AtlasFilter, open: Set<WorkId> = [], search: String = "") -> [Entry] {
         let matches: [WorkId]
         switch filter {
@@ -186,17 +269,71 @@ struct AtlasTreeProjection: Sendable {
         return result
     }
 
-    func openEntries(_ open: Set<WorkId>) -> [Entry] {
-        guard !open.isEmpty else { return [] }
-        var result: [Entry] = []
-        // Only open Work gets a row. Closed ancestors don't add indentation.
-        func collect(_ id: WorkId, at depth: Int) {
-            guard let work = works[id] else { return }
-            let isOpen = open.contains(id)
-            if isOpen { result.append(Entry(work: work, depth: depth)) }
-            for child in childIds[id] ?? [] { collect(child, at: depth + (isOpen ? 1 : 0)) }
+    func sidebarTree(
+        open: Set<WorkId>, filter: AtlasSidebarFilter, collapsed: Set<WorkId>, active: WorkId?, search: String = ""
+    ) -> [SidebarEntry] {
+        var result: [SidebarEntry] = []
+        let machinesMatch: (String) -> Bool = { filter.machine == nil || $0 == filter.machine }
+
+        func collect(_ id: WorkId, depth: Int, hidden: Bool, ancestorMatches: Bool) -> SidebarBranch? {
+            guard let work = works[id] else { return nil }
+            let reports = (states[id] ?? []).filter { machinesMatch($0.machine) }
+            let signals = (attention[id] ?? []).filter { machinesMatch($0.machine) }
+            let runReports = reports.filter { $0.cachedAt == nil && filter.run.matches($0.value.primaryRun?.state) }
+            let inScope = ancestorMatches || work.title.localizedStandardContains(search)
+                || work.shortName?.localizedStandardContains(search) == true
+            let machineMatches = filter.machine == nil || !reports.isEmpty
+                || work.owner?.machineId.map(machinesMatch) == true
+            let runMatches = filter.run == .any || filter.run == .done || !runReports.isEmpty
+            let runMachines = Set(runReports.map(\.machine))
+            let matchingSignals = filter.run == .any ? signals : signals.filter { runMachines.contains($0.machine) }
+            let inWorkScope = if filter.run == .done {
+                work.ended != nil
+            } else {
+                work.ended == nil && (filter.needsMe ? !matchingSignals.isEmpty : open.contains(id))
+            }
+            let matches = inScope && inWorkScope && machineMatches && runMatches
+                && (!filter.needsMe || !matchingSignals.isEmpty)
+            let direct = SidebarBranch(
+                attention: matches ? matchingSignals.max { $0.value < $1.value } : nil,
+                running: matches ? runReports.first { $0.value.primaryRun?.state == .running } : nil,
+                containsActive: id == active
+            )
+            let isCollapsed = collapsed.contains(id)
+            let index = result.count
+            // Reserve the row before its descendants. A branch without any
+            // match removes its own slot after its children remove theirs.
+            if !hidden {
+                result.append(SidebarEntry(work: work, depth: depth, hasChildren: false, collapsed: false,
+                                           hidesActive: false, attention: nil, running: nil, machine: nil))
+            }
+            var hasChildren = false
+            var descendants = SidebarBranch()
+            for child in childIds[id] ?? [] {
+                if let branch = collect(child, depth: depth + 1, hidden: hidden || isCollapsed, ancestorMatches: inScope) {
+                    hasChildren = true
+                    descendants.include(branch)
+                }
+            }
+            guard matches || hasChildren else {
+                if !hidden { result.removeLast() }
+                return nil
+            }
+            var branch = direct
+            branch.include(descendants)
+            let visible = isCollapsed ? branch : direct
+            if !hidden {
+                let machine = work.owner?.machineId.flatMap { machinesMatch($0) ? $0 : nil }
+                    ?? openOwners[id]?.sorted().first(where: machinesMatch)
+                    ?? direct.attention?.machine
+                    ?? direct.running?.machine
+                result[index] = SidebarEntry(work: work, depth: depth, hasChildren: hasChildren, collapsed: isCollapsed,
+                    hidesActive: isCollapsed && descendants.containsActive, attention: visible.attention,
+                    running: visible.running, machine: matches ? machine : nil)
+            }
+            return branch
         }
-        for root in rootIds { collect(root, at: 0) }
+        for root in rootIds { _ = collect(root, depth: 0, hidden: false, ancestorMatches: search.isEmpty) }
         return result
     }
 

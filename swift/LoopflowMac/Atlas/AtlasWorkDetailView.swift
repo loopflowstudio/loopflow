@@ -4,7 +4,9 @@ import SwiftUI
 struct AtlasWorkDetailView: View {
     let store: AtlasStore
     let selection: AtlasSelection
+    var layout: Binding<AtlasPageLayout>? = nil
     @Environment(\.palette) private var palette
+    @Environment(\.interfaceDensity) private var density
     @State private var detail: WorkDetail?
     @State private var detailError: String?
     @State private var showBind = false
@@ -41,12 +43,23 @@ struct AtlasWorkDetailView: View {
                             .disabled(!store.canSetOpen(work.id))
                     }
                 }
+                if let layout {
+                    Menu {
+                        AtlasPageLayoutPicker(layout: layout)
+                    } label: {
+                        Image(systemName: "ellipsis").frame(width: HitTarget.minimum)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .accessibilityLabel("Page layout")
+                }
             }
             .buttonStyle(.borderless)
             .font(Typography.meta)
             .padding(.horizontal, Spacing.xxl)
-            .padding(.vertical, Spacing.xs)
-            Rectangle().fill(palette.border).frame(height: 1)
+            .frame(height: density.stripHeight)
+            Rectangle().fill(palette.stageEdge).frame(height: Mark.hairline)
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Spacing.xl) {

@@ -15,8 +15,8 @@ actor LiveAtlasTransport: AtlasTransport {
         self.runLf = runLf
     }
 
-    nonisolated func observeWorkTree() -> AsyncThrowingStream<Reading<WorkList>, any Error> {
-        readings(.workTree())
+    nonisolated func observeWorkTree(includeEnded: Bool) -> AsyncThrowingStream<Reading<WorkList>, any Error> {
+        readings(.workTree(includeEnded: includeEnded))
     }
 
     nonisolated func observeFleet() -> AsyncThrowingStream<Reading<[MachineReading<MachineState>]>, any Error> {
@@ -229,7 +229,7 @@ actor LiveAtlasTransport: AtlasTransport {
         return checkout
     }
 
-    private func localMachine() async throws -> String {
+    func localMachine() async throws -> String {
         if let machineID { return machineID }
         struct Identity: Decodable, Sendable { let id: String }
         let identity: Identity = try await read(.machineSelf)

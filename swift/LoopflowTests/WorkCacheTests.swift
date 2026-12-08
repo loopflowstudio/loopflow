@@ -236,11 +236,18 @@ struct WorkCacheTests {
         let (registry, model) = try await loadWorkingTasks(from: source, repository: repository)
         await spin { registry.preparationCount > 0 }
         let store = registry.sessionStore(repository: repository, repoPath: Self.repo, query: source.query)
-        #expect(store.sessions.filter { $0.state == .prepared }.isEmpty)
+        #expect(store.sessions.filter { $0.state == .prepared && $0.record.taskPrimary }.isEmpty)
         let before = await source.preparedTasks.count
         model.openWarmConversations()
         await spin { registry.preparationCount > 0 }
         #expect(await source.preparedTasks.count == before)
+
+        let target = try #require(registry.recentTasks.first)
+        model.select(.task(id: target.id))
+        await spin { store.sessions.filter { $0.state == .prepared && $0.record.taskPrimary }.isEmpty }
+        let opened = store.sessions.filter { $0.state == .prepared && $0.record.taskPrimary }
+        #expect(opened.count == 1)
+        #expect(opened.first?.record.openArgv == ["lf", "session", "resume", "conversation-" + target.id])
         registry.prepareForQuit()
     }
 

@@ -15,6 +15,7 @@ struct OffscreenSnapshotHarnessTests {
         case chat = "Loopflow.SessionChatView"
         case pane = "LoopflowMac.WorkspacePanesView · Chat"
         case tui = "LoopflowMac.WorkspacePanesView · TUI"
+        case picker = "Loopflow.HarnessModelPicker"
         case taskRows = "Loopflow.TaskRow + Loopflow.TaskWorkflowControls + Loopflow.StateView"
     }
 
@@ -36,6 +37,8 @@ struct OffscreenSnapshotHarnessTests {
             Surface(group: "desktop", name: "pane", scene: .pane,
                     viewports: [("narrow", 520, 720), ("wide", 960, 720)]),
             Surface(group: "desktop", name: "tui", scene: .tui, viewports: [("split", 1120, 720)]),
+            Surface(group: "desktop", name: "switcher", scene: .picker, viewports: [("popover", 360, 520)]),
+            Surface(group: "mobile", name: "switcher", scene: .picker, viewports: phoneViewport),
             mobileChat,
             Surface(group: "mobile", name: "task-rows", scene: .taskRows, viewports: phoneViewport)
         ]
@@ -281,10 +284,11 @@ struct OffscreenSnapshotHarnessTests {
         }
 
         @ViewBuilder
-        func view(for scene: Scene) -> some View {
+        func view(for scene: Scene) throws -> some View {
             switch scene {
             case .navigator: desktopNavigator()
-            case .chat: chat()
+            case .chat: try chat()
+            case .picker: try picker()
             case .pane: pane
             case .tui: tui
             case .taskRows: mobileTaskRows()
@@ -320,14 +324,27 @@ struct OffscreenSnapshotHarnessTests {
             }
         }
 
-        private func chat() -> some View {
+        private func chat() throws -> some View {
             let model = SessionChatModel()
             model.apply(.available(Self.chatTranscript(running: true)))
             model.liveTail = Self.liveTail
+            let catalog = try JSONDecoder().decode(HarnessCatalog.self, from: loadFixtureData("harness_models.json"))
             return SessionChatView(model: model, actions: SessionChatActions(
                 steer: { _, _, _ in throw SessionChatModel.SteerRejected("Snapshots cannot send") },
-                loadEarlier: {}, loadMore: { _ in }, retry: {}, openReference: { _ in }
+                loadEarlier: {}, loadMore: { _ in }, retry: {}, openReference: { _ in },
+                modelSwitcher: (machine: "snapshot-machine", load: { _ in catalog },
+                                switchAgent: { _, _ in throw SessionChatModel.SteerRejected("Snapshots cannot switch") })
             ))
+        }
+
+        private func picker() throws -> some View {
+            let catalog = try JSONDecoder().decode(HarnessCatalog.self, from: loadFixtureData("harness_models.json"))
+            let session = TranscriptSession(interactive: true, title: "", skill: nil, endedAt: nil,
+                                            harness: "pi", model: "anthropic/opus", modelSwitch: .liveModelSwitch)
+            return HarnessModelPicker(session: session, busy: false, catalog: .available(catalog), loading: false,
+                                      selection: HarnessModelSelection(), close: {}, retry: {}, pick: { _, _ in })
+                .padding(Spacing.md)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
 
         private static func chatTranscript(running: Bool) -> ChatTranscript {
@@ -349,7 +366,7 @@ struct OffscreenSnapshotHarnessTests {
             }
             return ChatTranscript(source: .read,
                 session: TranscriptSession(interactive: true, title: "Roadmap review", skill: nil, endedAt: nil,
-                    harness: nil, model: nil, modelSwitch: nil),
+                    harness: "pi", model: "anthropic/opus", modelSwitch: .liveModelSwitch),
                 turns: [
                     turn(0, [
                         .request(from: .person, body: ChatText("Where does the roadmap get its Task status?")),

@@ -3,8 +3,10 @@
     "directory": "/repo",
     "request_id": "req-1",
     "work": "LOO-12",
-    "graph": null,
-    "flow": null,
+    "flow": {
+      "kind": "named",
+      "name": "deliver"
+    },
     "from": null,
     "agent": null,
     "approve": false

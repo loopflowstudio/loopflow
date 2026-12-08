@@ -124,6 +124,17 @@ fn contract_admission_round_trips_and_names_its_primary_run() {
     assert_eq!(result.request_id, request.request_id);
     assert_eq!(result.workspace.work_id, Some(result.work_id));
     assert_eq!(result.workspace.primary_run_id, Some(result.run_id));
+
+    let mut inline = fixture["request"].clone();
+    inline["flow"] = json!({"kind": "inline", "yaml": "- checkpoint: review\n"});
+    assert_contract::<RunAdmitRequest>(&inline);
+    inline["flow"]["name"] = json!("deliver");
+    assert!(serde_json::from_value::<RunAdmitRequest>(inline).is_err());
+    let mut default_flow = fixture["request"].clone();
+    default_flow["flow"] = Value::Null;
+    assert_contract::<RunAdmitRequest>(&default_flow);
+    default_flow["graph"] = json!("deliver");
+    assert!(serde_json::from_value::<RunAdmitRequest>(default_flow).is_err());
 }
 
 #[test]

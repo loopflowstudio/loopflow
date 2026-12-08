@@ -842,8 +842,8 @@ fn task_run_returns_while_its_graph_keeps_running() {
     let detail = task.run(&["run", "status", run_id, "--json"]);
     assert!(detail.status.success(), "{detail:?}");
     let detail: serde_json::Value = serde_json::from_slice(&detail.stdout).unwrap();
-    assert_eq!(detail["position"]["id"], run_id);
-    assert_eq!(detail["position"]["state"], "running");
+    assert_eq!(detail["status"]["id"], run_id);
+    assert_eq!(detail["status"]["state"], "running");
     let graph = printed
         .lines()
         .find_map(|line| line.trim_start().strip_prefix("log:    "))

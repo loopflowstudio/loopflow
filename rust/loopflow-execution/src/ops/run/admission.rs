@@ -4,7 +4,7 @@ use std::fs::File;
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use loopflow_model::contract::{RunAdmitRequest, RunAdmitResult, RunState};
+use loopflow_model::contract::{FlowSelector, RunAdmitRequest, RunAdmitResult, RunState};
 use loopflow_model::durable::TaskId;
 use loopflow_model::id::{LfProcessId, WorkId};
 use loopflow_storage::graph_process::{Execution, ExecutionResult, ExecutionStart, RunOwner};
@@ -67,13 +67,18 @@ pub(in crate::ops) async fn admit(
     let RunAdmitRequest {
         request_id,
         work,
-        graph,
         flow,
         from,
         agent,
         approve,
         ..
     } = request;
+    let (graph, yaml) = match flow {
+        Some(FlowSelector::Named { name }) => (Some(name), None),
+        Some(FlowSelector::Inline { yaml }) => (None, Some(yaml)),
+        None => (None, None),
+        Some(_) => return Err(Error::new(ErrorCode::Invalid, "Unsupported Flow selector").into()),
+    };
     creation::validate_id(request_id)?;
     let lock = creation::lock(request_id)?;
     let sqlite = &store.sqlite;
@@ -102,10 +107,11 @@ pub(in crate::ops) async fn admit(
             );
         }
     };
+    // Keep the stored fingerprint of admissions made before the wire shape changed.
     let identity = creation::identity(
         KIND,
         request_id,
-        &(repo, &task.id, graph, flow, from, agent, approve),
+        &(repo, &task.id, graph, yaml, from, agent, approve),
         true,
     )?;
 
@@ -157,8 +163,7 @@ pub(in crate::ops) async fn admit(
             workspace::checkout_commit(store, repo, &task, placement.as_ref(), false).await?;
         let definitions =
             DefinitionRoot::for_task(repo, &task, placement.as_ref(), revision.as_deref())?;
-        let flow = flow
-            .as_deref()
+        let flow = yaml
             .map(|yaml| definitions.compile_inline(yaml))
             .transpose()
             .map_err(|error| Error::new(ErrorCode::Invalid, error.to_string()))?;
@@ -167,7 +172,7 @@ pub(in crate::ops) async fn admit(
             &task,
             || Ok(definitions),
             &TaskProcessOptions {
-                graph: graph.clone(),
+                graph: graph.cloned(),
                 flow,
                 from: from.clone(),
                 ..opts.clone()

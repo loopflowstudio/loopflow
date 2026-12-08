@@ -14,7 +14,7 @@ use loopflow::lf::commands::{read::Read, write::Write};
 use loopflow::server::wire::{Operation, REVISION};
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::machine::client::Connection;
-use loopflow_model::contract::{RunAdmitResult, RunState, WorkDetail};
+use loopflow_model::contract::{FlowSelector, RunAdmitResult, RunState, WorkDetail};
 use loopflow_test_support::TestRepo;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -42,8 +42,9 @@ fn change(repo: &Path, work: &str, id: &str, from: Option<&str>) -> Write {
         directory: repo.to_owned(),
         request_id: id.to_owned(),
         work: work.to_owned(),
-        graph: Some("proof".into()),
-        flow: None,
+        flow: Some(FlowSelector::Named {
+            name: "proof".into(),
+        }),
         from: from.map(str::to_owned),
         agent: None,
         approve: false,

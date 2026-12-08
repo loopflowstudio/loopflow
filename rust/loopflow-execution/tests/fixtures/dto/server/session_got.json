@@ -3,7 +3,7 @@
   "id": "session-get-1",
   "trace_id": "4b0e1f2a-9c3d-4e5f-8a6b-7c8d9e0f1a2b",
   "result": {
-    "presence": {
+    "status": {
       "id": "session_5e55105e000040008000000000000001",
       "title": "MTG-419 parser",
       "state": "active",
@@ -25,7 +25,10 @@
       "input_tokens": 182400,
       "output_tokens": 9150,
       "cost_usd": null
-    }
+    },
+    "run_id": null,
+    "run_step_id": null,
+    "ended_at": null
   },
   "revisions": null
 }

@@ -1,7 +1,7 @@
 {
   "sessions": [
     {
-      "presence": {
+      "status": {
         "id": "session_00000000000000000000000000000001",
         "title": "Record one Run",
         "state": "detached",
@@ -23,10 +23,13 @@
         "input_tokens": 136,
         "output_tokens": 24,
         "cost_usd": null
-      }
+      },
+      "run_id": "run_00000000000000000000000000000001",
+      "run_step_id": "step_00000000000000000000000000000002",
+      "ended_at": 1796507000
     },
     {
-      "presence": {
+      "status": {
         "id": "session_00000000000000000000000000000002",
         "title": "Explore the fixture",
         "state": "active",
@@ -44,7 +47,10 @@
         "input_tokens": null,
         "output_tokens": null,
         "cost_usd": null
-      }
+      },
+      "run_id": null,
+      "run_step_id": null,
+      "ended_at": null
     }
   ],
   "steers": [

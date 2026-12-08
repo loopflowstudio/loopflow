@@ -14,6 +14,19 @@ use loopflow::lf::{Cli, Commands, GraphCommand, SkillCommand, TaskCommand};
 use loopflow_execution::context_block::ContextMoment;
 use loopflow_execution::definition::DefinitionKind;
 use loopflow_execution::journal::{self, with_runtime, LfEventFields, LfEventType, LfNode};
+use loopflow_model::contract::FlowSelector;
+
+fn admission_flow(named: &Option<String>, inline: &Option<String>) -> Option<FlowSelector> {
+    // Clap makes these arguments mutually exclusive.
+    inline
+        .as_ref()
+        .map(|yaml| FlowSelector::Inline { yaml: yaml.clone() })
+        .or_else(|| {
+            named
+                .as_ref()
+                .map(|name| FlowSelector::Named { name: name.clone() })
+        })
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum FlagValue {
@@ -1057,8 +1070,7 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
                 directory: repo.to_path_buf(),
                 request_id: request_id.clone(),
                 work: issue.clone(),
-                graph: graph.clone(),
-                flow: flow.clone(),
+                flow: admission_flow(graph, flow),
                 from: from.clone(),
                 agent: cli.agent.clone(),
                 approve: cli.batch,
@@ -2771,8 +2783,7 @@ fn dispatch_here(
                         .clone()
                         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
                     work: work.clone(),
-                    graph: run.graph.clone(),
-                    flow: run.flow.clone(),
+                    flow: admission_flow(&run.graph, &run.flow),
                     from: run.from.clone(),
                     agent: cli.agent.clone(),
                     approve: cli.batch,

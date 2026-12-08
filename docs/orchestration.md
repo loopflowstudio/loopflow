@@ -321,10 +321,10 @@ Replies check `(run_step_id, generation)` atomically so two clients racing on
 the same checkpoint cannot advance the Run twice: one receives `accepted` and
 advances the cursor; the other receives `already_answered` with the winning
 `answer` (`answered_at`, `answered_value`, `answered_from` naming the Machine
-that answered, and `answered_by`). On `run.get` and `machine.state`, each
-`RunStep.stop` is typed (`{"kind": "checkpoint", ...}` or
-`{"kind": "external_wait", ...}`), and a `Checkpoint` carries `run_id`,
-`work_id`, and `answer: Option<CheckpointAnswer>`. Completing or abandoning Work
+that answered, and `answered_by`). In `run.get`, each `RunStep.stop` is typed
+(`{"kind": "checkpoint", ...}` or `{"kind": "external_wait", ...}`). In Run detail
+and `machine.state`, a `Checkpoint` carries `run_id`, `work_id`, and a nullable
+`answer`. Completing or abandoning Work
 closes any waiting stop (`Interrupted` in `lf run status`); reopening opens a
 fresh waiting step with a new `run_step_id`, so a delayed reply from before
 completion returns `conflict`.

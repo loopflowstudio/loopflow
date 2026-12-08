@@ -1,19 +1,27 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use super::UnixSeconds;
 use crate::id::{
-    AgentSessionId, LfSessionId, SteerId, SteerOriginId, TerminalId, WorkId, WorkspaceId,
+    AgentSessionId, LfSessionId, RunId, RunStepId, SteerId, SteerOriginId, TerminalId, WorkId,
+    WorkspaceId,
 };
 use crate::session::{SessionAvailability, SessionDelivery, SessionState};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Session {
-    pub presence: SessionStatus,
+    pub status: SessionStatus,
     #[serde(deserialize_with = "Option::deserialize")]
     pub work_id: Option<WorkId>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub workspace_id: Option<WorkspaceId>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub run_id: Option<RunId>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub run_step_id: Option<RunStepId>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub ended_at: Option<UnixSeconds>,
     pub interactive: bool,
     #[serde(deserialize_with = "Option::deserialize")]
     pub agent_session_id: Option<AgentSessionId>,

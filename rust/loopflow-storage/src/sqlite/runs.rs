@@ -3,7 +3,7 @@
 
 use loopflow_model::contract::{
     Checkpoint, CheckpointAnswer, CheckpointOption, CheckpointParty, CheckpointReplyRequest,
-    CheckpointReplyResult,
+    CheckpointReplyResult, UnixSeconds,
 };
 use loopflow_model::durable::{MachineId, TaskId};
 use loopflow_model::id::{LfProcessId, LfSessionId, RunId, RunStepId, StopId, WorkId, WorkspaceId};
@@ -212,7 +212,7 @@ pub(super) fn waiting_checkpoints_in(
     };
     let waiting = conn
         .prepare_cached(&format!(
-            "SELECT s.id,s.stop_generation,r.task_id,r.step
+            "SELECT s.id,s.stop_generation,r.task_id,r.step,s.run_id
              FROM run_steps s INDEXED BY run_steps_open_stops JOIN runs r USING(run_id)
              WHERE s.stop_kind='checkpoint' AND s.ended_at IS NULL
                AND r.is_primary=1 AND r.replaced_at IS NULL {scope}
@@ -224,12 +224,15 @@ pub(super) fn waiting_checkpoints_in(
                 row.get::<_, i64>(1)?,
                 row.get::<_, String>(2)?,
                 row.get::<_, String>(3)?,
+                RunId::from_raw(row.get::<_, String>(4)?),
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     waiting
         .into_iter()
-        .map(|(step, generation, work, question)| {
+        .map(|(step, generation, work, question, run)| {
+            let work_id =
+                WorkId::parse(&work).map_err(|error| StoreError::InvalidData(error.to_string()))?;
             let work = TaskId::from_raw(work);
             let stop = RecordedCheckpoint {
                 payload: String::new(),
@@ -238,7 +241,12 @@ pub(super) fn waiting_checkpoints_in(
                 addressee: addressee_in(conn, &work)?,
             };
             Ok(WaitingCheckpoint {
-                checkpoint: stop.checkpoint(&RunStepId::from_raw(step), question),
+                checkpoint: stop.checkpoint(
+                    &RunStepId::from_raw(step),
+                    &run,
+                    Some(&work_id),
+                    question,
+                ),
                 work,
             })
         })
@@ -310,11 +318,18 @@ pub struct RecordedCheckpoint {
 }
 
 impl RecordedCheckpoint {
-    pub fn checkpoint(&self, step: &RunStepId, question: String) -> Checkpoint {
-        let answer = self.answer.as_ref();
+    pub fn checkpoint(
+        &self,
+        step: &RunStepId,
+        run: &RunId,
+        work: Option<&WorkId>,
+        question: String,
+    ) -> Checkpoint {
         Checkpoint {
             stop_id: stop_id(step.as_str()),
             run_step_id: step.clone(),
+            run_id: run.clone(),
+            work_id: work.cloned(),
             generation: self.generation,
             question,
             options: vec![CheckpointOption {
@@ -322,10 +337,7 @@ impl RecordedCheckpoint {
                 label: "Continue".into(),
             }],
             page_path: None,
-            answered_at: answer.map(|answer| answer.answered_at),
-            answered_value: answer.map(|answer| answer.answered_value.clone()),
-            answered_from: answer.map(|answer| answer.answered_from.clone()),
-            answered_by: answer.map(|answer| answer.answered_by.clone()),
+            answer: self.answer.clone(),
             addressee: self.addressee.clone(),
         }
     }
@@ -738,7 +750,7 @@ fn answer_in(
         answer: CheckpointAnswer {
             run_step_id: reply.run_step_id.clone(),
             generation: reply.generation,
-            answered_at,
+            answered_at: UnixSeconds(answered_at),
             answered_value: reply.value.clone(),
             answered_from: from.clone(),
             answered_by: party(by.cloned()),
@@ -765,7 +777,7 @@ fn answer_at(
             Ok(CheckpointAnswer {
                 run_step_id: step.clone(),
                 generation,
-                answered_at,
+                answered_at: UnixSeconds(answered_at),
                 answered_value: row.get(at + 1)?,
                 answered_from: MachineId::from_raw(row.get::<_, String>(at + 2)?),
                 answered_by: party(row.get::<_, Option<String>>(at + 3)?.map(LfSessionId::from)),

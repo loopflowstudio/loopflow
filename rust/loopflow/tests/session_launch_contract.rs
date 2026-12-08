@@ -1112,7 +1112,7 @@ fn task_conversation_preparation_is_passive_and_connect_uses_shared_launch_setti
     let resumed = fixture.run(&["resume"]);
     bypass(&resumed, "claude", false);
     pair(&resumed, "--resume", &native);
-    pair(&resumed, "--model", "haiku");
+    pair(&resumed, "--model", "sonnet");
     assert!(args(&resumed).contains(&"--no-chrome"));
 }
 
@@ -2104,7 +2104,8 @@ fn wave_targets_prepare_reuse_and_open_in_the_selected_checkout_in_both_formats(
             saved.cwd.canonicalize().unwrap()
         );
         bypass(&received, "claude", true);
-        pair(&received, "--model", "haiku");
+        assert!(args(&received).contains(&"--chrome"));
+        pair(&received, "--model", "sonnet");
         let key = store.session(id).unwrap().unwrap().artifact_key;
         assert!(key.is_some());
         assert_eq!(&key, launched.get_or_insert_with(|| key.clone()));
@@ -2117,7 +2118,7 @@ fn wave_targets_prepare_reuse_and_open_in_the_selected_checkout_in_both_formats(
         .to_owned();
     let continued = fixture.run(&["-b", "steer", id, "next Wave turn"]);
     pair(&continued, "--resume", &native);
-    pair(&continued, "--model", "haiku");
+    pair(&continued, "--model", "sonnet");
     assert!(continued["input"].to_string().contains("next Wave turn"));
     // One prepared shape: the argv itself takes over whatever holds the conversation.
     let prepared = fixture

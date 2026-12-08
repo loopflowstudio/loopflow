@@ -8,7 +8,7 @@ private extension Address {
     var terminal: TerminalIdentity { .session(id, machineId: machine) }
 }
 
-/// A Page mount is transient. The window owns the Session surfaces and pane layouts.
+/// The window keeps pane layouts, but only the visible deck keeps Session viewers.
 @MainActor @Observable
 final class AtlasTerminalDeckStore {
     let surfaces = GhosttySurfacePool()
@@ -20,7 +20,6 @@ final class AtlasTerminalDeckStore {
     func workspace(for selection: AtlasSelection, title: String, sessions: [AtlasTreeProjection.SessionAddress]) -> SessionsWorkspace? {
         let panes = sessions.map { PaneState(id: $0.paneId, content: .session(id: $0.id)) }
         guard let first = panes.first else { return nil }
-        sessionAddresses.formUnion(sessions)
         let workspace = workspaces[selection] ?? SessionsWorkspace(key: .atlas(selection), title: title,
             location: nil, localMachineId: nil, surfaces: surfaces, layout: .leaf(first))
         workspaces[selection] = workspace
@@ -30,6 +29,8 @@ final class AtlasTerminalDeckStore {
 
     func attachment(for address: AtlasTreeProjection.SessionAddress, from store: AtlasStore) async throws -> AtlasTerminalAttachment? {
         if let attachment = attachments[address] { return attachment }
+        await surfaces.retirement(of: address.terminal)?.value
+        try Task.checkCancellation()
         let attachment = try await store.attachment(for: address)
         try Task.checkCancellation()
         attachments[address] = attachment
@@ -44,6 +45,7 @@ final class AtlasTerminalDeckStore {
     }
 
     fileprivate func trackProgramStatus(_ address: Address) {
+        guard sessionAddresses.contains(address) else { return }
         statusSurfaces[address] = surfaces.programStatus(for: address.terminal)
     }
 
@@ -53,7 +55,7 @@ final class AtlasTerminalDeckStore {
             statusSurfaces.removeValue(forKey: address)
             surfaces.release(address.terminal)
         }
-        sessionAddresses.formIntersection(sessions)
+        sessionAddresses = sessions
     }
 }
 
@@ -76,6 +78,11 @@ struct AtlasPage: View {
             if case .workspace(_, let id) = selection { return readings[address]?.workspaceId == id }
             return true
         }
+        let visibleTerminals = Set(live.filter { address in
+            guard layout != .page, let panes = workspace?.multiplexer,
+                  let pane = panes.layout.pane(for: address.paneId) else { return false }
+            return panes.isVisible(pane)
+        })
         let focused = live.first { $0.paneId == workspace?.multiplexer.focusedPaneId } ?? live.first
         VStack(alignment: .leading, spacing: 0) {
             ForEach(candidates.filter { errors[$0] != nil }, id: \.self) { address in
@@ -114,6 +121,9 @@ struct AtlasPage: View {
         .onChange(of: live, initial: true) { _, current in
             workspace = deck.workspace(for: selection, title: store.projection.title(for: selection), sessions: current)
             restoreTerminalFocus(in: current)
+        }
+        .onChange(of: visibleTerminals, initial: true) { _, current in
+            if store.canvas.selection == selection { deck.retain(current) }
         }
         .onChange(of: store.navigationGeneration, initial: true) { _, _ in
             guard store.canvas.selection == selection else { return }

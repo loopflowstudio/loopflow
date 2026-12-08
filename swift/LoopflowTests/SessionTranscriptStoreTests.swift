@@ -101,7 +101,7 @@ struct SessionTranscriptStoreTests {
         let pane = PaneState(content: .session(id: Self.session, location: nil))
         let identity = try #require(SessionTranscriptKey(pane: pane, workspace: workspace))
         let first = SessionTranscriptRegistry(directory: directory)
-        #expect(first.mode(for: identity) == .tui)
+        #expect(first.mode(for: identity) == nil)
         first.setMode(.chat, for: identity)
         let (lines, frames) = AsyncThrowingStream<Data, any Error>.makeStream()
         defer { frames.finish() }
@@ -197,7 +197,7 @@ struct SessionTranscriptStoreTests {
         let file = try #require(FileManager.default.contentsOfDirectory(at: route, includingPropertiesForKeys: nil).first)
         try Data("not JSON".utf8).write(to: file)
         let recovered = SessionChatStateStore(directory: directory, key: identity)
-        #expect(recovered.mode == .tui)
+        #expect(recovered.mode == nil)
         #expect(recovered.place == nil)
         #expect(!FileManager.default.fileExists(atPath: file.path))
     }

@@ -48,7 +48,10 @@ struct AtlasView: View {
         .focusedSceneValue(\.atlasStore, store)
         .task(id: deck.programStatuses) { await store.observeProgramStatuses(deck.programStatuses) }
         .onChange(of: store.searchRequest) { _, _ in filterFocused = true }
-        .onChange(of: store.projection.retainedSessions, initial: true) { _, sessions in deck.retain(sessions) }
+        .onChange(of: store.canvas) { _, canvas in
+            if canvas.selection == nil { deck.retain([]) }
+        }
+        .onDisappear { deck.retain([]) }
     }
 
 }

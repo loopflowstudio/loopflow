@@ -577,12 +577,12 @@ Work binding is permanent (bind-once): once a Session is bound to a Work, it
 cannot be rebound to a different Work.
 
 When you open a Task, an empty pane shows a centered spinner after a short delay
-so fast opens don't flash; refreshing over saved output keeps the scrollback
-clear and shows progress in the pane strip. The terminal opens directly below
-the pane strip. You can type once the terminal is attached and
-the provider is ready. After a Desktop restart, a Session with no live
-terminal on this Mac opens directly in **Chat**. Click **TUI** or press
-**⌘⇧G** to connect to its terminal. Switching back to **Chat** detaches
+so fast opens don't flash. Refreshing over saved output keeps the scrollback
+clear and shows progress in the pane strip. You can type in the terminal once
+it is attached and the provider is ready. When a Work pane returns, Desktop
+restores its saved **Chat** or **TUI** mode. A Session with no saved mode and no
+terminal ready to show starts in **Chat**. Click **TUI** or press **⌘⇧G** to
+connect to its terminal. Switching back to **Chat** detaches
 Desktop's terminal viewer while keeping your draft intact so an idle provider
 can shut down on schedule
 ([Chat and TUI in a Session pane](surfaces.md#chat-and-tui-in-a-session-pane)).

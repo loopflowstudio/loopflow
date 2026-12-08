@@ -107,7 +107,6 @@ struct AtlasTreeProjection: Sendable {
 
     let machines: [String: MachineReport]
     private var sessionStatuses: [SessionAddress: Report<SessionStatus>] = [:]
-    var retainedSessions: Set<SessionAddress> { Set(sessionStatuses.keys) }
     private var sessionWork: [SessionAddress: WorkId] = [:]
     private let works: [WorkId: Work]
     private let rootIds: [WorkId]

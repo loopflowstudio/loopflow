@@ -676,7 +676,7 @@ final class WorkModel {
                         repository: repoPath, liveSessions: liveSessionCount, owner: owner) {
             guard placeExactSession(record, store: store) != nil else { return }
             Perf.acknowledged(.taskWorkspaceReady, id: record.id, owner: owner)
-            Task { await store.select(record.id) }
+            if let item = store.sessions.first(where: { $0.id == record.id }) { store.selectTerminal(item) }
         }
     }
 
@@ -735,6 +735,10 @@ final class WorkModel {
         } else {
             workspace = target
             registry.revealSession(record, in: workspace)
+            if let pane = workspace.multiplexer.pane(forSessionId: record.id),
+               let key = SessionTranscriptKey(pane: pane, workspace: workspace) {
+                SessionTranscriptRegistry.shared.setMode(.tui, for: key)
+            }
             if let machine = record.workspace?.machineId {
                 store.surfaces.focus(.session(record.id, machineId: machine))
             }

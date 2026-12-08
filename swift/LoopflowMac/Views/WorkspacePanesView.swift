@@ -472,7 +472,6 @@ struct SessionPaneView: View {
     @State private var copyConfirmation: String?
     @State private var externalLink: ExternalLinkConfirmation?
     @State private var compactTerminalSwitcher = true
-    @State private var peeking: SessionTranscriptKey?
     @State private var chatHost = UUID()
     @State private var chatCompletions = SessionChatCompletions()
     @State private var filesDocked = false
@@ -561,7 +560,7 @@ struct SessionPaneView: View {
 
     private var strip: some View {
         Group {
-            if chatMode == .chat && !isPeeking {
+            if chatMode == .chat {
                 stripContents.padding(.leading, density.textInset).readingColumn(density)
             } else {
                 stripContents.padding(.horizontal, density.columnInset)
@@ -580,12 +579,6 @@ struct SessionPaneView: View {
         .onTapGesture { focusPane() }
         .contextMenu { paneActions }
         .accessibilityIdentifier("pane-strip-\(pane.id)")
-    }
-
-    private var isPeeking: Bool {
-        guard isFocused, let peeking, peeking == SessionTranscriptKey(pane: pane, workspace: workspace),
-              let item else { return false }
-        return sessions.showsTerminal(in: pane, for: item)
     }
 
     private var stripContents: some View {
@@ -631,7 +624,7 @@ struct SessionPaneView: View {
                         .layoutPriority(1)
                 }
             }
-            if chatMode == .chat, !isPeeking,
+            if chatMode == .chat,
                let key = SessionTranscriptKey(pane: pane, workspace: workspace),
                let transcript = transcripts.store(for: key) {
                 ChatLiveTailToggle(model: transcript.model)
@@ -826,6 +819,9 @@ struct SessionPaneView: View {
 
     private func refreshSession(_ item: SessionItem) {
         workspace.visit()
+        if let key = SessionTranscriptKey(pane: pane, workspace: workspace) {
+            transcripts.setMode(.tui, for: key)
+        }
         changingSession = true
         Perf.userAction(.reconnect, scenario: "refresh_to_typing", id: item.id,
                         repository: sessions.repoPath, liveSessions: sessions.sessions.count,
@@ -843,10 +839,17 @@ struct SessionPaneView: View {
         workspace.visit()
         changingSession = true
         let notices = context.notices()
+        let startViewer: Bool
+        if let sessionPane = store.pane(forSessionId: session.id),
+           let key = SessionTranscriptKey(pane: sessionPane, workspace: workspace) {
+            startViewer = sessions.sessionMode(key, in: sessionPane) == .tui
+        } else {
+            startViewer = pane.content.kind == .shell
+        }
         Task { @MainActor in
             defer { changingSession = false }
             do {
-                let record = try await sessions.reset(session.id)
+                let record = try await sessions.reset(session.id, startViewer: startViewer)
                 guard store.layout.pane(for: pane.id)?.incarnation == pane.incarnation else { return }
                 if case .shell = pane.content {
                     store.reveal(sessionId: record.id, location: record.workspace?.identity)
@@ -1042,9 +1045,6 @@ struct SessionPaneView: View {
 
     private func sessionContent(key: SessionTranscriptKey, item: SessionItem? = nil, headless: TranscriptSession? = nil) -> some View {
         let mode = sessions.sessionMode(key, in: pane)
-        let hasTerminal = item.map { sessions.showsTerminal(in: pane, for: $0) } == true
-        let takingPeek = mode == .chat && isPeeking
-        let showsChat = mode == .chat && !takingPeek
         let transcript = transcripts.store(for: key)
         let taskId = item?.record.workspace?.taskId ?? paneTaskId
         let task = taskId.flatMap(context.task)
@@ -1068,32 +1068,27 @@ struct SessionPaneView: View {
                                                agent: agent, confirmRestart: confirmed)
             })
         }
-        let presentation: SessionTranscriptStore.Presentation = !windowVisible || takingPeek
-            ? .covered : showsChat ? .chat : .terminal
-        return ZStack {
-            if let transcript, mode == .chat {
-                chat(transcript, item: item, key: key, hostSession: hostSession, showsComposer: showsChat,
-                     checkout: checkout, task: task, taskId: taskId, switcher: switcher)
-                    .id(key)
-                    .opacity(showsChat ? 1 : 0)
-                    .disabled(!showsChat)
-                    .allowsHitTesting(showsChat)
-                    .accessibilityHidden(!showsChat)
-            } else if showsChat && windowVisible {
-                if remote { StateView("Waking Machine…") }
-                else { ProgressView().accessibilityLabel("Reading transcript") }
-            }
-            if !showsChat, let item {
+        let presentation: SessionTranscriptStore.Presentation = !windowVisible
+            ? .covered : mode == .chat ? .chat : .terminal
+        return Group {
+            if mode == .chat {
+                if let transcript {
+                    chat(transcript, item: item, key: key, hostSession: hostSession,
+                         checkout: checkout, task: task, taskId: taskId, switcher: switcher)
+                        .id(key)
+                } else if windowVisible {
+                    if remote { StateView("Waking Machine…") }
+                    else { ProgressView().accessibilityLabel("Reading transcript") }
+                }
+            } else if let item {
                 VStack(spacing: 0) {
-                    sessionTUI(item, peeking: takingPeek)
+                    sessionTUI(item)
                         .padding(pane.terminal == nil ? 0 : PaneGeometry.inset)
-                    if !takingPeek, let transcript, let hostSession, let switcher {
+                    if let transcript, let hostSession, let switcher {
                         terminalSwitcher(transcript.model, session: hostSession, switcher: switcher)
                             .id(key)
                     }
                 }
-                .disabled(takingPeek)
-                .allowsHitTesting(!takingPeek)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1104,11 +1099,11 @@ struct SessionPaneView: View {
         }
         .background {
             if headless == nil && mode == .chat && isFocused {
-                SessionPanePeekMonitor(onChange: { held in peeking = held ? key : nil }, onHandoff: {
-                    guard peeking == nil, let model = transcript?.model, model.canHandoffReading else { return false }
+                SessionPaneHandoffMonitor(onHandoff: {
+                    guard let model = transcript?.model, model.canHandoffReading else { return false }
                     Task { await model.handoffReading() }
                     return true
-                }, isCovered: { transcript?.model.hasReadingOverlay == true }, hasTerminal: hasTerminal).id(key)
+                }, isCovered: { transcript?.model.hasReadingOverlay == true }).id(key)
             }
         }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)) { _ in
@@ -1118,7 +1113,6 @@ struct SessionPaneView: View {
             transcript?.wake()
         }
         .task(id: key) {
-            peeking = nil
             await transcripts.open(key, in: sessions)
         }
         .background {
@@ -1134,17 +1128,12 @@ struct SessionPaneView: View {
                     .id(key)
             }
         }
-        .onChange(of: mode) { peeking = nil }
-        .onChange(of: isFocused) { _, focused in
-            if !focused { peeking = nil }
-        }
-        .onDisappear { peeking = nil }
     }
 
     @ViewBuilder
-    private func sessionTUI(_ item: SessionItem, peeking: Bool) -> some View {
+    private func sessionTUI(_ item: SessionItem) -> some View {
         if let surface = item.surface {
-            _terminal(item: item, surface: surface, startsSurface: !peeking, isFocused: isFocused && !peeking)
+            _terminal(item: item, surface: surface)
         } else if let message = item.error {
             EmptyState(title: "Session failed to open", machine: message) {
                 if let action = item.record.action {
@@ -1174,7 +1163,7 @@ struct SessionPaneView: View {
     }
 
     private func chat(_ transcript: SessionTranscriptStore, item: SessionItem?, key: SessionTranscriptKey,
-                      hostSession: TranscriptSession?, showsComposer: Bool, checkout: WorkspaceIdentity?,
+                      hostSession: TranscriptSession?, checkout: WorkspaceIdentity?,
                       task: RoadmapTask?, taskId: String?, switcher: SessionChatActions.ModelSwitcher?) -> some View {
         let report = item?.record.programStatus?.summary
         let trackerPrefixes = (task?.task.identifier)
@@ -1299,7 +1288,7 @@ struct SessionPaneView: View {
                 checkpointReply: checkpointReply,
                 forkTurn: { afterOID in try await sessions.query.forkTurn(session: key.sessionId, afterOID: afterOID) }
             ), session: hostSession, waitingInTerminal: report?.state == .blocked ? report?.displayText : nil,
-                referencePrefixes: trackerPrefixes, showsComposer: showsComposer, checkpoint: checkpoint,
+                referencePrefixes: trackerPrefixes, checkpoint: checkpoint,
                 checkpointShortcuts: isFocused)
             .environment(\.extendsDiffSelection, { NSEvent.modifierFlags.contains(.shift) })
         }
@@ -1431,7 +1420,7 @@ struct SessionPaneView: View {
     }
 
     @ViewBuilder
-    private func _terminal(item: SessionItem, surface: SessionRecord, startsSurface: Bool, isFocused: Bool) -> some View {
+    private func _terminal(item: SessionItem, surface: SessionRecord) -> some View {
         if let location = pane.content.location, surface.workspace?.identity == location,
            let terminal = pane.terminal {
             GhosttyTerminalView(
@@ -1440,7 +1429,6 @@ struct SessionPaneView: View {
                 argv: item.record.openArgv,
                 terminal: terminal,
                 surfacePool: sessions.surfaces,
-                startsSurface: startsSurface,
                 isFocused: isFocused,
                 onSurfaceCreated: {
                     Perf.agentInput("surface_created", session: item.id)
@@ -1720,85 +1708,45 @@ struct PaneHoverRegion: NSViewRepresentable {
     }
 }
 
-/// A focused Chat keeps AppKit's key-up alongside key-down. A shortcut in
-/// DesktopActions can only express the downstroke.
-struct SessionPanePeekMonitor: NSViewRepresentable {
-    let onChange: (Bool) -> Void
+/// The reading-only shortcut must leave composer typing and sheets alone.
+struct SessionPaneHandoffMonitor: NSViewRepresentable {
     let onHandoff: () -> Bool
     var isCovered: () -> Bool = { false }
-    var hasTerminal: Bool
 
     func makeNSView(context: Context) -> TrackingView { TrackingView() }
     func updateNSView(_ view: TrackingView, context: Context) {
-        view.onChange = onChange
         view.onHandoff = onHandoff
         view.isCovered = isCovered
-        view.hasTerminal = hasTerminal
     }
     static func dismantleNSView(_ view: TrackingView, coordinator: ()) { view.stop() }
 
     final class TrackingView: NSView {
-        var onChange: ((Bool) -> Void)?
         var onHandoff: (() -> Bool)?
         var isCovered: () -> Bool = { false }
-        var hasTerminal = true
         private var monitor: Any?
-        private var holding = false
 
         override func viewWillMove(toWindow window: NSWindow?) {
             super.viewWillMove(toWindow: window)
             stop()
-            guard let window else { return }
-            for name in [NSWindow.didResignKeyNotification, NSWindow.willBeginSheetNotification] {
-                NotificationCenter.default.addObserver(self, selector: #selector(windowInterrupted),
-                                                       name: name, object: window)
-            }
-            monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 guard let self else { return event }
                 return self.handle(event, from: event.window)
             }
         }
 
         func handle(_ event: NSEvent, from eventWindow: NSWindow?) -> NSEvent? {
-            guard let window, window.acceptsPaneEvent(from: eventWindow), !isCovered() else {
-                endHold()
-                return event
-            }
-            let isPeekKey = event.keyCode == 0x32
-            if event.type == .keyUp {
-                guard isPeekKey, holding else { return event }
-                endHold()
-                return nil
-            }
-            if isPeekKey, holding { return nil }
-            guard !(window.firstResponder is NSTextView), !(window.firstResponder is NSTextField),
+            guard !event.isARepeat, event.charactersIgnoringModifiers == "h",
+                  let window, window.acceptsPaneEvent(from: eventWindow), !isCovered(),
+                  !(window.firstResponder is NSTextView), !(window.firstResponder is NSTextField),
                   event.modifierFlags.intersection([.shift, .control, .option, .command, .function]).isEmpty
             else { return event }
-            if !isPeekKey {
-                guard !holding, !event.isARepeat, event.charactersIgnoringModifiers == "h" else { return event }
-                return onHandoff?() == true ? nil : event
-            }
-            guard hasTerminal else { return event }
-            if !event.isARepeat {
-                holding = true
-                onChange?(true)
-            }
-            return nil
-        }
-
-        @objc private func windowInterrupted(_ notification: Notification) { endHold() }
-
-        private func endHold() {
-            guard holding else { return }
-            holding = false
-            onChange?(false)
+            return onHandoff?() == true ? nil : event
         }
 
         func stop() {
             if let monitor { NSEvent.removeMonitor(monitor) }
             monitor = nil
-            holding = false
-            NotificationCenter.default.removeObserver(self)
         }
     }
 }

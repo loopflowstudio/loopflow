@@ -232,12 +232,12 @@ require that Machine become available again when it reports live.
   the corresponding Page. Layout switching (**Page + Terminal**, **Terminal**,
   **Page**), viewer details, and **Open in…** (Ghostty, Herdr, or Rex) live in
   the pane strip’s menu rather than extra chrome rows. Terminal **Available**
-  state stays quiet, switching away from a Work (or leaving an Atlas terminal
-  page) detaches its background terminal viewer and reattaches **TUI**
-  automatically on return, Sessions stay on their Machine when you quit Desktop
-  (entering [idle shutdown](sessions.md#idle-shutdown-and-resident-cap) once
-  unviewed and idle), and transient terminal attachment errors retry once
-  automatically.
+  state stays quiet. Switching pages, hiding a terminal pane, or choosing
+  **Page** detaches terminal viewers that are no longer shown. Returning to a
+  terminal deck reattaches views of Sessions that are still running. Sessions
+  stay on their Machine when you quit Desktop and enter
+  [idle shutdown](sessions.md#idle-shutdown-and-resident-cap) once unviewed and
+  idle. Transient attachment errors retry once automatically.
 - **Answer and Steer.** **Answer** replies to the displayed Checkpoint. If
   another reply wins, you see the winning answer and keep your draft at its
   original generation. **Steer instead** previews the Sessions in reach and
@@ -365,8 +365,8 @@ Queries support `wave:`, `task:`, `kind:task|wave`, and
 
 ### Chat and TUI in a Session pane
 
-An interactive Session opens in **Chat** when it has no terminal on this Mac.
-With a live terminal, the pane restores its saved mode (initially **TUI**).
+An interactive Session with no saved mode opens in **Chat** if there is no
+terminal on this Mac. A pane with a terminal ready to show defaults to **TUI**.
 Click **Chat** or **TUI** in the pane strip to switch. **⌘⇧G** also works from
 a companion Shell or Browser pane. Choosing **TUI** connects the terminal
 (waking a dormant Session if needed), hides the composer, and keeps only a slim

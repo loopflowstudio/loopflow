@@ -334,6 +334,19 @@ final class WorkNavigation {
     var startingTask: StartingTask?
     /// Successful `task prepare` receipts, available before the next roadmap read.
     var preparedTaskWorktrees: [String: WorkspaceIdentity] = [:]
+    @ObservationIgnored private var preparingTaskWorktrees: Set<String> = []
+
+    @MainActor @discardableResult
+    func prepareMissingCheckout(
+        _ id: String, title: String, checkout: @escaping @MainActor () async throws -> WorkspaceIdentity
+    ) -> Task<Void, Never>? {
+        guard preparedTaskWorktrees[id] == nil, preparingTaskWorktrees.insert(id).inserted else { return nil }
+        return Task {
+            defer { preparingTaskWorktrees.remove(id) }
+            do { preparedTaskWorktrees[id] = try await checkout() }
+            catch { notices.post(Notice("\(title) · Could not prepare checkout: \(error.localizedDescription)")) }
+        }
+    }
     /// Tasks whose Comments are expanded; a presentation fact, not a reading.
     var expandedComments: Set<String> = []
     /// Tasks whose Session history is disclosed; history is read only then.

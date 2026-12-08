@@ -15,8 +15,8 @@ actor LiveAtlasTransport: AtlasTransport {
         self.runLf = runLf
     }
 
-    nonisolated func observeWorkTree() -> AsyncThrowingStream<Reading<WorkList>, any Error> {
-        readings(.workTree())
+    nonisolated func observeWorkTree(includeEnded: Bool) -> AsyncThrowingStream<Reading<WorkList>, any Error> {
+        readings(.workTree(includeEnded: includeEnded))
     }
 
     nonisolated func observeFleet() -> AsyncThrowingStream<Reading<[MachineReading<MachineState>]>, any Error> {
@@ -30,6 +30,22 @@ actor LiveAtlasTransport: AtlasTransport {
 
     func setWorkOpen(_ work: WorkId, open: Bool, requestID: String) async throws -> WorkExecution {
         try await write(.workOpen(directory: "/", work: work, watching: open), requestID: requestID).decode()
+    }
+
+    func pauseWork(_ work: WorkId) async throws {
+        _ = try await write(.taskPause(directory: "/", issue: work.rawValue), requestID: UUID().uuidString)
+    }
+
+    func completeWork(_ work: WorkId) async throws {
+        _ = try await write(.taskComplete(directory: "/", issue: work.rawValue, children: nil), requestID: UUID().uuidString)
+    }
+
+    func reopenWork(_ work: WorkId) async throws {
+        _ = try await write(.taskReopen(directory: "/", issue: work.rawValue), requestID: UUID().uuidString)
+    }
+
+    func stageSessionDraft(session: String, work: WorkId, machine: String, seat: ContinuitySeat, text: String) async throws {
+        _ = try await operation(.sessionDraftSet(session: session, task: work.rawValue, seat: seat, text: text, machine: machine))
     }
 
     func reply(_ request: CheckpointReplyRequest, work: WorkId, requestID: String) async throws -> CheckpointReplyResult {
@@ -149,6 +165,7 @@ actor LiveAtlasTransport: AtlasTransport {
                 else if let failure = reading.failure, failure != ServerLink.disconnected {
                     throw RegistryQueryError(failure)
                 }
+                // The Session subscription resumes on reconnect without remounting the Page.
             }
         }
     }
@@ -228,7 +245,7 @@ actor LiveAtlasTransport: AtlasTransport {
         return checkout
     }
 
-    private func localMachine() async throws -> String {
+    func localMachine() async throws -> String {
         if let machineID { return machineID }
         struct Identity: Decodable, Sendable { let id: String }
         let identity: Identity = try await read(.machineSelf)

@@ -21,25 +21,41 @@ struct AtlasStoreTests {
         #expect(projection.entryWalks == 2)
         for _ in 0..<5 { _ = projection.entries(.all, search: "Delivery") }
         #expect(projection.entryWalks == 2)
+        let work = try #require(projection.entries(.all).last?.id)
+        _ = projection.entries(.all, open: [work], search: "Delivery")
+        #expect(projection.entryWalks == 2)
     }
 
     @Test(.timeLimit(.minutes(1)))
     func machineFrameCarriesWorkTreeEntryListsButRewalksStateFilters() async throws {
         let fixture = try AtlasFixtureTransport()
-        let directory = try temporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: directory) }
-        try seedAtlasCache(await fixture.snapshot(), in: directory)
-        let store = AtlasStore(transport: fixture, directory: directory)
-        let first = store.projection
-        let works = Array(first.entries(.all).map(\.work))
-        _ = first.entries(.all)
-        _ = first.entries(.running)
+        let snapshot = await fixture.snapshot()
+        let works = try #require(snapshot.work?.works)
+        let studio = try #require(snapshot.machines.first { $0.value.label == "Studio Mac" })
+        let running = try #require(studio.value.state?.works.first)
+        let session = try #require(running.sessions.first)
+        let address = AtlasTreeProjection.SessionAddress(machine: studio.key, id: session.id)
+        let filter = AtlasSidebarFilter(run: .running, needsMe: true)
+        let first = AtlasTreeProjection(works: works, machines: snapshot.machines)
+        #expect(first.entries(.active).isEmpty)
+        for _ in 0..<3 {
+            #expect(first.sidebarTree(open: [], filter: filter, collapsed: [], active: nil).isEmpty)
+        }
+        #expect(first.entryWalks == 3) // All, Active, and the repeated Sidebar read.
 
-        let next = AtlasTreeProjection(works: works, machines: first.machines, carrying: first)
+        var machines = snapshot.machines
+        machines[studio.key]?.stateReach = .live
+        let next = AtlasTreeProjection(works: works, machines: machines,
+                                       programStatuses: [address: .blocked], carrying: first)
         _ = next.entries(.all)
         #expect(next.entryWalks == 0)
-        _ = next.entries(.running)
-        #expect(next.entryWalks == 1)
+        #expect(next.entries(.active).contains { $0.id == running.workId })
+        for _ in 0..<3 {
+            let row = next.sidebarTree(open: [], filter: filter, collapsed: [], active: nil).last
+            #expect(row?.id == running.workId)
+            #expect(row?.attention?.value == .prompt(session: address))
+        }
+        #expect(next.entryWalks == 2)
     }
 
     @Test(.timeLimit(.minutes(1)))
@@ -62,7 +78,6 @@ struct AtlasStoreTests {
         #expect(store.machines.values.allSatisfy { $0.stateReach == .cached(at: nil) })
         #expect(store.machines.count == 2)
         let runningWork = try #require(studioState.works.first?.workId)
-        #expect(store.projection.entries(.running).map(\.id) == store.projection.ancestors(of: runningWork).reversed().map(\.id) + [runningWork])
         #expect(store.projection.states[runningWork]?.first?.cachedAt == studioState.observedAt)
         #expect(store.projection.states[task]?.first { $0.machine == laptop }?.value.sentence == "Waiting for review.")
         #expect(store.projection.ready[task]?.count == 1)
@@ -91,7 +106,6 @@ struct AtlasStoreTests {
             try await awaitAtlasChange {
                 store.projection.states[runningWork]?.first?.cachedAt == studioState.observedAt
             }
-            #expect(!store.projection.entries(.running).isEmpty)
             #expect(store.projection.steerReach(for: root).sessions.compactMap(\.machine) == [laptop])
 
             await fixture.disconnect(studio)
@@ -102,7 +116,7 @@ struct AtlasStoreTests {
             #expect(store.isLive(laptop))
             #expect(store.machines[studio]?.stateReach == .unreachable(
                 lastSeenAt: studioState.observedAt, reason: "Fixture Machine is offline."))
-            #expect(store.projection.entries(.running).map(\.id).contains(runningWork))
+            #expect(store.projection.states[runningWork]?.first?.value.status == .running)
             #expect(store.projection.providerLimits.count == 2)
             let disconnectedReach = store.projection.steerReach(for: root)
             #expect(disconnectedReach.unconfirmedMachines.compactMap(\.id) == [studio])
@@ -155,12 +169,17 @@ struct AtlasStoreTests {
             let closed = try #require(initial.works.first)
             await fixture.handleOpenWrites { _, _, _ in closed }
             let closing = try #require(store.close(work))
-            await closing.value
+            #expect(await closing.value)
             #expect(!store.openWork.contains(work))
             let peerState = try #require(seed.machines[peer]?.state)
             let newerPeer = try state(peerState, open: false, at: peerState.observedAt, sentence: "Peer changed.")
             await fixture.publishState(.live(value: newerPeer), to: peer)
             try await awaitAtlasChange { store.machines[peer]?.state == newerPeer }
+            #expect(!store.openWork.contains(work))
+
+            let queued = try state(opened, open: true, at: opened.observedAt, sentence: "Another fleet field changed.")
+            await fixture.publishState(.live(value: queued), to: owner)
+            try await awaitAtlasChange { store.machines[owner]?.state == queued }
             #expect(!store.openWork.contains(work))
 
             // The owner reports Open again before this client ever reads Closed.
@@ -196,14 +215,14 @@ struct AtlasStoreTests {
             let closing = try #require(store.close(work))
             #expect(!store.openWork.contains(work))
             #expect(store.canvas == .allWork)
-            #expect(store.preferences.selection == nil)
+            #expect(store.canvas.selection == nil)
 
             if navigateToReady { store.show(.ready) }
-            await closing.value
+            #expect(!(await closing.value))
 
             #expect(store.openWork.contains(work))
             #expect(store.canvas == (navigateToReady ? .ready : page))
-            #expect(store.preferences.selection == (navigateToReady ? nil : .work(work)))
+            #expect(store.canvas.selection == (navigateToReady ? nil : .work(work)))
             #expect(store.canSetOpen(work))
             #expect(store.notices.current?.text == "Close · Owner refused the change")
         }
@@ -225,15 +244,17 @@ struct AtlasStoreTests {
         #expect(store.projection.work(work)?.owner?.machineId == nil)
         store.show(.page(previousPage))
         store.show(.ready)
+        let previousVisits = store.preferences.visits
 
         let opening = try #require(store.open(work))
         #expect(store.openWork.contains(work))
         #expect(store.canvas == .page(.work(work)))
-        await opening.value
+        #expect(!(await opening.value))
 
         #expect(!store.openWork.contains(work))
         #expect(store.canvas == (code == .outcomeUnknown ? .page(.work(work)) : .ready))
-        #expect(store.preferences.selection == (code == .outcomeUnknown ? .work(work) : previousPage))
+        #expect(store.canvas.selection == (code == .outcomeUnknown ? .work(work) : nil))
+        if code != .outcomeUnknown { #expect(store.preferences.visits == previousVisits) }
         #expect(store.notices.current?.text == "Open · \(failure.localizedDescription)")
         #expect(await fixture.callCount == 1)
     }
@@ -304,7 +325,7 @@ struct AtlasStoreTests {
             store.show(.page(.work(work)))
             let closing = try #require(store.close(work))
             #expect(!store.openWork.contains(work))
-            await closing.value
+            #expect(!(await closing.value))
             #expect(!store.openWork.contains(work))
             #expect(store.canvas == .allWork)
             #expect(store.notices.current?.text == "Close · Owner did not confirm Close. It may have happened; refresh before retrying.")
@@ -351,7 +372,7 @@ struct AtlasStoreTests {
             #expect(store.openWork.contains(work))
             try await awaitAtlasChange { store.machines[owner]?.state == opened }
             acknowledge.yield(try #require(opened.works.first))
-            await opening.value
+            #expect(await opening.value)
             let closed = try state(opened, open: false, at: opened.observedAt)
             await fixture.publishState(.live(value: closed), to: owner)
             try await awaitAtlasChange { store.machines[owner]?.state == closed }
@@ -380,7 +401,7 @@ struct AtlasStoreTests {
             defer { group.cancelAll() }
             try await awaitAtlasChange { store.isLive(owner) }
             let opening = try #require(store.open(work))
-            await opening.value
+            #expect(await opening.value)
             #expect(store.openWork.contains(work))
 
             await fixture.publishState(.cached(at: opened.observedAt, value: opened), to: owner)
@@ -425,7 +446,7 @@ struct AtlasStoreTests {
         #expect(store.projection.entries(.all).isEmpty)
         let snapshot = await fixture.snapshot()
         let work = try #require(snapshot.work?.works.first?.id)
-        store.preferences = DesktopPreferences(selection: .work(work))
+        store.show(.page(.work(work)))
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask { await store.observe() }
             defer { group.cancelAll() }
@@ -457,7 +478,11 @@ struct AtlasStoreTests {
         let store = AtlasStore(transport: fixture, directory: directory)
         #expect(await fixture.callCount == 0)
         #expect(store.projection.entries(.all).isEmpty)
-        #expect(store.preferences == DesktopPreferences())
+        #expect(store.canvas == .allWork)
+        #expect(!store.canStep(.back) && !store.canStep(.forward))
+        #expect(!store.preferences.sidebarCollapsed)
+        #expect(store.preferences.sidebarFilter == .init())
+        #expect(store.preferences.collapsedWork.isEmpty)
         #expect(!FileManager.default.fileExists(atPath: cache.url.path))
         #expect(!FileManager.default.fileExists(atPath: preferences.url.path))
     }

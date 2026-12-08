@@ -7,6 +7,37 @@ import Testing
 @MainActor
 struct LiveAtlasTransportTests {
     @Test(.timeLimit(.minutes(1)))
+    func batchCompleteAndUndoReopenWorkWithACheckout() async throws {
+        let fixture = try WorkCLIFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        try await fixture.prepare()
+        let created = try await fixture.json(["work", "create", "--title", "Triaged Work", "--json"])
+        let work = WorkId(try #require((created["task"] as? [String: Any])?["id"] as? String))
+        _ = try await fixture.run(["work", "checkout", work.rawValue, "--json"])
+        let server = LocalServerFixture(fixture.lf)
+        let store = AtlasStore(transport: LiveAtlasTransport(location: server.location()), directory: fixture.root)
+        do {
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                group.addTask { await store.observe() }
+                defer { group.cancelAll() }
+                try await awaitAtlasChange { store.projection.work(work) != nil && store.localMachineId != nil }
+                try #require(await store.open(work)?.value == true)
+                store.selectSidebarWork(work, ordered: store.sidebarEntries.map(\.id), extending: false, toggling: true)
+                await store.triage(.complete)
+                try #require(store.canUndoTriage, "\(store.notices.current?.text ?? "Complete has no receipt")")
+                #expect(try await store.detail(for: work).work.ended?.reason == .completed)
+                await store.undoTriage()
+                #expect(try await store.detail(for: work).work.ended == nil)
+                #expect(!store.canUndoTriage)
+            }
+        } catch {
+            await server.stop()
+            throw error
+        }
+        await server.stop()
+    }
+
+    @Test(.timeLimit(.minutes(1)))
     func cachedPaintUpgradesToTheLiveTreeAndFollowsWorkOpen() async throws {
         let fixture = try WorkCLIFixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }
@@ -44,11 +75,11 @@ struct LiveAtlasTransportTests {
 
                 let opening = try #require(store.open(work))
                 #expect(store.openWork.contains(work))
-                await opening.value
+                #expect(await opening.value)
                 try await awaitAtlasChange { store.projection.states[work]?.contains { $0.value.watching } == true }
                 let closing = try #require(store.close(work))
                 #expect(!store.openWork.contains(work))
-                await closing.value
+                #expect(await closing.value)
                 try await awaitAtlasChange { store.projection.states[work]?.contains { $0.value.watching } != true }
                 _ = try await transport.setWorkOpen(work, open: true, requestID: UUID().uuidString)
                 try await awaitAtlasChange { store.openWork.contains(work) }

@@ -135,6 +135,7 @@ public struct SessionChatView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.dismissGhostHint) private var dismissGhostHint
     @AppStorage(UserDefaults.chatActivityKey) private var activity = ChatActivity.grouped
+    @AppStorage(UserDefaults.chatLiveTailKey) private var liveTailEnabled = true
     @State private var position = ScrollPosition(idType: ChatTimelineProjection.Row.ID.self)
     @State private var visible: Set<ChatTimelineProjection.Row.ID> = []
     @State private var visibleWorkItems: Set<ChatItemKey> = []
@@ -202,6 +203,7 @@ public struct SessionChatView: View {
         }
         .chatReadingShortcuts(model: model)
         .onChange(of: activity, initial: true) { _, activity in model.activity = activity }
+        .onChange(of: liveTailEnabled, initial: true) { _, enabled in model.liveTailEnabled = enabled }
         .task(id: FindScan(query: model.find?.query, revision: model.timelineRevision, prefixes: referencePrefixes)) {
             await model.refreshFind(referencePrefixes: referencePrefixes)
         }
@@ -478,13 +480,13 @@ public struct SessionChatView: View {
 
     private func answeringHeader(_ title: String) -> some View {
         HStack(spacing: Spacing.sm) {
-            Text("Answering").font(Typography.textStrong)
+            Text("Answering").contentStrongFont()
             Text(verbatim: title)
                 .lineLimit(1)
                 .foregroundStyle(palette.textSecondary)
             Spacer(minLength: 0)
         }
-        .font(Typography.text)
+        .contentFont()
         .padding(.horizontal, density.textInset)
         .readingColumn(density)
         .frame(minHeight: HitTarget.control)
@@ -571,7 +573,7 @@ public struct SessionChatView: View {
 
     private func bannerText(_ title: String, sentence: String?) -> some View {
         VStack(alignment: .leading, spacing: Spacing.xxs) {
-            Text(verbatim: title).font(Typography.textStrong)
+            Text(verbatim: title).contentStrongFont()
             if let sentence {
                 Text(verbatim: sentence).font(Typography.meta).foregroundStyle(palette.textSecondary)
             }

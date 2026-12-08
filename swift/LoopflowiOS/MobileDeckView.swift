@@ -23,7 +23,10 @@ struct MobileDeckView: View {
     @State private var connectionRetry = 0
     @State private var sheet = MobileSheetStack()
     @State private var terminal = MobileTerminal()
+    @State private var incomingLink: URL?
+    @State private var selectedSession: String?
     @AppStorage("repository") private var savedRepository = ""
+    @Environment(SceneActivity.self) private var activity: SceneActivity?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -75,6 +78,17 @@ struct MobileDeckView: View {
         }
         .overlay { NoticeView(center: feed.notices) }
         .background { shortcuts }
+        .onChange(of: activity?.workLink, initial: true) { _, url in
+            if let url {
+                requestDeepLink(url)
+                activity?.workLink = nil
+            }
+        }
+        .task(id: incomingLink) {
+            guard let url = incomingLink else { return }
+            await openDeepLink(url)
+            if !Task.isCancelled { incomingLink = nil }
+        }
         .onChange(of: sheet.top != nil) { _, presented in
             if presented { terminal.close() }
         }
@@ -128,7 +142,8 @@ struct MobileDeckView: View {
             if let task = deck.task {
                 TaskWorkspaceView(client: client, feed: feed, ready: ready, task: task, deck: deck, width: width,
                                   sheet: sheet, terminal: terminal, showPanel: rest, openOverview: openOverview,
-                                  connectionRetry: connectionRetry)
+                                  connectionRetry: connectionRetry, selectedSession: $selectedSession,
+                                  openDeepLink: requestDeepLink)
                     .id(task.id)
             }
         }
@@ -226,7 +241,54 @@ struct MobileDeckView: View {
 
     private func closeOverview() { deck.showingOverview = false }
 
+    private func requestDeepLink(_ url: URL) {
+        if url.scheme?.lowercased() == "loopflow" { incomingLink = url }
+    }
+
+    func openDeepLink(_ url: URL) async {
+        do {
+            let target = try await client.query.workLink(url).target
+            guard !Task.isCancelled else { return }
+            if let id = target.taskId {
+                guard let task = try await client.task(id: id, directory: target.repositoryPath) else {
+                    throw RegistryQueryError("The linked Task is unavailable on this Machine.")
+                }
+                if let path = target.path {
+                    let file = try await client.query.taskFile(issue: task.id, path: path)
+                    guard file.state != .missing else {
+                        throw RegistryQueryError("The file could not be found in the Task’s checkout.")
+                    }
+                    guard !Task.isCancelled else { return }
+                    if deck.task?.id != task.id { open(task) }
+                    sheet.present(.file(path: path, line: target.line.map(Int.init)))
+                } else {
+                    guard !Task.isCancelled else { return }
+                    open(task)
+                    selectedSession = target.session
+                    if selectedSession != nil { rest(.chat) }
+                }
+            } else if let repositoryID = target.repositoryId, target.session == nil, target.path == nil {
+                terminal.close()
+                sheet.dismissAll()
+                repository.wrappedValue = repositoryID
+                feed.wave = target.wave
+                homePage = .working
+                closeOverview()
+                rest(.list)
+            } else {
+                throw RegistryQueryError("This link needs a Task checkout or Session on iPhone.")
+            }
+        } catch is CancellationError {
+        } catch {
+            if !Task.isCancelled {
+                feed.notices.post(Notice(error.localizedDescription, key: "work-link"))
+            }
+        }
+    }
+
     private func open(_ task: MobileTask) {
+        incomingLink = nil
+        selectedSession = nil
         terminal.close()
         sheet.dismissAll()
         withAnimation(snapAnimation) { deck.select(task) }

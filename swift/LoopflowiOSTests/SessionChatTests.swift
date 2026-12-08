@@ -350,6 +350,30 @@ final class SessionChatTests: XCTestCase {
         XCTAssertEqual(operations, [])
     }
 
+    func testWorkFileAddressRoutesToTheRequestedLine() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.forget() }
+        let path = "src/changed.swift"
+        let address = "loopflow://loopflow/task/LOO-1?path=\(path)&line=2"
+        let url = try XCTUnwrap(URL(string: address))
+        await fixture.server.showWorkLink(.object([
+            "label": .string("LOO-1"), "url": .string(address), "markdown": .string(""),
+            "fallback_argv": .array([]), "conversation": .string("unknown"), "conversation_reason": .null,
+            "target": .object(["kind": .string("task"), "repo_path": .string("/repo"), "task": .string("LOO-1"),
+                               "task_id": .string(fixture.task.id), "path": .string(path), "line": .integer(2)]),
+            "route": .object(["host": .null, "reason": .string("fixture")]),
+        ]), url: address)
+        try fixture.save(fixture.page(message: "View \(address)."))
+        let workspace = try fixture.openWorkspace()
+        let chat = try workspace.inspect().find(SessionChatView.self).actualView()
+        let links = try chat.inspect().find(text: "View \(address).").attributedString().runs.compactMap(\.link)
+        XCTAssertEqual(links, [url])
+        await fixture.root.openDeepLink(url)
+        XCTAssertEqual(workspace.sheet.top, .file(path: path, line: 2))
+        let reads = await fixture.server.fileReads
+        XCTAssertTrue(reads.contains(path))
+    }
+
     func testTranscriptFileLinksOpenADiffOrTheWholeFile() async throws {
         let fixture = try await Fixture()
         defer { fixture.forget() }

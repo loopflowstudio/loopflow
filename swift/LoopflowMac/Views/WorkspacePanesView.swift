@@ -1218,6 +1218,25 @@ struct SessionPaneView: View {
                 retry: transcript.retry,
                 openTerminal: item.map { _ in { sessions.showSessionMode(.tui, in: pane, workspace: workspace) } },
                 openReference: { reference in Task { await openChatReference(reference, at: referencePlace) } },
+                openDeepLink: { url in Task { await openTerminalLink(.work(url), at: referencePlace) } },
+                reviewComments: taskId == nil ? nil : workspace.reviewComments,
+                readPage: taskId.map { id in
+                    { path in try await sessions.query.taskFile(issue: task?.runtime?.workId ?? id, path: path) }
+                },
+                openPage: { path in
+                    Task {
+                        do {
+                            guard let taskId else { return }
+                            let place = try workspace.filesPlace(taskId: taskId, task: task, location: referencePlace)
+                            let snapshot = try await sessions.query.taskFile(issue: place.taskId, path: path)
+                            try await workspace.revealFile(snapshot, at: place, query: sessions.query)
+                            onEnter?()
+                        } catch is CancellationError {
+                        } catch {
+                            context.notices().post(Notice(error.localizedDescription))
+                        }
+                    }
+                },
                 commands: { context.chatCommands(pane) },
                 completions: { trigger in
                     switch trigger.kind {

@@ -57,6 +57,14 @@ struct ChatComposerView: View {
                 if let held = model.heldCheckpoint {
                     HeldCheckpointRow(held: held, cancel: model.cancelHeldCheckpoint)
                 }
+                if let comments = actions.reviewComments, !comments.items.isEmpty {
+                    Text(verbatim: ReviewComment.message(comments.items))
+                        .lineLimit(2)
+                        .font(Typography.meta)
+                        .foregroundStyle(palette.textSecondary)
+                        .accessibilityLabel("Goes with your next message")
+                        .padding(.horizontal, Spacing.sm)
+                }
                 if !model.composerDraft.attachments.isEmpty {
                     attachments
                 }

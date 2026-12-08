@@ -90,7 +90,7 @@ struct ChatComposerControls: View {
     private var canSubmit: Bool {
         if model.isRunningShell { return true }
         if let command = model.shellCommand { return !command.isEmpty && actions.runShell != nil }
-        return canSend && model.canSubmit
+        return canSend && model.canSubmit(including: actions.reviewComments)
     }
 
     private func submit(alternate: Bool = false) {
@@ -104,7 +104,7 @@ struct ChatComposerControls: View {
             return
         }
         let delivery = alternate ? busySendMode.alternate : busySendMode
-        Task { await model.submit(delivery: delivery, using: actions.steer) }
+        Task { await model.submit(delivery: delivery, including: actions.reviewComments, using: actions.steer) }
     }
 
     func dropImages(_ providers: [NSItemProvider]) -> Bool {

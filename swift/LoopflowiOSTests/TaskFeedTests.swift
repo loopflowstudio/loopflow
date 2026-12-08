@@ -14,6 +14,8 @@ actor HeldServer: ServerCarrier {
     private let plan: Any
     private var transcripts: [String: SessionTranscriptPage] = [:]
     private var supportsContinuity = false
+    private var workLinks: [String: JSONValue] = [:]
+    private(set) var fileReads: [String] = []
     private let terminalTicket: Bool
     private var transcriptReaders: [String: String] = [:]
     private var deliveryReaders: [String: String] = [:]
@@ -55,6 +57,7 @@ actor HeldServer: ServerCarrier {
 
     func refuse(_ message: String) { refusal = message }
     func showTranscript(_ page: SessionTranscriptPage) { transcripts[page.sessionId] = page }
+    func showWorkLink(_ link: JSONValue, url: String) { workLinks[url] = link }
     func enableContinuity() { supportsContinuity = true }
 
     func updateTranscript(_ page: SessionTranscriptPage) throws {
@@ -150,6 +153,21 @@ actor HeldServer: ServerCarrier {
             }
         case "request" where kind == "session.attach" && terminalTicket:
             answer(id, result: ["ticket": "fixture-attachment"])
+        case "request" where kind == "work.link":
+            let url = try XCTUnwrap(operation?["url"] as? String)
+            guard let link = workLinks[url] else { notFound(id); return }
+            answer(id, result: try JSONSerialization.jsonObject(with: JSONEncoder().encode([link])))
+        case "request" where kind == "desktop.view.get":
+            answer(id, result: plan)
+        case "request" where kind == "task.file":
+            let path = try XCTUnwrap(operation?["path"] as? String)
+            fileReads.append(path)
+            let content = "First line\nRequested line\nThird line"
+            answer(id, result: [
+                "issue_identifier": "LOO-1", "task_id": "task_fixture_1", "path": path,
+                "state": "text", "content": content, "revision": "revision", "size_bytes": content.utf8.count,
+                "recoveries": [], "data": NSNull(), "read_only_reason": NSNull(),
+            ])
         case "request" where kind == "task.changes":
             answer(id, result: [
                 "issue_identifier": "LOO-1", "task_id": "task_fixture_1", "base_commit": "base", "head_commit": "head",

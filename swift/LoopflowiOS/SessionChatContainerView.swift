@@ -14,6 +14,10 @@ struct SessionChatContainerView: View {
     let pullRequest: URL?
     let link: PendingChanges.Link
     let openFile: (String) -> Void
+    var openDeepLink: ((URL) -> Void)?
+    var reviewComments: ReviewComments?
+    var readPage: ((String) async throws -> TaskFileSnapshot)?
+    var openPage: ((String) -> Void)?
     var checkpoint: Checkpoint?
     var checkpointReply: SessionChatActions.CheckpointReply?
 
@@ -47,7 +51,8 @@ struct SessionChatContainerView: View {
             Task { await stream.loadEarlier() }
         }, loadMore: { key in
             Task { await stream.loadMore(key) }
-        }, retry: stream.retry, openReference: openReference, attachImage: stream.saveImage, modelSwitcher: machine.map { machine in
+        }, retry: stream.retry, openReference: openReference, openDeepLink: openDeepLink,
+            reviewComments: reviewComments, readPage: readPage, openPage: openPage, attachImage: stream.saveImage, modelSwitcher: machine.map { machine in
             (machine, { refresh in try await stream.loadHarnessCatalog(machine: machine, refresh: refresh) }, stream.switchAgent)
         }, checkpointReply: checkpointReply)
     }

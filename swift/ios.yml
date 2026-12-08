@@ -13,7 +13,7 @@ targets:
     platform: iOS
     sources:
       - path: LoopflowiOS
-        excludes: [README.md]
+        excludes: [README.md, Info.plist]
       - path: LoopflowMac/ThirdPartyNotices/NOTICES.txt
         buildPhase: resources
       - path: ../third_party/notices/app-fonts.txt
@@ -43,6 +43,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.loopflow.ios.dev
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        INFOPLIST_FILE: LoopflowiOS/Info.plist
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES

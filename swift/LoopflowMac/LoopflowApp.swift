@@ -311,7 +311,7 @@ struct LoopflowApp: App {
     @MainActor
     private func openResolvedWorkLink(_ resolved: WorkLink, raises: @MainActor () -> Bool = { true }) async throws {
         let exactSession = URLComponents(string: resolved.url)?.queryItems?.contains { $0.name == "session" } == true
-        if !exactSession, !AppTestMode.shouldBypassRegistry {
+        if !exactSession, resolved.target.path == nil, !AppTestMode.shouldBypassRegistry {
             let id = try await resolved.target.atlasWorkID(using: RegistryQueryLocal.shared)
             if raises() {
                 delegate.atlas.show(.page(.work(id)))

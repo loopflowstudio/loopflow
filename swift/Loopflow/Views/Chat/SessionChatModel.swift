@@ -790,9 +790,11 @@ public final class SessionChatModel {
         session?.isEndedHeadless != true && !submissions.contains { $0.state == .submitting || $0.state == .held }
     }
 
-    var canSubmit: Bool {
+    var canSubmit: Bool { canSubmit(including: nil) }
+
+    func canSubmit(including comments: ReviewComments?) -> Bool {
         acceptsSubmission && (awaitingFirstLive != nil || lastReadSucceeded)
-            && composerDraft.hasContent && !isAttachingImage
+            && (composerDraft.hasContent || comments?.items.isEmpty == false) && !isAttachingImage
     }
 
     /// Do not recall an injected request or turn a bounded preview into a draft.
@@ -817,12 +819,18 @@ public final class SessionChatModel {
         return false
     }
 
-    public func submit(delivery: SteerDeliveryMode = .immediate, using steer: @escaping Steer) async {
-        guard canSubmit else { return }
+    public func submit(delivery: SteerDeliveryMode = .immediate, including comments: ReviewComments? = nil,
+                       using steer: @escaping Steer) async {
+        guard canSubmit(including: comments) else { return }
+        var draft = composerDraft
+        comments?.insert { note in
+            draft.text = ChatDraft.join(draft.text, note)
+            return true
+        }
         imageError = nil
         let hold = awaitingFirstLive != nil
         let submission = Submission(id: UUID().uuidString, delivery: hold || isBusy ? delivery : .immediate,
-                                    draft: composerDraft, state: hold ? .held : .submitting)
+                                    draft: draft, state: hold ? .held : .submitting)
         composerDraft = ChatDraft()
         submissions.append(submission)
         if hold { heldSteer = steer }

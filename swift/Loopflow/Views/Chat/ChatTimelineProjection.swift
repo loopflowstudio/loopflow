@@ -136,6 +136,7 @@ struct ChatTimelineProjection {
     let rows: [Row]
     let indexByID: [Row.ID: Int]
     let turnAnchors: [Row]
+    let reviewPages: [Row.ID: [String]]
 
     func anchor(for key: ChatItemKey) -> Row? {
         turnAnchors.first { $0.itemKey == key }
@@ -159,6 +160,7 @@ struct ChatTimelineProjection {
         let anchoredDigest = digest.flatMap { $0.activity == .outsideWindow ? nil : $0 }
         var rows: [Row] = []
         var turnAnchors: [Row] = []
+        var pageRows: [String: Row.ID] = [:]
         for (index, turn) in turns.enumerated() {
             var followsWork = false
             var turnAnchor: ChatItemKey?
@@ -178,6 +180,8 @@ struct ChatTimelineProjection {
                 append(.seam(turn.conversation, anchor: turn.key ?? turn.items.first?.key))
             }
 
+            let firstContent = rows.count
+            var reviewTools: [(ChatItem, String)] = []
             var work: [ChatItem] = []
             func flushWork() {
                 guard let first = work.first else { return }
@@ -190,6 +194,7 @@ struct ChatTimelineProjection {
             }
 
             for item in turn.items {
+                if let path = ReviewPage.path(in: item) { reviewTools.append((item, path)) }
                 switch (activity, WorkBurst.Kind(item)) {
                 case (.grouped, _?):
                     work.append(item)
@@ -209,7 +214,14 @@ struct ChatTimelineProjection {
                 }
             }
             flushWork()
+            if rows.count == firstContent, let last = reviewTools.last {
+                append(.item(last.0))
+            }
+            if let last = rows.last, last.turnIndex == index {
+                for (_, path) in reviewTools { pageRows[path] = last.id }
+            }
         }
+        reviewPages = Dictionary(grouping: pageRows, by: \.value).mapValues { $0.map(\.key).sorted() }
         self.rows = rows
         self.turnAnchors = turnAnchors
         indexByID = Dictionary(rows.enumerated().lazy.map { ($0.element.id, $0.offset) }, uniquingKeysWith: { first, _ in first })

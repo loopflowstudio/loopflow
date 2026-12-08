@@ -29,6 +29,10 @@ public struct SessionChatActions {
     let loadMore: (ChatItemKey) -> Void
     let retry: () -> Void
     let openTerminal: (() -> Void)?
+    let openDeepLink: ((URL) -> Void)?
+    let reviewComments: ReviewComments?
+    let readPage: ((String) async throws -> TaskFileSnapshot)?
+    let openPage: ((String) -> Void)?
     let openReference: (MarkdownReference) -> Void
     let commands: () -> [SessionChatCommand]
     let completions: Complete?
@@ -46,6 +50,10 @@ public struct SessionChatActions {
         retry: @escaping () -> Void,
         openTerminal: (() -> Void)? = nil,
         openReference: @escaping (MarkdownReference) -> Void,
+        openDeepLink: ((URL) -> Void)? = nil,
+        reviewComments: ReviewComments? = nil,
+        readPage: ((String) async throws -> TaskFileSnapshot)? = nil,
+        openPage: ((String) -> Void)? = nil,
         commands: @escaping () -> [SessionChatCommand] = { [] },
         completions: Complete? = nil,
         completionCheckout: WorkspaceIdentity? = nil,
@@ -61,6 +69,10 @@ public struct SessionChatActions {
         self.retry = retry
         self.openTerminal = openTerminal
         self.openReference = openReference
+        self.openDeepLink = openDeepLink
+        self.reviewComments = reviewComments
+        self.readPage = readPage
+        self.openPage = openPage
         self.commands = commands
         self.completions = completions
         self.completionCheckout = completionCheckout
@@ -240,6 +252,10 @@ public struct SessionChatView: View {
         }
         .foregroundStyle(palette.text)
         .environment(\.openURL, OpenURLAction { url in
+            if url.scheme?.lowercased() == "loopflow", let route = actions.openDeepLink {
+                route(url)
+                return .handled
+            }
             guard url.scheme?.lowercased() == MarkdownReference.scheme else {
                 openURL(url)
                 return .handled
@@ -330,6 +346,11 @@ public struct SessionChatView: View {
                                         copyShortcut: copyShortcut, citeShortcut: citeShortcut,
                                         workItemVisibility: updateWorkItemVisibility)
                         .id(row.id)
+                    if let comments = actions.reviewComments, let read = actions.readPage, let open = actions.openPage {
+                        ForEach(model.timeline.reviewPages[row.id] ?? [], id: \.self) { path in
+                            ChatPageCard(path: path, comments: comments, read: read, open: open)
+                        }
+                    }
                 }
                 if link == .connected, model.reading.current?.turns.last?.state == .running,
                    let lines = model.liveTail {

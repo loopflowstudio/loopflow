@@ -181,57 +181,63 @@ pub struct SavedTaskGraphRecord {
     pub run_start: Option<String>,
 }
 
+// The position projection is shared by the single-Work and Machine readers.
+pub(super) const SAVED_GRAPH_COLUMNS: &str =
+    "p.graph,p.step,p.run_start,p.lf_process_id AS carrier_id,p.run_pid,p.run_os_started_at,p.run_died_at,
+     p.checkpoint,p.run_id,CASE WHEN l.paused_at IS NOT NULL THEN l.stopping_sessions IS NOT NULL END AS stopping,
+     a.state AS auto_state,a.set_by AS auto_set_by";
+
 pub(super) fn task_graph_row(
     conn: &rusqlite::Connection,
     task: &TaskId,
 ) -> StoreResult<Option<SavedTaskGraphRow>> {
-    let mut query = conn.prepare_cached(
-        "SELECT graph,step,run_start,lf_process_id,run_pid,run_os_started_at,run_died_at,
-                (SELECT stopping_sessions IS NOT NULL FROM work_local WHERE work_id=?1 AND paused_at IS NOT NULL), checkpoint, run_id
-         FROM primary_runs WHERE task_id=?1",
-    )?;
-    let Some((graph, step, start, carrier, stopping, breakpoint, run_id)) = query
-        .query_row([task.as_str()], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, Option<String>>(2)?,
-                row.get::<_, Option<LfProcessId>>(3)?
-                    .map(|id| -> rusqlite::Result<_> {
-                        Ok(crate::graph_process::TaskCarrier {
-                            id,
-                            pid: row.get(4)?,
-                            os_started_at: row.get(5)?,
-                            died_at: row.get(6)?,
-                        })
-                    })
-                    .transpose()?,
-                row.get::<_, Option<bool>>(7)?,
-                row.get(8)?,
-                row.get::<_, String>(9)?,
-            ))
+    let mut query = conn.prepare_cached(&format!(
+        "SELECT {SAVED_GRAPH_COLUMNS}
+         FROM primary_runs p
+         LEFT JOIN work_local l ON l.work_id=p.task_id
+         LEFT JOIN task_auto a ON a.task_id=p.task_id
+         WHERE p.task_id=?1",
+    ))?;
+    let mut rows = query.query([task.as_str()])?;
+    rows.next()?.map(read_saved_graph).transpose()
+}
+
+pub(super) fn read_saved_graph(row: &rusqlite::Row<'_>) -> StoreResult<SavedTaskGraphRow> {
+    let carrier = row
+        .get::<_, Option<LfProcessId>>("carrier_id")?
+        .map(|id| -> rusqlite::Result<_> {
+            Ok(crate::graph_process::TaskCarrier {
+                id,
+                pid: row.get("run_pid")?,
+                os_started_at: row.get("run_os_started_at")?,
+                died_at: row.get("run_died_at")?,
+            })
         })
-        .optional()?
-    else {
-        return Ok(None);
-    };
-    let run = start.zip(carrier);
-    let auto = auto_in(conn, task)?.map(|mark| mark.state);
-    Ok(Some(SavedTaskGraphRow {
-        run_id: loopflow_model::id::RunId::from_raw(run_id),
-        breakpoint,
-        graph,
-        step,
-        run,
+        .transpose()?;
+    let auto = row
+        .get::<_, Option<String>>("auto_state")?
+        .map(|state| -> StoreResult<_> {
+            let state = AutoState::parse(&state)?;
+            let _: crate::process::Starter =
+                serde_json::from_str(&row.get::<_, String>("auto_set_by")?)?;
+            Ok(state)
+        })
+        .transpose()?;
+    Ok(SavedTaskGraphRow {
+        run_id: loopflow_model::id::RunId::from_raw(row.get::<_, String>("run_id")?),
+        breakpoint: row.get("checkpoint")?,
+        graph: row.get("graph")?,
+        step: row.get("step")?,
+        run: row.get::<_, Option<String>>("run_start")?.zip(carrier),
         auto,
-        pause: stopping.map(|stopping| {
+        pause: row.get::<_, Option<bool>>("stopping")?.map(|stopping| {
             if stopping {
                 PauseStage::Stopping
             } else {
                 PauseStage::Held
             }
         }),
-    }))
+    })
 }
 
 /// The captured definition and position a run claims in its start transaction.

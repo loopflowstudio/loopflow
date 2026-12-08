@@ -2,7 +2,7 @@ import Foundation
 
 /// The JSON stamp emitted by `lf page build`. The HTML body never enters Chat's renderer.
 struct ReviewPage: Decodable {
-    static let maxBytes = 256 * 1024
+    static let maxBytes: UInt64 = 256 * 1024
 
     struct Control: Decodable {
         enum Kind: String, Decodable {

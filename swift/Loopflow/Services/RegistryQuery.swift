@@ -54,7 +54,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case taskDetail(directory: String, issue: String)
     case taskChanges(issue: String, base: String, head: String?)
     case taskDiff(issue: String, path: String?, base: String, head: String?, draft: String?)
-    case taskFile(issue: String, path: String, at: String?)
+    case taskFile(issue: String, path: String, at: String?, maxBytes: UInt64? = nil)
     case taskFilesSymbols(issue: String, name: String, path: String?)
     case taskFilesGrep(issue: String, query: String, wholeWord: Bool)
     case taskFilesFind(issue: String, query: String?, limit: UInt?)
@@ -133,8 +133,9 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             argv += ["--base", base, "--json"] + argument("--head", head)
             if draft != nil { argv.append("--draft") }
             return argv
-        case .taskFile(let issue, let path, let at):
+        case .taskFile(let issue, let path, let at, let maxBytes):
             return ["task", "file", issue, path, "--json"] + argument("--at", at)
+                + argument("--max-bytes", maxBytes.map(String.init))
         case .taskFilesSymbols(let issue, let name, let path):
             return ["task", "symbols", issue, "--json"] + argument("--path", path) + ["--", name]
         case .taskFilesGrep(let issue, let query, let wholeWord):
@@ -257,8 +258,12 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             TaggedFields("task.changes", ["issue": issue, "base": base, "head": head])
         case .taskDiff(let issue, let path, let base, let head, let draft):
             TaggedFields("task.diff", ["issue": issue, "path": path, "base": base, "head": head, "draft": draft])
-        case .taskFile(let issue, let path, let at):
-            TaggedFields("task.file", ["issue": issue, "path": path, "at": at])
+        case .taskFile(let issue, let path, let at, let maxBytes):
+            if let maxBytes {
+                TaggedFields("task.file", ["issue": issue, "path": path, "at": at, "max_bytes": maxBytes])
+            } else {
+                TaggedFields("task.file", ["issue": issue, "path": path, "at": at])
+            }
         case .taskFilesSymbols(let issue, let name, let path):
             TaggedFields("task.files.symbols", ["issue": issue, "name": name, "path": path])
         case .taskFilesGrep(let issue, let query, let wholeWord):
@@ -1170,13 +1175,15 @@ public struct RegistryQuery: Sendable {
     }
 
     /// One file of the Task worktree, or its read-only version at commit `at`
-    /// (`parent`, `head` or a resolved SHA).
+    /// (`parent`, `head` or a resolved SHA). With `maxBytes`, larger files
+    /// return size and state without their content.
     public func taskFile(
         issue: String,
         path: String,
-        at: String? = nil
+        at: String? = nil,
+        maxBytes: UInt64? = nil
     ) async throws -> TaskFileSnapshot {
-        try await serve(.taskFile(issue: issue, path: path, at: at)).decode(TaskFileSnapshot.self)
+        try await serve(.taskFile(issue: issue, path: path, at: at, maxBytes: maxBytes)).decode(TaskFileSnapshot.self)
     }
 
     public func saveTaskFile(issue: String, path: String, revision: String,

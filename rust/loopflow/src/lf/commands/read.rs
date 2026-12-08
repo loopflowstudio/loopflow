@@ -283,6 +283,9 @@ pub enum Read {
         issue: String,
         path: String,
         at: Option<String>,
+        /// Return metadata only when the file exceeds this many bytes.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        max_bytes: Option<usize>,
     },
     /// Find declarations of a name in the Task checkout.
     #[serde(rename = "task.files.symbols")]
@@ -695,9 +698,15 @@ impl Read {
                 }
                 argv
             }
-            Self::TaskFile { issue, path, at } => {
+            Self::TaskFile {
+                issue,
+                path,
+                at,
+                max_bytes,
+            } => {
                 let mut argv = words(&["task", "file", issue, path, "--json"]);
                 argv.extend(optional("--at", at.as_ref()));
+                argv.extend(optional("--max-bytes", *max_bytes));
                 argv
             }
             Self::TaskSymbols { issue, name, path } => {
@@ -1290,9 +1299,12 @@ impl Read {
                 head.as_deref(),
                 draft.as_deref(),
             )?),
-            Self::TaskFile { issue, path, at } => {
-                value(&task_file(issue, path, at.as_deref(), false)?)
-            }
+            Self::TaskFile {
+                issue,
+                path,
+                at,
+                max_bytes,
+            } => value(&task_file(issue, path, at.as_deref(), *max_bytes, false)?),
             Self::TaskFind {
                 issue,
                 query,
@@ -1889,6 +1901,20 @@ mod tests {
     #[test]
     fn desktop_encodings_name_their_reads() {
         let read = |json: &str| serde_json::from_str::<Read>(json).unwrap().argv().unwrap();
+        assert_eq!(
+            read(
+                r#"{"kind":"task.file","issue":"FIX-1","path":".lf/scratch/explore.html","at":null,"max_bytes":262144}"#
+            ),
+            [
+                "task",
+                "file",
+                "FIX-1",
+                ".lf/scratch/explore.html",
+                "--json",
+                "--max-bytes",
+                "262144"
+            ]
+        );
         assert_eq!(
             read(
                 r#"{"kind":"session.history","since":"7d","limit":50,"wave":null,"project":"p","task":null}"#

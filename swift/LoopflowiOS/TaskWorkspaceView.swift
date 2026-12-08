@@ -547,7 +547,9 @@ struct TaskWorkspaceView: View {
                 if inSheet { sheet.push(.fileReference(path: path)) }
                 else { sheet.present(.fileReference(path: path)) }
             }, openDeepLink: openDeepLink, reviewComments: reviewComments,
-            readPage: { path in try await client.query.taskFile(issue: task.id, path: path) },
+            readPage: { path, maxBytes in
+                try await client.query.taskFile(issue: task.id, path: path, maxBytes: maxBytes)
+            },
             openPage: { path in
                 if inSheet { sheet.push(.reviewPage(path: path)) }
                 else { sheet.present(.reviewPage(path: path)) }

@@ -16,7 +16,7 @@ struct SessionChatContainerView: View {
     let openFile: (String) -> Void
     var openDeepLink: ((URL) -> Void)?
     var reviewComments: ReviewComments?
-    var readPage: ((String) async throws -> TaskFileSnapshot)?
+    var readPage: ((String, UInt64) async throws -> TaskFileSnapshot)?
     var openPage: ((String) -> Void)?
     var readPatch: ((String, String) async throws -> TaskDiffSnapshot)?
     var checkpoint: Checkpoint?

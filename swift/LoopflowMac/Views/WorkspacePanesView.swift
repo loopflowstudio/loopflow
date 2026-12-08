@@ -1221,7 +1221,9 @@ struct SessionPaneView: View {
                 openDeepLink: { url in Task { await openTerminalLink(.work(url), at: referencePlace) } },
                 reviewComments: taskId == nil ? nil : workspace.reviewComments,
                 readPage: taskId.map { id in
-                    { path in try await sessions.query.taskFile(issue: task?.runtime?.workId ?? id, path: path) }
+                    { path, maxBytes in
+                        try await sessions.query.taskFile(issue: task?.runtime?.workId ?? id, path: path, maxBytes: maxBytes)
+                    }
                 },
                 openPage: { path in
                     Task {

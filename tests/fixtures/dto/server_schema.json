@@ -9322,6 +9322,15 @@
         {
           "additionalProperties": false,
           "description": "`lf task file <issue> <path> [--at <rev>]`: one file of a Task's\ncheckout, or its version at a commit.",
+          "examples": [
+            {
+              "at": null,
+              "issue": "FIX-1",
+              "kind": "task.file",
+              "max_bytes": 262144,
+              "path": ".lf/scratch/explore.html"
+            }
+          ],
           "properties": {
             "at": {
               "type": [
@@ -9335,6 +9344,15 @@
             "kind": {
               "const": "task.file",
               "type": "string"
+            },
+            "max_bytes": {
+              "description": "Return metadata only when the file exceeds this many bytes.",
+              "format": "uint",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
             },
             "path": {
               "type": "string"

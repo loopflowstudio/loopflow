@@ -31,7 +31,7 @@ public struct SessionChatActions {
     let openTerminal: (() -> Void)?
     let openDeepLink: ((URL) -> Void)?
     let reviewComments: ReviewComments?
-    let readPage: ((String) async throws -> TaskFileSnapshot)?
+    let readPage: ((String, UInt64) async throws -> TaskFileSnapshot)?
     let openPage: ((String) -> Void)?
     let readTurnDiffs: (() async throws -> [SessionTurnDiff])?
     let readPatch: ChatTurnDiffCard.ReadPatch?
@@ -54,7 +54,7 @@ public struct SessionChatActions {
         openReference: @escaping (MarkdownReference) -> Void,
         openDeepLink: ((URL) -> Void)? = nil,
         reviewComments: ReviewComments? = nil,
-        readPage: ((String) async throws -> TaskFileSnapshot)? = nil,
+        readPage: ((String, UInt64) async throws -> TaskFileSnapshot)? = nil,
         openPage: ((String) -> Void)? = nil,
         readTurnDiffs: (() async throws -> [SessionTurnDiff])? = nil,
         readPatch: ((_ before: String, _ after: String) async throws -> TaskDiffSnapshot)? = nil,

@@ -8321,6 +8321,7 @@ fn server_routed_task_workspace() {
         issue: task.to_string(),
         path: file.into(),
         at: None,
+        max_bytes: None,
     };
     let before_move = client.request(&read_file).unwrap().result;
     assert_eq!(before_move["content"], "old laptop copy");

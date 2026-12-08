@@ -1321,17 +1321,19 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             issue,
             path,
             at,
+            max_bytes,
             recoveries,
             json,
         } => {
             // Recovery copies are files beside this Machine's checkout.
             let snapshot: loopflow_execution::ops::task::TaskFileSnapshot = if *recoveries {
-                loopflow_execution::ops::task::task_file(issue, path, at.as_deref(), true)?
+                loopflow_execution::ops::task::task_file(issue, path, at.as_deref(), None, true)?
             } else {
                 task_read(Read::TaskFile {
                     issue: issue.clone(),
                     path: path.clone(),
                     at: at.clone(),
+                    max_bytes: *max_bytes,
                 })?
             };
             if *json {

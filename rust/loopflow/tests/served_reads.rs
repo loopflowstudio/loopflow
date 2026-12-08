@@ -2746,11 +2746,13 @@ fn server_operations_match_their_lf_commands() {
                     issue: "INF-123".into(),
                     path: "edit.txt".into(),
                     at: None,
+                    max_bytes: None,
                 },
                 Read::TaskFile {
                     issue: "INF-123".into(),
                     path: "edit.txt".into(),
                     at: Some("parent".into()),
+                    max_bytes: Some(2),
                 },
                 Read::TaskSymbols {
                     issue: "INF-123".into(),
@@ -3018,6 +3020,7 @@ fn server_operations_match_their_lf_commands() {
             issue: "INF-123".into(),
             path: "edit.txt".into(),
             at: None,
+            max_bytes: None,
         }
         .read()
         .unwrap();

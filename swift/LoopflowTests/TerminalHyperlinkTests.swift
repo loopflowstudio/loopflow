@@ -149,14 +149,14 @@ struct TerminalHyperlinkTests {
         let pane = WorkspaceIdentity(machineId: "peer", worktree: active.cwd)
         let query = RegistryQuery(serve: { operation in
             switch operation {
-            case .taskFile(issue: "task", path: "script.py", at: nil):
+            case .taskFile(issue: "task", path: "script.py", at: nil, maxBytes: nil):
                 return Self.fileReply("script.py")
-            case .taskFile(issue: "task", path: "folder", at: nil):
+            case .taskFile(issue: "task", path: "folder", at: nil, maxBytes: nil):
                 throw ServerError(code: "invalid", message: "Task file \"folder\" is a directory.",
                                   data: .object(["reason": .string("directory")]))
-            case .taskFile(issue: "task", path: "missing", at: nil):
+            case .taskFile(issue: "task", path: "missing", at: nil, maxBytes: nil):
                 return Self.fileReply("missing", missing: true)
-            case .taskFile(issue: "task", path: "offline", at: nil):
+            case .taskFile(issue: "task", path: "offline", at: nil, maxBytes: nil):
                 throw RegistryQueryError("Peer unavailable.")
             default:
                 Issue.record("Unexpected read: \(operation)")

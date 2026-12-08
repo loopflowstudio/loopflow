@@ -31,7 +31,7 @@ struct SessionOverviewGridView: View {
             }
             .padding(.horizontal, Spacing.lg)
             .padding(.vertical, Spacing.xs)
-            Divider()
+            Rectangle().fill(palette.stageEdge).frame(height: 1)
             if cards.isEmpty {
                 StateView(emptyTitle, sentence: "Only Tasks with a conversation appear here.") {
                     Button("Back to deck", action: close).buttonStyle(LoopflowButtonStyle())
@@ -53,7 +53,7 @@ struct SessionOverviewGridView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(palette.background)
+        .background(palette.desk)
         .tint(palette.accentInk)
         .accessibilityAction(.escape, close)
     }
@@ -68,7 +68,8 @@ private struct SessionOverviewTile: View {
     @State private var cached = SessionOverviewCard.Snippet.none
     @Environment(\.palette) private var palette
 
-    private var secondary: Color { active ? palette.workSelectedSecondaryText : palette.textSecondary }
+    private var secondary: Color { palette.textSecondary }
+    private var stateBar: Color { card.row.status?.tone?.ink(in: palette) ?? palette.textTertiary }
 
     var body: some View {
         let live = link == .connected ? chats.liveSnippet(for: card.sessionID) : .none
@@ -78,11 +79,11 @@ private struct SessionOverviewTile: View {
             VStack(alignment: .leading, spacing: Spacing.sm) {
                 Label(status?.word ?? "Status unavailable", systemImage: glyph(status?.tone))
                     .font(Typography.meta)
-                    .foregroundStyle(active ? palette.workSelectedText : status?.tone?.ink(in: palette) ?? secondary)
+                    .foregroundStyle(status?.tone?.ink(in: palette) ?? secondary)
                     .accessibilityHint(status?.detail ?? "")
                 Text(card.row.title)
                     .font(Typography.textStrong)
-                    .foregroundStyle(active ? palette.workSelectedText : palette.text)
+                    .foregroundStyle(palette.text)
                     .fixedSize(horizontal: false, vertical: true)
                 if let machine = card.machine {
                     Label(machine, systemImage: "desktopcomputer")
@@ -93,7 +94,11 @@ private struct SessionOverviewTile: View {
             }
             .padding(Spacing.md)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(active ? palette.workSelectedFill : palette.surface, in: RoundedRectangle(cornerRadius: CornerRadius.pane))
+            .background(active ? palette.stage : palette.surface)
+            .overlay(alignment: .top) { Rectangle().fill(stateBar).frame(height: 2) }
+            .clipShape(RoundedRectangle(cornerRadius: CornerRadius.container))
+            .overlay(RoundedRectangle(cornerRadius: CornerRadius.container)
+                .strokeBorder(active ? palette.stageEdge : .clear, lineWidth: 1))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

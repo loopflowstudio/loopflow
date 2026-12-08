@@ -57,19 +57,23 @@ struct MobileDeckView: View {
     }
 
     var body: some View {
-        GeometryReader { viewport in
-            ZStack {
-                track(size: viewport.size)
-                    .allowsHitTesting(!deck.showingOverview)
-                    .accessibilityHidden(deck.showingOverview)
-                if deck.showingOverview {
-                    SessionOverviewGridView(cards: overviewCards, active: deck.task?.id, filterTitle: feed.filter.title,
-                                            emptyTitle: feed.emptyTitle, chats: feed.sessionChats,
-                                            link: feed.pendingChanges.link, open: open, close: closeOverview)
+        VStack(spacing: 0) {
+            GeometryReader { viewport in
+                ZStack {
+                    track(size: viewport.size)
+                        .allowsHitTesting(!deck.showingOverview)
+                        .accessibilityHidden(deck.showingOverview)
+                    if deck.showingOverview {
+                        SessionOverviewGridView(cards: overviewCards, active: deck.task?.id, filterTitle: feed.filter.title,
+                                                emptyTitle: feed.emptyTitle, chats: feed.sessionChats,
+                                                link: feed.pendingChanges.link, open: open, close: closeOverview)
+                    }
                 }
             }
+            if deck.task != nil && !deck.showingOverview { panelTabs }
         }
-        .background(theme.palette.background)
+        .ignoresSafeArea(.keyboard, edges: .bottom)
+        .background(theme.palette.desk)
         .onPreferenceChange(MobilePanelAsOf.self) { asOf in
             panelAsOf = asOf
         }
@@ -116,6 +120,30 @@ struct MobileDeckView: View {
             feed.stop()
             feed.sessionChats.show(deck: nil, sheet: nil)
         }
+    }
+
+    /// Tasks · Chat · Checkout: the resting panel wears a 2 pt spine on the Desk's edge.
+    private var panelTabs: some View {
+        HStack(spacing: 0) {
+            ForEach([(MobilePanelDeck.Panel.list, "Tasks"), (.chat, "Chat"), (.checkout, "Checkout")], id: \.1) { panel, name in
+                let selected = deck.resting == panel
+                Button { rest(panel) } label: {
+                    Text(name)
+                        .font(selected ? Typography.textStrong : Typography.text)
+                        .foregroundStyle(selected ? theme.palette.text : theme.palette.textSecondary)
+                        .frame(maxWidth: .infinity, minHeight: HitTarget.touch)
+                        .overlay(alignment: .bottom) {
+                            Rectangle().fill(selected ? theme.palette.accentInk : .clear).frame(height: 2)
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilityIdentifier("mobile-tab-\(name.lowercased())")
+            }
+        }
+        .background(theme.palette.desk)
+        .overlay(alignment: .top) { Rectangle().fill(theme.palette.stageEdge).frame(height: 1) }
     }
 
     private func track(size: CGSize) -> some View {

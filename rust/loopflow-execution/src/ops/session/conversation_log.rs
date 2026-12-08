@@ -74,6 +74,20 @@ pub fn continuation_of_work(store: &SqliteStore, session: &LfSession) -> Result<
 /// Save `log`, a conversation that began in `from`, with the Session's
 /// input and return the first turn that picks it up.
 pub(crate) fn continue_from(session: &LfSession, from: &str, log: &str) -> Result<String> {
+    opening(
+        session,
+        log,
+        &format!("This is a restart of the conversation that began in {from}."),
+        "Review the work already done in the log and workspace, then pick up where the prior thread left off.",
+    )
+}
+
+pub(super) fn opening(
+    session: &LfSession,
+    log: &str,
+    lead: &str,
+    instruction: &str,
+) -> Result<String> {
     let id = &session.id;
     let path = super::local_capture_dir(session.input_key()?)
         .ok_or_else(|| anyhow!("Session {id} has an invalid capture reference"))?
@@ -81,8 +95,8 @@ pub(crate) fn continue_from(session: &LfSession, from: &str, log: &str) -> Resul
     fs::create_dir_all(path.parent().expect("a capture file has a directory"))?;
     fs::write(&path, log).context("write conversation log")?;
     Ok(format!(
-        "This Session continues a conversation that began in {from}. Its full log is at {}; \
-         the excerpt below is its beginning and end. Pick up where it left off.\n\n{}",
+        "{lead} Follow the Session skill for your role and standards. Its full conversation log is at {}; \
+         the excerpt below is its beginning and end. {instruction}\n\n{}",
         path.display(),
         excerpt(log)
     ))

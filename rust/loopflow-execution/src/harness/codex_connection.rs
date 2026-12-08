@@ -243,7 +243,9 @@ pub(crate) async fn start_turn(
     {
         tracing::warn!(error = %format!("{error:#}"), session, "Codex first turn unrecorded");
     }
-    upstream.close(None).await?;
+    if let Err(error) = upstream.close(None).await {
+        tracing::debug!(%error, session, "Codex connection closed after accepting the first turn");
+    }
     Ok(())
 }
 

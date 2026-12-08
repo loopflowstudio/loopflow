@@ -4625,9 +4625,10 @@ fn an_antigravity_tasks_conversation_arrives_seeded_from_its_log() {
     assert_eq!(arrived.task_id.as_ref(), Some(&task));
     let seed = arrived.request.expect("the arrived Session's first turn");
     assert!(
-        seed.contains("continues a conversation that began in agy"),
+        seed.starts_with("This is a restart of the conversation that began in agy."),
         "{seed}"
     );
+    assert!(seed.contains("conversation.md"), "{seed}");
     assert!(seed.contains("Rotate the session keys."), "{seed}");
     assert!(seed.contains("Keys rotate at the next login."), "{seed}");
     // A fresh conversation: no provider thread carried over, no transcript written.

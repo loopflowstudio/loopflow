@@ -546,16 +546,21 @@ impl super::Launcher for loopflow_harness::Antigravity {
             }
             _ => None,
         };
-        let opening = context.steers.as_ref().or(claimed.as_ref());
         // Only the IDs need to reach the hook. The text is the opening prompt.
-        if let Some(opening) = opening {
+        if let Some(opening) = &claimed {
             client.launch.env(
                 crate::steer::LAUNCH_STEERS_ENV,
                 serde_json::to_string(&opening.steers)?,
             );
         }
-        let input = opening.map(|steers| steers.text.clone()).or(input);
-        if let Some(input) = input.filter(|input| !input.is_empty()) {
+        let input = input.filter(|input| !input.is_empty()).or_else(|| {
+            context
+                .steers
+                .as_ref()
+                .or(claimed.as_ref())
+                .map(|steers| steers.text.clone())
+        });
+        if let Some(input) = input {
             crate::agent::validate_terminal_turn(&input)?;
             args.extend(["-i".into(), input]);
         } else if launch.kind.reports_turns() {

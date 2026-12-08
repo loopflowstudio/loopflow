@@ -615,6 +615,25 @@ pub fn load_config(repo_root: Option<&Path>) -> Result<Option<Config>, LoadError
     load_wave_config(repo_root, None)
 }
 
+/// Current policy for a recorded Session, including its Work's settings.
+pub(crate) fn for_session(
+    store: &loopflow_storage::sqlite::SqliteStore,
+    session: &crate::session::LfSession,
+) -> anyhow::Result<Arc<settings::ResolvedSettings>> {
+    let wave = session
+        .wave_id
+        .as_ref()
+        .map(|id| store.get_wave(id))
+        .transpose()?
+        .flatten();
+    let work = session
+        .task_id
+        .as_ref()
+        .map(|id| id.as_str())
+        .or_else(|| wave.as_ref().map(|wave| wave.slug()));
+    Ok(resolved(Some(&session.cwd), work)?)
+}
+
 /// Load config for work in a Wave, including each ancestor's settings.
 /// With no Wave this is [`load_config`].
 pub fn load_wave_config(

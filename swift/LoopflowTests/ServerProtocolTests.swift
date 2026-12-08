@@ -154,6 +154,12 @@ struct ServerProtocolTests {
             == value("session_turn_forked")["result"])
     }
 
+    @Test func cappedTaskFileRequestMatchesTheWire() throws {
+        let read = ServedRead.taskFile(issue: "FIX-1", path: ".lf/scratch/explore.html", at: nil, maxBytes: 262_144)
+        #expect(try encoded(.request(id: "inline-page-1", operation: .read(read), select: nil, requestID: nil))
+                == value("task_file_capped"))
+    }
+
     @Test func workProofRequestsAndPartialReceiptsMatchTheWire() throws {
         let read = ServedRead.workProof(work: "LOO-12")
         #expect(try encoded(.request(id: "proof-1", operation: .read(read), select: nil, requestID: nil))

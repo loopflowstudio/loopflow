@@ -259,11 +259,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .taskDiff(let issue, let path, let base, let head, let draft):
             TaggedFields("task.diff", ["issue": issue, "path": path, "base": base, "head": head, "draft": draft])
         case .taskFile(let issue, let path, let at, let maxBytes):
-            if let maxBytes {
-                TaggedFields("task.file", ["issue": issue, "path": path, "at": at, "max_bytes": maxBytes])
-            } else {
-                TaggedFields("task.file", ["issue": issue, "path": path, "at": at])
-            }
+            TaggedFields("task.file", ["issue": issue, "path": path, "at": at, "max_bytes": maxBytes])
         case .taskFilesSymbols(let issue, let name, let path):
             TaggedFields("task.files.symbols", ["issue": issue, "name": name, "path": path])
         case .taskFilesGrep(let issue, let query, let wholeWord):

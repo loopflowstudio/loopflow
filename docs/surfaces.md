@@ -200,8 +200,9 @@ require that Machine become available again when it reports live.
 - **Batch triage and scoped Undo.** **⌘-click** to toggle rows or **⇧-click**
   to select a range in the sidebar. A quiet bottom bar offers **Close**,
   **Pause**, **Complete**, and **Clear**. **Close** stops watching each
-  selected Work on its Machine (`work.open(watching: false)`) and removes it
-  from the sidebar without abandoning its branch or PR. Press **⌘Z** to undo
+  selected Work on its Machine (`work.open(watching: false)`), lets any idle
+  unviewed Task conversation shut down cleanly, and removes the Work from the
+  sidebar without abandoning its branch or PR. Press **⌘Z** to undo
   the most recent **Close** or **Complete** batch when focus is not inside a
   text field, terminal, or web view. Undo Complete reopens the Task's planning
   state. Loopflow manages its checkout and execution separately.
@@ -339,6 +340,10 @@ Queries support `wave:`, `task:`, `kind:task|wave`, and
 ### Chat and TUI in a Session pane
 
 An interactive Session opens in **Chat** when it has no terminal on this Mac.
+Selecting a never-started or dormant Task renders its brief, PR, Run status, and
+any saved transcript directly in **Chat** without starting a provider process or
+warming unselected Task conversations in the background. The provider boots only
+when you send a message in Chat or switch to **TUI**.
 With a live terminal, the pane restores its saved mode (initially **TUI**).
 Click **Chat** or **TUI** in the pane strip to switch. **⌘⇧G** also works from
 a companion Shell or Browser pane. Choosing **TUI** connects the terminal,

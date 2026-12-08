@@ -123,22 +123,28 @@ struct OffscreenSnapshotHarnessTests {
         let height = 720
         let inset = Int(PaneGeometry.spacing)
         let strip = inset + Int(density.stripHeight)
+        let dockY = height - inset - 2
+        let bottomGutterY = height - inset / 2
         for theme in try resolveThemes(Self.defaultThemes) {
             let bitmap = try render(fixtures.tui, size: NSSize(width: width, height: height),
                                     theme: theme, density: density)
             func pixel(_ x: Int, _ y: Int) -> NSColor? { bitmap.colorAt(x: x * 2, y: y * 2) }
+            func expectFill(_ fill: ThemeRGB, at x: Int, _ y: Int) throws {
+                let actual = try #require(pixel(x, y)?.usingColorSpace(.sRGB))
+                let channels = fill.channels
+                #expect(abs(actual.redComponent - channels[0]) < 0.01)
+                #expect(abs(actual.greenComponent - channels[1]) < 0.01)
+                #expect(abs(actual.blueComponent - channels[2]) < 0.01)
+            }
             let left = width / 4
             let right = width * 3 / 4
             #expect(pixel(left, strip - 2) != pixel(right, strip - 2))
             #expect(pixel(left, strip - 1) != pixel(left, strip - 2))
             #expect(pixel(right, strip - 1) != pixel(right, strip - 2))
-            let terminal = try #require(pixel(left, height / 2)?.usingColorSpace(.sRGB))
-            let channels = theme.terminal.background.channels
-            #expect(abs(terminal.redComponent - channels[0]) < 0.01)
-            #expect(abs(terminal.greenComponent - channels[1]) < 0.01)
-            #expect(abs(terminal.blueComponent - channels[2]) < 0.01)
+            try expectFill(theme.terminal.background, at: left, height / 2)
             #expect(pixel(left, height / 2) == pixel(right, height / 2))
-            #expect(pixel(right, height - inset - 2) == pixel(width / 2, height / 2))
+            try expectFill(theme.palette.definition.stage, at: right, dockY)
+            #expect(pixel(right, bottomGutterY) == pixel(width / 2, height / 2))
         }
     }
 

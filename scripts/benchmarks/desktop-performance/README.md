@@ -263,8 +263,11 @@ draw, verify both transitions on the same Ghostty surface, and count calls to
 The Outliner samples move one viewport and edit the filter focused by `⌘K`.
 The scroll total splits into the clip view action, explicit AppKit layout and
 display calls, and intervening run-loop passes. Layout can also happen during
-the action or run-loop passes. Run read starts, cache hits, and joins of pending
-reads count only activity during that interval, not requests started after it.
+the action or run-loop passes. The report breaks down the explicit calls into
+content view layout, window layout, and window display. These rows attribute
+time to call sites, not to rendering subsystems. Run read starts, cache hits, and
+joins of pending reads count only activity during that interval, not requests
+started after it.
 On a display host with screen-capture access, two extra rows time WindowServer
 captures of the cached window and the scrolled Outliner. These timings include
 capture overhead. The report leaves captures unavailable without access and

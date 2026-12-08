@@ -162,6 +162,9 @@ struct AtlasLatencyMeasurement {
         result.measurements["outliner_scroll_draw"] = scrollFrame.total
         result.measurements["outliner_scroll_action"] = scrollFrame.action
         result.measurements["outliner_scroll_layout_display"] = scrollFrame.layoutAndDisplay
+        result.measurements["outliner_scroll_content_layout"] = scrollFrame.contentLayout
+        result.measurements["outliner_scroll_window_layout"] = scrollFrame.windowLayout
+        result.measurements["outliner_scroll_window_display"] = scrollFrame.windowDisplay
         result.measurements["outliner_scroll_run_loop"] = scrollFrame.runLoop
         result.measurements["outliner_scroll_run_requests"] = Double(afterScroll.requests - beforeScroll.requests)
         result.measurements["outliner_scroll_run_cache_hits"] = Double(afterScroll.cacheHits - beforeScroll.cacheHits)

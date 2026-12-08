@@ -3,9 +3,12 @@ import AppKit
 
 struct FrameTiming {
     let action: Double
-    let layoutAndDisplay: Double
+    let contentLayout: Double
+    let windowLayout: Double
+    let windowDisplay: Double
     let runLoop: Double
 
+    var layoutAndDisplay: Double { contentLayout + windowLayout + windowDisplay }
     var total: Double { action + layoutAndDisplay + runLoop }
 }
 
@@ -20,21 +23,29 @@ extension NSWindow {
         action()
         let acted = DispatchTime.now().uptimeNanoseconds
         var previous = acted
-        var layoutAndDisplay: UInt64 = 0
+        var contentLayout: UInt64 = 0
+        var windowLayout: UInt64 = 0
+        var windowDisplay: UInt64 = 0
         var runLoop: UInt64 = 0
         for _ in 0..<3 {
             contentView?.layoutSubtreeIfNeeded()
+            let contentLaidOut = DispatchTime.now().uptimeNanoseconds
             layoutIfNeeded()
+            let windowLaidOut = DispatchTime.now().uptimeNanoseconds
             displayIfNeeded()
             let displayed = DispatchTime.now().uptimeNanoseconds
             RunLoop.main.run(until: .now)
             let drained = DispatchTime.now().uptimeNanoseconds
-            layoutAndDisplay += displayed - previous
+            contentLayout += contentLaidOut - previous
+            windowLayout += windowLaidOut - contentLaidOut
+            windowDisplay += displayed - windowLaidOut
             runLoop += drained - displayed
             previous = drained
         }
         return FrameTiming(action: Double(acted - start) / 1_000_000,
-                           layoutAndDisplay: Double(layoutAndDisplay) / 1_000_000,
+                           contentLayout: Double(contentLayout) / 1_000_000,
+                           windowLayout: Double(windowLayout) / 1_000_000,
+                           windowDisplay: Double(windowDisplay) / 1_000_000,
                            runLoop: Double(runLoop) / 1_000_000)
     }
 }

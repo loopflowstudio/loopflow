@@ -123,6 +123,9 @@ def test_native_atlas_trials_keep_route_samples_and_incomplete_observations(tmp_
             outliner_scroll_draw=9.0,
             outliner_scroll_action=2.0,
             outliner_scroll_layout_display=3.0,
+            outliner_scroll_content_layout=2.0,
+            outliner_scroll_window_layout=0.25,
+            outliner_scroll_window_display=0.75,
             outliner_scroll_run_loop=4.0,
             outliner_scroll_run_requests=0,
             outliner_scroll_run_cache_hits=2,
@@ -171,7 +174,16 @@ def test_native_atlas_trials_keep_route_samples_and_incomplete_observations(tmp_
     assert rows["cached_tree_draw_rtt_50ms"].values == [1.0, 1.0]
     attachment = rows["cached_host_attach_rtt_50ms"]
     assert not attachment.values and attachment.errors == 2
-    for phase, ms in [("draw", 9.0), ("action", 2.0), ("layout_display", 3.0), ("run_loop", 4.0)]:
+    phases = {
+        "draw": 9.0,
+        "action": 2.0,
+        "layout_display": 3.0,
+        "content_layout": 2.0,
+        "window_layout": 0.25,
+        "window_display": 0.75,
+        "run_loop": 4.0,
+    }
+    for phase, ms in phases.items():
         assert rows[f"outliner_scroll_{phase}_local"].values == [ms, ms]
     for activity, calls in [("requests", 0), ("cache_hits", 2), ("in_flight_joins", 1)]:
         row = rows[f"outliner_scroll_run_{activity}_local"]

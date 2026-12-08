@@ -375,7 +375,7 @@ fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
             .unwrap();
     assert_eq!(due.now.len(), 1);
     assert_eq!(due.now[0].session, session.id);
-    assert_eq!(due.now[0].agent.as_ref(), Some(&second.agent_process_id));
+    assert_eq!(due.now[0].agent, second.agent_process_id);
     registry.close();
 }
 

@@ -1,4 +1,4 @@
-//! Primary conversations of open Tasks checked out here, for the server's
+//! Started primary conversations of open Tasks checked out here, for the server's
 //! recovery pass to start again, and the counters it keeps on them.
 
 use loopflow_model::durable::TaskId;
@@ -19,9 +19,9 @@ pub const CONVERSATION_STARTS: u32 = 5;
 pub struct TaskConversation {
     pub session: LfSessionId,
     pub task: TaskId,
-    /// The agent generation that ended, `None` before the first. A start
-    /// names it, so one death never starts two providers.
-    pub agent: Option<AgentProcessId>,
+    /// A recovery request names this agent generation, so one death never
+    /// starts two providers.
+    pub agent: AgentProcessId,
     pub start_failure: Option<String>,
     /// When the agent's end was recorded; `None` while its row is unfinished.
     pub ended_at: Option<i64>,
@@ -49,9 +49,8 @@ pub(super) fn task_conversation_here_sql(s: &str, t: &str) -> String {
 }
 
 impl SqliteStore {
-    /// Every open Task's primary conversation for Tasks checked out on this
-    /// Machine, most recently active Task first. Whether the server starts
-    /// one is the caller's rule, not this read's.
+    /// Started primary conversations of open Tasks checked out on this
+    /// Machine, most recently active Task first.
     pub fn task_conversations_here(&self) -> StoreResult<Vec<TaskConversation>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut statement = conn.prepare_cached(&format!(
@@ -60,7 +59,7 @@ impl SqliteStore {
              FROM task_primary_sessions tp
              JOIN tasks t ON t.id=tp.task_id
              JOIN agent_sessions s ON s.id=tp.session_id
-             WHERE {here}
+             WHERE {here} AND s.agent_process_id IS NOT NULL
              ORDER BY t.updated_at DESC,t.id",
             here = task_conversation_here_sql("s", "t"),
         ))?;
@@ -80,20 +79,19 @@ impl SqliteStore {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
-    /// Count a start of `session` for its ended `agent` (`None`: it never had
-    /// one), and return its number. `None` when another agent has started
-    /// since: nothing is counted.
+    /// Count a restart of `session` for its ended `agent`, and return its
+    /// number. If another agent has started since, return `None`.
     pub fn record_conversation_start(
         &self,
         session: &LfSessionId,
-        agent: Option<&AgentProcessId>,
+        agent: &AgentProcessId,
         at: i64,
     ) -> StoreResult<Option<u32>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         Ok(conn
             .query_row(
                 "UPDATE agent_sessions SET starts_since_turn=starts_since_turn+1,last_started_at=?3
-                 WHERE id=?1 AND agent_process_id IS ?2 RETURNING starts_since_turn",
+                 WHERE id=?1 AND agent_process_id=?2 RETURNING starts_since_turn",
                 params![session.as_str(), agent, at],
                 |row| row.get(0),
             )
@@ -108,18 +106,6 @@ impl SqliteStore {
             "UPDATE agent_sessions SET starts_since_turn=0,start_failure=NULL,last_started_at=?2
              WHERE id=?1",
             params![session.as_str(), at],
-        )?;
-        Ok(())
-    }
-
-    /// The first agent of `session` started: the failed starts before it are
-    /// forgotten, so it reads as running, not as started again, and its first
-    /// death comes back at once.
-    pub fn record_first_start(&self, session: &LfSessionId) -> StoreResult<()> {
-        self.conn.lock().expect("store mutex poisoned").execute(
-            "UPDATE agent_sessions SET starts_since_turn=0,start_failure=NULL,last_started_at=NULL
-             WHERE id=?1 AND (starts_since_turn>0 OR start_failure IS NOT NULL)",
-            [session.as_str()],
         )?;
         Ok(())
     }
@@ -148,6 +134,7 @@ mod tests {
     fn task_conversations_here_follows_task_checkout_not_session_cwd() {
         let (_home, store, task) = crate::test_fixture::store_with_task();
         let wave_id = store.task(&task).unwrap().unwrap().wave_id;
+        let agent = loopflow_model::id::AgentProcessId::new();
         let session = store
             .test_session(
                 "session_split_checkout",
@@ -162,12 +149,14 @@ mod tests {
             )
             .unwrap();
             conn.execute(
-                "UPDATE agent_sessions SET task_id=?2,wave_id=?3,interactive=1,cwd='/repo.research'
+                "UPDATE agent_sessions SET task_id=?2,wave_id=?3,interactive=1,cwd='/repo.research',
+                     agent_process_id=?4
                  WHERE id=?1",
                 params![
                     session.as_str(),
                     task.as_str(),
-                    wave_id.as_ref().map(|w| w.as_str())
+                    wave_id.as_ref().map(|w| w.as_str()),
+                    agent,
                 ],
             )
             .unwrap();
@@ -202,6 +191,7 @@ mod tests {
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].session, session);
         assert_eq!(listed[0].task, task);
+        assert_eq!(listed[0].agent, agent);
         assert!(summary_checked_out_here(session.as_str()));
         assert!(!summary_checked_out_here(unbound.as_str()));
 

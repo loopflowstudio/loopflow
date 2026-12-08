@@ -76,7 +76,7 @@ managed by the local server vs. bare:
 
 | Kind | Started by | Terminal & lifetime | Server involvement |
 |---|---|---|---|
-| **Work session** | `lf session attach --work`, interactive Flow steps, area/repo sessions, Desktop panes | Runs in a **holder** process; outlives windows and `lf install` | Records turns, wakes idle conversations on steers/updates |
+| **Work session** | `lf session attach --work`, interactive Flow steps, area/repo sessions, Desktop panes | Runs in a **holder** process; outlives windows and `lf install` | Records turns and wakes idle conversations for direction, breakpoint reviews, and conductor notices |
 | **Worker** | Headless steps of `lf run` / `lf work auto on` | Headless; runs in its own process | Records turns; keeps running if server stops |
 | **Chat** | `lf`, `lf <skill>`, `lf : <prompt>`, `lf -i` | Runs directly in your terminal (`Ctrl+C`/`Ctrl+Z` go straight to the agent); ends with the terminal | Inside Git: optional (reports turns and wakes on direct steers while running; reads transcript at exit). Outside Git: none (zero server or SQLite writes). |
 | **Batch** | `lf -b <skill>`, `lf -b : <prompt>` | Headless child of its caller; prints output and exits | Inside Git: reads transcript at exit. Outside Git: none. |
@@ -184,7 +184,7 @@ lf session card <session>
   turns auto on.
 - **Work sessions you quit** (`/exit`, `Ctrl+D`, `Ctrl+C` at the prompt) stay
   quit until you attach them or steer the Session or its Task.
-- **Paused Tasks** (`lf run pause`) keep their primary conversation open.
+- **Paused Tasks** (`lf run pause`) keep an open primary conversation running.
   Conversation recovery and steers work as usual. Runs and worker retries wait
   for [`lf run`](work.md#pause-a-task).
 - **Backoff.** After a reboot, the server brings Tasks back one at a time, most
@@ -364,8 +364,10 @@ pending until delivery is recorded.
   unclaimed steer can be retracted atomically via `steer.retract`; once any
   Session has claimed or received it, retraction is refused.
 - **Idle work sessions** on Claude, Codex, OpenCode, Pi, and Antigravity wake
-  for steers, Task comments, and Graph runs that settle, whether or not a pane
-  or viewer is open.
+  for steers and conductor notices, whether or not a pane or viewer is open.
+  Task progress (Graph runs that settle, position changes, and Task comments
+  that are not direction) waits for the conversation's next prompt or tool
+  call. Pending updates can also arrive in a turn opened by a steer or notice.
   On Antigravity, waking an idle conversation restarts `agy` in place inside
   the same terminal with the steer text as its turn input, so open panes and
   `lf resume` stay attached and repaint into the turn. If you have typed or
@@ -403,11 +405,21 @@ pending until delivery is recorded.
   start, once each. A recorded run end limits those lines to conversations
   that were open during the run. Claude shows the newest line in its status bar,
   under your own `statusLine` when you have one. Codex, OpenCode and Antigravity
-  show steps in Desktop and `lf run status <run-id>` only. The run settling is still
-  the one update that wakes the conversation.
+  show steps in Desktop and `lf run status <run-id>` only. The run settling
+  does not wake an idle conversation; it shows at the next prompt.
+- **A Task's first open.** `lf work run` prepares the conversation. Open it
+  with `lf resume LOO-12` or by selecting the Task in Desktop; Desktop's load
+  warming skips a conversation that has never run and warms the ones that have. A conversation that has never run
+  reads `not started; \`lf resume --task LOO-12\` opens it`. Its first prompt
+  carries current Task context and takes directions and reviews ahead of updates.
+  Checkpoint reviews wait for the first open. While the Task's Run is live,
+  `lf steer LOO-12` reaches the worker and waits for the conversation's first
+  open. Steering the Session by ID opens it, as does steering the Task with
+  no live Run.
 - **Stopped interactive Sessions** start in a held terminal when steered by
-  name. A Task steer starts its stopped primary conversation and
-  reaches each running Session on the Task; the next Graph step reads it too.
+  name. A Task steer restarts its previously opened primary conversation,
+  reaches each running Session on the Task, and waits for the next Graph step
+  if no worker has read it.
   Wave and repository steers wait for the next boundary. Several steers saved
   while the server is down arrive together when it returns. Attach with
   `lf resume <session>` to see the reply.

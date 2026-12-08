@@ -4748,12 +4748,7 @@ fn a_move_that_did_not_arrive_shows_in_status_and_the_same_command_delivers_it()
     assert!(plan.local.task_move_in_flight(&task).unwrap().is_none());
     assert_eq!(plan.remote.task_pause(&task).unwrap(), Some(hold));
     assert_eq!(plan.local.task_pause(&task).unwrap(), None);
-    assert!(plan
-        .remote
-        .task_conversations_here()
-        .unwrap()
-        .iter()
-        .any(|c| c.task == task));
+    assert!(plan.remote.task_primary(&task).unwrap().is_some());
     // The conversation that left with the first send arrived with the retry.
     let arrived = plan.remote.session(&session).unwrap().unwrap();
     assert!(arrived.completed_at.is_none());

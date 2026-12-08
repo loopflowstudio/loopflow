@@ -374,9 +374,8 @@ pub fn step_conversations(
     Ok(conversations)
 }
 
-/// The stopped Sessions the steers saved since the server last read name,
-/// each once with the first steer naming it. Each steer is read once; a
-/// running Session hears its steers at its boundaries.
+/// Stopped Sessions that can start for a new steer, each once with its first
+/// qualifying steer. A running Session hears its steers at its boundaries.
 pub fn sessions_to_start(
     store: &loopflow_storage::sqlite::SqliteStore,
 ) -> crate::store::StoreResult<Vec<SteerWake>> {

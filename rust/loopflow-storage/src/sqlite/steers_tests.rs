@@ -1102,6 +1102,67 @@ fn each_steer_wakes_the_session_it_names_once() {
     assert_eq!(woken(&store), [("primary".to_string(), false)]);
 }
 
+#[test]
+fn an_unopened_primary_leaves_task_direction_to_a_live_run() {
+    let (_home, store, _adapter) = fixture();
+    task_with_primary(&store, "primary", "worker");
+    let exec = |sql| store.conn.lock().unwrap().execute_batch(sql).unwrap();
+    exec(
+        "INSERT INTO run_attempts(lf_process_id,graph,compiled,task_id,started_at)
+         VALUES('fixture-run','fixture','{}','task',1);",
+    );
+    let direction = |source| {
+        save_in(
+            &store.conn.lock().unwrap(),
+            ("task", "task"),
+            source,
+            "1",
+            &Author::Named("Author".into()),
+            source,
+            SteerDeliveryMode::Immediate,
+        )
+        .unwrap()
+    };
+    let during = direction("While the Run is live");
+    let queued = |steer: &Steer| store.steer_recipients(&steer.id).unwrap().readers[0].queued_start;
+    let traced = crate::query_plans::statements(&store, || {
+        assert!(!queued(&during));
+        assert!(!store.session_steer_waiter("primary").unwrap().queued_start);
+        assert!(woken(&store).is_empty());
+    });
+    assert_eq!(
+        crate::query_plans::growing_scans(&store, &traced),
+        Vec::<String>::new()
+    );
+
+    let direct = store
+        .save_session_steer(
+            "primary",
+            "Author",
+            "Open now",
+            SteerDeliveryMode::Immediate,
+        )
+        .unwrap();
+    assert!(queued(&direct));
+    assert!(store.session_steer_waiter("primary").unwrap().queued_start);
+    assert_eq!(woken(&store), [("primary".to_string(), false)]);
+
+    exec("UPDATE run_attempts SET ended_at=2 WHERE lf_process_id='fixture-run';");
+    assert!(woken(&store).is_empty(), "ending the Run is not a steer");
+    assert!(
+        !queued(&during),
+        "the watcher already considered this steer"
+    );
+    let after = direction("After the Run ended");
+    assert!(queued(&after));
+    assert_eq!(woken(&store), [("primary".to_string(), false)]);
+    assert_eq!(
+        store.take_steers_to_start("primary").unwrap(),
+        [during, direct, after],
+        "all three stay unread for the opening"
+    );
+}
+
 /// The server starts a Session only for a steer its start would take: not a
 /// Task steer a later revision replaced, nor one another Session read before
 /// the primary conversation began.

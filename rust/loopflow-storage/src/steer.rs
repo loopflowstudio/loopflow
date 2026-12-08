@@ -163,6 +163,8 @@ pub struct SessionSteerPage {
 pub struct SteerRecipient {
     pub session: loopflow_model::id::LfSessionId,
     pub interactive: bool,
+    /// An AgentProcess has been recorded for this Session.
+    pub opened: bool,
     pub identity: Option<(u32, i64)>,
     pub idle: bool,
     pub chat: bool,
@@ -185,7 +187,7 @@ pub struct SteerRecipient {
 }
 
 impl SteerRecipient {
-    /// The steer names this Session: the server starts it for the steer.
+    /// The steer is addressed to this Session or its Task conversation.
     pub fn named(&self) -> bool {
         self.addressed || self.task_conversation
     }

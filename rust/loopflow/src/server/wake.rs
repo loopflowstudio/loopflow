@@ -16,9 +16,9 @@
 //! the newest line to the step file of each whose harness shows it live,
 //! busy or idle, and claims, records and starts nothing.
 //!
-//! A steer naming a stopped interactive Session starts it, once per steer,
-//! in a held terminal as `session.open` does; the resumed conversation
-//! reads its steers as its first input.
+//! A steer can start a stopped interactive Session in a held terminal, once
+//! per steer. An unopened Task conversation waits for an explicit open,
+//! a Session-addressed steer, or Task direction with no live Run.
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -241,9 +241,9 @@ fn post(socket: &Path, thread: &str, lines: &[step_lines::StepLine]) -> Result<(
     Ok(())
 }
 
-/// Start each stopped Session the steers saved since the last reading name,
-/// once, with `start(session, request)`: the request is the first steer that
-/// named it. A Session whose harness cannot start here is not spawned; that,
+/// Start each stopped Session eligible for a steer since the last reading.
+/// The start request is the first qualifying steer. A Session whose harness
+/// cannot start here is not spawned; that,
 /// or a start that fails, is recorded as its `start_failure`, and its steers
 /// wait, unread, for its next start. A later steer tries again.
 fn start_stopped(
@@ -2194,6 +2194,32 @@ mod tests {
             .arrive_task_graph(&fixture.task, &carrier, step, Some((&record, text)))
             .unwrap();
         carrier
+    }
+
+    #[test]
+    fn a_breakpoint_waits_for_the_unopened_primarys_first_start() {
+        let fixture = fixture("worker");
+        fixture.check_out();
+        let store = &fixture.store;
+        let primary = "prepared";
+        store.test_session(
+            primary,
+            &loopflow_execution::session_record::new_artifact_key(),
+        );
+        let captured = store.session(primary).unwrap().unwrap().captured;
+        loopflow_execution::store::sessions::bind_session(store, primary, captured, &fixture.task)
+            .unwrap();
+        store.choose_task_primary(&fixture.task, primary).unwrap();
+        let review = park_breakpoint(&fixture, "after-explore", "Read scratch/explore.html");
+        start_stopped(
+            store,
+            |_| panic!("a checkpoint does not try to start an unopened Session"),
+            |_, _| unreachable!(),
+        );
+        assert_eq!(store.session_steers(primary, 0, 8).unwrap().pending, 1);
+        let opening = store.take_steers_to_start(primary).unwrap();
+        assert_eq!(opening.len(), 1);
+        assert_eq!(opening[0].revision, review.as_str());
     }
 
     #[test]

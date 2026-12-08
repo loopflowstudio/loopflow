@@ -437,16 +437,14 @@ refs = [pathlib.Path(delivery['repo']) / ref for ref in delivery['references']]
             [work.id.as_str()],
         )
         .unwrap();
+    // Put more than a prompt's worth of progress ahead of the direction.
+    let mut progress = vec![(
+        "update:-:closed-progress".into(),
+        "Progress saved while the conversation was closed".into(),
+    )];
+    progress.extend((0..8).map(|i| (format!("update:-:progress-{i}"), format!("Progress {i}"))));
     store
-        .save_task_update(
-            &work.id,
-            None,
-            "{}",
-            &[(
-                "update:-:closed-progress".into(),
-                "Progress saved while the conversation was closed".into(),
-            )],
-        )
+        .save_task_update(&work.id, None, "{}", &progress)
         .unwrap();
     store
         .append_task_comment(
@@ -463,11 +461,40 @@ refs = [pathlib.Path(delivery['repo']) / ref for ref in delivery['references']]
         )
         .unwrap();
 
+    let run = loopflow_model::id::LfProcessId::new();
+    let pid = std::process::id();
+    let started = loopflow_execution::process::os_process::process_started_at(pid)
+        .unwrap()
+        .unwrap();
+    store.conn.lock().unwrap().execute(
+        r#"INSERT INTO run_attempts(lf_process_id,graph,compiled,task_id,started_at,pid,os_started_at)
+         VALUES(?1,'fixture','{"name":"fixture","steps":[]}',?2,unixepoch(),?3,?4)"#,
+        rusqlite::params![run, work.id.as_str(), pid, started],
+    )
+    .unwrap();
+    let saved = task.run(&["steer", "INF-123", "Direction the Run did not read"]);
+    let sentence = String::from_utf8_lossy(&saved.stdout);
+    assert!(saved.status.success(), "{saved:?}");
+    assert!(
+        sentence.contains("will read it the next time it runs"),
+        "{sentence}"
+    );
+    assert!(store.read_steer_wakes().unwrap().is_empty());
+    store
+        .conn
+        .lock()
+        .unwrap()
+        .execute(
+            "UPDATE run_attempts SET ended_at=unixepoch() WHERE lf_process_id=?1",
+            [&run],
+        )
+        .unwrap();
+
     let path = format!("{}:/usr/bin:/bin", home.join("bin").display());
     let _server = MachineServer::start_with_path(env!("CARGO_BIN_EXE_lf"), home, &path);
     assert!(!home.join("opening").exists());
-    let pending = store.session_steers(&session, 0, 8).unwrap();
-    assert_eq!(pending.pending, 1, "{pending:?}");
+    let pending = store.session_steers(&session, 0, 16).unwrap();
+    assert_eq!(pending.pending, 10, "{pending:?}");
     let output = task.run(&["-a", "claude", "resume", "INF-123", "--json"]);
     assert!(
         output.status.success(),
@@ -490,14 +517,19 @@ refs = [pathlib.Path(delivery['repo']) / ref for ref in delivery['references']]
         "{startup}"
     );
     assert!(
-        startup.contains("A comment saved while the conversation was closed"),
+        startup.contains("Direction the Run did not read"),
         "{startup}"
     );
     let next = fs::read_to_string(home.join("next-context")).unwrap();
-    assert!(
-        !next.contains("while the conversation was closed"),
-        "{next}"
-    );
+    let delivered = format!("{startup}\n{next}");
+    for text in [
+        "Direction the Run did not read",
+        "Progress saved while the conversation was closed",
+        "A comment saved while the conversation was closed",
+    ] {
+        assert_eq!(delivered.matches(text).count(), 1, "{delivered}");
+    }
+    assert!(next.contains("Progress 7"), "{next}");
     assert_eq!(store.session_steers(&session, 0, 8).unwrap().pending, 0);
 }
 

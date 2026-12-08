@@ -456,31 +456,21 @@ fn a_task_conversation_says_how_it_ended_and_what_happens_next() {
     summary.starts_since_turn = 0;
     summary.launching = false;
 
-    // Prepared, and no agent has run yet: the server is starting it. With no
-    // agent its state is unknown, not closed.
+    // A prepared conversation waits for its first open.
     summary.last_started_at = None;
     let prepared = surfaced(&summary);
     assert_eq!(prepared.state, SessionState::Unknown);
-    assert_eq!(line(&prepared), "starting");
-    let starting = prepared.outlook.unwrap();
-    assert_eq!(
-        (
-            starting.kind,
-            starting.at,
-            starting.reason,
-            starting.command
-        ),
-        (Starting, None, None, None)
-    );
-    // With no server here nothing is starting it.
     let unstarted = super::summary_surface(
         &summary,
         super::session_ending(&summary, 5_000, || true, || false),
     );
-    assert_eq!(
-        line(&unstarted),
-        "not started · no server runs here to start it; `lf resume --task INF-123` opens it"
-    );
+    for row in [prepared, unstarted] {
+        assert_eq!(
+            line(&row),
+            "not started; `lf resume --task INF-123` opens it"
+        );
+        assert!(row.outlook.is_none());
+    }
     // A recorded agent this Machine cannot check still reads unknown.
     summary.agent_process_id = Some(loopflow_model::id::AgentProcessId::new());
     let unchecked = surfaced(&summary);
@@ -495,26 +485,22 @@ fn a_task_conversation_says_how_it_ended_and_what_happens_next() {
     summary.last_started_at = Some(5_000);
     summary.start_failure = Some("claude is not installed on this Machine's PATH".into());
     let row = row_at(&summary, 5_001);
-    assert!(
-        line(&row).starts_with(
-            "could not start: claude is not installed on this Machine's PATH · tries again "
-        ),
-        "{}",
-        line(&row)
-    );
+    assert_eq!(line(&row), "could not start: claude is not installed on this Machine's PATH; `lf resume --task INF-123` opens it");
     assert_eq!(row.ended, None);
     let failed = row.outlook.unwrap();
     assert_eq!(
-        (failed.kind, failed.reason.as_deref(), failed.command),
+        (
+            failed.kind,
+            failed.reason.as_deref(),
+            failed.at,
+            failed.command.as_deref()
+        ),
         (
             CouldNotStart,
             Some("claude is not installed on this Machine's PATH"),
-            None
+            None,
+            Some("lf resume --task INF-123")
         )
-    );
-    assert_eq!(
-        failed.at,
-        loopflow_harness::transcript::rfc3339(5_000 + crate::ops::pr_landing::repair_backoff(1))
     );
     summary.start_failure = None;
 

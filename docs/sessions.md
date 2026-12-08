@@ -184,7 +184,7 @@ lf session card <session>
   turns auto on.
 - **Work sessions you quit** (`/exit`, `Ctrl+D`, `Ctrl+C` at the prompt) stay
   quit until you attach them or steer the Session or its Task.
-- **Paused Tasks** (`lf run pause`) keep their primary conversation open.
+- **Paused Tasks** (`lf run pause`) keep an open primary conversation running.
   Conversation recovery and steers work as usual. Runs and worker retries wait
   for [`lf run`](work.md#pause-a-task).
 - **Backoff.** After a reboot, the server brings Tasks back one at a time, most
@@ -407,19 +407,18 @@ pending until delivery is recorded.
   under your own `statusLine` when you have one. Codex, OpenCode and Antigravity
   show steps in Desktop and `lf run status <run-id>` only. The run settling
   does not wake an idle conversation; it shows at the next prompt.
-- **A Task's conversation opens when you open it.** `lf work run` prepares it,
-  but nothing starts the agent until `lf resume LOO-12`, Desktop, or a steer
-  that needs it. A conversation that has never run reads
-  `not started; \`lf resume LOO-12\` opens it`. Its first prompt carries current
-  Task context and starts taking the updates and steers saved while closed. A
-  checkpoint review (`breakpoint:`) never opens it, and neither does
-  `lf steer LOO-12` while the Task's Run is live, because the Run's worker
-  reads it. With no live Run, or when steering the Session by ID, the steer
-  opens it. A conversation that started and then died is restarted as before.
+- **A Task's first open.** `lf work run` prepares the conversation. Open it
+  with `lf resume LOO-12` or from Desktop. A conversation that has never run
+  reads `not started; \`lf resume --task LOO-12\` opens it`. Its first prompt
+  carries current Task context and takes directions and reviews ahead of updates.
+  Checkpoint reviews wait for the first open. While the Task's Run is live,
+  `lf steer LOO-12` reaches the worker and waits for the conversation's first
+  open. Steering the Session by ID opens it, as does steering the Task with
+  no live Run.
 - **Stopped interactive Sessions** start in a held terminal when steered by
-  name. A Task steer starts its stopped primary conversation (once it has run
-  before; see above) and
-  reaches each running Session on the Task; the next Graph step reads it too.
+  name. A Task steer restarts its previously opened primary conversation,
+  reaches each running Session on the Task, and waits for the next Graph step
+  if no worker has read it.
   Wave and repository steers wait for the next boundary. Several steers saved
   while the server is down arrive together when it returns. Attach with
   `lf resume <session>` to see the reply.

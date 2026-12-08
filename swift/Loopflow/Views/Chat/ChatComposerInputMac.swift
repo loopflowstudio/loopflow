@@ -27,38 +27,21 @@ struct ChatComposerControls: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             if let trigger, let editor = selection.editor { completionList(for: trigger, editor: editor) }
-            ChatComposerCard(model: model, title: submitLabel, enabled: canSubmit,
+            ChatComposerCard(model: model, actions: actions, title: submitLabel, enabled: canSubmit,
                              focused: selection.isFocused, insert: insert, submit: { submit() },
-                             canRunShell: actions.runShell != nil,
                              delivery: model.isBusy && model.shellCommand == nil && !model.isRunningShell
                                 ? $busySendMode : nil,
                              symbol: model.isRunningShell ? "stop.fill" : "arrow.up",
                              modelSwitcher: modelSwitcher,
                              stashShortcut: actions.commands().first { $0.id == "chat-stash" }?.keys,
-                             canReturnToCheckpoint: canReturnToCheckpoint) {
+                             canReturnToCheckpoint: canReturnToCheckpoint,
+                             showsShellFeedback: true) {
                 editor
-            } feedback: {
-                feedback
             }
             .onDrop(of: [.fileURL, .image], isTargeted: nil, perform: dropImages)
         }
         .onChange(of: model.confirmedSubmissionID) { _, _ in
             if appearsActive { MacHaptics.submissionConfirmed.play(reduceMotion: reduceMotion) }
-        }
-    }
-
-    @ViewBuilder
-    private var feedback: some View {
-        if model.isRunningShell {
-            Text("Running command…")
-        } else if let imageError = model.imageError {
-            Text(verbatim: imageError).foregroundStyle(palette.failure)
-        } else if model.shellCommand != nil {
-            if actions.runShell == nil {
-                Text(verbatim: actions.shellUnavailable)
-            } else if let error = model.shellError {
-                Text(verbatim: error).foregroundStyle(palette.failure)
-            }
         }
     }
 
@@ -131,26 +114,8 @@ struct ChatComposerControls: View {
     }
 
     private static func droppedImage(_ provider: NSItemProvider) -> ChatImagePayload.Load? {
-        let types = provider.registeredContentTypes
-        guard let type = types.contains(.fileURL) ? .fileURL : types.first(where: { $0.conforms(to: .image) }) else {
-            return nil
-        }
-        // The provider must receive its request before the drop handler returns.
-        let task = Task.immediate {
-            let data: Data = try await withCheckedThrowingContinuation { result in
-                _ = provider.loadDataRepresentation(for: type) { data, error in
-                    if let error { result.resume(throwing: error) }
-                    else if let data { result.resume(returning: data) }
-                    else { result.resume(throwing: ChatImagePayload.Failure.invalidImage) }
-                }
-            }
-            if type != .fileURL { return ChatImagePayload.data(data) }
-            guard let url = URL(dataRepresentation: data, relativeTo: nil), url.isFileURL else {
-                throw ChatImagePayload.Failure.invalidImage
-            }
-            return .file(url)
-        }
-        return { try await task.value }
+        guard let type = ChatImagePayload.representation(in: provider) else { return nil }
+        return ChatImagePayload.loadRepresentation(type, from: provider)
     }
 
     private var trigger: ChatCompletionTrigger? {

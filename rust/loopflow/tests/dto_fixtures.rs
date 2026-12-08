@@ -64,6 +64,43 @@ fn session_switch_requires_outcome_and_keeps_nullable_fields() {
 }
 
 #[test]
+fn session_image_save_uses_nullable_selectors_and_redacts_bytes() {
+    use loopflow::server::wire::ClientMessage;
+    use loopflow_model::contract::SessionImageSaved;
+    use serde_json::{from_str, from_value, to_value, Value};
+
+    let request: Value = from_str(include_str!(
+        "../../loopflow-execution/tests/fixtures/dto/server/session_image_save.json"
+    ))
+    .unwrap();
+    let decoded = from_value::<ClientMessage>(request.clone()).unwrap();
+    let payload = request["operation"]["content_base64"].as_str().unwrap();
+    assert!(!format!("{decoded:?}").contains(payload));
+    assert_eq!(to_value(decoded).unwrap(), request);
+    for field in ["machine", "work"] {
+        let mut incomplete = request.clone();
+        incomplete["operation"]
+            .as_object_mut()
+            .unwrap()
+            .remove(field);
+        assert!(from_value::<ClientMessage>(incomplete).is_err());
+    }
+    let answer: Value = from_str(include_str!(
+        "../../loopflow-execution/tests/fixtures/dto/server/session_image_save_answer.json"
+    ))
+    .unwrap();
+    let wire: Value = from_str(include_str!(
+        "../../../tests/fixtures/dto/session_image_saved.json"
+    ))
+    .unwrap();
+    assert_eq!(answer["result"], wire);
+    assert_eq!(
+        to_value(from_value::<SessionImageSaved>(wire.clone()).unwrap()).unwrap(),
+        wire
+    );
+}
+
+#[test]
 fn session_live_tail_requires_nullable_lines() {
     use loopflow_model::contract::SessionLiveTail;
     use serde_json::{from_str, from_value, to_value, Value};

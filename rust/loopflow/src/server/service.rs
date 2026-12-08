@@ -870,13 +870,16 @@ enum Start {
 }
 
 impl Start {
-    /// A request for a Session's held terminal, which runs wherever it arrives.
-    fn names_a_terminal(&self) -> bool {
+    /// Terminal setup and upload ticket admission need no repository origin.
+    /// The uploaded request still goes through the normal origin check.
+    fn bypasses_origin(&self) -> bool {
         matches!(
             self,
             Self::Request(
                 Operation::Server(
-                    ServerOperation::SessionAttach { .. } | ServerOperation::SessionOpen { .. }
+                    ServerOperation::SessionAttach { .. }
+                        | ServerOperation::SessionOpen { .. }
+                        | ServerOperation::RequestUpload { .. }
                 ),
                 None,
                 _
@@ -914,6 +917,7 @@ impl Start {
                 | Self::Request(
                     Operation::Server(
                         ServerOperation::SessionSwitch { .. }
+                            | ServerOperation::SessionImageSave { .. }
                             | ServerOperation::PlanApply(_)
                             | ServerOperation::PlanChanges(_)
                             | ServerOperation::PlanTracker { .. }
@@ -1164,8 +1168,7 @@ pub(super) async fn session<C: Carrier>(
         let origin = match (listed.machine, sender) {
             (true, Some(sender)) => Some(Origin::Machine(Box::new(sender))),
             (true, None) if start.uses_resident_settings() => Some(Origin::ResidentPeer),
-            // A held terminal is named by its Session; it needs no repository.
-            (true, None) if start.names_a_terminal() => None,
+            (true, None) if start.bypasses_origin() => None,
             (true, None) => {
                 send(
                     lines,
@@ -2673,6 +2676,36 @@ async fn served(
             })
             .await
             .map_err(unavailable)?
+        }
+        Operation::Server(ServerOperation::SessionImageSave {
+            session,
+            work,
+            machine,
+            name,
+            content_base64,
+        }) => {
+            if let Origin::Local { peers, .. } = origin {
+                if let Some(machine) = terminal_machine(true, &session, work, machine).await? {
+                    let operation = ServerOperation::SessionImageSave {
+                        session,
+                        work: None,
+                        machine: None,
+                        name,
+                        content_base64,
+                    };
+                    return ask_there(peers, machine, None, operation, None).await;
+                }
+            }
+            with_machine_store(reservation, move |store| {
+                let result = loopflow_execution::ops::session::image::save(
+                    store,
+                    &session,
+                    &name,
+                    content_base64,
+                )?;
+                Ok(serde_json::to_value(result)?)
+            })
+            .await
         }
         Operation::Server(ServerOperation::SteerPreview { target, .. }) => {
             with_machine_store(reservation, move |store| {

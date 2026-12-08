@@ -187,21 +187,21 @@ extension UserDefaults {
     public static let chatBusySendModeKey = "chatBusySendMode"
 }
 
-struct ChatComposerCard<Input: View, Feedback: View>: View {
+struct ChatComposerCard<Input: View>: View {
     let model: SessionChatModel
+    let actions: SessionChatActions
     let title: String
     let enabled: Bool
     let focused: Bool
     let insert: (String) -> Void
     let submit: () -> Void
-    var canRunShell = false
     var delivery: Binding<SteerDeliveryMode>?
     var symbol = "arrow.up"
     var modelSwitcher: HarnessModelSwitcherView?
     var stashShortcut: String?
     var canReturnToCheckpoint = false
+    var showsShellFeedback = false
     @ViewBuilder let input: () -> Input
-    @ViewBuilder let feedback: () -> Feedback
     @Environment(\.palette) private var palette
     @Environment(\.interfaceDensity) private var density
 
@@ -215,7 +215,7 @@ struct ChatComposerCard<Input: View, Feedback: View>: View {
                 insertMenu
                 modelSwitcher
                 Spacer(minLength: 0)
-                feedback()
+                feedback
                     .font(Typography.meta)
                     .foregroundStyle(palette.textSecondary)
                     .multilineTextAlignment(.trailing)
@@ -237,6 +237,23 @@ struct ChatComposerCard<Input: View, Feedback: View>: View {
         }
     }
 
+    @ViewBuilder
+    private var feedback: some View {
+        if showsShellFeedback && model.isRunningShell {
+            Text("Running command…")
+        } else if model.isAttachingImage {
+            Text("Attaching image…")
+        } else if let imageError = model.imageError {
+            Text(verbatim: imageError).foregroundStyle(palette.failure)
+        } else if showsShellFeedback && model.shellCommand != nil {
+            if actions.runShell == nil {
+                Text(verbatim: actions.shellUnavailable)
+            } else if let error = model.shellError {
+                Text(verbatim: error).foregroundStyle(palette.failure)
+            }
+        }
+    }
+
     private var insertMenu: some View {
         Menu {
             if canReturnToCheckpoint {
@@ -245,7 +262,7 @@ struct ChatComposerCard<Input: View, Feedback: View>: View {
             Button("@ File") { insert("@") }
             Button("# Work") { insert("#") }
             Button("$ Skill") { insert("$") }
-            if canRunShell {
+            if actions.runShell != nil {
                 Button("! Local shell") { insert("!") }
                     .disabled(!model.draft.isEmpty)
             }

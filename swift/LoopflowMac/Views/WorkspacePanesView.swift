@@ -1154,6 +1154,7 @@ struct SessionPaneView: View {
             .flatMap { $0.split(separator: "-").first }.map { Set([String($0)]) } ?? []
         let referencePlace = item?.record.workspace?.identity ?? pane.content.location ?? checkout
         let directory = localChatDirectory(checkout)
+        let remoteMachine = key.machineId.flatMap { $0 == workspace.localMachineId ? nil : $0 }
         let work = item?.record.workId ?? task.map { WorkId($0.runtime?.workId ?? $0.id) }
         let checkpoint = work.flatMap { atlas?.projection.checkpoint(for: $0)?.value }
         let checkpointReply: SessionChatActions.CheckpointReply? = if let atlas, let work {
@@ -1189,7 +1190,18 @@ struct SessionPaneView: View {
                 return try await ChatShellRunner.run(command, directory: directory)
             }
         } else {
-            attachImage = nil
+            if remoteMachine != nil || key.task != nil {
+                attachImage = { [weak transcript] payload in
+                    guard let transcript else { throw RegistryQueryError("The Session closed.") }
+                    guard transcript.model.awaitingFirstLive == nil else {
+                        throw RegistryQueryError("Wait for the Machine to wake before attaching images.")
+                    }
+                    return try await payload.upload(session: key.sessionId, task: key.task,
+                                                    machine: remoteMachine, using: sessions.query)
+                }
+            } else {
+                attachImage = nil
+            }
             runShell = nil
         }
         return VStack(spacing: 0) {

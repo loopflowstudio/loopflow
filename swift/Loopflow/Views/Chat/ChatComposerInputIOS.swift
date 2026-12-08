@@ -15,7 +15,7 @@ struct ChatComposerControls: View {
     @State private var editor: ChatComposerInputIOS.Editor?
 
     var body: some View {
-        ChatComposerCard(model: model, title: model.submitLabel(busyMode: busySendMode),
+        ChatComposerCard(model: model, actions: actions, title: model.submitLabel(busyMode: busySendMode),
                          enabled: canSend && model.canSubmit, focused: focused, insert: insert, submit: submit,
                          delivery: model.isBusy ? $busySendMode : nil, modelSwitcher: modelSwitcher,
                          canReturnToCheckpoint: canReturnToCheckpoint) {
@@ -27,7 +27,8 @@ struct ChatComposerControls: View {
                     self.focused = focused
                 },
                 send: submit, recall: model.recallLastPrompt,
-                escape: { editor in model.handleEscape(leaveComposer: { editor.resignFirstResponder() }) }
+                escape: { editor in model.handleEscape(leaveComposer: { editor.resignFirstResponder() }) },
+                attachImages: { model.attachImages($0, using: actions.attachImage) }
             )
             .overlay(alignment: .topLeading) {
                 if model.draft.isEmpty {
@@ -39,7 +40,7 @@ struct ChatComposerControls: View {
                         .accessibilityHidden(true)
                 }
             }
-        } feedback: { EmptyView() }
+        }
     }
 
     private func insert(_ sigil: String) {
@@ -66,6 +67,7 @@ struct ChatComposerInputIOS: UIViewRepresentable {
     let send: () -> Void
     let recall: () -> Bool
     let escape: (Editor) -> Bool
+    let attachImages: ([ChatImagePayload.Load]) -> Void
     @Environment(\.palette) private var palette
     @Environment(\.isEnabled) private var enabled
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -82,7 +84,9 @@ struct ChatComposerInputIOS: UIViewRepresentable {
         view.smartQuotesType = .no
         view.smartDashesType = .no
         view.smartInsertDeleteType = .no
-        view.pasteConfiguration = UIPasteConfiguration(acceptableTypeIdentifiers: [UTType.plainText.identifier])
+        view.pasteConfiguration = UIPasteConfiguration(acceptableTypeIdentifiers: [
+            UTType.plainText.identifier, UTType.image.identifier, UTType.fileURL.identifier,
+        ])
         view.accessibilityLabel = "Message"
         context.coordinator.reportFocus(view)
         return view
@@ -163,10 +167,64 @@ struct ChatComposerInputIOS: UIViewRepresentable {
 
         func textDroppableView(_ textDroppableView: UIView & UITextDroppable,
                                proposalForDrop drop: any UITextDropRequest) -> UITextDropProposal {
+            if drop.dropSession.items.contains(where: { Self.canAttach($0.itemProvider) }) {
+                let proposal = UITextDropProposal(operation: .copy)
+                proposal.dropPerformer = .delegate
+                proposal.dropProgressMode = .custom
+                return proposal
+            }
             guard drop.dropSession.hasItemsConforming(toTypeIdentifiers: [UTType.plainText.identifier]) else {
                 return UITextDropProposal(operation: .cancel)
             }
             return drop.suggestedProposal
+        }
+
+        func textDroppableView(_ textDroppableView: UIView & UITextDroppable,
+                               willPerformDrop drop: any UITextDropRequest) {
+            attachImages(drop.dropSession.items.map(\.itemProvider))
+        }
+
+        func attachImages(_ providers: [NSItemProvider]) {
+            let loads = providers.compactMap(Self.imageLoad)
+            if !loads.isEmpty { input.attachImages(loads) }
+        }
+
+        private static func canAttach(_ provider: NSItemProvider) -> Bool {
+            ChatImagePayload.representation(in: provider) != nil || provider.canLoadObject(ofClass: UIImage.self)
+        }
+
+        private static func imageLoad(_ provider: NSItemProvider) -> ChatImagePayload.Load? {
+            let type = ChatImagePayload.representation(in: provider)
+            let canLoadObject = provider.canLoadObject(ofClass: UIImage.self)
+            if let type, type != .image || !canLoadObject {
+                return ChatImagePayload.loadRepresentation(type, from: provider)
+            }
+            guard canLoadObject else { return nil }
+            let suggestedName = provider.suggestedName
+            return ChatImagePayload.providerLoad { completion in
+                _ = provider.loadObject(ofClass: UIImage.self) { (object: (any NSItemProviderReading)?, error: (any Error)?) in
+                    completion(object as? UIImage, error)
+                }
+            } payload: { image in
+                let data = try await Self.pngData(from: image)
+                return .data(data, suggestedName: suggestedName)
+            }
+        }
+
+        @concurrent
+        private static func pngData(from image: UIImage) async throws -> Data {
+            let pixels = image.size.width * image.scale * image.size.height * image.scale
+            guard pixels > 0 else { throw ChatImagePayload.Failure.invalidImage }
+            guard pixels <= CGFloat(ChatImagePayload.pixelLimit) else { throw ChatImagePayload.Failure.tooManyPixels }
+            if image.imageOrientation == .up {
+                guard let data = image.pngData() else { throw ChatImagePayload.Failure.invalidImage }
+                return data
+            }
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = image.scale
+            return UIGraphicsImageRenderer(size: image.size, format: format).pngData { _ in
+                image.draw(in: CGRect(origin: .zero, size: image.size))
+            }
         }
     }
 
@@ -253,13 +311,25 @@ struct ChatComposerInputIOS: UIViewRepresentable {
         }
 
         override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
-            if action == #selector(paste(_:)), !UIPasteboard.general.hasStrings { return false }
+            if action == #selector(paste(_:)) {
+                let clipboard = UIPasteboard.general
+                return isEditable && (Self.hasImageProvider(clipboard) || clipboard.hasStrings)
+            }
             return super.canPerformAction(action, withSender: sender)
         }
 
         override func paste(_ sender: Any?) {
-            guard isEditable, let value = UIPasteboard.general.string else { return }
-            super.insertText(value)
+            guard isEditable else { return }
+            let clipboard = UIPasteboard.general
+            if Self.hasImageProvider(clipboard) {
+                (delegate as? Coordinator)?.attachImages(clipboard.itemProviders)
+            } else if let value = clipboard.string {
+                super.insertText(value)
+            }
+        }
+
+        private static func hasImageProvider(_ clipboard: UIPasteboard) -> Bool {
+            clipboard.hasImages || clipboard.contains(pasteboardTypes: [UTType.fileURL.identifier])
         }
     }
 }

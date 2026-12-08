@@ -2,6 +2,7 @@ import Foundation
 @testable import Loopflow
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 import ViewInspector
 import XCTest
 @testable import LoopflowiOS
@@ -84,25 +85,18 @@ final class SessionChatTests: XCTestCase {
         XCTAssertTrue(stream.model.submissions.isEmpty)
     }
 
-    func testNativeComposerContinuesMarkdownAndLeavesImagePasteUnavailable() throws {
+    func testNativeComposerContinuesMarkdownAndPastesPlainText() throws {
         let model = SessionChatModel()
         var sends = 0
         let input = ChatComposerInputIOS(
             text: Binding(get: { model.draft }, set: { model.draft = $0 }),
             focusRequest: model.composeFocus, canRecall: true, focusChanged: { _, _ in },
             send: { sends += 1 }, recall: { model.draft = "Recalled prompt"; return true },
-            escape: { $0.resignFirstResponder() }
+            escape: { $0.resignFirstResponder() },
+            attachImages: { _ in XCTFail("Plain text must go into the editor.") }
         )
-        let controller = UIHostingController(rootView: input)
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
-        window.rootViewController = controller
-        window.isHidden = false
+        let (window, editor) = try Self.hostEditor(input)
         defer { window.isHidden = true }
-        controller.view.layoutIfNeeded()
-        func findEditor(in view: UIView) -> ChatComposerInputIOS.Editor? {
-            (view as? ChatComposerInputIOS.Editor) ?? view.subviews.lazy.compactMap { findEditor(in: $0) }.first
-        }
-        let editor = try XCTUnwrap(findEditor(in: controller.view))
         let recall = try XCTUnwrap(editor.keyCommands?.first { $0.input == UIKeyCommand.inputUpArrow })
         editor.perform(recall.action)
         XCTAssertEqual(model.draft, "Recalled prompt")
@@ -120,10 +114,113 @@ final class SessionChatTests: XCTestCase {
         let clipboard = UIPasteboard.general
         let previous = clipboard.items
         defer { clipboard.items = previous }
-        clipboard.image = UIGraphicsImageRenderer(size: CGSize(width: 10, height: 10)).image { _ in }
-        XCTAssertFalse(editor.canPerformAction(#selector(UIResponderStandardEditActions.paste(_:)), withSender: nil))
+        clipboard.items = []
+        let paste = #selector(UIResponderStandardEditActions.paste(_:))
+        XCTAssertFalse(editor.canPerformAction(paste, withSender: nil))
+        clipboard.string = "Plain"
+        XCTAssertTrue(editor.canPerformAction(paste, withSender: nil))
         editor.paste(nil)
-        XCTAssertEqual(model.draft, "- **turtle**\n")
+        XCTAssertEqual(model.draft, "- **turtle**\nPlain")
+    }
+
+    func testNativeImagePasteUploadsToTaskMachineAndShowsFeedback() async throws {
+        let fixture = try await Fixture(remoteMachine: "home_remote")
+        defer { fixture.forget() }
+        let stream = fixture.feed.sessionChats.stream(for: fixture.sessionID, task: fixture.task.id)
+        let workspace = try fixture.openWorkspace()
+        let composer = try workspace.inspect().find(ChatComposerControls.self).actualView()
+        let (window, editor) = try Self.hostEditor(composer)
+        defer { window.isHidden = true }
+        XCTAssertTrue(try XCTUnwrap(editor.pasteConfiguration).acceptableTypeIdentifiers.contains(UTType.image.identifier))
+
+        let clipboard = UIPasteboard.general
+        let previous = clipboard.items
+        defer { clipboard.items = previous }
+        clipboard.image = UIImage(cgImage: try XCTUnwrap(Self.sampleImage().cgImage), scale: 1, orientation: .right)
+        let paste = #selector(UIResponderStandardEditActions.paste(_:))
+        editor.isEditable = false
+        XCTAssertFalse(editor.canPerformAction(paste, withSender: nil))
+        editor.paste(nil)
+        XCTAssertFalse(stream.model.isAttachingImage)
+        editor.isEditable = true
+        XCTAssertTrue(editor.canPerformAction(paste, withSender: nil))
+
+        stream.model.beginWaking()
+        editor.paste(nil)
+        XCTAssertTrue(stream.model.isAttachingImage)
+        XCTAssertNoThrow(try composer.inspect().find(text: "Attaching image…"))
+        try await Self.until { !stream.model.isAttachingImage }
+        XCTAssertNoThrow(try composer.inspect().find(text: "Wait for a live transcript."))
+        let wakingRequests = await fixture.server.sessionImageSaves
+        XCTAssertTrue(wakingRequests.isEmpty)
+
+        await fixture.server.showTranscript(try fixture.page())
+        stream.resume()
+        defer { stream.suspend() }
+        try await Self.until { stream.isLive }
+        editor.paste(nil)
+        XCTAssertFalse(stream.model.canSubmit)
+        try await Self.until { !stream.model.isAttachingImage }
+        XCTAssertNil(stream.model.imageError)
+        XCTAssertTrue(stream.model.canSubmit)
+        XCTAssertEqual(stream.model.draft, "")
+        let requests = await fixture.server.sessionImageSaves
+        XCTAssertEqual(requests.count, 1)
+        let request = try XCTUnwrap(requests.first)
+        XCTAssertEqual(request["session"], .string(fixture.sessionID))
+        XCTAssertEqual(request["work"], .string(fixture.task.id))
+        XCTAssertEqual(request["machine"], .null)
+        guard case .string(let encoded) = request["content_base64"] else {
+            return XCTFail("Expected image content")
+        }
+        let bytes = try XCTUnwrap(Data(base64Encoded: encoded))
+        let image = try XCTUnwrap(UIImage(data: bytes))
+        XCTAssertEqual(image.imageOrientation, .up)
+        XCTAssertLessThan(image.size.width, image.size.height)
+        XCTAssertEqual(stream.model.composerDraft.attachments, [
+            .image(path: ".lf/scratch/attachments/screenshot-a1b2c3d4.png", byteCount: bytes.count),
+        ])
+    }
+
+    func testNativeDropAttachesImagesAndLeavesTextDropsToUIKit() async throws {
+        let model = SessionChatModel()
+        let input = ChatComposerInputIOS(
+            text: .constant(""), focusRequest: model.composeFocus, canRecall: false, focusChanged: { _, _ in },
+            send: {}, recall: { false }, escape: { _ in false },
+            attachImages: { loads in
+                model.attachImages(loads, using: { payload in
+                    let prepared = try await payload.prepare(maxEncodedBytes: ChatImagePayload.remoteByteLimit)
+                    return .image(path: prepared.name, byteCount: prepared.data.count)
+                })
+            }
+        )
+        let (window, editor) = try Self.hostEditor(input)
+        defer { window.isHidden = true }
+        let coordinator = try XCTUnwrap(editor.textDropDelegate)
+        let bytes = try XCTUnwrap(Self.sampleImage().pngData())
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension("png")
+        try bytes.write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let fromFiles = NSItemProvider(item: file.dataRepresentation as NSData, typeIdentifier: UTType.fileURL.identifier)
+        fromFiles.suggestedName = "From Files.png"
+        let fromBrowser = NSItemProvider(item: bytes as NSData, typeIdentifier: UTType.png.identifier)
+        fromBrowser.suggestedName = "From Browser.png"
+        let text = NSItemProvider(item: "Text" as NSString, typeIdentifier: UTType.plainText.identifier)
+
+        let textDrop = DropRequest(editor: editor, providers: [text])
+        XCTAssertTrue(coordinator.textDroppableView?(editor, proposalForDrop: textDrop) === textDrop.suggestedProposal)
+        let images = DropRequest(editor: editor, providers: [fromFiles, text, fromBrowser])
+        let proposal = try XCTUnwrap(coordinator.textDroppableView?(editor, proposalForDrop: images))
+        XCTAssertEqual(proposal.operation, .copy)
+        XCTAssertEqual(proposal.dropPerformer, .delegate)
+        XCTAssertEqual(proposal.dropProgressMode, .custom)
+        coordinator.textDroppableView?(editor, willPerformDrop: images)
+        try await Self.until { !model.isAttachingImage }
+        XCTAssertNil(model.imageError)
+        XCTAssertEqual(model.composerDraft.attachments, [
+            .image(path: "From Files", byteCount: bytes.count),
+            .image(path: "From Browser", byteCount: bytes.count),
+        ])
     }
 
     func testGestureGateSeesTranscriptSelectionButNotAComposerSelection() {
@@ -498,6 +595,57 @@ final class SessionChatTests: XCTestCase {
         XCTAssertNoThrow(try workspace.find(text: "Ended · read-only"))
         XCTAssertNoThrow(try workspace.find(text: "Last recorded reply"))
         XCTAssertThrowsError(try workspace.find(button: "Use terminal here"))
+    }
+
+    private static func hostEditor(_ view: some View) throws -> (UIWindow, ChatComposerInputIOS.Editor) {
+        let controller = UIHostingController(rootView: view)
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        window.rootViewController = controller
+        window.isHidden = false
+        controller.view.layoutIfNeeded()
+        func findEditor(in view: UIView) -> ChatComposerInputIOS.Editor? {
+            (view as? ChatComposerInputIOS.Editor) ?? view.subviews.lazy.compactMap { findEditor(in: $0) }.first
+        }
+        return (window, try XCTUnwrap(findEditor(in: controller.view)))
+    }
+
+    private static func sampleImage() -> UIImage {
+        let size = CGSize(width: 12, height: 7)
+        return UIGraphicsImageRenderer(size: size).image { renderer in
+            UIColor.red.setFill()
+            renderer.fill(CGRect(origin: .zero, size: size))
+        }
+    }
+
+    private final class DropRequest: NSObject, UITextDropRequest, UIDropSession {
+        let suggestedProposal = UITextDropProposal(operation: .copy)
+        let dropPosition: UITextPosition
+        let items: [UIDragItem]
+        var dropSession: any UIDropSession { self }
+        let isSameView = false
+        let allowsMoveOperation = false
+        let isRestrictedToDraggingApplication = false
+        let localDragSession: (any UIDragSession)? = nil
+        let progress = Progress()
+        var progressIndicatorStyle: UIDropSessionProgressIndicatorStyle = .default
+
+        init(editor: UITextView, providers: [NSItemProvider]) {
+            dropPosition = editor.beginningOfDocument
+            items = providers.map(UIDragItem.init(itemProvider:))
+        }
+
+        func location(in view: UIView) -> CGPoint { .zero }
+        func hasItemsConforming(toTypeIdentifiers identifiers: [String]) -> Bool {
+            items.contains { item in identifiers.contains(where: item.itemProvider.hasItemConformingToTypeIdentifier) }
+        }
+        func canLoadObjects(ofClass aClass: any NSItemProviderReading.Type) -> Bool {
+            items.contains { $0.itemProvider.canLoadObject(ofClass: aClass) }
+        }
+        func loadObjects(ofClass aClass: any NSItemProviderReading.Type,
+                         completion: @escaping ([any NSItemProviderReading]) -> Void) -> Progress {
+            XCTFail("The composer loads each provider directly to preserve order.")
+            return progress
+        }
     }
 
     private static func until(for limit: Duration = .seconds(5), _ condition: () async -> Bool) async throws {

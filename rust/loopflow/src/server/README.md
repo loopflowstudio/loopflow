@@ -201,9 +201,14 @@ to the terminal. Preview text stays in memory.
 
 ## Client contract invariants
 
-- Protocol revision 27 (`MIN_REVISION = 27`) carries turn provenance, command
-  exit evidence, and the `work.proof` read.
-- `ClientMessage::Mark { id, mark }` requests a fresh reading whose `frame.answers` echoes
+- Protocol revision 28 (`MIN_REVISION = 28`) carries turn provenance and
+  command exit evidence and serves `session.turn_diffs` and `work.proof`.
+- Revision 27 introduced `session.image.save`. The owning Machine publishes a
+  PNG or JPEG under the Session checkout's `.lf/scratch/attachments/`. Large
+  requests use the existing upload tickets.
+- Revision 26 introduced `ClientMessage::Mark { id, mark }`, which
+  replaces `checkpoint`, and `ServerMessage::Reading.resume` replaces
+  `checkpoint`. Marks request a fresh reading whose `frame.answers` echoes
   `mark`. To resume, send the last reading's `resume` token in `subscribe.resume`.
   Target operations standardize on `work`, `session`, `run`, `flow`, and
   `machine`. An explicit `machine` pins the operation even if its Work moves.

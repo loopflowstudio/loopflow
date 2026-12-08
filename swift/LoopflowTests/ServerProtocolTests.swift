@@ -12,6 +12,38 @@ struct ServerProtocolTests {
         try Data(contentsOf: fixtures.appendingPathComponent("\(name).json"))
     }
 
+    @Test func sessionImageSaveMatchesTheWire() throws {
+        let wire = try value("session_image_save")
+        guard case .string(let content) = wire["operation"]["content_base64"] else {
+            Issue.record("Missing image save payload")
+            return
+        }
+        let operation = ServerOperation.sessionImageSave(
+            session: "session_00000000000000000000000000000001", task: nil, machine: nil,
+            name: "Screenshot", contentBase64: content)
+        #expect(try encoded(.request(id: "session-image-save-1", operation: operation, select: nil, requestID: nil))
+                == wire)
+        guard case .response(_, _, let body, _) = try message("session_image_save_answer") else {
+            Issue.record("Missing image save answer")
+            return
+        }
+        let saved = try body.decode(SessionImageSaved.self)
+        #expect(saved.path == ".lf/scratch/attachments/Screenshot-a1b2c3d4.png")
+        #expect(saved.byteCount == Data(base64Encoded: content)?.count)
+        #expect(try arms("ServerOperation", tag: "kind", of: schema())["session.image.save"]
+                == ["session", "work", "machine", "name", "content_base64"])
+    }
+
+    @Test func sessionImageSaveFitsABulkFrameAtTheByteLimit() throws {
+        let bytes = Data(repeating: 0xff, count: 20 * 1024 * 1024)
+        let operation = ServerOperation.sessionImageSave(
+            session: "session_00000000000000000000000000000001", task: nil, machine: nil,
+            name: "Screenshot", contentBase64: bytes.base64EncodedString())
+        let line = try ServerLink.line(.request(id: "image", operation: operation, select: nil, requestID: nil))
+        #expect(line.count > ServerProtocol.maxMessage)
+        #expect(line.count <= ServerProtocol.maxBulk)
+    }
+
     @Test func harnessCatalogAndSessionSwitchMatchTheWire() throws {
         let read = ServedRead.harnessCatalog(task: nil, machine: nil, refresh: false)
         let session = "session_00000000000000000000000000000001"
@@ -343,7 +375,7 @@ struct ServerProtocolTests {
         #expect(machine["label"] == .string("studio"))
     }
 
-    @Test(arguments: ["status", "welcome"], [24, 25])
+    @Test(arguments: ["status", "welcome"], [26])
     func rejectsEarlierGreetings(_ name: String, revision: Int) throws {
         var greeting = try #require(JSONSerialization.jsonObject(with: fixture(name)) as? [String: Any])
         greeting["revision"] = revision

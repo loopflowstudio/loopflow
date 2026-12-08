@@ -36,6 +36,7 @@ impl Operation {
                 Self::Server(
                     ServerOperation::RentalRent { .. }
                         | ServerOperation::SessionSwitch { .. }
+                        | ServerOperation::SessionImageSave { .. }
                         | ServerOperation::SessionDraftSet { .. }
                         | ServerOperation::SessionDraftClaim { .. }
                         | ServerOperation::SessionReadingHandoff { .. }

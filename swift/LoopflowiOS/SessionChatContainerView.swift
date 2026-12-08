@@ -47,7 +47,7 @@ struct SessionChatContainerView: View {
             Task { await stream.loadEarlier() }
         }, loadMore: { key in
             Task { await stream.loadMore(key) }
-        }, retry: stream.retry, openReference: openReference, modelSwitcher: machine.map { machine in
+        }, retry: stream.retry, openReference: openReference, attachImage: stream.saveImage, modelSwitcher: machine.map { machine in
             (machine, { refresh in try await stream.loadHarnessCatalog(machine: machine, refresh: refresh) }, stream.switchAgent)
         }, checkpointReply: checkpointReply)
     }

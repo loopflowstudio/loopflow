@@ -28,6 +28,10 @@ actor LiveAtlasTransport: AtlasTransport {
         try await read(.workGet(directory: "/", work: work.rawValue))
     }
 
+    func workProof(_ work: WorkId) async throws -> WorkProof {
+        try await read(.workProof(work: work.rawValue))
+    }
+
     func setWorkOpen(_ work: WorkId, open: Bool, requestID: String) async throws -> WorkExecution {
         try await write(.workOpen(directory: "/", work: work, watching: open), requestID: requestID).decode()
     }

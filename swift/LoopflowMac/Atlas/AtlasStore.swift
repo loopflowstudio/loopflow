@@ -226,6 +226,10 @@ final class AtlasStore {
         try await transport.workDetail(work)
     }
 
+    func proof(for work: WorkId) async throws -> WorkProof {
+        try await transport.workProof(work)
+    }
+
     func routing(for work: WorkId) async throws -> [ConfigExplain] {
         try await transport.routing(for: work)
     }

@@ -67,6 +67,54 @@ struct AtlasDesktopTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
+    func workPageShowsProofAndRefreshesOnExecutionChange() async throws {
+        try await withLiveFixture { store, fixture in
+            let work = try #require(store.projection.ready.keys.first)
+            let ancestors = store.projection.ancestors(of: work)
+            let area = try #require(ancestors.first)
+            try #require(await store.open(area.id)?.value == true)
+            try await awaitAtlasChange { store.projection.states[area.id]?.contains(where: \.value.watching) == true }
+            for node in ancestors {
+                let page = AtlasWorkDetailView(store: store, selection: .work(node.id))
+                #expect(throws: (any Error).self) {
+                    try page.inspect().find(viewWithAccessibilityIdentifier: "proof-of-work")
+                }
+            }
+
+            NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+            let frame = NSRect(x: 0, y: 0, width: 700, height: 800)
+            let page = AtlasWorkDetailView(store: store, selection: .work(work))
+            let host = NSHostingView(rootView: page)
+            let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+            window.contentView = host
+            defer { window.contentView = nil }
+
+            func shows(_ label: String, in element: NSObject) -> Bool {
+                for name in ["accessibilityLabel", "accessibilityValue"] where element.responds(to: NSSelectorFromString(name)) {
+                    if element.value(forKey: name) as? String == label { return true }
+                }
+                guard element.responds(to: NSSelectorFromString("accessibilityChildren")),
+                      let children = element.value(forKey: "accessibilityChildren") as? [NSObject] else { return false }
+                return children.contains { shows(label, in: $0) }
+            }
+
+            func waitForProof(_ label: String) async throws {
+                try await eventually(label, timeout: .seconds(5)) {
+                    window.layoutIfNeeded()
+                    host.displayIfNeeded()
+                    return shows(label, in: host)
+                }
+            }
+
+            try await waitForProof("Proof-of-work receipts · 1 command")
+            await fixture.setWorkProof(nil, for: work)
+            let unbound = try #require(store.projection.unboundSessions.first)
+            try await store.bind(.session(machineId: unbound.machine, id: unbound.value.id), to: work)
+            try await waitForProof("No verification commands recorded")
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
     func readyCanvasKeepsWireSentencesAndProviderReports() async throws {
         try await withFixture { store, fixture in
             let sidebar = AtlasSidebarView(store: store)

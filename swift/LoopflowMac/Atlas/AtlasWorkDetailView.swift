@@ -121,7 +121,18 @@ struct AtlasWorkDetailView: View {
         if let detail, !detail.brief.isEmpty {
             AtlasFacet("Brief") { Text(detail.brief).textSelection(.enabled) }
         }
-        ForEach(store.projection.states[work.id] ?? [], id: \.machine) { report in
+        let reports = store.projection.states[work.id] ?? []
+        let children = store.projection.children(of: work.id)
+        let hasExecution = reports.contains {
+            $0.value.primaryRun != nil || !$0.value.workspaces.isEmpty || !$0.value.sessions.isEmpty
+        }
+        if !work.isRepository, work.parentId != nil, hasExecution || children.isEmpty || work.owner != nil {
+            ProofOfWorkStrip(revision: reports.map(ProofRevision.init)) {
+                try await store.proof(for: work.id)
+            }
+            .id(work.id)
+        }
+        ForEach(reports, id: \.machine) { report in
             if report.value.primaryRun != nil || !report.value.checkpoints.isEmpty {
                 runFacet(report)
             }
@@ -137,11 +148,22 @@ struct AtlasWorkDetailView: View {
             }
         }
         AtlasRoutingMatrixView(store: store, work: work.id)
-        let children = store.projection.children(of: work.id)
         if !children.isEmpty {
             AtlasChildrenView(store: store, work: work.id, children: children)
         }
         if let detail { AtlasPlanningFacets(detail: detail) }
+    }
+
+    private struct ProofRevision: Equatable {
+        let machine: String
+        let isLive: Bool
+        let execution: WorkExecution
+
+        init(_ report: AtlasTreeProjection.Report<WorkExecution>) {
+            machine = report.machine
+            isLive = report.cachedAt == nil
+            execution = report.value
+        }
     }
 
     private func heading(_ title: String, _ subtitle: String?) -> some View {

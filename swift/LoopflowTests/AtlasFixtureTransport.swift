@@ -9,6 +9,8 @@ actor AtlasFixtureTransport: AtlasTransport {
     private let listIncludingEnded: WorkList
     private let works: [WorkId: Work]
     private let fixtureDetail: WorkDetail
+    private let emptyProof: WorkProof
+    private var workProofs: [WorkId: WorkProof]
     private let routingSeed: ConfigExplain
     private let fixtureUsage: UsageReport
     private var routeChanges: [WorkId: [String: ConfigValue]] = [:]
@@ -57,6 +59,17 @@ actor AtlasFixtureTransport: AtlasTransport {
         works = Dictionary(uniqueKeysWithValues: archived.works.map { ($0.id, $0) })
         let detail: [String: Any] = try Self.cast(work["detail"])
         fixtureDetail = try Self.decode(detail)
+        emptyProof = try Self.decode([
+            "receipts": [], "availability": ["kind": "available"], "truncated": false,
+        ])
+        workProofs = [fixtureDetail.work.id: try Self.decode([
+            "receipts": [[
+                "command": "swift test --filter AtlasDesktopTests", "outcome": "passed", "duration_ms": 420,
+                "at": "2026-12-08T06:15:00Z", "session_id": "session_00000000000000000000000000000001",
+                "stale_after_edits": false,
+            ]],
+            "availability": ["kind": "available"], "truncated": false,
+        ])]
         routingSeed = try Self.decode(loadFixture("contract_config_explain.json"))
         fixtureUsage = try Self.decode(loadFixture("contract_usage_report.json"))
 
@@ -236,6 +249,16 @@ actor AtlasFixtureTransport: AtlasTransport {
             "memory": [], "settings": [], "comments": [],
             "spend": ["machines": []],
         ])
+    }
+
+    func workProof(_ work: WorkId) throws -> WorkProof {
+        callCount += 1
+        guard works[work] != nil else { throw FixtureError.missingWork }
+        return workProofs[work] ?? emptyProof
+    }
+
+    func setWorkProof(_ proof: WorkProof?, for work: WorkId) {
+        workProofs[work] = proof
     }
 
     func run(_ id: RunId, on machine: String) throws -> Run {

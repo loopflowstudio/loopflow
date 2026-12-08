@@ -128,8 +128,17 @@ pub struct TranscriptTurn {
     pub model: Option<String>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub usage: Option<TokenUsage>,
-    pub continuation: bool,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub provenance: Option<TranscriptTurnProvenance>,
     pub items: Vec<TranscriptItem>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[non_exhaustive]
+pub enum TranscriptTurnProvenance {
+    Continued {},
+    Retried { step: String, reason: String },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -189,6 +198,9 @@ pub enum TranscriptItemContent {
         /// Null while the tool runs or when the harness recorded no usable timing.
         #[serde(deserialize_with = "Option::deserialize")]
         duration_ms: Option<u64>,
+        /// The shell process's recorded exit code, when the harness supplies one.
+        #[serde(deserialize_with = "Option::deserialize")]
+        exit_code: Option<i64>,
     },
     OmittedRecord {
         reason: String,

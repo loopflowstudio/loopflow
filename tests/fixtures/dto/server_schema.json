@@ -7607,6 +7607,89 @@
       ],
       "type": "object"
     },
+    "ProofAvailability": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "available",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "unavailable",
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ProofOutcome": {
+      "enum": [
+        "passed",
+        "failed",
+        "running",
+        "unknown"
+      ],
+      "type": "string"
+    },
+    "ProofReceipt": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "command": {
+          "type": "string"
+        },
+        "duration_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "outcome": {
+          "$ref": "#/$defs/ProofOutcome"
+        },
+        "session_id": {
+          "$ref": "#/$defs/LfSessionId"
+        },
+        "stale_after_edits": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "command",
+        "outcome",
+        "duration_ms",
+        "at",
+        "session_id",
+        "stale_after_edits"
+      ],
+      "type": "object"
+    },
     "Provider": {
       "enum": [
         "daytona",
@@ -8092,7 +8175,6 @@
                 "kind": "read",
                 "turns": [
                   {
-                    "continuation": false,
                     "ended_at": null,
                     "id": null,
                     "items": [
@@ -8130,12 +8212,12 @@
                     ],
                     "key": null,
                     "model": null,
+                    "provenance": null,
                     "started_at": null,
                     "state": "running",
                     "usage": null
                   },
                   {
-                    "continuation": false,
                     "ended_at": "2026-12-05T18:10:19Z",
                     "id": "turn_42",
                     "items": [
@@ -8180,6 +8262,7 @@
                         "content": {
                           "duration_ms": 420,
                           "effect": "runs",
+                          "exit_code": null,
                           "input": {
                             "more": null,
                             "text": "{\"command\":\"cargo test\"}",
@@ -8210,6 +8293,7 @@
                         "content": {
                           "duration_ms": null,
                           "effect": "reads",
+                          "exit_code": null,
                           "input": {
                             "more": null,
                             "text": "{\"url\":\"https://example.com/retry\"}",
@@ -8238,6 +8322,11 @@
                       "source_gen": "gen_a91c"
                     },
                     "model": "claude-sonnet",
+                    "provenance": {
+                      "kind": "retried",
+                      "reason": "Process exited with status 1",
+                      "step": "implement"
+                    },
                     "started_at": "2026-12-05T18:10:04Z",
                     "state": "ended",
                     "usage": {
@@ -8405,6 +8494,58 @@
               "turn": null
             }
           ]
+        },
+        {
+          "additionalProperties": false,
+          "description": "Recent verification receipts recorded on the Work's Machine.",
+          "examples": [
+            {
+              "kind": "work.proof",
+              "work": "LOO-12"
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "work.proof",
+              "type": "string"
+            },
+            "work": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "work"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/WorkProof"
+          },
+          "x-result-example": {
+            "availability": {
+              "kind": "unavailable",
+              "reason": "Session session_02: missing at claude"
+            },
+            "receipts": [
+              {
+                "at": "2026-12-08T06:15:00Z",
+                "command": "cargo test -p loopflow-execution --lib proof::",
+                "duration_ms": 420,
+                "outcome": "passed",
+                "session_id": "session_00000000000000000000000000000001",
+                "stale_after_edits": true
+              },
+              {
+                "at": null,
+                "command": "cargo test | tail",
+                "duration_ms": null,
+                "outcome": "unknown",
+                "session_id": "session_00000000000000000000000000000001",
+                "stale_after_edits": false
+              }
+            ],
+            "truncated": false
+          }
         },
         {
           "additionalProperties": false,
@@ -21276,6 +21417,14 @@
             "effect": {
               "$ref": "#/$defs/TranscriptToolEffect"
             },
+            "exit_code": {
+              "description": "The shell process's recorded exit code, when the harness supplies one.",
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
             "input": {
               "anyOf": [
                 {
@@ -21325,7 +21474,8 @@
             "input",
             "output",
             "effect",
-            "duration_ms"
+            "duration_ms",
+            "exit_code"
           ],
           "type": "object"
         },
@@ -21575,9 +21725,6 @@
     "TranscriptTurn": {
       "additionalProperties": false,
       "properties": {
-        "continuation": {
-          "type": "boolean"
-        },
         "ended_at": {
           "type": [
             "string",
@@ -21612,6 +21759,16 @@
             "null"
           ]
         },
+        "provenance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TranscriptTurnProvenance"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "started_at": {
           "type": [
             "string",
@@ -21640,7 +21797,7 @@
         "ended_at",
         "model",
         "usage",
-        "continuation",
+        "provenance",
         "items"
       ],
       "type": "object"
@@ -21679,6 +21836,44 @@
         "status"
       ],
       "type": "object"
+    },
+    "TranscriptTurnProvenance": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "continued",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "retried",
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            },
+            "step": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "step",
+            "reason"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "TranscriptTurnState": {
       "enum": [
@@ -23220,6 +23415,29 @@
         "person_key",
         "person_id",
         "machine_id"
+      ],
+      "type": "object"
+    },
+    "WorkProof": {
+      "additionalProperties": false,
+      "properties": {
+        "availability": {
+          "$ref": "#/$defs/ProofAvailability"
+        },
+        "receipts": {
+          "items": {
+            "$ref": "#/$defs/ProofReceipt"
+          },
+          "type": "array"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "receipts",
+        "availability",
+        "truncated"
       ],
       "type": "object"
     },
@@ -26278,8 +26496,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 26,
-  "x-revision": 26,
+  "x-min-revision": 27,
+  "x-revision": 27,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

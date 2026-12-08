@@ -489,8 +489,8 @@ struct Interval<'a> {
     diff: SessionTurnDiff,
 }
 
-fn intervals<'a>(repo: Option<&Path>, snapshots: &'a [Capture]) -> Result<Vec<Interval<'a>>> {
-    let mut intervals = Vec::new();
+fn pairs(snapshots: &[Capture]) -> Vec<(&Capture, &Capture)> {
+    let mut pairs = Vec::new();
     let mut start: Option<&Capture> = None;
     for capture in snapshots {
         let pair = match capture.record.boundary {
@@ -509,16 +509,26 @@ fn intervals<'a>(repo: Option<&Path>, snapshots: &'a [Capture]) -> Result<Vec<In
                     .map(|_| (capture, capture)),
             },
         };
-        if let Some((first, last)) = pair {
-            if let Some(interval) = interval(repo, first, last)? {
-                intervals.push(interval);
-            }
-        }
+        pairs.extend(pair);
     }
     if let Some(skipped) = start.filter(|start| start.record.missed_reason.is_some()) {
-        if let Some(interval) = interval(repo, skipped, skipped)? {
-            intervals.push(interval);
-        }
+        pairs.push((skipped, skipped));
+    }
+    pairs.retain(|(before, after)| {
+        before
+            .record
+            .turn_id
+            .as_ref()
+            .zip(after.record.turn_id.as_ref())
+            .is_none_or(|(before, after)| before == after)
+    });
+    pairs
+}
+
+fn intervals<'a>(repo: Option<&Path>, snapshots: &'a [Capture]) -> Result<Vec<Interval<'a>>> {
+    let mut intervals = Vec::new();
+    for (first, last) in pairs(snapshots) {
+        intervals.extend(interval(repo, first, last)?);
     }
     Ok(intervals)
 }
@@ -528,15 +538,6 @@ fn interval<'a>(
     first: &'a Capture,
     last: &'a Capture,
 ) -> Result<Option<Interval<'a>>> {
-    if first
-        .record
-        .turn_id
-        .as_ref()
-        .zip(last.record.turn_id.as_ref())
-        .is_some_and(|(a, b)| a != b)
-    {
-        return Ok(None);
-    }
     let missed_reason = last
         .record
         .missed_reason
@@ -609,12 +610,10 @@ fn turn_keys(turns: &[TranscriptTurn], interval: &Interval<'_>) -> Option<Transc
     matches.next().is_none().then(|| key.clone())
 }
 
-/// Read at most 64 captures, with the join bounded by the transcript page
-/// limit. Missing transcript evidence leaves the interval in time order.
-pub fn session_turn_diffs(
+fn checkout_captures(
     store: &SqliteStore,
     record: &loopflow_storage::session::LfSession,
-) -> Result<Vec<SessionTurnDiff>> {
+) -> Result<(Option<PathBuf>, Vec<Capture>)> {
     let session = &record.id;
     let repo = super::worktree_root(&record.cwd).ok().or_else(|| {
         record
@@ -634,6 +633,55 @@ pub fn session_turn_diffs(
     snapshots.sort_unstable_by_key(|capture| std::cmp::Reverse(capture.sequence));
     snapshots.truncate(RETAIN);
     snapshots.reverse();
+    Ok((repo, snapshots))
+}
+
+/// Ends at the newest nonempty interval, using the same observations as the
+/// turn cards. No transcript join or line counts are needed for proof receipts.
+pub(crate) fn latest_edit(
+    store: &SqliteStore,
+    record: &loopflow_storage::session::LfSession,
+    after: OffsetDateTime,
+) -> Result<Option<OffsetDateTime>> {
+    let (repo, snapshots) = checkout_captures(store, record)?;
+    let Some(repo) = repo else { return Ok(None) };
+    for (before, end) in pairs(&snapshots).into_iter().rev() {
+        if end.sequence <= after.unix_timestamp_nanos() {
+            break;
+        }
+        if before.record.missed_reason.is_some() || end.record.missed_reason.is_some() {
+            continue;
+        }
+        let mut args = vec![
+            "diff",
+            "--quiet",
+            "--no-ext-diff",
+            "--no-textconv",
+            &before.oid,
+            &end.oid,
+            "--",
+            ".",
+        ];
+        args.extend(NON_SOURCE_PATHSPECS);
+        let output = run_git(&repo, &args)?;
+        if output.status.code() == Some(1) {
+            return Ok(Some(OffsetDateTime::from_unix_timestamp_nanos(
+                end.sequence,
+            )?));
+        }
+        successful_output(&args, output)?;
+    }
+    Ok(None)
+}
+
+/// Read at most 64 captures, with the join bounded by the transcript page
+/// limit. Missing transcript evidence leaves the interval in time order.
+pub fn session_turn_diffs(
+    store: &SqliteStore,
+    record: &loopflow_storage::session::LfSession,
+) -> Result<Vec<SessionTurnDiff>> {
+    let session = &record.id;
+    let (repo, snapshots) = checkout_captures(store, record)?;
     let mut intervals = intervals(repo.as_deref(), &snapshots)?;
     if intervals.is_empty() {
         return Ok(Vec::new());

@@ -18,8 +18,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Revision 26 combines typed Run stops and usage with Session model switching.
-pub const REVISION: u32 = 26;
-pub const MIN_REVISION: u32 = 26;
+pub const REVISION: u32 = 27;
+pub const MIN_REVISION: u32 = 27;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);

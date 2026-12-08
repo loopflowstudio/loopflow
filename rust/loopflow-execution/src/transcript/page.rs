@@ -12,8 +12,8 @@ use loopflow_harness::HarnessKind;
 use loopflow_model::contract::{
     ProviderTimestamp, SessionTranscriptPage, TranscriptContent, TranscriptConversation,
     TranscriptItemChunk, TranscriptItemContent, TranscriptRetention, TranscriptRetentionPolicy,
-    TranscriptSession, TranscriptTurn, TranscriptTurnFact, TranscriptTurnState, TranscriptWindow,
-    UnixSeconds,
+    TranscriptSession, TranscriptTurn, TranscriptTurnFact, TranscriptTurnProvenance,
+    TranscriptTurnState, TranscriptWindow, UnixSeconds,
 };
 use loopflow_model::id::AgentSessionId;
 use loopflow_storage::session::LfSession;
@@ -260,6 +260,17 @@ impl<'a> Session<'a> {
                     mut window,
                     mut turns,
                 } = page;
+                if !self.record.interactive && window.older.is_none() && previous.is_none() {
+                    if let Some(turn) = turns.first_mut().filter(|turn| turn.key.is_some()) {
+                        match self.retry_provenance() {
+                            Ok(Some(provenance)) => turn.provenance = Some(provenance),
+                            Ok(None) => {}
+                            Err(error) => {
+                                tracing::warn!(%error, session=%self.record.id, "could not read turn retry provenance")
+                            }
+                        }
+                    }
+                }
                 let retention = conversation.retention(window.last_written_at.map(|at| at.0));
                 window.source_gen = conversation.source_gen(&window.source_gen, epoch);
                 conversation.wrap(&mut window.older, epoch);
@@ -340,6 +351,40 @@ impl<'a> Session<'a> {
             }
         }
         Ok(())
+    }
+
+    fn retry_provenance(&self) -> Result<Option<TranscriptTurnProvenance>> {
+        let Some((run_id, step_id)) = self.store.session_run_step(&self.record.id)? else {
+            return Ok(None);
+        };
+        let Some(run) = self.store.run(&run_id)? else {
+            return Ok(None);
+        };
+        Ok(run.steps.windows(2).find_map(|pair| {
+            let [previous, current] = pair else {
+                return None;
+            };
+            if current.id != step_id
+                || current.node.is_none()
+                || current.node != previous.node
+                || previous.stop.is_some()
+                || !previous.ended
+            {
+                return None;
+            }
+            let reason = match previous.exit_code {
+                Some(0) => return None,
+                Some(code) => previous
+                    .error
+                    .clone()
+                    .unwrap_or_else(|| format!("Process exited with status {code}")),
+                None => previous.error.clone()?,
+            };
+            Some(TranscriptTurnProvenance::Retried {
+                step: label(self.record.skill.as_deref().unwrap_or("Step")),
+                reason: label(&reason),
+            })
+        }))
     }
 }
 

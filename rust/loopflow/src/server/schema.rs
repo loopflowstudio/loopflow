@@ -138,6 +138,7 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_continuity.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_live_tail.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_turn_diffs.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_proof.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_switch.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_draft_set.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_draft_claim.json"),
@@ -171,6 +172,11 @@ const RESPONSES: &[(&str, &str, &str)] = &[
         "session_turn_diffs_answer",
         "session.turn_diffs",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_turn_diffs_answer.json"),
+    ),
+    (
+        "work_proof_answer",
+        "work.proof",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_proof_answer.json"),
     ),
     (
         "session_live_tail_answer",
@@ -683,6 +689,23 @@ mod tests {
         let mut missing = fixture["result"][1].clone();
         missing.as_object_mut().unwrap().remove("after_oid");
         assert!(serde_json::from_value::<SessionTurnDiff>(missing).is_err());
+    }
+
+    #[test]
+    fn work_proof_round_trips_partial_receipts() {
+        use loopflow_model::contract::{ProofOutcome, WorkProof};
+
+        let fixture = fixtures().remove("work_proof_answer").unwrap();
+        let proof: WorkProof = serde_json::from_value(fixture["result"].clone()).unwrap();
+        assert_eq!(serde_json::to_value(&proof).unwrap(), fixture["result"]);
+        assert!(proof.receipts[0].stale_after_edits);
+        assert_eq!(proof.receipts[1].outcome, ProofOutcome::Unknown);
+        let mut missing = fixture["result"].clone();
+        missing["receipts"][1]
+            .as_object_mut()
+            .unwrap()
+            .remove("duration_ms");
+        assert!(serde_json::from_value::<WorkProof>(missing).is_err());
     }
 
     #[test]

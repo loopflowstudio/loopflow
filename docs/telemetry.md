@@ -219,11 +219,14 @@ required-nullable `subject`, and required-nullable `duration_ms`:
   with `--work <TASK>`, live subscriptions follow Task moves and emit an
   `unavailable` frame naming the Machine while it is offline.
 - **Partial turns, provenance, and records.** If the opening of a turn is on an
-  earlier page, its `key`, `started_at`, and `usage` are null. Each turn carries
+  earlier page, its `key`, `started_at`, `usage`, and `provenance` are null.
+  Each turn carries
   required-nullable `provenance` (`{"kind": "retried", "step": "…", "reason": "…"}`
   for a retry after a step failure, `{"kind": "continued"}` for an automatic
   continuation, or `null` for an ordinary turn; replaces `continuation`). A
-  JSONL record larger than 16 MiB appears as `omitted_record`.
+  headless Session's first turn carries retry provenance when the preceding
+  step failed at the same node in the same Run. A JSONL record larger than
+  16 MiB appears as `omitted_record`.
 - **Turn-boundary checkout snapshots.** For interactive and headless Sessions
   across `claude`, `codex`, `opencode`, `pi`, and `agy`, Loopflow captures
   non-destructive checkout snapshots at turn start and end under local hidden

@@ -96,6 +96,10 @@ pub(super) fn normalize<'a>(rows: impl Iterator<Item = Row<'a>>, mut turns: Turn
                     // `created_at` is when inference began, not when the tool
                     // started, and Antigravity records no per-tool duration.
                     ToolTiming::Measured(None),
+                    text("content")
+                        .split_once(".\n\nCommand output:")
+                        .and_then(|(head, _)| head.strip_prefix("Command exited with code "))
+                        .and_then(|code| code.parse().ok()),
                 );
             }
             None => {}

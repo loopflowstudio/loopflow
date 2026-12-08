@@ -5,8 +5,8 @@ import Foundation
 /// carriers add no Work authority.
 public enum ServerProtocol {
     /// Combines typed Run stops and usage with Session model switching.
-    public static let revision = 26
-    public static let minRevision = 26
+    public static let revision = 27
+    public static let minRevision = 27
     static func compatibleRevision(_ revision: Int, minimum: Int) throws -> Int {
         let selected = min(Self.revision, revision)
         guard selected >= minRevision, selected >= minimum else {

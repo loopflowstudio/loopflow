@@ -54,7 +54,7 @@
               "ended_at": null,
               "model": null,
               "usage": null,
-              "continuation": false,
+              "provenance": null,
               "items": [
                 {
                   "key": {
@@ -114,7 +114,8 @@
                       "more": null
                     },
                     "effect": "runs",
-                    "duration_ms": null
+                    "duration_ms": null,
+                    "exit_code": null
                   }
                 }
               ]
@@ -136,7 +137,7 @@
                 "output_tokens": 1100,
                 "cost_usd": null
               },
-              "continuation": false,
+              "provenance": {"kind": "retried", "step": "implement", "reason": "Process exited with status 1"},
               "items": [
                 {
                   "key": {
@@ -194,7 +195,8 @@
                       "more": "v1:chunk"
                     },
                     "effect": "runs",
-                    "duration_ms": 420
+                    "duration_ms": 420,
+                    "exit_code": null
                   }
                 },
                 {
@@ -213,7 +215,8 @@
                     "input": {"text": "{\"url\":\"https://example.com/retry\"}", "total_bytes": 35, "more": null},
                     "output": null,
                     "effect": "reads",
-                    "duration_ms": null
+                    "duration_ms": null,
+                    "exit_code": null
                   }
                 }
               ]

@@ -893,6 +893,7 @@ impl Start {
                     | Read::SessionTranscript { .. }
                     | Read::SessionTranscriptChunk { .. }
                     | Read::SessionTurnDiffs { .. }
+                    | Read::WorkProof { .. }
                     | Read::SessionContinuity { .. }
                     | Read::SessionLiveTail { .. }
                     | Read::SteerGet { .. }

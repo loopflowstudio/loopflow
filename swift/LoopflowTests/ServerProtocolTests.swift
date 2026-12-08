@@ -104,6 +104,22 @@ struct ServerProtocolTests {
                 == value("session_turn_diffs_answer")["result"])
     }
 
+    @Test func workProofRequestsAndPartialReceiptsMatchTheWire() throws {
+        let read = ServedRead.workProof(work: "LOO-12")
+        #expect(try encoded(.request(id: "proof-1", operation: .read(read), select: nil, requestID: nil))
+                == value("work_proof"))
+        guard case .response("proof-1", _, let result, _) = try message("work_proof_answer") else {
+            Issue.record("Missing proof response")
+            return
+        }
+        let proof = try result.decode(WorkProof.self)
+        #expect(proof.availability == .unavailable(reason: "Session session_02: missing at claude"))
+        #expect(proof.receipts.map(\.outcome) == [.passed, .unknown])
+        #expect(proof.receipts.map(\.staleAfterEdits) == [true, false])
+        #expect(try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(proof))
+                == value("work_proof_answer")["result"])
+    }
+
     @Test func sessionContinuityRequestsAndAnswersMatchTheWire() throws {
         let session = "session_00000000000000000000000000000001"
         let mac = ContinuitySeat(id: "seat_mac_1", device: "Mac")

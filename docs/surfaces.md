@@ -233,13 +233,14 @@ Open a repository window for the Task workspace and Dashboards.
 - **Proof-of-work receipts in Changes:** the top of **Changes** (inside the
   scroll stream, collapsible to one summary line) lists recent verification
   commands observed across the Work's Sessions (such as `cargo test`,
-  `swift test`, `pytest`, or `ruff`). Each receipt shows the exact command as
-  run—never a generic "tests pass"—its outcome (`passed`, `failed`, `running`,
-  or `unknown`; piped commands stay `unknown` because the exit code belongs to
-  the pipe), duration, and time. If checkout edits land after a passing check,
-  the receipt is marked **Stale — edited since**. When no verification command
-  has run, the strip reads **No verification commands recorded**; an unreadable
-  transcript names why beside any partial receipts.
+  `swift test`, `pytest`, or `ruff`). Each receipt shows the command as run,
+  up to 240 characters, with its outcome, duration, and time. A command
+  without recorded exit evidence can show **Running** while it is live.
+  Pipelines show **Unknown** because the exit code belongs to the pipeline.
+  If a checkout interval with changes ends after a passing check, the receipt
+  is marked **Stale — edited since**. With no recorded checks, the strip reads
+  **No verification commands recorded**. An unreadable transcript names why
+  beside any partial receipts.
 - **Dashboards:** saved side-by-side grids of Tasks selected by query. Each
   tile is headed by the Task's sidebar row, with the sentence saying where its
   workflow stands.

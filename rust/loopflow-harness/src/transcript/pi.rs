@@ -93,6 +93,7 @@ pub(super) fn normalize<'a>(rows: impl Iterator<Item = Row<'a>>, mut turns: Turn
                 message["durationMs"]
                     .as_u64()
                     .map_or(ToolTiming::Rows, |ms| ToolTiming::Measured(Some(ms))),
+                message["details"]["exitCode"].as_i64(),
             ),
             _ => {}
         }

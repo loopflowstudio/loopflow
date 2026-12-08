@@ -34,6 +34,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case sessionTranscript(id: String, task: String?, before: String?, machine: String? = nil)
     case sessionTranscriptChunk(id: String, task: String?, more: String, machine: String? = nil)
     case sessionTurnDiffs(session: String, task: String?, machine: String? = nil)
+    case workProof(work: String)
     case sessionContinuity(session: String, task: String?, machine: String? = nil)
     case sessionLiveTail(session: String, task: String?, machine: String? = nil)
     case steerGet(steer: String, task: String?, machine: String? = nil)
@@ -144,7 +145,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .taskFiles(let issue, let path, let cursor, let showIgnored):
             return ["task", "files", issue, path, "--json"] + argument("--cursor", cursor)
                 + (showIgnored ? ["--show-ignored"] : [])
-        case .waveList, .wavePlan, .waveGraph, .steerGet, .sessionContinuity, .sessionTurnDiffs, .sessionLiveTail, .harnessCatalog:
+        case .waveList, .wavePlan, .waveGraph, .steerGet, .sessionContinuity, .sessionTurnDiffs, .sessionLiveTail, .harnessCatalog, .workProof:
             return nil
         case .machineSelf:
             return ["machine", "self", "--json"]
@@ -225,6 +226,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             TaggedFields("session.transcript.chunk", ["session": id, "work": task, "machine": machine, "more": more])
         case .sessionTurnDiffs(let session, let task, let machine):
             TaggedFields("session.turn_diffs", ["session": session, "work": task, "machine": machine])
+        case .workProof(let work): TaggedFields("work.proof", ["work": work])
         case .sessionContinuity(let session, let task, let machine):
             TaggedFields("session.continuity", ["session": session, "work": task, "machine": machine])
         case .sessionLiveTail(let session, let task, let machine):
@@ -979,6 +981,10 @@ public struct RegistryQuery: Sendable {
 
     public func sessionTurnDiffs(session: String, task: String?, machine: String? = nil) async throws -> [SessionTurnDiff] {
         try await serve(.sessionTurnDiffs(session: session, task: task, machine: machine)).decode([SessionTurnDiff].self)
+    }
+
+    public func workProof(work: String) async throws -> WorkProof {
+        try await serve(.workProof(work: work)).decode(WorkProof.self)
     }
 
     /// Replacement tail pages as `SubscriptionFrame<SessionTranscriptPage>` lines.

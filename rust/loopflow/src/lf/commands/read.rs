@@ -143,6 +143,10 @@ pub enum Read {
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<MachineId>,
     },
+    /// Recent verification receipts recorded on the Work's Machine.
+    #[serde(rename = "work.proof")]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::WorkProof>()))]
+    WorkProof { work: String },
     /// The held draft's metadata and last reading handoff. Never draft text.
     #[serde(rename = "session.continuity")]
     #[schemars(extend("x-result" = generator.subschema_for::<SessionContinuity>()))]
@@ -565,6 +569,7 @@ impl Read {
             | Self::UsageReport { .. }
             | Self::SessionContinuity { .. }
             | Self::SessionTurnDiffs { .. }
+            | Self::WorkProof { .. }
             | Self::SessionLiveTail { .. } => return None,
             Self::SessionHistoryGet { id } => words(&["session", "history", "show", id]),
             Self::SessionTranscript {
@@ -1068,7 +1073,8 @@ impl Read {
 
     pub(crate) fn workspace_task_mut(&mut self) -> Option<&mut String> {
         match self {
-            Self::TaskGet { issue, .. }
+            Self::WorkProof { work: issue }
+            | Self::TaskGet { issue, .. }
             | Self::TaskDetail { issue, .. }
             | Self::TaskRuns { task: issue, .. }
             | Self::SessionList {
@@ -1189,6 +1195,22 @@ impl Read {
                     .session(session.as_str())?
                     .ok_or_else(missing)?;
                 value(&turn_snapshots::session_turn_diffs(&store.sqlite, &record)?)
+            }
+            Self::WorkProof { work } => {
+                use loopflow_execution::{store, transcript::proof};
+                let missing = || {
+                    not_found(
+                        format!("Work {work} was not found"),
+                        serde_json::json!({"id": work}),
+                    )
+                };
+                let store = store::read_existing_registry()?.ok_or_else(missing)?;
+                let _snapshot = store.sqlite.read_snapshot()?;
+                let work = store
+                    .sqlite
+                    .resolve_task_id(work, None)?
+                    .ok_or_else(missing)?;
+                value(&proof::work_proof(&store.sqlite, &work)?)
             }
             Self::SessionContinuity { session, .. } => {
                 let hosted = hosted
@@ -1546,6 +1568,7 @@ impl Read {
             | Self::SessionTranscriptChunk { .. }
             | Self::SessionContinuity { .. }
             | Self::SessionTurnDiffs { .. }
+            | Self::WorkProof { .. }
             | Self::SessionLiveTail { .. }
             | Self::SteerGet { .. }
             | Self::CreationGet { .. }

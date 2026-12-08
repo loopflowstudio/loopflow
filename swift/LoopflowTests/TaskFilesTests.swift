@@ -438,12 +438,13 @@ struct TaskFilesTests {
     @Test func jumpingIntoAnotherLongFileScrollsToTheMarkedLine() async throws {
         let (window, container) = try hostCodeReader(TaskCodeReader(path: "short.rs", text: "fn main() {}\n", ready: {}))
         defer { window.contentView = nil; window.close() }
-        let hosting = try #require(window.contentView as? NSHostingView<TaskCodeReader>)
+        let hosting = try #require(window.contentView as? NSHostingView<AnyView>)
         let long = (1...3000).map { "let line\($0) = \($0);" }.joined(separator: "\n")
         let visit = FileVisit(line: 2500, showsSource: true, highlight: .lines(2500...2500))
 
         // The new file mounts and scrolls in the same update, before TextKit's own viewport pass.
-        hosting.rootView = TaskCodeReader(path: "long.rs", text: long, location: visit, ready: {})
+        let reader = TaskCodeReader(path: "long.rs", text: long, location: visit, ready: {})
+        hosting.rootView = AnyView(reader.environment(\.typographyScale, TypographyScale()))
         _ = window.measureFrame {}
 
         let clip = container.scrollView.contentView.bounds

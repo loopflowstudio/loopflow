@@ -39,6 +39,7 @@ from benchmarks.server_idle import (  # noqa: E402
 )
 from desktop_performance import (  # noqa: E402
     BUILD_COMMAND,
+    OPTIMIZED_FLAGS,
     REPO,
     _backup_database,
     _native_command,
@@ -57,6 +58,10 @@ WRITE_SECONDS = 10
 PERSONAL_ROOT = "6a270ff8-8482-5c54-9ba6-23d2786d9769"
 NATIVE_METRICS = {
     "cached_tree_draw": ("ms", "cache decode through first AppKit layout/draw"),
+    "cached_snapshot_decode": ("ms", "read and decode the Atlas snapshot"),
+    "cached_store_projection": ("ms", "build the tree projection and load Desktop preferences"),
+    "cached_window_setup": ("ms", "create the AppKit window and terminal deck"),
+    "cached_first_layout": ("ms", "mount, lay out and draw Atlas"),
     "work_page_switch_draw": ("ms", "All Work to Work Page layout/draw, no PTY load"),
     "streaming_work_switch_draw": ("ms", f"sidebar action with {PTY_STREAMS} mounted PTYs"),
     "open_echo_draw": ("ms", "optimistic Open action and AppKit layout/draw"),
@@ -67,7 +72,9 @@ NATIVE_METRICS = {
     "checkpoint_ack": ("ms", "Checkpoint action through accepted server receipt"),
     "outliner_scroll_draw": ("ms", "one viewport scroll and AppKit layout/draw"),
     "outliner_filter_draw": ("ms", "focused filter edit and AppKit layout/draw"),
+    "chat_to_tui_action": ("ms", "Chat to TUI shortcut dispatch before layout"),
     "chat_to_tui_draw": ("ms", "Chat to TUI shortcut and AppKit layout/draw"),
+    "tui_to_chat_action": ("ms", "TUI to Chat shortcut dispatch before layout"),
     "tui_to_chat_draw": ("ms", "TUI to Chat shortcut and AppKit layout/draw"),
     "toggle_pty_resizes": ("calls", "Ghostty size calls across both toggles at steady geometry"),
     "first_compositor_capture": ("ms", "cache decode through WindowServer capture, upper bound"),
@@ -594,6 +601,7 @@ def _measure_native(
                     "AtlasLatencyMeasurement",
                     env,
                     directory,
+                    optimized=True,
                     transport=endpoint.parent,
                     atomic_temp_prefix=atomic_temp_prefix,
                 )
@@ -881,7 +889,9 @@ def main() -> int:
     try:
         build = subprocess.check_output([binary, "--version"], text=True, timeout=10).strip()
         if args.native:
-            subprocess.run(BUILD_COMMAND, cwd=REPO, check=True, stdin=subprocess.DEVNULL)
+            subprocess.run(
+                BUILD_COMMAND + OPTIMIZED_FLAGS, cwd=REPO, check=True, stdin=subprocess.DEVNULL
+            )
         violations = asyncio.run(_run(binary, args, samples, facts))
     except (
         OSError,
@@ -899,6 +909,8 @@ def main() -> int:
         f"Atlas latency · {datetime.now(timezone.utc).isoformat(timespec='seconds')} · "
         f"{build} · {args.runs} trials · {args.rtt_ms:g} ms RTT"
     )
+    if args.native:
+        context += " · Swift release"
     notes = [*violations, *(f"{name}: {value}" for name, value in facts.items())]
     for name, (unit, _) in NATIVE_METRICS.items():
         if not any(metric.startswith(f"{name}_") for metric in samples):

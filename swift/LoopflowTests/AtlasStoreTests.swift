@@ -458,7 +458,7 @@ struct AtlasStoreTests {
             for id in snapshot.machines.keys { await fixture.disconnect(id) }
             group.cancelAll()
         }
-        #expect(AtlasSnapshotCache(directory: directory).load() == snapshot)
+        #expect(AtlasSnapshotCache.load(from: directory) == snapshot)
         let callCount = await fixture.callCount
         let relaunched = AtlasStore(transport: fixture, directory: directory)
         #expect(relaunched.preferences == store.preferences)
@@ -470,9 +470,9 @@ struct AtlasStoreTests {
         let fixture = try AtlasFixtureTransport()
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
-        let cache = AtlasSnapshotCache(directory: directory)
+        let cacheURL = AtlasSnapshotCache.url(in: directory)
         let preferences = DesktopPreferencesStore(directory: directory)
-        try Data("broken".utf8).write(to: cache.url)
+        try Data("broken".utf8).write(to: cacheURL)
         try Data("broken".utf8).write(to: preferences.url)
 
         let store = AtlasStore(transport: fixture, directory: directory)
@@ -483,7 +483,7 @@ struct AtlasStoreTests {
         #expect(!store.preferences.sidebarCollapsed)
         #expect(store.preferences.sidebarFilter == .init())
         #expect(store.preferences.collapsedWork.isEmpty)
-        #expect(!FileManager.default.fileExists(atPath: cache.url.path))
+        #expect(!FileManager.default.fileExists(atPath: cacheURL.path))
         #expect(!FileManager.default.fileExists(atPath: preferences.url.path))
     }
 
@@ -496,7 +496,7 @@ struct AtlasStoreTests {
 
 func seedAtlasCache(_ snapshot: AtlasSnapshotCache.Snapshot, in directory: URL) throws {
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    try JSONEncoder().encode(snapshot).write(to: AtlasSnapshotCache(directory: directory).url)
+    try JSONEncoder().encode(snapshot).write(to: AtlasSnapshotCache.url(in: directory))
 }
 
 /// Wait for the same observable change as the view. Test-level limits bound

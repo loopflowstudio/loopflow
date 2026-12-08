@@ -1338,9 +1338,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
         ghostty_surface_set_content_scale(surface, scale, scale)
     }
 
-    #if DEBUG
     private(set) var surfaceResizeCount = 0
-    #endif
 
     private func updateSurfaceSize() {
         guard let surface else { return }
@@ -1353,9 +1351,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
         // A resize reaches the PTY as SIGWINCH; an unchanged size must not.
         if let applied = appliedSize, applied.surface == surface, applied.width == width, applied.height == height { return }
         appliedSize = (surface, width, height)
-        #if DEBUG
         surfaceResizeCount += 1
-        #endif
         ghostty_surface_set_size(surface, width, height)
     }
 

@@ -65,7 +65,8 @@ def test_native_atlas_trials_keep_route_samples_and_incomplete_observations(tmp_
     tried = []
     prefixes = []
 
-    def command(_filter, _env, _output, *, transport, atomic_temp_prefix):
+    def command(_filter, _env, _output, *, optimized, transport, atomic_temp_prefix):
+        assert optimized
         assert transport == tmp_path
         prefixes.append(atomic_temp_prefix)
         return ["test-helper"]

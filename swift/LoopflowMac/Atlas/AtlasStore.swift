@@ -64,11 +64,17 @@ final class AtlasStore {
         }
     }
 
-    init(transport: any AtlasTransport, directory: URL = WorkCache.homeDirectory,
+    convenience init(transport: any AtlasTransport, directory: URL = WorkCache.homeDirectory,
+                     attentionNotifications: AttentionNotificationService? = nil) {
+        self.init(transport: transport, directory: directory, snapshot: AtlasSnapshotCache.load(from: directory),
+                  attentionNotifications: attentionNotifications)
+    }
+
+    init(transport: any AtlasTransport, directory: URL, snapshot: AtlasSnapshotCache.Snapshot?,
          attentionNotifications: AttentionNotificationService? = nil) {
         self.transport = transport
         self.attentionNotifications = attentionNotifications
-        cache = AtlasSnapshotCache(directory: directory)
+        cache = AtlasSnapshotCache(directory: directory, snapshot: snapshot)
         preferencesStore = DesktopPreferencesStore(directory: directory)
         imageDirectory = directory.appending(path: "atlas-drops", directoryHint: .isDirectory)
         let savedPreferences = preferencesStore.load()
@@ -76,7 +82,6 @@ final class AtlasStore {
         visitFocus = savedPreferences.visits.current.focus
         scrollOffsetY = savedPreferences.visits.current.scrollOffsetY
 
-        let snapshot = cache.load()
         let cachedMachines = snapshot?.machines ?? [:]
         workList = snapshot?.work
         publishedWorkTree = snapshot?.work != nil
@@ -84,7 +89,7 @@ final class AtlasStore {
         projection = AtlasTreeProjection(works: snapshot?.work?.works ?? [], machines: cachedMachines)
     }
 
-    /// The view owns this task. Cache publication has already happened in init.
+    /// Cache publication has already happened in init.
     func observe() async {
         await withTaskGroup(of: Void.self) { group in
             group.addTask { await self.observeWorkTreeScope() }

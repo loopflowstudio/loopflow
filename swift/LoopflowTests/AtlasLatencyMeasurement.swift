@@ -57,14 +57,18 @@ struct AtlasLatencyMeasurement {
             Issue.record("Unexpected Atlas subprocess")
             throw CancellationError()
         }
-        let snapshot = AtlasSnapshotCache(directory: directory)
-        let seeded = try #require(cacheModified(at: snapshot.url))
+        let cacheURL = AtlasSnapshotCache.url(in: directory)
+        let seeded = try #require(cacheModified(at: cacheURL))
         let started = ProcessInfo.processInfo.systemUptime
-        let store = AtlasStore(transport: transport, directory: directory)
+        let snapshot = AtlasSnapshotCache.load(from: directory)
+        let decoded = ProcessInfo.processInfo.systemUptime
+        let store = AtlasStore(transport: transport, directory: directory, snapshot: snapshot)
+        let projected = ProcessInfo.processInfo.systemUptime
         let deck = AtlasTerminalDeckStore()
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1150, height: 740),
                               styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
+        let windowCreated = ProcessInfo.processInfo.systemUptime
         defer { window.contentView = nil; window.close() }
         let cached = store.projection.entries(.all).count
         try #require(cached == trial.cachedWorks && cached > 0)
@@ -73,10 +77,16 @@ struct AtlasLatencyMeasurement {
                 .transaction { $0.disablesAnimations = true })
             window.orderFront(nil)
         }
-        let firstDraw = (ProcessInfo.processInfo.systemUptime - started) * 1000
+        let drawn = ProcessInfo.processInfo.systemUptime
         try #require(window.contentView?.tallestScrollView?.documentView != nil)
         try #require(connections.withLock { $0 } == 0)
-        result.measurements["cached_tree_draw"] = firstDraw
+        result.measurements["cached_snapshot_decode"] = (decoded - started) * 1000
+        result.measurements["cached_store_projection"] = (projected - decoded) * 1000
+        result.measurements["cached_window_setup"] = (windowCreated - projected) * 1000
+        result.measurements["cached_first_layout"] = (drawn - windowCreated) * 1000
+        result.measurements["cached_tree_draw"] = (drawn - started) * 1000
+        let observation = Task { await store.observe() }
+        defer { observation.cancel() }
         if let captured = await InteractionFrame.capture(window: window) {
             result.measurements["first_compositor_capture"] = (captured - started) * 1000
         }
@@ -104,7 +114,7 @@ struct AtlasLatencyMeasurement {
                 let saved = DesktopPreferencesStore(directory: directory).load().visits.current
                 try #require(saved.canvas == .page(.work(trial.work)))
                 try await wait(for: "persisted Atlas cache") {
-                    cacheModified(at: snapshot.url).map { $0 > seeded } == true
+                    cacheModified(at: cacheURL).map { $0 > seeded } == true
                 }
                 _ = window.measureFrame { store.show(.allWork) }
                 let target = AtlasCanvas.page(.work(trial.work))
@@ -136,7 +146,9 @@ struct AtlasLatencyMeasurement {
             windowNumber: window.windowNumber, context: nil, characters: "k",
             charactersIgnoringModifiers: "k", isARepeat: false, keyCode: 40))
         window.makeKey()
-        try #require(window.performKeyEquivalent(with: search))
+        // Route the event through the same coordinator as the app's local
+        // monitor without depending on the sandboxed helper being active.
+        try #require(AtlasKeyMonitor(store: store).makeCoordinator().handle(search, in: window))
         try await wait(for: "focused Atlas filter") { window.firstResponder is NSTextView }
         let editor = try #require(window.firstResponder as? NSTextView)
         let height = document.frame.height
@@ -316,24 +328,26 @@ struct AtlasLatencyMeasurement {
             return terminal.window === window && terminalViewport(terminal).contains("atlas-output-")
         }
         let size = terminal.frame.size
-        #if DEBUG
         let resizes = terminal.surfaceResizeCount
-        #endif
         let keyEvent = try terminalKeyEvent("G", 5, [.command, .shift], windowNumber: window.windowNumber)
-        for (mode, metric) in [(SessionChatStateStore.Mode.chat, "tui_to_chat_draw"), (.tui, "chat_to_tui_draw")] {
+        for (mode, metric) in [(SessionChatStateStore.Mode.chat, "tui_to_chat"), (.tui, "chat_to_tui")] {
             var handled = false
-            let elapsed = window.measureFrame { handled = monitor.handle(keyEvent, in: window) }
+            var action = 0.0
+            let elapsed = window.measureFrame {
+                let started = ProcessInfo.processInfo.systemUptime
+                handled = monitor.handle(keyEvent, in: window)
+                action = (ProcessInfo.processInfo.systemUptime - started) * 1000
+            }
             try #require(handled)
             try #require(sessions.sessionMode(transcriptKey, in: pane) == mode)
             try #require((terminal.window === window) == (mode == .tui))
             try #require(terminal.surface == surface)
             try #require(terminal.frame.size == size)
-            result.measurements[metric] = elapsed
+            result.measurements["\(metric)_action"] = action
+            result.measurements["\(metric)_draw"] = elapsed
         }
-        #if DEBUG
         try #require(terminal.surfaceResizeCount == resizes, "toggling at unchanged geometry must not resize the PTY")
         result.measurements["toggle_pty_resizes"] = Double(terminal.surfaceResizeCount - resizes)
-        #endif
     }
     #endif
 

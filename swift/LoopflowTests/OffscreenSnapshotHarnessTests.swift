@@ -280,12 +280,19 @@ struct OffscreenSnapshotHarnessTests {
 
             let focused = try session()
             let unfocused = try session()
-            let tuiWorkspace = workspace(.split(.vertical, first: .leaf(state(focused)),
-                                                second: .leaf(state(unfocused)), ratio: 0.5))
+            let focusedPane = state(focused)
+            let unfocusedPane = state(unfocused)
+            let tuiWorkspace = workspace(.split(.vertical, first: .leaf(focusedPane),
+                                                second: .leaf(unfocusedPane), ratio: 0.5))
             let tuiSessions = tuiWorkspace.sessionStore(repoPath: checkout, query: query)
             tuiSessions.reconcile([focused, unfocused])
             tuiSessions.adoptPreparation(focused)
             tuiSessions.adoptPreparation(unfocused)
+            // The offscreen render samples the dock before SwiftUI's view task runs.
+            for pane in [focusedPane, unfocusedPane] {
+                let key = try #require(SessionTranscriptKey(pane: pane, workspace: tuiWorkspace))
+                await SessionTranscriptRegistry.shared.open(key, in: tuiSessions)
+            }
             tui = view(tuiWorkspace, tuiSessions)
         }
 

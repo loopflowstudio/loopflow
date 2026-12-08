@@ -286,6 +286,15 @@
       "keys": []
     },
     {
+      "name": "use-selection-for-find",
+      "title": "Use Selection for Find",
+      "scope": "window",
+      "arguments": [],
+      "keys": [
+        "⌘E"
+      ]
+    },
+    {
       "name": "run",
       "title": "New Terminal",
       "scope": "pane",

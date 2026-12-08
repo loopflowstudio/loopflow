@@ -106,7 +106,10 @@ struct SessionChatViewTests {
         }
         let second = host(SessionChatView(model: model, actions: actions()))
         defer { second.contentView = nil }
-        try await settle(second, "exact detached Chat offset \(saved)") {
+        try await settle(second, "exact detached Chat offset \(saved)", showing: {
+            let restored = model.transcriptScroll.scrollView(in: second)
+            return "Restored origin: \(String(describing: restored?.contentView.bounds.origin.y))."
+        }) {
             guard let scroll = model.transcriptScroll.scrollView(in: second) else { return false }
             return abs(scroll.contentView.bounds.origin.y - originalClipOrigin) < 0.5
         }
@@ -1314,8 +1317,9 @@ struct SessionChatViewTests {
         return find(window.contentView)
     }
 
-    private func settle(_ window: NSWindow, _ description: String, until ready: () -> Bool) async throws {
-        try await eventually(description, timeout: .seconds(3)) {
+    private func settle(_ window: NSWindow, _ description: String, showing state: () -> String = { "" },
+                        until ready: () -> Bool) async throws {
+        try await eventually(description, timeout: .seconds(3), showing: state) {
             window.contentView?.layoutSubtreeIfNeeded()
             window.layoutIfNeeded()
             if let content = window.contentView,

@@ -214,10 +214,13 @@ struct SessionTranscriptStreamTests {
         defer { stream.suspend() }
         stream.model.draft = "Try the smaller diff"
         stream.resume()
-        try await peer.waitForMessages("subscribe")
+        try await peer.waitForMessages("subscribe", kind: "session.transcript")
         let items = [item(1, "latest")]
         try await peer.reading(try page(items: items, interactive: false))
-        try await eventually("running headless Chat", timeout: .seconds(2)) { stream.model.canSubmit }
+        try await eventually("running headless Chat", timeout: .seconds(2)) {
+            stream.isLive && stream.model.awaitingFirstLive == nil
+        }
+        #expect(stream.model.canSubmit)
         #expect(stream.model.session?.isHeadless == true)
         await stream.model.submit { body, requestID, delivery in
             try await stream.steer(body: body, requestID: requestID, delivery: delivery, directory: "/repo")

@@ -298,7 +298,10 @@ public struct SessionChatView: View {
     }
 
     private func timeline(hasOlder: Bool) -> some View {
-        ScrollView {
+        // A remounted lazy stack reports its visible rows after laying out its
+        // document. Wait for that before comparing its size to the saved one.
+        let target = model.chatViewport != nil && visible.isEmpty ? nil : model.continuityScrollTarget
+        return ScrollView {
             let commands = actions.commands()
             let copyShortcut = commands.first { $0.id == "chat-copy-turn" }?.keys
             let citeShortcut = commands.first { $0.id == "chat-cite" }?.keys
@@ -339,7 +342,7 @@ public struct SessionChatView: View {
             visible = Set($0)
         }
         .onChange(of: bottomVisibleKey) { _, key in model.lastVisibleKey = key }
-        .task(id: model.continuityScrollTarget) { [target = model.continuityScrollTarget] in
+        .task(id: target) {
             // The rule and its target are installed by the same view update.
             // Scroll after that update, not from its synchronous change callback.
             guard let target, !Task.isCancelled, target == model.continuityScrollTarget else { return }

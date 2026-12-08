@@ -93,6 +93,16 @@ fn at(directory: &Path, command: &[&str]) -> Vec<String> {
 #[serde(tag = "kind", deny_unknown_fields)]
 // Exhaustive on purpose: the equivalence test matches every variant.
 pub enum Read {
+    /// Models discovered by the Machine that runs the Session.
+    #[serde(rename = "harness.catalog")]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::HarnessCatalog>()))]
+    HarnessCatalog {
+        #[serde(deserialize_with = "Option::deserialize")]
+        work: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
+        refresh: bool,
+    },
     /// `lf session history show <id>`: one Session's history, as display text.
     #[serde(rename = "session.history.get")]
     #[schemars(extend("x-result" = generator.subschema_for::<String>()))]
@@ -535,7 +545,8 @@ impl Read {
     /// The equivalent CLI read where one exists, including `--json`.
     pub fn argv(&self) -> Option<Vec<String>> {
         Some(match self {
-            Self::WaveList
+            Self::HarnessCatalog { .. }
+            | Self::WaveList
             | Self::MachineStateGet { .. }
             | Self::WavePlan { .. }
             | Self::WaveGraph { .. }
@@ -913,8 +924,9 @@ impl Read {
         if let Self::MachinesState { status } = &self {
             return crate::server::machines::read_offline(status.as_deref());
         }
-        self.read_with(None, &|| false, |machine, sender, read| {
-            Connection::open_on(machine, sender, None)?.query(read)
+        self.read_with(None, &|| false, |machine, sender, read| match sender {
+            Some(sender) => Connection::open_on(machine, sender, None)?.query(read),
+            None => Connection::open_peer(machine, None)?.query(read),
         })
     }
 
@@ -922,16 +934,22 @@ impl Read {
         mut self,
         hosted: Option<&HostedSessions>,
         cancelled: &dyn Fn() -> bool,
-        query: impl FnOnce(&Machine, Sender, &Read) -> anyhow::Result<Response>,
+        query: impl FnOnce(&Machine, Option<Sender>, &Read) -> anyhow::Result<Response>,
     ) -> anyhow::Result<serde_json::Value> {
         // A status asks whichever Machine claims the Task and reads here
         // when that Machine cannot answer.
         if let Self::TaskStatus { directory, issue } = &self {
             return value(&super::waves::read_task_detail(directory, issue, true)?);
         }
+        if let Some(id) = self.take_machine() {
+            if let Some(peer) = super::work_route::explicit_peer(&id)? {
+                return Ok(query(&peer, None, &self)?.result);
+            }
+            return self.read_here_until(hosted, cancelled);
+        }
         if let Some(route) = self.peer_route()? {
             let (machine, sender) = self.address_peer(route.clone())?;
-            let mut result = query(&machine, sender, &self)?.result;
+            let mut result = query(&machine, Some(sender), &self)?.result;
             self.localize_peer_reading(&mut result, &machine, &route)?;
             return Ok(result);
         }
@@ -994,7 +1012,8 @@ impl Read {
 
     pub(crate) fn take_machine(&mut self) -> Option<MachineId> {
         match self {
-            Self::RunGet { machine, .. }
+            Self::HarnessCatalog { machine, .. }
+            | Self::RunGet { machine, .. }
             | Self::SessionTranscript { machine, .. }
             | Self::SessionTranscriptChunk { machine, .. }
             | Self::SessionContinuity { machine, .. }
@@ -1046,6 +1065,9 @@ impl Read {
                 work: Some(issue), ..
             }
             | Self::SessionContinuity {
+                work: Some(issue), ..
+            }
+            | Self::HarnessCatalog {
                 work: Some(issue), ..
             }
             | Self::SessionLiveTail {
@@ -1111,6 +1133,9 @@ impl Read {
         cancelled: &dyn Fn() -> bool,
     ) -> anyhow::Result<serde_json::Value> {
         match self {
+            Self::HarnessCatalog { refresh, .. } => {
+                value(&*loopflow_execution::observe::harness_catalog(*refresh))
+            }
             Self::SessionHistoryGet { id } => value(&super::history::render(
                 id,
                 false,
@@ -1483,7 +1508,8 @@ impl Read {
             | Self::WaveGraph { directory, .. }
             | Self::SkillList { directory, .. } => Some(directory),
             Self::ConfigScope { directory, .. } => directory.as_mut(),
-            Self::SessionHistoryGet { .. }
+            Self::HarnessCatalog { .. }
+            | Self::SessionHistoryGet { .. }
             | Self::SessionTranscript { .. }
             | Self::SessionTranscriptChunk { .. }
             | Self::SessionContinuity { .. }

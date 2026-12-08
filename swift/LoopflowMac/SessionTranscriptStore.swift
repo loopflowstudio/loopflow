@@ -109,6 +109,10 @@ extension SessionsStore {
 @MainActor
 @Observable
 final class SessionTranscriptStore {
+    enum Presentation {
+        case chat, terminal, covered
+    }
+
     let model: SessionChatModel
     private(set) var pagingFailure: String?
 
@@ -123,7 +127,7 @@ final class SessionTranscriptStore {
     @ObservationIgnored private var window = SessionTranscriptWindow()
     // SwiftUI can mount a replacement before dismantling the previous host
     // of the same Session, for example when zooming a pane.
-    @ObservationIgnored private var hosts: [UUID: Bool] = [:]
+    @ObservationIgnored private var hosts: [UUID: Presentation] = [:]
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var pendingTail: Tail?
 
@@ -169,26 +173,27 @@ final class SessionTranscriptStore {
     }
 
     private var mounted: Bool { !hosts.isEmpty }
-    private var drawable: Bool { hosts.values.contains(true) }
+    private var drawable: Bool { hosts.values.contains { $0 != .covered } }
+    private var showsChat: Bool { hosts.values.contains(.chat) }
 
-    func activate(_ host: UUID, visible: Bool = true) {
+    func activate(_ host: UUID, as presentation: Presentation = .chat) {
         let wasMounted = mounted
-        hosts[host] = visible
+        hosts[host] = presentation
         if !wasMounted {
             continuity.start()
             follow()
             delivery = SteerDeliverySubscriptions(model: model, query: query)
         }
-        if visible, let pendingTail {
+        if drawable, let pendingTail {
             self.pendingTail = nil
             project(pendingTail)
         }
-        liveTail.setVisible(drawable && !sleeping)
+        liveTail.setVisible(showsChat && !sleeping)
     }
 
     func deactivate(_ host: UUID) {
         guard hosts.removeValue(forKey: host) != nil else { return }
-        liveTail.setVisible(drawable && !sleeping)
+        liveTail.setVisible(showsChat && !sleeping)
         guard !mounted else { return }
         state?.flush()
         stopReading()
@@ -207,7 +212,7 @@ final class SessionTranscriptStore {
         failed("Waiting for a fresh transcript")
         continuity.start()
         follow()
-        liveTail.setVisible(drawable)
+        liveTail.setVisible(showsChat)
         delivery?.refresh()
     }
 

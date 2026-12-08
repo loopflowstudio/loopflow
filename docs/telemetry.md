@@ -148,7 +148,7 @@ running headless `implement` step looks like this:
 
 ```json
 {"session_id": "session_21fe…",
- "session": {"interactive": false, "title": "LOO-12 implement", "skill": "implement", "ended_at": null},
+ "session": {"interactive": false, "title": "LOO-12 implement", "skill": "implement", "ended_at": null, "harness": "claude", "model": "opus", "model_switch": null},
  "conversation": {
    "harness": "claude",
    "agent_session_id": "0199a213",
@@ -171,11 +171,17 @@ required-nullable `subject`, and required-nullable `duration_ms`:
 
 - **Session metadata.** `session` carries `interactive` (`false` for headless
   Graph steps and batches), `title`, required-nullable `skill` (for example
-  `"implement"`, or `null` when absent), and required-nullable `ended_at` (Unix
+  `"implement"`, or `null` when absent), required-nullable `ended_at` (Unix
   seconds of recorded Session completion, else the agent's recorded end, or
-  `null` before either is recorded). Headless Sessions with a recorded end no
-  longer accept direct steers. Without `--json`, the heading shows the title
-  and any distinct skill, marked **Headless** and, once ended, **Ended**.
+  `null` before either is recorded), and required-nullable `harness`, `model`,
+  and `model_switch` (`"live_model_switch"` when a running interactive process
+  exposes its model socket and has a recorded native thread, `"restart_required"`
+  when the running process must restart to change models, or `null` when the
+  Session is stopped or headless). For a stopped Session with a pending
+  switch, `harness` and `model` reflect the pending target. Headless Sessions
+  with a recorded end no longer accept direct steers. Without `--json`,
+  the heading shows the title and any distinct skill, marked **Headless** and,
+  once ended, **Ended**.
 - **Earlier pages.** Pass `conversation.window.older` to `--before` until it is
   `null`. At the start of a provider thread, the next page opens the preceding
   conversation.

@@ -1210,7 +1210,7 @@ mod tests {
     }
 
     #[test]
-    fn a_live_tail_build_cannot_negotiate_the_revision_24_wire_cut() {
+    fn an_earlier_server_cannot_negotiate_the_current_wire_cut() {
         let ServerMessage::Welcome(mut welcome) =
             serde_json::from_str(include_str!("../../tests/fixtures/dto/server/welcome.json"))
                 .unwrap()
@@ -1218,7 +1218,9 @@ mod tests {
             panic!("expected welcome");
         };
         super::require_compatible(&welcome).unwrap();
-        welcome.min_revision = 23;
+        welcome.revision = 25;
+        welcome.server_revision = 25;
+        welcome.min_revision = 25;
         let error = super::require_compatible(&welcome).unwrap_err();
         assert_eq!(
             error.downcast_ref::<super::Error>().unwrap().code,

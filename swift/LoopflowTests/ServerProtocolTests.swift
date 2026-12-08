@@ -12,6 +12,54 @@ struct ServerProtocolTests {
         try Data(contentsOf: fixtures.appendingPathComponent("\(name).json"))
     }
 
+    @Test func harnessCatalogAndSessionSwitchMatchTheWire() throws {
+        let read = ServedRead.harnessCatalog(task: nil, machine: nil, refresh: false)
+        let session = "session_00000000000000000000000000000001"
+        let change = ServerOperation.sessionSwitch(
+            session: session, task: nil, machine: nil, agent: "claude:sonnet", confirmRestart: true)
+        #expect(read.argv == nil)
+        #expect(try encoded(.request(id: "harness-catalog-1", operation: .read(read), select: nil, requestID: nil))
+                == value("harness_catalog"))
+        #expect(try encoded(.request(id: "session-switch-1", operation: change, select: nil, requestID: nil))
+                == value("session_switch"))
+        guard case .response(_, _, let catalogBody, _) = try message("harness_catalog_answer"),
+              case .response(_, _, let switchBody, _) = try message("session_switch_answer") else {
+            Issue.record("Missing switcher answers")
+            return
+        }
+        let catalog = try catalogBody.decode(HarnessCatalog.self)
+        let result = try switchBody.decode(SessionSwitchResult.self)
+        #expect(catalog.harnesses.map(\.harness) == ["claude", "codex", "agy", "opencode", "pi"])
+        #expect(catalog.harnesses.last?.modelSwitch == .liveModelSwitch)
+        #expect(result.outcome == .restarted)
+        #expect(result.model == "sonnet")
+        #expect(try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(catalog))
+                == JSONDecoder().decode(JSONValue.self, from: loadFixtureData("harness_models.json")))
+        #expect(try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(result))
+                == value("session_switch_answer")["result"])
+    }
+
+    @Test func harnessCatalogAndSessionSwitchRequireTheirStatusFields() throws {
+        let catalog = try value("harness_catalog_answer")["result"]["harnesses"]
+        guard case .array(let entries) = catalog,
+              case .object(var entry) = try #require(entries.first),
+              case .object(var switched) = try value("session_switch_answer")["result"] else {
+            Issue.record("Missing switcher fixtures")
+            return
+        }
+        entry.removeValue(forKey: "model_switch")
+        switched.removeValue(forKey: "outcome")
+        let encoder = JSONEncoder()
+        let catalogEntry = try encoder.encode(JSONValue.object(entry))
+        let switchResult = try encoder.encode(JSONValue.object(switched))
+        #expect(throws: DecodingError.self) {
+            try JSONDecoder().decode(HarnessDetail.self, from: catalogEntry)
+        }
+        #expect(throws: DecodingError.self) {
+            try JSONDecoder().decode(SessionSwitchResult.self, from: switchResult)
+        }
+    }
+
     @Test func sessionLiveTailRequestsAndAnswersMatchTheWire() throws {
         let id = "live-tail-1"
         let read = ServedRead.sessionLiveTail(
@@ -86,7 +134,10 @@ struct ServerProtocolTests {
         }
         let transcript = try page.decode(SessionTranscriptPage.self)
         #expect(transcript.sessionId == id)
-        #expect(transcript.session == TranscriptSession(interactive: true, title: "Retained", skill: nil, endedAt: nil))
+        #expect(transcript.session == TranscriptSession(
+            interactive: true, title: "Retained", skill: nil, endedAt: nil,
+            harness: "claude", model: "opus", modelSwitch: .restartRequired
+        ))
         #expect(try chunk.decode(TranscriptItemChunk.self).text == "🦊")
     }
 
@@ -255,14 +306,16 @@ struct ServerProtocolTests {
         #expect(machine["label"] == .string("studio"))
     }
 
-    @Test(arguments: ["status", "welcome"])
-    func rejectsEarlierLiveTailGreeting(_ name: String) throws {
+    @Test(arguments: ["status", "welcome"], [24, 25])
+    func rejectsEarlierGreetings(_ name: String, revision: Int) throws {
         var greeting = try #require(JSONSerialization.jsonObject(with: fixture(name)) as? [String: Any])
-        greeting["min_revision"] = 23
+        greeting["revision"] = revision
+        greeting["min_revision"] = revision
+        if name == "welcome" { greeting["server_revision"] = revision }
         let line = try JSONSerialization.data(withJSONObject: greeting)
         do {
             _ = try ServerMessage(line: line)
-            Issue.record("The live-tail greeting must be refused")
+            Issue.record("The earlier greeting must be refused")
         } catch let error as ServerError {
             #expect(error.code == .incompatible)
         }
@@ -539,7 +592,7 @@ struct ServerProtocolTests {
         #expect(schema["x-min-revision"] as? Int == ServerProtocol.minRevision)
     }
 
-    @Test func revision24CarriesPlanningAndExecutionAnswers() throws {
+    @Test func carriesPlanningAndExecutionAnswers() throws {
         guard case .response("work-tree-1", _, let tree, _) = try message("work_tree_result"),
               case .response("open-1", _, let opened, _) = try message("work_opened"),
               case .response("machines-state-1", _, let machines, _) = try message("machines_stated") else {

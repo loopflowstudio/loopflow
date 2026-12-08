@@ -467,6 +467,7 @@ struct SessionPaneView: View {
     @State private var terminalTitle: String?
     @State private var copyConfirmation: String?
     @State private var externalLink: ExternalLinkConfirmation?
+    @State private var compactTerminalSwitcher = true
     @State private var peeking: SessionTranscriptKey?
     @State private var chatHost = UUID()
     @State private var chatCompletions = SessionChatCompletions()
@@ -732,20 +733,6 @@ struct SessionPaneView: View {
 
     @ViewBuilder
     private var paneContentChoices: some View {
-        if let session = primarySession {
-            Section("Session agent") {
-                ForEach(["claude", "codex", "opencode", "pi", "agy"], id: \.self) { agent in
-                    Button {
-                        changeSession(session, agent: agent)
-                    } label: {
-                        Label(agent == "opencode" ? "OpenCode" : agent.capitalized,
-                              systemImage: session.presentationProvider == agent ? "checkmark" : "bubble.left")
-                    }
-                    .disabled(session.presentationProvider == agent)
-                    .help("Continue this Session with \(agent). Replaces the current process; unsent input is lost.")
-                }
-            }
-        }
         if item != nil || primarySession != nil {
             Section {
                 if let item {
@@ -754,7 +741,7 @@ struct SessionPaneView: View {
                         .accessibilityIdentifier("pane-refresh-session")
                 }
                 if let session = primarySession {
-                    Button("Reset session", systemImage: "plus.bubble") { changeSession(session, agent: nil) }
+                    Button("Reset session", systemImage: "plus.bubble") { resetSession(session) }
                         .disabled(changingSession)
                         .help("Start fresh with current Work context. Keeps history; discards unsent input.")
                         .accessibilityIdentifier("pane-reset-session")
@@ -847,19 +834,14 @@ struct SessionPaneView: View {
         }
     }
 
-    private func changeSession(_ session: SessionItem, agent: String?) {
+    private func resetSession(_ session: SessionItem) {
         workspace.visit()
         changingSession = true
         let notices = context.notices()
         Task { @MainActor in
             defer { changingSession = false }
             do {
-                let record: SessionRecord
-                if let agent {
-                    record = try await sessions.switchProvider(session.id, to: agent)
-                } else {
-                    record = try await sessions.reset(session.id)
-                }
+                let record = try await sessions.reset(session.id)
                 guard store.layout.pane(for: pane.id)?.incarnation == pane.incarnation else { return }
                 if case .shell = pane.content {
                     store.reveal(sessionId: record.id, location: record.workspace?.identity)
@@ -1026,27 +1008,50 @@ struct SessionPaneView: View {
         let takingPeek = mode == .chat && isPeeking
         let showsChat = mode == .chat && !takingPeek
         let transcript = transcripts.store(for: key)
+        let taskId = item?.record.workspace?.taskId ?? paneTaskId
+        let task = taskId.flatMap(context.task)
+        let checkout = chatCheckout(item?.record, task: task)
+        let machine = checkout?.machineId ?? key.machineId
+        let hostSession = headless ?? item.map { item in
+            let record = item.record
+            let held = record.state == .active || record.state == .detached
+            return TranscriptSession(interactive: record.interactive, title: record.title, skill: nil, endedAt: nil,
+                                     harness: record.provider, model: record.model,
+                                     modelSwitch: held ? .restartRequired : nil)
+        }
+        let switcher: SessionChatActions.ModelSwitcher? = machine.map { machine in
+            (machine, { refresh in
+                try await sessions.query.harnessCatalog(machine: machine, refresh: refresh)
+            }, { agent, confirmed in
+                try await sessions.switchAgent(key.sessionId, task: key.task, machine: machine,
+                                               agent: agent, confirmRestart: confirmed)
+            })
+        }
+        let presentation: SessionTranscriptStore.Presentation = !windowVisible || takingPeek
+            ? .covered : showsChat ? .chat : .terminal
         return ZStack {
-            if let transcript {
-                chat(transcript, item: item, key: key, headless: headless, showsComposer: showsChat)
+            if let transcript, mode == .chat {
+                chat(transcript, item: item, key: key, hostSession: hostSession, showsComposer: showsChat,
+                     checkout: checkout, task: task, taskId: taskId, switcher: switcher)
                     .id(key)
                     .opacity(showsChat ? 1 : 0)
                     .disabled(!showsChat)
                     .allowsHitTesting(showsChat)
                     .accessibilityHidden(!showsChat)
-                    .onChange(of: mode == .chat ? windowVisible && showsChat : nil, initial: true) { _, visible in
-                        if let visible { transcript.activate(chatHost, visible: visible) }
-                        else { transcript.deactivate(chatHost) }
-                    }
-                    .onDisappear { transcript.deactivate(chatHost) }
             } else if showsChat && windowVisible {
                 ProgressView().accessibilityLabel("Reading transcript")
             }
             if !showsChat, let item {
-                sessionTUI(item, peeking: takingPeek)
-                    .padding(pane.terminal == nil ? 0 : PaneGeometry.inset)
-                    .disabled(takingPeek)
-                    .allowsHitTesting(!takingPeek)
+                VStack(spacing: 0) {
+                    sessionTUI(item, peeking: takingPeek)
+                        .padding(pane.terminal == nil ? 0 : PaneGeometry.inset)
+                    if !takingPeek, let transcript, let hostSession, let switcher {
+                        terminalSwitcher(transcript.model, session: hostSession, switcher: switcher)
+                            .id(key)
+                    }
+                }
+                .disabled(takingPeek)
+                .allowsHitTesting(!takingPeek)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1070,10 +1075,21 @@ struct SessionPaneView: View {
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) { _ in
             transcript?.wake()
         }
-        .onChange(of: mode == .chat ? key : nil, initial: true) { _, visibleKey in
+        .onChange(of: key, initial: true) { _, key in
             peeking = nil
-            if let visibleKey { transcripts.open(visibleKey, in: sessions) }
+            transcripts.open(key, in: sessions)
         }
+        .background {
+            if let transcript {
+                Color.clear
+                    .onChange(of: presentation, initial: true) { _, presentation in
+                        transcript.activate(chatHost, as: presentation)
+                    }
+                    .onDisappear { transcript.deactivate(chatHost) }
+                    .id(key)
+            }
+        }
+        .onChange(of: mode) { peeking = nil }
         .onChange(of: isFocused) { _, focused in
             if !focused { peeking = nil }
         }
@@ -1097,14 +1113,27 @@ struct SessionPaneView: View {
         }
     }
 
+    private func terminalSwitcher(_ model: SessionChatModel, session: TranscriptSession,
+                                  switcher: SessionChatActions.ModelSwitcher) -> some View {
+        HStack(spacing: Spacing.sm) {
+            HarnessModelSwitcherView(model: model, session: session, switcher: switcher, connected: true,
+                                     compact: compactTerminalSwitcher)
+            HarnessModelSwitchFeedback(model: model).lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, Spacing.sm)
+        .frame(height: 28)
+        .background(theme.palette.stage)
+        .onGeometryChange(for: Bool.self) { $0.size.width < 640 } action: { compactTerminalSwitcher = $0 }
+        .accessibilityIdentifier("terminal-model-dock")
+    }
+
     private func chat(_ transcript: SessionTranscriptStore, item: SessionItem?, key: SessionTranscriptKey,
-                      headless: TranscriptSession?, showsComposer: Bool) -> some View {
+                      hostSession: TranscriptSession?, showsComposer: Bool, checkout: WorkspaceIdentity?,
+                      task: RoadmapTask?, taskId: String?, switcher: SessionChatActions.ModelSwitcher?) -> some View {
         let report = item?.record.programStatus?.summary
-        let taskId = item?.record.workspace?.taskId ?? paneTaskId
-        let task = taskId.flatMap(context.task)
         let trackerPrefixes = (task?.task.identifier)
             .flatMap { $0.split(separator: "-").first }.map { Set([String($0)]) } ?? []
-        let checkout = chatCheckout(item?.record, task: task)
         let referencePlace = item?.record.workspace?.identity ?? pane.content.location ?? checkout
         let directory = localChatDirectory(checkout)
         let runShell: SessionChatActions.RunShell?
@@ -1112,8 +1141,9 @@ struct SessionPaneView: View {
             runShell = { command in
                 // The Session or Work owner can change while this draft is open.
                 let record = sessions.sessions.first(where: { $0.id == key.sessionId })?.record
-                guard (headless != nil || record != nil),
-                      localChatDirectory(chatCheckout(headless == nil ? record : nil, task: taskId.flatMap(context.task))) == directory else {
+                guard (hostSession?.isHeadless == true || record != nil),
+                      localChatDirectory(chatCheckout(hostSession?.isHeadless == true ? nil : record,
+                                                     task: taskId.flatMap(context.task))) == directory else {
                     throw RegistryQueryError("The Session’s local checkout changed. Use the Shell tab (⌃`).")
                 }
                 return try await ChatShellRunner.run(command, directory: directory)
@@ -1147,8 +1177,9 @@ struct SessionPaneView: View {
                 },
                 completionCheckout: checkout,
                 runShell: runShell,
-                shellUnavailable: chatShellUnavailable(checkout, task: task)
-            ), session: headless, waitingInTerminal: report?.state == .blocked ? report?.displayText : nil,
+                shellUnavailable: chatShellUnavailable(checkout, task: task),
+                modelSwitcher: switcher
+            ), session: hostSession, waitingInTerminal: report?.state == .blocked ? report?.displayText : nil,
                 referencePrefixes: trackerPrefixes, showsComposer: showsComposer)
         }
         .simultaneousGesture(TapGesture().onEnded { focusPane() })
@@ -1285,7 +1316,7 @@ struct SessionPaneView: View {
             GhosttyTerminalView(
                 repository: sessions.repoPath,
                 workingDirectory: sessions.presentationDirectory(for: surface, checkout: location.worktree),
-                argv: item.launchArguments,
+                argv: item.record.openArgv,
                 terminal: terminal,
                 surfacePool: sessions.surfaces,
                 startsSurface: startsSurface,

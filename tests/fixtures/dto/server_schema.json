@@ -4122,6 +4122,88 @@
       ],
       "type": "object"
     },
+    "HarnessCatalog": {
+      "additionalProperties": false,
+      "properties": {
+        "harnesses": {
+          "items": {
+            "$ref": "#/$defs/HarnessDetail"
+          },
+          "type": "array"
+        },
+        "observed_at": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "harnesses",
+        "observed_at"
+      ],
+      "type": "object"
+    },
+    "HarnessDetail": {
+      "additionalProperties": false,
+      "properties": {
+        "harness": {
+          "type": "string"
+        },
+        "installed": {
+          "type": "boolean"
+        },
+        "label": {
+          "type": "string"
+        },
+        "model_switch": {
+          "$ref": "#/$defs/ModelSwitchCapability"
+        },
+        "models": {
+          "items": {
+            "$ref": "#/$defs/HarnessModelOption"
+          },
+          "type": "array"
+        },
+        "models_error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "harness",
+        "label",
+        "installed",
+        "model_switch",
+        "models",
+        "models_error"
+      ],
+      "type": "object"
+    },
+    "HarnessModelOption": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "is_default": {
+          "type": "boolean"
+        },
+        "label": {
+          "type": "string"
+        },
+        "monospace": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "monospace",
+        "is_default"
+      ],
+      "type": "object"
+    },
     "HarnessRetention": {
       "properties": {
         "facts": {
@@ -5360,6 +5442,13 @@
       "enum": [
         "burst",
         "reserved"
+      ],
+      "type": "string"
+    },
+    "ModelSwitchCapability": {
+      "enum": [
+        "live_model_switch",
+        "restart_required"
       ],
       "type": "string"
     },
@@ -7817,6 +7906,115 @@
       "oneOf": [
         {
           "additionalProperties": false,
+          "description": "Models discovered by the Machine that runs the Session.",
+          "examples": [
+            {
+              "kind": "harness.catalog",
+              "machine": null,
+              "refresh": false,
+              "work": null
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "harness.catalog",
+              "type": "string"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "refresh": {
+              "type": "boolean"
+            },
+            "work": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "work",
+            "machine",
+            "refresh"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/HarnessCatalog"
+          },
+          "x-result-example": {
+            "harnesses": [
+              {
+                "harness": "claude",
+                "installed": true,
+                "label": "Claude",
+                "model_switch": "restart_required",
+                "models": [
+                  {
+                    "id": "sonnet",
+                    "is_default": false,
+                    "label": "sonnet",
+                    "monospace": false
+                  }
+                ],
+                "models_error": null
+              },
+              {
+                "harness": "codex",
+                "installed": true,
+                "label": "Codex",
+                "model_switch": "restart_required",
+                "models": [
+                  {
+                    "id": "gpt-6",
+                    "is_default": true,
+                    "label": "GPT-6",
+                    "monospace": false
+                  }
+                ],
+                "models_error": null
+              },
+              {
+                "harness": "agy",
+                "installed": true,
+                "label": "Antigravity",
+                "model_switch": "restart_required",
+                "models": [],
+                "models_error": "Antigravity: model discovery timed out"
+              },
+              {
+                "harness": "opencode",
+                "installed": false,
+                "label": "OpenCode",
+                "model_switch": "live_model_switch",
+                "models": [],
+                "models_error": null
+              },
+              {
+                "harness": "pi",
+                "installed": true,
+                "label": "Pi",
+                "model_switch": "live_model_switch",
+                "models": [
+                  {
+                    "id": "openai/gpt-6",
+                    "is_default": false,
+                    "label": "openai/gpt-6",
+                    "monospace": true
+                  }
+                ],
+                "models_error": null
+              }
+            ],
+            "observed_at": 1796650000
+          }
+        },
+        {
+          "additionalProperties": false,
           "description": "`lf session history show <id>`: one Session's history, as display text.",
           "properties": {
             "id": {
@@ -8071,7 +8269,10 @@
             },
             "session": {
               "ended_at": null,
+              "harness": "claude",
               "interactive": true,
+              "model": "opus",
+              "model_switch": "restart_required",
               "skill": null,
               "title": "Retained"
             },
@@ -12557,6 +12758,66 @@
         },
         {
           "additionalProperties": false,
+          "description": "Change the agent of an interactive Session on its owning Machine.",
+          "examples": [
+            {
+              "agent": "claude:sonnet",
+              "confirm_restart": true,
+              "kind": "session.switch",
+              "machine": null,
+              "session": "session_00000000000000000000000000000001",
+              "work": null
+            }
+          ],
+          "properties": {
+            "agent": {
+              "type": "string"
+            },
+            "confirm_restart": {
+              "type": "boolean"
+            },
+            "kind": {
+              "const": "session.switch",
+              "type": "string"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "session": {
+              "$ref": "#/$defs/LfSessionId"
+            },
+            "work": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "session",
+            "work",
+            "machine",
+            "agent",
+            "confirm_restart"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/SessionSwitchResult"
+          },
+          "x-result-example": {
+            "harness": "claude",
+            "model": "sonnet",
+            "outcome": "restarted",
+            "receipt": "restarted on claude:sonnet",
+            "session_id": "session_00000000000000000000000000000001"
+          }
+        },
+        {
+          "additionalProperties": false,
           "description": "Start a Task shell in the checkout of the Machine that runs the Task\nand answer `{terminal_id}`. `shell_id` names it there: repeating it\nanswers the same terminal and starts nothing. `command` runs first\nafter login startup; `bootstrap` is Desktop's Ghostty startup JSON.\nA Task with no checkout is `not_found {reason: \"not_started\"}`.",
           "examples": [
             {
@@ -15076,6 +15337,50 @@
       "required": [
         "steer",
         "delivered_at"
+      ],
+      "type": "object"
+    },
+    "SessionSwitchOutcome": {
+      "enum": [
+        "already_active",
+        "switched_live",
+        "after_turn",
+        "updated_for_next_start",
+        "restarted"
+      ],
+      "type": "string"
+    },
+    "SessionSwitchResult": {
+      "additionalProperties": false,
+      "properties": {
+        "harness": {
+          "type": "string"
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "outcome": {
+          "$ref": "#/$defs/SessionSwitchOutcome"
+        },
+        "receipt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "session_id": {
+          "$ref": "#/$defs/LfSessionId"
+        }
+      },
+      "required": [
+        "session_id",
+        "outcome",
+        "harness",
+        "model",
+        "receipt"
       ],
       "type": "object"
     },
@@ -21024,8 +21329,31 @@
             "null"
           ]
         },
+        "harness": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "interactive": {
           "type": "boolean"
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model_switch": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ModelSwitchCapability"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What a running interactive agent can do with a same-harness model pick."
         },
         "skill": {
           "type": [
@@ -21041,7 +21369,10 @@
         "interactive",
         "title",
         "skill",
-        "ended_at"
+        "ended_at",
+        "harness",
+        "model",
+        "model_switch"
       ],
       "type": "object"
     },
@@ -25812,8 +26143,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 24,
-  "x-revision": 24,
+  "x-min-revision": 26,
+  "x-revision": 26,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

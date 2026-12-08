@@ -17,15 +17,11 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 24 types Run stops and usage and standardizes target selectors.
-pub const REVISION: u32 = 24;
-pub const MIN_REVISION: u32 = 24;
+/// Revision 26 combines typed Run stops and usage with Session model switching.
+pub const REVISION: u32 = 26;
+pub const MIN_REVISION: u32 = 26;
 
-/// The live-tail build advertised 24/23 before revision 24's wire cut.
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
-    if (revision, min_revision) == (24, 23) {
-        return None;
-    }
     let selected = REVISION.min(revision);
     (selected >= MIN_REVISION && selected >= min_revision).then_some(selected)
 }
@@ -258,6 +254,18 @@ pub enum ServerOperation {
         /// The local terminal's validated Desktop pane, when present.
         #[serde(deserialize_with = "Option::deserialize")]
         placement: Option<String>,
+    },
+    /// Change the agent of an interactive Session on its owning Machine.
+    #[serde(rename = "session.switch")]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::SessionSwitchResult>()))]
+    SessionSwitch {
+        session: LfSessionId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        work: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<loopflow_model::durable::MachineId>,
+        agent: String,
+        confirm_restart: bool,
     },
     /// Start a Task shell in the checkout of the Machine that runs the Task
     /// and answer `{terminal_id}`. `shell_id` names it there: repeating it

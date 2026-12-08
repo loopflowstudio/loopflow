@@ -12,6 +12,7 @@ struct ChatComposerControls: View {
     @Bindable var model: SessionChatModel
     let actions: SessionChatActions
     let canSend: Bool
+    let modelSwitcher: HarnessModelSwitcherView?
     @Environment(\.palette) private var palette
     @AppStorage(UserDefaults.chatBusySendModeKey) private var busySendMode: SteerDeliveryMode = .immediate
     @State private var selection = ChatComposerInputMac.Selection(nil)
@@ -27,7 +28,8 @@ struct ChatComposerControls: View {
                              canRunShell: actions.runShell != nil,
                              delivery: model.isBusy && model.shellCommand == nil && !model.isRunningShell
                                 ? $busySendMode : nil,
-                             symbol: model.isRunningShell ? "stop.fill" : "arrow.up") {
+                             symbol: model.isRunningShell ? "stop.fill" : "arrow.up",
+                             modelSwitcher: modelSwitcher) {
                 editor
             } feedback: {
                 feedback

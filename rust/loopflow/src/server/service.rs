@@ -888,6 +888,7 @@ impl Start {
             matches!(
                 read,
                 Read::MachineStateGet { .. }
+                    | Read::HarnessCatalog { .. }
                     | Read::RunGet { .. }
                     | Read::SessionTranscript { .. }
                     | Read::SessionTranscriptChunk { .. }
@@ -910,7 +911,8 @@ impl Start {
             Self::Request(Operation::Write(Write::SteerRetract { .. }), ..)
                 | Self::Request(
                     Operation::Server(
-                        ServerOperation::PlanApply(_)
+                        ServerOperation::SessionSwitch { .. }
+                            | ServerOperation::PlanApply(_)
                             | ServerOperation::PlanChanges(_)
                             | ServerOperation::PlanTracker { .. }
                             | ServerOperation::PlanWatch { .. }
@@ -2563,7 +2565,7 @@ async fn served(
             let requester = Arc::downgrade(&request);
             tokio::task::spawn_blocking(move || {
                 let _held = reservation;
-                let mut query = match &origin {
+                let query = match &origin {
                     Origin::Local { .. } | Origin::ResidentPeer => query,
                     Origin::Machine(sender) => place_peer_read(query, &sender.repository)?,
                 };
@@ -2579,26 +2581,17 @@ async fn served(
                                         subscriptions.held_machines()
                                     })
                                 } else {
-                                    if let Some(id) = query.take_machine() {
-                                        return match crate::lf::commands::work_route::explicit_peer(
-                                            &id,
-                                        )? {
-                                            Some(peer) => Ok(peers
-                                                .query_resident(
-                                                    &peer,
-                                                    &query,
-                                                    super::peers::READ_TIME,
-                                                )?
-                                                .result),
-                                            None => query.read_here_until(Some(&hosted), &|| {
-                                                requester.strong_count() == 0
-                                            }),
-                                        };
-                                    }
                                     query.read_with(
                                         Some(&hosted),
                                         &|| requester.strong_count() == 0,
-                                        |machine, sender, read| peers.query(machine, sender, read),
+                                        |machine, sender, read| match sender {
+                                            Some(sender) => peers.query(machine, sender, read),
+                                            None => peers.query_resident(
+                                                machine,
+                                                read,
+                                                super::peers::READ_TIME,
+                                            ),
+                                        },
                                     )
                                 }
                             }
@@ -2636,6 +2629,49 @@ async fn served(
         .await
         .map_err(unavailable)?
         .map_err(unavailable),
+        Operation::Server(ServerOperation::SessionSwitch {
+            session,
+            work,
+            machine,
+            agent,
+            confirm_restart,
+        }) => {
+            if let Origin::Local { peers, .. } = origin {
+                if let Some(machine) = terminal_machine(true, &session, work, machine).await? {
+                    let operation = ServerOperation::SessionSwitch {
+                        session,
+                        work: None,
+                        machine: None,
+                        agent,
+                        confirm_restart,
+                    };
+                    return ask_there(peers, machine, None, operation, None).await;
+                }
+            }
+            loopflow_execution::journal::request::spawn_blocking(move || {
+                let _held = reservation;
+                use loopflow_execution::ops::session::switch;
+                let target = switch::parse_agent(&agent)
+                    .map_err(|error| Error::refused(&error, ErrorCode::Invalid))?;
+                let store = loopflow_execution::runtime::block_on(
+                    loopflow_execution::store::open_existing_store(),
+                )
+                .map_err(unavailable)?
+                .context("Machine registry is unavailable")
+                .map_err(unavailable)?;
+                let result = super::session_runtime::switch_agent(
+                    &Arc::new(store),
+                    hosted.terminals.as_deref(),
+                    &session,
+                    &target,
+                    confirm_restart,
+                )
+                .map_err(|error| Error::refused(&error, ErrorCode::Unavailable))?;
+                serde_json::to_value(result).map_err(unavailable)
+            })
+            .await
+            .map_err(unavailable)?
+        }
         Operation::Server(ServerOperation::SteerPreview { target, .. }) => {
             with_machine_store(reservation, move |store| {
                 use loopflow_model::contract::SteerTarget;
@@ -3999,6 +4035,8 @@ mod tests {
             (REVISION + 1, REVISION + 1, "selected installation"),
             (23, 23, "client"),
             (24, 23, "client"),
+            (24, 24, "client"),
+            (25, 25, "client"),
         ] {
             let mut client = Client::connect();
             let ServerMessage::Error {

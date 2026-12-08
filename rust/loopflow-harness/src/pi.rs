@@ -2,11 +2,14 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::{command_program, Harness, HarnessKind, Pi};
+use crate::{command_program, Harness, HarnessKind, ModelSwitchCapability, Pi};
 
 impl Harness for Pi {
     fn kind(&self) -> HarnessKind {
         HarnessKind::Pi
+    }
+    fn model_switch_capability(&self) -> ModelSwitchCapability {
+        ModelSwitchCapability::LiveModelSwitch
     }
     fn recognizes_driver(&self, command: &str) -> bool {
         (command_program(command, "pi")

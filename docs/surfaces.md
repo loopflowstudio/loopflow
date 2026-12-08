@@ -221,12 +221,13 @@ Queries support `wave:`, `task:`, `kind:task|wave`, and
 An interactive Session opens in **Chat** when it has no terminal on this Mac.
 With a live terminal, the pane restores its saved mode (initially **TUI**).
 Click **Chat** or **TUI** in the pane strip to switch. **⌘⇧G** also works from
-a companion Shell or Browser pane. Choosing **TUI** connects the terminal
-and hides the composer. Returning to **Chat** restores your draft and leaves
+a companion Shell or Browser pane. Choosing **TUI** connects the terminal,
+hides the composer, and keeps only a slim bottom dock for the harness and model
+switcher. Returning to **Chat** restores your draft and leaves
 the terminal running at the same size, with keyboard input going to Chat.
 
 The strip shows the Work title and the Chat/TUI switch. Hover to reveal
-**Zoom**, **Close**, and **Hide**. Click the title to switch agents or Sessions,
+**Zoom**, **Close**, and **Hide**. Click the title to switch Sessions,
 open a companion pane, or choose **Refresh session** or **Reset session**.
 The strip shows **Waiting**, **Error**, or **Stale** when there is something to act on.
 
@@ -302,7 +303,9 @@ The 2-row resting composer aligns with the transcript rail and grows to five
 lines as you type (with a short `Message …` or `Steer …` placeholder). Its
 bottom control row puts a **+** insert menu on the left (`@` files, `#` Work,
 `$` Skills, `!` local shell, plus **Restore stash** and **Continue on iPhone**
-or **Continue on Mac** when available) and the send controls on the right.
+or **Continue on Mac** when available), the compact
+[harness and model switcher](#switch-harness-or-model) beside it, and the send
+controls on the right.
 
 While a turn or headless Session is running, a `Steer │ Queue` switch appears
 beside the Send/Stop button so `Enter` submits using the selected mode:
@@ -345,6 +348,41 @@ Each completed reference stays editable at the caret and travels as typed.
   original request ID and delivery mode, even if you changed the default.
   The Machine that saved the steer remembers its receipt for one day.
   Resending after a Task moves can save a second steer on the new Machine.
+
+#### Switch harness or model
+
+Interactive Sessions use one unified **Harness & Model** switcher in Desktop
+Chat (in the composer’s bottom row beside **+**), Desktop TUI (in a slim bottom
+dock with no composer), and iPhone Chat (opening a native sheet from the
+composer row). Panes narrower than 640 pt and iPhone show the model name alone.
+Headless Sessions hide the switcher.
+
+```text
+[ + ]  Pi · anthropic/claude-sonnet-4-6 ▾          [ Send ]
+       Switched to anthropic/claude-sonnet-4-6 · same process, draft kept
+```
+
+Opening the switcher lists harnesses in fixed order (**Claude**, **Codex**,
+**Antigravity**, **OpenCode**, **Pi**) with each harness’s models discovered on
+the Session’s owning Machine (cached per Machine so opening stays immediate).
+When a catalog exceeds 16 models—such as Pi’s—a filter field appears at the top
+of the menu; navigate with `↑`, `↓`, `Return`, and `Escape`. Uninstalled
+harnesses appear muted as **Not installed**, and a discovery failure shows its
+reason inline with **Retry**.
+
+The caption on each harness tells you what happens when you pick a model.
+
+- **live · same process** applies the model immediately and shows a receipt.
+- **model change restarts** and **restarts process** open a confirmation.
+  Press `Return` to restart or `Escape` to keep the current agent. If a turn
+  is running, **Switch after turn** waits for it to finish.
+- **Applies at next start** appears in the header for a stopped Session. A pick
+  takes effect on the next open or wake.
+
+Your composer draft survives each switch. If a switch fails, the current model
+stays selected and the error appears above the composer or in the TUI dock.
+The switcher is disabled while offline. For thread continuity and per-harness
+support, see [Switch agents mid-conversation](sessions.md#switch-agents-mid-conversation).
 
 #### Find and navigate by keyboard
 
@@ -825,6 +863,8 @@ and switching Tasks preserve the grid size of the terminal on your Machine.
   Sessions, running headless Sessions, and the five most recently ended.
   **All Sessions…** opens the full headless list. A headless Session streams
   in the sheet while the parent Chat keeps its history and scroll position.
+- **Switch harness or model.** Tap the model beside **+** to open the
+  [Harness & Model sheet](#switch-harness-or-model).
 - **Steer without opening a terminal.** Below the transcript, the composer
   accepts typed or iOS-dictated text, offers the **+** menu for references and
   handoff, and submits an explicit Session steer (with a `Steer │ Queue` switch

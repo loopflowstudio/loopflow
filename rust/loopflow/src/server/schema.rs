@@ -76,6 +76,7 @@ fn add_examples(schema: &mut Value) {
 /// Recorded requests, embedded so `describe` needs no source tree. Each
 /// names its operation; a test fails when a request fixture is missing here.
 pub(super) const REQUESTS: &[&str] = &[
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/harness_catalog.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/plan_sync.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/rental_rent.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/rental_place.json"),
@@ -136,6 +137,7 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_transcript.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_continuity.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_live_tail.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_switch.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_draft_set.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_draft_claim.json"),
     include_str!(
@@ -154,6 +156,16 @@ pub(super) const REQUESTS: &[&str] = &[
 /// Recorded answers and the operation each answers. A new `response`
 /// fixture must be named here; subscriptions answer null.
 const RESPONSES: &[(&str, &str, &str)] = &[
+    (
+        "harness_catalog_answer",
+        "harness.catalog",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/harness_catalog_answer.json"),
+    ),
+    (
+        "session_switch_answer",
+        "session.switch",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_switch_answer.json"),
+    ),
     (
         "session_live_tail_answer",
         "session.live_tail",

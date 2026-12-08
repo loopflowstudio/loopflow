@@ -27,7 +27,7 @@ use std::ffi::CStr;
 use std::fs::File;
 use std::io::{self, IsTerminal, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, RawFd};
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -377,14 +377,8 @@ pub(crate) fn private_directory_at(home: &Path) -> Result<PathBuf> {
     match std::fs::DirBuilder::new().mode(0o700).create(&dir) {
         Ok(()) => {}
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-            use std::os::unix::fs::MetadataExt;
-            let metadata = std::fs::symlink_metadata(&dir)?;
-            // SAFETY: geteuid has no preconditions.
-            let euid = unsafe { libc::geteuid() };
             anyhow::ensure!(
-                metadata.is_dir()
-                    && metadata.uid() == euid
-                    && metadata.permissions().mode() & 0o077 == 0,
+                crate::observe::is_private_directory(&dir),
                 "Transport directory is not private"
             );
         }

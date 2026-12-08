@@ -591,7 +591,7 @@ writes! {
     } => loopflow_execution::ops::session::moves_bulk::MoveReport;
     {
         on, agent, ..
-    } => super::session::moved(on.as_deref(), agent)?,
+    } => super::session::moved(on.as_deref(), agent, steering)?,
 
     /// Register a Wave and save its objective. An existing Wave keeps its identity.
     #[serde(rename = "wave.create")]

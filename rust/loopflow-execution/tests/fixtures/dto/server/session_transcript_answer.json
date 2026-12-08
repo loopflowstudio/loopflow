@@ -8,7 +8,10 @@
       "interactive": true,
       "title": "Retained",
       "skill": null,
-      "ended_at": null
+      "ended_at": null,
+      "harness": "claude",
+      "model": "opus",
+      "model_switch": "restart_required"
     },
     "conversation": {
       "harness": "claude",

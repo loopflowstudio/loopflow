@@ -106,7 +106,8 @@ struct SessionPaneChatTests {
             let model = transcripts.open(key, in: sessions).model
             let endedHere = key.sessionId == ended.id
             let session = TranscriptSession(interactive: false, title: endedHere ? "Review" : "Implement",
-                skill: endedHere ? "review" : "implement", endedAt: endedHere ? ended.completedAt.map(UnixSeconds.init(rawValue:)) : nil)
+                skill: endedHere ? "review" : "implement", endedAt: endedHere ? ended.completedAt.map(UnixSeconds.init(rawValue:)) : nil,
+                    harness: nil, model: nil, modelSwitch: nil)
             model.apply(.available(ChatTranscript(source: .noConversation, session: session)))
             let view = SessionPaneView(pane: pane, isFocused: true, sessions: sessions, workspace: workspace,
                                        context: context, onFocus: { _, _ in })
@@ -202,11 +203,19 @@ struct SessionPaneChatTests {
         _ = try view.inspect().find(GhosttyTerminalView.self)
         #expect(try view.inspect().findAll(ChatComposerControls.self).isEmpty)
 
+        let agent = TranscriptSession(interactive: true, title: closed.title, skill: nil, endedAt: nil,
+                                      harness: "pi", model: "anthropic/sonnet", modelSwitch: .liveModelSwitch)
+        transcript.model.apply(.available(ChatTranscript(source: .read, session: agent)))
+        let dock = try view.inspect().find(viewWithAccessibilityIdentifier: "terminal-model-dock")
+        #expect(try dock.fixedHeight() == 28)
+        _ = try dock.find(viewWithAccessibilityIdentifier: "harness-model-switcher").find(text: "anthropic/sonnet")
+
         try view.inspect().find(viewWithAccessibilityIdentifier: "session-mode-chat").button().tap()
         let chat = try view.inspect().find(SessionChatView.self).actualView()
         _ = try chat.inspect().find(ChatComposerControls.self)
         #expect(chat.model === transcript.model)
         #expect(chat.model.draft == "An unsent message")
+        #expect(try view.inspect().findAll(HarnessModelSwitcherView.self).count == 1)
     }
 
     @Test func waitingInTerminalOpensTUIAndKeepsConnectionFailureVisible() async throws {

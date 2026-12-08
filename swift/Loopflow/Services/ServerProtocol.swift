@@ -4,13 +4,12 @@ import Foundation
 /// and requests multiplexed by id. Mirrors `rust/loopflow-execution/src/machine/wire.rs`;
 /// carriers add no Work authority.
 public enum ServerProtocol {
-    /// Types Run stops and usage and standardizes target selectors.
-    public static let revision = 24
-    public static let minRevision = 24
+    /// Combines typed Run stops and usage with Session model switching.
+    public static let revision = 26
+    public static let minRevision = 26
     static func compatibleRevision(_ revision: Int, minimum: Int) throws -> Int {
         let selected = min(Self.revision, revision)
-        // The earlier live-tail build advertised 24/23 with the previous wire shapes.
-        guard (revision, minimum) != (24, 23), selected >= minRevision, selected >= minimum else {
+        guard selected >= minRevision, selected >= minimum else {
             throw incompatible(revision, minimum: minimum)
         }
         return selected
@@ -232,6 +231,7 @@ public enum ServerOperation: Encodable, Sendable {
     case sessionDraftSet(session: String, task: String?, seat: ContinuitySeat, text: String, machine: String? = nil)
     case sessionDraftClaim(session: String, task: String?, seat: ContinuitySeat, machine: String? = nil)
     case sessionReadingHandoff(session: String, task: String?, seat: ContinuitySeat, lastReadKey: TranscriptItemKey, machine: String? = nil)
+    case sessionSwitch(session: String, task: String?, machine: String?, agent: String, confirmRestart: Bool)
     /// A ticket for the Session's held terminal, answered `{ticket, terminal_id,
     /// expires_in_ms}`. Naming the Task attaches wherever it runs.
     case sessionAttach(session: String, task: String?, machine: String? = nil)
@@ -285,6 +285,10 @@ public enum ServerOperation: Encodable, Sendable {
         case .sessionReadingHandoff(let session, let task, let seat, let lastReadKey, let machine):
             try TaggedFields("session.reading.handoff", ["session": session, "work": task, "machine": machine, "seat": seat, "last_read_key": lastReadKey])
                 .encode(to: encoder, tag: "kind")
+        case .sessionSwitch(let session, let task, let machine, let agent, let confirmRestart):
+            try TaggedFields("session.switch", [
+                "session": session, "work": task, "machine": machine, "agent": agent, "confirm_restart": confirmRestart,
+            ]).encode(to: encoder, tag: "kind")
         case .sessionAttach(let session, let task, let machine):
             var box = encoder.container(keyedBy: Keys.self)
             try box.encode("session.attach", forKey: .kind)

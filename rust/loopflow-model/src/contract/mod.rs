@@ -1,10 +1,12 @@
 //! Target client DTOs. A type may change until its first producer serves it.
 
+mod harness_models;
 mod machine_state;
 mod run;
 mod session;
 mod session_continuity;
 mod session_live_tail;
+mod session_switch;
 mod session_transcript;
 mod system;
 mod time;
@@ -12,6 +14,9 @@ mod usage;
 mod work;
 mod workspace;
 
+pub use harness_models::{
+    HarnessCatalog, HarnessDetail, HarnessModelOption, ModelSwitchCapability,
+};
 pub use machine_state::{MachineState, ProviderLimit, WorkExecution, WorkExecutionStatus};
 pub use run::{
     Checkpoint, CheckpointAnswer, CheckpointOption, CheckpointParty, CheckpointReplyRequest,
@@ -24,6 +29,7 @@ pub use session_continuity::{
     SessionReadingHandoff,
 };
 pub use session_live_tail::SessionLiveTail;
+pub use session_switch::{SessionSwitchOutcome, SessionSwitchResult};
 pub use session_transcript::{
     SessionTranscriptPage, TranscriptContent, TranscriptConversation, TranscriptItem,
     TranscriptItemChunk, TranscriptItemContent, TranscriptItemKey, TranscriptRequestSource,

@@ -29,6 +29,7 @@ public typealias RegistryRunner = @Sendable (_ lfArgs: [String], _ cwd: String?)
 
 /// Server reads sent by Desktop or iOS, encoded as Rust's `Read`.
 public enum ServedRead: Equatable, Sendable, Encodable {
+    case harnessCatalog(task: String?, machine: String?, refresh: Bool)
     case sessionHistoryGet(id: String)
     case sessionTranscript(id: String, task: String?, before: String?, machine: String? = nil)
     case sessionTranscriptChunk(id: String, task: String?, more: String, machine: String? = nil)
@@ -126,7 +127,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .taskFiles(let issue, let path, let cursor, let showIgnored):
             return ["task", "files", issue, path, "--json"] + argument("--cursor", cursor)
                 + (showIgnored ? ["--show-ignored"] : [])
-        case .waveList, .wavePlan, .waveGraph, .steerGet, .sessionContinuity, .sessionLiveTail:
+        case .waveList, .wavePlan, .waveGraph, .steerGet, .sessionContinuity, .sessionLiveTail, .harnessCatalog:
             return nil
         case .machineSelf:
             return ["machine", "self", "--json"]
@@ -198,6 +199,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
 
     private var tagged: TaggedFields {
         switch self {
+        case .harnessCatalog(let task, let machine, let refresh):
+            TaggedFields("harness.catalog", ["work": task, "machine": machine, "refresh": refresh])
         case .sessionHistoryGet(let id): TaggedFields("session.history.get", ["id": id])
         case .sessionTranscript(let id, let task, let before, let machine):
             TaggedFields("session.transcript", ["session": id, "work": task, "machine": machine, "before": before])
@@ -905,6 +908,17 @@ public struct RegistryQuery: Sendable {
         try await serve(.sessionHistoryGet(id: id)).decode(String.self)
     }
 
+    public func harnessCatalog(task: String? = nil, machine: String? = nil, refresh: Bool = false) async throws -> HarnessCatalog {
+        try await serve(.harnessCatalog(task: task, machine: machine, refresh: refresh)).decode(HarnessCatalog.self)
+    }
+
+    public func switchSession(id: String, task: String?, machine: String?, agent: String,
+                              confirmRestart: Bool) async throws -> SessionSwitchResult {
+        try await operate(.sessionSwitch(
+            session: id, task: task, machine: machine, agent: agent, confirmRestart: confirmRestart))
+            .decode(SessionSwitchResult.self)
+    }
+
     /// The live tail, or the earlier page named by an opaque window cursor.
     public func sessionTranscript(id: String, task: String?, before: String? = nil) async throws -> SessionTranscriptPage {
         try await serve(.sessionTranscript(id: id, task: task, before: before)).decode(SessionTranscriptPage.self)
@@ -1133,14 +1147,13 @@ public struct RegistryQuery: Sendable {
     public func prepareSession(
         id: String,
         work: WorkReference? = nil,
-        agent: String? = nil,
         cwd: String? = nil
     ) async throws -> SessionRecord {
         try Self.decode(SessionRecord.self, from: await write(
             .sessionResume(directory: cwd ?? "/", id: id,
                            task: work?.kind == .task ? work?.id : nil,
                            wave: work?.kind == .wave ? work?.id : nil,
-                           agent: agent)))
+                           agent: nil)))
     }
 
     /// Give one Session a human-assigned name and return the authoritative

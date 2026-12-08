@@ -8,6 +8,7 @@ struct SessionChatContainerView: View {
     let notices: NoticeCenter
     let stream: SessionTranscriptStream
     let session: TranscriptSession?
+    let machine: String?
     let checkout: String?
     let directory: String?
     let pullRequest: URL?
@@ -42,7 +43,9 @@ struct SessionChatContainerView: View {
             Task { await stream.loadEarlier() }
         }, loadMore: { key in
             Task { await stream.loadMore(key) }
-        }, retry: stream.retry, openReference: openReference)
+        }, retry: stream.retry, openReference: openReference, modelSwitcher: machine.map { machine in
+            (machine, { refresh in try await stream.loadHarnessCatalog(machine: machine, refresh: refresh) }, stream.switchAgent)
+        })
     }
 
     private func message(_ text: String, ink: Color) -> some View {

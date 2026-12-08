@@ -1,10 +1,7 @@
 Upgrade `lf`, Loopflow Desktop, and the iPhone app together, and restart the
 server on each registered Machine. Clients and peers must speak protocol
-revision 24 (`MIN_REVISION = 24`). The additive `loopflow.db` migration and the
+revision 26 (`MIN_REVISION = 26`). The additive `loopflow.db` migration and the
 `history.db` v5 → v6 upgrade run during the upgrade.
-
-The earlier live-tail build advertised revision 24 with a minimum of 23. Both
-ends must report a minimum of 24 for this rollout.
 
 - **Protocol frames & target-operation selectors:**
   - Rename `ClientMessage::Checkpoint { id, checkpoint }` to

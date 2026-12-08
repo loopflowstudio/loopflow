@@ -1155,7 +1155,6 @@ struct SessionItem: Identifiable, Equatable {
 
     var record: SessionRecord
     var state: State
-    var agentOverride: String?
     var launchId = UUID()
     private(set) var lastScreen: String?
 
@@ -1173,11 +1172,6 @@ struct SessionItem: Identifiable, Equatable {
     }
 
     var id: String { record.id }
-    var presentationProvider: String? { agentOverride ?? record.provider }
-
-    var launchArguments: [String] {
-        record.openArgv + (agentOverride.map { ["--agent", $0] } ?? [])
-    }
 
     var surface: SessionRecord? {
         switch state {
@@ -1279,9 +1273,6 @@ final class SessionsStore {
                     continue
                 }
                 next[index].record = record
-                if record.provider == next[index].agentOverride {
-                    next[index].agentOverride = nil
-                }
                 if case .opening = next[index].state { continue }
                 if observedState == .live {
                     // A retained surface does not repair its failed attachment.
@@ -1321,7 +1312,7 @@ final class SessionsStore {
         case .opening, .prepared, .live:
             return
         }
-        // Release, reset and provider switches invalidate preparation and its surface together.
+        // Release and reset invalidate preparation and its surface together.
         let generation = sessions[index].launchId
         do {
             Perf.agentInput("connect_prepare_begin", session: id)
@@ -1362,7 +1353,7 @@ final class SessionsStore {
         guard let workspace = item.record.workspace, workspace.unavailable == nil else { return }
         surfaces.start(TerminalIdentity.session(id, machineId: workspace.machineId),
             workingDirectory: presentationDirectory(for: item.record, checkout: workspace.worktree),
-            argv: item.launchArguments,
+            argv: item.record.openArgv,
             onSurfaceCreated: { [weak self] in
                 Perf.agentInput("surface_created", session: id)
                 self?.beginPaneLoad(id)
@@ -1413,22 +1404,19 @@ final class SessionsStore {
         await select(id)
     }
 
-    @discardableResult
-    func switchProvider(_ id: String, to agent: String) async throws -> SessionRecord {
-        guard let index = _index(id) else { throw RegistryQueryError("Session is unavailable.") }
-        let previous = sessions[index]
-        // Preparation checks the requested provider's continuation before releasing
-        // the retained terminal. Failed reads leave current drafts and updates intact.
-        let prepared = try await query.prepareSession(id: id, work: preparationWork(previous.record), agent: agent, cwd: repoPath)
-        guard let current = _index(id) else { throw RegistryQueryError("Session is unavailable.") }
-        if let terminal = localTerminal(for: previous.record) { surfaces.release(terminal) }
-        sessions[current].record = prepared
-        onPrepared?(prepared)
-        sessions[current].agentOverride = agent
-        sessions[current].launchId = UUID()
-        sessions[current].state = .prepared
-        startTerminal(id)
-        return prepared
+    func switchAgent(_ id: String, task: String?, machine: String?, agent: String,
+                     confirmRestart: Bool) async throws -> SessionSwitchResult {
+        let viewer = sessions.first { $0.id == id && $0.surface != nil }
+        let result = try await query.switchSession(id: id, task: task, machine: machine, agent: agent,
+                                                   confirmRestart: confirmRestart)
+        // The holder keeps the terminal and its viewers across a child restart.
+        // If this viewer dropped during the switch, attach it to the replacement.
+        if result.outcome == .restarted, let viewer,
+           sessions.first(where: { $0.id == id })?.launchId == viewer.launchId,
+           attachment(id) == .failed {
+            await refresh(id)
+        }
+        return result
     }
 
     func reset(_ id: String) async throws -> SessionRecord {

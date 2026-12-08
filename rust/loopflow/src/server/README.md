@@ -197,11 +197,11 @@ All subscribers share one passive screen observer seeded from the holder's
 retained PTY output. The first change after a quiet period publishes immediately
 and bursts coalesce over 60 ms. Dropping the last subscriber releases the grid.
 Reading the screen leaves PTY input, focus, query handling, and viewer sizing
-to the terminal. Preview text stays in memory. Revision 24 adds this operation.
+to the terminal. Preview text stays in memory.
 
 ## Client contract invariants
 
-- Protocol revision 24 (`MIN_REVISION = 24`): `ClientMessage::Mark { id, mark }`
+- Protocol revision 26 (`MIN_REVISION = 26`): `ClientMessage::Mark { id, mark }`
   replaces `checkpoint`, and `ServerMessage::Reading.resume` replaces
   `checkpoint`. Marks request a fresh reading whose `frame.answers` echoes
   `mark`. To resume, send the last reading's `resume` token in `subscribe.resume`.

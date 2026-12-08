@@ -325,8 +325,18 @@ fn wake(
         return Ok(());
     }
 
+    // A held Antigravity launch already takes the lock in session_runtime.
+    let _launch = if matches!(reach, Reach::Terminal(_)) {
+        None
+    } else {
+        let launch = loopflow_execution::ops::session::lock_session_process(session)?;
+        if store.pending_session_move(session)?.is_some() {
+            return Ok(());
+        }
+        Some(launch)
+    };
     // Connect before claiming, so an unreachable conversation keeps its
-    // news for its next boundary. Held Antigravity claims under the launch lock.
+    // news for its next boundary.
     let (thread, reach) = match (reach, thread.as_deref()) {
         (Reach::Terminal(terminal), _) => {
             if let Some(terminals) = terminals {

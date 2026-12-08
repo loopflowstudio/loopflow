@@ -560,7 +560,8 @@ impl Producer {
         use tokio::time::{interval_at, Instant, MissedTickBehavior};
 
         let mut last_planning = revisions.borrow_and_update().map(|rev| rev.planning);
-        let wake = self.wake.clone();
+        let local_wake = Arc::new(Notify::new());
+        let wake = local_wake.clone();
         let mut refresh = interval_at(Instant::now() + RECONNECT, RECONNECT);
         refresh.set_missed_tick_behavior(MissedTickBehavior::Skip);
         let (
@@ -591,48 +592,60 @@ impl Producer {
 
         let mut local = None;
         let mut applied = 0;
+        let mut pull_local = true;
         let mut roster_changed = true;
         loop {
-            let room = Materializing::reserve().await?;
             let generation = lock(&self.requested).generation;
-            let pull = subscription.clone();
             let force = generation > applied;
-            let job = tokio::task::spawn_blocking(move || {
-                if force {
-                    pull.checkpoint(generation);
+            let peers_changed = peers.values().any(PeerWatch::changed);
+            if force || pull_local || roster_changed || peers_changed {
+                let room = Materializing::reserve().await?;
+                let mut local_changed = false;
+                if force || pull_local {
+                    let pull = subscription.clone();
+                    let job = tokio::task::spawn_blocking(move || {
+                        if force {
+                            pull.refresh(generation)
+                        } else {
+                            pull.pull()
+                        }
+                    });
+                    let update = AbortOnDropHandle::new(job).await?;
+                    applied = generation;
+                    local_changed = update.frame.is_some();
+                    if let Some(frame) = update.frame {
+                        local = Some(serde_json::from_slice::<Value>(&frame)?);
+                    }
                 }
-                pull.pull()
-            });
-            let update = AbortOnDropHandle::new(job).await?;
-            applied = generation;
-            let local_changed = update.frame.is_some();
-            if let Some(frame) = update.frame {
-                local = Some(serde_json::from_slice::<Value>(&frame)?);
-            }
-            if let Some(local) = local.as_ref().filter(|_| {
-                local_changed || roster_changed || peers.values().any(PeerWatch::changed)
-            }) {
-                let mut frame = local.clone();
-                if !frame["body"].is_null() {
-                    let state = serde_json::from_value(frame["body"].take())?;
-                    let readings = [named(
-                        &local_machine,
-                        MachineReadingValue::Live { value: state },
-                    )]
-                    .into_iter()
-                    .chain(peers.values_mut().map(PeerWatch::reading))
-                    .collect::<Vec<_>>();
-                    frame["body"] = serde_json::to_value(readings)?;
+                if let Some(local) = local
+                    .as_ref()
+                    .filter(|_| local_changed || roster_changed || peers_changed)
+                {
+                    let mut frame = local.clone();
+                    if !frame["body"].is_null() {
+                        let state = frame["body"].take();
+                        let mut readings = vec![serde_json::to_value(named(
+                            &local_machine,
+                            MachineReadingValue::Live { value: state },
+                        ))?];
+                        for peer in peers.values_mut() {
+                            readings.push(serde_json::to_value(peer.reading())?);
+                        }
+                        frame["body"] = Value::Array(readings);
+                    }
+                    self.publish(Some(frame), Vec::new(), applied, room)?;
                 }
-                self.publish(Some(frame), Vec::new(), generation, room)?;
-            } else {
-                drop(room);
             }
+            pull_local = false;
             roster_changed = false;
             if subscription.ended() {
                 anyhow::bail!("the local Machine subscription ended");
             }
             tokio::select! {
+                _ = local_wake.notified() => {
+                    pull_local = true;
+                    continue;
+                }
                 _ = self.wake.notified() => continue,
                 changed = wait_planning_change(&mut revisions, &mut last_planning) => changed?,
                 // Machine preferences can change outside the store revision stream.
@@ -1062,9 +1075,10 @@ impl Producer {
                 let (update, work) = loopflow_storage::instrumentation::capture(|| {
                     loopflow_execution::journal::request::isolate(|| {
                         if force {
-                            pull.checkpoint(generation);
+                            pull.refresh(generation)
+                        } else {
+                            pull.pull()
                         }
-                        pull.pull()
                     })
                 });
                 (update, headroom, work)

@@ -196,9 +196,11 @@ delivery. These reads watch the `planning`, `sessions`, `graphs`, and
 - `--subscribe` watches local store revisions and shares one unfiltered
   `machine.state` stream per peer across all subscribers (including filtered
   `lf machine ready` and unfiltered `lf machine state` consumers). Disconnected
-  streams retry every five seconds. A newer `observed_at` alone does not emit a
-  reading. Active provider waits expire on a live
-  feed at their retry time. Cached checkpoints stay visible with an
+  streams retry every five seconds. Under steady writes, the Machine feed groups
+  changes into one snapshot with a cooldown of up to one second. An explicit
+  subscription checkpoint requests a fresh snapshot immediately. A newer
+  `observed_at` alone does not emit a reading. Active provider waits expire on a
+  live feed. Cached checkpoints stay visible with an
   “as of” time. Answering while their owner is offline returns `unavailable`
   and names the Machine.
 

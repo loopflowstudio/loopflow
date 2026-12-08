@@ -1706,7 +1706,7 @@ impl Read {
             Self::MachineStateGet { status } => {
                 use loopflow_execution::read_stream::{self, Watch};
                 read_stream::start(
-                    Watch::State,
+                    Watch::Machine,
                     status,
                     |store, status| async move {
                         let mut state = machine_state::machine_state(

@@ -5,6 +5,7 @@ import Foundation
 import SwiftUI
 import Synchronization
 import Testing
+import UniformTypeIdentifiers
 import ViewInspector
 #if canImport(GhosttyKit)
 import GhosttyKit
@@ -282,11 +283,12 @@ struct SessionPaneChatTests {
         return try JSONDecoder().decode(SessionRecord.self, from: JSONSerialization.data(withJSONObject: wire))
     }
 
-    private func chatFixture(at checkout: WorkspaceIdentity? = nil, query: RegistryQuery, workItems: [RoadmapTask] = []) async throws
+    private func chatFixture(at checkout: WorkspaceIdentity? = nil, query: RegistryQuery,
+                             workItems: [RoadmapTask] = [], kind: WorkWorkspaceKey.Kind = .task) async throws
         -> (SessionPaneView, SessionChatModel, SessionsWorkspace, SessionsWorkspaceRegistry, WorkModel) {
         let checkout = checkout ?? location
         let workspaces = SessionsWorkspaceRegistry(localMachineId: location.machineId, opensUnvisitedWork: false)
-        let key = WorkWorkspaceKey(repository: "repo", kind: .task, id: "task")
+        let key = WorkWorkspaceKey(repository: "repo", kind: kind, id: kind == .repository ? "repo" : "task")
         let workspace = workspaces.workspace(for: key, title: "Task", location: checkout)
         let model = WorkModel(query: query)
         model.bindWorkspaces(workspaces, repository: key.repository)
@@ -304,6 +306,50 @@ struct SessionPaneChatTests {
         let view = SessionPaneView(pane: pane, isFocused: true, sessions: sessions, workspace: workspace,
                                    context: context, onFocus: { _, _ in })
         return (view, transcript.model, workspace, workspaces, model)
+    }
+
+    @Test(arguments: [WorkWorkspaceKey.Kind.task, .repository])
+    func remoteImageDropWaitsForWakeAndUsesTheSessionRoute(kind: WorkWorkspaceKey.Kind) async throws {
+        let remote = WorkspaceIdentity(machineId: "mini", worktree: location.worktree)
+        let path = ".lf/scratch/attachments/Camera-Roll-a1b2c3d4.png"
+        let operations = Mutex<[ServerOperation]>([])
+        let query = RegistryQuery(operate: { operation in
+            operations.withLock { $0.append(operation) }
+            return RawJSON(try JSONEncoder().encode(SessionImageSaved(path: path, byteCount: 192)))
+        }) { _, _ in throw CancellationError() }
+        let (view, model, workspace, _, _) = try await chatFixture(at: remote, query: query, kind: kind)
+        let pane = try #require(workspace.multiplexer.sessionPane)
+        let key = try #require(SessionTranscriptKey(pane: pane, workspace: workspace))
+        let composer = try view.inspect().find(ChatComposerControls.self).actualView()
+        let tiff = try ChatCraftTests.imageData(.tiff)
+        let provider = NSItemProvider(item: tiff as NSData, typeIdentifier: UTType.tiff.identifier)
+        provider.suggestedName = "Camera Roll.tiff"
+
+        model.beginWaking()
+        #expect(composer.dropImages([provider]))
+        try await eventually { !model.isAttachingImage }
+        _ = try composer.inspect().find(text: "Wait for the Machine to wake before attaching images.")
+        #expect(operations.withLock { $0 }.isEmpty)
+        #expect(model.composerDraft.attachments.isEmpty)
+
+        model.stopWaitingForMachine()
+        #expect(composer.dropImages([provider]))
+        _ = try composer.inspect().find(text: "Attaching image…")
+        try await eventually { !model.isAttachingImage }
+        #expect(model.imageError == nil)
+        #expect(model.composerDraft.attachments == [.image(path: path, byteCount: 192)])
+        let writes = operations.withLock { $0 }
+        #expect(writes.count == 1)
+        guard case let .sessionImageSave(session, task, machine, name, contentBase64) = writes.first else {
+            Issue.record("Expected a Session image upload")
+            return
+        }
+        #expect(session == key.sessionId)
+        #expect(task == workspace.key.taskId)
+        #expect(machine == (kind == .task ? nil : remote.machineId))
+        #expect(name == "Camera Roll")
+        let contents = try #require(Data(base64Encoded: contentBase64))
+        #expect(contents.starts(with: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
     }
 
     @Test func shellUsesTheSessionCheckoutAndRefusesTheSamePathOnAnotherMachine() async throws {

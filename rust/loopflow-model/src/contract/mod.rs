@@ -5,6 +5,7 @@ mod machine_state;
 mod run;
 mod session;
 mod session_continuity;
+mod session_image;
 mod session_live_tail;
 mod session_switch;
 mod session_transcript;
@@ -28,6 +29,7 @@ pub use session_continuity::{
     ContinuitySeat, DraftText, SessionContinuity, SessionDraft, SessionDraftClaim,
     SessionReadingHandoff,
 };
+pub use session_image::{ImageBase64, SessionImageSaved};
 pub use session_live_tail::SessionLiveTail;
 pub use session_switch::{SessionSwitchOutcome, SessionSwitchResult};
 pub use session_transcript::{

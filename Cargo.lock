@@ -1769,6 +1769,7 @@ dependencies = [
  "regex",
  "reqwest",
  "rusqlite",
+ "rustix",
  "rustls",
  "schemars",
  "secrecy",

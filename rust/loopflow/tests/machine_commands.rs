@@ -6843,6 +6843,148 @@ fn session_switch_routes_to_the_owning_machine() {
 }
 
 #[test]
+fn session_image_save_uploads_from_phone_to_the_work_owner() {
+    use base64::Engine as _;
+    use loopflow::server::wire::{ClientMessage, Operation, ServerOperation, MAX_MESSAGE};
+    use loopflow_execution::machine::client::Connection;
+    use loopflow_model::contract::{ImageBase64, SessionImageSaved};
+    use tokio_tungstenite::tungstenite::Message;
+
+    let fixture = preview_machines();
+    let (plan, task) = task_on_mini(&fixture);
+    let session = loopflow_model::id::LfSessionId::from("session_00000000000040008000000000000000");
+    let nested = plan.remote_path.join("subdirectory");
+    fs::create_dir(&nested).unwrap();
+    for (store, cwd) in [(&plan.local, &plan.local_path), (&plan.remote, &nested)] {
+        store.test_session(
+            &session,
+            &loopflow_storage::session_record::new_artifact_key(),
+        );
+        rusqlite::Connection::open(store.path().unwrap())
+            .unwrap()
+            .execute(
+                "UPDATE agent_sessions SET cwd=?1, task_id=?2 WHERE id=?3",
+                [cwd.to_str().unwrap(), task.as_str(), session.as_str()],
+            )
+            .unwrap();
+    }
+    let _mini = served_mini(&fixture);
+    let (_laptop, socket) = served(&fixture);
+    let mut connection = Connection::open_at(Path::new(&socket)).unwrap();
+    let mut phone = PairedPhone::pair(&fixture, &mut connection);
+    let mut bytes = b"\x89PNG\r\n\x1a\n".to_vec();
+    bytes.resize(MAX_MESSAGE, 42);
+    let content_base64 = ImageBase64(base64::engine::general_purpose::STANDARD.encode(&bytes));
+    let operation = |machine| ServerOperation::SessionImageSave {
+        session: session.clone(),
+        work: Some(task.to_string()),
+        machine,
+        name: "Phone screenshot".into(),
+        content_base64: content_base64.clone(),
+    };
+    let request = serde_json::to_string(&ClientMessage::Request {
+        id: "image".into(),
+        operation: Operation::Server(operation(None)),
+        sender: None,
+        select: None,
+        request_id: None,
+    })
+    .unwrap();
+    assert!(request.len() > MAX_MESSAGE);
+    let issued = phone.request(Operation::Server(ServerOperation::RequestUpload {
+        bytes: request.len(),
+    }));
+    let mut upload = tailscale::connect(phone.port, &phone.pem, "/v1/ticket").unwrap();
+    PairedPhone::send(
+        &mut upload,
+        ClientMessage::Attach {
+            ticket: issued["ticket"].as_str().unwrap().into(),
+        },
+    );
+    assert_eq!(tailscale::text(&mut upload)["type"], "admitted");
+    upload.send(Message::text(request)).unwrap();
+    let reply = tailscale::text(&mut phone.control);
+    assert_eq!(reply["type"], "response", "{reply}");
+    assert_eq!(reply["id"], "image");
+    let saved: SessionImageSaved = serde_json::from_value(reply["result"].clone()).unwrap();
+    assert!(saved
+        .path
+        .starts_with(".lf/scratch/attachments/Phone-screenshot-"));
+    assert!(saved.path.ends_with(".png"));
+    assert_eq!(saved.byte_count, bytes.len());
+    assert_eq!(fs::read(plan.remote_path.join(&saved.path)).unwrap(), bytes);
+    assert!(!plan.local_path.join(".lf/scratch/attachments").exists());
+    assert!(git(&plan.remote_path, &["status", "--porcelain"]).is_empty());
+
+    // An explicit request to the previous owner must still refuse to write there.
+    let laptop = loopflow_execution::store::machines::local_machine(&plan.local).unwrap();
+    let error = connection.request(operation(Some(laptop.id))).unwrap_err();
+    assert_eq!(
+        loopflow_execution::engine::Error::refused(
+            &error,
+            loopflow_execution::engine::ErrorCode::Unavailable,
+        )
+        .code,
+        loopflow_execution::engine::ErrorCode::Conflict
+    );
+    assert!(!plan.local_path.join(".lf/scratch/attachments").exists());
+}
+
+#[test]
+fn session_image_save_requires_an_existing_checkout_and_open_session() {
+    use loopflow::server::wire::ServerOperation;
+    use loopflow_execution::engine::{Error, ErrorCode};
+    use loopflow_execution::machine::client::Connection;
+    use loopflow_model::contract::ImageBase64;
+
+    let fixture = Machines::new();
+    let home = fixture.root.path().join("local");
+    let store = loopflow_execution::store::open_sqlite(&home.join("loopflow.db")).unwrap();
+    let repo = loopflow_test_support::TestRepo::new();
+    let session = loopflow_model::id::LfSessionId::from("session_00000000000040008000000000000000");
+    let (_server, socket) = served(&fixture);
+    let mut client = Connection::open_at(Path::new(&socket)).unwrap();
+    let save = || ServerOperation::SessionImageSave {
+        session: session.clone(),
+        work: None,
+        machine: None,
+        name: "paste".into(),
+        content_base64: ImageBase64("/9j/".into()),
+    };
+    let refusal = |client: &mut Connection, code| {
+        let error = client.request(save()).unwrap_err();
+        Error::refused(&error, ErrorCode::Unavailable).code == code
+    };
+    assert!(refusal(&mut client, ErrorCode::NotFound));
+    store.test_session(
+        &session,
+        &loopflow_storage::session_record::new_artifact_key(),
+    );
+    assert!(refusal(&mut client, ErrorCode::NotFound));
+    let db = rusqlite::Connection::open(store.path().unwrap()).unwrap();
+    db.execute(
+        "UPDATE agent_sessions SET cwd=?1 WHERE id=?2",
+        [repo.path().to_str().unwrap(), session.as_str()],
+    )
+    .unwrap();
+    let saved = client.request(save()).unwrap().result;
+    let path = saved["path"].as_str().unwrap();
+    assert_eq!(fs::read(repo.path().join(path)).unwrap(), b"\xff\xd8\xff");
+    db.execute(
+        "UPDATE agent_sessions SET completed_at=2 WHERE id=?1",
+        [session.as_str()],
+    )
+    .unwrap();
+    assert!(refusal(&mut client, ErrorCode::Conflict));
+    assert_eq!(
+        fs::read_dir(repo.path().join(".lf/scratch/attachments"))
+            .unwrap()
+            .count(),
+        1
+    );
+}
+
+#[test]
 fn session_switch_is_superseded_by_an_explicit_agent_on_open() {
     use loopflow::server::wire::ServerOperation;
     use loopflow_execution::engine::{Error, ErrorCode};

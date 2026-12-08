@@ -580,6 +580,11 @@ fn reap_in(store: &SqliteStore) -> StoreResult<AgentProcessReapReport> {
             }
             continue;
         };
+        // A headless launcher settles its own turn, even after its child exits.
+        // Recovery must leave its exit evidence and Session open until then.
+        if !agent.interactive && !holder_dead(agent) {
+            continue;
+        }
         // PID absence is not exit evidence when the OS cannot be read.
         let observed = match OsProcess::read(pid) {
             Ok(process) => process,
@@ -596,7 +601,6 @@ fn reap_in(store: &SqliteStore) -> StoreResult<AgentProcessReapReport> {
             .is_none_or(|process| process.evidence(start) == ProcessIdentityEvidence::Dead);
         let orphaned = counts[&(pid, start)] == 1
             && !agent.interactive
-            && holder_dead(agent)
             && observed
                 .as_ref()
                 .is_some_and(|process| is_agent_process(process, start, agent.provider.as_deref()));
@@ -604,6 +608,11 @@ fn reap_in(store: &SqliteStore) -> StoreResult<AgentProcessReapReport> {
             continue;
         }
         let result = attachment::settle_agent_process(store, agent, || {
+            if !agent.interactive && !holder_dead(agent) {
+                return Err(StoreError::InvalidAuthority(
+                    "attached LfProcess death is unresolved".into(),
+                ));
+            }
             if dead {
                 if process_identity_evidence(pid, start) != ProcessIdentityEvidence::Dead {
                     return Err(StoreError::InvalidAuthority(
@@ -611,12 +620,6 @@ fn reap_in(store: &SqliteStore) -> StoreResult<AgentProcessReapReport> {
                     ));
                 }
             } else {
-                // Attachment life is sampled again beneath the transfer lock.
-                if !holder_dead(agent) {
-                    return Err(StoreError::InvalidAuthority(
-                        "attached LfProcess death is unresolved".into(),
-                    ));
-                }
                 terminate_agent_process(pid, start, agent.provider.as_deref())
                     .map_err(|error| StoreError::InvalidAuthority(error.to_string()))?;
             }
@@ -1220,6 +1223,65 @@ mod tests {
             .unwrap();
         assert_eq!(retained.pid, Some(child.id()));
         assert!(retained.completed_at.is_none());
+    }
+
+    #[tokio::test]
+    async fn recovery_leaves_a_finished_headless_provider_to_its_live_launcher() {
+        let home = tempfile::tempdir().unwrap();
+        let database = home.path().join("db");
+        let store = crate::store::opening::open_ephemeral(&database).unwrap();
+        let session = store.test_session("headless", &crate::session_record::new_artifact_key());
+        rusqlite::Connection::open(&database)
+            .unwrap()
+            .execute(
+                "UPDATE agent_sessions SET interactive=0 WHERE id=?1",
+                [session.id.as_str()],
+            )
+            .unwrap();
+        let attachment = attachment::claim_session_attachment(
+            &store,
+            &session.id,
+            None,
+            &store.test_lf_process(),
+        )
+        .unwrap();
+        let holder = std::process::id();
+        let birth = crate::process::os_process::process_started_at(holder)
+            .unwrap()
+            .unwrap();
+        store
+            .record_attachment_holder(&session.id, &attachment, holder, birth, false)
+            .unwrap();
+        let owner = crate::harness::Recording {
+            store: store.clone(),
+            session: session.id.to_string(),
+            attachment,
+        };
+        let command = tokio::process::Command::new("/usr/bin/true");
+        let (mut child, lifeline) =
+            super::spawn_with_lifeline(command, None, home.path(), &owner, LaunchKind::Batch)
+                .unwrap();
+        let pid = child.id().unwrap();
+        assert!(child.wait().await.unwrap().success());
+
+        // The Machine sees the child exit before the launcher settles the turn.
+        let report = super::reap_in(&store).unwrap();
+        assert!(report.errors.is_empty(), "{report:?}");
+        assert_eq!(report.settled, 0);
+        crate::os_process::retain_lifeline(pid, lifeline);
+        super::stop(&owner).unwrap();
+        assert!(store
+            .agent_state(&owner.attachment.agent_process_id)
+            .unwrap()
+            .unwrap()
+            .ended_at
+            .is_some());
+        assert!(store
+            .session(&session.id)
+            .unwrap()
+            .unwrap()
+            .completed_at
+            .is_none());
     }
 
     #[tokio::test]

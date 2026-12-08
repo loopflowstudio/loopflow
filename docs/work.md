@@ -47,8 +47,10 @@ an agent tool call opens a sibling tab ([Workspaces](workspaces.md#choose-where-
 If opening fails, the Run keeps running: fix the host issue and run
 `lf open --work LOO-12`.
 
-A Task conversation you have opened stays alive while the Run executes and comes back automatically
-after a kill, crash, or reboot ([Sessions](sessions.md#auto-recovery-after-a-kill-crash-or-reboot)).
+A Task conversation you have opened stays open while the Run executes (shutting
+down its provider process after 30 minutes idle with no attached terminal viewer,
+and waking on checkpoints or steers) and comes back automatically after a kill,
+crash, or reboot ([Sessions](sessions.md#idle-shutdown-and-resident-cap)).
 If you quit the conversation while work runs, the next checkpoint reopens it
 in a held terminal when the Task is unpaused. Attach with `lf session attach --work LOO-12`.
 

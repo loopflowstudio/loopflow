@@ -232,9 +232,12 @@ require that Machine become available again when it reports live.
   the corresponding Page. Layout switching (**Page + Terminal**, **Terminal**,
   **Page**), viewer details, and **Open in…** (Ghostty, Herdr, or Rex) live in
   the pane strip’s menu rather than extra chrome rows. Terminal **Available**
-  state stays quiet, Sessions keep their terminal surfaces when you switch Work
-  and stay on their Machine when you quit Desktop, and transient terminal
-  attachment errors retry once automatically.
+  state stays quiet, switching away from a Work (or leaving an Atlas terminal
+  page) detaches its background terminal viewer and reattaches **TUI**
+  automatically on return, Sessions stay on their Machine when you quit Desktop
+  (entering [idle shutdown](sessions.md#idle-shutdown-and-resident-cap) once
+  unviewed and idle), and transient terminal attachment errors retry once
+  automatically.
 - **Answer and Steer.** **Answer** replies to the displayed Checkpoint. If
   another reply wins, you see the winning answer and keep your draft at its
   original generation. **Steer instead** previews the Sessions in reach and
@@ -365,10 +368,21 @@ Queries support `wave:`, `task:`, `kind:task|wave`, and
 An interactive Session opens in **Chat** when it has no terminal on this Mac.
 With a live terminal, the pane restores its saved mode (initially **TUI**).
 Click **Chat** or **TUI** in the pane strip to switch. **⌘⇧G** also works from
-a companion Shell or Browser pane. Choosing **TUI** connects the terminal,
-hides the composer, and keeps only a slim bottom dock for the harness and model
-switcher. Returning to **Chat** restores your draft and leaves
-the terminal running at the same size, with keyboard input going to Chat.
+a companion Shell or Browser pane. Choosing **TUI** connects the terminal
+(waking a dormant Session if needed), hides the composer, and keeps only a slim
+bottom dock for the harness and model switcher. Returning to **Chat** saves
+**Chat** as the pane's mode, restores your draft, syncs your reading place, and
+detaches Desktop's terminal viewer (cancelling any attach still in progress),
+with keyboard input going to Chat.
+
+Switching away from a Work or leaving an Atlas terminal deck also detaches
+background terminal viewers so hidden panes do not pin a provider process open;
+returning to a Work whose saved mode is **TUI** reattaches its terminal
+automatically. Once no terminal viewer is attached, the Machine server shuts
+down an idle provider process after `session.idle_shutdown_seconds` (30 minutes
+by default), while **Chat** keeps reading the saved transcript and wakes the
+Session on your next message
+([Idle shutdown and resident cap](sessions.md#idle-shutdown-and-resident-cap)).
 
 The strip shows the Work title and the Chat/TUI switch. Hover to reveal
 **Zoom**, **Close**, and **Hide**. Click the title to switch Sessions,
@@ -378,8 +392,6 @@ On Mac, rest the pointer for about 700 ms over Chat/TUI, a Browser tab with a
 shortcut, or a Chat action such as Copy or Cite to see its keys. Moving the
 pointer or scrolling dismisses the hint immediately.
 
-- Hold backtick while reading to peek at an open terminal. Release it to return
-  to the same scroll position. In the composer, a backtick types normally.
 - **Load earlier** reads previous pages, including earlier provider threads.
   Expanding or collapsing a work summary, thought, tool row, or **Load more**
   preview keeps everything above the tapped trigger pinned in place—expanding

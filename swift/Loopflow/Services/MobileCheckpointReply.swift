@@ -22,7 +22,7 @@ public struct ReadyCheckpointTarget: Sendable {
 /// Ready and Working Chat keep the target after it disappears from the feed.
 @MainActor @Observable
 public final class MobileCheckpointReply {
-    public typealias Submit = @MainActor (CheckpointReplyRequest, ReadyCheckpointTarget, String) async throws -> CheckpointReplyResult
+    public typealias Submit = @MainActor (_ value: String, _ target: ReadyCheckpointTarget, _ requestID: String) async throws -> CheckpointReplyResult
     public typealias Read = @MainActor (ReadyCheckpointTarget) async throws -> CheckpointOutcome
 
     public let target: ReadyCheckpointTarget
@@ -40,11 +40,9 @@ public final class MobileCheckpointReply {
     }
 
     public func submit(_ value: String, notices: NoticeCenter, reply: Submit) async {
-        let checkpoint = target.checkpoint
-        guard receipt == nil, checkpoint.options.contains(where: { $0.value == value }) else { return }
+        guard receipt == nil, target.checkpoint.options.contains(where: { $0.value == value }) else { return }
         _ = await sender.send(value, notices: notices) { requestID in
-            let request = CheckpointReplyRequest(runStepId: checkpoint.runStepId, generation: checkpoint.generation, value: value)
-            return .checkpoint(try await reply(request, target, requestID))
+            .checkpoint(try await reply(value, target, requestID))
         }
     }
 

@@ -4,11 +4,12 @@
 //! expires unused, by wall-clock time so host sleep counts toward its lifetime.
 //! It grants nothing the control connection did not already have.
 use super::outbox::Reservation;
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use base64::Engine as _;
+use hashlink::LinkedHashMap;
 use tokio::sync::mpsc;
 
 use super::wire::{ClientMessage, TICKET_LIFETIME};
@@ -84,8 +85,7 @@ struct ExpiredTicket {
 #[derive(Debug, Default)]
 struct Issued {
     active: HashMap<String, Ticket>,
-    expired: HashMap<String, ExpiredTicket>,
-    order: VecDeque<String>,
+    expired: LinkedHashMap<String, ExpiredTicket>,
 }
 
 impl Issued {
@@ -95,13 +95,8 @@ impl Issued {
             return;
         }
         if self.expired.len() == MAX_EXPIRED {
-            let oldest = self
-                .order
-                .pop_front()
-                .expect("expired tickets have an order");
-            self.expired.remove(&oldest);
+            self.expired.pop_front();
         }
-        self.order.push_back(key.clone());
         self.expired.insert(
             key,
             ExpiredTicket {
@@ -122,15 +117,11 @@ impl Issued {
 
     fn sweep(&mut self, now: SystemTime) {
         self.expired.retain(|_, ticket| ticket.until > now);
-        self.order.retain(|key| self.expired.contains_key(key));
-        let mut elapsed = Vec::new();
-        for (key, ticket) in &self.active {
-            if ticket.expires <= now {
-                elapsed.push(key.clone());
-            }
-        }
-        for key in elapsed {
-            let ticket = self.active.remove(&key).expect("expired active ticket");
+        let elapsed: Vec<_> = self
+            .active
+            .extract_if(|_, ticket| ticket.expires <= now)
+            .collect();
+        for (key, ticket) in elapsed {
             self.remember_expiry(key, ticket, now);
         }
     }

@@ -1,4 +1,5 @@
 //! All-Machines reads ask each peer only for its own execution.
+use std::cell::LazyCell;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
@@ -82,14 +83,7 @@ pub(super) fn read(
             .collect::<Vec<_>>();
         (local, answers)
     });
-    let mut cached = if std::iter::once(&state)
-        .chain(&answers)
-        .any(|answer| answer.as_ref().is_err_and(|error| !wrong_machine(error)))
-    {
-        held()
-    } else {
-        HashMap::new()
-    };
+    let mut cached = LazyCell::new(held);
     let mut readings = std::iter::once(&local)
         .chain(&peers)
         .zip(std::iter::once(state).chain(answers))
@@ -241,47 +235,34 @@ impl PeerWatch {
         named(&self.machine, reading)
     }
 
-    /// One producer shares these marks across all consumers. Confirm in
-    /// parallel and use a single budget for the whole fleet.
-    pub async fn confirm(peers: &BTreeMap<String, Self>, generation: u64, wake: &Notify) {
-        let now = SystemTime::now();
-        for peer in peers.values() {
-            if peer.report.send_if_modified(|report| {
-                let stale = report
-                    .live_at
-                    .is_some_and(|at| now.duration_since(at).map_or(true, |age| age >= FRESHNESS));
-                if stale && report.pending.is_none() {
-                    report.pending = Some(generation);
-                    true
-                } else {
-                    false
-                }
-            }) {
-                peer.mark.notify_one();
+    /// Wait on this peer's report without consuming the fleet producer's wake.
+    pub async fn confirm(&self, generation: u64) {
+        let requested = self.report.send_if_modified(|report| {
+            let stale = report
+                .live_at
+                .is_some_and(|at| at.elapsed().map_or(true, |age| age >= FRESHNESS));
+            if !stale || report.pending.is_some() {
+                return false;
             }
+            report.pending = Some(generation);
+            true
+        });
+        if !requested {
+            return;
         }
-        if tokio::time::timeout(MARK_WAIT, async {
-            while peers
-                .values()
-                .any(|peer| peer.outcome.borrow().pending == Some(generation))
-            {
-                wake.notified().await;
-            }
-        })
-        .await
-        .is_err()
-        {
-            for peer in peers.values() {
-                peer.report.send_if_modified(|report| {
-                    if report.pending != Some(generation) {
-                        return false;
-                    }
-                    // Keep the pending mark so a late answer can restore Live.
-                    report.live_at = None;
-                    report.reading = report.reading.as_ref().and_then(held).map(cached_reading);
-                    true
-                });
-            }
+        self.mark.notify_one();
+        let mut receiver = self.outcome.clone();
+        let confirmed = receiver.wait_for(|report| report.pending != Some(generation));
+        if tokio::time::timeout(MARK_WAIT, confirmed).await.is_err() {
+            self.report.send_if_modified(|report| {
+                if report.pending != Some(generation) {
+                    return false;
+                }
+                // A late answer to the pending mark can still restore Live.
+                report.live_at = None;
+                report.reading = report.reading.as_ref().and_then(held).map(cached_reading);
+                true
+            });
         }
     }
 
@@ -406,7 +387,6 @@ mod tests {
     use super::{PeerWatch, FRESHNESS};
     use crate::server::peers::tests::{machine, peer_script};
     use loopflow_model::contract::MachineReadingValue;
-    use std::collections::BTreeMap;
     use std::sync::Arc;
     use std::time::{Duration, SystemTime};
     use tokio::sync::Notify;
@@ -416,7 +396,6 @@ mod tests {
         let _env = loopflow_test_support::env_lock().lock().unwrap();
         let bin = tempfile::tempdir().unwrap();
         let machine = machine();
-        let key = machine.id.to_string();
         let _path = peer_script(
             bin.path(),
             Some(&machine.id),
@@ -435,10 +414,9 @@ done"#,
         );
         loopflow_execution::runtime::block_on(async {
             let wake = Arc::new(Notify::new());
-            let peer = PeerWatch::start(machine, wake.clone(), None);
-            let mut peers = BTreeMap::from([(key.clone(), peer)]);
+            let mut peer = PeerWatch::start(machine, wake.clone(), None);
             tokio::time::timeout(Duration::from_secs(3), async {
-                while !peers[&key].connected_or_failed() {
+                while !peer.connected_or_failed() {
                     wake.notified().await;
                 }
             })
@@ -454,20 +432,27 @@ done"#,
                     report.live_at = Some(SystemTime::now() - FRESHNESS);
                 });
             };
-            age(&peers[&key]);
-            PeerWatch::confirm(&peers, 5, &wake).await;
+            age(&peer);
+            peer.confirm(5).await;
             assert!(matches!(
-                peers.get_mut(&key).unwrap().reading().reading,
+                peer.reading().reading,
                 MachineReadingValue::Live { .. }
             ));
-            age(&peers[&key]);
-            tokio::time::timeout(Duration::from_secs(3), PeerWatch::confirm(&peers, 6, &wake))
+            age(&peer);
+            // A local update shares the producer wake with roster changes and newer marks.
+            wake.notify_one();
+            tokio::time::timeout(Duration::from_secs(3), peer.confirm(6))
                 .await
                 .unwrap();
             assert!(matches!(
-                peers.get_mut(&key).unwrap().reading().reading,
+                peer.reading().reading,
                 MachineReadingValue::Cached { value, .. } if value.observed_at.0 == 42
             ));
+            use futures_util::FutureExt;
+            assert!(
+                wake.notified().now_or_never().is_some(),
+                "the local update must still wake the producer"
+            );
         });
     }
 }

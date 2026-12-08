@@ -104,10 +104,10 @@ struct ChatCheckpointTests {
         model.apply(.available(ChatTranscript(source: .read, session: try page().session)))
         model.draft = "Unsent"
         var sends = 0
-        let submit: MobileCheckpointReply.Submit = { request, pinned, _ in
+        let submit: MobileCheckpointReply.Submit = { value, pinned, _ in
             sends += 1
             #expect(pinned.matches(target))
-            #expect(request.runStepId == checkpoint.runStepId && request.generation == checkpoint.generation)
+            #expect(value == option.value)
             return try await ReplySend.checkpoint { throw URLError(.networkConnectionLost) }
         }
         await model.answerReadyCheckpoint(target, option: option, connected: false, using: submit)

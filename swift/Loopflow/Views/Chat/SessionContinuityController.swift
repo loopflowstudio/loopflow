@@ -82,22 +82,11 @@ public final class SessionContinuityController {
         receive(nil)
     }
 
-    /// Blur or handoff can send a pending edit without waiting for the debounce.
     public func flushDraft() async throws {
-        try await savePendingDraft()
-    }
-
-    func composerBlurred() {
-        guard remoteDraft == nil else { return }
-        Task { [weak self] in try? await self?.flushDraft() }
-    }
-
-    private func savePendingDraft() async throws {
         scheduled?.cancel()
         scheduled = nil
         while let saving { try await saving.value }
-        guard !isTransferring else { return }
-        guard dirty, let model else { return }
+        guard !isTransferring, dirty, let model else { return }
         try requireAvailable()
         // An empty local composer doesn't clear the other seat's draft.
         if remoteDraft != nil, model.draft.isEmpty { return }
@@ -112,6 +101,11 @@ public final class SessionContinuityController {
         }
         saving = save
         try await save.value
+    }
+
+    func composerBlurred() {
+        guard remoteDraft == nil else { return }
+        Task { [weak self] in try? await self?.flushDraft() }
     }
 
     /// Called only after the composer has authorized replacing its local text.

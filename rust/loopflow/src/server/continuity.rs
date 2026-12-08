@@ -46,6 +46,33 @@ impl Entry {
         state.draft.is_none() && state.handoff.is_none() && state.claimed_draft_revision.is_none()
     }
 
+    fn replace_draft(
+        &mut self,
+        seat: &ContinuitySeat,
+        text: DraftText,
+        now: SystemTime,
+    ) -> Result<Option<SessionDraft>, Error> {
+        if self
+            .state
+            .borrow()
+            .draft
+            .as_ref()
+            .is_some_and(|draft| draft.holder.id != seat.id)
+        {
+            return Err(Error::new(
+                ErrorCode::Conflict,
+                "Another seat holds the draft",
+            ));
+        }
+        self.text = text;
+        Ok((!self.text.0.is_empty()).then(|| SessionDraft {
+            holder: seat.clone(),
+            char_count: self.text.0.chars().count() as u32,
+            updated_at: unix_millis(now),
+            revision: Uuid::new_v4().to_string(),
+        }))
+    }
+
     fn publish(&mut self, now: SystemTime, update: impl FnOnce(&mut SessionContinuity)) {
         self.updated = now;
         self.state.send_modify(update);
@@ -86,8 +113,7 @@ impl SessionContinuityStore {
         validate_seat(&seat)?;
         validate_draft(&text)?;
         self.update(session, |entry, now| {
-            let draft = draft_metadata(entry.state.borrow().draft.as_ref(), &seat, &text, now)?;
-            entry.text = text;
+            let draft = entry.replace_draft(&seat, text, now)?;
             entry.publish(now, |state| state.draft = draft);
             Ok(entry.state.borrow().clone())
         })
@@ -138,22 +164,17 @@ impl SessionContinuityStore {
             ));
         }
         self.update(session, |entry, now| {
-            let draft = {
+            if draft.is_some() || expected_draft_revision.is_some() {
                 let state = entry.state.borrow();
-                let current = state.draft.as_ref();
-                if (draft.is_some() || expected_draft_revision.is_some())
-                    && current.map(|draft| draft.revision.as_str()) != expected_draft_revision
+                if state.draft.as_ref().map(|draft| draft.revision.as_str())
+                    != expected_draft_revision
                 {
                     return Err(Error::new(ErrorCode::Conflict, "Draft revision changed"));
                 }
-                draft
-                    .map(|text| Ok((draft_metadata(current, &seat, &text, now)?, text)))
-                    .transpose()?
-            };
-            let metadata = draft.map(|(metadata, text)| {
-                entry.text = text;
-                metadata
-            });
+            }
+            let metadata = draft
+                .map(|text| entry.replace_draft(&seat, text, now))
+                .transpose()?;
             entry.publish(now, |state| {
                 if let Some(metadata) = metadata {
                     state.draft = metadata;
@@ -271,26 +292,6 @@ fn validate_draft(text: &DraftText) -> Result<(), Error> {
         return Err(invalid("Draft exceeds 64 KiB"));
     }
     Ok(())
-}
-
-fn draft_metadata(
-    current: Option<&SessionDraft>,
-    seat: &ContinuitySeat,
-    text: &DraftText,
-    now: SystemTime,
-) -> Result<Option<SessionDraft>, Error> {
-    if current.is_some_and(|draft| draft.holder.id != seat.id) {
-        return Err(Error::new(
-            ErrorCode::Conflict,
-            "Another seat holds the draft",
-        ));
-    }
-    Ok((!text.0.is_empty()).then(|| SessionDraft {
-        holder: seat.clone(),
-        char_count: text.0.chars().count() as u32,
-        updated_at: unix_millis(now),
-        revision: Uuid::new_v4().to_string(),
-    }))
 }
 
 fn admit(

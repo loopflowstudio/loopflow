@@ -341,9 +341,11 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
         try await connection().write(change, requestID: requestID).revisions
     }
 
-    public func reply(_ reply: CheckpointReplyRequest, to target: ReadyCheckpointTarget,
+    public func reply(_ value: String, to target: ReadyCheckpointTarget,
                       requestID: String) async throws -> CheckpointReplyResult {
-        let write = ServedWrite.checkpointReply(directory: "/", work: target.work, reply: reply, machine: target.machine)
+        let checkpoint = target.checkpoint
+        let request = CheckpointReplyRequest(runStepId: checkpoint.runStepId, generation: checkpoint.generation, value: value)
+        let write = ServedWrite.checkpointReply(directory: "/", work: target.work, reply: request, machine: target.machine)
         let link = try await connection()
         return try await ReplySend.checkpoint {
             try await link.write(write, requestID: requestID)

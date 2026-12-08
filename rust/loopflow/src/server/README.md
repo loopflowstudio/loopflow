@@ -201,20 +201,11 @@ to the terminal. Preview text stays in memory.
 
 ## Client contract invariants
 
-- Protocol revision 28 (`MIN_REVISION = 28`) carries turn provenance and
-  command exit evidence and serves `session.turn_diffs`, `work.proof`, and
-  `work.link`. A Work link's target carries nullable `path` and `line` fields.
-- Revision 27 introduced `session.image.save`. The owning Machine publishes a
-  PNG or JPEG under the Session checkout's `.lf/scratch/attachments/`. Large
-  requests use the existing upload tickets.
-- Revision 26 introduced `ClientMessage::Mark { id, mark }`, which
-  replaces `checkpoint`, and `ServerMessage::Reading.resume` replaces
-  `checkpoint`. Marks request a fresh reading whose `frame.answers` echoes
-  `mark`. To resume, send the last reading's `resume` token in `subscribe.resume`.
-  Target operations standardize on `work`, `session`, `run`, `flow`, and
-  `machine`. An explicit `machine` pins the operation even if its Work moves.
-  Peer forwarding clears `machine`; a peer connection (`kind == "machine"`)
-  executes the operation on the receiving Machine.
+- The current protocol revision, Machine pinning rules, and request examples
+  live in the [server protocol reference](../../../../docs/server.md).
+- A subscription mark asks for a reading whose `frame.answers` echoes the mark.
+  To resume, send the last reading's `resume` token in `subscribe.resume`.
+- A peer connection (`kind == "machine"`) executes on the receiving Machine.
 - `Workspace.pull_request`, `landing`, and `ci_incident` are scoped strictly to
   one `workspace_id` on both owned and unbound Workspaces. A new Workspace never
   embeds an unsettled PR from a retired predecessor; attempting to publish while
@@ -227,6 +218,7 @@ to the terminal. Preview text stays in memory.
   server's environment.
 - Never auto-retry `outcome_unknown` writes; distinguish creation receipts from transport IDs.
 - Event sequence numbers are connection-local with no replay cursor: on a gap or reconnect, fetch a fresh baseline (`resume: null`).
-- `select` is rejected on writes; local-only operations (`page.url`, `mobile.*`) are refused on remote/loopback carriers; routed operations never fall back locally.
+- Writes reject `select`. Only the local socket grants `page.url`,
+  `server.diagnostics`, and `mobile.*`. Routed operations stay on their destination.
 - Loopback HTTP enforces `Host`/`Origin`/CSP/`no-store` and constant-time token comparison.
 - iOS Simulator same-device pairing requires opt-in (`touch ~/.lf/mobile-same-device`).

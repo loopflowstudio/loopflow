@@ -611,7 +611,10 @@ impl Producer {
                 });
                 let confirm = async {
                     if marked > applied {
-                        PeerWatch::confirm(&peers, marked, &self.wake).await;
+                        futures_util::future::join_all(
+                            peers.values().map(|peer| peer.confirm(marked)),
+                        )
+                        .await;
                     }
                 };
                 let (result, ()) = tokio::join!(AbortOnDropHandle::new(job), confirm);
@@ -650,10 +653,6 @@ impl Producer {
                 drop(room);
             }
             roster_changed = false;
-            // Waiting on confirmations can consume a wake for a newer mark.
-            if lock(&self.requested).generation > applied {
-                continue;
-            }
             tokio::select! {
                 _ = self.wake.notified() => continue,
                 changed = wait_planning_change(&mut revisions, &mut last_planning) => changed?,

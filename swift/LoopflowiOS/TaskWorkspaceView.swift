@@ -556,11 +556,11 @@ struct TaskWorkspaceView: View {
             }, readPatch: { before, after in
                 try await client.query.taskDiff(issue: task.id, path: nil, base: before, head: after)
             }, readyCheckpoint: link == .connected ? ready.readyTarget(for: work) : nil,
-            checkpoint: (submit: { request, target, id in
+            checkpoint: (submit: { value, target, id in
                 guard feed.pendingChanges.link == .connected, ready.canReply(to: target) else {
                     throw RegistryQueryError("Wait for a live report of this checkpoint.")
                 }
-                return try await client.reply(request, to: target, requestID: id)
+                return try await client.reply(value, to: target, requestID: id)
             }, read: client.checkpointOutcome))
     }
 

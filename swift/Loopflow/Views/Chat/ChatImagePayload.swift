@@ -3,19 +3,50 @@ import ImageIO
 import UniformTypeIdentifiers
 
 public enum ChatImagePayload: Sendable {
-    case file(URL)
+    case file(URL, suggestedName: String? = nil)
     case data(Data, suggestedName: String? = nil)
 
     typealias Load = @MainActor () async throws -> Self
 
+    @MainActor
+    static func representation(in provider: NSItemProvider) -> UTType? {
+        let types = provider.registeredContentTypes
+        return types.contains(.fileURL) ? .fileURL : types.first { $0.conforms(to: .image) }
+    }
+
+    @MainActor
+    static func loadRepresentation(_ type: UTType, from provider: NSItemProvider) -> Load {
+        let suggestedName = provider.suggestedName
+        // Start the request inside the drop callback, even when earlier images are still importing.
+        let contents = AsyncThrowingStream<Data, any Error> { continuation in
+            _ = provider.loadDataRepresentation(for: type) { data, error in
+                if let data {
+                    continuation.yield(data)
+                    continuation.finish()
+                } else {
+                    continuation.finish(throwing: error ?? Failure.invalidImage)
+                }
+            }
+        }
+        return {
+            var iterator = contents.makeAsyncIterator()
+            guard let data = try await iterator.next() else { throw Failure.invalidImage }
+            guard type == .fileURL else { return .data(data, suggestedName: suggestedName) }
+            guard let url = URL(dataRepresentation: data, relativeTo: nil), url.isFileURL else {
+                throw Failure.invalidImage
+            }
+            return .file(url, suggestedName: suggestedName)
+        }
+    }
+
     private func read() throws -> (Data, String) {
+        let contents: Data
+        let name: String
         switch self {
         case .data(let data, let suggestedName):
-            let name = suggestedName ?? "image"
-            let pathExtension = (name as NSString).pathExtension
-            let isImageExtension = UTType(filenameExtension: pathExtension)?.conforms(to: .image) == true
-            return (data, isImageExtension ? (name as NSString).deletingPathExtension : name)
-        case .file(let url):
+            contents = data
+            name = suggestedName ?? "image"
+        case .file(let url, let suggestedName):
             let access = url.startAccessingSecurityScopedResource()
             defer { if access { url.stopAccessingSecurityScopedResource() } }
             guard try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
@@ -23,14 +54,17 @@ public enum ChatImagePayload: Sendable {
             }
             let file = try FileHandle(forReadingFrom: url)
             defer { try? file.close() }
-            let data = try file.read(upToCount: Self.localByteLimit + 1) ?? Data()
-            return (data, url.deletingPathExtension().lastPathComponent)
+            contents = try file.read(upToCount: Self.localByteLimit + 1) ?? Data()
+            name = suggestedName ?? url.lastPathComponent
         }
+        let pathExtension = (name as NSString).pathExtension
+        let isImageExtension = UTType(filenameExtension: pathExtension)?.conforms(to: .image) == true
+        return (contents, isImageExtension ? (name as NSString).deletingPathExtension : name)
     }
 
     static let localByteLimit = 25 * 1024 * 1024
     static let remoteByteLimit = 20 * 1024 * 1024
-    private static let pixelLimit = 64_000_000
+    static let pixelLimit = 64_000_000
 
     enum Failure: LocalizedError, Equatable {
         case invalidImage, tooLarge(maxBytes: Int), tooManyPixels, storage

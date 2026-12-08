@@ -131,27 +131,8 @@ struct ChatComposerControls: View {
     }
 
     private static func droppedImage(_ provider: NSItemProvider) -> ChatImagePayload.Load? {
-        let types = provider.registeredContentTypes
-        guard let type = types.contains(.fileURL) ? .fileURL : types.first(where: { $0.conforms(to: .image) }) else {
-            return nil
-        }
-        // The provider must receive its request before the drop handler returns.
-        let suggestedName = provider.suggestedName
-        let task = Task.immediate {
-            let data: Data = try await withCheckedThrowingContinuation { result in
-                _ = provider.loadDataRepresentation(for: type) { data, error in
-                    if let error { result.resume(throwing: error) }
-                    else if let data { result.resume(returning: data) }
-                    else { result.resume(throwing: ChatImagePayload.Failure.invalidImage) }
-                }
-            }
-            if type != .fileURL { return ChatImagePayload.data(data, suggestedName: suggestedName) }
-            guard let url = URL(dataRepresentation: data, relativeTo: nil), url.isFileURL else {
-                throw ChatImagePayload.Failure.invalidImage
-            }
-            return .file(url)
-        }
-        return { try await task.value }
+        guard let type = ChatImagePayload.representation(in: provider) else { return nil }
+        return ChatImagePayload.loadRepresentation(type, from: provider)
     }
 
     private var trigger: ChatCompletionTrigger? {

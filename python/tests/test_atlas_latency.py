@@ -131,12 +131,23 @@ def test_native_atlas_trials_keep_route_samples_and_incomplete_observations(tmp_
             outliner_scroll_run_cache_hits=2,
             outliner_scroll_run_in_flight_joins=1,
         )
-        durations["toggle_pty_resizes"] = 0
+        durations.update(
+            tui_to_chat_draw=15.0,
+            tui_to_chat_action=1.0,
+            tui_to_chat_layout_display=11.0,
+            tui_to_chat_run_loop=3.0,
+            chat_to_tui_draw=10.0,
+            chat_to_tui_action=2.0,
+            chat_to_tui_layout_display=6.0,
+            chat_to_tui_run_loop=2.0,
+            toggle_pty_resizes=0,
+        )
         if trial["socket"] == str(relay):
             del durations["cached_host_attach"]
             del durations["outliner_scroll_draw"]
             del durations["outliner_scroll_run_requests"]
             del durations["open_echo_layout_drain"]
+            del durations["tui_to_chat_layout_display"]
             durations["toggle_pty_resizes"] = 1
         (directory / "result.json").write_text(
             json.dumps(
@@ -199,6 +210,13 @@ def test_native_atlas_trials_keep_route_samples_and_incomplete_observations(tmp_
     assert rows["open_echo_layout_drain_local"].values == [29.0, 29.0]
     drain = rows["open_echo_layout_drain_rtt_50ms"]
     assert not drain.values and drain.errors == 2
+    toggle_phases = ("draw", "action", "layout_display", "run_loop")
+    for direction, expected in [("tui_to_chat", (15, 1, 11, 3)), ("chat_to_tui", (10, 2, 6, 2))]:
+        for phase, ms in zip(toggle_phases, expected, strict=True):
+            assert rows[f"{direction}_{phase}_local"].values == [ms, ms]
+    layout = rows["tui_to_chat_layout_display_rtt_50ms"]
+    assert not layout.values and layout.errors == 2
+    assert rows["tui_to_chat_draw_rtt_50ms"].values == [15, 15]
     assert rows["toggle_pty_resizes_local"].values == [0, 0]
     assert rows["toggle_pty_resizes_rtt_50ms"].values == [1, 1]
     assert failures == [

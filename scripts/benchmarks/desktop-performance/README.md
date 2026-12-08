@@ -256,9 +256,12 @@ checks that Atlas persisted its cache.
 Steer and Checkpoint samples time the optimistic Sending draw and the server
 receipt separately. Each Checkpoint answer, including relayed trials, advances
 its own parked one-step Flow to completion. The Chat ↔ TUI samples dispatch
-`⇧⌘G` in the mounted Session pane, measure shortcut dispatch separately from
-draw, verify both transitions on the same Ghostty surface, and count calls to
-`ghostty_surface_set_size` at steady geometry.
+`⇧⌘G` in the mounted Session pane, check that the Chat composer appears,
+and verify both transitions on the same Ghostty surface with no
+`ghostty_surface_set_size` calls at steady geometry.
+The toggle total splits into shortcut dispatch, explicit AppKit layout and
+display calls, and intervening run-loop passes. These are call timings, not
+compositor presentation timings.
 
 The Outliner samples move one viewport and edit the filter focused by `⌘K`.
 The scroll total splits into the clip view action, explicit AppKit layout and

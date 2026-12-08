@@ -362,21 +362,24 @@ struct AtlasLatencyMeasurement {
         let size = terminal.frame.size
         let resizes = terminal.surfaceResizeCount
         let keyEvent = try terminalKeyEvent("G", 5, [.command, .shift], windowNumber: window.windowNumber)
+        func hasComposer(_ view: NSView) -> Bool {
+            SessionChatModel.isComposerResponder(view) || view.subviews.contains(where: hasComposer)
+        }
         for (mode, metric) in [(SessionChatStateStore.Mode.chat, "tui_to_chat"), (.tui, "chat_to_tui")] {
             var handled = false
-            var action = 0.0
-            let elapsed = window.measureFrame {
-                let started = ProcessInfo.processInfo.systemUptime
-                handled = monitor.handle(keyEvent, in: window)
-                action = (ProcessInfo.processInfo.systemUptime - started) * 1000
-            }
+            let timing = window.measureFramePhases { handled = monitor.handle(keyEvent, in: window) }
             try #require(handled)
             try #require(sessions.sessionMode(transcriptKey, in: pane) == mode)
             try #require((terminal.window === window) == (mode == .tui))
+            if mode == .chat {
+                try #require(window.contentView.map(hasComposer) == true)
+            }
             try #require(terminal.surface == surface)
             try #require(terminal.frame.size == size)
-            result.measurements["\(metric)_action"] = action
-            result.measurements["\(metric)_draw"] = elapsed
+            result.measurements["\(metric)_action"] = timing.action
+            result.measurements["\(metric)_layout_display"] = timing.layoutAndDisplay
+            result.measurements["\(metric)_run_loop"] = timing.runLoop
+            result.measurements["\(metric)_draw"] = timing.total
         }
         try #require(terminal.surfaceResizeCount == resizes, "toggling at unchanged geometry must not resize the PTY")
         result.measurements["toggle_pty_resizes"] = Double(terminal.surfaceResizeCount - resizes)

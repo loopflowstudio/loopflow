@@ -35,17 +35,17 @@ struct KeyboardShortcutsTests {
         let back = try #require(DesktopAction.named("back").shortcuts.first)
         let files = try #require(DesktopAction.named("files-back").shortcuts.first)
         let forward = try #require(DesktopAction.named("forward").shortcuts.first)
-        let atlas = try #require(AtlasAction.back.shortcuts.first)
+        let atlas = AtlasAction.back.shortcut
         let commands = [back, files, forward, atlas]
         #expect(!store.assign(.init(.character("m"), []), to: forward))
         #expect(!store.assign(.init(.character("m"), .shift), to: forward))
         #expect(store.key(for: forward) == forward.defaultKey)
         #expect(store.assign(back.defaultKey, to: forward))
 
-        let overlaps = ShortcutConflictDetector.overlaps(for: back, among: commands, store: store)
+        let overlaps = store.overlaps(for: back, among: commands)
         #expect(overlaps.map(\.shortcut.id) == [files.id, forward.id])
         #expect(overlaps.map(\.isConflict) == [false, true])
-        #expect(ShortcutConflictDetector.overlaps(for: atlas, among: commands, store: store).isEmpty)
+        #expect(store.overlaps(for: atlas, among: commands).isEmpty)
     }
 
     @Test func repositoryKeyDispatchUsesTheOverrideWithTheOriginalArguments() throws {
@@ -69,7 +69,7 @@ struct KeyboardShortcutsTests {
     }
 
     @Test func settingsShowsEachBindingAndExplainsPaneShadowing() throws {
-        let shortcuts = AtlasAction.all.flatMap(\.shortcuts) + DesktopAction.all.flatMap(\.shortcuts)
+        let shortcuts = AtlasAction.all.map(\.shortcut) + DesktopAction.all.flatMap(\.shortcuts)
         #expect(Set(shortcuts.map(\.id)).count == shortcuts.count)
         let reference = try KeyboardShortcutsView().inspect()
         let labels = try reference.findAll(ViewType.Text.self).map { try $0.string() }

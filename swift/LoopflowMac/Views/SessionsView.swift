@@ -43,8 +43,8 @@ struct ConsoleCommands: Commands {
             action("run")
             if let atlas, let work = atlas.selectedOpenWork {
                 let parent = atlas.openAncestor(of: work)
-                let binding = AtlasAction.close.keys[0]
-                Button(parent == nil ? AtlasAction.close.title : "Hand back") { _ = AtlasAction.close.perform(atlas) }
+                let binding = AtlasAction.close.key
+                Button(parent == nil ? AtlasAction.close.title : "Hand back") { AtlasAction.close.perform(atlas) }
                     .keyboardShortcut(binding)
                     .disabled(!AtlasAction.close.enabled(atlas))
             } else if atlas == nil, actions != nil {

@@ -99,11 +99,7 @@ final class AtlasStore {
     }
 
     var sidebarEntries: [AtlasTreeProjection.SidebarEntry] {
-        let active: WorkId? = switch canvas {
-        case .page(.work(let id)): id
-        case .page(let selection): projection.workID(for: selection)
-        default: nil
-        }
+        let active = canvas.selection.flatMap(projection.workID)
         var filter = preferences.sidebarFilter
         if machines.count <= 1 { filter.machine = nil }
         return projection.sidebarTree(open: openWork, filter: filter, collapsed: preferences.collapsedWork, active: active)
@@ -287,7 +283,7 @@ final class AtlasStore {
         guard let first = order.first else { return }
         let current = canvas.selection.flatMap(projection.workID)
         let next = current.flatMap { order.firstIndex(of: $0) }.map { order[($0 + 1) % order.count] } ?? first
-        guard let signal = projection.attention[next]?.min(by: { $0.value < $1.value }) else { return }
+        guard let signal = projection.attention[next]?.min(by: { $0.value.rank < $1.value.rank }) else { return }
         let focus: AtlasVisit.Focus = switch signal.value {
         case .reply: projection.checkpoint(for: next).map { $0.cachedAt == nil } == true ? .composer : .page
         case .prompt(let session), .stopped(_, .some(let session)): .terminal(session)

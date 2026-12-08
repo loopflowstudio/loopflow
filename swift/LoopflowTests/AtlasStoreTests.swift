@@ -27,7 +27,6 @@ struct AtlasStoreTests {
         #expect(store.machines.values.allSatisfy { $0.stateReach == .cached(at: nil) })
         #expect(store.machines.count == 2)
         let runningWork = try #require(studioState.works.first?.workId)
-        #expect(store.projection.entries(.running).map(\.id) == store.projection.ancestors(of: runningWork).reversed().map(\.id) + [runningWork])
         #expect(store.projection.states[runningWork]?.first?.cachedAt == studioState.observedAt)
         #expect(store.projection.states[task]?.first { $0.machine == laptop }?.value.sentence == "Waiting for review.")
         #expect(store.projection.ready[task]?.count == 1)
@@ -56,7 +55,6 @@ struct AtlasStoreTests {
             try await awaitAtlasChange {
                 store.projection.states[runningWork]?.first?.cachedAt == studioState.observedAt
             }
-            #expect(!store.projection.entries(.running).isEmpty)
             #expect(store.projection.steerReach(for: root).sessions.compactMap(\.machine) == [laptop])
 
             await fixture.disconnect(studio)
@@ -67,7 +65,7 @@ struct AtlasStoreTests {
             #expect(store.isLive(laptop))
             #expect(store.machines[studio]?.stateReach == .unreachable(
                 lastSeenAt: studioState.observedAt, reason: "Fixture Machine is offline."))
-            #expect(store.projection.entries(.running).map(\.id).contains(runningWork))
+            #expect(store.projection.states[runningWork]?.first?.value.status == .running)
             #expect(store.projection.providerLimits.count == 2)
             let disconnectedReach = store.projection.steerReach(for: root)
             #expect(disconnectedReach.unconfirmedMachines.compactMap(\.id) == [studio])

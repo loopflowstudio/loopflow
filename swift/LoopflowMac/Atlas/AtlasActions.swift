@@ -52,48 +52,43 @@ final class MRUSwitcherController {
 struct AtlasAction: Identifiable {
     let id: String
     let title: String
-    let defaultKeys: [DesktopKeyBinding]
-    var shortcuts: [DesktopShortcut] {
-        defaultKeys.map { DesktopShortcut(table: .atlas, action: id, title: title, scope: .window, defaultKey: $0) }
+    let defaultKey: DesktopKeyBinding
+    var shortcut: DesktopShortcut {
+        DesktopShortcut(table: .atlas, action: id, title: title, scope: .window, defaultKey: defaultKey)
     }
-    var keys: [DesktopKeyBinding] {
-        let store = DesktopShortcutStore.shared
-        return store.hasOverrides ? shortcuts.map { store.key(for: $0) } : defaultKeys
-    }
+    var key: DesktopKeyBinding { DesktopShortcutStore.shared.key(for: shortcut) }
     var enabled: (AtlasStore) -> Bool = { _ in true }
     let run: (AtlasStore) -> Void
 
-    var hint: String { keys.map(\.display).joined(separator: " / ") }
-
-    static let search = Self(id: "search", title: "Search", defaultKeys: [.init(.character("k"), .command)]) { $0.search() }
-    static let allWork = Self(id: "all-work", title: "All Work", defaultKeys: [.init(.character("m"), [])]) { $0.show(.allWork) }
-    static let sidebar = Self(id: "toggle-sidebar", title: "Toggle Sidebar", defaultKeys: [.init(.character("\\"), .command)]) {
+    static let search = Self(id: "search", title: "Search", defaultKey: .init(.character("k"), .command)) { $0.search() }
+    static let allWork = Self(id: "all-work", title: "All Work", defaultKey: .init(.character("m"), [])) { $0.show(.allWork) }
+    static let sidebar = Self(id: "toggle-sidebar", title: "Toggle Sidebar", defaultKey: .init(.character("\\"), .command)) {
         $0.preferences.sidebarCollapsed.toggle()
     }
-    static let back = Self(id: "back", title: "Back", defaultKeys: [.init(.character("["), .command)],
+    static let back = Self(id: "back", title: "Back", defaultKey: .init(.character("["), .command),
                            enabled: { $0.canStep(.back) }) { $0.step(.back) }
-    static let forward = Self(id: "forward", title: "Forward", defaultKeys: [.init(.character("]"), .command)],
+    static let forward = Self(id: "forward", title: "Forward", defaultKey: .init(.character("]"), .command),
                               enabled: { $0.canStep(.forward) }) { $0.step(.forward) }
-    static let recent = Self(id: "next", title: "Recent Work and Sessions", defaultKeys: [.init(.tab, .control)],
+    static let recent = Self(id: "next", title: "Recent Work and Sessions", defaultKey: .init(.tab, .control),
                              enabled: { !$0.recent.isEmpty }) {
         $0.switcher.cycle(1, recent: $0.recent, current: $0.canvas.selection)
     }
-    static let reverse = Self(id: "previous", title: "Recent Work and Sessions in Reverse", defaultKeys: [.init(.tab, [.control, .shift])],
+    static let reverse = Self(id: "previous", title: "Recent Work and Sessions in Reverse", defaultKey: .init(.tab, [.control, .shift]),
                               enabled: { !$0.recent.isEmpty }) {
         $0.switcher.cycle(-1, recent: $0.recent, current: $0.canvas.selection)
     }
-    static let needsMe = Self(id: "needs-me", title: "Next Work That Needs Me", defaultKeys: [.init(.character("u"), [.command, .shift])],
+    static let needsMe = Self(id: "needs-me", title: "Next Work That Needs Me", defaultKey: .init(.character("u"), [.command, .shift]),
                               enabled: { !$0.projection.attention.isEmpty }) { $0.jumpToAttention() }
-    static let close = Self(id: "close", title: "Close Work", defaultKeys: [.init(.character("w"), .command)],
+    static let close = Self(id: "close", title: "Close Work", defaultKey: .init(.character("w"), .command),
                             enabled: { store in !store.triaging && store.selectedOpenWork.map { store.canSetOpen($0) } == true }) {
         if let work = $0.selectedOpenWork { $0.close(work) }
     }
-    static let undo = Self(id: "undo-triage", title: "Undo Sidebar Triage", defaultKeys: [.init(.character("z"), .command)],
+    static let undo = Self(id: "undo-triage", title: "Undo Sidebar Triage", defaultKey: .init(.character("z"), .command),
                            enabled: { $0.canUndoTriage }) { store in
         Task { await store.undoTriage() }
     }
     static let numbered = (1...9).map { number in
-        Self(id: "goto-\(number)", title: "Sidebar Target \(number)", defaultKeys: [.init(.character(Character(String(number))), .command)],
+        Self(id: "goto-\(number)", title: "Sidebar Target \(number)", defaultKey: .init(.character(Character(String(number))), .command),
              enabled: { $0.navigationTargets.count >= number }) {
             if let target = $0.navigationTargets.dropFirst(number - 1).first { $0.show(.page(target)) }
         }
@@ -102,6 +97,7 @@ struct AtlasAction: Identifiable {
     static let go = [search, allWork, sidebar, back, forward, recent, reverse, needsMe]
     static let all = go + [close, undo] + numbered
 
+    @discardableResult
     func perform(_ store: AtlasStore) -> Bool {
         guard enabled(store) else { return false }
         run(store)
@@ -204,10 +200,9 @@ struct AtlasKeyMonitor: NSViewRepresentable {
             let responder = window.firstResponder
             guard (responder as? NSTextInputClient)?.hasMarkedText() != true else { return false }
             for action in AtlasAction.all {
-                guard let binding = action.keys.first(where: {
-                    $0.matches(characters: event.charactersIgnoringModifiers, keyCode: event.keyCode,
-                               specialKey: event.specialKey, modifiers: event.modifierFlags)
-                }) else { continue }
+                let binding = action.key
+                guard binding.matches(characters: event.charactersIgnoringModifiers, keyCode: event.keyCode,
+                                      specialKey: event.specialKey, modifiers: event.modifierFlags) else { continue }
                 if action.id == AtlasAction.allWork.id, binding.modifiers.isEmpty, Self.acceptsTyping(responder) { continue }
                 if action.id == AtlasAction.undo.id,
                    store.switcher.mode != nil || Self.acceptsTyping(responder) { continue }
@@ -302,10 +297,11 @@ struct AtlasGoActions: View {
     private func menuItem(_ action: AtlasAction, in store: AtlasStore) -> some View {
         let button = Button(action.title) {
             if action.id == AtlasAction.recent.id { store.openRecentPicker() }
-            else { _ = action.perform(store) }
+            else { action.perform(store) }
         }
         .disabled(!action.enabled(store))
-        if let key = action.keys.first, !key.eventModifiers.isEmpty {
+        let key = action.key
+        if !key.eventModifiers.isEmpty {
             button.keyboardShortcut(key)
         } else {
             button

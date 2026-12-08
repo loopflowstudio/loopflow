@@ -52,7 +52,7 @@ struct SettingsWorkflowTests {
             ("comfortable", .interfaceDensity), ("QR", .mobileAccess),
             ("Find position", .chatFindCorner), ("Live tail", .chatLiveTail),
             ("Content size", .contentSize), ("Code size", .codeSize), ("Notifications", .notifications),
-            ("Next Work That Needs Me", .shortcut(try #require(AtlasAction.needsMe.shortcuts.first))),
+            ("Next Work That Needs Me", .shortcut(AtlasAction.needsMe.shortcut)),
             ("Previous File Location", .shortcut(try #require(DesktopAction.named("files-back").shortcuts.first))),
 
         ]

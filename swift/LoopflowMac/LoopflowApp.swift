@@ -180,7 +180,7 @@ struct LoopflowApp: App {
 
             CommandMenu("Go") {
                 AtlasGoActions {
-                    if !AppTestMode.shouldBypassRegistry { _ = AtlasAction.allWork.perform(delegate.atlas) }
+                    if !AppTestMode.shouldBypassRegistry { AtlasAction.allWork.perform(delegate.atlas) }
                     openWindow(id: "workspace")
                 }
                 Button("Portfolio") {

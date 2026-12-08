@@ -148,7 +148,7 @@ require that Machine become available again when it reports live.
 │ Search                ⌘K  │ mini · as of 14:22 · unreachable: Connection refused │
 │ All Work               M  ├───────────────────────────┬──────────────────────────┤
 │ Ready                  2  │ All Work / Delivery       │ Session · Laptop    ···  │
-│ [Needs me][Any ▾][Host ▾] │ Wire server transport     │ $ cargo test ...         │
+│ Needs me  Any ▾ Machine ▾ │ Wire server transport     │ $ cargo test ...         │
 │ ───────────────────────── │ Brief, Run, Workspace,    │ (warm Ghostty terminal)  │
 │ ▾ platform                │ Sessions, Settings &      │                          │
 │   ● wire-server     mini  │ Spend                     │                          │
@@ -175,7 +175,7 @@ require that Machine become available again when it reports live.
   Hover any dot for the full status sentence and Machine. Visit any Page to
   inspect it, click **Open** to watch it in the sidebar, or hover its row and
   click **×** to close it.
-- **Minimalist filters.** **Needs me** shows every Work counted by the top-bar
+- **Sidebar filters.** **Needs me** shows every Work counted by the top-bar
   pill, including Work you aren’t watching. Narrow the list with **Run state**
   (**Any**, **Running**, **Waiting**, **Stopped** — combining failed and interrupted Runs — **Idle**,
   or **Done**, which loads ended Work on demand), and **Machine** (hidden when
@@ -186,26 +186,17 @@ require that Machine become available again when it reports live.
   unbound Session to its Work from its Page. **Ready** lists Work with a
   checkpoint or blocked landing to answer across Machines, with provider waits
   above the tree.
-- **Top bar, MRU switcher, and Needs me jump.** The top bar holds the sidebar
-  toggle (**⌘\\**), **Back** (**⌘[**) and **Forward** (**⌘]**), recent Work and
-  Session tabs (most recently visited first), **All** (**⌃Tab**), and the
-  **N need me** jump pill (**⌘⇧U**).
-  - Hold **Control** and press **Tab** (**⌃Tab** / **⌃⇧Tab**) to open the
-    centered switcher across recently visited Work, Sessions, and Workspaces
-    across Repos and Machines; release **Control** to jump (`Esc` cancels). It
-    works even while a terminal or web view holds focus.
-  - Press **⌘⇧U** (or click **N need me**) to cycle through every Work that
-    needs you in priority order: checkpoint and blocked-landing replies first,
-    then mounted terminal prompts, then stopped Runs, CI incidents, and
-    terminal errors. Desktop opens the target Page and focuses its actionable
-    pane or composer. Cached reports from unreachable Machines never count
-    toward **Needs me**; terminal prompts on another Machine are detected once
-    that terminal has been mounted in this window.
-  - Press **⌘[** / **⌘]** — or swipe horizontally with two fingers on a
-    trackpad — to step back and forward across Repos, Machines, panes, and scroll
-    positions. Web views and native panes that can still scroll in that
-    direction keep their gestures. **⌘1–9** jumps down the filtered sidebar
-    order even while the sidebar is hidden.
+- **Recent visits.** The top bar shows your most recent destinations across
+  Repos and Machines. Click **All** for the full list, or hold **Control** and
+  press **Tab** to cycle through it, even from a terminal or web view.
+  Release **Control** to open the highlighted Page or press **Esc** to cancel.
+- **Needs me.** Click **N need me** to visit replies first, then mounted
+  terminal prompts, then stopped Work. Each jump focuses the relevant pane or
+  composer. Only live reports count. Terminal prompts appear once this window
+  has mounted the terminal.
+- **Visit history.** Back and Forward restore the pane and scroll position.
+  Two-finger horizontal swipes also navigate history. Web views keep their
+  gestures, as do native panes with room to scroll in that direction.
 - **Batch triage and scoped Undo.** **⌘-click** to toggle rows or **⇧-click**
   to select a range in the sidebar. A quiet bottom bar offers **Close**,
   **Pause**, **Complete**, and **Clear**. **Close** stops watching each
@@ -237,15 +228,11 @@ require that Machine become available again when it reports live.
   identifies any Machines it cannot confirm. The receipt shows delivery
   progress. **Take it back** is available while the steer can still be
   retracted.
-- **Calm OS notifications.** Desktop sends one macOS notification when a live
-  report adds a new **Needs me** item (a checkpoint or blocked landing, a
-  mounted terminal prompt, or a stopped Run, CI incident, or terminal error)
-  with that item’s status sentence. Intermediate headless Flow steps, subagent
-  completions, initial cached snapshots, and the Work currently focused in the
-  frontmost window never trigger notifications. Clicking a notification brings
-  Desktop forward and opens that Work. Enable notifications in
-  [Settings → General](#settings) and allow them when macOS asks. The first
-  live report after launch or reconnection establishes the Machine’s baseline.
+- **Notifications.** Enable notifications in **Settings → General** and allow
+  them when macOS asks. The first live report after launch or reconnection
+  establishes a baseline for that Machine. After that, each new **Needs me**
+  item outside the focused Work gets a notification with its status sentence.
+  Click it to open the Work in Desktop.
 
 | Key | Does |
 |---|---|

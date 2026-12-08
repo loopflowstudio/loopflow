@@ -1,10 +1,10 @@
 import Loopflow
 
 enum AtlasFilter {
-    case all, ready, running, active, notStarted
+    case all, ready, active, notStarted
 }
 
-enum AtlasAttention: Hashable, Comparable, Sendable {
+enum AtlasAttention: Hashable, Sendable {
     case reply(sentence: String)
     case prompt(session: AtlasTreeProjection.SessionAddress)
     case stopped(sentence: String, session: AtlasTreeProjection.SessionAddress? = nil)
@@ -16,15 +16,14 @@ enum AtlasAttention: Hashable, Comparable, Sendable {
         }
     }
 
-    private var priority: Int {
+    // Jump to the lowest rank first. A collapsed row shows the highest rank.
+    var rank: Int {
         switch self {
         case .reply: 0
         case .prompt: 1
         case .stopped: 2
         }
     }
-
-    static func < (lhs: Self, rhs: Self) -> Bool { lhs.priority < rhs.priority }
 }
 
 struct AtlasSidebarFilter: Codable, Equatable, Sendable {
@@ -93,7 +92,7 @@ struct AtlasTreeProjection: Sendable {
         var containsActive = false
 
         mutating func include(_ child: Self) {
-            if let candidate = child.attention, attention.map({ $0.value < candidate.value }) ?? true {
+            if let candidate = child.attention, attention.map({ $0.value.rank < candidate.value.rank }) ?? true {
                 attention = candidate
             }
             running = running ?? child.running
@@ -198,7 +197,7 @@ struct AtlasTreeProjection: Sendable {
         }
         // Stable sort preserves tree order for Work with the same best signal.
         attentionOrder = entries(.all).compactMap { entry in
-            attention[entry.id]?.map(\.value).min().map { (entry.id, $0) }
+            attention[entry.id]?.map(\.value.rank).min().map { (entry.id, $0) }
         }.sorted { $0.1 < $1.1 }.map(\.0)
     }
 
@@ -265,10 +264,6 @@ struct AtlasTreeProjection: Sendable {
         case .notStarted: return []
         case .all: matches = []
         case .ready: matches = Array(ready.keys)
-        case .running:
-            matches = states.compactMap { id, reports in
-                reports.contains { $0.value.status == .running } ? id : nil
-            }
         case .active:
             matches = Array(open) + states.compactMap { id, reports in
                 reports.contains { report in
@@ -304,32 +299,29 @@ struct AtlasTreeProjection: Sendable {
     }
 
     func sidebarTree(
-        open: Set<WorkId>, filter: AtlasSidebarFilter, collapsed: Set<WorkId>, active: WorkId?, search: String = ""
+        open: Set<WorkId>, filter: AtlasSidebarFilter, collapsed: Set<WorkId>, active: WorkId?
     ) -> [SidebarEntry] {
         var result: [SidebarEntry] = []
         let machinesMatch: (String) -> Bool = { filter.machine == nil || $0 == filter.machine }
 
-        func collect(_ id: WorkId, depth: Int, hidden: Bool, ancestorMatches: Bool) -> SidebarBranch? {
+        func collect(_ id: WorkId, depth: Int, hidden: Bool) -> SidebarBranch? {
             guard let work = works[id] else { return nil }
             let reports = (states[id] ?? []).filter { machinesMatch($0.machine) }
             let signals = (attention[id] ?? []).filter { machinesMatch($0.machine) }
             let runReports = reports.filter { $0.cachedAt == nil && filter.run.matches($0.value.primaryRun?.state) }
-            let inScope = ancestorMatches || work.title.localizedStandardContains(search)
-                || work.shortName?.localizedStandardContains(search) == true
             let machineMatches = filter.machine == nil || !reports.isEmpty
                 || work.owner?.machineId.map(machinesMatch) == true
-            let runMatches = filter.run == .any || filter.run == .done || !runReports.isEmpty
             let runMachines = Set(runReports.map(\.machine))
             let matchingSignals = filter.run == .any ? signals : signals.filter { runMachines.contains($0.machine) }
-            let inWorkScope = if filter.run == .done {
-                work.ended != nil
+            let matches: Bool
+            if filter.run == .done {
+                matches = machineMatches && work.ended != nil && !filter.needsMe
             } else {
-                work.ended == nil && (filter.needsMe ? !matchingSignals.isEmpty : open.contains(id))
+                let inScope = filter.needsMe ? !matchingSignals.isEmpty : open.contains(id)
+                matches = machineMatches && work.ended == nil && inScope && (filter.run == .any || !runReports.isEmpty)
             }
-            let matches = inScope && inWorkScope && machineMatches && runMatches
-                && (!filter.needsMe || !matchingSignals.isEmpty)
             let direct = SidebarBranch(
-                attention: matches ? matchingSignals.max { $0.value < $1.value } : nil,
+                attention: matches ? matchingSignals.max { $0.value.rank < $1.value.rank } : nil,
                 running: matches ? runReports.first { $0.value.primaryRun?.state == .running } : nil,
                 containsActive: id == active
             )
@@ -344,7 +336,7 @@ struct AtlasTreeProjection: Sendable {
             var hasChildren = false
             var descendants = SidebarBranch()
             for child in childIds[id] ?? [] {
-                if let branch = collect(child, depth: depth + 1, hidden: hidden || isCollapsed, ancestorMatches: inScope) {
+                if let branch = collect(child, depth: depth + 1, hidden: hidden || isCollapsed) {
                     hasChildren = true
                     descendants.include(branch)
                 }
@@ -367,7 +359,7 @@ struct AtlasTreeProjection: Sendable {
             }
             return branch
         }
-        for root in rootIds { _ = collect(root, depth: 0, hidden: false, ancestorMatches: search.isEmpty) }
+        for root in rootIds { _ = collect(root, depth: 0, hidden: false) }
         return result
     }
 

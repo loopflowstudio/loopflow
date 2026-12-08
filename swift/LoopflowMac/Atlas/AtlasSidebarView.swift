@@ -11,12 +11,12 @@ struct AtlasSidebarView: View {
         let entries = store.sidebarEntries
         let selection = entries.map(\.id).filter(store.isSelectedForTriage)
         VStack(alignment: .leading, spacing: 0) {
-            nav(AtlasAction.search.title, icon: "magnifyingglass", hint: AtlasAction.search.hint) {
-                _ = AtlasAction.search.perform(store)
+            nav(AtlasAction.search.title, icon: "magnifyingglass", hint: AtlasAction.search.key.display) {
+                AtlasAction.search.perform(store)
             }
-            nav(AtlasAction.allWork.title, icon: "list.bullet.indent", hint: AtlasAction.allWork.hint,
+            nav(AtlasAction.allWork.title, icon: "list.bullet.indent", hint: AtlasAction.allWork.key.display,
                 selected: store.canvas == .allWork) {
-                _ = AtlasAction.allWork.perform(store)
+                AtlasAction.allWork.perform(store)
             }
             nav("Ready", icon: "flag", hint: store.readyCount > 0 ? String(store.readyCount) : nil,
                 selected: store.canvas == .ready) {

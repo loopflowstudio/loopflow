@@ -20,12 +20,12 @@ struct AtlasTopBarView: View {
                 .padding(.horizontal, Spacing.sm)
                 .frame(height: HitTarget.minimum)
                 .disabled(store.recent.isEmpty)
-                .help("\(AtlasAction.recent.title) (\(AtlasAction.recent.hint))")
+                .help("\(AtlasAction.recent.title) (\(AtlasAction.recent.key.display))")
             Spacer(minLength: 0)
             let count = store.projection.attention.count
             if count > 0 {
                 Button {
-                    _ = AtlasAction.needsMe.perform(store)
+                    AtlasAction.needsMe.perform(store)
                 } label: {
                     Text("\(count) need me")
                         .font(Typography.textStrong)
@@ -34,7 +34,7 @@ struct AtlasTopBarView: View {
                         .frame(height: HitTarget.minimum)
                         .background(palette.warning.opacity(0.12), in: Capsule())
                 }
-                .help("\(AtlasAction.needsMe.title) (\(AtlasAction.needsMe.hint))")
+                .help("\(AtlasAction.needsMe.title) (\(AtlasAction.needsMe.key.display))")
                 .fixedSize()
             }
         }
@@ -51,7 +51,7 @@ struct AtlasTopBarView: View {
 
     private func icon(_ action: AtlasAction, systemName: String) -> some View {
         Button {
-            _ = action.perform(store)
+            action.perform(store)
         } label: {
             Image(systemName: systemName)
                 .foregroundStyle(palette.textSecondary)
@@ -60,7 +60,7 @@ struct AtlasTopBarView: View {
         }
         .disabled(!action.enabled(store))
         .accessibilityLabel(action.title)
-        .help("\(action.title) (\(action.hint))")
+        .help("\(action.title) (\(action.key.display))")
     }
 
     private func tabs(_ recent: [AtlasSelection], text: Bool) -> some View {

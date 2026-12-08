@@ -62,22 +62,17 @@ final class DesktopShortcutStore {
     private func save() {
         defaults.set(try? JSONEncoder().encode(overrides), forKey: Self.storageKey)
     }
-}
 
-enum ShortcutConflictDetector {
     struct Overlap {
         let shortcut: DesktopShortcut
         let isConflict: Bool
     }
 
-    @MainActor
-    static func overlaps(
-        for selected: DesktopShortcut, among shortcuts: [DesktopShortcut], store: DesktopShortcutStore
-    ) -> [Overlap] {
-        let key = store.key(for: selected)
+    func overlaps(for selected: DesktopShortcut, among shortcuts: [DesktopShortcut]) -> [Overlap] {
+        let selectedKey = key(for: selected)
         return shortcuts.compactMap { other in
             guard other.id != selected.id, other.table == selected.table,
-                  key.sharesChord(with: store.key(for: other)) else { return nil }
+                  selectedKey.sharesChord(with: key(for: other)) else { return nil }
             return Overlap(shortcut: other, isConflict: selected.scope == other.scope)
         }
     }

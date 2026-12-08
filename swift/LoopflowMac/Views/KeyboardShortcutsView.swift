@@ -5,14 +5,14 @@ import SwiftUI
 /// The Settings pane and the standalone window share the same bindings.
 struct KeyboardShortcutsView: View {
     var highlightedKey: String?
-    @State private var capturing: DesktopShortcut.ID?
+    @State private var capturing: DesktopShortcut?
     @State private var captureError: String?
     @Environment(\.palette) private var palette
 
     var body: some View {
         Form {
             Section("Atlas") {
-                rows(AtlasAction.all.flatMap(\.shortcuts))
+                rows(AtlasAction.all.map(\.shortcut))
             }
             Section("Repository") {
                 rows(DesktopAction.all.flatMap(\.shortcuts))
@@ -33,11 +33,17 @@ struct KeyboardShortcutsView: View {
                 ShortcutCapture { event in
                     if event.keyCode == 53 {
                         self.capturing = nil
-                    } else if let key = DesktopKeyBinding(event: event) {
-                        capture(key, id: capturing)
-                    } else {
-                        captureError = "Choose a letter, number, punctuation key, Return, Tab, or arrow."
+                        return
                     }
+                    guard let key = DesktopKeyBinding(event: event) else {
+                        captureError = "Choose a letter, number, punctuation key, Return, Tab, or arrow."
+                        return
+                    }
+                    guard DesktopShortcutStore.shared.assign(key, to: capturing) else {
+                        captureError = "Include Command, Control, or Option so this shortcut stays clear of typing."
+                        return
+                    }
+                    self.capturing = nil
                 }
                 .frame(width: 0, height: 0)
             }
@@ -48,12 +54,12 @@ struct KeyboardShortcutsView: View {
         ForEach(shortcuts) { shortcut in
             let store = DesktopShortcutStore.shared
             let key = store.key(for: shortcut)
-            let editing = capturing == shortcut.id
+            let editing = capturing?.id == shortcut.id
             VStack(alignment: .leading, spacing: Spacing.xs) {
                 LabeledContent {
                     Button(editing ? "Press a shortcut…" : key.display) {
                         captureError = nil
-                        capturing = editing ? nil : shortcut.id
+                        capturing = editing ? nil : shortcut
                     }
                     .accessibilityLabel("Change \(shortcut.title) shortcut")
                     .accessibilityValue(editing ? "Listening" : key.display)
@@ -71,7 +77,7 @@ struct KeyboardShortcutsView: View {
                 if editing, let captureError {
                     Text(captureError).font(Typography.meta).foregroundStyle(palette.warning)
                 }
-                let overlaps = ShortcutConflictDetector.overlaps(for: shortcut, among: shortcuts, store: store)
+                let overlaps = store.overlaps(for: shortcut, among: shortcuts)
                 ForEach(overlaps, id: \.shortcut.id) { overlap in
                     Text(overlap.isConflict ? "Conflicts with \(overlap.shortcut.title)" : "Also used by \(overlap.shortcut.title)")
                         .font(Typography.meta)
@@ -80,16 +86,6 @@ struct KeyboardShortcutsView: View {
             }
             .settingsRow(shortcut.settingsKey, highlighted: highlightedKey,
                          scrollAnchor: shortcuts.first { $0.action == shortcut.action }?.id == shortcut.id)
-        }
-    }
-
-    private func capture(_ key: DesktopKeyBinding, id: DesktopShortcut.ID) {
-        let shortcuts = AtlasAction.all.flatMap(\.shortcuts) + DesktopAction.all.flatMap(\.shortcuts)
-        guard let shortcut = shortcuts.first(where: { $0.id == id }) else { capturing = nil; return }
-        if DesktopShortcutStore.shared.assign(key, to: shortcut) {
-            capturing = nil
-        } else {
-            captureError = "Include Command, Control, or Option so this shortcut stays clear of typing."
         }
     }
 }

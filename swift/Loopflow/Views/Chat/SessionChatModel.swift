@@ -118,7 +118,9 @@ public final class SessionChatModel {
     var lastVisibleKey: ChatItemKey? {
         didSet { if oldValue != lastVisibleKey { reportReadingPlace() } }
     }
-    private var restoringPlace: ChatItemKey?
+    var restoringPlace: ChatItemKey?
+    @ObservationIgnored var chatViewport: (offset: CGFloat, contentSize: CGSize)?
+    @ObservationIgnored var tuiEntry: (offset: Int, atBottom: Bool)?
     @ObservationIgnored private var localReadingSavedAt: Date?
     @ObservationIgnored private var readingPlaceChanged: ((ChatItemKey?) -> Void)?
     private var followHandoff = false
@@ -584,6 +586,7 @@ public final class SessionChatModel {
 
     public func setFollowingLatest(_ following: Bool) {
         restoringPlace = nil
+        chatViewport = nil
         isFollowingLatest = following
         if following { lastSeenKey = latestKey }
         reportReadingPlace()

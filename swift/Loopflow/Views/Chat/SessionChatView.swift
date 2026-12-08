@@ -324,12 +324,19 @@ public struct SessionChatView: View {
         .onScrollTargetVisibilityChange(idType: ChatTimelineProjection.Row.ID.self, threshold: 0.01) {
             visible = Set($0)
         }
-        .onChange(of: bottomVisibleKey, initial: true) { _, key in model.lastVisibleKey = key }
+        .onChange(of: bottomVisibleKey) { _, key in model.lastVisibleKey = key }
         .task(id: model.continuityScrollTarget) { [target = model.continuityScrollTarget] in
             // The rule and its target are installed by the same view update.
             // Scroll after that update, not from its synchronous change callback.
             guard let target, !Task.isCancelled, target == model.continuityScrollTarget else { return }
+            let savedOffset: CGFloat?
+            if case .item = target { savedOffset = model.takeChatOffset() }
+            else { savedOffset = nil }
             model.followContinuity(to: target)
+            if let savedOffset {
+                position.scrollTo(y: savedOffset)
+                return
+            }
             let anchor: UnitPoint = switch target {
             case .item: .bottom
             default: .top

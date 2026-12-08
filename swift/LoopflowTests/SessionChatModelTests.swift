@@ -4,6 +4,27 @@ import Testing
 
 @MainActor
 struct SessionChatModelTests {
+    @Test func movingInTerminalRestoresAMatchingChatPassageOrLatest() {
+        let model = SessionChatModel()
+        let original = item(1, .request(from: .person, body: ChatText("Review the detached reading position.")))
+        let second = item(2, .message(body: ChatText("This uniquely identifies the second passage.")))
+        let latest = item(3, .message(body: ChatText("This is the latest message.")))
+        model.apply(.available(ChatTranscript(source: .read, turns: [turn([original, second, latest])])))
+        model.setFollowingLatest(false)
+        model.lastVisibleKey = original.key
+        #expect(model.terminalReadingMatch()?("❯  Review the detached  reading position.") == true)
+        model.enteredTerminal(offset: 30, atBottom: false)
+        model.returnToChat(offset: 90, atBottom: false) { "• This uniquely identifies the second passage.\n" }
+        #expect(model.continuityScrollTarget == .item(second.key))
+        #expect(!model.isFollowingLatest)
+
+        model.enteredTerminal(offset: 90, atBottom: false)
+        model.returnToChat(offset: 120, atBottom: true) { nil }
+        #expect(model.continuityScrollTarget == nil)
+        #expect(model.isFollowingLatest)
+        #expect(model.lastSeenKey == latest.key)
+    }
+
     @Test(arguments: [SessionSwitchOutcome.switchedLive, .restarted, .afterTurn, .updatedForNextStart])
     func acknowledgedSwitchKeepsTheDraftAndProjectsTheEffectiveAgent(outcome: SessionSwitchOutcome) async throws {
         let model = SessionChatModel()

@@ -89,7 +89,18 @@ extension SessionsStore {
     func showSessionMode(_ mode: SessionChatStateStore.Mode, in pane: PaneState, workspace: SessionsWorkspace) {
         guard let key = SessionTranscriptKey(pane: pane, workspace: workspace),
               let item = interactiveSession(in: pane) else { return }
-        SessionTranscriptRegistry.shared.setMode(mode, for: key)
+        let registry = SessionTranscriptRegistry.shared
+        if mode != sessionMode(key, in: pane), let model = registry.store(for: key)?.model {
+            switch mode {
+            case .tui:
+                model.saveChatViewport()
+                if let terminal = pane.terminal { surfaces.enterTerminal(terminal, from: model) }
+            case .chat:
+                if let terminal = pane.terminal { surfaces.returnToChat(terminal, model: model) }
+                else { model.returnToChat(offset: nil, atBottom: false) { nil } }
+            }
+        }
+        registry.setMode(mode, for: key)
         guard mode == .tui else { return }
         workspace.visit()
         guard !showsTerminal(in: pane, for: item), item.state != .opening else { return }

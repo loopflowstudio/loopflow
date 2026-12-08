@@ -955,7 +955,6 @@ final class SessionsWorkspaceRegistry {
         presentationClosed = false
         if selectedWork != key { surfaces.clearFocus() }
         selectedWork = key
-        if let terminal = workspaces[key]?.multiplexer.sessionPane?.terminal { surfaces.scrollToBottom(terminal) }
         if deliberate || opensUnvisitedWork { workspaces[key]?.visit() }
         if deliberate { closedConversations.remove(key) }
         if deliberate, let workspace = workspaces[key], workspace.conversationClosed {

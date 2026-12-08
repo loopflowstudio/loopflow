@@ -79,6 +79,40 @@ struct SessionChatViewTests {
         #expect(!model.isFollowingLatest)
     }
 
+    @Test func terminalRoundTripRestoresTheExactChatOffset() async throws {
+        let model = SessionChatModel()
+        let rows = (1...75).map { item($0, .message(body: ChatText("Reading passage \($0)"))) }
+        model.apply(.available(ChatTranscript(source: .read, turns: rows.map { turn([$0]) })))
+        let first = host(SessionChatView(model: model, actions: actions()))
+        defer { first.contentView = nil }
+        try await settle(first, "transcript at the latest item") { model.lastVisibleKey == rows.last?.key }
+        try #require(model.scrollTranscript(for: .pageUp, in: first))
+        let scroll = try #require(model.transcriptScroll.scrollView(in: first))
+        try await settle(first, "earlier reading place") {
+            model.lastVisibleKey != nil && model.lastVisibleKey != rows.last?.key
+        }
+        model.saveChatViewport()
+        let saved = try #require(model.chatViewport?.offset)
+        let originalClipOrigin = scroll.contentView.bounds.origin.y
+        let place = try #require(model.lastVisibleKey)
+        first.contentView = nil
+
+        // The terminal has no matching text and is still at bottom on return.
+        model.enteredTerminal(offset: 100, atBottom: true)
+        model.returnToChat(offset: 100, atBottom: true) {
+            Issue.record("An unchanged TUI viewport should not need a text read")
+            return nil
+        }
+        let second = host(SessionChatView(model: model, actions: actions()))
+        defer { second.contentView = nil }
+        try await settle(second, "exact detached Chat offset \(saved)") {
+            guard let scroll = model.transcriptScroll.scrollView(in: second) else { return false }
+            return abs(scroll.contentView.bounds.origin.y - originalClipOrigin) < 0.5
+        }
+        #expect(!model.isFollowingLatest)
+        #expect(model.lastSeenKey == place)
+    }
+
     @Test func loadingEmptyFactsAndReadFailureSayDifferentThings() throws {
         let model = SessionChatModel()
         var retries = 0

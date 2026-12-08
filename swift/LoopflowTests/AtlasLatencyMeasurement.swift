@@ -335,7 +335,7 @@ struct AtlasLatencyMeasurement {
             command: buildGhosttyShellCommand(argv: outputCommand, env: [:]), view: terminal)
         let surface = try #require(terminal.surface)
         sessions.reconcile([record])
-        _ = await transcripts.open(transcriptKey, in: sessions)
+        let transcript = await transcripts.open(transcriptKey, in: sessions)
         transcripts.setMode(.tui, for: transcriptKey)
 
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 920, height: 640),
@@ -365,22 +365,44 @@ struct AtlasLatencyMeasurement {
         func hasComposer(_ view: NSView) -> Bool {
             SessionChatModel.isComposerResponder(view) || view.subviews.contains(where: hasComposer)
         }
-        for (mode, metric) in [(SessionChatStateStore.Mode.chat, "tui_to_chat"), (.tui, "chat_to_tui")] {
-            var handled = false
-            let timing = window.measureFramePhases { handled = monitor.handle(keyEvent, in: window) }
-            try #require(handled)
-            try #require(sessions.sessionMode(transcriptKey, in: pane) == mode)
-            try #require((terminal.window === window) == (mode == .tui))
-            if mode == .chat {
-                try #require(window.contentView.map(hasComposer) == true)
+        func roundTrip(loaded: Bool) throws {
+            let prefix = loaded ? "loaded_" : ""
+            for (mode, metric) in [(SessionChatStateStore.Mode.chat, "tui_to_chat"), (.tui, "chat_to_tui")] {
+                var handled = false
+                let timing = window.measureFramePhases { handled = monitor.handle(keyEvent, in: window) }
+                try #require(handled)
+                try #require(sessions.sessionMode(transcriptKey, in: pane) == mode)
+                try #require((terminal.window === window) == (mode == .tui))
+                if mode == .chat {
+                    let content = try #require(window.contentView)
+                    try #require(hasComposer(content))
+                    if loaded {
+                        let scroll = try #require(content.tallestScrollView)
+                        let document = try #require(scroll.documentView)
+                        try #require(document.frame.height > scroll.contentView.bounds.height)
+                    }
+                }
+                try #require(terminal.surface == surface)
+                try #require(terminal.frame.size == size)
+                result.measurements["\(prefix)\(metric)_action"] = timing.action
+                result.measurements["\(prefix)\(metric)_layout_display"] = timing.layoutAndDisplay
+                result.measurements["\(prefix)\(metric)_run_loop"] = timing.runLoop
+                result.measurements["\(prefix)\(metric)_draw"] = timing.total
             }
-            try #require(terminal.surface == surface)
-            try #require(terminal.frame.size == size)
-            result.measurements["\(metric)_action"] = timing.action
-            result.measurements["\(metric)_layout_display"] = timing.layoutAndDisplay
-            result.measurements["\(metric)_run_loop"] = timing.runLoop
-            result.measurements["\(metric)_draw"] = timing.total
         }
+        try roundTrip(loaded: false)
+
+        // Seed a loaded Chat while TUI is still visible. The original toggle
+        // above remains comparable with earlier waiting-transcript trials.
+        let items = (0..<80).map { index in
+            ChatItem(key: .init(sourceGen: "atlas-benchmark", recordLocator: "\(index)", partOrdinal: 0),
+                     content: .message(body: ChatText("Transcript row \(index)")))
+        }
+        let turn = ChatTurn(key: items.first?.key, conversation: .init(harness: "codex", agentSessionID: record.id),
+                            state: .ended, items: items)
+        transcript.model.apply(.available(ChatTranscript(source: .read, turns: [turn])))
+        _ = window.measureFrame {}
+        try roundTrip(loaded: true)
         try #require(terminal.surfaceResizeCount == resizes, "toggling at unchanged geometry must not resize the PTY")
         result.measurements["toggle_pty_resizes"] = Double(terminal.surfaceResizeCount - resizes)
     }

@@ -140,6 +140,14 @@ def test_native_atlas_trials_keep_route_samples_and_incomplete_observations(tmp_
             chat_to_tui_action=2.0,
             chat_to_tui_layout_display=6.0,
             chat_to_tui_run_loop=2.0,
+            loaded_tui_to_chat_draw=23.0,
+            loaded_tui_to_chat_action=1.0,
+            loaded_tui_to_chat_layout_display=19.0,
+            loaded_tui_to_chat_run_loop=3.0,
+            loaded_chat_to_tui_draw=16.0,
+            loaded_chat_to_tui_action=2.0,
+            loaded_chat_to_tui_layout_display=12.0,
+            loaded_chat_to_tui_run_loop=2.0,
             toggle_pty_resizes=0,
         )
         if trial["socket"] == str(relay):
@@ -211,7 +219,12 @@ def test_native_atlas_trials_keep_route_samples_and_incomplete_observations(tmp_
     drain = rows["open_echo_layout_drain_rtt_50ms"]
     assert not drain.values and drain.errors == 2
     toggle_phases = ("draw", "action", "layout_display", "run_loop")
-    for direction, expected in [("tui_to_chat", (15, 1, 11, 3)), ("chat_to_tui", (10, 2, 6, 2))]:
+    for direction, expected in [
+        ("tui_to_chat", (15, 1, 11, 3)),
+        ("chat_to_tui", (10, 2, 6, 2)),
+        ("loaded_tui_to_chat", (23, 1, 19, 3)),
+        ("loaded_chat_to_tui", (16, 2, 12, 2)),
+    ]:
         for phase, ms in zip(toggle_phases, expected, strict=True):
             assert rows[f"{direction}_{phase}_local"].values == [ms, ms]
     layout = rows["tui_to_chat_layout_display_rtt_50ms"]

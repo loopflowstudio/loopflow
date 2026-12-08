@@ -1,7 +1,9 @@
 /// Atlas consumes the wire contracts directly. An observer owns one feed per
 /// Machine; the feed reports changes in reader freshness as well as new bodies.
 public protocol AtlasTransport: Sendable {
-    func workList() async throws -> WorkList
+    func workTree(root: WorkId?, depth: UInt32?, includeEnded: Bool) async throws -> WorkList
+    func observeWorkTree(root: WorkId?, depth: UInt32?, includeEnded: Bool) async -> AsyncThrowingStream<WorkList, any Error>
+    func setWorkWatching(_ work: WorkId, watching: Bool, on machine: String) async throws -> WorkExecution
     func workDetail(_ work: WorkId) async throws -> WorkDetail
     /// Agent declarations and explanations for Skills available at this Work scope.
     func routing(for work: WorkId) async throws -> [ConfigExplain]
@@ -14,14 +16,15 @@ public protocol AtlasTransport: Sendable {
     func bindSession(_ id: String, on machine: String, to work: WorkId) async throws -> Session
     func bindWorkspace(_ id: WorkspaceId, on machine: String, to work: WorkId) async throws -> Workspace
     func reply(_ request: CheckpointReplyRequest, on machine: String) async throws -> CheckpointReplyResult
-    func sendSteer(_ body: String, to target: SteerTarget) async throws -> Steer
-    func observeSteer(_ id: String) async -> AsyncStream<Steer>
-    func retractSteer(_ id: String) async throws -> Steer
+    func sendSteer(_ body: String, to target: SteerTarget, on machine: String) async throws -> AtlasSteerReceipt
+    func observeSteer(_ id: String, on machine: String) async -> AsyncStream<Steer>
+    func retractSteer(_ id: String, on machine: String) async throws -> Steer
     func observeSession(_ id: String, on machine: String) async -> AsyncThrowingStream<Session, any Error>
     func attachment(for session: String, on machine: String) async throws -> AtlasTerminalAttachment?
     func openViewer(_ viewer: AtlasTerminalViewer, argv: [String], on machine: String) async throws
+    /// The local Machine appears first, followed by its known peers.
     func machines() async throws -> [MachineRef]
-    func observeMachine(_ id: String) async -> AsyncThrowingStream<AtlasMachineUpdate, any Error>
+    func observeMachine(_ id: String) async -> AsyncThrowingStream<MachineReading<MachineState>, any Error>
 }
 
 extension CheckpointReplyRequest {
@@ -49,9 +52,14 @@ public enum AtlasTerminalViewer: String, CaseIterable, Sendable {
     case rex
 }
 
-public enum AtlasMachineUpdate: Sendable {
-    case state(Remote<MachineState>)
-    case ready(Remote<ReadyList>)
+public struct AtlasSteerReceipt: Sendable {
+    public let machine: String
+    public let steer: Steer
+
+    public init(machine: String, steer: Steer) {
+        self.machine = machine
+        self.steer = steer
+    }
 }
 
 /// A command against the Workspace on its reporting Machine. Move names the

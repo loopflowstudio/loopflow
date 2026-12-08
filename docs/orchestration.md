@@ -304,20 +304,18 @@ local store.
 An answer's `value` (`continue`, or a loop decision: `advance`, `iterate`,
 `blocked`) is recorded on the step. It does not select an `xor:` branch.
 
-**Who receives a checkpoint (`open` vs. `closed` Work).** The Machine running
-a Work tracks whether it is `open` or `closed` (`lf work open <ID>` /
-`lf work close <ID>`, forwarded automatically when run from another Machine),
-and derives the checkpoint's addressee when it reads or answers the stop:
+**Who receives a checkpoint.** `lf work open <ID>` and `lf work close <ID>`
+set `WorkExecution.watching` on the Machine running the Work. With `--json`,
+both commands return the updated `WorkExecution`. The Machine determines the
+checkpoint's addressee when it reads or answers the stop.
 
-- If the Work is `open`, the checkpoint is addressed to you and appears in
-  `lf machine ready` (`machines.ready` / `ready.list`).
-- If the Work is `closed` under an `open` ancestor that has a live Session on
-  the same Machine, the checkpoint routes to that parent Session via a single
-  notice steer and stays off `ready.list`. If no `open` ancestor has a live
-  Session on that Machine, it falls back to you.
-- Opening a `closed` child (`lf work open <ID>`) redirects any waiting
-  checkpoint to you immediately and refuses a late reply from the parent
-  Session with `conflict`.
+- Watched Work addresses checkpoints to you. `lf machine ready` includes those
+  checkpoints when the Work's status is `ready`.
+- With `watching: false`, the Machine looks for the nearest watched ancestor
+  with an unfinished primary Session here and sends it a single notice steer.
+  The checkpoint falls back to you when there is no such Session.
+- Opening a child redirects any waiting checkpoint to you immediately. A late
+  reply from the previously addressed Session receives `conflict`.
 
 Replies check `(run_step_id, generation)` atomically so two clients racing on
 the same checkpoint cannot advance the Run twice: one receives `accepted` and

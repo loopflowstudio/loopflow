@@ -32,12 +32,12 @@ struct AtlasWorkDetailView: View {
                 }
                 Spacer()
                 if let work {
-                    if store.preferences.openWork.contains(work.id) {
-                        let parent = store.projection.openAncestor(of: work.id, in: store.preferences.openWork)
-                        Button(parent == nil ? "Close" : "Hand back") { store.close(work.id) }
-                    } else {
-                        Button("Open") { store.open(work.id) }
+                    let watching = store.projection.watched.contains(work.id)
+                    let parent = store.projection.openAncestor(of: work.id)
+                    Button(watching ? (parent == nil ? "Close" : "Hand back") : "Open") {
+                        Task { await store.setWatching(work.id, watching: !watching) }
                     }
+                    .disabled(!store.canSetWatching(work.id, watching: !watching))
                 }
             }
             .buttonStyle(.borderless)
@@ -86,7 +86,7 @@ struct AtlasWorkDetailView: View {
     }
 
     @ViewBuilder private func workFacets(_ work: Work) -> some View {
-        heading(work.title, work.shortName ?? work.remoteUrl)
+        heading(work.title, work.shortName ?? work.repository?.remoteUrl)
         if let detailError {
             Text("Page details unavailable · \(detailError)").foregroundStyle(palette.textSecondary)
         }
@@ -125,7 +125,7 @@ struct AtlasWorkDetailView: View {
         }
     }
 
-    private func runFacet(_ report: AtlasTreeProjection.Report<WorkState>) -> some View {
+    private func runFacet(_ report: AtlasTreeProjection.Report<WorkExecution>) -> some View {
         AtlasFacet("Run") {
             Text(atlasEvidence(report)).font(Typography.meta).foregroundStyle(palette.textSecondary)
             AtlasRunRead(store: store, report: report) { run in
@@ -171,8 +171,8 @@ struct AtlasWorkDetailView: View {
         let workspace = report.value
         return AtlasFacet("Workspace") {
             Text(atlasEvidence(report)).font(Typography.meta).foregroundStyle(palette.textSecondary)
-            if case .work = selection, let machine = report.machine.id {
-                Button(workspace.branch) { store.show(.page(.workspace(machineId: machine, id: workspace.id))) }
+            if case .work = selection {
+                Button(workspace.branch) { store.show(.page(.workspace(machineId: report.machine, id: workspace.id))) }
                     .buttonStyle(.borderless).font(Typography.textStrong)
             } else {
                 Text(workspace.branch).font(Typography.textStrong)
@@ -192,9 +192,7 @@ struct AtlasWorkDetailView: View {
                 Text("Failing checks · \(ci.failingChecks.joined(separator: ", "))")
                     .foregroundStyle(palette.textSecondary)
             }
-            if let machine = report.machine.id {
-                AtlasWorkspaceActions(store: store, selection: .workspace(machineId: machine, id: workspace.id))
-            }
+            AtlasWorkspaceActions(store: store, selection: .workspace(machineId: report.machine, id: workspace.id))
         }
     }
 
@@ -244,7 +242,7 @@ struct AtlasChildrenView: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        let isOpen = store.preferences.openWork.contains(work)
+        let isOpen = store.projection.watched.contains(work)
         AtlasFacet("Children") {
             if isOpen {
                 Picker("Children scope", selection: $showingAll) {
@@ -255,7 +253,7 @@ struct AtlasChildrenView: View {
                 .pickerStyle(.segmented)
                 .fixedSize()
             }
-            let visible = isOpen && !showingAll ? store.projection.reporting(to: work, open: store.preferences.openWork) : children
+            let visible = isOpen && !showingAll ? store.projection.reporting(to: work) : children
             if visible.isEmpty {
                 Text("No Work reports here.").foregroundStyle(palette.textSecondary)
             } else {
@@ -296,12 +294,10 @@ struct AtlasPlanningFacets: View {
         }
         if !detail.spend.machines.isEmpty {
             AtlasFacet("Spend by Machine") {
-                ForEach(detail.spend.machines.indices, id: \.self) { index in
-                    switch detail.spend.machines[index] {
-                    case .live(let spend): spendLine(spend.machineId, spend.costUsd)
-                    case .cached(let at, let spend): spendLine("\(spend.machineId) · \(atlasAsOf(at))", spend.costUsd)
-                    case .unreachable(let machine, _, _): spendLine("\(atlasMachineName(machine)) · unreachable", nil)
-                    }
+                ForEach(detail.spend.machines, id: \.machineId) { spend in
+                    let source = [spend.machineId, spend.syncedAt.map(atlasAsOf)]
+                        .compactMap { $0 }.joined(separator: " · ")
+                    spendLine(source, spend.costUsd)
                 }
             }
         }

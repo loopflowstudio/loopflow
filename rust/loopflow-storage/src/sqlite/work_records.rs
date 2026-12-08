@@ -85,7 +85,8 @@ pub(super) fn import_wave(
     if let Some(initiative) = &legacy.initiative {
         let exists = conn.prepare_cached(
             "SELECT 1 FROM work_links WHERE work_id=?1
-             AND domain='tracker' AND provider='linear' AND external_kind='initiative'
+             AND domain='tracker' AND (unlinked_at IS NULL OR
+                 (provider='linear' AND external_kind='initiative'))
              UNION ALL
              SELECT 1 FROM work_links WHERE repo_id=(SELECT repository_id FROM tasks WHERE id=?1)
                AND domain='tracker' AND provider='linear' AND external_id=?2 AND unlinked_at IS NULL",
@@ -1027,6 +1028,18 @@ pub(super) fn apply_link(
     fields: &[PlanField],
     origin: WriteOrigin,
 ) -> StoreResult<()> {
+    let repository =
+        super::repositories::repository_id_in(conn, repo)?.ok_or(StoreError::NotFound)?;
+    apply_link_in(conn, (repo, repository.as_str()), id, fields, origin)
+}
+
+pub(super) fn apply_link_in(
+    conn: &Connection,
+    (repo, repository): (&str, &str),
+    id: &str,
+    fields: &[PlanField],
+    origin: WriteOrigin,
+) -> StoreResult<()> {
     use PlanField::*;
     let before = match read(conn, "work_links", id) {
         Ok(fields) => fields,
@@ -1045,22 +1058,20 @@ pub(super) fn apply_link(
         ));
     }
     let created = before.is_empty();
-    let repository =
-        super::repositories::repository_id_in(conn, repo)?.ok_or(StoreError::NotFound)?;
     let removed = field!(fields, UnlinkedAt)
         .or_else(|| field!(before, UnlinkedAt))
         .copied()
         .flatten();
+    let mut displaced_any = false;
     if removed.is_none() {
         let mut query = conn.prepare_cached(
             "UPDATE work_links SET unlinked_at=unixepoch(),updated_at=unixepoch()
-             WHERE id<>?6 AND id IN (
-                SELECT id FROM work_links WHERE work_id=?1 AND domain='tracker' AND domain=?2
-                AND provider=?3 AND external_kind=?4 AND unlinked_at IS NULL
+             WHERE id<>?5 AND id IN (
+                SELECT id FROM work_links WHERE work_id=?1 AND domain=?2 AND unlinked_at IS NULL
                 UNION
-                SELECT id FROM work_links WHERE repo_id=?7 AND domain=?2 AND provider=?3
-                AND external_id=?5 AND unlinked_at IS NULL
-             ) RETURNING id,work_id,external_kind,external_id",
+                SELECT id FROM work_links WHERE repo_id=?6 AND domain=?2 AND provider=?3
+                AND external_id=?4 AND unlinked_at IS NULL
+             ) RETURNING id,work_id,provider,external_kind,external_id",
         )?;
         let displaced = query
             .query_map(
@@ -1068,10 +1079,9 @@ pub(super) fn apply_link(
                     owner,
                     binding.domain,
                     binding.provider,
-                    binding.external_kind,
                     binding.external_id,
                     id,
-                    repository.as_str()
+                    repository
                 ],
                 |row| {
                     Ok((
@@ -1079,11 +1089,13 @@ pub(super) fn apply_link(
                         row.get::<_, String>(1)?,
                         row.get::<_, String>(2)?,
                         row.get::<_, String>(3)?,
+                        row.get::<_, String>(4)?,
                     ))
                 },
             )?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-        for (previous, previous_owner, kind, external) in displaced {
+        displaced_any = !displaced.is_empty();
+        for (previous, previous_owner, provider, kind, external) in displaced {
             if origin == WriteOrigin::Hub {
                 super::plan_carriers::discard(conn, repo, "work_links", &previous)?;
             } else {
@@ -1096,13 +1108,16 @@ pub(super) fn apply_link(
                     false,
                 )?;
             }
-            if previous_owner != owner.as_str() {
+            if previous_owner != owner.as_str()
+                || (provider.as_str(), kind.as_str())
+                    != (binding.provider.as_str(), binding.external_kind.as_str())
+            {
                 project_link(
                     conn,
                     &previous_owner,
                     &LinkBinding {
                         domain: binding.domain.clone(),
-                        provider: binding.provider.clone(),
+                        provider,
                         external_kind: kind,
                         external_id: external,
                     },
@@ -1119,7 +1134,7 @@ pub(super) fn apply_link(
         )?
         .execute(params![
             id,
-            repository.as_str(),
+            repository,
             owner,
             binding.domain,
             binding.provider,
@@ -1143,6 +1158,8 @@ pub(super) fn apply_link(
         if let Some(old_owner) = field!(before, LinkOwner).filter(|old| *old != owner) {
             project_link(conn, old_owner.as_str(), binding, origin)?;
         }
+    }
+    if created || !changed.is_empty() || displaced_any {
         let tracker_origin = if created { WriteOrigin::Hub } else { origin };
         project_link(conn, owner.as_str(), binding, tracker_origin)?;
     }
@@ -1421,51 +1438,51 @@ pub(super) fn save_issue_link(conn: &Connection, id: &str, origin: WriteOrigin) 
     for id in retired {
         record_change(conn, "work_links", &id, &["unlinked_at"], origin, false)?;
     }
-    let link = conn.prepare_cached(
+    let binding = conn.prepare_cached(
         "WITH binding AS MATERIALIZED (
-             SELECT w.id,w.repository_id,w.external_issue_id,w.issue_identifier,w.planning_url,w.planning_team_id,
-                    COALESCE(o.tracker,holding.provider,'linear') AS provider
+             SELECT w.id,w.repository_id,r.repo,w.external_issue_id,w.issue_identifier,
+                    w.planning_url,w.planning_team_id,
+                    COALESCE(o.tracker,(
+                        SELECT l.provider FROM work_links l WHERE l.work_id=w.id AND l.domain='tracker'
+                        AND l.external_kind IN ('issue','task') AND l.unlinked_at IS NULL
+                        AND l.external_id=w.external_issue_id ORDER BY l.created_at DESC,l.id DESC LIMIT 1
+                    ),'linear') AS provider
              FROM tasks w JOIN repository_plans r ON r.id=w.repository_id
-             LEFT JOIN work_links holding ON holding.work_id=w.id AND holding.domain='tracker'
-               AND holding.external_kind IN ('issue','task') AND holding.unlinked_at IS NULL
              LEFT JOIN tracker_items o ON (o.repo,o.tracker,o.id)=(r.repo,(
                  SELECT tracker FROM tracker_items WHERE repo=r.repo AND id=w.external_issue_id
                  AND tracker IN ('linear','asana') ORDER BY observed_at DESC,tracker LIMIT 1
              ),w.external_issue_id)
              WHERE w.id=?1 AND w.external_issue_id IS NOT NULL
          )
-         INSERT INTO work_links(id,repo_id,work_id,domain,provider,external_kind,external_id,external_identifier,
-                                external_url,external_scope_id,created_at,updated_at)
          SELECT COALESCE(l.id,CASE WHEN first.id IS NULL THEN 'link_' || b.id ELSE ?2 END),
-                b.repository_id,b.id,'tracker',b.provider,CASE b.provider WHEN 'asana' THEN 'task' ELSE 'issue' END,
-                b.external_issue_id,b.issue_identifier,b.planning_url,b.planning_team_id,unixepoch(),unixepoch()
+                b.repo,b.repository_id,b.id,b.provider,CASE b.provider WHEN 'asana' THEN 'task' ELSE 'issue' END,
+                b.external_issue_id,b.issue_identifier,b.planning_url,b.planning_team_id
          FROM binding b
-         LEFT JOIN work_links l ON l.work_id=b.id AND l.domain='tracker'
-            AND l.external_kind IN ('issue','task') AND l.unlinked_at IS NULL
-         LEFT JOIN work_links first ON first.id='link_' || b.id
-         WHERE true
-         ON CONFLICT(id) DO UPDATE SET
-           external_identifier=excluded.external_identifier,external_url=excluded.external_url,
-           external_scope_id=excluded.external_scope_id,updated_at=excluded.updated_at
-         WHERE (external_identifier,external_url,external_scope_id) IS NOT
-               (excluded.external_identifier,excluded.external_url,excluded.external_scope_id)
-         RETURNING id",
-    )?.query_row(params![id,format!("link_{}",uuid::Uuid::new_v4())], |row| row.get::<_, String>(0)).optional()?;
-    if let Some(id) = link {
-        record_change(
-            conn,
-            "work_links",
-            &id,
-            &[
-                "binding",
-                "work_id",
-                "external_identifier",
-                "external_url",
-                "external_scope_id",
+         LEFT JOIN work_links l ON l.repo_id=b.repository_id AND l.work_id=b.id AND l.domain='tracker'
+            AND l.provider=b.provider AND l.external_id=b.external_issue_id AND l.unlinked_at IS NULL
+            AND l.external_kind=CASE b.provider WHEN 'asana' THEN 'task' ELSE 'issue' END
+         LEFT JOIN work_links first ON first.id='link_' || b.id",
+    )?.query_row(params![id,format!("link_{}",uuid::Uuid::new_v4())], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+            [
+                PlanField::LinkOwner(row.get(3)?),
+                PlanField::Binding(LinkBinding {
+                    domain: "tracker".into(),
+                    provider: row.get(4)?,
+                    external_kind: row.get(5)?,
+                    external_id: row.get(6)?,
+                }),
+                PlanField::ExternalIdentifier(row.get(7)?),
+                PlanField::ExternalUrl(row.get(8)?),
+                PlanField::ExternalScope(row.get(9)?),
             ],
-            origin,
-            false,
-        )?;
+        ))
+    }).optional()?;
+    if let Some((id, repo, repository, fields)) = binding {
+        apply_link_in(conn, (&repo, &repository), &id, &fields, origin)?;
     }
     Ok(())
 }

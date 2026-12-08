@@ -272,7 +272,7 @@ global layer. Pass `--json` for the structured record:
   "layers": [
     { "source": { "kind": "invocation" }, "value": { "kind": "inherited" } },
     { "source": { "kind": "work_setting", "work_id": "a1b2c3..." }, "value": { "kind": "cleared" } },
-    { "source": { "kind": "repo_git_config", "repository_id": "repo_..." }, "value": { "kind": "set", "value": "claude" } },
+    { "source": { "kind": "repo_file", "work_id": "repo_00000000000000000000000000000002" }, "value": { "kind": "set", "value": "claude" } },
     { "source": { "kind": "personal_global", "work_id": "6a270ff8-8482-5c54-9ba6-23d2786d9769" }, "value": { "kind": "set", "value": "codex" } },
     { "source": { "kind": "builtin" }, "value": { "kind": "inherited" } }
   ]

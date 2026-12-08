@@ -2028,6 +2028,11 @@ fn server_operations_match_their_lf_commands() {
             retired: false,
         },
     };
+    let scoped_tree = || Read::WorkTree {
+        root: Some(serde_json::from_value(repository["id"].clone()).unwrap()),
+        depth: Some(1),
+        include_ended: true,
+    };
     // A new Read fails to compile here until it is compared too.
     let (reads, subscriptions) = match task_diff(None, None) {
         // The transcript's stateful CLI comparison is above.
@@ -2039,7 +2044,7 @@ fn server_operations_match_their_lf_commands() {
         | Read::SessionList { .. }
         | Read::TaskGet { .. }
         | Read::WorkGet { .. }
-        | Read::WorkList
+        | Read::WorkTree { .. }
         | Read::SyncStatus
         | Read::TaskStatus { .. }
         | Read::TaskDetail { .. }
@@ -2054,13 +2059,11 @@ fn server_operations_match_their_lf_commands() {
         | Read::TaskFiles { .. }
         | Read::TaskFilesWatch { .. }
         | Read::MachineSelf
-        | Read::ReadyList
         // The step 4 demo compares a served Run with the store it reads.
         | Read::RunGet { .. }
         // The step 4 demo reads machine.state; Sessions carry live process evidence.
-        | Read::MachineStateGet
-        | Read::MachinesState
-        | Read::MachinesReady
+        | Read::MachineStateGet { .. }
+        | Read::MachinesState { .. }
         | Read::WorkspaceList
         | Read::DesktopPortfolio
         | Read::ConfigSettings { .. }
@@ -2094,7 +2097,7 @@ fn server_operations_match_their_lf_commands() {
                 memory(),
                 sessions(true),
                 task_pane(),
-                Read::WorkList,
+                Read::WorkTree { root: None, depth: None, include_ended: false },
                 Read::WorkspaceList,
                 Read::SyncStatus,
                 Read::WorkGet {
@@ -2158,7 +2161,7 @@ fn server_operations_match_their_lf_commands() {
                     show_ignored: false,
                 },
                 Read::MachineSelf,
-                Read::MachinesReady,
+                Read::MachinesState { status: Some(vec![loopflow_model::contract::WorkExecutionStatus::Ready]) },
                 Read::DesktopPortfolio,
                 Read::ConfigSettings {
                     directory: repo.path().to_owned(),
@@ -2232,6 +2235,7 @@ fn server_operations_match_their_lf_commands() {
                     closed: true,
                 },
                 Read::MachineList,
+                scoped_tree(),
                 history(),
                 all_plans(),
                 Read::PlanList {
@@ -2282,6 +2286,7 @@ fn server_operations_match_their_lf_commands() {
                 },
             ],
             [
+                scoped_tree(),
                 history(),
                 all_plans(),
                 Read::ViewSelect {

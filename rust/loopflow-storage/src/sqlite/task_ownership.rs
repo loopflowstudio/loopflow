@@ -106,6 +106,22 @@ fn logs_in(
     Ok(logs)
 }
 
+/// The synchronized claim used by planning, independent of this Machine's local hold.
+pub(super) fn planning_owners(
+    conn: &Connection,
+    tasks: &[TaskId],
+) -> StoreResult<HashMap<TaskId, TaskOwner>> {
+    Ok(logs_in(conn, tasks)?
+        .into_iter()
+        .filter_map(|(id, log)| {
+            standing(&log)
+                .last()
+                .and_then(|entry| holder_after(entry))
+                .map(|owner| (id, owner))
+        })
+        .collect())
+}
+
 /// Each listed Task's ownership as this Machine reads it, with Machine
 /// labels as written; Tasks without an owner are absent.
 pub(super) fn ownerships_in(

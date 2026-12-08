@@ -98,14 +98,11 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/steer_retract.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/checkpoint_reply.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_open.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/ready_list.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_tree.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/run_get.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/machine_state.json"),
     include_str!(
         "../../../loopflow-execution/tests/fixtures/dto/server/machines_state_request.json"
-    ),
-    include_str!(
-        "../../../loopflow-execution/tests/fixtures/dto/server/machines_ready_request.json"
     ),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_boundary.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_steers.json"),
@@ -308,14 +305,14 @@ const RESPONSES: &[(&str, &str, &str)] = &[
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/checkpoint_replied.json"),
     ),
     (
+        "work_tree_result",
+        "work.tree",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_tree_result.json"),
+    ),
+    (
         "work_opened",
         "work.open",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_opened.json"),
-    ),
-    (
-        "ready_listed",
-        "ready.list",
-        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/ready_listed.json"),
     ),
     (
         "machine_stated",
@@ -326,11 +323,6 @@ const RESPONSES: &[(&str, &str, &str)] = &[
         "machines_stated",
         "machines.state",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/machines_stated.json"),
-    ),
-    (
-        "machines_ready",
-        "machines.ready",
-        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/machines_ready.json"),
     ),
     (
         "run_got",

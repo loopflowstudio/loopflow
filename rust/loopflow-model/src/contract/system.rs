@@ -2,16 +2,24 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::MachineWire;
-use crate::durable::{MachineRef, RepositoryId};
+use crate::durable::MachineId;
 use crate::id::WorkId;
 
-/// The reader's knowledge of one Machine, never a statement by that Machine
-/// about its own availability.
+/// The reader's knowledge of one Machine.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "MachineReading_{T}")]
+pub struct MachineReading<T> {
+    pub machine: MachineId,
+    pub label: String,
+    pub reading: MachineReadingValue<T>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[schemars(rename = "MachineReadingValue_{T}")]
 #[non_exhaustive]
-pub enum Remote<T> {
+pub enum MachineReadingValue<T> {
     Live {
         value: T,
     },
@@ -20,8 +28,6 @@ pub enum Remote<T> {
         value: T,
     },
     Unreachable {
-        #[serde(deserialize_with = "MachineWire::deserialize")]
-        machine: MachineRef,
         #[serde(deserialize_with = "Option::deserialize")]
         last_seen_at: Option<i64>,
         reason: String,
@@ -53,7 +59,7 @@ pub struct ConfigLayer {
 pub enum ConfigLayerSource {
     Invocation,
     WorkSetting { work_id: WorkId },
-    RepoGitConfig { repository_id: RepositoryId },
+    RepoFile { work_id: WorkId },
     PersonalGlobal { work_id: WorkId },
     Builtin,
 }
@@ -88,6 +94,6 @@ pub struct SyncChannelStatus {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 #[non_exhaustive]
 pub enum SyncScope {
-    Repository { repository_id: RepositoryId },
+    Repository { work_id: WorkId },
     PersonalRoot { work_id: WorkId },
 }

@@ -122,7 +122,7 @@ impl SqliteStore {
     pub fn waiting_checkpoints(&self) -> StoreResult<Vec<WaitingCheckpoint>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.savepoint()?;
-        waiting_checkpoints_in(&tx)
+        waiting_checkpoints_in(&tx, None)
     }
 
     /// `Stale` unless `work`'s checkpoint is addressed to `session` now.
@@ -141,7 +141,7 @@ impl SqliteStore {
             session_id: session.clone(),
         };
         let mut saved = 0;
-        for waiting in waiting_checkpoints_in(&tx)? {
+        for waiting in waiting_checkpoints_in(&tx, None)? {
             let checkpoint = &waiting.checkpoint;
             if checkpoint.addressee != addressed {
                 continue;
@@ -202,16 +202,23 @@ fn require_addressed_in(
     }
 }
 
-pub(super) fn waiting_checkpoints_in(conn: &Connection) -> StoreResult<Vec<WaitingCheckpoint>> {
+pub(super) fn waiting_checkpoints_in(
+    conn: &Connection,
+    run: Option<&RunId>,
+) -> StoreResult<Vec<WaitingCheckpoint>> {
+    let (scope, args) = match run {
+        Some(run) => ("AND s.run_id=?1", Some(run.as_str())),
+        None => ("", None),
+    };
     let waiting = conn
-        .prepare_cached(
+        .prepare_cached(&format!(
             "SELECT s.id,s.stop_generation,r.task_id,r.step
              FROM run_steps s INDEXED BY run_steps_open_stops JOIN runs r USING(run_id)
              WHERE s.stop_kind='checkpoint' AND s.ended_at IS NULL
-               AND r.is_primary=1 AND r.replaced_at IS NULL
+               AND r.is_primary=1 AND r.replaced_at IS NULL {scope}
              ORDER BY s.seq",
-        )?
-        .query_map([], |row| {
+        ))?
+        .query_map(rusqlite::params_from_iter(args), |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, i64>(1)?,

@@ -8,7 +8,7 @@ use loopflow_execution::ops::{planning_sync, tracker, work};
 use loopflow_execution::repository::{discover, location};
 use loopflow_execution::runtime::block_on;
 use loopflow_execution::store::{read_existing_registry, Store};
-use loopflow_model::contract::{Remote, WorkDetail};
+use loopflow_model::contract::{WorkDetail, WorkExecution};
 use loopflow_model::id::WorkId;
 use loopflow_model::plan::PlanField;
 use loopflow_storage::planning_sync::TrackerKind;
@@ -104,6 +104,50 @@ pub fn show(directory: &Path, address: &str, json: bool, subscribe: bool) -> Res
     Ok(())
 }
 
+pub fn tree(
+    root: Option<WorkId>,
+    depth: Option<u32>,
+    include_ended: bool,
+    subscribe: bool,
+) -> Result<()> {
+    if subscribe {
+        return subscribe_tree(
+            root,
+            depth,
+            include_ended,
+            loopflow_execution::read_stream::Transport::Stdio,
+        )
+        .map(drop);
+    }
+    super::screens::print(super::read::Read::WorkTree {
+        root,
+        depth,
+        include_ended,
+    })
+}
+
+pub(crate) fn subscribe_tree(
+    root: Option<WorkId>,
+    depth: Option<u32>,
+    include_ended: bool,
+    transport: loopflow_execution::read_stream::Transport,
+) -> Result<Option<loopflow_execution::read_stream::Subscription>> {
+    use loopflow_execution::read_stream::{start, Watch};
+    start(
+        Watch::Planning,
+        (root, depth, include_ended),
+        |store, (root, depth, include_ended)| async move {
+            work::tree_in(
+                store.as_deref().map(|store| &store.sqlite),
+                root.as_ref(),
+                depth,
+                include_ended,
+            )
+        },
+        transport,
+    )
+}
+
 pub(crate) fn subscribe_detail(
     directory: std::path::PathBuf,
     work: String,
@@ -157,7 +201,7 @@ impl InventoryFilters {
 #[derive(serde::Serialize)]
 struct InventoryItem {
     task: super::task_row::TaskRow,
-    execution: Option<loopflow_model::contract::WorkState>,
+    execution: Option<WorkExecution>,
     lifecycle: Option<loopflow_storage::execution::TaskState>,
     section: loopflow_storage::execution::TaskSection,
     owner: Option<loopflow_model::durable::TaskOwner>,
@@ -346,28 +390,20 @@ pub fn spend(directory: &Path, address: &str, json: bool) -> Result<()> {
     if spend.machines.is_empty() {
         println!("No recorded spend.");
     }
-    for reading in spend.machines {
-        match reading {
-            Remote::Live { value } | Remote::Cached { value, .. } => {
-                let cost = value
-                    .cost_usd
-                    .map_or_else(|| "unpriced".to_owned(), |cost| format!("${cost:.2}"));
-                let tokens = |count: Option<u64>| {
-                    count.map_or_else(|| "unknown".to_owned(), |count| count.to_string())
-                };
-                println!(
-                    "{} · {:?} · {cost} · {} in / {} out",
-                    value.machine_id,
-                    value.completeness,
-                    tokens(value.input_tokens),
-                    tokens(value.output_tokens)
-                );
-            }
-            Remote::Unreachable {
-                machine, reason, ..
-            } => println!("{} · {reason}", machine.name()),
-            other => anyhow::bail!("Unknown spend evidence: {other:?}"),
-        }
+    for value in spend.machines {
+        let cost = value
+            .cost_usd
+            .map_or_else(|| "unpriced".to_owned(), |cost| format!("${cost:.2}"));
+        let tokens = |count: Option<u64>| {
+            count.map_or_else(|| "unknown".to_owned(), |count| count.to_string())
+        };
+        println!(
+            "{} · {:?} · {cost} · {} in / {} out",
+            value.machine_id,
+            value.completeness,
+            tokens(value.input_tokens),
+            tokens(value.output_tokens)
+        );
     }
     Ok(())
 }
@@ -639,22 +675,22 @@ pub(crate) fn retire(
     })
 }
 
-pub(crate) fn set_open(directory: &Path, address: &str, open: bool) -> Result<Option<i64>> {
+pub(crate) fn set_open(directory: &Path, address: &str, watching: bool) -> Result<WorkExecution> {
     let repo = discover(directory)?;
     let work = block_on(async {
         let store = planning_sync::planning_store().await?;
         require_work(&store, &repo.to_string(), address)
     })?;
-    let super::write::WriteResult::WorkOpen(opened_at) = (super::write::Write::WorkOpen {
+    let super::write::WriteResult::WorkOpen(execution) = (super::write::Write::WorkOpen {
         directory: directory.to_path_buf(),
         work: work.id,
-        open,
+        watching,
     })
     .run()?
     else {
-        unreachable!("work.open answers with its open time")
+        unreachable!("work.open answers with WorkExecution")
     };
-    Ok(*opened_at)
+    Ok(*execution)
 }
 
 pub(crate) fn print(work: &WorkRow, json: bool, io: &mut CommandIo<'_>) -> Result<()> {

@@ -623,6 +623,33 @@
       ],
       "type": "object"
     },
+    "ChatBinding": {
+      "additionalProperties": false,
+      "properties": {
+        "external_id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "provider",
+        "kind",
+        "external_id",
+        "url"
+      ],
+      "type": "object"
+    },
     "ChatLifecycle": {
       "description": "Lifecycle of a turn or item, shared across the wire and the harness.",
       "enum": [
@@ -1972,16 +1999,16 @@
           "additionalProperties": false,
           "properties": {
             "kind": {
-              "const": "repo_git_config",
+              "const": "repo_file",
               "type": "string"
             },
-            "repository_id": {
-              "type": "string"
+            "work_id": {
+              "$ref": "#/$defs/WorkId"
             }
           },
           "required": [
             "kind",
-            "repository_id"
+            "work_id"
           ],
           "type": "object"
         },
@@ -2855,6 +2882,33 @@
           "type": "object"
         }
       ]
+    },
+    "DocBinding": {
+      "additionalProperties": false,
+      "properties": {
+        "external_id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "provider",
+        "kind",
+        "external_id",
+        "url"
+      ],
+      "type": "object"
     },
     "DoctorReport": {
       "description": "Exits non-zero when any check fails, so a caller can gate on it.\nWhat `lf doctor --json` prints.",
@@ -4801,6 +4855,95 @@
       ],
       "type": "object"
     },
+    "MachineReadingValue_MachineState": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "live",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/MachineState"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "at": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "kind": {
+              "const": "cached",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/MachineState"
+            }
+          },
+          "required": [
+            "kind",
+            "at",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "unreachable",
+              "type": "string"
+            },
+            "last_seen_at": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "last_seen_at",
+            "reason"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "MachineReading_MachineState": {
+      "additionalProperties": false,
+      "description": "The reader's knowledge of one Machine.",
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "machine": {
+          "type": "string"
+        },
+        "reading": {
+          "$ref": "#/$defs/MachineReadingValue_MachineState"
+        }
+      },
+      "required": [
+        "machine",
+        "label",
+        "reading"
+      ],
+      "type": "object"
+    },
     "MachineRef": {
       "description": "A Machine for display; a missing id reads as \"Machine unknown\".",
       "properties": {
@@ -4869,11 +5012,19 @@
             "integer",
             "null"
           ]
+        },
+        "synced_at": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
         }
       },
       "required": [
         "machine_id",
         "completeness",
+        "synced_at",
         "cost_usd",
         "input_tokens",
         "output_tokens"
@@ -4882,14 +5033,17 @@
     },
     "MachineState": {
       "additionalProperties": false,
-      "description": "One Machine's execution side of the planning/execution join. Subscription\nframes own revisions; readers wrap this body in Remote when needed.",
+      "description": "One Machine's execution side of the planning and execution join.",
       "properties": {
-        "machine": {
-          "$ref": "#/$defs/MachineRef"
-        },
         "observed_at": {
           "format": "int64",
           "type": "integer"
+        },
+        "provider_limits": {
+          "items": {
+            "$ref": "#/$defs/ProviderLimit"
+          },
+          "type": "array"
         },
         "unbound_sessions": {
           "items": {
@@ -4905,17 +5059,17 @@
         },
         "works": {
           "items": {
-            "$ref": "#/$defs/WorkState"
+            "$ref": "#/$defs/WorkExecution"
           },
           "type": "array"
         }
       },
       "required": [
-        "machine",
         "observed_at",
         "works",
         "unbound_workspaces",
-        "unbound_sessions"
+        "unbound_sessions",
+        "provider_limits"
       ],
       "type": "object"
     },
@@ -7483,6 +7637,31 @@
         }
       ]
     },
+    "ProviderLimit": {
+      "additionalProperties": false,
+      "properties": {
+        "provider": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "retry_at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "sentence": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider",
+        "reason",
+        "retry_at",
+        "sentence"
+      ],
+      "type": "object"
+    },
     "ProviderTransition": {
       "properties": {
         "from_agent_process": {
@@ -8337,20 +8516,32 @@
             "comments": [],
             "lineage": [
               {
+                "chat": null,
+                "doc": null,
+                "ended": null,
                 "id": "repo_00000000000000000000000000000002",
+                "owner": null,
                 "parent_id": null,
-                "remote_url": null,
-                "repository_id": "repo_00000000000000000000000000000002",
+                "rank": 0,
+                "repository": {
+                  "remote_url": null
+                },
                 "short_name": null,
-                "title": "Studio"
+                "title": "Studio",
+                "tracker": null
               },
               {
+                "chat": null,
+                "doc": null,
+                "ended": null,
                 "id": "00000000-0000-4000-8000-000000000004",
+                "owner": null,
                 "parent_id": "repo_00000000000000000000000000000002",
-                "remote_url": null,
-                "repository_id": null,
+                "rank": 0,
+                "repository": null,
                 "short_name": "record-run",
-                "title": "Record one Run"
+                "title": "Record one Run",
+                "tracker": null
               }
             ],
             "memory": [
@@ -8370,42 +8561,112 @@
             "spend": {
               "machines": [
                 {
-                  "kind": "live",
-                  "value": {
-                    "completeness": "unavailable",
-                    "cost_usd": null,
-                    "input_tokens": null,
-                    "machine_id": "home_00000000000000000000000000000002",
-                    "output_tokens": null
-                  }
+                  "completeness": "unavailable",
+                  "cost_usd": null,
+                  "input_tokens": null,
+                  "machine_id": "home_00000000000000000000000000000002",
+                  "output_tokens": null,
+                  "synced_at": null
                 }
               ]
             },
             "work": {
+              "chat": null,
+              "doc": null,
+              "ended": null,
               "id": "00000000-0000-4000-8000-000000000004",
+              "owner": null,
               "parent_id": "repo_00000000000000000000000000000002",
-              "remote_url": null,
-              "repository_id": null,
+              "rank": 0,
+              "repository": null,
               "short_name": "record-run",
-              "title": "Record one Run"
+              "title": "Record one Run",
+              "tracker": null
             }
           }
         },
         {
           "additionalProperties": false,
-          "description": "`lf work tree --json`: the saved Personal Work tree.",
+          "description": "`lf work tree --json`: a scoped, subscribable planning tree.",
+          "examples": [
+            {
+              "depth": 1,
+              "include_ended": false,
+              "kind": "work.tree",
+              "root": "repo_00000000000000000000000000000002"
+            }
+          ],
           "properties": {
+            "depth": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "include_ended": {
+              "type": "boolean"
+            },
             "kind": {
-              "const": "work.list",
+              "const": "work.tree",
               "type": "string"
+            },
+            "root": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "required": [
-            "kind"
+            "kind",
+            "root",
+            "depth",
+            "include_ended"
           ],
           "type": "object",
           "x-result": {
             "$ref": "#/$defs/WorkList"
+          },
+          "x-result-example": {
+            "revisions": {
+              "planning": 12
+            },
+            "works": [
+              {
+                "chat": null,
+                "doc": null,
+                "ended": null,
+                "id": "repo_00000000000000000000000000000002",
+                "owner": null,
+                "parent_id": null,
+                "rank": 0,
+                "repository": {
+                  "remote_url": null
+                },
+                "short_name": null,
+                "title": "Studio",
+                "tracker": null
+              },
+              {
+                "chat": null,
+                "doc": null,
+                "ended": null,
+                "id": "00000000-0000-4000-8000-000000000004",
+                "owner": null,
+                "parent_id": "repo_00000000000000000000000000000002",
+                "rank": 0,
+                "repository": null,
+                "short_name": "record-run",
+                "title": "Record one Run",
+                "tracker": null
+              }
+            ]
           }
         },
         {
@@ -8737,90 +8998,39 @@
         },
         {
           "additionalProperties": false,
-          "description": "What waits for the person on this Machine.",
-          "examples": [
-            {
-              "kind": "ready.list"
-            }
-          ],
-          "properties": {
-            "kind": {
-              "const": "ready.list",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind"
-          ],
-          "type": "object",
-          "x-result": {
-            "$ref": "#/$defs/ReadyList"
-          },
-          "x-result-example": {
-            "items": [
-              {
-                "key": "checkpoint:stop_00000000000000000000000000000001:2",
-                "kind": {
-                  "checkpoint": {
-                    "addressee": {
-                      "kind": "person"
-                    },
-                    "answered_at": null,
-                    "answered_by": null,
-                    "answered_from": null,
-                    "answered_value": null,
-                    "generation": 2,
-                    "options": [
-                      {
-                        "label": "Continue",
-                        "value": "continue"
-                      }
-                    ],
-                    "page_path": null,
-                    "question": "review",
-                    "run_step_id": "step_00000000000000000000000000000001",
-                    "stop_id": "stop_00000000000000000000000000000001"
-                  },
-                  "kind": "checkpoint"
-                },
-                "sentence": "review is waiting for your answer.",
-                "work_id": "00000000-0000-4000-8000-000000000004"
-              }
-            ],
-            "machine": {
-              "id": "home_00000000000000000000000000000002",
-              "label": "Laptop"
-            },
-            "observed_at": 1796507000
-          }
-        },
-        {
-          "additionalProperties": false,
           "description": "This Machine's Works, Workspaces and Sessions.",
           "examples": [
             {
-              "kind": "machine.state"
+              "kind": "machine.state",
+              "status": null
             }
           ],
           "properties": {
             "kind": {
               "const": "machine.state",
               "type": "string"
+            },
+            "status": {
+              "items": {
+                "$ref": "#/$defs/WorkExecutionStatus"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
             }
           },
           "required": [
-            "kind"
+            "kind",
+            "status"
           ],
           "type": "object",
           "x-result": {
             "$ref": "#/$defs/MachineState"
           },
           "x-result-example": {
-            "machine": {
-              "id": "home_00000000000000000000000000000002",
-              "label": "Laptop"
-            },
             "observed_at": 1796507000,
+            "provider_limits": [],
             "unbound_sessions": [
               {
                 "availability": null,
@@ -8846,7 +9056,7 @@
                   "phase": "publishing",
                   "url": null
                 },
-                "repository_id": "repo_00000000000000000000000000000002",
+                "repository": "repo_00000000000000000000000000000002",
                 "stack_parent_branch": null,
                 "stack_parent_work_id": null,
                 "work_id": null
@@ -8881,7 +9091,6 @@
                     "stop_id": "stop_00000000000000000000000000000001"
                   }
                 ],
-                "open": false,
                 "primary_run": {
                   "current_step_id": "step_00000000000000000000000000000001",
                   "id": "run_00000000000000000000000000000001",
@@ -8896,6 +9105,8 @@
                     "title": "Record one Run"
                   }
                 ],
+                "status": "ready",
+                "watching": false,
                 "work_id": "00000000-0000-4000-8000-000000000004",
                 "workspaces": [
                   {
@@ -8928,7 +9139,7 @@
                       "phase": "open",
                       "url": "https://example.com/studio/pull/42"
                     },
-                    "repository_id": "repo_00000000000000000000000000000002",
+                    "repository": "repo_00000000000000000000000000000002",
                     "stack_parent_branch": "delivery",
                     "stack_parent_work_id": "00000000-0000-4000-8000-000000000003",
                     "work_id": "00000000-0000-4000-8000-000000000004"
@@ -8940,123 +9151,77 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf machine state --json`: execution across registered Machines.",
+          "description": "Execution across registered Machines, optionally filtered by Work status.",
           "examples": [
             {
-              "kind": "machines.state"
+              "kind": "machines.state",
+              "status": null
             }
           ],
           "properties": {
             "kind": {
               "const": "machines.state",
               "type": "string"
+            },
+            "status": {
+              "items": {
+                "$ref": "#/$defs/WorkExecutionStatus"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
             }
           },
           "required": [
-            "kind"
+            "kind",
+            "status"
           ],
           "type": "object",
           "x-result": {
             "items": {
-              "$ref": "#/$defs/Remote2"
+              "$ref": "#/$defs/MachineReading_MachineState"
             },
             "type": "array"
           },
           "x-result-example": [
             {
-              "kind": "live",
-              "value": {
-                "machine": {
-                  "id": "home_00000000000000000000000000000002",
-                  "label": "Laptop"
-                },
-                "observed_at": 1796507000,
-                "unbound_sessions": [],
-                "unbound_workspaces": [],
-                "works": []
+              "label": "Laptop",
+              "machine": "home_00000000000000000000000000000002",
+              "reading": {
+                "kind": "live",
+                "value": {
+                  "observed_at": 1796507000,
+                  "provider_limits": [],
+                  "unbound_sessions": [],
+                  "unbound_workspaces": [],
+                  "works": []
+                }
               }
             },
             {
-              "at": 1796506980,
-              "kind": "cached",
-              "value": {
-                "machine": {
-                  "id": "home_00000000000000000000000000000002",
-                  "label": "Laptop"
-                },
-                "observed_at": 1796506979,
-                "unbound_sessions": [],
-                "unbound_workspaces": [],
-                "works": []
+              "label": "Studio",
+              "machine": "home_00000000000000000000000000000003",
+              "reading": {
+                "at": 1796506979,
+                "kind": "cached",
+                "value": {
+                  "observed_at": 1796506979,
+                  "provider_limits": [],
+                  "unbound_sessions": [],
+                  "unbound_workspaces": [],
+                  "works": []
+                }
               }
             },
             {
-              "kind": "unreachable",
-              "last_seen_at": 1796506970,
-              "machine": {
-                "id": "home_00000000000000000000000000000001",
-                "label": "Mini"
-              },
-              "reason": "Machine did not answer"
-            }
-          ]
-        },
-        {
-          "additionalProperties": false,
-          "description": "`lf machine ready --json`: what waits for the person across registered Machines.",
-          "examples": [
-            {
-              "kind": "machines.ready"
-            }
-          ],
-          "properties": {
-            "kind": {
-              "const": "machines.ready",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind"
-          ],
-          "type": "object",
-          "x-result": {
-            "items": {
-              "$ref": "#/$defs/Remote3"
-            },
-            "type": "array"
-          },
-          "x-result-example": [
-            {
-              "kind": "live",
-              "value": {
-                "items": [],
-                "machine": {
-                  "id": "home_00000000000000000000000000000002",
-                  "label": "Laptop"
-                },
-                "observed_at": 1796507000
+              "label": "Mini",
+              "machine": "home_00000000000000000000000000000001",
+              "reading": {
+                "kind": "unreachable",
+                "last_seen_at": 1796506970,
+                "reason": "Machine did not answer"
               }
-            },
-            {
-              "at": 1796506980,
-              "kind": "cached",
-              "value": {
-                "items": [],
-                "machine": {
-                  "id": "home_00000000000000000000000000000002",
-                  "label": "Laptop"
-                },
-                "observed_at": 1796506979
-              }
-            },
-            {
-              "kind": "unreachable",
-              "last_seen_at": null,
-              "machine": {
-                "id": "home_00000000000000000000000000000003",
-                "label": null
-              },
-              "reason": "Machine did not answer"
             }
           ]
         },
@@ -10252,134 +10417,6 @@
         }
       ]
     },
-    "ReadyItem": {
-      "additionalProperties": false,
-      "properties": {
-        "key": {
-          "description": "Stable for the target's lifetime and generation. Quota keys are\naccount-scoped so readers can fold the same limit across Machines.",
-          "type": "string"
-        },
-        "kind": {
-          "$ref": "#/$defs/ReadyItemKind"
-        },
-        "sentence": {
-          "type": "string"
-        },
-        "work_id": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/WorkId"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "required": [
-        "key",
-        "work_id",
-        "kind",
-        "sentence"
-      ],
-      "type": "object"
-    },
-    "ReadyItemKind": {
-      "oneOf": [
-        {
-          "additionalProperties": false,
-          "properties": {
-            "checkpoint": {
-              "$ref": "#/$defs/Checkpoint"
-            },
-            "kind": {
-              "const": "checkpoint",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "checkpoint"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "kind": {
-              "const": "landing_blocked",
-              "type": "string"
-            },
-            "landing": {
-              "$ref": "#/$defs/Landing"
-            },
-            "workspace_id": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "workspace_id",
-            "landing"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "account_id": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "quota_limit",
-              "type": "string"
-            },
-            "limit": {
-              "type": "string"
-            },
-            "resets_at": {
-              "format": "int64",
-              "type": [
-                "integer",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "kind",
-            "account_id",
-            "limit",
-            "resets_at"
-          ],
-          "type": "object"
-        }
-      ]
-    },
-    "ReadyList": {
-      "additionalProperties": false,
-      "description": "Flow-driven readiness derived from this Machine's evidence, never a\nseparately stored queue. Driven by Run checkpoints, blocked landings, and\naccount quota limits — never Session turn completions (those stay on\n`SessionStatus`).",
-      "properties": {
-        "items": {
-          "items": {
-            "$ref": "#/$defs/ReadyItem"
-          },
-          "type": "array"
-        },
-        "machine": {
-          "$ref": "#/$defs/MachineRef"
-        },
-        "observed_at": {
-          "format": "int64",
-          "type": "integer"
-        }
-      },
-      "required": [
-        "machine",
-        "observed_at",
-        "items"
-      ],
-      "type": "object"
-    },
     "Receipt": {
       "properties": {
         "receiving": {
@@ -10552,225 +10589,6 @@
         "runs_on"
       ],
       "type": "object"
-    },
-    "Remote": {
-      "description": "The reader's knowledge of one Machine, never a statement by that Machine\nabout its own availability.",
-      "oneOf": [
-        {
-          "additionalProperties": false,
-          "properties": {
-            "kind": {
-              "const": "live",
-              "type": "string"
-            },
-            "value": {
-              "$ref": "#/$defs/MachineSpend"
-            }
-          },
-          "required": [
-            "kind",
-            "value"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "at": {
-              "format": "int64",
-              "type": "integer"
-            },
-            "kind": {
-              "const": "cached",
-              "type": "string"
-            },
-            "value": {
-              "$ref": "#/$defs/MachineSpend"
-            }
-          },
-          "required": [
-            "kind",
-            "at",
-            "value"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "kind": {
-              "const": "unreachable",
-              "type": "string"
-            },
-            "last_seen_at": {
-              "format": "int64",
-              "type": [
-                "integer",
-                "null"
-              ]
-            },
-            "machine": {
-              "$ref": "#/$defs/MachineRef"
-            },
-            "reason": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "machine",
-            "last_seen_at",
-            "reason"
-          ],
-          "type": "object"
-        }
-      ]
-    },
-    "Remote2": {
-      "description": "The reader's knowledge of one Machine, never a statement by that Machine\nabout its own availability.",
-      "oneOf": [
-        {
-          "additionalProperties": false,
-          "properties": {
-            "kind": {
-              "const": "live",
-              "type": "string"
-            },
-            "value": {
-              "$ref": "#/$defs/MachineState"
-            }
-          },
-          "required": [
-            "kind",
-            "value"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "at": {
-              "format": "int64",
-              "type": "integer"
-            },
-            "kind": {
-              "const": "cached",
-              "type": "string"
-            },
-            "value": {
-              "$ref": "#/$defs/MachineState"
-            }
-          },
-          "required": [
-            "kind",
-            "at",
-            "value"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "kind": {
-              "const": "unreachable",
-              "type": "string"
-            },
-            "last_seen_at": {
-              "format": "int64",
-              "type": [
-                "integer",
-                "null"
-              ]
-            },
-            "machine": {
-              "$ref": "#/$defs/MachineRef"
-            },
-            "reason": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "machine",
-            "last_seen_at",
-            "reason"
-          ],
-          "type": "object"
-        }
-      ]
-    },
-    "Remote3": {
-      "description": "The reader's knowledge of one Machine, never a statement by that Machine\nabout its own availability.",
-      "oneOf": [
-        {
-          "additionalProperties": false,
-          "properties": {
-            "kind": {
-              "const": "live",
-              "type": "string"
-            },
-            "value": {
-              "$ref": "#/$defs/ReadyList"
-            }
-          },
-          "required": [
-            "kind",
-            "value"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "at": {
-              "format": "int64",
-              "type": "integer"
-            },
-            "kind": {
-              "const": "cached",
-              "type": "string"
-            },
-            "value": {
-              "$ref": "#/$defs/ReadyList"
-            }
-          },
-          "required": [
-            "kind",
-            "at",
-            "value"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "kind": {
-              "const": "unreachable",
-              "type": "string"
-            },
-            "last_seen_at": {
-              "format": "int64",
-              "type": [
-                "integer",
-                "null"
-              ]
-            },
-            "machine": {
-              "$ref": "#/$defs/MachineRef"
-            },
-            "reason": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "machine",
-            "last_seen_at",
-            "reason"
-          ],
-          "type": "object"
-        }
-      ]
     },
     "RemovalTask": {
       "properties": {
@@ -11084,6 +10902,21 @@
         "app",
         "title",
         "msg"
+      ],
+      "type": "object"
+    },
+    "Repository": {
+      "additionalProperties": false,
+      "properties": {
+        "remote_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "remote_url"
       ],
       "type": "object"
     },
@@ -16673,13 +16506,13 @@
               "const": "repository",
               "type": "string"
             },
-            "repository_id": {
-              "type": "string"
+            "work_id": {
+              "$ref": "#/$defs/WorkId"
             }
           },
           "required": [
             "kind",
-            "repository_id"
+            "work_id"
           ],
           "type": "object"
         },
@@ -20375,6 +20208,40 @@
       ],
       "type": "object"
     },
+    "TrackerBinding": {
+      "additionalProperties": false,
+      "properties": {
+        "external_id": {
+          "type": "string"
+        },
+        "identifier": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "provider",
+        "kind",
+        "external_id",
+        "identifier",
+        "url"
+      ],
+      "type": "object"
+    },
     "TrackerKind": {
       "description": "The tracker a queued planning change goes to.",
       "enum": [
@@ -22070,8 +21937,48 @@
       "additionalProperties": false,
       "description": "Planning only. A Workspace or Run can make a node a Task in a client\nwithout changing the node itself.",
       "properties": {
+        "chat": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChatBinding"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "doc": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DocBinding"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ended": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkEnd"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "id": {
           "$ref": "#/$defs/WorkId"
+        },
+        "owner": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkOwner"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "parent_id": {
           "anyOf": [
@@ -22083,18 +21990,19 @@
             }
           ]
         },
-        "remote_url": {
-          "description": "Optional remote metadata, including on Repository Work.",
-          "type": [
-            "string",
-            "null"
-          ]
+        "rank": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
         },
-        "repository_id": {
-          "description": "Present only when this Work is the Repository itself, not on its descendants.",
-          "type": [
-            "string",
-            "null"
+        "repository": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Repository"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "short_name": {
@@ -22105,6 +22013,16 @@
         },
         "title": {
           "type": "string"
+        },
+        "tracker": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TrackerBinding"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -22112,8 +22030,13 @@
         "parent_id",
         "short_name",
         "title",
-        "repository_id",
-        "remote_url"
+        "repository",
+        "tracker",
+        "doc",
+        "chat",
+        "ended",
+        "rank",
+        "owner"
       ],
       "type": "object"
     },
@@ -22355,6 +22278,98 @@
       ],
       "type": "object"
     },
+    "WorkEnd": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "reason": {
+          "$ref": "#/$defs/WorkEndReason"
+        }
+      },
+      "required": [
+        "at",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "WorkEndReason": {
+      "enum": [
+        "completed",
+        "abandoned",
+        "superseded"
+      ],
+      "type": "string"
+    },
+    "WorkExecution": {
+      "additionalProperties": false,
+      "properties": {
+        "checkpoints": {
+          "items": {
+            "$ref": "#/$defs/Checkpoint"
+          },
+          "type": "array"
+        },
+        "primary_run": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunStatus"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sentence": {
+          "type": "string"
+        },
+        "sessions": {
+          "items": {
+            "$ref": "#/$defs/SessionStatus"
+          },
+          "type": "array"
+        },
+        "status": {
+          "$ref": "#/$defs/WorkExecutionStatus"
+        },
+        "watching": {
+          "description": "Watching routes checkpoints to the person on this Machine.",
+          "type": "boolean"
+        },
+        "work_id": {
+          "$ref": "#/$defs/WorkId"
+        },
+        "workspaces": {
+          "items": {
+            "$ref": "#/$defs/Workspace"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "work_id",
+        "watching",
+        "status",
+        "primary_run",
+        "checkpoints",
+        "workspaces",
+        "sessions",
+        "sentence"
+      ],
+      "type": "object"
+    },
+    "WorkExecutionStatus": {
+      "enum": [
+        "running",
+        "ready",
+        "waiting",
+        "held",
+        "idle"
+      ],
+      "type": "string"
+    },
     "WorkId": {
       "type": "string"
     },
@@ -22524,6 +22539,42 @@
       ],
       "type": "object"
     },
+    "WorkOwner": {
+      "additionalProperties": false,
+      "properties": {
+        "machine_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "person": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "person_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "person_key": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "person",
+        "person_key",
+        "person_id",
+        "machine_id"
+      ],
+      "type": "object"
+    },
     "WorkRef": {
       "description": "The portable identity of a repository, Wave, Project or Task.",
       "oneOf": [
@@ -22611,66 +22662,13 @@
       "properties": {
         "machines": {
           "items": {
-            "$ref": "#/$defs/Remote"
+            "$ref": "#/$defs/MachineSpend"
           },
           "type": "array"
         }
       },
       "required": [
         "machines"
-      ],
-      "type": "object"
-    },
-    "WorkState": {
-      "additionalProperties": false,
-      "properties": {
-        "checkpoints": {
-          "items": {
-            "$ref": "#/$defs/Checkpoint"
-          },
-          "type": "array"
-        },
-        "open": {
-          "description": "Set on the Machine running the Work. Its checkpoints address the person while open.",
-          "type": "boolean"
-        },
-        "primary_run": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/RunStatus"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "sentence": {
-          "type": "string"
-        },
-        "sessions": {
-          "items": {
-            "$ref": "#/$defs/SessionStatus"
-          },
-          "type": "array"
-        },
-        "work_id": {
-          "$ref": "#/$defs/WorkId"
-        },
-        "workspaces": {
-          "items": {
-            "$ref": "#/$defs/Workspace"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "work_id",
-        "open",
-        "primary_run",
-        "checkpoints",
-        "workspaces",
-        "sessions",
-        "sentence"
       ],
       "type": "object"
     },
@@ -22869,8 +22867,8 @@
             }
           ]
         },
-        "repository_id": {
-          "type": "string"
+        "repository": {
+          "$ref": "#/$defs/WorkId"
         },
         "stack_parent_branch": {
           "type": [
@@ -22902,7 +22900,7 @@
       "required": [
         "id",
         "work_id",
-        "repository_id",
+        "repository",
         "path",
         "branch",
         "base_commit",
@@ -23471,7 +23469,7 @@
                 "phase": "open",
                 "url": "https://example.com/studio/pull/42"
               },
-              "repository_id": "repo_00000000000000000000000000000002",
+              "repository": "repo_00000000000000000000000000000002",
               "stack_parent_branch": "delivery",
               "stack_parent_work_id": "00000000-0000-4000-8000-000000000003",
               "work_id": "00000000-0000-4000-8000-000000000004"
@@ -23563,12 +23561,12 @@
         },
         {
           "additionalProperties": false,
-          "description": "Open or close the Work on the Machine that runs it. Answers when it was\nopened there, `null` once closed.",
+          "description": "Update watching on the Machine that runs the Work and return its execution.",
           "examples": [
             {
               "directory": "/repo",
               "kind": "work.open",
-              "open": true,
+              "watching": true,
               "work": "task_00000000000040008000000000000001"
             }
           ],
@@ -23580,7 +23578,7 @@
               "const": "work.open",
               "type": "string"
             },
-            "open": {
+            "watching": {
               "type": "boolean"
             },
             "work": {
@@ -23591,17 +23589,22 @@
             "kind",
             "directory",
             "work",
-            "open"
+            "watching"
           ],
           "type": "object",
           "x-result": {
-            "format": "int64",
-            "type": [
-              "integer",
-              "null"
-            ]
+            "$ref": "#/$defs/WorkExecution"
           },
-          "x-result-example": 1796507000
+          "x-result-example": {
+            "checkpoints": [],
+            "primary_run": null,
+            "sentence": "Watching here with nothing running.",
+            "sessions": [],
+            "status": "idle",
+            "watching": true,
+            "work_id": "task_00000000000040008000000000000001",
+            "workspaces": []
+          }
         },
         {
           "additionalProperties": false,
@@ -25596,8 +25599,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 22,
-  "x-revision": 22,
+  "x-min-revision": 23,
+  "x-revision": 23,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

@@ -8,7 +8,6 @@ enum AtlasSelection: Codable, Hashable {
 }
 
 struct DesktopPreferences: Codable, Equatable {
-    var openWork: Set<WorkId> = []
     var selection: AtlasSelection?
 }
 

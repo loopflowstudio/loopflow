@@ -89,7 +89,7 @@ pub(super) fn project(facts: WorkspaceFacts) -> anyhow::Result<Workspace> {
             .work_id
             .map(|work| WorkId::parse(work.as_str()))
             .transpose()?,
-        repository_id: workspace.repo_id,
+        repository: WorkId::parse(workspace.repo_id.as_str())?,
         path: workspace.path.to_string_lossy().into_owned(),
         branch: workspace.branch,
         base_commit: workspace.base_commit,

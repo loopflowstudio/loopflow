@@ -19,7 +19,7 @@ use loopflow_execution::engine::{launch, Error, ErrorCode};
 use loopflow_execution::machine::client::Response;
 use loopflow_execution::machine::wire::{Secrets, Selection, Sender};
 use loopflow_model::contract::{
-    CheckpointReplyRequest, CheckpointReplyResult, RunAdmitRequest, RunAdmitResult,
+    CheckpointReplyRequest, CheckpointReplyResult, RunAdmitRequest, RunAdmitResult, WorkExecution,
 };
 use loopflow_model::durable::{Machine, MachineId};
 use loopflow_model::id::{LfSessionId, WorkId};
@@ -278,17 +278,16 @@ writes! {
     } => CheckpointReplyResult;
     { work, reply, session, .. } => carry_checkpoint_reply(directory, work.as_ref(), reply, session.as_ref(), origin)?,
 
-    /// Open or close the Work on the Machine that runs it. Answers when it was
-    /// opened there, `null` once closed.
+    /// Update watching on the Machine that runs the Work and return its execution.
     #[serde(rename = "work.open")]
     WorkOpen {
         directory: PathBuf,
         work: WorkId,
-        open: bool,
-    } => Option<i64>;
-    { work, open, .. } => loopflow_execution::runtime::block_on(async {
+        watching: bool,
+    } => WorkExecution;
+    { work, watching, .. } => loopflow_execution::runtime::block_on(async {
         let store = super::session::open_shared_store().await?;
-        anyhow::Ok(loopflow_execution::ops::work::set_open(&store.sqlite, work, *open)?)
+        loopflow_execution::ops::work::set_open(&store.sqlite, work, *watching)
     })?,
 
     /// `lf [-b] [-a <agent>] task run <issue> [--from <step>] --json`, started
@@ -1721,7 +1720,7 @@ mod tests {
             r#"{"kind":"session.steer","directory":"/r","session":null,"wave":"product","task":null,"message":"ship by Friday","delivery":"after_turn"}"#,
             r#"{"kind":"steer.retract","directory":"/r","steer":"9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f"}"#,
             r#"{"kind":"checkpoint.reply","directory":"/r","work":null,"run_step_id":"step_00000000000000000000000000000001","generation":1,"value":"continue","session":null}"#,
-            r#"{"kind":"work.open","directory":"/r","work":"task_00000000000040008000000000000001","open":true}"#,
+            r#"{"kind":"work.open","directory":"/r","work":"task_00000000000040008000000000000001","watching":true}"#,
             r#"{"kind":"wave.plan.connect","directory":"/r","wave":null,"project":null,"all":true,"team_key":null,"team_name":null}"#,
             r#"{"kind":"wave.plan.reteam","directory":"/r","apply":false}"#,
             r#"{"kind":"checkout.commit","directory":"/r","message":"Tidy","push":false,"no_add":false,"paths":[],"agent":null}"#,

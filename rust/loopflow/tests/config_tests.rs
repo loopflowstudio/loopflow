@@ -329,7 +329,7 @@ fn work_step2_single_writer_acceptance() {
     use loopflow_execution::config::files::Destination;
     use loopflow_execution::{ops::work, repository::location, store::opening::open_ephemeral};
     use loopflow_model::contract::{ConfigExplain, ConfigLayerSource, ConfigValue};
-    use loopflow_model::contract::{Remote, SyncStatus, WorkDetail, WorkList};
+    use loopflow_model::contract::{SyncStatus, WorkDetail, WorkList};
     use loopflow_model::id::WorkId;
     use loopflow_model::plan::{PlanField, SyncScope};
     use loopflow_storage::sqlite::{plan_carriers::PERSONAL_CHANNEL, SqliteStore};
@@ -469,8 +469,19 @@ fn work_step2_single_writer_acceptance() {
     assert_eq!(tree.works[0].title, "My Work");
     let saved_repo = tree.works.iter().find(|node| node.id == repo_work).unwrap();
     assert_eq!(saved_repo.parent_id.as_ref(), Some(&org));
-    assert_eq!(saved_repo.remote_url.as_deref(), Some(upstream));
-    assert_eq!(tree.works, hub.planning_tree().unwrap().works);
+    assert_eq!(
+        saved_repo
+            .repository
+            .as_ref()
+            .unwrap()
+            .remote_url
+            .as_deref(),
+        Some(upstream)
+    );
+    assert_eq!(
+        tree.works,
+        hub.planning_tree(None, None, false).unwrap().works
+    );
     let note = hub.show_memory(personal, memory.as_str()).unwrap();
     assert_eq!(note.owner, org);
     assert_eq!(note.body, edited);
@@ -643,10 +654,13 @@ fn work_step2_single_writer_acceptance() {
     let detail: WorkDetail =
         serde_json::from_str(&run(&["work", "get", root.as_str(), "--json"])).unwrap();
     assert_eq!(detail.spend.machines.len(), 3);
-    assert!(detail.spend.machines.iter().any(|row| matches!(
-        row, Remote::Cached { value, .. }
-            if value.machine_id == rental_machine && value.cost_usd == Some(2.0)
-    )));
+    assert!(detail
+        .spend
+        .machines
+        .iter()
+        .any(|value| value.synced_at.is_some()
+            && value.machine_id == rental_machine
+            && value.cost_usd == Some(2.0)));
 
     run(&["config", "unset", "--work", "feature", "agent"]);
     assert_eq!(
@@ -674,7 +688,11 @@ fn work_step2_single_writer_acceptance() {
             serde_json::to_value(&report).unwrap(),
         ),
         (
-            Read::WorkList,
+            Read::WorkTree {
+                root: None,
+                depth: None,
+                include_ended: false,
+            },
             serde_json::to_value(
                 serde_json::from_str::<WorkList>(&run(&["work", "tree", "--json"])).unwrap(),
             )
@@ -711,7 +729,10 @@ fn work_step2_single_writer_acceptance() {
                 work_id: work_id.clone()
             },
             ConfigLayerSource::WorkSetting { work_id: repo_work },
-            ConfigLayerSource::RepoGitConfig { repository_id },
+            ConfigLayerSource::RepoFile {
+                work_id: WorkId::parse(repository_id.as_str())
+                    .expect("repository plans have Work IDs")
+            },
             ConfigLayerSource::WorkSetting { work_id: org },
             ConfigLayerSource::PersonalGlobal {
                 work_id: WorkId::personal_root()
@@ -1085,8 +1106,8 @@ fn config_explains_the_selected_work_even_outside_its_repository() {
         .unwrap();
         assert_eq!(explained.value, Some("claude:foreign".into()));
         assert!(explained.layers.iter().any(|layer| layer.source
-            == ConfigLayerSource::RepoGitConfig {
-                repository_id: repository.clone()
+            == ConfigLayerSource::RepoFile {
+                work_id: WorkId::parse(repository.as_str()).unwrap()
             }));
     }
     assert_eq!(

@@ -2,9 +2,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::system::Remote;
 use crate::comment::TaskCommentAuthor;
-use crate::durable::{MachineId, MemoryId, RepositoryId};
+use crate::durable::{MachineId, MemoryId};
 use crate::id::WorkId;
 use crate::revisions::Revisions;
 
@@ -26,18 +25,93 @@ pub struct Work {
     #[serde(deserialize_with = "Option::deserialize")]
     pub short_name: Option<String>,
     pub title: String,
-    /// Present only when this Work is the Repository itself, not on its descendants.
     #[serde(deserialize_with = "Option::deserialize")]
-    pub repository_id: Option<RepositoryId>,
-    /// Optional remote metadata, including on Repository Work.
+    pub repository: Option<Repository>,
     #[serde(deserialize_with = "Option::deserialize")]
-    pub remote_url: Option<String>,
+    pub tracker: Option<TrackerBinding>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub doc: Option<DocBinding>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub chat: Option<ChatBinding>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub ended: Option<WorkEnd>,
+    pub rank: u32,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub owner: Option<WorkOwner>,
 }
 
 impl Work {
     pub fn is_repository(&self) -> bool {
-        self.repository_id.is_some()
+        self.repository.is_some()
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Repository {
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub remote_url: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TrackerBinding {
+    pub provider: String,
+    pub kind: String,
+    pub external_id: String,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub identifier: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub url: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DocBinding {
+    pub provider: String,
+    pub kind: String,
+    pub external_id: String,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub url: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ChatBinding {
+    pub provider: String,
+    pub kind: String,
+    pub external_id: String,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub url: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WorkEnd {
+    pub at: i64,
+    pub reason: WorkEndReason,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WorkOwner {
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub person: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub person_key: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub person_id: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub machine_id: Option<MachineId>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum WorkEndReason {
+    Completed,
+    Abandoned,
+    Superseded,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -108,7 +182,7 @@ enum CommentAuthorWire {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WorkSpend {
-    pub machines: Vec<Remote<MachineSpend>>,
+    pub machines: Vec<MachineSpend>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -116,6 +190,8 @@ pub struct WorkSpend {
 pub struct MachineSpend {
     pub machine_id: MachineId,
     pub completeness: SpendCompleteness,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub synced_at: Option<i64>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub cost_usd: Option<f64>,
     #[serde(deserialize_with = "Option::deserialize")]

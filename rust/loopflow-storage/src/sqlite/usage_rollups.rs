@@ -6,7 +6,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use loopflow_model::contract::{
-    MachineSpend, Remote, SkillUsage, SpendCompleteness, TaskSpend, Usage, UsageReport, WorkSpend,
+    MachineSpend, SkillUsage, SpendCompleteness, TaskSpend, Usage, UsageReport, WorkSpend,
 };
 use loopflow_model::durable::MachineId;
 use loopflow_model::id::WorkId;
@@ -309,9 +309,15 @@ fn optional_tokens(row: &Row<'_>, i: usize) -> rusqlite::Result<Option<u64>> {
         .transpose()
 }
 
-fn machine_spend(row: &Row<'_>, i: usize, machine_id: MachineId) -> rusqlite::Result<MachineSpend> {
+fn machine_spend(
+    row: &Row<'_>,
+    i: usize,
+    machine_id: MachineId,
+    synced_at: Option<i64>,
+) -> rusqlite::Result<MachineSpend> {
     Ok(MachineSpend {
         machine_id,
+        synced_at,
         completeness: completeness(row.get(i)?, row.get(i + 1)?),
         input_tokens: optional_tokens(row, i + 2)?,
         output_tokens: optional_tokens(row, i + 3)?,
@@ -335,11 +341,11 @@ pub(super) fn subtree_spend(
     conn: &Connection,
     path: &Path,
     id: &WorkId,
-) -> StoreResult<Vec<Remote<MachineSpend>>> {
+) -> StoreResult<Vec<MachineSpend>> {
     let local = super::durable::map_local_machine(conn)?.id;
     let live = optional_history(conn, path, || {
         Ok(conn.query_row(&live_spend_sql(), [id], |row| {
-            machine_spend(row, 0, local.clone())
+            machine_spend(row, 0, local.clone(), None)
         })?)
     })
     .unwrap_or_else(|error| {
@@ -350,28 +356,26 @@ pub(super) fn subtree_spend(
     let mut query = conn.prepare_cached(&machine_spend_sql())?;
     let mut saved = query
         .query_map(params![id, exclude], |row| {
-            Ok(Remote::Cached {
-                at: row.get(6)?,
-                value: machine_spend(row, 1, MachineId::from_raw(row.get::<_, String>(0)?))?,
-            })
+            machine_spend(
+                row,
+                1,
+                MachineId::from_raw(row.get::<_, String>(0)?),
+                row.get(6)?,
+            )
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     if let Some(value) = live {
-        saved.insert(0, Remote::Live { value });
-    } else if !saved
-        .iter()
-        .any(|row| matches!(row, Remote::Cached { value, .. } if value.machine_id == local))
-    {
+        saved.insert(0, value);
+    } else if !saved.iter().any(|row| row.machine_id == local) {
         saved.insert(
             0,
-            Remote::Live {
-                value: MachineSpend {
-                    machine_id: local,
-                    completeness: SpendCompleteness::Unavailable,
-                    cost_usd: None,
-                    input_tokens: None,
-                    output_tokens: None,
-                },
+            MachineSpend {
+                machine_id: local,
+                completeness: SpendCompleteness::Unavailable,
+                synced_at: None,
+                cost_usd: None,
+                input_tokens: None,
+                output_tokens: None,
             },
         );
     }
@@ -967,9 +971,11 @@ mod tests {
         let detail = super::super::work_detail::work_detail(&path, REPO, None, repo.as_str())
             .unwrap()
             .unwrap();
-        assert!(
-            matches!(detail.spend.machines.as_slice(), [Remote::Cached { value, .. }] if value.cost_usd == Some(1.0))
-        );
+        let [spend] = detail.spend.machines.as_slice() else {
+            panic!("expected only the saved local rollup");
+        };
+        assert_eq!(spend.cost_usd, Some(1.0));
+        assert!(spend.synced_at.is_some());
         held.rollback().unwrap();
         drop(history);
         std::fs::remove_file(history_path).unwrap();

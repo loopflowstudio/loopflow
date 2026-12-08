@@ -19,20 +19,21 @@ impl SyncScope {
     }
 
     pub fn repository(repository_id: RepositoryId) -> Self {
-        Self::Repository { repository_id }
+        Self::Repository {
+            work_id: WorkId::parse(repository_id.as_str()).expect("repository plans have Work IDs"),
+        }
     }
 
-    pub fn repository_id(&self) -> Option<&RepositoryId> {
+    pub fn repository_id(&self) -> Option<RepositoryId> {
         match self {
-            Self::Repository { repository_id } => Some(repository_id),
+            Self::Repository { work_id } => work_id.to_repository_id(),
             Self::PersonalRoot { .. } => None,
         }
     }
 
     pub fn channel_id(&self) -> &str {
         match self {
-            Self::Repository { repository_id } => repository_id.as_str(),
-            Self::PersonalRoot { work_id } => work_id.as_str(),
+            Self::Repository { work_id } | Self::PersonalRoot { work_id } => work_id.as_str(),
         }
     }
 }
@@ -642,10 +643,10 @@ mod tests {
     fn plan_pages_require_a_cursor_key_and_reject_unknown_fields() {
         let mut request = json!({
             "protocol_version": PLAN_PROTOCOL_VERSION,
-            "scope": {"kind": "repository", "repository_id": "repo_33333333333333333333333333333333"},
+            "scope": {"kind": "repository", "work_id": "repo_33333333333333333333333333333333"},
             "since": null
         });
-        assert!(serde_json::from_value::<PlanChangesRequest>(request.clone()).is_ok());
+        serde_json::from_value::<PlanChangesRequest>(request.clone()).unwrap();
         request.as_object_mut().unwrap().remove("since");
         assert!(serde_json::from_value::<PlanChangesRequest>(request).is_err());
 

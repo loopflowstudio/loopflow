@@ -43,9 +43,15 @@ struct AtlasOutlinerView: View {
                 message("Work history is unavailable. Missing Machine reports don’t show whether Work has started.")
             } else {
                 let entries = store.projection.entries(ready ? .ready : filter,
-                                                       open: store.preferences.openWork, search: ready ? "" : search)
+                                                       search: ready ? "" : search)
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+                        if ready {
+                            let limits = store.projection.providerLimits
+                            ForEach(limits.indices, id: \.self) { index in
+                                providerNotice(limits[index])
+                            }
+                        }
                         if !entries.isEmpty {
                             Section {
                                 ForEach(entries) { entry in
@@ -70,11 +76,8 @@ struct AtlasOutlinerView: View {
                             }
                         }
                         if ready {
-                            if entries.isEmpty && store.projection.worklessReady.isEmpty {
+                            if entries.isEmpty {
                                 message("No Ready items in the reports available.")
-                            }
-                            ForEach(store.projection.worklessReady) { line in
-                                readyLine(line)
                             }
                         } else {
                             unboundRows
@@ -101,16 +104,18 @@ struct AtlasOutlinerView: View {
                 store.projection.unboundSessions.filter { $0.cachedAt == nil && AtlasTreeProjection.isAttachable($0.value) }
             ForEach(workspaces.indices, id: \.self) { index in
                 let report = workspaces[index]
-                if let machine = report.machine.id, matches(report.value.branch, report.value.id.rawValue, report.value.path) {
-                    unboundRow(report.value.branch, "Unbound Workspace · \(atlasEvidence(report))",
-                               .workspace(machineId: machine, id: report.value.id))
+                if matches(report.value.branch, report.value.id.rawValue, report.value.path) {
+                    let subtitle = ["Unbound Workspace · \(atlasEvidence(report))", report.value.landing?.sentence]
+                        .compactMap { $0 }.joined(separator: " · ")
+                    unboundRow(report.value.branch, subtitle,
+                               .workspace(machineId: report.machine, id: report.value.id))
                 }
             }
             ForEach(sessions.indices, id: \.self) { index in
                 let report = sessions[index]
-                if let machine = report.machine.id, matches(report.value.title, report.value.id) {
+                if matches(report.value.title, report.value.id) {
                     unboundRow(report.value.title, "Unbound Session · \(atlasEvidence(report))",
-                               .session(machineId: machine, id: report.value.id))
+                               .session(machineId: report.machine, id: report.value.id))
                 }
             }
         }
@@ -135,24 +140,14 @@ struct AtlasOutlinerView: View {
         }
     }
 
-    private func readyLine(_ line: AtlasTreeProjection.ReadyLine) -> some View {
-        VStack(spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: Spacing.md) {
-                Text(line.reports.first?.value.sentence ?? "")
-                Spacer(minLength: Spacing.sm)
-                Text(line.reports.map(atlasEvidence).joined(separator: " · "))
-                    .font(Typography.meta)
-                    .foregroundStyle(palette.textSecondary)
-                if let report = line.reports.first, let machine = report.machine.id,
-                   case .landingBlocked(let id, _) = report.value.kind,
-                   store.projection.workspace(.workspace(machineId: machine, id: id)) != nil {
-                    Button("Page") { store.show(.page(.workspace(machineId: machine, id: id))) }
-                        .buttonStyle(.borderless)
-                }
-            }
-            .padding(.vertical, Spacing.sm)
-            Rectangle().fill(palette.border).frame(height: 1)
+    private func providerNotice(_ limit: AtlasTreeProjection.Report<ProviderLimit>) -> some View {
+        HStack(spacing: Spacing.md) {
+            Text(limit.value.sentence)
+            Spacer(minLength: Spacing.sm)
+            Text(atlasEvidence(limit)).foregroundStyle(palette.textSecondary)
         }
+        .font(Typography.meta)
+        .padding(.vertical, Spacing.xs)
     }
 }
 
@@ -181,8 +176,10 @@ struct AtlasWorkRow: View {
     var ready = false
     @Environment(\.palette) private var palette
 
-    private var reports: [AtlasTreeProjection.Report<WorkState>] { store.projection.states[entry.id] ?? [] }
-    private var isOpen: Bool { store.preferences.openWork.contains(entry.id) }
+    private var reports: [AtlasTreeProjection.Report<WorkExecution>] {
+        (ready ? store.projection.ready : store.projection.states)[entry.id] ?? []
+    }
+    private var isOpen: Bool { store.projection.watched.contains(entry.id) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -210,6 +207,13 @@ struct AtlasWorkRow: View {
                     ForEach(reports, id: \.machine) { report in
                         Text(report.value.sentence)
                             .help(atlasEvidence(report))
+                        if ready {
+                            ForEach(report.value.workspaces, id: \.id) { workspace in
+                                if let landing = workspace.landing, landing.state == .blocked {
+                                    Text(landing.sentence).help(atlasEvidence(report))
+                                }
+                            }
+                        }
                         if report.cachedAt != nil || reports.count > 1 {
                             Text(atlasEvidence(report))
                         }
@@ -232,11 +236,12 @@ struct AtlasWorkRow: View {
                 .foregroundStyle(palette.textSecondary)
             } checkpoints: {
                 VStack(alignment: .leading, spacing: Spacing.xs) {
-                    let items = ready ? store.projection.readyReports(for: entry.id, open: store.preferences.openWork)
-                        : store.projection.ready[entry.id] ?? []
-                    if items.isEmpty { Text("—") }
-                    ForEach(items.indices, id: \.self) { index in
-                        Text(items[index].value.sentence).help(atlasEvidence(items[index]))
+                    let checkpoints = reports.flatMap { report in
+                        report.value.checkpoints.filter { $0.answeredAt == nil }.map(report.withValue)
+                    }
+                    if checkpoints.isEmpty { Text("—") }
+                    ForEach(checkpoints.indices, id: \.self) { index in
+                        Text(checkpoints[index].value.question).help(atlasEvidence(checkpoints[index]))
                     }
                 }
                 .font(Typography.meta)
@@ -245,8 +250,9 @@ struct AtlasWorkRow: View {
                 HStack(spacing: Spacing.sm) {
                     Button("Page") { store.show(.page(.work(entry.id))) }
                     Button(isOpen ? "Close" : "Open") {
-                        if isOpen { store.close(entry.id) } else { store.open(entry.id) }
+                        Task { await store.setWatching(entry.id, watching: !isOpen) }
                     }
+                    .disabled(!store.canSetWatching(entry.id, watching: !isOpen))
                 }
                 .buttonStyle(.borderless)
                 .font(Typography.meta)

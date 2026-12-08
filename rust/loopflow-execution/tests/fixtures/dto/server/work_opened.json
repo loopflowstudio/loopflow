@@ -2,6 +2,15 @@
   "type": "response",
   "id": "open-1",
   "trace_id": "4b0e1f2a-9c3d-4e5f-8a6b-7c8d9e0f1a2b",
-  "result": 1796507000,
+  "result": {
+    "work_id": "task_00000000000040008000000000000001",
+    "watching": true,
+    "status": "idle",
+    "primary_run": null,
+    "checkpoints": [],
+    "workspaces": [],
+    "sessions": [],
+    "sentence": "Watching here with nothing running."
+  },
   "revisions": null
 }

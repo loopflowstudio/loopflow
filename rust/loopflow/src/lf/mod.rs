@@ -2538,8 +2538,18 @@ pub struct TaskListArgs {
 #[derive(Subcommand, Debug)]
 pub enum TaskCommand {
     /// Read the saved Personal Work tree
-    #[command(hide = true)]
     Tree {
+        /// Start at this Work ID instead of My Work
+        #[arg(long, value_name = "WORK_ID")]
+        root: Option<loopflow_model::id::WorkId>,
+        /// Number of levels below the root
+        #[arg(long)]
+        depth: Option<u32>,
+        /// Include completed, abandoned, and superseded Work
+        #[arg(long)]
+        include_ended: bool,
+        #[arg(long)]
+        subscribe: bool,
         #[arg(long)]
         json: bool,
     },

@@ -861,6 +861,21 @@ def _report(path: Path, context: str, samples: dict[str, Samples], notes: list[s
     print(f"Report updated: {path}")
 
 
+def _native_protocol_mismatch(binary: Path) -> str | None:
+    desktop = json.loads((REPO / "tests/fixtures/dto/server_schema.json").read_text())
+    server = json.loads(
+        subprocess.check_output([binary, "server", "describe", "--json"], timeout=10)
+    )
+    desktop_min, desktop_max = desktop["x-min-revision"], desktop["x-revision"]
+    server_min, server_max = server["x-min-revision"], server["x-revision"]
+    if max(desktop_min, server_min) <= min(desktop_max, server_max):
+        return None
+    return (
+        f"Native Atlas requires Desktop wire revisions {desktop_min}–{desktop_max}; "
+        f"selected lf serves {server_min}–{server_max}. Use a matching lf with LOOPFLOW_TEST_LF."
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", type=Path, default=Path.home() / ".lf" / "loopflow.db")
@@ -897,11 +912,15 @@ def main() -> int:
     build = "unavailable"
     try:
         build = subprocess.check_output([binary, "--version"], text=True, timeout=10).strip()
-        if args.native:
-            subprocess.run(
-                BUILD_COMMAND + OPTIMIZED_FLAGS, cwd=REPO, check=True, stdin=subprocess.DEVNULL
-            )
-        violations = asyncio.run(_run(binary, args, samples, facts))
+        mismatch = _native_protocol_mismatch(binary) if args.native else None
+        if mismatch:
+            violations = [mismatch]
+        else:
+            if args.native:
+                subprocess.run(
+                    BUILD_COMMAND + OPTIMIZED_FLAGS, cwd=REPO, check=True, stdin=subprocess.DEVNULL
+                )
+            violations = asyncio.run(_run(binary, args, samples, facts))
     except (
         OSError,
         RuntimeError,

@@ -233,7 +233,10 @@ rows at four writes per second each. SQLite wait covers acquisition of
 Compare matching builds, source populations, and RTT settings. The server
 budget check returns nonzero for budget misses and still writes the report.
 
-`--native` starts a fresh sandboxed Swift test process per trial and route.
+`--native` checks that the selected `lf` supports the Desktop wire revision
+before building the Swift helper. If they do not overlap, point
+`LOOPFLOW_TEST_LF` at a matching binary. Each trial and route starts a fresh
+sandboxed Swift test process.
 Each process mounts `AtlasView` from the same saved tree and Machine reports,
 then starts live reads on the chosen socket. The cached tree draw reports
 snapshot decode, projection and preferences, window creation, and first

@@ -2,6 +2,7 @@ import asyncio
 import json
 import sqlite3
 import subprocess
+import sys
 import tempfile
 from contextlib import closing
 from pathlib import Path
@@ -58,6 +59,38 @@ def test_atlas_relay_preserves_large_bidirectional_payloads() -> None:
 
     with tempfile.TemporaryDirectory(dir="/tmp", prefix="lf-atlas-test-") as directory:
         asyncio.run(exercise(Path(directory)))
+
+
+def test_native_atlas_reports_incompatible_lf_before_build(tmp_path, monkeypatch, capsys):
+    binary, source, report = (tmp_path / name for name in ("lf", "source.db", "report.html"))
+    binary.touch(mode=0o700)
+    source.touch()
+    monkeypatch.setenv("LOOPFLOW_TEST_LF", str(binary))
+    monkeypatch.setattr(atlas_latency.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(
+        sys, "argv", ["atlas_latency.py", "--native", "--db", str(source), "--report", str(report)]
+    )
+
+    desktop = json.loads((atlas_latency.REPO / "tests/fixtures/dto/server_schema.json").read_text())
+    stale = desktop["x-min-revision"] - 1
+
+    def check_output(command, **_):
+        if command == [binary, "--version"]:
+            return "lf fixture"
+        assert command == [binary, "server", "describe", "--json"]
+        return json.dumps({"x-min-revision": stale, "x-revision": stale}).encode()
+
+    def unexpected(*_, **__):
+        raise AssertionError("an incompatible pair must not build or start the benchmark")
+
+    monkeypatch.setattr(atlas_latency.subprocess, "check_output", check_output)
+    monkeypatch.setattr(atlas_latency.subprocess, "run", unexpected)
+    monkeypatch.setattr(atlas_latency, "_run", unexpected)
+
+    assert atlas_latency.main() == 1
+    diagnostic = f"selected lf serves {stale}–{stale}. Use a matching lf with LOOPFLOW_TEST_LF."
+    assert diagnostic in capsys.readouterr().out
+    assert diagnostic in report.read_text()
 
 
 def test_native_atlas_trials_keep_route_samples_and_incomplete_observations(tmp_path, monkeypatch):

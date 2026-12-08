@@ -586,7 +586,7 @@ fn a_final_checkpoint_only_completes_work_for_a_named_flow() {
         assert_eq!(reply["kind"], "accepted");
         let run_id = admitted["run_id"].as_str().unwrap();
         let run = json_cli(path, home, &["run", "status", run_id, "--json"]);
-        assert_eq!(run["position"]["state"], "ended");
+        assert_eq!(run["status"]["state"], "ended");
         // A named Flow's completion request is durable even if its tracker
         // has not settled it yet. Ending the draft must not file that request.
         let db = rusqlite::Connection::open(home.join("loopflow.db")).unwrap();

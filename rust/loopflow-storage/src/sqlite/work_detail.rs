@@ -3,8 +3,8 @@
 use std::{collections::HashMap, path::Path};
 
 use loopflow_model::contract::{
-    ChatBinding, Comment, DocBinding, MemoryNote, Repository, Setting, TrackerBinding, Work,
-    WorkDetail, WorkEnd, WorkEndReason, WorkList, WorkOwner, WorkSpend,
+    ChatBinding, Comment, ConfigValue, DocBinding, MemoryNote, Repository, Setting, TrackerBinding,
+    Work, WorkDetail, WorkEnd, WorkEndReason, WorkList, WorkOwner, WorkSpend,
 };
 use loopflow_model::durable::{MemoryId, TaskId, TaskOwner};
 use loopflow_model::id::WorkId;
@@ -40,7 +40,11 @@ pub fn work_detail(
                     .map(|(key, value)| Setting {
                         work_id: owner.id.clone(),
                         key,
-                        value: (!value.is_null()).then_some(value),
+                        value: if value.is_null() {
+                            ConfigValue::Cleared
+                        } else {
+                            ConfigValue::Set { value }
+                        },
                     }),
             );
         }
@@ -619,12 +623,14 @@ mod tests {
                 Setting {
                     work_id: area,
                     key: "agent".into(),
-                    value: Some(json!("codex"))
+                    value: ConfigValue::Set {
+                        value: json!("codex")
+                    }
                 },
                 Setting {
                     work_id: leaf,
                     key: "agent".into(),
-                    value: None
+                    value: ConfigValue::Cleared
                 },
             ]
         );

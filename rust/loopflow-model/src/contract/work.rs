@@ -1,7 +1,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
+use super::ConfigValue;
 use crate::comment::TaskCommentAuthor;
 use crate::durable::{MachineId, MemoryId};
 use crate::id::WorkId;
@@ -141,9 +141,7 @@ pub struct MemoryNote {
 pub struct Setting {
     pub work_id: WorkId,
     pub key: String,
-    /// A null entry is a clearing tombstone at this node, not an absent entry.
-    #[serde(deserialize_with = "Option::deserialize")]
-    pub value: Option<Value>,
+    pub value: ConfigValue,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

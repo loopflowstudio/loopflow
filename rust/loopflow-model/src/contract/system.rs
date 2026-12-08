@@ -59,8 +59,9 @@ pub struct ConfigLayer {
 pub enum ConfigLayerSource {
     Invocation,
     WorkSetting { work_id: WorkId },
+    LocalWorkSetting { work_id: WorkId },
     RepoFile { work_id: WorkId },
-    PersonalGlobal { work_id: WorkId },
+    PersonalRoot,
     Builtin,
 }
 

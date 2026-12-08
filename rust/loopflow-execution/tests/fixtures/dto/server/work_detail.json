@@ -57,7 +57,9 @@
       {
         "work_id": "00000000-0000-4000-8000-000000000004",
         "key": "agents.implement",
-        "value": null
+        "value": {
+          "kind": "cleared"
+        }
       }
     ],
     "comments": [],

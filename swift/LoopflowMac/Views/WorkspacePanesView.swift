@@ -10,6 +10,7 @@ struct PaneContext {
     var isOpening: () -> Bool = { false }
     var openConversation: (() async -> Void)?
     var savedReason: () -> String? = { nil }
+    var showsSidebar: () -> Bool = { false }
     var startOffer: () -> AnyView? = { nil }
     var task: (String) -> RoadmapTask? = { _ in nil }
     var taskSessions: (String) -> [TaskSession]? = { _ in nil }
@@ -20,7 +21,6 @@ struct PaneContext {
     var graphLog: ((String, WorkspaceIdentity?, @escaping () -> Void) -> AnyView)?
     var sessionChanged: (String) -> Void = { _ in }
     var openWorkLink: ((URL) async throws -> Void)?
-    var sessionOpenMetrics: (() -> (String?, Int?))?
     enum Source: Equatable {
         case window(ObjectIdentifier)
         case inputs(UUID)
@@ -82,6 +82,7 @@ struct WorkspacePaneLayout<Pane: View, Recovery: View>: View {
         }
         .environment(workspace)
         .environment(\.paneWindowVisible, windowVisible)
+        .background(palette.desk)
         .background { PaneWindowVisibility(visible: $windowVisible) }
         .onChange(of: store.zoomedPaneId) { _, _ in endWorkspaceAction() }
         .onChange(of: store.collapsedPaneIds) { _, _ in endWorkspaceAction() }
@@ -93,12 +94,41 @@ struct WorkspacePaneLayout<Pane: View, Recovery: View>: View {
             browserAnimation: DesignAnimation.panel(!animateBrowser || reduceMotion || !windowVisible),
             store: workspace.multiplexer, paneContent: paneContent)
             .padding(PaneGeometry.spacing)
-            .background(palette.surfaceMuted)
             .accessibilityIdentifier("sessions-multiplexer")
     }
 
     private func endWorkspaceAction() {
         Perf.stateObserved(Perf.retainedWorkspaceAction, id: "workspace", owner: workspace.performanceOwner)
+    }
+}
+
+extension View {
+    func paneStage(focused: Bool) -> some View {
+        modifier(PaneStage(focused: focused))
+    }
+}
+
+private struct PaneStage: ViewModifier {
+    let focused: Bool
+    @Environment(\.palette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.paneWindowVisible) private var windowVisible
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: CornerRadius.pane)
+        let animation = DesignAnimation.standard(reduceMotion || !windowVisible)
+        // Animate the frame separately from the retained terminal's layout.
+        content
+            .background {
+                shape.fill(focused ? palette.stage : palette.desk)
+                    .animation(animation, value: focused)
+            }
+            .clipShape(shape)
+            .overlay {
+                shape.strokeBorder(focused ? palette.stageEdge : .clear, lineWidth: Mark.hairline)
+                    .animation(animation, value: focused)
+                    .allowsHitTesting(false)
+            }
     }
 }
 
@@ -134,7 +164,7 @@ struct ConversationPlaceholder: View {
         } else {
             let error = workspace.conversationError
             EmptyState(title: error == nil ? "Conversation not open" : "Conversation failed to open",
-                       sentence: error == nil ? note : nil, machine: error) {
+                       sentence: error == nil ? note : nil, machine: error, titleFont: Typography.lede) {
                 ConversationOpenButton(failed: error != nil, open: context.openConversation)
             }
         }
@@ -155,7 +185,7 @@ struct ConversationPlaceholder: View {
             ?? store.visibleLayout?.allPanes ?? []
         return panes.contains { pane in
             guard case .session(let id, _) = pane.content else { return false }
-            return !workspace.canOpenTerminals || !sessions.sessions.contains { $0.id == id }
+            return !sessions.sessions.contains { $0.id == id }
         }
     }
 }
@@ -371,6 +401,8 @@ struct SplitDivider: View {
             .fill(hovering || dragStart != nil ? palette.borderActive : .clear)
             .frame(width: axis == .vertical ? sizing.divider : nil,
                    height: axis == .horizontal ? sizing.divider : nil)
+            .overlay(alignment: axis == .vertical ? .top : .leading) { tick }
+            .overlay(alignment: axis == .vertical ? .bottom : .trailing) { tick }
             .contentShape(Rectangle())
             .onHover { inside in
                 guard hovering != inside else { return }
@@ -402,14 +434,25 @@ struct SplitDivider: View {
                 commit?(value)
             }
     }
+
+    private var tick: some View {
+        let vertical = axis == .vertical
+        return Rectangle()
+            .fill(palette.registerTick)
+            .frame(width: vertical ? Mark.tick.width : Mark.tick.height,
+                   height: vertical ? Mark.tick.height : Mark.tick.width)
+            .padding(vertical ? .vertical : .horizontal, Spacing.xxs)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
 }
 
 struct SessionPaneView: View {
+    @Environment(\.interfaceDensity) private var density
     @Environment(\.paneWindowVisible) private var windowVisible
     @Environment(\.theme) private var theme
     private let transcripts = SessionTranscriptRegistry.shared
     @State private var changingSession = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let pane: PaneState
     let isFocused: Bool
     let sessions: SessionsStore
@@ -430,8 +473,7 @@ struct SessionPaneView: View {
     @State private var filesDocked = false
 
     private var item: SessionItem? {
-        guard case .session(let id?, _) = pane.content else { return nil }
-        return sessions.sessions.first { $0.id == id && $0.record.interactive }
+        sessions.interactiveSession(in: pane)
     }
 
     private var headlessSession: TaskSession? {
@@ -440,11 +482,11 @@ struct SessionPaneView: View {
     }
 
     private var showsStrip: Bool {
-        if case .browser = pane.content { return true }
+        if pane.content.kind != .session { return true }
         return item != nil || headlessSession != nil || (store.visibleLayout?.allPanes.count ?? 0) > 1
     }
 
-    /// Show progress in the Refresh slot only when the pane already has content
+    /// Show progress beside the name only when the pane already has content
     /// (retained scrollback or a mounted terminal), so an empty pane never shows two spinners.
     private var showsStripSpinner: Bool {
         guard let item else { return false }
@@ -452,7 +494,7 @@ struct SessionPaneView: View {
         if changingSession { return hasPaneContent }
         switch item.state {
         case .opening: return item.lastScreen != nil
-        case .prepared: return sessions.attachment(item.id) == .opening
+        case .prepared: return hasPaneContent && sessions.attachment(item.id) == .opening
         case .pending: return context.isOpening() && item.lastScreen != nil
         case .live, .failed, .ended: return false
         }
@@ -462,29 +504,13 @@ struct SessionPaneView: View {
         VStack(spacing: 0) {
             if showsStrip {
                 strip
-                Rectangle().fill(theme.palette.border).frame(height: 1)
             }
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onGeometryChange(for: Bool.self) { $0.size.width >= TaskFileChrome.dockedWidth } action: { filesDocked = $0 }
-        .background(theme.terminal.background.color)
-        .clipShape(RoundedRectangle(cornerRadius: PaneGeometry.cornerRadius))
-        // Retained pane selection is not proof of native keyboard focus. Only the
-        // frame animates: an animated pane would animate its terminal's layout too.
-        .overlay {
-            RoundedRectangle(cornerRadius: PaneGeometry.cornerRadius)
-                .strokeBorder(isFocused ? theme.palette.borderStrong : theme.palette.border, lineWidth: 1)
-                .animation(DesignAnimation.standard(reduceMotion || !windowVisible), value: isFocused)
-                .allowsHitTesting(false)
-        }
-        .background {
-            RoundedRectangle(cornerRadius: PaneGeometry.cornerRadius)
-                .fill(theme.terminal.background.color)
-                .shadow(color: theme.palette.shadow.opacity(isFocused ? 0.08 : 0), radius: 2, y: 1)
-                .animation(DesignAnimation.standard(reduceMotion || !windowVisible), value: isFocused)
-        }
+        .paneStage(focused: isFocused)
         .renderFlash()
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(_title), \(isFocused ? "active" : "open")")
@@ -520,140 +546,26 @@ struct SessionPaneView: View {
         }
     }
 
-    /// Program identity and a Close control on hover; zoom stays in the context menu.
+    private var chatMode: SessionChatStateStore.Mode? {
+        guard let key = SessionTranscriptKey(pane: pane, workspace: workspace) else { return nil }
+        if headlessSession != nil { return .chat }
+        guard item != nil else { return nil }
+        return sessions.sessionMode(key, in: pane)
+    }
+
     private var strip: some View {
-        HStack(spacing: Spacing.sm) {
-            Menu {
-                paneContentChoices
-            } label: {
-                Text(programHeading.name)
-                    .font(Typography.textStrong)
-                    .foregroundStyle(theme.palette.text)
-                    .lineLimit(1)
-            }
-            .menuStyle(.borderlessButton).fixedSize(horizontal: headlessSession == nil, vertical: true)
-            .disabled(changingSession)
-            .help(headlessSession == nil
-                ? "Choose this Session's agent or open a companion pane\n\(programHeading.detail)"
-                : "Switch Sessions or open a companion pane\n\(programHeading.detail)")
-            .accessibilityIdentifier("pane-program-\(pane.id)")
-            if let item {
-                Button {
-                    workspace.visit()
-                    changingSession = true
-                    Perf.userAction(.reconnect, scenario: "refresh_to_typing", id: item.id,
-                                    repository: sessions.repoPath, liveSessions: sessions.sessions.count,
-                                    owner: workspace.performanceOwner) {
-                        Perf.acknowledged(.reconnect, id: item.id, owner: workspace.performanceOwner)
-                        Task { @MainActor in
-                            defer { changingSession = false }
-                            await sessions.refresh(item.id)
-                            Perf.reconnected(id: item.id, owner: workspace.performanceOwner)
-                        }
-                    }
-                } label: {
-                    Group {
-                        if showsStripSpinner && windowVisible {
-                            ProgressView()
-                                .controlSize(.mini)
-                        } else {
-                            Image(systemName: "arrow.clockwise")
-                                .font(Typography.meta)
-                                .foregroundStyle(theme.palette.textSecondary)
-                        }
-                    }
-                    .frame(width: 22, height: 20)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(changingSession)
-                .help("Reconnect this pane to the existing conversation.")
-                .accessibilityLabel("Refresh session")
-                .accessibilityValue(showsStripSpinner ? "Opening session" : "")
-                .accessibilityIdentifier("pane-refresh-session")
-            }
-            if let session = primarySession {
-                stripButton("plus.bubble", label: "Reset session", id: "pane-reset-session",
-                    help: "Start fresh with current Work context. Keeps history; discards unsent input.",
-                    disabled: changingSession) { changeSession(session, agent: nil) }
-            }
-            if case .shell = pane.content { shellTabs }
-            if case .browser = pane.content { browserTabs.frame(minWidth: HitTarget.touch) }
-            if showsContext {
-                Text(programHeading.context)
-                    .font(Typography.mono).foregroundStyle(theme.palette.textSecondary)
-                    .lineLimit(1).truncationMode(.middle)
-                    .help(programHeading.detail)
-                    .accessibilityIdentifier("pane-context-\(pane.id)")
-            }
-            if let status = _programStatus, let mark = StatusMark(status: status) {
-                mark.frame(maxWidth: 340, alignment: .leading)
-            } else if let tone = programTone, !tone.isQuiet {
-                StatusMark(nil, tone: tone)
-            }
-            if let error = _programStatusSurface?.observationError {
-                Image(systemName: "exclamationmark.circle")
-                    .help(error).accessibilityLabel(error)
-            }
-            Spacer(minLength: 8)
-            if case .browser(let taskId, _, _, _) = pane.content, pane.content.selectedBrowserTab == .files {
-                let task = context.task(taskId)
-                if let files = try? workspace.files(for: pane.content, task: task, query: sessions.query, follow: false),
-                   !files.notStarted, files.shownPage(hasTask: task != nil) == .files {
-                    FileDocumentControls(store: files, docked: filesDocked)
-                        .layoutPriority(1)
-                }
-            }
-            if let key = SessionTranscriptKey(pane: pane, workspace: workspace) {
-                let mode = headlessSession == nil ? transcripts.mode(for: key) : .chat
-                if mode == .chat, !(isFocused && peeking == key), let transcript = transcripts.store(for: key) {
-                    ChatHeaderControls(model: transcript.model)
-                        .pickerStyle(.menu).labelsHidden().controlSize(.small)
-                        .buttonStyle(LoopflowButtonStyle())
-                        .fixedSize()
-                }
-                if item != nil { sessionModeToggle(key, selected: mode) }
-            }
-            if let copyConfirmation {
-                Text(copyConfirmation)
-                    .font(Typography.meta)
-                    .foregroundStyle(theme.palette.text)
-                    .lineLimit(1)
-                    .allowsHitTesting(false)
-                    .accessibilityIdentifier("terminal-copy-confirmation")
-            }
-            if bellRinging {
-                Image(systemName: "bell.fill")
-                    .font(Typography.meta)
-                    .foregroundStyle(theme.palette.available)
-                    .accessibilityLabel("Session ready")
-            }
-            // Every pane zooms and hides on hover; the breadcrumb zooms out and the
-            // view header's Show… brings a hidden pane back.
-            HoverRevealed(flag: hover) {
-                HStack(spacing: Spacing.xxs) {
-                    let zoomed = store.zoomedPaneId == pane.id
-                    stripButton(zoomed ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
-                                label: zoomed ? "Zoom out" : "Zoom pane", id: "pane-zoom",
-                                help: zoomed ? "Return to the layout (⌘⇧↩)" : "Fill the view with this pane (⌘⇧↩)",
-                                disabled: !store.canClose) {
-                        workspace.toggleFocus(pane.id)
-                    }
-                    if isFocused, pane.content.selectedTabID != nil {
-                        stripButton("xmark", label: "Close tab", id: "pane-close", help: closeHelp, disabled: !store.canClose) {
-                            closePane()
-                        }
-                    }
-                    stripButton("eye.slash", label: "Hide pane", id: "pane-hide",
-                                help: "Hide this pane; Show… in the header brings it back", disabled: !store.canClose) {
-                        workspace.setCollapsed(paneId: pane.id, collapsed: true)
-                    }
-                }
-                .accessibilityIdentifier("pane-actions")
+        Group {
+            if chatMode == .chat && !isPeeking {
+                stripContents.padding(.leading, density.textInset).readingColumn(density)
+            } else {
+                stripContents.padding(.horizontal, density.columnInset)
             }
         }
-        .padding(.horizontal, PaneGeometry.inset)
-        .frame(height: 28)
+        .frame(height: density.stripHeight)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(theme.palette.stageEdge).frame(height: Mark.hairline)
+                .allowsHitTesting(false)
+        }
         .contentShape(Rectangle())
         .background(PaneHoverRegion(identifier: "pane-hover-\(pane.id)") { [hover] inside in
             if hover.isHovered != inside { hover.isHovered = inside }
@@ -664,19 +576,143 @@ struct SessionPaneView: View {
         .accessibilityIdentifier("pane-strip-\(pane.id)")
     }
 
-    private func sessionModeToggle(_ key: SessionTranscriptKey, selected: SessionChatStateStore.Mode) -> some View {
+    private var isPeeking: Bool {
+        guard isFocused, let peeking, peeking == SessionTranscriptKey(pane: pane, workspace: workspace),
+              let item else { return false }
+        return sessions.showsTerminal(in: pane, for: item)
+    }
+
+    private var stripContents: some View {
+        HStack(spacing: Spacing.sm) {
+            HStack(spacing: Spacing.sm) {
+                if pane.content.kind == .browser {
+                    browserTabs.frame(minWidth: HitTarget.touch)
+                } else {
+                    titleMenu
+                    if pane.content.kind == .shell { shellTabs }
+                    if showsContext, let folder = pane.content.location?.worktree, !folder.isEmpty {
+                        Text(URL(fileURLWithPath: folder).lastPathComponent)
+                            .font(Typography.meta)
+                            .foregroundStyle(theme.palette.textSecondary)
+                            .lineLimit(1)
+                            .help(folder)
+                            .accessibilityIdentifier("pane-context-\(pane.id)")
+                    }
+                }
+                stripStatus
+                if let copyConfirmation {
+                    Text(copyConfirmation)
+                        .font(Typography.meta)
+                        .foregroundStyle(theme.palette.text)
+                        .lineLimit(1)
+                        .allowsHitTesting(false)
+                        .accessibilityIdentifier("terminal-copy-confirmation")
+                }
+                if bellRinging {
+                    Image(systemName: "bell.fill")
+                        .font(Typography.meta)
+                        .foregroundStyle(theme.palette.available)
+                        .accessibilityLabel("Session ready")
+                }
+                Spacer(minLength: 0)
+            }
+            .overlay(alignment: .trailing) { hoverActions }
+            if case .browser(let taskId, _, _, _) = pane.content, pane.content.selectedBrowserTab == .files {
+                let task = context.task(taskId)
+                if let files = try? workspace.files(for: pane.content, task: task, query: sessions.query, follow: false),
+                   !files.notStarted, files.shownPage(hasTask: task != nil) == .files {
+                    FileDocumentControls(store: files, docked: filesDocked)
+                        .layoutPriority(1)
+                }
+            }
+            if item != nil, let chatMode { sessionModeToggle(selected: chatMode) }
+        }
+    }
+
+    private var titleMenu: some View {
+        Menu {
+            paneContentChoices
+        } label: {
+            Text(stripTitle)
+                .font(Typography.paneTitle)
+                .tracking(Typography.paneTitleTracking)
+                .foregroundStyle(theme.palette.text)
+                .lineLimit(1)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize(horizontal: false, vertical: true)
+        .help([_title, pane.content.location?.worktree].compactMap { $0 }.joined(separator: "\n"))
+        .accessibilityIdentifier("pane-program-\(pane.id)")
+    }
+
+    @ViewBuilder
+    private var stripStatus: some View {
+        if showsStripSpinner && windowVisible {
+            ProgressView().controlSize(.mini).accessibilityLabel("Opening session")
+                .accessibilityIdentifier("pane-opening-session")
+        }
+        if let report = _programStatus?.summary, report.state == .blocked || report.state == .error {
+            Label(report.displayText, systemImage: report.state == .blocked ? "pause.circle" : "exclamationmark.circle")
+                .foregroundStyle(report.state.workTone.ink(in: theme.palette))
+                .font(Typography.meta)
+                .lineLimit(1)
+                .help(report.displayText)
+        }
+        if let reason = staleStatus {
+            Label("Stale", systemImage: "exclamationmark.circle")
+                .font(Typography.meta)
+                .foregroundStyle(theme.palette.textSecondary)
+                .help(reason).accessibilityLabel(reason)
+        }
+    }
+
+    private var staleStatus: String? {
+        if let reason = _programStatusSurface?.observationError { return reason }
+        guard let item, let connection = sessions.connectionReading(item.id),
+              connection.state == .unavailable else { return nil }
+        return connection.title
+    }
+
+    private var hoverActions: some View {
+        // Overlay the flexible title area so mode and document controls
+        // remain clickable even when the pane actions are visible.
+        HoverRevealed(flag: hover) {
+            HStack(spacing: Spacing.xxs) {
+                let zoomed = store.zoomedPaneId == pane.id
+                stripButton(zoomed ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                            label: zoomed ? "Zoom out" : "Zoom pane", id: "pane-zoom",
+                            help: zoomed ? "Return to the layout (⌘⇧↩)" : "Fill the view with this pane (⌘⇧↩)",
+                            disabled: !store.canClose) {
+                    workspace.toggleFocus(pane.id)
+                }
+                if isFocused, pane.content.selectedTabID != nil {
+                    stripButton("xmark", label: "Close tab", id: "pane-close", help: closeHelp, disabled: !store.canClose) {
+                        closePane()
+                    }
+                }
+                stripButton("eye.slash", label: "Hide pane", id: "pane-hide",
+                            help: "Hide this pane; Show… in the header brings it back", disabled: !store.canClose) {
+                    workspace.setCollapsed(paneId: pane.id, collapsed: true)
+                }
+            }
+            .padding(.leading, Spacing.xxs)
+            .background(isFocused ? theme.palette.stage : theme.palette.desk)
+            .accessibilityIdentifier("pane-actions")
+        }
+    }
+
+    private func sessionModeToggle(selected: SessionChatStateStore.Mode) -> some View {
         HStack(spacing: Spacing.xxs) {
             ForEach(SessionChatStateStore.Mode.allCases, id: \.self) { mode in
                 paneTab(mode.rawValue, selected: mode == selected, id: "session-mode-\(mode.rawValue.lowercased())") {
-                    transcripts.setMode(mode, for: key)
+                    sessions.showSessionMode(mode, in: pane, workspace: workspace)
                     focusPane()
                 }
             }
         }
         .buttonStyle(.plain).font(Typography.meta)
-        .padding(Spacing.xxs)
-        .background(theme.palette.background, in: RoundedRectangle(cornerRadius: CornerRadius.control))
-        .overlay { RoundedRectangle(cornerRadius: CornerRadius.control).strokeBorder(theme.palette.border, lineWidth: 1) }
         .fixedSize()
         .help("Switch between Chat and TUI (⌘⇧G)")
         .accessibilityElement(children: .contain)
@@ -699,7 +735,21 @@ struct SessionPaneView: View {
                     .help("Continue this Session with \(agent). Replaces the current process; unsent input is lost.")
                 }
             }
-            Divider()
+        }
+        if item != nil || primarySession != nil {
+            Section {
+                if let item {
+                    Button("Refresh session", systemImage: "arrow.clockwise") { refreshSession(item) }
+                        .disabled(changingSession)
+                        .accessibilityIdentifier("pane-refresh-session")
+                }
+                if let session = primarySession {
+                    Button("Reset session", systemImage: "plus.bubble") { changeSession(session, agent: nil) }
+                        .disabled(changingSession)
+                        .help("Start fresh with current Work context. Keeps history; discards unsent input.")
+                        .accessibilityIdentifier("pane-reset-session")
+                }
+            }
         }
         if let taskId = paneTaskId {
             if pane.content.kind == .session {
@@ -709,7 +759,6 @@ struct SessionPaneView: View {
                         ForEach(interactive) { session in
                             Button(session.record.title) {
                                 showSession(session.id, at: session.record.workspace?.identity)
-                                Task { await sessions.select(session.id) }
                             }.disabled(session.id == pane.sessionId)
                         }
                     }
@@ -728,7 +777,7 @@ struct SessionPaneView: View {
             // The Task's own pane already has these as its tabs.
             if pane.content.kind != .browser {
                 ForEach(TaskFilesStore.Page.allCases, id: \.self) { page in
-                    Button(page.rawValue, systemImage: page.symbol) {
+                    Button("Show \(page.rawValue)", systemImage: page.symbol) {
                         guard let browser = workspace.showBrowser(.files, from: pane) else { return }
                         do {
                             let files = try workspace.files(for: browser.content, task: context.task(taskId), query: sessions.query)
@@ -737,15 +786,15 @@ struct SessionPaneView: View {
                     }
                 }
             }
-            Button("Task & workflow", systemImage: "list.bullet") {
+            Button("Show Brief", systemImage: "list.bullet") {
                 workspace.showBrowser(.task, from: pane)
             }
-            Button("lf process", systemImage: "list.bullet.rectangle") {
+            Button("Show process log", systemImage: "list.bullet.rectangle") {
                 workspace.showBrowser(.graphLog, from: pane)
             }
         }
         if workspace.key.taskId != nil {
-            Button("Shell", systemImage: "terminal") {
+            Button("Show Shell", systemImage: "terminal") {
                 if let shell = store.shellPane, shell.content.selectedShell != nil { store.setFocusedPane(shell.id) }
                 else { do { try workspace.newShell() } catch { paneFailed(error) } }
             }
@@ -770,6 +819,21 @@ struct SessionPaneView: View {
         default:
             if let work = primarySession?.record.work, work.kind == .task { return work.id }
             return workspace.key.taskId
+        }
+    }
+
+    private func refreshSession(_ item: SessionItem) {
+        workspace.visit()
+        changingSession = true
+        Perf.userAction(.reconnect, scenario: "refresh_to_typing", id: item.id,
+                        repository: sessions.repoPath, liveSessions: sessions.sessions.count,
+                        owner: workspace.performanceOwner) {
+            Perf.acknowledged(.reconnect, id: item.id, owner: workspace.performanceOwner)
+            Task { @MainActor in
+                defer { changingSession = false }
+                await sessions.refresh(item.id)
+                Perf.reconnected(id: item.id, owner: workspace.performanceOwner)
+            }
         }
     }
 
@@ -808,6 +872,10 @@ struct SessionPaneView: View {
         Button(store.zoomedPaneId == pane.id ? "Exit zoom (⌘⇧↩)" : "Zoom pane (⌘⇧↩)") { store.toggleZoom(pane.id) }
         Divider()
         Button("Close view (⌘W)") { closePane() }.disabled(!store.canClose)
+        if pane.content.kind == .browser {
+            Divider()
+            paneContentChoices
+        }
     }
 
     private var closeHelp: String {
@@ -834,10 +902,6 @@ struct SessionPaneView: View {
         .help(help)
         .accessibilityLabel(label)
         .accessibilityIdentifier(id)
-    }
-
-    private var programTone: WorkTone? {
-        SessionProgramStatus(sessions: paneSessions.map(\.record), unavailable: nil).tone
     }
 
     private var paneSessions: [SessionItem] {
@@ -880,16 +944,15 @@ struct SessionPaneView: View {
             ScrollView(.horizontal) {
                 HStack(spacing: Spacing.xs) {
                     ForEach(Array(tabs.enumerated()), id: \.element.id) { index, tab in
-                        Button("\(index + 1)") { store.selectShell(tab.id) }
-                            .accessibilityLabel("Shell \(index + 1)")
-                            .padding(.horizontal, Spacing.xs).padding(.vertical, Spacing.xxs)
-                            .background(tab.id == selected ? theme.palette.surfaceElement : .clear,
-                                        in: RoundedRectangle(cornerRadius: CornerRadius.control))
+                        paneTab("\(index + 1)", selected: tab.id == selected, id: "shell-tab-\(tab.id)") {
+                            store.selectShell(tab.id)
+                        }
+                        .accessibilityLabel("Shell \(index + 1)")
                     }
                     Button { do { try workspace.newShell() } catch { paneFailed(error) } }
                         label: { Image(systemName: "plus") }
                         .accessibilityLabel("New shell tab")
-                }.buttonStyle(.plain).font(Typography.mono)
+                }.buttonStyle(.plain).font(Typography.meta)
             }.fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -924,14 +987,16 @@ struct SessionPaneView: View {
     }
 
     private func paneTab(_ title: String, selected: Bool, id: String, action: @escaping () -> Void) -> some View {
-        Button(title, action: action)
-            .lineLimit(1)
-            .fontWeight(selected ? .semibold : .regular)
-            .foregroundStyle(selected ? theme.palette.text : theme.palette.textSecondary)
-            .padding(.horizontal, Spacing.sm).padding(.vertical, Spacing.xxs)
-            .background(selected ? theme.palette.surfaceElement : .clear, in: RoundedRectangle(cornerRadius: CornerRadius.control))
-            .accessibilityIdentifier(id)
-            .accessibilityAddTraits(selected ? .isSelected : [])
+        Button(action: action) {
+            Text(title)
+                .lineLimit(1)
+                .fontWeight(selected ? .semibold : .regular)
+                .padding(.horizontal, Spacing.sm)
+                .frame(height: density.controlHeight)
+                .tabSelection(selected, palette: theme.palette)
+        }
+        .accessibilityIdentifier(id)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     @ViewBuilder
@@ -946,13 +1011,14 @@ struct SessionPaneView: View {
     }
 
     private func sessionContent(key: SessionTranscriptKey, item: SessionItem? = nil, headless: TranscriptSession? = nil) -> some View {
-        let mode = headless == nil ? transcripts.mode(for: key) : .chat
-        let takingPeek = headless == nil && mode == .chat && isFocused && peeking == key
+        let mode = sessions.sessionMode(key, in: pane)
+        let hasTerminal = item.map { sessions.showsTerminal(in: pane, for: $0) } == true
+        let takingPeek = mode == .chat && isPeeking
         let showsChat = mode == .chat && !takingPeek
         let transcript = transcripts.store(for: key)
         return ZStack {
             if let transcript {
-                chat(transcript, item: item, key: key, headless: headless)
+                chat(transcript, item: item, key: key, headless: headless, showsComposer: showsChat)
                     .id(key)
                     .opacity(showsChat ? 1 : 0)
                     .disabled(!showsChat)
@@ -967,7 +1033,7 @@ struct SessionPaneView: View {
                 ProgressView().accessibilityLabel("Reading transcript")
             }
             if !showsChat, let item {
-                sessionTUI(item, pooledOnly: mode == .chat || transcript != nil, peeking: takingPeek)
+                sessionTUI(item, peeking: takingPeek)
                     .padding(pane.terminal == nil ? 0 : PaneGeometry.inset)
                     .disabled(takingPeek)
                     .allowsHitTesting(!takingPeek)
@@ -985,7 +1051,7 @@ struct SessionPaneView: View {
                     guard peeking == nil, let model = transcript?.model, model.canHandoffReading else { return false }
                     Task { await model.handoffReading() }
                     return true
-                }, isCovered: { transcript?.model.hasReadingOverlay == true }).id(key)
+                }, isCovered: { transcript?.model.hasReadingOverlay == true }, hasTerminal: hasTerminal).id(key)
             }
         }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)) { _ in
@@ -1005,20 +1071,24 @@ struct SessionPaneView: View {
     }
 
     @ViewBuilder
-    private func sessionTUI(_ item: SessionItem, pooledOnly: Bool, peeking: Bool) -> some View {
-        if !workspace.canOpenTerminals {
-            conversationPlaceholder
-        } else if let surface = item.surface,
-                  !pooledOnly || (surface.workspace?.identity == pane.content.location
-                                  && pane.terminal.map(sessions.surfaces.hasSurface) == true) {
-            _terminal(item: item, surface: surface, startsSurface: !pooledOnly, isFocused: isFocused && !peeking)
+    private func sessionTUI(_ item: SessionItem, peeking: Bool) -> some View {
+        if let surface = item.surface {
+            _terminal(item: item, surface: surface, startsSurface: !peeking, isFocused: isFocused && !peeking)
+        } else if let message = item.error {
+            EmptyState(title: "Session failed to open", machine: message) {
+                if let action = item.record.action {
+                    Button(action.label) { sessions.showSessionMode(.tui, in: pane, workspace: workspace) }
+                        .help(action.help)
+                        .accessibilityIdentifier("session-open-here-\(item.id)")
+                }
+            }
         } else {
-            _sessionPlaceholder(item, pooledOnly: pooledOnly)
+            SessionOpeningView(screen: item.lastScreen)
         }
     }
 
     private func chat(_ transcript: SessionTranscriptStore, item: SessionItem?, key: SessionTranscriptKey,
-                      headless: TranscriptSession?) -> some View {
+                      headless: TranscriptSession?, showsComposer: Bool) -> some View {
         let report = item?.record.programStatus?.summary
         let taskId = item?.record.workspace?.taskId ?? paneTaskId
         let task = taskId.flatMap(context.task)
@@ -1048,7 +1118,7 @@ struct SessionPaneView: View {
                 loadEarlier: { Task { await transcript.loadEarlier() } },
                 loadMore: { key in Task { await transcript.loadMore(key) } },
                 retry: transcript.retry,
-                openTerminal: headless == nil ? { transcripts.setMode(.tui, for: key) } : nil,
+                openTerminal: item.map { _ in { sessions.showSessionMode(.tui, in: pane, workspace: workspace) } },
                 openReference: { reference in Task { await openChatReference(reference, at: referencePlace) } },
                 commands: { context.chatCommands(pane) },
                 completions: { trigger in
@@ -1069,7 +1139,7 @@ struct SessionPaneView: View {
                 runShell: runShell,
                 shellUnavailable: chatShellUnavailable(checkout, task: task)
             ), session: headless, waitingInTerminal: report?.state == .blocked ? report?.displayText : nil,
-                referencePrefixes: trackerPrefixes)
+                referencePrefixes: trackerPrefixes, showsComposer: showsComposer)
         }
         .simultaneousGesture(TapGesture().onEnded { focusPane() })
     }
@@ -1102,15 +1172,11 @@ struct SessionPaneView: View {
         return "Local checkout is unavailable. Use the Shell tab (⌃`)."
     }
 
-    private var conversationPlaceholder: some View {
-        ConversationPlaceholder(workspace: workspace, context: context)
-    }
-
     @ViewBuilder
     private var companionContent: some View {
         switch pane.content {
         case .session:
-            conversationPlaceholder
+            ConversationPlaceholder(workspace: workspace, context: context)
         case .shell where !workspace.canOpenTerminals && pane.content.selectedShell != nil:
             Button("Open shell") {
                 focusPane()
@@ -1118,7 +1184,6 @@ struct SessionPaneView: View {
             }
         case .shell:
             VStack(spacing: 0) {
-                if !showsStrip { shellTabs.padding(PaneGeometry.inset) }
                 if let tab = pane.content.selectedShell,
                           let location = tab.location, let terminal = tab.terminal {
                     if workspace.notStartedShells.contains(tab.id) {
@@ -1203,65 +1268,6 @@ struct SessionPaneView: View {
         }
     }
 
-    /// The pane a Session occupies before its terminal exists here. Each state
-    /// explains itself and carries its one explicit next action.
-    @ViewBuilder
-    func _sessionPlaceholder(_ item: SessionItem, pooledOnly: Bool = false) -> some View {
-        switch item.state {
-        case .prepared where pooledOnly:
-            sessionNotRunningHere(item)
-        case .opening, .prepared,
-             .pending where context.isOpening():
-            SessionOpeningView(screen: item.lastScreen)
-        case .ended(let output):
-            VStack(alignment: .leading, spacing: Spacing.md) {
-                Text("No longer open here").foregroundStyle(theme.palette.text)
-                ScrollView {
-                    Text(output).font(Typography.mono)
-                        .foregroundStyle(theme.palette.text).textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                openButton(item)
-            }.padding()
-        case .failed(let message):
-            EmptyState(title: "Session failed to open", machine: message) {
-                openButton(item)
-            }
-        case .pending, .live:
-            sessionNotRunningHere(item)
-        }
-    }
-
-    private func sessionNotRunningHere(_ item: SessionItem) -> some View {
-        EmptyState(title: "Not running here", sentence: "This Session has no live terminal in this pane yet.") {
-            openButton(item)
-        }
-    }
-
-    /// Opening is `lf resume`: it views a held terminal, resumes an ended
-    /// Session, or takes over a native client; the label says which.
-    @ViewBuilder
-    private func openButton(_ item: SessionItem) -> some View {
-        if let action = item.record.action {
-            Button(action.label) {
-                let (repository, liveSessions) = context.sessionOpenMetrics?() ?? (sessions.repoPath, sessions.sessions.count)
-                Perf.userAction(.taskWorkspaceReady, scenario: "session", id: item.id,
-                                repository: repository, liveSessions: liveSessions,
-                                owner: workspace.performanceOwner) {
-                    sessions.beginPaneLoad(item.id)
-                    Perf.acknowledged(.taskWorkspaceReady, id: item.id, owner: workspace.performanceOwner)
-                    Task { @MainActor in
-                        if case .prepared = item.state { await sessions.refresh(item.id) }
-                        else { await sessions.select(item.id) }
-                    }
-                }
-            }
-            .buttonStyle(LoopflowButtonStyle())
-            .help(action.help)
-            .accessibilityIdentifier("session-open-here-\(item.id)")
-        }
-    }
-
     @ViewBuilder
     private func _terminal(item: SessionItem, surface: SessionRecord, startsSurface: Bool, isFocused: Bool) -> some View {
         if let location = pane.content.location, surface.workspace?.identity == location,
@@ -1284,6 +1290,7 @@ struct SessionPaneView: View {
                 onFocus: focusPane,
                 onOpenLink: { await openTerminalLink($0, at: location) }
             )
+            .background(theme.terminal.background.color)
             .id(item.launchId)
         } else {
             EmptyState(title: "Session location unavailable")
@@ -1436,29 +1443,16 @@ struct SessionPaneView: View {
         }
     }
 
-    /// A pane placed apart from its Task names where it is. A Task's Browser
-    /// says nothing: Files names its own Machine and checkout, and the pane's
-    /// recorded place may be one the Task left.
-    private var showsContext: Bool {
-        guard workspace.key.taskId != nil else { return true }
-        if case .browser = pane.content { return false }
-        return pane.content.location != workspace.location
-    }
-
-    private var programHeading: PaneProgramHeading {
+    private var stripTitle: String {
         if let headlessSession {
             let live = SessionTranscriptKey(pane: pane, workspace: workspace).flatMap { transcripts.store(for: $0)?.model.session }
-            let title = ProgramStatusReport.displaySafe(live?.headlessTitle ?? headlessSession.title)
-            return PaneProgramHeading(provider: nil, title: title, directory: pane.content.location?.worktree, fallback: title)
+            return ProgramStatusReport.displaySafe(live?.headlessTitle ?? headlessSession.title)
         }
-        let fallback: String = switch pane.content {
-        case .session: "Session"
-        case .shell: "Shell"
-        case .browser(let task, _, _, _): context.task(task)?.task.identifier ?? "Task"
-        }
-        return PaneProgramHeading(provider: paneSessions.count == 1 ? paneSessions.first?.presentationProvider : nil,
-            title: paneSessions.count == 1 ? paneSessions.first?.record.title ?? _title : _title,
-            directory: pane.content.location?.worktree, fallback: fallback)
+        return pane.content.kind == .shell ? "Shell" : workspace.title
+    }
+
+    private var showsContext: Bool {
+        !context.showsSidebar() && (workspace.key.taskId == nil || pane.content.location != workspace.location)
     }
 
     private var _programStatusSurface: ProgramStatusSurface? {
@@ -1570,12 +1564,14 @@ struct SessionPanePeekMonitor: NSViewRepresentable {
     let onChange: (Bool) -> Void
     let onHandoff: () -> Bool
     var isCovered: () -> Bool = { false }
+    var hasTerminal: Bool
 
     func makeNSView(context: Context) -> TrackingView { TrackingView() }
     func updateNSView(_ view: TrackingView, context: Context) {
         view.onChange = onChange
         view.onHandoff = onHandoff
         view.isCovered = isCovered
+        view.hasTerminal = hasTerminal
     }
     static func dismantleNSView(_ view: TrackingView, coordinator: ()) { view.stop() }
 
@@ -1583,6 +1579,7 @@ struct SessionPanePeekMonitor: NSViewRepresentable {
         var onChange: ((Bool) -> Void)?
         var onHandoff: (() -> Bool)?
         var isCovered: () -> Bool = { false }
+        var hasTerminal = true
         private var monitor: Any?
         private var holding = false
 
@@ -1619,6 +1616,7 @@ struct SessionPanePeekMonitor: NSViewRepresentable {
                 guard !holding, !event.isARepeat, event.charactersIgnoringModifiers == "h" else { return event }
                 return onHandoff?() == true ? nil : event
             }
+            guard hasTerminal else { return event }
             if !event.isARepeat {
                 holding = true
                 onChange?(true)

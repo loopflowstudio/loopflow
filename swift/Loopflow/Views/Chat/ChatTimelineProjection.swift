@@ -152,7 +152,7 @@ struct ChatTimelineProjection {
     }
 
     init(
-        turns: [ChatTurn] = [], density: ChatDensity = .compact,
+        turns: [ChatTurn] = [], activity: ChatActivity = .grouped,
         handoff: SessionReadingHandoff? = nil, digest: ChatCatchUpDigest? = nil
     ) {
         self.turns = turns
@@ -190,16 +190,15 @@ struct ChatTimelineProjection {
             }
 
             for item in turn.items {
-                switch (density, WorkBurst.Kind(item)) {
-                case (.compact, _?):
+                switch (activity, WorkBurst.Kind(item)) {
+                case (.grouped, _?):
                     work.append(item)
-                case (.zen, _?): break
+                case (.essential, _?): break
                 default:
                     flushWork()
                     append(.item(item))
                 }
-                // Split work at the exact boundary. A hidden
-                // Zen item can still anchor a rule without revealing the item.
+                // Split work at the exact boundary, even when Essential hides the item.
                 if let handoff, handoff.lastReadKey == item.key {
                     flushWork()
                     append(.handoffRule(handoff))

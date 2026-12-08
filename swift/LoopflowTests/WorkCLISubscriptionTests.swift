@@ -61,8 +61,8 @@ struct WorkCLISubscriptionTests {
         }
     }
 
-    @Test("Load initializes working Task and repository conversations without a Start click", arguments: [false, true])
-    func workingTaskConversationOpensAutomatically(prepared: Bool) async throws {
+    @Test("Load opens missing conversations and presents known Task Sessions in Chat", arguments: [false, true])
+    func workingTaskConversationOpensAutomatically(hasExistingSession: Bool) async throws {
         let fixture = try WorkCLIFixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }
         try await fixture.prepare()
@@ -70,7 +70,7 @@ struct WorkCLISubscriptionTests {
         let id = try #require(created["id"] as? String)
         _ = try await fixture.run(["checkout", id, "--json"])
         let query = fixture.lf.query
-        let initial = prepared ? try await query.prepareTaskSession(issue: id, cwd: fixture.repo.path) : nil
+        let initial = hasExistingSession ? try await query.prepareTaskSession(issue: id, cwd: fixture.repo.path) : nil
         let snapshot = try await query.taskDestination(issue: id, repo: fixture.repo.path)
         let task = try #require(snapshot.tasks.items.first)
         let location = try #require(task.reference.workspace?.identity)
@@ -90,37 +90,50 @@ struct WorkCLISubscriptionTests {
         otherModel.applyFixture(roadmap: .available(snapshot), waves: .available([]), workActivity: .loading, repos: [])
         await otherModel.refreshSessions()
         let otherStore = otherRegistry.sessionStore(repository: repository.id, repoPath: fixture.repo.path, query: query)
-        let workspace = try #require(registry.retained(model.workspaceKey(for: .task(id: id), repository: repository.id)))
+        let taskKey = model.workspaceKey(for: .task(id: id), repository: repository.id)
+        let workspace = try #require(registry.retained(taskKey))
+        let otherWorkspace = try #require(otherRegistry.retained(taskKey))
         let store = registry.sessionStore(repository: repository.id, repoPath: fixture.repo.path, query: query)
-        try await eventually { workspace.multiplexer.sessionPane?.sessionId != nil && store.sessions.first { $0.record.taskPrimary }?.state == .prepared }
+        // Either window can discover the primary through the Sessions read or
+        // through its own opening. Both paths must give Chat the same address.
+        try await eventually { registry.preparationCount == 0 && otherRegistry.preparationCount == 0 }
+        #expect(workspace.conversationError == nil)
+        #expect(otherWorkspace.conversationError == nil)
+        let session = try #require(store.sessions.first { $0.record.taskPrimary })
+        let otherSession = try #require(otherStore.sessions.first { $0.record.taskPrimary })
+        #expect(workspace.multiplexer.sessionPane?.sessionId == session.id)
+        #expect(otherWorkspace.multiplexer.sessionPane?.sessionId == session.id)
+        #expect(otherSession.id == session.id)
+        if let initial {
+            #expect(initial.id == session.id)
+            #expect(session.state == .pending)
+            #expect(otherSession.state == .pending)
+        }
         #expect(model.selection == nil)
         // The repository's own conversation opens on the same load, in its scope checkout.
         let repositoryWorkspace = try #require(registry.retained(model.workspaceKey(for: nil, repository: repository.id)))
-        try await eventually { store.sessions.first { $0.record.primaryScope == "repository" }?.state == .prepared }
         #expect(repositoryWorkspace.conversationError == nil)
-        #expect(repositoryWorkspace.multiplexer.sessionPane?.sessionId == store.sessions.first { $0.record.primaryScope == "repository" }?.id)
+        let repositorySession = try #require(store.sessions.first { $0.record.primaryScope == "repository" })
+        #expect(repositoryWorkspace.multiplexer.sessionPane?.sessionId == repositorySession.id)
         // Selecting and refreshing reuse the Session admitted by fresh-load prefetch.
         model.select(.task(id: id))
         await model.refreshSessions()
         model.openWarmConversations()
-        let session = try #require(store.sessions.first { $0.record.taskPrimary })
-        #expect(session.state == .prepared)
+        #expect(workspace.multiplexer.sessionPane?.sessionId == session.id)
         #expect(session.record.workspace?.identity == location)
         #expect(session.record.action != nil)
         let recorded = try await query.sessionPage(cwd: fixture.repo.path).entries
         #expect(recorded.filter(\.taskPrimary).map(\.id) == [session.id])
         #expect(recorded.filter { $0.primaryScope == "repository" }.count == 1)
         #expect(recorded.count == 2)
-        if let initial { #expect(initial.id == session.id) }
-        // The Machine can recover a prepared primary independently of Desktop.
         // Loading the sidebar still starts no Graph and mounts no terminal.
         let runs = try await fixture.json(["task", "runs", id, "--json"])
         #expect((runs["entries"] as? [[String: Any]])?.isEmpty == true)
-        #expect(recorded.allSatisfy {
-            !registry.surfaces.hasSurface(.session($0.id, machineId: location.machineId))
-        })
-        try await eventually { otherStore.sessions.first { $0.record.taskPrimary }?.state == .prepared }
-        #expect(otherStore.sessions.first { $0.record.taskPrimary }?.id == session.id)
+        for record in recorded {
+            let identity = TerminalIdentity.session(record.id, machineId: location.machineId)
+            #expect(!registry.surfaces.hasSurface(identity))
+            #expect(!otherRegistry.surfaces.hasSurface(identity))
+        }
     }
 
     @Test(arguments: ["complete", "abandon"])

@@ -146,5 +146,6 @@ struct RepoView: View {
             if let path { model.relocateRepository(to: path) }
         }
         .onChange(of: model.workScope) { _, _ in model.syncWorkScope() }
+        .persistedInterfaceDensity()
     }
 }

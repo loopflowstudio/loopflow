@@ -59,25 +59,37 @@ public struct SessionChatActions {
     }
 }
 
-/// Transcript actions placed by the pane that hosts Chat.
+public struct ChatActivityPicker: View {
+    @AppStorage(UserDefaults.chatActivityKey) private var activity = ChatActivity.grouped
+
+    public init() {}
+
+    public var body: some View {
+        Picker("Activity", selection: $activity) {
+            ForEach(ChatActivity.allCases, id: \.self) { Text(verbatim: $0.rawValue).tag($0) }
+        }
+    }
+}
+
+/// Transcript actions in the iPhone Chat menu.
 public struct ChatHeaderControls: View {
-    @Bindable private var model: SessionChatModel
+    private let model: SessionChatModel
 
     public init(model: SessionChatModel) { self.model = model }
 
     public var body: some View {
-        Group {
-            Picker("Transcript detail", selection: $model.density) {
-                ForEach(ChatDensity.allCases, id: \.self) { density in
-                    Text(verbatim: density.rawValue).tag(density)
-                }
-            }
-            if let destination = model.handoffDestination {
-                Button("Continue on \(destination)") {
-                    Task { await model.handoffReading() }
-                }
+        ChatActivityPicker()
+        ChatHandoffButton(model: model)
+    }
+}
+
+struct ChatHandoffButton: View {
+    let model: SessionChatModel
+
+    var body: some View {
+        if let destination = model.handoffDestination {
+            Button("Continue on \(destination)") { Task { await model.handoffReading() } }
                 .disabled(!model.canHandoffReading)
-            }
         }
     }
 }
@@ -86,19 +98,21 @@ public struct ChatHeaderControls: View {
 /// subscription, paging, and the explicit Session steer write. It applies
 /// receipt and delivery updates to the model separately from transcript pages.
 public struct SessionChatView: View {
-    static let readingWidth: CGFloat = 720
     let model: SessionChatModel
     let actions: SessionChatActions
     let waitingInTerminal: String?
     let referencePrefixes: Set<String>
     let hostSession: TranscriptSession?
     let link: PendingChanges.Link
+    let showsComposer: Bool
 
     @Environment(\.hardwareKeyboardConnected) private var hardwareKeyboardConnected
     @Environment(\.palette) private var palette
+    @Environment(\.interfaceDensity) private var density
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.copyText) private var copyText
     @Environment(\.openURL) private var openURL
+    @AppStorage(UserDefaults.chatActivityKey) private var activity = ChatActivity.grouped
     @State private var position = ScrollPosition(idType: ChatTimelineProjection.Row.ID.self)
     @State private var visible: Set<ChatTimelineProjection.Row.ID> = []
     @State private var visibleWorkItems: Set<ChatItemKey> = []
@@ -113,7 +127,8 @@ public struct SessionChatView: View {
         session: TranscriptSession? = nil,
         waitingInTerminal: String? = nil,
         referencePrefixes: Set<String> = [],
-        link: PendingChanges.Link = .connected
+        link: PendingChanges.Link = .connected,
+        showsComposer: Bool = true
     ) {
         self.model = model
         self.actions = actions
@@ -121,6 +136,7 @@ public struct SessionChatView: View {
         self.waitingInTerminal = waitingInTerminal
         self.referencePrefixes = referencePrefixes
         self.link = link
+        self.showsComposer = showsComposer
     }
 
     public var body: some View {
@@ -146,17 +162,10 @@ public struct SessionChatView: View {
                 }
             }
             transcript
-            ChatComposerView(model: model, isReadOnly: session?.isEndedHeadless == true,
-                             actions: actions, jumpToQuote: jumpToQuote, canSend: link == .connected)
-                .overlay(alignment: .top) {
-                    let fade = Spacing.sm + Spacing.xxs
-                    LinearGradient(colors: [palette.background.opacity(0), palette.background],
-                                   startPoint: .top, endPoint: .bottom)
-                        .frame(height: fade)
-                        .offset(y: -fade)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
+            if showsComposer {
+                ChatComposerView(model: model, isReadOnly: session?.isEndedHeadless == true,
+                                 actions: actions, jumpToQuote: jumpToQuote, canSend: link == .connected)
+            }
         }
         .allowsHitTesting(!model.commandListOpen)
         .overlay(alignment: .top) {
@@ -166,6 +175,7 @@ public struct SessionChatView: View {
             }
         }
         .chatReadingShortcuts(model: model)
+        .onChange(of: activity, initial: true) { _, activity in model.activity = activity }
         .task(id: FindScan(query: model.find?.query, revision: model.timelineRevision, prefixes: referencePrefixes)) {
             await model.refreshFind(referencePrefixes: referencePrefixes)
         }
@@ -192,7 +202,6 @@ public struct SessionChatView: View {
             }
         }
         .foregroundStyle(palette.text)
-        .background(palette.background)
         .environment(\.openURL, OpenURLAction { url in
             guard url.scheme?.lowercased() == MarkdownReference.scheme else {
                 openURL(url)
@@ -216,16 +225,18 @@ public struct SessionChatView: View {
     @ViewBuilder
     private var transcript: some View {
         if let value = model.reading.value {
-            if let title = value.emptyTitle {
-                let isFresh = model.reading.failure == nil
-                let readingSession = isFresh ? session : value.session
-                StateView(readingSession?.isEndedHeadless == true ? "This Session ended with no recorded messages." : title,
-                          sentence: isFresh ? emptySentence(source: value.source) : nil) {
+            if value.source == .noConversation || (value.source == .read && value.turns.isEmpty),
+               let readingSession = (model.reading.failure == nil ? session : value.session),
+               readingSession.isHeadless {
+                let title = value.source == .noConversation ? "No conversation yet" : "No messages yet"
+                StateView(readingSession.isEndedHeadless ? "This Session ended with no recorded messages." : title,
+                          sentence: model.reading.failure == nil && !readingSession.isEnded
+                            ? headlessWaitingSentence(source: value.source) : nil) {
                     if value.hasOlder { loadEarlier }
                 }
                 if let digest = model.catchUpDigest, digest.activity == .outsideWindow {
                     ChatContinuityRule(digest.label, dismiss: { model.setCatchUpDigest(nil) })
-                        .padding(.horizontal, Spacing.lg)
+                        .readingColumn(density)
                 }
             } else if case .factsOnly(let reason, let count) = value.source {
                 let title = count == 1 ? "1 recorded turn" : "\(count) recorded turns"
@@ -247,18 +258,17 @@ public struct SessionChatView: View {
         }
     }
 
-    private func emptySentence(source: ChatSource) -> String? {
-        if session?.isHeadless == true {
-            guard session?.isEnded != true else { return nil }
-            return source == .noConversation ? "Waiting for this Session to start." : "Waiting for recorded messages."
-        }
-        return source == .noConversation ? "Send a message to start the conversation." : "Send a message or wait for the next reply."
+    private func headlessWaitingSentence(source: ChatSource) -> String {
+        source == .noConversation ? "Waiting for this Session to start." : "Waiting for recorded messages."
     }
 
     private func timeline(hasOlder: Bool) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if hasOlder { loadEarlier }
+                if model.timeline.turns.isEmpty, let digest = model.catchUpDigest, digest.activity == .outsideWindow {
+                    ChatContinuityRule(digest.label, dismiss: { model.setCatchUpDigest(nil) })
+                }
                 ForEach(model.timeline.rows) { row in
                     ChatTimelineRowView(row: row, turn: model.timeline.turns[row.turnIndex],
                                         referencePrefixes: referencePrefixes, loadMore: loadMore,
@@ -270,10 +280,8 @@ public struct SessionChatView: View {
                 }
             }
             .scrollTargetLayout()
-            .padding(.horizontal, Spacing.lg)
             .padding(.vertical, Spacing.md)
-            .frame(maxWidth: Self.readingWidth)
-            .frame(maxWidth: .infinity)
+            .readingColumn(density)
             .background { model.transcriptScroll }
         }
         .chatTranscriptInteraction {
@@ -337,13 +345,13 @@ public struct SessionChatView: View {
             if let label = model.latestLabel {
                 Button(action: model.jumpToLatest) {
                     Text(verbatim: label)
-                        .font(Typography.textStrong)
+                        .font(Typography.meta)
                         .foregroundStyle(palette.actionInk)
                         .padding(.horizontal, Spacing.md)
                         .frame(minHeight: HitTarget.control)
-                        .background(palette.surface, in: Capsule())
-                        .overlay { Capsule().strokeBorder(palette.borderStrong) }
-                        .contentShape(Capsule())
+                        .background(palette.surface, in: RoundedRectangle(cornerRadius: CornerRadius.control))
+                        .overlay { RoundedRectangle(cornerRadius: CornerRadius.control).strokeBorder(palette.borderStrong) }
+                        .contentShape(RoundedRectangle(cornerRadius: CornerRadius.control))
                 }
                 .buttonStyle(.plain)
                 .padding(Spacing.sm)
@@ -414,7 +422,8 @@ public struct SessionChatView: View {
             Spacer(minLength: 0)
         }
         .font(Typography.text)
-        .padding(.horizontal, Spacing.lg)
+        .padding(.horizontal, density.textInset)
+        .readingColumn(density)
         .frame(minHeight: HitTarget.control)
         .background(palette.surface)
         .overlay(alignment: .bottom) { Divider() }

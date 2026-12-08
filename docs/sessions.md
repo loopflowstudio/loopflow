@@ -263,6 +263,47 @@ cannot tell whether an active turn is paused on a permission prompt or question
 (providers write that only after you answer), so those read as `turn running`
 unless the agent reports status directly.
 
+## Long conversations start a fresh thread when the cache is cold
+
+```console
+$ lf resume LOO-12
+Earlier claude thread set aside: 210k tokens at its largest, idle 1h10m.
+Starting a fresh thread from the conversation log.
+```
+
+A provider keeps the start of a conversation cached for about an hour. After
+that, the next turn on a big thread pays to read all of it again. When a
+Session's last turn peaked at **150k tokens or more** and ended **an hour or
+more** ago, `lf resume` and wake start a fresh thread on the same harness
+instead. The Session keeps its ID, title, Task, and terminal. The new thread
+opens with the last messages from `conversation.md`, its full path (the agent
+reads more with its own tools), and the usual plan and memory. Opened with no
+message, the agent says what it picked up and waits for you.
+
+The same Session five minutes after its turn, or at 60k tokens, continues its
+native thread untouched. If Loopflow cannot read the thread's size or end time,
+or the log, it continues the native thread; unknown is never treated as cold.
+
+```bash
+lf resume LOO-12 --explain         # says when the open would start a fresh thread, and why
+lf set --global rollover_tokens 0  # never roll over
+lf set --global rollover_idle_seconds 1800   # for a 30-minute cache
+```
+
+Running clients are not restarted on a timer. A held `claude`, `codex`, `pi`, or
+`opencode` pane keeps its thread until something wakes it: when `lf steer` (or a
+Task update) reaches a cold, large Session with no unsent draft, its client
+restarts in the same pane on a fresh thread with the steer as its first request.
+A Session with a draft in its terminal keeps its live client and takes the steer
+in place. A pane you type into after a long break replays its full context once,
+since Loopflow sits outside that keystroke path; the next wake or `lf resume`
+rolls it. Reopening a Session whose fresh thread has not finished a turn reuses
+that thread; it never starts a third.
+
+`lf usage --weekly` bands turns by the largest single request in the turn for
+`claude`, `codex`, `agy`, `pi`, and `opencode`; a turn without usage reads
+`unknown`, never zero.
+
 ## Switch agents mid-conversation
 
 ```bash

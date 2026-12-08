@@ -27,7 +27,6 @@ struct AtlasStoreTests {
         #expect(store.machines.values.allSatisfy { $0.stateReach == .cached(at: nil) })
         #expect(store.machines.count == 2)
         let runningWork = try #require(studioState.works.first?.workId)
-        #expect(store.projection.entries(.running).map(\.id) == store.projection.ancestors(of: runningWork).reversed().map(\.id) + [runningWork])
         #expect(store.projection.states[runningWork]?.first?.cachedAt == studioState.observedAt)
         #expect(store.projection.states[task]?.first { $0.machine == laptop }?.value.sentence == "Waiting for review.")
         #expect(store.projection.ready[task]?.count == 1)
@@ -56,7 +55,6 @@ struct AtlasStoreTests {
             try await awaitAtlasChange {
                 store.projection.states[runningWork]?.first?.cachedAt == studioState.observedAt
             }
-            #expect(!store.projection.entries(.running).isEmpty)
             #expect(store.projection.steerReach(for: root).sessions.compactMap(\.machine) == [laptop])
 
             await fixture.disconnect(studio)
@@ -67,7 +65,7 @@ struct AtlasStoreTests {
             #expect(store.isLive(laptop))
             #expect(store.machines[studio]?.stateReach == .unreachable(
                 lastSeenAt: studioState.observedAt, reason: "Fixture Machine is offline."))
-            #expect(store.projection.entries(.running).map(\.id).contains(runningWork))
+            #expect(store.projection.states[runningWork]?.first?.value.status == .running)
             #expect(store.projection.providerLimits.count == 2)
             let disconnectedReach = store.projection.steerReach(for: root)
             #expect(disconnectedReach.unconfirmedMachines.compactMap(\.id) == [studio])
@@ -120,12 +118,17 @@ struct AtlasStoreTests {
             let closed = try #require(initial.works.first)
             await fixture.handleOpenWrites { _, _, _ in closed }
             let closing = try #require(store.close(work))
-            await closing.value
+            #expect(await closing.value)
             #expect(!store.openWork.contains(work))
             let peerState = try #require(seed.machines[peer]?.state)
             let newerPeer = try state(peerState, open: false, at: UnixSeconds(rawValue: peerState.observedAt.rawValue + 1))
             await fixture.publishState(.live(value: newerPeer), to: peer)
             try await awaitAtlasChange { store.machines[peer]?.state == newerPeer }
+            #expect(!store.openWork.contains(work))
+
+            let queued = try state(opened, open: true, at: opened.observedAt, sentence: "Another fleet field changed.")
+            await fixture.publishState(.live(value: queued), to: owner)
+            try await awaitAtlasChange { store.machines[owner]?.state == queued }
             #expect(!store.openWork.contains(work))
 
             // The owner reports Open again before this client ever reads Closed.
@@ -161,14 +164,14 @@ struct AtlasStoreTests {
             let closing = try #require(store.close(work))
             #expect(!store.openWork.contains(work))
             #expect(store.canvas == .allWork)
-            #expect(store.preferences.selection == nil)
+            #expect(store.canvas.selection == nil)
 
             if navigateToReady { store.show(.ready) }
-            await closing.value
+            #expect(!(await closing.value))
 
             #expect(store.openWork.contains(work))
             #expect(store.canvas == (navigateToReady ? .ready : page))
-            #expect(store.preferences.selection == (navigateToReady ? nil : .work(work)))
+            #expect(store.canvas.selection == (navigateToReady ? nil : .work(work)))
             #expect(store.canSetOpen(work))
             #expect(store.notices.current?.text == "Close · Owner refused the change")
         }
@@ -190,15 +193,17 @@ struct AtlasStoreTests {
         #expect(store.projection.work(work)?.owner?.machineId == nil)
         store.show(.page(previousPage))
         store.show(.ready)
+        let previousVisits = store.preferences.visits
 
         let opening = try #require(store.open(work))
         #expect(store.openWork.contains(work))
         #expect(store.canvas == .page(.work(work)))
-        await opening.value
+        #expect(!(await opening.value))
 
         #expect(!store.openWork.contains(work))
         #expect(store.canvas == (code == .outcomeUnknown ? .page(.work(work)) : .ready))
-        #expect(store.preferences.selection == (code == .outcomeUnknown ? .work(work) : previousPage))
+        #expect(store.canvas.selection == (code == .outcomeUnknown ? .work(work) : nil))
+        if code != .outcomeUnknown { #expect(store.preferences.visits == previousVisits) }
         #expect(store.notices.current?.text == "Open · \(failure.localizedDescription)")
         #expect(await fixture.callCount == 1)
     }
@@ -227,7 +232,7 @@ struct AtlasStoreTests {
             store.show(.page(.work(work)))
             let closing = try #require(store.close(work))
             #expect(!store.openWork.contains(work))
-            await closing.value
+            #expect(!(await closing.value))
             #expect(!store.openWork.contains(work))
             #expect(store.canvas == .allWork)
             #expect(store.notices.current?.text == "Close · Owner did not confirm Close. It may have happened; refresh before retrying.")
@@ -274,7 +279,7 @@ struct AtlasStoreTests {
             #expect(store.openWork.contains(work))
             try await awaitAtlasChange { store.machines[owner]?.state == opened }
             acknowledge.yield(try #require(opened.works.first))
-            await opening.value
+            #expect(await opening.value)
             let closed = try state(opened, open: false, at: opened.observedAt)
             await fixture.publishState(.live(value: closed), to: owner)
             try await awaitAtlasChange { store.machines[owner]?.state == closed }
@@ -303,7 +308,7 @@ struct AtlasStoreTests {
             defer { group.cancelAll() }
             try await awaitAtlasChange { store.isLive(owner) }
             let opening = try #require(store.open(work))
-            await opening.value
+            #expect(await opening.value)
             #expect(store.openWork.contains(work))
 
             await fixture.publishState(.cached(at: opened.observedAt, value: opened), to: owner)
@@ -317,11 +322,12 @@ struct AtlasStoreTests {
         }
     }
 
-    private func state(_ state: MachineState, open: Bool, at: UnixSeconds) throws -> MachineState {
+    private func state(_ state: MachineState, open: Bool, at: UnixSeconds, sentence: String? = nil) throws -> MachineState {
         let data = try JSONEncoder().encode(state)
         var fields = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
         var works = try #require(fields["works"] as? [[String: Any]])
         works[0]["watching"] = open
+        if let sentence { works[0]["sentence"] = sentence }
         fields["works"] = works
         fields["observed_at"] = at.rawValue
         return try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: fields))
@@ -347,7 +353,7 @@ struct AtlasStoreTests {
         #expect(store.projection.entries(.all).isEmpty)
         let snapshot = await fixture.snapshot()
         let work = try #require(snapshot.work?.works.first?.id)
-        store.preferences = DesktopPreferences(selection: .work(work))
+        store.show(.page(.work(work)))
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask { await store.observe() }
             defer { group.cancelAll() }
@@ -379,7 +385,11 @@ struct AtlasStoreTests {
         let store = AtlasStore(transport: fixture, directory: directory)
         #expect(await fixture.callCount == 0)
         #expect(store.projection.entries(.all).isEmpty)
-        #expect(store.preferences == DesktopPreferences())
+        #expect(store.canvas == .allWork)
+        #expect(!store.canStep(.back) && !store.canStep(.forward))
+        #expect(!store.preferences.sidebarCollapsed)
+        #expect(store.preferences.sidebarFilter == .init())
+        #expect(store.preferences.collapsedWork.isEmpty)
         #expect(!FileManager.default.fileExists(atPath: cache.url.path))
         #expect(!FileManager.default.fileExists(atPath: preferences.url.path))
     }

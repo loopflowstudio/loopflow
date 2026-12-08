@@ -17,6 +17,7 @@ struct TaskCodeReader: View {
     let ready: () -> Void
     @Environment(\.palette) private var palette
     @Environment(\.theme) private var theme
+    @Environment(\.typographyScale) private var typography
 
     private var detachedComments: [ReviewComment] {
         guard let store else { return [] }
@@ -95,6 +96,7 @@ struct TaskCodeReader: View {
                 changeMarks: changeMarks,
                 palette: palette,
                 theme: theme,
+                typography: typography,
                 addToConversation: addToConversation
             )
             .onAppear(perform: ready)
@@ -111,8 +113,7 @@ struct TaskCodeReader: View {
         }
     }
 
-    static let monoFont: NSFont = NSFont(name: Typography.monoFace, size: Typography.monoSize)
-        ?? .monospacedSystemFont(ofSize: Typography.monoSize, weight: .regular)
+    static let monoFont = TypographyScale().appKitCodeFont
 }
 
 // MARK: Line index
@@ -604,6 +605,7 @@ private struct CodeReaderRepresentable: NSViewRepresentable {
     let changeMarks: [Int: ReviewLine.Kind]
     let palette: LoopflowPalette
     let theme: ThemeDefinition
+    let typography: TypographyScale
     let addToConversation: ((String) -> Bool)?
 
     func makeCoordinator() -> CodeReaderCoordinator { CodeReaderCoordinator() }
@@ -646,6 +648,7 @@ final class CodeReaderCoordinator {
     private var currentPath: String?
     private var currentText: String?
     private var currentTheme: ThemeDefinition?
+    private var font = TaskCodeReader.monoFont
     private var highlights: [Grammar.Highlight] = []
     private var highlightsVersion = 0
 
@@ -703,7 +706,8 @@ final class CodeReaderCoordinator {
         store = state.store
         let textView = container.textView
         let gutterView = container.gutterView
-        let font = TaskCodeReader.monoFont
+        let fontChanged = font.pointSize != CGFloat(state.typography.codeSize)
+        if fontChanged { font = state.typography.appKitCodeFont }
 
         let textChanged = currentPath != state.path || currentText != state.text
         let themeChanged = currentTheme != state.theme
@@ -728,29 +732,31 @@ final class CodeReaderCoordinator {
             let index = CodeLineIndex(state.text)
             textView.lineIndex = index
             textView.filePath = state.path
-            applyPalette(to: container, palette: state.palette, recolorStorage: false)
+            applyPalette(to: container, palette: state.palette)
             textView.font = font
             textView.string = state.text
             currentTheme = state.theme
 
-            // Measure only the single longest line (O(1) CoreText call) and size the gutter for max digits.
+            scheduleParse(path: state.path, text: state.text, store: state.store)
+        } else if themeChanged || fontChanged {
+            currentTheme = state.theme
+            applyPalette(to: container, palette: state.palette)
+            textView.font = font
+            textView.textStorage?.paint(highlights, theme: state.theme, font: font)
+        }
+
+        if textChanged || fontChanged {
+            let index = textView.lineIndex
             let source = state.text as NSString
             let longestText = index.text(ofLine: index.longestLineIndex + 1, in: source)
             let longestWidth = (longestText as NSString).size(withAttributes: [.font: font]).width
             let digitWidth = (String(max(1, index.count)) as NSString).size(withAttributes: [.font: font]).width
+            gutterView.font = font
             container.widestLineWidth = longestWidth
             container.gutterWidth = state.store != nil
                 ? max(ReviewStream.gutterWidth, ceil(digitWidth)) + Spacing.sm + Spacing.xs
                 : ceil(digitWidth) + Spacing.sm + Spacing.xs
             container.needsLayout = true
-
-            scheduleParse(path: state.path, text: state.text, store: state.store)
-        } else if themeChanged {
-            currentTheme = state.theme
-            applyPalette(to: container, palette: state.palette, recolorStorage: highlights.isEmpty)
-            if !highlights.isEmpty {
-                textView.textStorage?.paint(highlights, theme: state.theme, font: font)
-            }
         }
 
         // Update gutter state.
@@ -792,17 +798,10 @@ final class CodeReaderCoordinator {
         }
     }
 
-    private func applyPalette(to container: CodeReaderContainerView, palette: LoopflowPalette, recolorStorage: Bool) {
-        let textView = container.textView
-        textView.applyPalette(palette)
+    private func applyPalette(to container: CodeReaderContainerView, palette: LoopflowPalette) {
+        container.textView.applyPalette(palette)
         container.scrollView.backgroundColor = NSColor(palette.background)
         container.gutterView.palette = palette
-        if recolorStorage, let storage = textView.textStorage, storage.length > 0 {
-            let whole = NSRange(location: 0, length: storage.length)
-            storage.beginEditing()
-            storage.addAttribute(.foregroundColor, value: NSColor(palette.text), range: whole)
-            storage.endEditing()
-        }
     }
 
     private func scheduleParse(path: String, text: String, store: TaskFilesStore?) {
@@ -823,7 +822,7 @@ final class CodeReaderCoordinator {
             if let outline = result.1, let version { document?.receive(outline, version: version) }
             self.highlights = result.0
             if let container = self.container, let activeTheme = self.currentTheme {
-                container.textView.textStorage?.paint(result.0, theme: activeTheme, font: TaskCodeReader.monoFont)
+                container.textView.textStorage?.paint(result.0, theme: activeTheme, font: self.font)
             }
         }
     }
@@ -942,6 +941,7 @@ final class CodeReaderCoordinator {
                 )
                 .environment(\.palette, state.palette)
                 .environment(\.theme, state.theme)
+                .environment(\.typographyScale, state.typography)
             )
             let host: NSHostingView<AnyView>
             if let existing = slotHosts[line] {
@@ -1158,6 +1158,13 @@ private struct InlineSlotView: View {
         .onGeometryChange(for: CGFloat.self, of: \.size.height) { height in
             if height > 0 { onHeightChange(height) }
         }
+    }
+}
+
+extension TypographyScale {
+    var appKitCodeFont: NSFont {
+        NSFont(name: Typography.monoFace, size: CGFloat(codeSize))
+            ?? .monospacedSystemFont(ofSize: CGFloat(codeSize), weight: .regular)
     }
 }
 

@@ -339,7 +339,7 @@ struct TaskFilesTests {
         let window = NSWindow(contentRect: CGRect(origin: .zero, size: size),
                               styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        let hosting = NSHostingView(rootView: reader)
+        let hosting = NSHostingView(rootView: AnyView(reader.environment(\.typographyScale, TypographyScale())))
         hosting.frame = window.contentLayoutRect
         window.contentView = hosting
         _ = window.measureFrame {}
@@ -351,6 +351,25 @@ struct TaskFilesTests {
         container.textView.textLayoutManager?.ensureLayout(for: container.textView.textLayoutManager!.documentRange)
         _ = window.measureFrame {}
         return (window, container)
+    }
+
+    @Test func resizingCodeRemeasuresTheMountedReaderAndKeepsItsSelection() throws {
+        let reader = TaskCodeReader(path: "notes.txt", text: String(repeating: "A wide line ", count: 30),
+                                    ready: {})
+        let (window, container) = try hostCodeReader(reader)
+        defer { window.contentView = nil; window.close() }
+        let hosting = try #require(window.contentView as? NSHostingView<AnyView>)
+        let width = container.widestLineWidth
+        let selection = NSRange(location: 0, length: 4)
+        container.textView.setSelectedRange(selection)
+
+        hosting.rootView = AnyView(reader.environment(\.typographyScale, TypographyScale(contentSize: 20, codeSize: 18)))
+        _ = window.measureFrame {}
+
+        #expect(container.gutterView.font.pointSize == 18)
+        #expect(container.textView.font?.pointSize == 18)
+        #expect(container.widestLineWidth > width)
+        #expect(container.textView.selectedRange() == selection)
     }
 
     private func pointInWindow(forLine line: Int, utf16Column: Int, in container: CodeReaderContainerView) throws -> CGPoint {
@@ -419,12 +438,13 @@ struct TaskFilesTests {
     @Test func jumpingIntoAnotherLongFileScrollsToTheMarkedLine() async throws {
         let (window, container) = try hostCodeReader(TaskCodeReader(path: "short.rs", text: "fn main() {}\n", ready: {}))
         defer { window.contentView = nil; window.close() }
-        let hosting = try #require(window.contentView as? NSHostingView<TaskCodeReader>)
+        let hosting = try #require(window.contentView as? NSHostingView<AnyView>)
         let long = (1...3000).map { "let line\($0) = \($0);" }.joined(separator: "\n")
         let visit = FileVisit(line: 2500, showsSource: true, highlight: .lines(2500...2500))
 
         // The new file mounts and scrolls in the same update, before TextKit's own viewport pass.
-        hosting.rootView = TaskCodeReader(path: "long.rs", text: long, location: visit, ready: {})
+        let reader = TaskCodeReader(path: "long.rs", text: long, location: visit, ready: {})
+        hosting.rootView = AnyView(reader.environment(\.typographyScale, TypographyScale()))
         _ = window.measureFrame {}
 
         let clip = container.scrollView.contentView.bounds

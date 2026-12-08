@@ -1,0 +1,28 @@
+{
+  "type": "response",
+  "id": "proof-1",
+  "trace_id": "4b0e1f2a-9c3d-4e5f-8a6b-7c8d9e0f1a2b",
+  "result": {
+    "receipts": [
+      {
+        "command": "cargo test -p loopflow-execution --lib proof::",
+        "outcome": "passed",
+        "duration_ms": 420,
+        "at": "2026-12-08T06:15:00Z",
+        "session_id": "session_00000000000000000000000000000001",
+        "stale_after_edits": true
+      },
+      {
+        "command": "cargo test | tail",
+        "outcome": "unknown",
+        "duration_ms": null,
+        "at": null,
+        "session_id": "session_00000000000000000000000000000001",
+        "stale_after_edits": false
+      }
+    ],
+    "availability": {"kind": "unavailable", "reason": "Session session_02: missing at claude"},
+    "truncated": false
+  },
+  "revisions": null
+}

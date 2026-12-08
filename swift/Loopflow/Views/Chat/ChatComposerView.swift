@@ -6,6 +6,8 @@ struct ChatComposerView: View {
     let actions: SessionChatActions
     let jumpToQuote: (ChatItemKey) -> Void
     var canSend = true
+    var checkpoint: Checkpoint?
+    var checkpointShortcuts = true
 
     @Environment(\.palette) private var palette
     @Environment(\.interfaceDensity) private var density
@@ -34,23 +36,53 @@ struct ChatComposerView: View {
                 }
                 .frame(maxHeight: Spacing.xxxl * 4, alignment: .top)
             }
+            if let notice = model.checkpointNotices.current {
+                HStack {
+                    Text(verbatim: notice.text)
+                    Button("Dismiss", action: model.checkpointNotices.dismiss).buttonStyle(.borderless)
+                }
+                .font(Typography.meta)
+                .foregroundStyle(palette.textSecondary)
+                .padding(.horizontal, Spacing.sm)
+            }
             if isReadOnly {
                 Text("Ended · read-only")
                     .font(Typography.meta)
                     .foregroundStyle(palette.textSecondary)
+            } else if let checkpoint = model.openCheckpoint(checkpoint), let reply = actions.checkpointReply,
+                      !model.isSteeringInstead(of: checkpoint) {
+                ChatCheckpointCard(checkpoint: checkpoint, model: model, connected: canSend && model.lastReadSucceeded,
+                                   shortcuts: checkpointShortcuts && !model.hasReadingOverlay, reply: reply)
             } else {
+                if let held = model.heldCheckpoint {
+                    HeldCheckpointRow(held: held, cancel: model.cancelHeldCheckpoint)
+                }
+                if let comments = actions.reviewComments, !comments.items.isEmpty {
+                    Text(verbatim: ReviewComment.message(comments.items))
+                        .lineLimit(2)
+                        .font(Typography.meta)
+                        .foregroundStyle(palette.textSecondary)
+                        .accessibilityLabel("Goes with your next message")
+                        .padding(.horizontal, Spacing.sm)
+                }
                 if !model.composerDraft.attachments.isEmpty {
                     attachments
                 }
                 HarnessModelSwitchFeedback(model: model)
                     .padding(.horizontal, Spacing.sm)
-                ChatComposerControls(model: model, actions: actions, canSend: canSend, modelSwitcher: modelSwitcher)
+                ChatComposerControls(model: model, actions: actions, canSend: canSend, modelSwitcher: modelSwitcher,
+                                     canReturnToCheckpoint: canReturnToCheckpoint)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, isReadOnly ? Spacing.md : 0)
         .readingColumn(density)
         .onGeometryChange(for: Bool.self) { $0.size.width < 640 } action: { compactSwitcher = $0 }
+    }
+
+    private var canReturnToCheckpoint: Bool {
+        guard actions.checkpointReply != nil, let checkpoint = model.openCheckpoint(checkpoint) else { return false }
+        return model.isSteeringInstead(of: checkpoint)
     }
 
     private var attachments: some View {
@@ -175,6 +207,7 @@ struct ChatComposerCard<Input: View>: View {
     var symbol = "arrow.up"
     var modelSwitcher: HarnessModelSwitcherView?
     var stashShortcut: String?
+    var canReturnToCheckpoint = false
     var showsShellFeedback = false
     @ViewBuilder let input: () -> Input
     @Environment(\.palette) private var palette
@@ -231,6 +264,9 @@ struct ChatComposerCard<Input: View>: View {
 
     private var insertMenu: some View {
         Menu {
+            if canReturnToCheckpoint {
+                Button("Answer Checkpoint") { model.steerInstead(of: nil) }
+            }
             Button("@ File") { insert("@") }
             Button("# Work") { insert("#") }
             Button("$ Skill") { insert("$") }

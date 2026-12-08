@@ -32,6 +32,11 @@ public final class SessionChatModel {
         case failure(String)
     }
 
+    struct HeldCheckpointAnswer {
+        let request: CheckpointReplyRequest
+        let label: String
+    }
+
     /// The host throws this only when it knows the write did not take effect.
     /// A lost or undecodable reply is not a rejection.
     public struct SteerRejected: Error, Sendable {
@@ -53,6 +58,8 @@ public final class SessionChatModel {
         let draft: ChatDraft
         public var body: String { draft.wire }
         public fileprivate(set) var state: State
+        fileprivate var lineNotes: [ReviewComment] = []
+        fileprivate var savedAt: Date?
 
         fileprivate var receipt: ChatSteerReceipt? {
             guard case .saved(let receipt) = state else { return nil }
@@ -71,6 +78,12 @@ public final class SessionChatModel {
     public private(set) var receivedAt: Date?
     public private(set) var awaitingFirstLive: Date?
     @ObservationIgnored private var heldSteer: Steer?
+    let checkpointNotices = NoticeCenter()
+    private(set) var checkpointSending = false
+    private var checkpointAttempt: CheckpointReplyRequest?
+    private var steerInsteadOf: Checkpoint?
+    private var pendingCheckpoint: (answer: HeldCheckpointAnswer, reply: SessionChatActions.CheckpointReply)?
+    var heldCheckpoint: HeldCheckpointAnswer? { pendingCheckpoint?.answer }
     private(set) var confirmedSubmissionID: String?
     var activity: ChatActivity = .grouped {
         didSet { if activity != oldValue { projectTimeline() } }
@@ -177,6 +190,16 @@ public final class SessionChatModel {
     /// Called only for a fresh answer from the Session's route, including an
     /// answer whose provider history is unreadable.
     public func machineAnswered(_ page: SessionTranscriptPage) {
+        if let pending = pendingCheckpoint {
+            cancelHeldCheckpoint()
+            if page.session.isEndedHeadless {
+                checkpointNotices.post(Notice("The Session ended before your held answer was sent."))
+            } else {
+                checkpointAttempt = pending.answer.request
+                checkpointSending = true
+                Task { await sendCheckpoint(pending.answer, held: true, using: pending.reply) }
+            }
+        }
         guard awaitingFirstLive != nil else { return }
         awaitingFirstLive = nil
         guard heldSteer != nil, let heldSubmission else { return }
@@ -187,6 +210,75 @@ public final class SessionChatModel {
         let busy = page.session.isHeadless || page.conversation?.readTurns.last?.state == .running
         let id = heldSubmission.id
         Task { [weak self] in await self?.sendHeld(id, busy: busy) }
+    }
+
+    func openCheckpoint(_ checkpoint: Checkpoint?) -> Checkpoint? {
+        guard acceptsSubmission, let checkpoint, checkpoint.addressee == .person,
+              checkpoint.answer == nil else { return nil }
+        if checkpointAttempt?.runStepId == checkpoint.runStepId,
+           checkpointAttempt?.generation == checkpoint.generation, !checkpointSending {
+            return nil
+        }
+        return checkpoint
+    }
+
+    func isSteeringInstead(of checkpoint: Checkpoint) -> Bool {
+        steerInsteadOf?.runStepId == checkpoint.runStepId && steerInsteadOf?.generation == checkpoint.generation
+    }
+
+    func steerInstead(of checkpoint: Checkpoint?) {
+        steerInsteadOf = checkpoint
+    }
+
+    func cancelHeldCheckpoint() {
+        pendingCheckpoint = nil
+    }
+
+    func answerCheckpoint(_ checkpoint: Checkpoint, option: CheckpointOption, connected: Bool,
+                          using reply: @escaping SessionChatActions.CheckpointReply) async {
+        guard openCheckpoint(checkpoint) != nil, pendingCheckpoint == nil, !checkpointSending,
+              checkpoint.options.contains(option) else { return }
+        checkpointNotices.dismiss()
+        let request = CheckpointReplyRequest(runStepId: checkpoint.runStepId, generation: checkpoint.generation,
+                                             value: option.value)
+        let answer = HeldCheckpointAnswer(request: request, label: option.label)
+        if !connected || awaitingFirstLive != nil {
+            pendingCheckpoint = (answer, reply)
+        } else {
+            checkpointAttempt = request
+            checkpointSending = true
+            await sendCheckpoint(answer, held: false, using: reply)
+        }
+    }
+
+    private func sendCheckpoint(_ answer: HeldCheckpointAnswer, held: Bool,
+                                using reply: SessionChatActions.CheckpointReply) async {
+        defer { checkpointSending = false }
+        let sender = ReplySend()
+        var stale = false
+        let refused = await sender.send(answer.label, notices: checkpointNotices) { requestID in
+            do {
+                return .checkpoint(try await reply(answer.request, requestID))
+            } catch let error as ServerError where held && (error.code == .conflict || error.code == .notFound) {
+                // A live Ready report can omit the Work once a checkpoint is
+                // settled. Only the CAS reading can name a winner.
+                stale = true
+                throw RegistryQueryError("Your held answer was not applied. Generation \(answer.request.generation) is no longer waiting.")
+            }
+        }
+        if case .checkpoint(.alreadyAnswered(let winner)) = sender.receipt,
+           winner.runStepId == answer.request.runStepId, winner.generation == answer.request.generation {
+            let lead = held ? "Your held answer was not applied. " : ""
+            let answerer = switch winner.answeredBy {
+            case .person: "A person"
+            case .session(let id): "Session \(id)"
+            }
+            checkpointNotices.post(Notice("\(lead)\(answerer) settled generation \(winner.generation) from \(winner.answeredFrom)."))
+        } else if case .unconfirmed = sender.receipt {
+            checkpointNotices.post(Notice("Reply unconfirmed · \(answer.label)"))
+        } else if refused && !stale {
+            checkpointAttempt = nil
+        }
     }
 
     private func sendHeld(_ id: String, busy: Bool) async {
@@ -700,9 +792,11 @@ public final class SessionChatModel {
         session?.isEndedHeadless != true && !submissions.contains { $0.state == .submitting || $0.state == .held }
     }
 
-    var canSubmit: Bool {
+    var canSubmit: Bool { canSubmit(including: nil) }
+
+    func canSubmit(including comments: ReviewComments?) -> Bool {
         acceptsSubmission && (awaitingFirstLive != nil || lastReadSucceeded)
-            && composerDraft.hasContent && !isAttachingImage
+            && (composerDraft.hasContent || comments?.items.isEmpty == false) && !isAttachingImage
     }
 
     /// Do not recall an injected request or turn a bounded preview into a draft.
@@ -727,16 +821,30 @@ public final class SessionChatModel {
         return false
     }
 
-    public func submit(delivery: SteerDeliveryMode = .immediate, using steer: @escaping Steer) async {
-        guard canSubmit else { return }
+    public func submit(delivery: SteerDeliveryMode = .immediate, including comments: ReviewComments? = nil,
+                       using steer: @escaping Steer) async {
+        guard canSubmit(including: comments) else { return }
+        var draft = composerDraft
+        let lineNotes = comments?.items.filter { $0.original != nil } ?? []
+        comments?.insert { note in
+            draft.text = ChatDraft.join(draft.text, note)
+            return true
+        }
         imageError = nil
         let hold = awaitingFirstLive != nil
         let submission = Submission(id: UUID().uuidString, delivery: hold || isBusy ? delivery : .immediate,
-                                    draft: composerDraft, state: hold ? .held : .submitting)
+                                    draft: draft, state: hold ? .held : .submitting, lineNotes: lineNotes)
         composerDraft = ChatDraft()
         submissions.append(submission)
         if hold { heldSteer = steer }
         else { await send(submission, using: steer) }
+    }
+
+    var sentLineNotes: [(ReviewComment, Date)] {
+        submissions.flatMap { submission in
+            guard let date = submission.savedAt else { return [(ReviewComment, Date)]() }
+            return submission.lineNotes.map { ($0, date) }
+        }
     }
 
     public func restoreUnconfirmed(id: String, body: String, reason: String, delivery: SteerDeliveryMode = .immediate) {
@@ -787,6 +895,7 @@ public final class SessionChatModel {
         guard let index = submissions.firstIndex(where: { $0.id == requestID }),
               case .unconfirmed = submissions[index].state else { return }
         submissions[index].state = .saved(receipt)
+        submissions[index].savedAt = .now
         delivery?.refresh()
     }
 
@@ -818,6 +927,7 @@ public final class SessionChatModel {
         }
         submissions[index].state = state
         if case .saved = state {
+            submissions[index].savedAt = .now
             confirmedSubmissionID = submission.id
             delivery?.refresh()
         }

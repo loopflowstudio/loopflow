@@ -6,6 +6,7 @@ pub mod answer;
 pub mod facts;
 pub mod live;
 mod page;
+pub mod proof;
 pub mod raw;
 mod session;
 pub mod summary;

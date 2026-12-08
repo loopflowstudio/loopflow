@@ -14,6 +14,7 @@ struct ChatComposerControls: View {
     let actions: SessionChatActions
     let canSend: Bool
     let modelSwitcher: HarnessModelSwitcherView?
+    var canReturnToCheckpoint = false
     @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.appearsActive) private var appearsActive
@@ -33,6 +34,7 @@ struct ChatComposerControls: View {
                              symbol: model.isRunningShell ? "stop.fill" : "arrow.up",
                              modelSwitcher: modelSwitcher,
                              stashShortcut: actions.commands().first { $0.id == "chat-stash" }?.keys,
+                             canReturnToCheckpoint: canReturnToCheckpoint,
                              showsShellFeedback: true) {
                 editor
             }
@@ -88,7 +90,7 @@ struct ChatComposerControls: View {
     private var canSubmit: Bool {
         if model.isRunningShell { return true }
         if let command = model.shellCommand { return !command.isEmpty && actions.runShell != nil }
-        return canSend && model.canSubmit
+        return canSend && model.canSubmit(including: actions.reviewComments)
     }
 
     private func submit(alternate: Bool = false) {
@@ -102,7 +104,7 @@ struct ChatComposerControls: View {
             return
         }
         let delivery = alternate ? busySendMode.alternate : busySendMode
-        Task { await model.submit(delivery: delivery, using: actions.steer) }
+        Task { await model.submit(delivery: delivery, including: actions.reviewComments, using: actions.steer) }
     }
 
     func dropImages(_ providers: [NSItemProvider]) -> Bool {

@@ -848,6 +848,65 @@ fn headless_session_transcript_and_steering_follow_the_recorded_end() {
 }
 
 #[test]
+fn session_turn_diff_endpoints_open_in_task_diff() {
+    use loopflow::lf::commands::read::Read;
+    use loopflow_execution::git::turn_snapshots::{self, Boundary};
+    use loopflow_execution::machine::client::Connection;
+    use loopflow_model::contract::SessionTurnDiff;
+
+    let home = tempfile::tempdir().unwrap();
+    let _env = EnvGuard::with_home(&[], Some(home.path()));
+    std::env::set_var("LF_HOME", home.path().canonicalize().unwrap());
+    let repo = TestRepo::new();
+    let cwd = repo.path().canonicalize().unwrap();
+    repo.create_file("source.txt", "before\n");
+    repo.stage_all();
+    repo.commit("Snapshot base");
+    support::register_task_without_pr(home.path(), &cwd, "main", &repo.head_sha());
+    let store = loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();
+    let session = store.test_session(
+        "session_checkout_diffs",
+        &loopflow_storage::session_record::new_artifact_key(),
+    );
+    store.relocate_session(session.id.as_str(), &cwd).unwrap();
+    turn_snapshots::record(&store, &cwd, session.id.clone(), Boundary::Start, None);
+    repo.create_file("source.txt", "after\n");
+    repo.create_file("new.txt", "new\n");
+    turn_snapshots::record(&store, &cwd, session.id.clone(), Boundary::End, None);
+    drop(store);
+
+    let _server = Server::start(&cwd, home.path());
+    let mut client = Connection::open().unwrap();
+    client
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let request = Read::SessionTurnDiffs {
+        session: session.id,
+        work: Some("INF-123".into()),
+        machine: None,
+    };
+    let diffs: Vec<SessionTurnDiff> =
+        serde_json::from_value(client.query(&request).unwrap().result).unwrap();
+    let [diff] = diffs.as_slice() else {
+        panic!("expected one diff: {diffs:?}")
+    };
+    assert_eq!((diff.files, diff.added, diff.removed), (2, 2, 1));
+    let patch = client
+        .query(&Read::TaskDiff {
+            base: diff.before_oid.clone().unwrap(),
+            head: diff.after_oid.clone(),
+            issue: "INF-123".into(),
+            path: None,
+            draft: None,
+        })
+        .unwrap()
+        .result;
+    let body = patch["patch"].as_str().unwrap();
+    assert!(body.contains("-before\n+after\n"));
+    assert!(body.contains("+++ b/new.txt\n"));
+}
+
+#[test]
 fn session_live_tail_tracks_canonical_flushes_on_either_side_of_a_repaint() {
     use std::io::{Read as _, Write};
 
@@ -2639,7 +2698,7 @@ fn server_operations_match_their_lf_commands() {
         | Read::PlanList { .. }
         | Read::RepoTracker { .. }
         | Read::MemoryList { .. }
-        | Read::WorkResolve { .. }
+        | Read::WorkLink { .. }
         | Read::RepoPath { .. }
         | Read::SessionRetention
         | Read::MachineDoctor
@@ -2687,11 +2746,13 @@ fn server_operations_match_their_lf_commands() {
                     issue: "INF-123".into(),
                     path: "edit.txt".into(),
                     at: None,
+                    max_bytes: None,
                 },
                 Read::TaskFile {
                     issue: "INF-123".into(),
                     path: "edit.txt".into(),
                     at: Some("parent".into()),
+                    max_bytes: Some(2),
                 },
                 Read::TaskSymbols {
                     issue: "INF-123".into(),
@@ -2801,9 +2862,9 @@ fn server_operations_match_their_lf_commands() {
                 Read::RepoTracker {
                     directory: repo.path().to_owned(),
                 },
-                Read::WorkResolve {
+                Read::WorkLink {
                     directory: "/".into(),
-                    url: format!("loopflow://{folder}/task/INF-123"),
+                    url: format!("loopflow://{folder}/task/INF-123?path=edit.txt&line=1"),
                 },
                 Read::RepoPath {
                     id: serde_json::from_value(repository["id"].clone()).unwrap(),
@@ -2862,9 +2923,10 @@ fn server_operations_match_their_lf_commands() {
         ),
         Read::SteerGet { .. } => unreachable!("steer.get is exercised over the wire"),
         Read::UsageReport { .. } => unreachable!("the Work sync fixture reads usage over the wire"),
-        Read::SessionContinuity { .. } | Read::SessionLiveTail { .. } => {
+        Read::SessionContinuity { .. } | Read::SessionLiveTail { .. } | Read::SessionTurnDiffs { .. } => {
             unreachable!("ephemeral Session state is exercised over the wire")
         }
+        Read::WorkProof { .. } => unreachable!("proof receipts are read from the checkout over the wire"),
         Read::HarnessCatalog { .. } => unreachable!("the Machine fixture reads the catalog over the wire"),
         Read::WaveList | Read::WavePlan { .. } | Read::WaveGraph { .. } => {
             unreachable!("Desktop-only reads are exercised over the wire below")
@@ -2959,6 +3021,7 @@ fn server_operations_match_their_lf_commands() {
             issue: "INF-123".into(),
             path: "edit.txt".into(),
             at: None,
+            max_bytes: None,
         }
         .read()
         .unwrap();
@@ -3036,6 +3099,8 @@ fn server_operations_match_their_lf_commands() {
         // Opening answers from work_local; sqlite::work_local pins it.
         | Write::WorkOpen { .. }
         | Write::SessionRename { .. }
+        // Forking a turn files a Work with fresh IDs; turn_fork's own test covers its checkout.
+        | Write::SessionTurnFork { .. }
         | Write::SessionBind { .. }
         // program_status_cli_observes_available_without_completing_work drives its spelling.
         | Write::SessionStatus { .. }
@@ -4124,6 +4189,7 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
         | Write::WavePlanReteam { .. }
         | Write::SteerRetract { .. }
         | Write::CheckpointReply { .. }
+        | Write::SessionTurnFork { .. }
         | Write::WorkOpen { .. } => unreachable!("Desktop-only write"),
         Write::GraphCustomize { directory, name } => (
             path(directory),

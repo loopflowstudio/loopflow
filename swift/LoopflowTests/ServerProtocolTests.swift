@@ -115,6 +115,67 @@ struct ServerProtocolTests {
         #expect(try result.decode(SessionLiveTail.self) == active)
     }
 
+    @Test func sessionTurnDiffRequestsAndAnswersMatchTheWire() throws {
+        let read = ServedRead.sessionTurnDiffs(
+            session: "session_00000000000000000000000000000001",
+            task: "LOO-12",
+            machine: "home_00000000000000000000000000000001"
+        )
+        #expect(try encoded(.request(id: "turn-diffs-1", operation: .read(read), select: nil, requestID: nil))
+            == value("session_turn_diffs"))
+        guard case .response(let id, _, let result, _) = try message("session_turn_diffs_answer") else {
+            Issue.record("Missing turn diff response")
+            return
+        }
+        let intervals = try result.decode([SessionTurnDiff].self)
+        #expect(id == "turn-diffs-1")
+        #expect(intervals.first?.turn?.recordLocator == "line:18")
+        #expect(intervals.last?.afterOID == nil)
+        #expect(intervals.last?.missedReason == "An untracked file exceeds 2 MiB")
+        #expect(try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(intervals))
+                == value("session_turn_diffs_answer")["result"])
+    }
+
+    @Test func sessionTurnForkRequestAndAnswerMatchTheWire() throws {
+        let write = ServedWrite.sessionTurnFork(
+            directory: "/repo", session: "session_00000000000000000000000000000001",
+            afterOID: "9876543210987654321098765432109876543210")
+        #expect(write.argv == nil)
+        #expect(try encoded(.request(id: "turn-fork-1", operation: .command(write), select: nil, requestID: nil))
+            == value("session_turn_fork"))
+        guard case .response(let id, _, let result, _) = try message("session_turn_forked") else {
+            Issue.record("Missing turn fork response")
+            return
+        }
+        let fork = try result.decode(TurnFork.self)
+        #expect(id == "turn-fork-1")
+        #expect(fork.identifier == "LOO-13")
+        #expect(try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(fork))
+            == value("session_turn_forked")["result"])
+    }
+
+    @Test func cappedTaskFileRequestMatchesTheWire() throws {
+        let read = ServedRead.taskFile(issue: "FIX-1", path: ".lf/scratch/explore.html", at: nil, maxBytes: 262_144)
+        #expect(try encoded(.request(id: "inline-page-1", operation: .read(read), select: nil, requestID: nil))
+                == value("task_file_capped"))
+    }
+
+    @Test func workProofRequestsAndPartialReceiptsMatchTheWire() throws {
+        let read = ServedRead.workProof(work: "LOO-12")
+        #expect(try encoded(.request(id: "proof-1", operation: .read(read), select: nil, requestID: nil))
+                == value("work_proof"))
+        guard case .response("proof-1", _, let result, _) = try message("work_proof_answer") else {
+            Issue.record("Missing proof response")
+            return
+        }
+        let proof = try result.decode(WorkProof.self)
+        #expect(proof.availability == .unavailable(reason: "Session session_02: missing at claude"))
+        #expect(proof.receipts.map(\.outcome) == [.passed, .unknown])
+        #expect(proof.receipts.map(\.staleAfterEdits) == [true, false])
+        #expect(try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(proof))
+                == value("work_proof_answer")["result"])
+    }
+
     @Test func sessionContinuityRequestsAndAnswersMatchTheWire() throws {
         let session = "session_00000000000000000000000000000001"
         let mac = ContinuitySeat(id: "seat_mac_1", device: "Mac")

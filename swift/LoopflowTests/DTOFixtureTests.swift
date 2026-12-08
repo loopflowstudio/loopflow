@@ -239,6 +239,8 @@ struct DTOFixtureTests {
         #expect(links[0].route.host == nil)
         #expect(links[1].target.kind == .wave)
         #expect(links[1].route.host == .terminal)
+        #expect(links[1].target.path == "src/example.rs")
+        #expect(links[1].target.line == 42)
         #expect(try JSONDecoder().decode([WorkLink].self, from: JSONEncoder().encode(links)) == links)
         var wire = try #require(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
         wire[0].removeValue(forKey: "fallback_argv")
@@ -247,6 +249,15 @@ struct DTOFixtureTests {
         }
         #expect(throws: DecodingError.self) {
             try JSONDecoder().decode(WorkLink.Route.self, from: Data(#"{"reason":"missing host"}"#.utf8))
+        }
+        for key in ["path", "line"] {
+            var incomplete = try #require(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+            var target = try #require(incomplete[0]["target"] as? [String: Any])
+            target.removeValue(forKey: key)
+            incomplete[0]["target"] = target
+            #expect(throws: DecodingError.self) {
+                try JSONDecoder().decode([WorkLink].self, from: JSONSerialization.data(withJSONObject: incomplete))
+            }
         }
     }
 

@@ -49,6 +49,7 @@ pub(super) fn normalize<'a>(rows: impl Iterator<Item = Row<'a>>, mut turns: Turn
                             block["is_error"].as_bool() == Some(true),
                             text_of(&block["content"]),
                             ToolTiming::Rows,
+                            row["toolUseResult"]["exitCode"].as_i64(),
                         );
                     }
                 }

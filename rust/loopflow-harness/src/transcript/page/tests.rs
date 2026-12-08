@@ -65,6 +65,99 @@ fn entry(id: &str, parent: Option<&str>, message: Value) -> Value {
 }
 
 #[test]
+fn verification_tools_keep_only_provider_exit_evidence() {
+    let cases = [
+        (
+            HarnessKind::Claude,
+            vec![
+                json!({"type":"user","userType":"external","uuid":"u","message":{"content":"go"}}),
+                json!({"type":"assistant","uuid":"a","message":{"content":[{"type":"tool_use","id":"call","name":"Bash","input":{"command":"cargo test"}}]}}),
+                json!({"type":"user","uuid":"r","message":{"content":[{"type":"tool_result","tool_use_id":"call","content":"Exit code: 0\nOutput:\ndone"}]}}),
+            ],
+            None,
+        ),
+        (
+            HarnessKind::Codex,
+            vec![
+                json!({"type":"event_msg","payload":{"type":"task_started","turn_id":"t"}}),
+                json!({"type":"response_item","payload":{"type":"function_call","call_id":"call","name":"exec_command","arguments":"{\"cmd\":\"cargo test\"}"}}),
+                json!({"type":"response_item","payload":{"type":"function_call_output","call_id":"call",
+                "output":"Chunk ID: d42\nWall time: 0.1 seconds\nProcess exited with code 0\nFinal output:\nExit code: 7"}}),
+            ],
+            Some(0),
+        ),
+        (
+            HarnessKind::Antigravity,
+            vec![
+                json!({"type":"USER_INPUT","step_index":1,"content":"go"}),
+                json!({"type":"PLANNER_RESPONSE","step_index":2,"tool_calls":[{"name":"run_command","args":{"CommandLine":"cargo test"}}]}),
+                json!({"type":"GENERIC","step_index":3,"status":"DONE","content":"Command exited with code 101.\n\nCommand output:\nfailed"}),
+            ],
+            Some(101),
+        ),
+        (
+            HarnessKind::Pi,
+            vec![
+                entry("u", None, json!({"role":"user","content":"go"})),
+                entry(
+                    "a",
+                    Some("u"),
+                    json!({"role":"assistant","stopReason":"toolUse",
+                "content":[{"type":"toolCall","id":"call","name":"bash","arguments":{"command":"cargo test"}}]}),
+                ),
+                entry(
+                    "r",
+                    Some("a"),
+                    json!({"role":"toolResult","toolCallId":"call","isError":true,"content":"Tool denied"}),
+                ),
+            ],
+            None,
+        ),
+    ];
+    let dir = tempdir().unwrap();
+    let assert_exit = |harness, source: &Source, expected| {
+        let page = page(harness, source, PAGE_ITEMS, None);
+        let tool = items(&page).find_map(|item| match &item.content {
+            TranscriptItemContent::Tool {
+                effect: TranscriptToolEffect::Runs,
+                exit_code,
+                ..
+            } => Some(*exit_code),
+            _ => None,
+        });
+        assert_eq!(tool, Some(expected), "{harness:?}");
+    };
+    for (harness, rows, expected) in cases {
+        let file = dir.path().join(format!("{harness:?}.jsonl"));
+        append(&file, rows);
+        assert_exit(harness, &Source::File(file), expected);
+    }
+    let store = dir.path().join("opencode.db");
+    let db = opencode_store(&store);
+    opencode_message(&db, 0, "user", json!({"text":"go","time":{"created":1000}}));
+    opencode_message(
+        &db,
+        1,
+        "assistant",
+        json!({
+            "time":{"created":1000}, "finish":"tool-calls", "content":[
+                {"type":"tool","id":"call","name":"bash","state":{
+                    "input":{"command":"cargo test"},"status":"completed","output":"done".repeat(160_000),
+                    "metadata":{"metadata":{"exit":4}}}}
+            ]
+        }),
+    );
+    assert_exit(
+        HarnessKind::OpenCode,
+        &Source::OpenCode {
+            store,
+            id: "session".into(),
+        },
+        Some(4),
+    );
+}
+
+#[test]
 fn jsonl_readers_keep_tool_keys_when_outputs_arrive_and_page_multiple_parts() {
     let output = "🦊€\t".repeat(20_000);
     let cases = [

@@ -429,7 +429,13 @@ const FIELDS: &str = "
                                        'ran', CAST(data->>'$.time.ran' AS INTEGER),
                                        'completed', CAST(data->>'$.time.completed' AS INTEGER)),
                    'state_time', json_object('start', CAST(data->>'$.state.time.start' AS INTEGER),
-                                             'end', CAST(data->>'$.state.time.end' AS INTEGER))
+                                             'end', CAST(data->>'$.state.time.end' AS INTEGER)),
+                   'exit', CASE
+                       WHEN json_type(data, '$.state.metadata.metadata.exit')='integer'
+                           THEN data->>'$.state.metadata.metadata.exit'
+                       WHEN json_type(data, '$.state.metadata.exit')='integer'
+                           THEN data->>'$.state.metadata.exit'
+                   END
                ) AS timing,
                CASE WHEN ?7=0 AND data->>'$.type'='tool'
                               AND json_type(data,'$.state.input')='object' THEN (
@@ -602,7 +608,8 @@ impl Store<'_> {
                 "time": timing["time"],
                 "state": {"status": part.status, "input": preview(part.input, Field::Input),
                           "subject_input": subject_input,
-                          "output": output, "error": error, "time": timing["state_time"]}
+                          "output": output, "error": error, "time": timing["state_time"],
+                          "metadata": {"exit": timing["exit"]}}
             }));
         }
         if message.kind == "assistant" {

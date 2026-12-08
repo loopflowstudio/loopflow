@@ -1,0 +1,94 @@
+import Foundation
+import Testing
+@testable import Loopflow
+
+@MainActor
+struct ChatPageCardTests {
+    let path = ".lf/scratch/explore.html"
+
+    @Test func cardAndWebViewShareStateAndSendOneNote() async throws {
+        let page = try #require(ReviewPage.read(snapshot(stamp)))
+        let comments = ReviewComments()
+        let bridge = ReviewPageBridge(comments: comments, path: path)
+        let choice = try #require(page.controls.first)
+
+        comments.select(["draft  B"], for: choice, on: page)
+        let restored = try #require(bridge.reply(to: ["type": "ready", "build_id": "build-1"]) as? [String: Any])
+        let choices = try #require(restored["choices"] as? [String: [String: String]])
+        #expect(choices["design"] == ["value": "draft  B", "label": "Design"])
+        #expect(ReviewComment.message(comments.items) == "`\(path)` § Design: draft B ")
+
+        _ = bridge.reply(to: [
+            "type": "sync", "build_id": "build-1",
+            "state": ["choices": ["design": ["value": "draft-A", "label": "Design"]],
+                      "notes": [["text": "Keep this margin"]],
+                      "receipts": [["kind": "task.create", "summary": "LOO-1"]]],
+            "items": ["`\(path)` § Intro Keep this margin", "`\(path)` § Design: draft-A"],
+        ])
+        let state = try #require(comments.savedPageState(path: path))
+        #expect(choice.selected(in: state) == ["draft-A"])
+
+        comments.select(["draft  B"], for: choice, on: page)
+        let model = SessionChatModel()
+        model.apply(.available(ChatTranscript(source: .read)))
+        model.draft = "Use this direction."
+        var sent: String?
+        await model.submit(including: comments) { body, _, _ in
+            sent = body
+            throw URLError(.networkConnectionLost)
+        }
+        let message = try #require(sent)
+        #expect(message.hasPrefix("Use this direction.\n\n"))
+        #expect(message.contains("Keep this margin"))
+        #expect(message.contains("Design: draft B"))
+        #expect(message.contains("already ran: task.create → LOO-1"))
+        #expect(comments.items.isEmpty)
+        #expect(comments.savedPageState(path: path)?["choices"] == .null)
+        #expect(comments.savedPageState(path: path)?["receipts"] != .null)
+    }
+
+    @Test func previousPageBuildsAndOversizePagesDoNotCreateControls() {
+        #expect(ReviewPage.read(snapshot(#"{"path":".lf/scratch/explore.html","build_id":"old"}"#)) == nil)
+        #expect(ReviewPage.read(snapshot(stamp, size: 256 * 1024 + 1)) == nil)
+        #expect(ReviewPage.read(snapshot(stamp.replacingOccurrences(of: "explore.html", with: "elsewhere.html"))) == nil)
+    }
+
+    @Test func showsNewestPageReferenceInEssentialActivity() throws {
+        let conversation = ChatConversation(harness: "codex", agentSessionID: "agent")
+        let a = command(1, "lf page build './.lf/scratch/explore.page.html' --base parent")
+        let b = command(2, "lf page open \(path) --host desktop")
+        let c = command(3, "lf page open .lf/scratch/../other.html")
+        let d = command(4, "lf page open \(path) && echo done")
+        #expect(ReviewPage.path(in: a) == path)
+        #expect(ReviewPage.path(in: b) == path)
+        #expect(ReviewPage.path(in: c) == nil)
+        #expect(ReviewPage.path(in: d) == nil)
+        let timeline = ChatTimelineProjection(turns: [
+            .init(key: nil, conversation: conversation, state: .ended, items: [a]),
+            .init(key: nil, conversation: conversation, state: .ended, items: [b, c, d]),
+        ], activity: .essential)
+        #expect(timeline.reviewPages == [.item(b.key): [path]])
+    }
+
+    private func command(_ index: UInt64, _ text: String) -> ChatItem {
+        ChatItem(key: .init(sourceGen: "agent", recordLocator: String(index), partOrdinal: 0), content: .tool(name: "exec", effect: .runs, status: .completed,
+            subject: .init(kind: .command, text: text), input: nil, output: nil, duration: nil))
+    }
+
+    private func snapshot(_ stamp: String, size: UInt64? = nil) -> TaskFileSnapshot {
+        let html = ReviewPageBridge.stamp + stamp + "</script>"
+        return TaskFileSnapshot(recoveries: [], issueIdentifier: "LOO-1", taskId: "work", path: path, content: html,
+            data: nil, state: .text, revision: "revision", readOnlyReason: nil, sizeBytes: size ?? UInt64(html.utf8.count))
+    }
+
+    private var stamp: String {
+        """
+        {"path":"\(path)","build_id":"build-1","controls":[
+          {"kind":"choice","id":"design","label":"Design","reference":"`\(path)` § Design: ","options":[
+            {"value":"draft-A","label":"Draft A","reply":"draft-A"},
+            {"value":"draft  B","label":"Draft B","reply":"draft B"}
+          ]}
+        ]}
+        """
+    }
+}

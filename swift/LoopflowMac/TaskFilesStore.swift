@@ -248,7 +248,7 @@ final class TaskFilesStore {
     let workingTree: ComparisonReading
     let diffReview: DiffReviewState
     var workingChanges: TaskChangesSnapshot? { workingTree.changes }
-    let comments = ReviewComments()
+    let comments: ReviewComments
 
     var documents: [String: TaskFileDocument] { browser.documents }
     private(set) var error: String?
@@ -628,7 +628,9 @@ final class TaskFilesStore {
     }
 
     init(issue: String, cwd: String, machine: String? = nil, machineLabel: String? = nil,
-         localMachineID: String? = nil, query: RegistryQuery = RegistryQueryLocal.shared) {
+         localMachineID: String? = nil, query: RegistryQuery = RegistryQueryLocal.shared,
+         comments: ReviewComments = ReviewComments()) {
+        self.comments = comments
         workingTree = ComparisonReading(issue: issue, query: query, comparison: .workingTree(base: "parent"))
         diffReview = DiffReviewState(cwd: cwd, machine: machine, workingTree: workingTree, browser: browser, pullRequest: pullRequest, comments: comments)
         tree = CheckoutTree(issue: issue, query: query)
@@ -671,7 +673,7 @@ final class TaskFilesStore {
             guard let self, let document else { return }
             if anchoredVersion != document.editVersion {
                 anchoredVersion = document.editVersion
-                self.comments.reconcile(document)
+                self.comments.reconcile(path: document.path, text: document.text)
             }
             self.scheduleSave(document)
         }

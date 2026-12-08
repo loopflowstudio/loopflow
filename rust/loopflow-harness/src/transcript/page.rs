@@ -16,7 +16,7 @@ use loopflow_model::chat::types::ConversationItem;
 use loopflow_model::contract::{
     ProviderTimestamp, TokenUsage, TranscriptItem, TranscriptItemChunk, TranscriptItemContent,
     TranscriptItemKey, TranscriptRequestSource, TranscriptText, TranscriptTurn,
-    TranscriptTurnState, TranscriptWindow,
+    TranscriptTurnProvenance, TranscriptTurnState, TranscriptWindow,
 };
 
 use super::{
@@ -332,6 +332,7 @@ fn render_item(
                     .map(|(value, at)| text(value, at, Field::Output)),
                 effect: item.effect,
                 duration_ms: item.duration_ms,
+                exit_code: item.exit_code,
             },
         ),
         None => (
@@ -387,7 +388,8 @@ fn render_turn<'a>(
         }),
         key,
         id: turn.id.as_deref().map(label),
-        continuation: turn.continuation,
+        provenance: (includes_start && turn.continuation)
+            .then_some(TranscriptTurnProvenance::Continued {}),
         items: items
             .map(|item| render_item(source, item, preview, lengths))
             .collect::<Result<_>>()?,

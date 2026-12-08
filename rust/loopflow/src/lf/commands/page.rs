@@ -11,6 +11,7 @@ use crate::server::wire::{Operation, PageUrl, ServerOperation};
 
 mod build;
 mod components;
+mod controls;
 mod diff;
 mod html;
 mod map;

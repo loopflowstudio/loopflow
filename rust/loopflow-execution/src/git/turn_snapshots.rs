@@ -329,7 +329,15 @@ fn source_tree(
 
     let mut tracked = vec!["add", "-u", "--", "."];
     tracked.extend(NON_SOURCE_PATHSPECS);
-    git(&tracked, Some(&index))?;
+    if let Err(error) = git(&tracked, Some(&index)) {
+        // Git rejects an explicit pathspec for add -u when no source paths are indexed.
+        let mut indexed = vec!["ls-files", "--cached", "-z", "--", "."];
+        indexed.extend(NON_SOURCE_PATHSPECS);
+        match git(&indexed, Some(&index)) {
+            Ok(paths) if paths.is_empty() => {}
+            _ => return Err(error),
+        }
+    }
     if !extra.is_empty() {
         // NUL keeps newline-containing and non-UTF-8 filenames intact.
         let list = scratch.path().join("additions");
@@ -820,6 +828,48 @@ mod tests {
         assert!(patch.contains("-before\n+after\n"));
         assert!(patch.contains("+new source\n"));
         assert!(!patch.contains(".lf/"));
+    }
+
+    #[test]
+    fn snapshot_of_empty_head_captures_new_source() {
+        let repo = tempfile::tempdir().unwrap();
+        let cwd = repo.path();
+        git_mutation(cwd, &["init", "-q"]).unwrap();
+        git_mutation(
+            cwd,
+            &[
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.test",
+                "commit",
+                "--allow-empty",
+                "--no-gpg-sign",
+                "--no-verify",
+                "-qm",
+                "empty",
+            ],
+        )
+        .unwrap();
+        let session = LfSessionId::from("session_empty_head");
+        let misses = cwd.join("unused.git");
+        capture(cwd, &misses, session.clone(), Boundary::Start, None).unwrap();
+        fs::write(cwd.join("new.txt"), "new source\n").unwrap();
+        capture(cwd, &misses, session.clone(), Boundary::End, None).unwrap();
+
+        let mut captures = captures(cwd, &session, OffsetDateTime::now_utc()).unwrap();
+        assert_eq!(captures.len(), 2);
+        assert!(captures
+            .iter()
+            .all(|entry| entry.record.missed_reason.is_none()));
+        captures.reverse();
+        let intervals = intervals(Some(cwd), &captures).unwrap();
+        assert_eq!(intervals.len(), 1);
+        assert_eq!(intervals[0].diff.files, 1);
+        assert_eq!(intervals[0].diff.added, 1);
+        assert!(git_stdout(cwd, &["ls-files", "--cached"])
+            .unwrap()
+            .is_empty());
     }
 
     #[test]

@@ -8,6 +8,7 @@ mod session_continuity;
 mod session_live_tail;
 mod session_switch;
 mod session_transcript;
+mod session_turn_diffs;
 mod system;
 mod time;
 mod usage;
@@ -37,6 +38,7 @@ pub use session_transcript::{
     TranscriptToolEffect, TranscriptToolSubject, TranscriptToolSubjectKind, TranscriptTurn,
     TranscriptTurnFact, TranscriptTurnState, TranscriptWindow,
 };
+pub use session_turn_diffs::SessionTurnDiff;
 pub use system::{
     ConfigExplain, ConfigLayer, ConfigLayerSource, ConfigValue, MachineReading,
     MachineReadingValue, SyncChannelStatus, SyncScope, SyncStatus,

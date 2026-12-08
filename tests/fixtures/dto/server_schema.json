@@ -8336,6 +8336,78 @@
         },
         {
           "additionalProperties": false,
+          "description": "Checkout changes observed between the Session's turn boundaries.",
+          "examples": [
+            {
+              "kind": "session.turn_diffs",
+              "machine": "home_00000000000000000000000000000001",
+              "session": "session_00000000000000000000000000000001",
+              "work": "LOO-12"
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "session.turn_diffs",
+              "type": "string"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "session": {
+              "$ref": "#/$defs/LfSessionId"
+            },
+            "work": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "session",
+            "work",
+            "machine"
+          ],
+          "type": "object",
+          "x-result": {
+            "items": {
+              "$ref": "#/$defs/SessionTurnDiff"
+            },
+            "type": "array"
+          },
+          "x-result-example": [
+            {
+              "added": 18,
+              "after_oid": "9876543210987654321098765432109876543210",
+              "before_oid": "0123456789012345678901234567890123456789",
+              "files": 3,
+              "missed_reason": null,
+              "recorded_at": 1796710000,
+              "removed": 2,
+              "turn": {
+                "part_ordinal": 0,
+                "record_locator": "line:18",
+                "source_gen": "gen_1"
+              }
+            },
+            {
+              "added": 0,
+              "after_oid": null,
+              "before_oid": "9876543210987654321098765432109876543210",
+              "files": 0,
+              "missed_reason": "An untracked file exceeds 2 MiB",
+              "recorded_at": 1796710400,
+              "removed": 0,
+              "turn": null
+            }
+          ]
+        },
+        {
+          "additionalProperties": false,
           "description": "The held draft's metadata and last reading handoff. Never draft text.",
           "examples": [
             {
@@ -15472,6 +15544,69 @@
         "ended_at",
         "model",
         "usage"
+      ],
+      "type": "object"
+    },
+    "SessionTurnDiff": {
+      "additionalProperties": false,
+      "properties": {
+        "added": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "after_oid": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "before_oid": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "files": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "missed_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "recorded_at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "removed": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "turn": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TranscriptItemKey"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "before_oid",
+        "after_oid",
+        "recorded_at",
+        "files",
+        "added",
+        "removed",
+        "missed_reason",
+        "turn"
       ],
       "type": "object"
     },

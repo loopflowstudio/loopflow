@@ -848,6 +848,65 @@ fn headless_session_transcript_and_steering_follow_the_recorded_end() {
 }
 
 #[test]
+fn session_turn_diff_endpoints_open_in_task_diff() {
+    use loopflow::lf::commands::read::Read;
+    use loopflow_execution::git::turn_snapshots::{self, Boundary};
+    use loopflow_execution::machine::client::Connection;
+    use loopflow_model::contract::SessionTurnDiff;
+
+    let home = tempfile::tempdir().unwrap();
+    let _env = EnvGuard::with_home(&[], Some(home.path()));
+    std::env::set_var("LF_HOME", home.path().canonicalize().unwrap());
+    let repo = TestRepo::new();
+    let cwd = repo.path().canonicalize().unwrap();
+    repo.create_file("source.txt", "before\n");
+    repo.stage_all();
+    repo.commit("Snapshot base");
+    support::register_task_without_pr(home.path(), &cwd, "main", &repo.head_sha());
+    let store = loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();
+    let session = store.test_session(
+        "session_checkout_diffs",
+        &loopflow_storage::session_record::new_artifact_key(),
+    );
+    store.relocate_session(session.id.as_str(), &cwd).unwrap();
+    turn_snapshots::record(&store, &cwd, session.id.clone(), Boundary::Start, None);
+    repo.create_file("source.txt", "after\n");
+    repo.create_file("new.txt", "new\n");
+    turn_snapshots::record(&store, &cwd, session.id.clone(), Boundary::End, None);
+    drop(store);
+
+    let _server = Server::start(&cwd, home.path());
+    let mut client = Connection::open().unwrap();
+    client
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let request = Read::SessionTurnDiffs {
+        session: session.id,
+        work: Some("INF-123".into()),
+        machine: None,
+    };
+    let diffs: Vec<SessionTurnDiff> =
+        serde_json::from_value(client.query(&request).unwrap().result).unwrap();
+    let [diff] = diffs.as_slice() else {
+        panic!("expected one diff: {diffs:?}")
+    };
+    assert_eq!((diff.files, diff.added, diff.removed), (2, 2, 1));
+    let patch = client
+        .query(&Read::TaskDiff {
+            base: diff.before_oid.clone().unwrap(),
+            head: diff.after_oid.clone(),
+            issue: "INF-123".into(),
+            path: None,
+            draft: None,
+        })
+        .unwrap()
+        .result;
+    let body = patch["patch"].as_str().unwrap();
+    assert!(body.contains("-before\n+after\n"));
+    assert!(body.contains("+++ b/new.txt\n"));
+}
+
+#[test]
 fn session_live_tail_tracks_canonical_flushes_on_either_side_of_a_repaint() {
     use std::io::{Read as _, Write};
 
@@ -2862,7 +2921,7 @@ fn server_operations_match_their_lf_commands() {
         ),
         Read::SteerGet { .. } => unreachable!("steer.get is exercised over the wire"),
         Read::UsageReport { .. } => unreachable!("the Work sync fixture reads usage over the wire"),
-        Read::SessionContinuity { .. } | Read::SessionLiveTail { .. } => {
+        Read::SessionContinuity { .. } | Read::SessionLiveTail { .. } | Read::SessionTurnDiffs { .. } => {
             unreachable!("ephemeral Session state is exercised over the wire")
         }
         Read::HarnessCatalog { .. } => unreachable!("the Machine fixture reads the catalog over the wire"),

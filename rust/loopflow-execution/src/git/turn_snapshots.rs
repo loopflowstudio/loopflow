@@ -1,0 +1,962 @@
+//! Local Git refs retain a bounded window of turn-boundary checkout observations.
+
+use std::fs;
+use std::io::{Seek, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+use anyhow::{bail, ensure, Context, Result};
+use loopflow_model::contract::{
+    SessionTurnDiff, TranscriptContent, TranscriptItemKey, TranscriptTurn, UnixSeconds,
+};
+use loopflow_model::id::LfSessionId;
+use loopflow_storage::sqlite::SqliteStore;
+use serde::{Deserialize, Serialize};
+use time::{format_description::well_known::Rfc3339, OffsetDateTime};
+
+use super::{git_command, run_git, successful_output, NON_SOURCE_PATHSPECS};
+
+const PREFIX: &str = "refs/lf/turns/";
+const RETAIN: usize = 64;
+const DAYS: i64 = 14;
+const MAX_UNTRACKED: usize = 500;
+const MAX_FILE: u64 = 2 * 1024 * 1024;
+const MAX_TOTAL: u64 = 16 * 1024 * 1024;
+const GIT_OUTPUT_BYTES: u64 = 4 * 1024 * 1024;
+const READ_BYTES: usize = 32 * 1024;
+const TRANSCRIPT_PAGES: usize = 8;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum Boundary {
+    Start,
+    End,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct TurnSnapshotRecord {
+    version: u8,
+    session_id: LfSessionId,
+    boundary: Boundary,
+    recorded_at: UnixSeconds,
+    head_oid: Option<String>,
+    turn_id: Option<String>,
+    missed_reason: Option<String>,
+}
+
+#[derive(Debug)]
+struct Capture {
+    sequence: i128,
+    oid: String,
+    record: TurnSnapshotRecord,
+}
+
+impl Capture {
+    fn tree(&self) -> Option<String> {
+        self.record
+            .missed_reason
+            .is_none()
+            .then(|| self.oid.clone())
+    }
+}
+
+fn prefix(session: &LfSessionId) -> String {
+    // Encode legacy IDs that cannot be a single Git ref component.
+    let id = session.as_str();
+    if id
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
+    {
+        format!("{PREFIX}{id}/")
+    } else {
+        use sha2::{Digest, Sha256};
+        format!("{PREFIX}legacy.{:x}/", Sha256::digest(id.as_bytes()))
+    }
+}
+
+fn misses_repo(home: &Path) -> PathBuf {
+    home.join("turn-snapshot-misses.git")
+}
+
+/// Failure is display evidence and cannot interrupt a provider turn.
+pub fn record(
+    store: &SqliteStore,
+    cwd: &Path,
+    session: LfSessionId,
+    boundary: Boundary,
+    turn_id: Option<&str>,
+) {
+    let result = store
+        .home_dir()
+        .map_err(anyhow::Error::from)
+        .and_then(|home| capture(cwd, &misses_repo(&home), session.clone(), boundary, turn_id));
+    if let Err(error) = result {
+        tracing::warn!(%error, %session, "could not record checkout snapshot");
+    }
+}
+
+fn capture(
+    cwd: &Path,
+    misses: &Path,
+    session: LfSessionId,
+    boundary: Boundary,
+    turn_id: Option<&str>,
+) -> Result<()> {
+    let at = OffsetDateTime::now_utc();
+    let started = Instant::now();
+    let publish_by = started + Duration::from_millis(1550);
+    let mut record = TurnSnapshotRecord {
+        version: 1,
+        session_id: session,
+        boundary,
+        recorded_at: UnixSeconds(at.unix_timestamp()),
+        head_oid: None,
+        turn_id: turn_id.map(str::to_owned),
+        missed_reason: None,
+    };
+    let root = super::worktree_root(cwd).ok();
+    let repo = if let Some(root) = &root {
+        root.as_path()
+    } else {
+        record.missed_reason = Some(if cwd.is_dir() {
+            "Working directory has no Git checkout".into()
+        } else {
+            "Working directory is missing".into()
+        });
+        if !misses.join("HEAD").exists() {
+            let parent = misses
+                .parent()
+                .context("missing snapshot repository parent")?;
+            fs::create_dir_all(parent)?;
+            let args = ["init", "--bare", "--template=", "--"];
+            let mut init = snapshot_command(parent, &args);
+            init.arg(misses);
+            let output = crate::os_process::collect_output(
+                &mut init,
+                publish_by.saturating_duration_since(Instant::now()),
+                Stdio::null(),
+                GIT_OUTPUT_BYTES,
+            )
+            .context("initialize the local skipped-snapshot repository")?;
+            successful_output(&args, output)?;
+        }
+        misses
+    };
+    let deadline = started + Duration::from_millis(900);
+    let git = |args: &[&str], index: Option<&Path>| -> Result<Vec<u8>> {
+        let left = deadline.saturating_duration_since(Instant::now());
+        ensure!(
+            !left.is_zero(),
+            "checkout snapshot exceeded its time budget"
+        );
+        snapshot_git(repo, args, index, left)
+    };
+    let mut tree = None;
+    if root.is_some() {
+        let result = (|| -> Result<String> {
+            let head = text(git(&["rev-parse", "--verify", "HEAD^{commit}"], None)?)?;
+            record.head_oid = Some(head.clone());
+            source_tree(repo, &head, &git)
+        })();
+        match result {
+            Ok(oid) => tree = Some(oid),
+            Err(error) => {
+                tracing::warn!(%error, session = %record.session_id, "checkout snapshot skipped");
+                record.missed_reason = Some(
+                    error
+                        .downcast_ref::<Skip>()
+                        .map_or("Git could not capture checkout sources", |reason| reason.0)
+                        .into(),
+                );
+            }
+        }
+    }
+
+    // A skipped capture has a metadata-only commit. Its empty tree is never
+    // returned as a comparison endpoint.
+    let publish = |args: &[&str]| {
+        let left = publish_by.saturating_duration_since(Instant::now());
+        ensure!(
+            !left.is_zero(),
+            "checkout snapshot publication exceeded its time budget"
+        );
+        snapshot_git(repo, args, None, left)
+    };
+    let tree = match tree {
+        Some(tree) => tree,
+        None => text(publish(&["hash-object", "-w", "-t", "tree", "--stdin"])?)?,
+    };
+    let message = serde_json::to_string(&record)?;
+    let mut args = vec!["commit-tree", "--no-gpg-sign", &tree, "-m", &message];
+    if let Some(head) = &record.head_oid {
+        args.extend(["-p", head]);
+    }
+    let oid = text(publish(&args)?)?;
+    let own = prefix(&record.session_id);
+    let reference = format!("{own}{:020}", at.unix_timestamp_nanos());
+    // A racing publication of this sequence cannot replace the first capture.
+    publish(&["update-ref", &reference, &oid, ""])?;
+    if let Err(error) = prune(repo, &own, at) {
+        tracing::warn!(%error, session = %record.session_id, "could not prune checkout snapshots");
+    }
+    Ok(())
+}
+
+fn snapshot_git(
+    repo: &Path,
+    args: &[&str],
+    index: Option<&Path>,
+    timeout: Duration,
+) -> Result<Vec<u8>> {
+    let mut command = snapshot_command(repo, args);
+    if let Some(index) = index {
+        command.env("GIT_INDEX_FILE", index);
+    }
+    Ok(successful_output(
+        args,
+        crate::os_process::collect_output(&mut command, timeout, Stdio::null(), GIT_OUTPUT_BYTES)
+            .with_context(|| format!("git {}", args[0]))?,
+    )?)
+}
+
+fn snapshot_command(repo: &Path, args: &[&str]) -> Command {
+    let settings = [
+        "-c",
+        "user.name=Loopflow",
+        "-c",
+        "user.email=loopflow@users.noreply.github.com",
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "core.splitIndex=false",
+        "-c",
+        "core.fsmonitor=false",
+    ];
+    let mut command = git_command(repo, &settings);
+    command
+        .args(args)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_COMMON_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
+        .env_remove("GIT_OBJECT_DIRECTORY")
+        .env_remove("GIT_ALTERNATE_OBJECT_DIRECTORIES")
+        .env_remove("GIT_NAMESPACE");
+    command
+}
+
+fn text(bytes: Vec<u8>) -> Result<String> {
+    Ok(String::from_utf8(bytes)?.trim().to_owned())
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("{0}")]
+struct Skip(&'static str);
+
+fn source_tree(
+    repo: &Path,
+    head: &str,
+    git: &impl Fn(&[&str], Option<&Path>) -> Result<Vec<u8>>,
+) -> Result<String> {
+    use std::os::unix::ffi::OsStrExt;
+
+    let scratch = tempfile::tempdir()?;
+    let index = scratch.path().join("index");
+    git(&["read-tree", head], Some(&index))?;
+    let mut list = vec![
+        "ls-files",
+        "--others",
+        "--exclude-standard",
+        "-z",
+        "--",
+        ".",
+    ];
+    list.extend(NON_SOURCE_PATHSPECS);
+    let untracked = git(&list, Some(&index))?;
+    let mut additions = vec![
+        "diff",
+        "--cached",
+        "--name-only",
+        "--no-renames",
+        "--no-ext-diff",
+        "--diff-filter=A",
+        "-z",
+        head,
+        "--",
+        ".",
+    ];
+    additions.extend(NON_SOURCE_PATHSPECS);
+    let staged = git(&additions, None)?;
+    let staged: std::collections::BTreeSet<_> = nul_paths(&staged).collect();
+    let mut extra = Vec::new();
+    let mut total = 0u64;
+    for (position, path) in nul_paths(&untracked)
+        .filter(|path| !staged.contains(path))
+        .enumerate()
+    {
+        if position == MAX_UNTRACKED {
+            return Err(Skip("More than 500 untracked files").into());
+        }
+        let metadata = fs::symlink_metadata(repo.join(std::ffi::OsStr::from_bytes(path)))?;
+        if !(metadata.is_file() || metadata.is_symlink()) {
+            return Err(Skip("Untracked entry is not a file or symlink").into());
+        }
+        if metadata.len() > MAX_FILE {
+            return Err(Skip("An untracked file exceeds 2 MiB").into());
+        }
+        total += metadata.len();
+        if total > MAX_TOTAL {
+            return Err(Skip("Untracked files exceed 16 MiB").into());
+        }
+        extra.extend_from_slice(path);
+        extra.push(0);
+    }
+    // A staged addition is tracked even if ignore rules changed after staging.
+    // Capture the working content, as with a path that already exists in HEAD.
+    for path in staged {
+        match fs::symlink_metadata(repo.join(std::ffi::OsStr::from_bytes(path))) {
+            Ok(_) => {
+                extra.extend_from_slice(path);
+                extra.push(0);
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+
+    let mut tracked = vec!["add", "-u", "--", "."];
+    tracked.extend(NON_SOURCE_PATHSPECS);
+    git(&tracked, Some(&index))?;
+    if !extra.is_empty() {
+        // NUL keeps newline-containing and non-UTF-8 filenames intact.
+        let list = scratch.path().join("additions");
+        fs::write(&list, extra)?;
+        let pathspec = format!("--pathspec-from-file={}", list.display());
+        git(
+            &[
+                "--literal-pathspecs",
+                "add",
+                "--force",
+                "--sparse",
+                &pathspec,
+                "--pathspec-file-nul",
+            ],
+            Some(&index),
+        )?;
+    }
+    text(git(&["write-tree"], Some(&index))?)
+}
+
+fn nul_paths(paths: &[u8]) -> impl Iterator<Item = &[u8]> {
+    paths
+        .split(|byte| *byte == 0)
+        .filter(|path| !path.is_empty())
+}
+
+fn sequence(reference: &str) -> Option<i128> {
+    reference.rsplit_once('/')?.1.parse().ok()
+}
+
+fn cutoff(now: OffsetDateTime) -> i128 {
+    (now - time::Duration::days(DAYS)).unix_timestamp_nanos()
+}
+
+fn prune(repo: &Path, own: &str, now: OffsetDateTime) -> Result<()> {
+    let refs = snapshot_git(
+        repo,
+        &[
+            "for-each-ref",
+            "--sort=-refname",
+            "--format=%(refname) %(objectname)",
+            PREFIX,
+        ],
+        None,
+        Duration::from_millis(150),
+    )?;
+    let expired_at = cutoff(now);
+    let mut own_count = 0;
+    let mut pending = tempfile::tempfile()?;
+    let mut changed = false;
+    for (reference, oid) in std::str::from_utf8(&refs)?
+        .lines()
+        .filter_map(|line| line.split_once(' '))
+    {
+        let Some(seq) = sequence(reference) else {
+            continue;
+        };
+        let own_ref = reference.starts_with(own);
+        own_count += usize::from(own_ref);
+        if seq < expired_at || (own_ref && own_count > RETAIN) {
+            writeln!(pending, "delete {reference} {oid}")?;
+            changed = true;
+        }
+    }
+    if changed {
+        pending.rewind()?;
+        let args = ["update-ref", "--stdin"];
+        let mut command = snapshot_command(repo, &args);
+        successful_output(
+            &args,
+            crate::os_process::collect_output(
+                &mut command,
+                Duration::from_millis(150),
+                pending.into(),
+                GIT_OUTPUT_BYTES,
+            )?,
+        )?;
+    }
+    Ok(())
+}
+
+fn captures(repo: &Path, session: &LfSessionId, now: OffsetDateTime) -> Result<Vec<Capture>> {
+    let args = [
+        "for-each-ref",
+        "--sort=-refname",
+        "--count=64",
+        "--format=%(refname)%09%(objectname)%09%(contents:subject)",
+        &prefix(session),
+    ];
+    let output = successful_output(&args, run_git(repo, &args)?)?;
+    let mut captures = Vec::new();
+    for line in output
+        .split(|byte| *byte == b'\n')
+        .filter(|line| !line.is_empty())
+    {
+        let mut parts = line.splitn(3, |byte| *byte == b'\t');
+        let sequence = parts
+            .next()
+            .and_then(|name| sequence(std::str::from_utf8(name).ok()?));
+        let Some(sequence) = sequence.filter(|seq| *seq >= cutoff(now)) else {
+            continue;
+        };
+        let oid = std::str::from_utf8(parts.next().context("snapshot ref has no object")?)?;
+        let record: TurnSnapshotRecord =
+            serde_json::from_slice(parts.next().context("snapshot has no record")?)?;
+        ensure!(
+            record.version == 1 && &record.session_id == session,
+            "unexpected checkout snapshot record"
+        );
+        captures.push(Capture {
+            sequence,
+            oid: oid.into(),
+            record,
+        });
+    }
+    Ok(captures)
+}
+
+fn stats(repo: &Path, before: &str, after: &str) -> Result<(u64, u64, u64)> {
+    let mut args = vec![
+        "diff",
+        "--numstat",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--find-renames",
+        before,
+        after,
+        "--",
+        ".",
+    ];
+    args.extend(NON_SOURCE_PATHSPECS);
+    let raw = successful_output(&args, run_git(repo, &args)?)?;
+    let mut counts = (0, 0u64, 0u64);
+    for line in raw
+        .split(|byte| *byte == b'\n')
+        .filter(|line| !line.is_empty())
+    {
+        let mut fields = line.splitn(3, |byte| *byte == b'\t');
+        let count = |value: Option<&[u8]>| -> Result<u64> {
+            match value {
+                Some(b"-") => Ok(0),
+                Some(value) => Ok(std::str::from_utf8(value)?.parse()?),
+                None => bail!("invalid snapshot numstat"),
+            }
+        };
+        counts.0 += 1;
+        counts.1 = counts.1.saturating_add(count(fields.next())?);
+        counts.2 = counts.2.saturating_add(count(fields.next())?);
+    }
+    Ok(counts)
+}
+
+#[derive(Debug)]
+struct Interval<'a> {
+    first: &'a Capture,
+    last: &'a Capture,
+    diff: SessionTurnDiff,
+}
+
+fn intervals<'a>(repo: Option<&Path>, snapshots: &'a [Capture]) -> Result<Vec<Interval<'a>>> {
+    let mut intervals = Vec::new();
+    let mut start: Option<&Capture> = None;
+    for capture in snapshots {
+        let pair = match capture.record.boundary {
+            Boundary::Start => {
+                let prior = start.replace(capture);
+                prior
+                    .filter(|prior| prior.record.missed_reason.is_some())
+                    .map(|prior| (prior, prior))
+            }
+            Boundary::End => match start.take() {
+                Some(start) => Some((start, capture)),
+                None => capture
+                    .record
+                    .missed_reason
+                    .as_ref()
+                    .map(|_| (capture, capture)),
+            },
+        };
+        if let Some((first, last)) = pair {
+            if let Some(interval) = interval(repo, first, last)? {
+                intervals.push(interval);
+            }
+        }
+    }
+    if let Some(skipped) = start.filter(|start| start.record.missed_reason.is_some()) {
+        if let Some(interval) = interval(repo, skipped, skipped)? {
+            intervals.push(interval);
+        }
+    }
+    Ok(intervals)
+}
+
+fn interval<'a>(
+    repo: Option<&Path>,
+    first: &'a Capture,
+    last: &'a Capture,
+) -> Result<Option<Interval<'a>>> {
+    if first
+        .record
+        .turn_id
+        .as_ref()
+        .zip(last.record.turn_id.as_ref())
+        .is_some_and(|(a, b)| a != b)
+    {
+        return Ok(None);
+    }
+    let missed_reason = last
+        .record
+        .missed_reason
+        .clone()
+        .or_else(|| first.record.missed_reason.clone());
+    let before_oid = first.tree();
+    let after_oid = last.tree();
+    let (files, added, removed) =
+        if let Some((before, after)) = before_oid.as_deref().zip(after_oid.as_deref()) {
+            stats(
+                repo.context("snapshot comparison has no checkout")?,
+                before,
+                after,
+            )?
+        } else {
+            (0, 0, 0)
+        };
+    Ok((files != 0 || missed_reason.is_some()).then_some(Interval {
+        first,
+        last,
+        diff: SessionTurnDiff {
+            before_oid,
+            after_oid,
+            recorded_at: last.record.recorded_at,
+            files,
+            added,
+            removed,
+            missed_reason,
+            turn: None,
+        },
+    }))
+}
+
+fn matches_turn(interval: &Interval<'_>, turn: &TranscriptTurn) -> bool {
+    let turn_id = interval
+        .first
+        .record
+        .turn_id
+        .as_ref()
+        .or(interval.last.record.turn_id.as_ref());
+    if let Some(id) = turn_id {
+        return turn.id.as_ref() == Some(id);
+    }
+    let parse = |stamp: &loopflow_model::contract::ProviderTimestamp| {
+        OffsetDateTime::parse(&stamp.0, &Rfc3339)
+            .ok()
+            .map(|at| at.unix_timestamp_nanos())
+    };
+    let Some(start) = turn.started_at.as_ref().and_then(parse) else {
+        return false;
+    };
+    let before = interval.first.sequence;
+    let after = interval.last.sequence;
+    // Headless captures run before dispatch. Include a turn first named
+    // inside the interval, but leave ambiguous overlaps unjoined.
+    start <= after
+        && turn
+            .ended_at
+            .as_ref()
+            .and_then(parse)
+            .is_none_or(|end| before <= end)
+}
+
+fn turn_keys(turns: &[TranscriptTurn], interval: &Interval<'_>) -> Option<TranscriptItemKey> {
+    let mut matches = turns
+        .iter()
+        .filter(|turn| matches_turn(interval, turn))
+        .filter_map(|turn| turn.key.as_ref());
+    let key = matches.next()?;
+    matches.next().is_none().then(|| key.clone())
+}
+
+/// Read at most 64 captures, with the join bounded by the transcript page
+/// limit. Missing transcript evidence leaves the interval in time order.
+pub fn session_turn_diffs(
+    store: &SqliteStore,
+    record: &loopflow_storage::session::LfSession,
+) -> Result<Vec<SessionTurnDiff>> {
+    let session = &record.id;
+    let repo = super::worktree_root(&record.cwd).ok().or_else(|| {
+        record
+            .repo
+            .as_deref()
+            .and_then(|path| super::worktree_root(Path::new(path)).ok())
+    });
+    let now = OffsetDateTime::now_utc();
+    let mut snapshots = match &repo {
+        Some(repo) => captures(repo, session, now)?,
+        None => Vec::new(),
+    };
+    let misses = misses_repo(&store.home_dir()?);
+    if crate::observe::try_exists(&misses.join("HEAD"))? {
+        snapshots.extend(captures(&misses, session, now)?);
+    }
+    snapshots.sort_unstable_by_key(|capture| std::cmp::Reverse(capture.sequence));
+    snapshots.truncate(RETAIN);
+    snapshots.reverse();
+    let mut intervals = intervals(repo.as_deref(), &snapshots)?;
+    if intervals.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut turns = Vec::new();
+    let mut before = None;
+    for _ in 0..TRANSCRIPT_PAGES {
+        let page = match crate::transcript::session_transcript_page(
+            store,
+            session.as_str(),
+            before.as_deref(),
+        ) {
+            Ok(page) => page,
+            Err(error) => {
+                tracing::warn!(%error, %session, "could not join checkout snapshots to transcript");
+                break;
+            }
+        };
+        let Some(conversation) = page.conversation else {
+            break;
+        };
+        before = conversation.window.older;
+        if let TranscriptContent::Read { turns: page_turns } = conversation.content {
+            turns.extend(page_turns);
+        }
+        if before.is_none()
+            || intervals
+                .iter()
+                .all(|interval| turn_keys(&turns, interval).is_some())
+        {
+            break;
+        }
+    }
+    let mut remaining = READ_BYTES - 2;
+    let mut diffs = Vec::new();
+    for mut interval in intervals.drain(..).rev() {
+        interval.diff.turn = turn_keys(&turns, &interval);
+        let size = serde_json::to_vec(&interval.diff)?.len() + 1;
+        let Some(left) = remaining.checked_sub(size) else {
+            break;
+        };
+        remaining = left;
+        diffs.push(interval.diff);
+    }
+    diffs.reverse();
+    Ok(diffs)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::git::{git_mutation, git_stdout};
+
+    fn repo() -> tempfile::TempDir {
+        let repo = tempfile::tempdir().unwrap();
+        git_mutation(repo.path(), &["init", "-q"]).unwrap();
+        fs::create_dir(repo.path().join(".lf")).unwrap();
+        fs::write(repo.path().join(".lf/committed"), "old note\n").unwrap();
+        fs::write(repo.path().join("tracked"), "before\n").unwrap();
+        git_mutation(repo.path(), &["add", "."]).unwrap();
+        git_mutation(
+            repo.path(),
+            &[
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.test",
+                "commit",
+                "--no-gpg-sign",
+                "--no-verify",
+                "-qm",
+                "baseline",
+            ],
+        )
+        .unwrap();
+        repo
+    }
+
+    #[test]
+    fn snapshots_compare_working_sources_without_touching_head_or_index() {
+        let repo = repo();
+        let cwd = repo.path();
+        let session = LfSessionId::from("session_sources");
+        let misses = cwd.join("unused.git");
+        let head = git_stdout(cwd, &["rev-parse", "HEAD"]).unwrap();
+        capture(
+            cwd,
+            &misses,
+            session.clone(),
+            Boundary::Start,
+            Some("turn-1"),
+        )
+        .unwrap();
+
+        fs::write(cwd.join("tracked"), "staged\n").unwrap();
+        fs::write(cwd.join(".lf/committed"), "staged note\n").unwrap();
+        fs::write(cwd.join(".lf/new"), "private note\n").unwrap();
+        git_mutation(cwd, &["add", "tracked", ".lf"]).unwrap();
+        fs::write(cwd.join("tracked"), "after\n").unwrap();
+        fs::write(cwd.join("new\nsource"), "new source\n").unwrap();
+        let status = git_stdout(cwd, &["status", "--porcelain=v1"]).unwrap();
+        let index = fs::read(cwd.join(".git/index")).unwrap();
+
+        capture(cwd, &misses, session.clone(), Boundary::End, Some("turn-1")).unwrap();
+        assert_eq!(fs::read(cwd.join(".git/index")).unwrap(), index);
+        assert_eq!(
+            git_stdout(cwd, &["status", "--porcelain=v1"]).unwrap(),
+            status
+        );
+        assert_eq!(git_stdout(cwd, &["rev-parse", "HEAD"]).unwrap(), head);
+
+        let mut snapshots = captures(cwd, &session, OffsetDateTime::now_utc()).unwrap();
+        snapshots.reverse();
+        assert_eq!(snapshots[1].record.head_oid.as_deref(), Some(head.trim()));
+        assert_eq!(
+            git_stdout(
+                cwd,
+                &["show", &format!("{}:.lf/committed", snapshots[1].oid)]
+            )
+            .unwrap(),
+            "old note\n"
+        );
+        let diffs = intervals(Some(cwd), &snapshots).unwrap();
+        let diff = &diffs[0].diff;
+        assert_eq!((diff.files, diff.added, diff.removed), (2, 2, 1));
+        let patch = git_stdout(
+            cwd,
+            &[
+                "diff",
+                diff.before_oid.as_deref().unwrap(),
+                diff.after_oid.as_deref().unwrap(),
+                "--",
+            ],
+        )
+        .unwrap();
+        assert!(patch.contains("-before\n+after\n"));
+        assert!(patch.contains("+new source\n"));
+        assert!(!patch.contains(".lf/"));
+    }
+
+    #[test]
+    fn sparse_checkout_keeps_head_paths_and_captures_ignored_staged_additions() {
+        let repo = repo();
+        let cwd = repo.path();
+        fs::create_dir(cwd.join("hidden")).unwrap();
+        fs::write(cwd.join("hidden/file"), "kept\n").unwrap();
+        fs::write(cwd.join(".gitignore"), "staged\n").unwrap();
+        git_mutation(cwd, &["add", "."]).unwrap();
+        git_mutation(
+            cwd,
+            &[
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.test",
+                "commit",
+                "--no-gpg-sign",
+                "--no-verify",
+                "-qm",
+                "sparse base",
+            ],
+        )
+        .unwrap();
+        git_mutation(cwd, &["sparse-checkout", "set"]).unwrap();
+        assert!(!cwd.join("hidden/file").exists());
+
+        fs::write(cwd.join("staged"), "index\n").unwrap();
+        git_mutation(cwd, &["add", "--force", "staged"]).unwrap();
+        fs::write(cwd.join("staged"), "working\n").unwrap();
+        let session = LfSessionId::from("sparse");
+        capture(
+            cwd,
+            &cwd.join("unused.git"),
+            session.clone(),
+            Boundary::Start,
+            None,
+        )
+        .unwrap();
+        let snapshots = captures(cwd, &session, OffsetDateTime::now_utc()).unwrap();
+        let oid = &snapshots[0].oid;
+        assert_eq!(
+            git_stdout(cwd, &["show", &format!("{oid}:hidden/file")]).unwrap(),
+            "kept\n"
+        );
+        assert_eq!(
+            git_stdout(cwd, &["show", &format!("{oid}:staged")]).unwrap(),
+            "working\n"
+        );
+    }
+
+    #[test]
+    fn oversized_and_missing_checkouts_keep_receipts_without_patch_endpoints() {
+        let repo = repo();
+        let cwd = repo.path();
+        let home = tempfile::tempdir().unwrap();
+        let misses = home.path().join("turn-snapshot-misses.git");
+        let session = LfSessionId::from("session_skips");
+        capture(cwd, &misses, session.clone(), Boundary::Start, None).unwrap();
+        fs::File::create(cwd.join("huge"))
+            .unwrap()
+            .set_len(MAX_FILE + 1)
+            .unwrap();
+        capture(cwd, &misses, session.clone(), Boundary::End, None).unwrap();
+        let mut snapshots = captures(cwd, &session, OffsetDateTime::now_utc()).unwrap();
+        snapshots.reverse();
+        let diffs = intervals(Some(cwd), &snapshots).unwrap();
+        assert!(diffs[0].diff.before_oid.is_some());
+        assert_eq!(diffs[0].diff.after_oid, None);
+        assert_eq!(
+            diffs[0].diff.missed_reason.as_deref(),
+            Some("An untracked file exceeds 2 MiB")
+        );
+
+        capture(home.path(), &misses, session.clone(), Boundary::Start, None).unwrap();
+        capture(
+            &home.path().join("gone"),
+            &misses,
+            session.clone(),
+            Boundary::End,
+            None,
+        )
+        .unwrap();
+        let mut snapshots = captures(&misses, &session, OffsetDateTime::now_utc()).unwrap();
+        snapshots.reverse();
+        let diffs = intervals(None, &snapshots).unwrap();
+        assert_eq!(diffs[0].diff.before_oid, None);
+        assert_eq!(diffs[0].diff.after_oid, None);
+        assert_eq!(
+            diffs[0].diff.missed_reason.as_deref(),
+            Some("Working directory is missing")
+        );
+    }
+
+    #[test]
+    fn transcript_join_uses_the_same_key_as_the_session_page() {
+        let repo = repo();
+        let home = tempfile::tempdir().unwrap();
+        let store = crate::store::opening::open_ephemeral(&home.path().join("store.db")).unwrap();
+        let mut session =
+            store.test_session("session_join", &crate::session_record::new_artifact_key());
+        session.cwd = repo.path().to_owned();
+        store
+            .relocate_session(session.id.as_str(), &session.cwd)
+            .unwrap();
+        let thread = home.path().join("native.jsonl");
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE agent_sessions SET provider='pi', provider_thread=?2 WHERE id=?1",
+                rusqlite::params![session.id, thread.to_str().unwrap()],
+            )
+            .unwrap();
+
+        record(
+            &store,
+            &session.cwd,
+            session.id.clone(),
+            Boundary::Start,
+            None,
+        );
+        let stamp = OffsetDateTime::now_utc().format(&Rfc3339).unwrap();
+        let user = serde_json::json!({
+            "type": "message", "id": "u", "parentId": null, "timestamp": stamp,
+            "message": {"role": "user", "content": "Edit the source"}
+        });
+        let assistant = serde_json::json!({
+            "type": "message", "id": "a", "parentId": "u", "timestamp": stamp,
+            "message": {"role": "assistant", "stopReason": "stop", "content": [{"type":"text","text":"done"}]}
+        });
+        fs::write(&thread, format!("{user}\n{assistant}\n")).unwrap();
+        fs::write(session.cwd.join("tracked"), "changed\n").unwrap();
+        record(
+            &store,
+            &session.cwd,
+            session.id.clone(),
+            Boundary::End,
+            None,
+        );
+
+        let page =
+            crate::transcript::session_transcript_page(&store, session.id.as_str(), None).unwrap();
+        let TranscriptContent::Read { turns } = page.conversation.unwrap().content else {
+            panic!("Pi conversation has no transcript");
+        };
+        let diffs = session_turn_diffs(&store, &session).unwrap();
+        assert_eq!(diffs.len(), 1);
+        assert!(diffs[0].turn.is_some());
+        assert_eq!(diffs[0].turn, turns[0].key);
+    }
+
+    #[test]
+    fn retention_keeps_64_for_the_current_session_and_expires_other_sessions() {
+        let repo = repo();
+        let cwd = repo.path();
+        let own = prefix(&LfSessionId::from("current"));
+        let now = OffsetDateTime::now_utc();
+        let head = git_stdout(cwd, &["rev-parse", "HEAD"]).unwrap();
+        let head = head.trim();
+        for i in 0..66 {
+            let reference = format!("{own}{:020}", now.unix_timestamp_nanos() - i);
+            git_mutation(cwd, &["update-ref", &reference, head, ""]).unwrap();
+        }
+        let oldest = format!("{own}{:020}", now.unix_timestamp_nanos() - 65);
+        let recent_other = format!("{PREFIX}other/{:020}", now.unix_timestamp_nanos());
+        let expired_other = format!("{PREFIX}other/{:020}", cutoff(now) - 1);
+        git_mutation(cwd, &["update-ref", &recent_other, head, ""]).unwrap();
+        git_mutation(cwd, &["update-ref", &expired_other, head, ""]).unwrap();
+        let collision = git_mutation(cwd, &["update-ref", &recent_other, head, ""]);
+        assert!(collision.is_err());
+
+        prune(cwd, &own, now).unwrap();
+        let refs = git_stdout(cwd, &["for-each-ref", "--format=%(refname)", PREFIX]).unwrap();
+        assert_eq!(
+            refs.lines()
+                .filter(|reference| reference.starts_with(&own))
+                .count(),
+            RETAIN
+        );
+        assert!(!refs
+            .lines()
+            .any(|reference| reference == oldest || reference == expired_other));
+        assert!(refs.lines().any(|reference| reference == recent_other));
+    }
+}

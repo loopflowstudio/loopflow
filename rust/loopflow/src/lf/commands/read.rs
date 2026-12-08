@@ -37,7 +37,8 @@ use loopflow_execution::read_stream::{Subscription, Transport};
 use loopflow_execution::session::SessionFilter;
 use loopflow_execution::transport::registry::Registry;
 use loopflow_model::contract::{
-    MachineReading, MachineState, SessionContinuity, SessionLiveTail, WorkExecutionStatus,
+    MachineReading, MachineState, SessionContinuity, SessionLiveTail, SessionTurnDiff,
+    WorkExecutionStatus,
 };
 use loopflow_model::durable::{Machine, MachineId, RepositoryId};
 use loopflow_model::id::{LfSessionId, SteerId, WorkId};
@@ -129,6 +130,16 @@ pub enum Read {
         #[serde(deserialize_with = "Option::deserialize")]
         work: Option<String>,
         more: String,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
+    },
+    /// Checkout changes observed between the Session's turn boundaries.
+    #[serde(rename = "session.turn_diffs")]
+    #[schemars(extend("x-result" = generator.subschema_for::<Vec<SessionTurnDiff>>()))]
+    SessionTurnDiffs {
+        session: LfSessionId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        work: Option<String>,
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<MachineId>,
     },
@@ -553,6 +564,7 @@ impl Read {
             | Self::SteerGet { .. }
             | Self::UsageReport { .. }
             | Self::SessionContinuity { .. }
+            | Self::SessionTurnDiffs { .. }
             | Self::SessionLiveTail { .. } => return None,
             Self::SessionHistoryGet { id } => words(&["session", "history", "show", id]),
             Self::SessionTranscript {
@@ -1017,6 +1029,7 @@ impl Read {
             | Self::SessionTranscript { machine, .. }
             | Self::SessionTranscriptChunk { machine, .. }
             | Self::SessionContinuity { machine, .. }
+            | Self::SessionTurnDiffs { machine, .. }
             | Self::SessionLiveTail { machine, .. }
             | Self::SteerGet { machine, .. } => machine.take(),
             _ => None,
@@ -1065,6 +1078,9 @@ impl Read {
                 work: Some(issue), ..
             }
             | Self::SessionContinuity {
+                work: Some(issue), ..
+            }
+            | Self::SessionTurnDiffs {
                 work: Some(issue), ..
             }
             | Self::HarnessCatalog {
@@ -1158,6 +1174,22 @@ impl Read {
             Self::SessionTranscriptChunk {
                 session: id, more, ..
             } => value(&super::session_transcript::chunk(id, more)?),
+            Self::SessionTurnDiffs { session, .. } => {
+                use loopflow_execution::{git::turn_snapshots, store::read_existing_registry};
+                let missing = || {
+                    not_found(
+                        format!("Session {session} was not found"),
+                        serde_json::json!({"id": session}),
+                    )
+                };
+                let store = read_existing_registry()?.ok_or_else(missing)?;
+                let _snapshot = store.sqlite.read_snapshot()?;
+                let record = store
+                    .sqlite
+                    .session(session.as_str())?
+                    .ok_or_else(missing)?;
+                value(&turn_snapshots::session_turn_diffs(&store.sqlite, &record)?)
+            }
             Self::SessionContinuity { session, .. } => {
                 let hosted = hosted
                     .ok_or_else(|| invalid("Session continuity requires the Machine server"))?;
@@ -1513,6 +1545,7 @@ impl Read {
             | Self::SessionTranscript { .. }
             | Self::SessionTranscriptChunk { .. }
             | Self::SessionContinuity { .. }
+            | Self::SessionTurnDiffs { .. }
             | Self::SessionLiveTail { .. }
             | Self::SteerGet { .. }
             | Self::CreationGet { .. }

@@ -83,6 +83,27 @@ struct ServerProtocolTests {
         #expect(try result.decode(SessionLiveTail.self) == active)
     }
 
+    @Test func sessionTurnDiffRequestsAndAnswersMatchTheWire() throws {
+        let read = ServedRead.sessionTurnDiffs(
+            session: "session_00000000000000000000000000000001",
+            task: "LOO-12",
+            machine: "home_00000000000000000000000000000001"
+        )
+        #expect(try encoded(.request(id: "turn-diffs-1", operation: .read(read), select: nil, requestID: nil))
+            == value("session_turn_diffs"))
+        guard case .response(let id, _, let result, _) = try message("session_turn_diffs_answer") else {
+            Issue.record("Missing turn diff response")
+            return
+        }
+        let intervals = try result.decode([SessionTurnDiff].self)
+        #expect(id == "turn-diffs-1")
+        #expect(intervals.first?.turn?.recordLocator == "line:18")
+        #expect(intervals.last?.afterOID == nil)
+        #expect(intervals.last?.missedReason == "An untracked file exceeds 2 MiB")
+        #expect(try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(intervals))
+                == value("session_turn_diffs_answer")["result"])
+    }
+
     @Test func sessionContinuityRequestsAndAnswersMatchTheWire() throws {
         let session = "session_00000000000000000000000000000001"
         let mac = ContinuitySeat(id: "seat_mac_1", device: "Mac")

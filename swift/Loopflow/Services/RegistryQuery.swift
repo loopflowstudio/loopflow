@@ -33,6 +33,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case sessionHistoryGet(id: String)
     case sessionTranscript(id: String, task: String?, before: String?, machine: String? = nil)
     case sessionTranscriptChunk(id: String, task: String?, more: String, machine: String? = nil)
+    case sessionTurnDiffs(session: String, task: String?, machine: String? = nil)
     case sessionContinuity(session: String, task: String?, machine: String? = nil)
     case sessionLiveTail(session: String, task: String?, machine: String? = nil)
     case steerGet(steer: String, task: String?, machine: String? = nil)
@@ -143,7 +144,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .taskFiles(let issue, let path, let cursor, let showIgnored):
             return ["task", "files", issue, path, "--json"] + argument("--cursor", cursor)
                 + (showIgnored ? ["--show-ignored"] : [])
-        case .waveList, .wavePlan, .waveGraph, .steerGet, .sessionContinuity, .sessionLiveTail, .harnessCatalog:
+        case .waveList, .wavePlan, .waveGraph, .steerGet, .sessionContinuity, .sessionTurnDiffs, .sessionLiveTail, .harnessCatalog:
             return nil
         case .machineSelf:
             return ["machine", "self", "--json"]
@@ -222,6 +223,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             TaggedFields("session.transcript", ["session": id, "work": task, "machine": machine, "before": before])
         case .sessionTranscriptChunk(let id, let task, let more, let machine):
             TaggedFields("session.transcript.chunk", ["session": id, "work": task, "machine": machine, "more": more])
+        case .sessionTurnDiffs(let session, let task, let machine):
+            TaggedFields("session.turn_diffs", ["session": session, "work": task, "machine": machine])
         case .sessionContinuity(let session, let task, let machine):
             TaggedFields("session.continuity", ["session": session, "work": task, "machine": machine])
         case .sessionLiveTail(let session, let task, let machine):
@@ -972,6 +975,10 @@ public struct RegistryQuery: Sendable {
     /// Continue a preview using its opaque more token.
     public func sessionTranscriptChunk(id: String, task: String?, more: String, machine: String? = nil) async throws -> TranscriptItemChunk {
         try await serve(.sessionTranscriptChunk(id: id, task: task, more: more, machine: machine)).decode(TranscriptItemChunk.self)
+    }
+
+    public func sessionTurnDiffs(session: String, task: String?, machine: String? = nil) async throws -> [SessionTurnDiff] {
+        try await serve(.sessionTurnDiffs(session: session, task: task, machine: machine)).decode([SessionTurnDiff].self)
     }
 
     /// Replacement tail pages as `SubscriptionFrame<SessionTranscriptPage>` lines.

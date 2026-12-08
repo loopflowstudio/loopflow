@@ -232,7 +232,9 @@ required-nullable `subject`, and required-nullable `duration_ms`:
   capture retains the newest 64 refs per Session and prunes turn refs older than
   14 days. Non-Git directories, missing checkouts, or checkouts exceeding the
   untracked budget (>500 files, >2 MiB for one file, or >16 MiB total) record a
-  `missed_reason` without creating a snapshot tree.
+  `missed_reason` without capturing checkout files. For a missing or non-Git
+  checkout, Loopflow stores the receipt in the Machine’s local
+  `turn-snapshot-misses.git`.
 - **Conversation and content.** `conversation.harness` is `null` when the
   thread's provider was never recorded. In `conversation.content`, a `read`
   carries provider turns. A missing or expired source yields `facts_only`.

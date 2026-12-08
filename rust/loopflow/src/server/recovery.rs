@@ -51,6 +51,7 @@ fn watch(
     terminals: Option<Arc<Registry>>,
 ) {
     let mut recovery = Watcher::default();
+    let mut idle = super::idle_shutdown::Watcher::default();
     let mut wake = super::wake::Watcher::new(loopflow_execution::store::lf_home_dir());
     loop {
         if path.exists() {
@@ -60,6 +61,9 @@ fn watch(
                         recovery.read_with(&store, terminals);
                     }
                     wake.read(&store, terminals.as_deref());
+                    if let Some(terminals) = terminals.as_deref() {
+                        idle.read(&store, terminals);
+                    }
                 }
                 Err(error) => {
                     tracing::warn!(%error, "recovery/wake watcher has no store");
@@ -68,7 +72,8 @@ fn watch(
         }
         let mut wait = super::wake::UNSIGNALLED;
         if terminals.is_some() {
-            wait = wait.min(recovery.wait(SystemTime::now()));
+            let now = SystemTime::now();
+            wait = wait.min(recovery.wait(now)).min(idle.wait(now));
         }
         changes.wait(wait);
     }
@@ -492,6 +497,58 @@ mod tests {
             assert!(fixture.pass(NOW, false).is_empty(), "exit {code}");
             assert_eq!(fixture.attempts(), (0, None));
         }
+    }
+
+    #[test]
+    fn idle_shutdown_keeps_open_work_dormant_until_a_new_attachment() {
+        let fixture = fixture();
+        fixture.execute(
+            "INSERT INTO work_local(work_id,open_at) VALUES(?1,?2)",
+            params![fixture.task.as_str(), NOW - 600],
+        );
+        let terminal = loopflow_model::id::TerminalId::new();
+        fixture.store.create_terminal(&terminal, "test").unwrap();
+        fixture.execute(
+            "UPDATE agent_sessions SET held_terminal_id=?2 WHERE id=?1",
+            params![fixture.session, terminal],
+        );
+        let claim = fixture
+            .store
+            .session_attachment(&fixture.session)
+            .unwrap()
+            .unwrap();
+        fixture
+            .store
+            .begin_session_transfer(&fixture.session, Some(&claim))
+            .unwrap()
+            .finish_idle(&terminal)
+            .unwrap();
+
+        assert!(fixture.pass(NOW, false).is_empty());
+        assert_eq!(fixture.attempts(), (0, None));
+        assert!(!fixture.store.terminal_running(&terminal).unwrap());
+        let conn = fixture.store.conn.lock().unwrap();
+        let (open, dormant): (bool, bool) = conn.query_row(
+            "SELECT w.open_at IS NOT NULL,
+                s.completed_at IS NULL AND s.agent_ended_at=s.idle_stopped_at AND s.agent_exit_code IS NULL
+             FROM agent_sessions s JOIN work_local w ON w.work_id=s.task_id WHERE s.id=?1",
+            [&fixture.session], |row| Ok((row.get(0)?, row.get(1)?)),
+        ).unwrap();
+        assert!(open && dormant);
+        drop(conn);
+
+        let previous = fixture.store.session_attachment(&fixture.session).unwrap();
+        let next = attachment::claim_session_attachment(
+            &fixture.store,
+            &fixture.session,
+            previous.as_ref(),
+            &fixture.store.test_lf_process(),
+        )
+        .unwrap();
+        assert_ne!(next.agent_process_id, fixture.agent);
+        assert!(fixture.store.task_conversations_here().unwrap()[0]
+            .idle_stopped_at
+            .is_none());
     }
 
     #[test]

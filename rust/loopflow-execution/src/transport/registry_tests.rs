@@ -1311,7 +1311,28 @@ fn editing_after_a_turn_blocks_a_cycle_until_the_next_boundary() {
             .as_deref(),
         Some("is idle and needs to be reopened to wake on its own")
     );
+    view.type_in(b"a detached draft");
+    view.wait_for("a detached draft");
     drop(view);
+    wait_until("the old viewer to leave", || {
+        registry.viewers(&session.id).unwrap().unwrap().viewer_count == 0
+    });
+    let candidate = loopflow_storage::sqlite::session_idle::ResidentSession {
+        session: session.id.clone(),
+        terminal: terminal.clone(),
+        agent: claim.agent_process_id,
+        attached_pid: Some(pid),
+        observed_at: Some(1),
+        viewer_absent_at: 0,
+    };
+    assert!(!registry.end_for_idle(&candidate, None).unwrap());
+    registry
+        .reset_draft(&terminal, Some(pid), Instant::now())
+        .unwrap();
+    assert_eq!(readiness(), Ready);
+    let arriving = connect(&terminal).unwrap();
+    assert!(!registry.end_for_idle(&candidate, None).unwrap());
+    drop(arriving);
     registry.close();
     kill(&place, &terminal);
 }

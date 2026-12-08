@@ -224,6 +224,7 @@ fn summary_fixture() -> crate::session::SessionSummary {
         primary_scope: None,
         agent_process_evidence: crate::store::ProcessIdentityEvidence::Unknown,
         agent_end: None,
+        idle_stopped_at: None,
         starts_since_turn: 0,
         last_started_at: None,
         start_failure: None,

@@ -521,7 +521,7 @@ fn summary_query(page: &str, by_id: bool, now_param: &str) -> String {
         {here},
         a.agent_pid IS NULL AND a.agent_ended_at IS NULL
          AND EXISTS(SELECT 1 FROM held_terminals t WHERE t.id=a.held_terminal_id AND t.ended_at IS NULL),
-        ({WAITING_AT_BREAKPOINT}),g.continued_by,a.routed_agent,a.fallback_reason
+        ({WAITING_AT_BREAKPOINT}),g.continued_by,a.routed_agent,a.fallback_reason,a.idle_stopped_at
         FROM page s JOIN agent_sessions a ON a.id=s.id
         LEFT JOIN session_inputs captured ON captured.seq=s.current_capture
         LEFT JOIN run_steps gs ON gs.lf_process_id=captured.lf_process_id
@@ -628,6 +628,7 @@ fn read_summary(
                         .map(|exit_code| crate::session::AgentEnd { at, exit_code })
                 })
                 .transpose()?,
+            idle_stopped_at: row.get(51)?,
             starts_since_turn: row.get(42)?,
             last_started_at: row.get(43)?,
             start_failure: row.get(44)?,

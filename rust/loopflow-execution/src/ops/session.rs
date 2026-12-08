@@ -579,6 +579,14 @@ fn session_ending(
         (Some(task), true) => format!("lf resume --task {task}"),
         _ => format!("lf resume {}", session.id),
     };
+    if session.idle_stopped_at.is_some() {
+        return SessionEnding {
+            ended,
+            start: None,
+            outlook: None,
+            status_line: Some(format!("closed; `{command}` opens it")),
+        };
+    }
     // Any stopped interactive Session's last start can fail: the recovery
     // pass's, a steer's wakeup or a provider restart. A finished Task's
     // conversation is not started again, so its last failure is history.
@@ -638,6 +646,7 @@ fn session_ending(
     let facts = crate::ops::recovery::DownConversation {
         here: can_recover && session.task_checked_out_here,
         exit_code: end.and_then(|end| end.exit_code),
+        idle_stopped: false,
         starts_since_turn: attempts,
         last_started_at: session.last_started_at,
     };
@@ -745,7 +754,7 @@ pub(crate) fn left_reason(
         Left::OutOfStarts => Some(format!("started {starts} times")),
         Left::Elsewhere if of_task => Some("its Task is not checked out here".to_string()),
         // Not a Task's: nothing here ever starts it.
-        Left::Elsewhere | Left::Quit => None,
+        Left::Elsewhere | Left::Quit | Left::Idle => None,
         Left::NotClaimedHere => Some("its Task is not claimed on this Machine".to_string()),
         Left::NoServer => Some("no server runs here to start it".to_string()),
     }
@@ -2220,11 +2229,22 @@ pub(crate) fn session_argv(id: &str) -> Result<Vec<String>> {
 
 const PRIMARY_MESSAGE: &str = "<lf:primary-session>\nThis is the one ongoing primary conversation of its repository, Wave or Task, and nobody has asked for anything yet. Read its current state, report where it stands and change no Work: launch no Graph, claim or start no Task and replay no earlier input, even for a stopped run. Steers delivered with this turn are recorded direction: report them and act when the user asks here. Operate once the user asks.\n</lf:primary-session>";
 
-pub fn lock_session_process(id: &str) -> Result<File> {
+fn session_process_lock_path(id: &str) -> Result<std::path::PathBuf> {
     let directory = crate::store::lf_home_dir().join(LAUNCH_LOCK_DIRECTORY);
     fs::create_dir_all(&directory).context("create Session directory")?;
     let name = hex::encode(&Sha256::digest(id.as_bytes())[..16]);
-    let path = directory.join(format!(".{name}.launch.lock"));
+    Ok(directory.join(format!(".{name}.launch.lock")))
+}
+
+/// Background idle shutdown yields to a launch already in progress.
+pub fn try_lock_session_process(id: &str) -> Result<Option<File>> {
+    Ok(loopflow_storage::lock_file::try_lock_exclusive_verified(
+        &session_process_lock_path(id)?,
+    )?)
+}
+
+pub fn lock_session_process(id: &str) -> Result<File> {
+    let path = session_process_lock_path(id)?;
     loopflow_storage::lock_file::lock_with_timeout_verified(
         &path,
         true,

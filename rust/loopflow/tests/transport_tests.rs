@@ -4462,6 +4462,73 @@ exec python3 "$HOME/bin/agy_fixture.py" "$@"
 }
 
 #[test]
+fn idle_shutdown_stops_both_codex_processes_only_after_the_viewer_leaves() {
+    let fixture = Fixture::new();
+    let script = concat!(
+        "#!/bin/sh\nexec python3 '",
+        env!("CARGO_MANIFEST_DIR"),
+        "/../loopflow-execution/tests/support/native_codex.py' \"$@\"\n",
+    );
+    let path = fixture.named_provider("codex", script);
+    let home = fixture.home.path();
+    std::fs::write(
+        home.join("config.yaml"),
+        "session: {idle_shutdown_seconds: 2}\n",
+    )
+    .unwrap();
+    std::fs::write(home.join("idle-terminal"), "").unwrap();
+    let _server = MachineServer::start_with_path(env!("CARGO_BIN_EXE_lf"), home, &path);
+    let mut command = fixture.command(&["-a", "codex", "resume"]);
+    command.env("PATH", &path);
+    let view = Terminal::spawn_with_placement(command, Some(true));
+    let client: libc::pid_t = fixture.wait_file("idling").parse().unwrap();
+    let input = fixture.wait_file("launched");
+    let sql = fixture.sql();
+    let session = session_of(&sql, &format!("0:{}:", input.trim()));
+    let terminal = fixture.terminal_of(&session);
+    fixture.wait_held_viewed(&terminal);
+    let (agent, provider): (String, libc::pid_t) = sql
+        .query_row(
+            "SELECT agent_process_id,agent_pid FROM agent_sessions WHERE id=?1",
+            [&session],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_ne!(client, provider);
+    sql.execute(
+        "INSERT INTO session_activity(session_id,attachment_token,observed_at,open_tools,pending_input,yielded,agent_process_id)
+         SELECT id,attachment_token,unixepoch()-3600,0,0,1,agent_process_id FROM agent_sessions WHERE id=?1
+         ON CONFLICT(session_id) DO UPDATE SET observed_at=excluded.observed_at,yielded=1",
+        [&session],
+    ).unwrap();
+    std::thread::sleep(Duration::from_millis(1200)); // cross one sweep with a live TUI viewer
+    assert!(fixture.held_running(&terminal));
+    assert!(alive(client) && alive(provider));
+
+    drop(view);
+    fixture.held_ends(&terminal);
+    assert!(!alive(client) && !alive(provider));
+    let dormant: bool = sql
+        .query_row(
+            "SELECT idle_stopped_at=agent_ended_at AND agent_exit_code IS NULL
+            AND completed_at IS NULL AND attached_lf_process_id IS NULL
+            AND agent_process_id=?2 FROM agent_sessions WHERE id=?1",
+            rusqlite::params![session, agent],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(dormant);
+    let card = fixture
+        .command(&["session", "card", &session, "--json"])
+        .output()
+        .unwrap();
+    assert!(card.status.success(), "{card:?}");
+    let card: Value = serde_json::from_slice(&card.stdout).unwrap();
+    assert_eq!(card["session"]["state"], "closed", "{card}");
+    assert!(card["session"]["outlook"].is_null(), "{card}");
+}
+
+#[test]
 fn held_codex_rolls_over_the_cold_thread_and_keeps_the_terminal() {
     let fixture = Fixture::new();
     let script = concat!(

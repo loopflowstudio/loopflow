@@ -264,6 +264,23 @@ impl Hosted {
         }
     }
 
+    pub(super) fn ready_to_park(&self, idle_before: Option<i64>) -> bool {
+        !self.replaying()
+            && !self.viewers.iter().any(|viewer| {
+                viewer.live()
+                    || (!viewer.attached && viewer.heartbeat_at.elapsed() < super::registry::ARRIVAL)
+            })
+            && self.cycle_readiness() == CycleReadiness::Ready
+            && !self.program_status().records.iter().any(|record| {
+                record.state == loopflow_model::program_status::State::Working
+            })
+            // The store worker can lag the relay that just saw a viewer leave.
+            && !matches!(
+                (idle_before, self.observed_hold),
+                (Some(cutoff), Some(ViewerHold::Absent(at))) if at > cutoff
+            )
+    }
+
     pub fn pass(&mut self, child: &mut Source, worker: &mpsc::Sender<StoreWork>) -> Result<Pass> {
         let child_pid = child.pid();
         let previous_owner = self.sizing.id().map(str::to_owned);
@@ -705,7 +722,7 @@ impl Hosted {
         Ok(Pass::Continue)
     }
 
-    fn leave_on_worker(&self, worker: &mpsc::Sender<StoreWork>) {
+    pub(super) fn leave_on_worker(&self, worker: &mpsc::Sender<StoreWork>) {
         let _ = worker.send(StoreWork::LeaveSnapshot {
             terminal: self.id.clone(),
             bytes: snapshot::encode(&self.output),

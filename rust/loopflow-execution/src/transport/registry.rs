@@ -36,7 +36,7 @@ use super::live_tail::ScreenSender;
 use super::{dimensions, drain, wait_for_activity, STREAM_ENV, WITHIN_ENV};
 
 /// How long a connection has to name its terminal.
-const ARRIVAL: Duration = Duration::from_secs(5);
+pub(super) const ARRIVAL: Duration = Duration::from_secs(5);
 /// How long the narrowed size stands before a rebuilt screen's size returns.
 const NUDGE: Duration = Duration::from_millis(400);
 /// How often an exit the store could not record is offered again.
@@ -352,6 +352,12 @@ enum Command {
     },
     ResetDraft(TerminalId, Option<u32>, Instant),
     CycleTarget(TerminalId, Option<u32>, mpsc::Sender<Option<CycleTarget>>),
+    ClaimIdle {
+        terminal: TerminalId,
+        pid: Option<u32>,
+        idle_before: Option<i64>,
+        reply: mpsc::Sender<Option<Entry>>,
+    },
     Viewers(
         TerminalId,
         mpsc::Sender<Option<loopflow_model::contract::Viewers>>,
@@ -362,6 +368,8 @@ enum Command {
     Settled {
         terminal: TerminalId,
         retry: Option<Unsettled>,
+        idle: bool,
+        done: Option<mpsc::Sender<()>>,
     },
     /// The server is going; its terminals stay with their holders. A real
     /// server's exit is enough; fixtures replace one within a process.
@@ -375,6 +383,7 @@ pub(super) struct Unsettled {
     terminal: TerminalId,
     place: Place,
     code: Option<u8>,
+    idle: bool,
     retry_at: Instant,
 }
 
@@ -390,6 +399,7 @@ impl Unsettled {
             terminal,
             place: place.clone(),
             code,
+            idle: false,
             retry_at: Instant::now(),
         }
     }
@@ -490,6 +500,7 @@ impl std::fmt::Debug for Command {
             Self::Resolved { place, .. } => write!(f, "Resolved({})", place.socket.display()),
             Self::ResetDraft(terminal, _, _) => write!(f, "ResetDraft({terminal})"),
             Self::CycleTarget(terminal, _, _) => write!(f, "CycleTarget({terminal})"),
+            Self::ClaimIdle { .. } => f.write_str("ClaimIdle"),
             Self::Viewers(terminal, _) => write!(f, "Viewers({terminal})"),
             Self::ObserveSession(session, _, _) => write!(f, "ObserveSession({session})"),
             Self::Settled { terminal, .. } => write!(f, "Settled({terminal})"),
@@ -649,6 +660,82 @@ impl Registry {
     /// caller can prepare a replacement. The current viewer remains attached.
     pub fn end_for_wake(&self, terminal: &TerminalId, pid: u32) -> Result<Option<KeptTerminal>> {
         self.end_child(terminal, self.cycle_target(terminal, Some(pid))?)
+    }
+
+    /// An in-memory inventory, bounded by what this Machine actually hosts.
+    pub fn hosted_session_terminals(&self) -> Vec<TerminalId> {
+        self.live
+            .lock()
+            .expect("registry lock poisoned")
+            .iter()
+            .filter(|(_, session)| session.is_some())
+            .map(|(terminal, _)| terminal.clone())
+            .collect()
+    }
+
+    /// Park the current provider without cycling its terminal. The caller
+    /// holds the Session launch lock and has rechecked persisted activity.
+    pub fn end_for_idle(
+        &self,
+        target: &loopflow_storage::sqlite::session_idle::ResidentSession,
+        idle_before: Option<i64>,
+    ) -> Result<bool> {
+        let terminal = &target.terminal;
+        let (reply, claim) = mpsc::channel();
+        self.send(Command::ClaimIdle {
+            terminal: terminal.clone(),
+            pid: target.attached_pid,
+            idle_before,
+            reply,
+        })?;
+        let Some(entry) = claim
+            .recv_timeout(REGISTRY_REPLY_TIMEOUT)
+            .context("held terminal did not answer the idle check")?
+        else {
+            return Ok(false);
+        };
+        let ended = (|| {
+            let receipt = ProviderReceipt::read(&exit_record_file(&entry.place, terminal))
+                .context("held provider has no exit receipt")?;
+            let store = crate::journal::process_ledger()?;
+            if receipt.exit.session != target.session.as_str()
+                || receipt.exit.attachment.agent_process_id != target.agent
+                || store.session_attachment(&receipt.exit.session)?.as_ref()
+                    != Some(&receipt.exit.attachment)
+            {
+                return Ok(false);
+            }
+            Ok::<_, anyhow::Error>(
+                Client::connect(&entry.place)?
+                    .end(terminal.as_str(), entry.child.pid())?
+                    .is_some(),
+            )
+        })();
+        if !matches!(ended, Ok(true)) {
+            // Back on the relay, the existing reader can observe a natural
+            // exit or continue serving the child if the holder refused End.
+            self.send(Command::Add(terminal.clone(), Box::new(entry)))?;
+            return ended;
+        }
+
+        let mut exit = Unsettled {
+            terminal: terminal.clone(),
+            place: entry.place,
+            code: Some(0),
+            idle: true,
+            retry_at: Instant::now(),
+        };
+        let retry = (!settle(&mut exit)).then_some(exit);
+        let (ack, done) = mpsc::channel();
+        self.send(Command::Settled {
+            terminal: terminal.clone(),
+            retry,
+            idle: true,
+            done: Some(ack),
+        })?;
+        done.recv_timeout(REGISTRY_REPLY_TIMEOUT)
+            .context("held terminal did not acknowledge the idle stop")?;
+        Ok(true)
     }
 
     /// A confirmed switch owns the Session launch lock. The holder names its
@@ -984,6 +1071,7 @@ impl Registry {
                     terminal,
                     place: place.clone(),
                     code,
+                    idle: false,
                     retry_at: Instant::now(),
                 });
                 continue;
@@ -1362,8 +1450,14 @@ fn run_store_worker(
                 }
                 StoreWork::Settle(mut exit) => {
                     let terminal = exit.terminal.clone();
+                    let idle = exit.idle;
                     let retry = (!settle(&mut exit)).then_some(exit);
-                    notify(Command::Settled { terminal, retry });
+                    notify(Command::Settled {
+                        terminal,
+                        retry,
+                        idle,
+                        done: None,
+                    });
                 }
             }
         }
@@ -1432,9 +1526,11 @@ fn run(
         }
         drain(&wake);
         let mut cycle_checks = Vec::new();
+        let mut idle_checks = Vec::new();
         for command in commands.try_iter() {
             match command {
                 Command::Add(terminal, entry) => {
+                    settling.remove(&terminal);
                     terminals.insert(terminal.clone(), *entry);
                     if !observations.is_empty() {
                         let session = live
@@ -1490,6 +1586,12 @@ fn run(
                 Command::CycleTarget(terminal, pid, reply) => {
                     cycle_checks.push((terminal, pid, reply));
                 }
+                Command::ClaimIdle {
+                    terminal,
+                    pid,
+                    idle_before,
+                    reply,
+                } => idle_checks.push((terminal, pid, idle_before, reply)),
                 Command::Viewers(terminal, reply) => {
                     let _ =
                         reply.send(terminals.get(&terminal).map(|entry| entry.hosted.viewers()));
@@ -1522,10 +1624,22 @@ fn run(
                         waker,
                     });
                 }
-                Command::Settled { terminal, retry } => {
+                Command::Settled {
+                    terminal,
+                    retry,
+                    idle,
+                    done,
+                } => {
                     settling.remove(&terminal);
                     if let Some(exit) = retry {
                         unsettled.push(exit);
+                    } else if idle {
+                        live.lock()
+                            .expect("registry lock poisoned")
+                            .remove(&terminal);
+                    }
+                    if let Some(done) = done {
+                        let _ = done.send(());
                     }
                 }
                 #[cfg(any(test, feature = "test-support"))]
@@ -1663,8 +1777,39 @@ fn run(
                 terminal,
                 place: entry.place,
                 code,
+                idle: false,
                 retry_at: Instant::now(),
             });
+        }
+        // Name and admit viewers and consume their buffered input before
+        // handing off a child. Once removed, even a late viewer sees Waiting.
+        for (terminal, pid, idle_before, reply) in idle_checks {
+            let eligible = terminals.get(&terminal).is_some_and(|entry| {
+                entry.child.supports_end()
+                    && pid.is_none_or(|pid| entry.child.pid() == pid)
+                    && !entry.child.drained()
+                    && entry.hosted.ready_to_park(idle_before)
+            });
+            if !eligible {
+                let _ = reply.send(None);
+                continue;
+            }
+            let entry = terminals
+                .remove(&terminal)
+                .expect("eligible hosted terminal");
+            entry.hosted.leave_on_worker(&worker);
+            if let Err(mpsc::SendError(Some(entry))) = reply.send(Some(entry)) {
+                terminals.insert(terminal, entry);
+                continue;
+            }
+            settling.insert(terminal.clone());
+            // Keep the Session's placement discoverable until settlement
+            // commits so no wake can launch beside its retiring process.
+            for observer in observations.values_mut() {
+                if observer.terminal.as_ref() == Some(&terminal) {
+                    observer.bind(None, &mut terminals);
+                }
+            }
         }
         let mut fds = vec![
             libc::pollfd {
@@ -1782,9 +1927,18 @@ fn settle(exit: &mut Unsettled) -> bool {
     use std::os::unix::process::ExitStatusExt;
     // An end nobody saw reads as killed.
     let status = exit.code.map_or(libc::SIGKILL, |code| i32::from(code) << 8);
-    settle_provider(&file, std::process::ExitStatus::from_raw(status));
-    let recorded = crate::journal::process_ledger()
-        .and_then(|store| store.end_terminal(&exit.terminal, exit.code));
+    let recorded = if exit.idle {
+        (|| {
+            let receipt = ProviderReceipt::read(&file).context("idle exit receipt is missing")?;
+            let store = crate::journal::process_ledger()?;
+            crate::harness::exit::settle_idle_exit(&store, &receipt.exit, &exit.terminal)
+        })()
+    } else {
+        settle_provider(&file, std::process::ExitStatus::from_raw(status));
+        crate::journal::process_ledger()
+            .and_then(|store| store.end_terminal(&exit.terminal, exit.code))
+            .map_err(anyhow::Error::from)
+    };
     if let Err(error) = recorded {
         tracing::warn!(%error, terminal = %exit.terminal, "terminal exit not recorded; keeping its receipt");
         exit.retry_at = Instant::now() + SETTLE_RETRY;

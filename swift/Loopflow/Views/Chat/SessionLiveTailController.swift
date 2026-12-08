@@ -24,6 +24,7 @@ public final class SessionLiveTailController {
     private var watchID: UUID?
     private var checkpointSequence = 0
     private var pendingCheckpoint: Int?
+    private var retryDelay = Duration.milliseconds(250)
 
     public init(model: SessionChatModel, query: RegistryQuery, session: String, task: String?) {
         self.model = model
@@ -61,6 +62,7 @@ public final class SessionLiveTailController {
             reader?.cancel()
             reader = nil
             watchID = nil
+            retryDelay = .milliseconds(250)
             clear()
             return
         }
@@ -73,20 +75,45 @@ public final class SessionLiveTailController {
             await self?.reconnect(id: id, checkpoint: checkpoint)
         }
         reader = Task { [weak self] in
+            var retry = true
             do {
                 for try await bytes in stream.lines {
-                    guard let self, !Task.isCancelled else { break }
+                    guard let self, watchID == id, !Task.isCancelled else { break }
                     let frame = try JSONDecoder().decode(SubscriptionFrame<SessionLiveTail>.self, from: bytes)
                     if let pendingCheckpoint, (frame.answers ?? 0) < pendingCheckpoint { continue }
                     pendingCheckpoint = nil
+                    if frame.unavailable == nil { retryDelay = .milliseconds(250) }
                     receive(frame.unavailable == nil ? frame.body : nil)
                 }
             } catch {
-                // A failed preview can also reopen when Chat reconnects.
+                retry = ServerLink.lostLink(error) || error is ServerWatchUnavailable
+                    || (error as? ServerError)?.code == .unavailable
             }
-            if !Task.isCancelled { self?.clear() }
             await stream.cancel()
+            guard let delay = self?.end(id: id, retry: retry) else { return }
+            do { try await Task.sleep(for: delay) } catch { return }
+            self?.reopen(id: id)
         }
+    }
+
+    private func end(id: UUID, retry: Bool) -> Duration? {
+        guard watchID == id else { return nil }
+        clear()
+        if retry {
+            let delay = retryDelay
+            retryDelay = min(delay * 2, .seconds(8))
+            return delay
+        }
+        reader = nil
+        watchID = nil
+        return nil
+    }
+
+    private func reopen(id: UUID) {
+        guard watchID == id else { return }
+        reader = nil
+        watchID = nil
+        refresh()
     }
 
     private func reconnect(id: UUID, checkpoint: @Sendable (Int) -> Void) {

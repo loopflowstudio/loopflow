@@ -173,6 +173,33 @@ struct SessionTranscriptStreamTests {
         }
     }
 
+    @Test func sessionLiveTailResubscribesWithoutReopeningTheTranscript() async throws {
+        let peer = TranscriptPeer(liveTail: true)
+        let fixture = try Fixture(peers: [peer])
+        let stream = fixture.stream()
+        defer { stream.suspend(); peer.close(); fixture.remove() }
+        stream.resume()
+        let tail = try page(items: [item(1, "Committed")])
+        try await peer.waitForMessages("subscribe", kind: "session.transcript")
+        try await peer.reading(tail)
+        try await peer.waitForMessages("subscribe", kind: "session.live_tail")
+        let first = try #require(await peer.liveTailSubscription)
+        try await peer.preview(["Old preview"], after: tail)
+        try await eventually("preview before tail failure", timeout: .seconds(2)) { stream.model.liveTail != nil }
+        try await peer.failLiveTail()
+        try await peer.waitForMessages("subscribe", kind: "session.live_tail", count: 2)
+        #expect(await peer.liveTailSubscription != first)
+        #expect(stream.isLive && stream.model.liveTail == nil && rows(stream) == ["Committed"])
+        try await peer.preview(["New preview"], after: tail)
+        try await eventually("preview after tail-only failure", timeout: .seconds(2)) {
+            stream.model.liveTail == ["New preview"]
+        }
+        let transcriptWatches = await peer.messages.filter {
+            $0["type"] == .string("subscribe") && $0["operation"]["kind"] == .string("session.transcript")
+        }
+        #expect(transcriptWatches.count == 1)
+    }
+
     @Test(arguments: [false, true], [false, true])
     func phoneCatchesUpFromTheLastReceivedTailAndClaimsWithoutTerminal(relaunch: Bool, interactive: Bool) async throws {
         let peer = TranscriptPeer(continuity: true)
@@ -1023,6 +1050,10 @@ private actor TranscriptPeer: ServerCarrier {
         try reading(id: #require(liveTailSubscription), body: [
             "session_id": sessionID, "lines": lines, "transcript_anchor": #require(page.liveTailAnchor),
         ])
+    }
+
+    func failLiveTail() throws {
+        try refusal(#require(liveTailSubscription), "unavailable", "Preview holder disconnected")
     }
 
     func handoffFromMac(_ cursor: ChatItemKey, after receipt: Date) throws {

@@ -39,26 +39,42 @@ struct SessionContinuityControllerTests {
         #expect(machine.saves == ["Check this 🧑‍🚀", ""])
     }
 
-    @Test func handoffAwaitsTheSaveAnswerBeforeRecordingTheReadingKey() async throws {
+    @Test func handoffPublishesTheDraftAndReadingKeyInOnePinnedRequest() async throws {
         let machine = ContinuityMachine()
         let mac = machine.chat("Mac")
         let phone = machine.chat("iPhone")
         defer { mac.controller.stop(); phone.controller.stop() }
         try await until { mac.controller.isAvailable && phone.controller.isAvailable }
-        let gate = AsyncStream<Void>.makeStream()
-        defer { gate.continuation.finish() }
-        machine.saveGate = gate.stream
+        mac.model.draft = "previous"
+        try await mac.controller.flushDraft()
+        let revision = try #require(mac.controller.continuity?.draft?.revision)
         mac.model.draft = "pending"
         let key = TranscriptItemKey(sourceGen: "a", recordLocator: "line:2", partOrdinal: 1)
-        let handoff = Task { try await mac.controller.handoffReading(at: key) }
-        try await until { phone.controller.remoteDraft?.holder == mac.controller.seat }
-        #expect(machine.saves == ["pending"])
-        #expect(machine.handoffKey == nil)
-        gate.continuation.finish()
-        try await handoff.value
+        try await mac.controller.handoffReading(at: key)
         try await until { phone.controller.continuity?.handoff?.lastReadKey == key }
         #expect(phone.controller.remoteDraft?.holder == mac.controller.seat)
+        #expect(phone.controller.remoteDraft?.charCount == 7)
         #expect(phone.model.draft.isEmpty)
+        #expect(machine.saves == ["previous"])
+        #expect(machine.handoffDraft == "pending" && machine.handoffExpectedRevision == revision)
+    }
+
+    @Test func handoffAfterAWorkMoveKeepsTheLocalDraft() async throws {
+        let machine = ContinuityMachine()
+        let mac = machine.chat("Mac")
+        defer { mac.controller.stop() }
+        try await until { mac.controller.isAvailable }
+        mac.model.draft = "Keep this here"
+        machine.owner = "new-owner" // No observation of the move has reached Chat yet.
+        let key = TranscriptItemKey(sourceGen: "a", recordLocator: "line:2", partOrdinal: 1)
+        await #expect {
+            try await mac.controller.handoffReading(at: key)
+        } throws: { error in
+            (error as? ServerError)?.data["reason"] == .string("moved")
+        }
+        #expect(machine.handoffMachine == "mini")
+        #expect(machine.saves.isEmpty && machine.handoffKey == nil)
+        #expect(!mac.controller.isTransferring && mac.model.draft == "Keep this here")
     }
 
     @Test func openingUsesThePreWatchReceiptTimeAndLiveChangesFollowOnlyOnce() async throws {
@@ -221,6 +237,10 @@ final class ContinuityMachine {
     private var claimedDraftRevision: String?
     private var handoffSeat: ContinuitySeat?
     private(set) var handoffKey: TranscriptItemKey?
+    private(set) var handoffDraft: String?
+    private(set) var handoffExpectedRevision: String?
+    private(set) var handoffMachine: String?
+    var owner = "mini"
     private(set) var saves: [String] = []
     private(set) var claims: [ContinuitySeat] = []
     var saveGate: AsyncStream<Void>?
@@ -292,8 +312,22 @@ final class ContinuityMachine {
                 throw RegistryQueryError("Reply lost")
             }
             return RawJSON(try JSONSerialization.data(withJSONObject: ["text": draft, "continuity": body()]))
-        case .sessionReadingHandoff(let id, let task, let seat, let key, _, _, _):
+        case .sessionReadingHandoff(let id, let task, let seat, let key, let machine, let text, let expectedRevision):
             #expect(id == session && task == route)
+            handoffMachine = machine
+            guard machine == owner else {
+                throw ServerError(code: "conflict", message: "Work moved", data: .object(["reason": .string("moved")]))
+            }
+            if text != nil || expectedRevision != nil {
+                try #require(expectedRevision == (holder == nil ? nil : draftRevision))
+            }
+            handoffExpectedRevision = expectedRevision
+            handoffDraft = text
+            if let text {
+                holder = text.isEmpty ? nil : seat
+                draft = text
+                draftRevision = UUID().uuidString
+            }
             handoffSeat = seat
             handoffKey = key
             handedOffAt += 1
@@ -318,7 +352,7 @@ final class ContinuityMachine {
             handoff = NSNull()
         }
         return ["session_id": session, "draft": draft, "handoff": handoff,
-                "machine_id": NSNull(), "claimed_draft_revision": claimedDraftRevision as Any? ?? NSNull()]
+                "machine_id": owner, "claimed_draft_revision": claimedDraftRevision as Any? ?? NSNull()]
     }
 
     private func frame() throws -> Data {

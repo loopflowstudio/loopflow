@@ -1029,8 +1029,10 @@ public struct RegistryQuery: Sendable {
     }
 
     public func handoffSessionReading(session: String, task: String?, seat: ContinuitySeat,
-                                      lastReadKey: TranscriptItemKey) async throws -> SessionContinuity {
-        try await operate(.sessionReadingHandoff(session: session, task: task, seat: seat, lastReadKey: lastReadKey)).decode()
+                                      lastReadKey: TranscriptItemKey, machine: String?, draft: String?,
+                                      expectedDraftRevision: String?) async throws -> SessionContinuity {
+        try await operate(.sessionReadingHandoff(session: session, task: task, seat: seat, lastReadKey: lastReadKey,
+                                                 machine: machine, draft: draft, expectedDraftRevision: expectedDraftRevision)).decode()
     }
 
     /// One store-driven reading keeps position, readiness and run history

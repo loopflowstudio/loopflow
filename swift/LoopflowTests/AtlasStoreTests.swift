@@ -8,6 +8,22 @@ import Testing
 @MainActor
 struct AtlasStoreTests {
     @Test(.timeLimit(.minutes(1)))
+    func entryListsWalkOncePerQueryAndRepeatReadsAreFree() async throws {
+        let fixture = try AtlasFixtureTransport()
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try seedAtlasCache(await fixture.snapshot(), in: directory)
+        let projection = AtlasStore(transport: fixture, directory: directory).projection
+
+        for _ in 0..<5 { _ = projection.entries(.all) }
+        #expect(projection.entryWalks == 1)
+        _ = projection.entries(.all, search: "Delivery")
+        #expect(projection.entryWalks == 2)
+        for _ in 0..<5 { _ = projection.entries(.all, search: "Delivery") }
+        #expect(projection.entryWalks == 2)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
     func cachedTreePaintsBeforeAnyTransportCallAndMachinesChangeIndependently() async throws {
         let fixture = try AtlasFixtureTransport()
         let directory = try temporaryDirectory()

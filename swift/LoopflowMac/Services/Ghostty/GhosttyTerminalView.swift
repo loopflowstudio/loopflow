@@ -622,7 +622,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
     private var copyDismissal: Task<Void, Never>?
     nonisolated(unsafe) var surface: ghostty_surface_t? {
         // A new surface may reuse a freed address; it starts with nothing applied.
-        didSet { if surface != oldValue { appliedScale = nil; appliedFeedback = nil; appliedFocus = nil } }
+        didSet { if surface != oldValue { appliedScale = nil; appliedSize = nil; appliedFeedback = nil; appliedFocus = nil } }
     }
 
     private nonisolated(unsafe) var displayLink: CADisplayLink?
@@ -731,6 +731,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
     /// Last values sent to the current surface. SwiftUI calls updateNSView on every
     /// parent render; unchanged size, scale and feedback must not reach Ghostty.
     private nonisolated(unsafe) var appliedScale: (surface: ghostty_surface_t, scale: CGFloat)?
+    private nonisolated(unsafe) var appliedSize: (surface: ghostty_surface_t, width: UInt32, height: UInt32)?
     private nonisolated(unsafe) var appliedFeedback: (surface: ghostty_surface_t, visible: Bool, reduceMotion: Bool)?
     private nonisolated(unsafe) var appliedFocus: (surface: ghostty_surface_t, focused: Bool)?
     /// Open from a key press until the next display-link draw.
@@ -1348,10 +1349,14 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
         let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
         let backingSize = CGSize(width: bounds.width * scale, height: bounds.height * scale)
         guard backingSize.width > 0, backingSize.height > 0 else { return }
+        let width = UInt32(backingSize.width), height = UInt32(backingSize.height)
+        // A resize reaches the PTY as SIGWINCH; an unchanged size must not.
+        if let applied = appliedSize, applied.surface == surface, applied.width == width, applied.height == height { return }
+        appliedSize = (surface, width, height)
         #if DEBUG
         surfaceResizeCount += 1
         #endif
-        ghostty_surface_set_size(surface, UInt32(backingSize.width), UInt32(backingSize.height))
+        ghostty_surface_set_size(surface, width, height)
     }
 
     func sizeDidChange(_ newSize: CGSize) {

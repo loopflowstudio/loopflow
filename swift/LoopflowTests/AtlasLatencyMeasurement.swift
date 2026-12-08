@@ -329,6 +329,7 @@ struct AtlasLatencyMeasurement {
             result.measurements[metric] = elapsed
         }
         #if DEBUG
+        try #require(terminal.surfaceResizeCount == resizes, "toggling at unchanged geometry must not resize the PTY")
         result.measurements["toggle_pty_resizes"] = Double(terminal.surfaceResizeCount - resizes)
         #endif
     }

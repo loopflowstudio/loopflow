@@ -1,6 +1,7 @@
+import Foundation
 import Loopflow
 
-enum AtlasFilter {
+enum AtlasFilter: Hashable {
     case all, ready, running, active, notStarted
 }
 
@@ -34,6 +35,28 @@ struct AtlasTreeProjection: Sendable {
         let unconfirmedMachines: [MachineRef]
     }
 
+    private struct EntryKey: Hashable {
+        let filter: AtlasFilter?
+        let open: Set<WorkId>
+        let search: String
+    }
+
+    private final class EntryMemo: @unchecked Sendable {
+        private let lock = NSLock()
+        private var lists: [EntryKey: [Entry]] = [:]
+        private(set) var walks = 0
+
+        func entries(_ key: EntryKey, compute: () -> [Entry]) -> [Entry] {
+            lock.lock(); defer { lock.unlock() }
+            if let list = lists[key] { return list }
+            let list = compute()
+            walks += 1
+            lists[key] = list
+            return list
+        }
+    }
+
+    private let memo = EntryMemo()
     let machines: [String: MachineReport]
     private var sessionStatuses: [SessionAddress: Report<SessionStatus>] = [:]
     var retainedSessions: Set<SessionAddress> { Set(sessionStatuses.keys) }
@@ -142,7 +165,18 @@ struct AtlasTreeProjection: Sendable {
         }
     }
 
+    /// One walk per (filter, open, search) per projection; views read the
+    /// same list on every body evaluation until the projection is replaced.
     func entries(_ filter: AtlasFilter, open: Set<WorkId> = [], search: String = "") -> [Entry] {
+        memo.entries(EntryKey(filter: filter, open: open, search: search)) {
+            computeEntries(filter, open: open, search: search)
+        }
+    }
+
+    /// Entry-list walks since this projection was built; tests read it.
+    var entryWalks: Int { memo.walks }
+
+    private func computeEntries(_ filter: AtlasFilter, open: Set<WorkId>, search: String) -> [Entry] {
         let matches: [WorkId]
         switch filter {
         case .notStarted: return []
@@ -188,6 +222,10 @@ struct AtlasTreeProjection: Sendable {
 
     func openEntries(_ open: Set<WorkId>) -> [Entry] {
         guard !open.isEmpty else { return [] }
+        return memo.entries(EntryKey(filter: nil, open: open, search: "")) { computeOpenEntries(open) }
+    }
+
+    private func computeOpenEntries(_ open: Set<WorkId>) -> [Entry] {
         var result: [Entry] = []
         // Only open Work gets a row. Closed ancestors don't add indentation.
         func collect(_ id: WorkId, at depth: Int) {

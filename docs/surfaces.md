@@ -483,12 +483,16 @@ Each completed reference stays editable at the caret and travels as typed.
   the end, even while the transcript is catching up. Recall requires the full prompt.
 - **Paste and attach images.** Styled text pastes as plain text. Pastes over
   32 KiB become removable attachments unless you press **⌘⇧V** to insert them inline.
-  On Mac, paste or drop an image into a local checkout to save it under
-  `.lf/scratch/attachments/`. The chip shows the filename and size. PNG and JPEG
-  keep their formats, TIFF becomes PNG, and HEIC becomes JPEG. Images can be up
-  to 25 MiB and 64 megapixels. Attachments precede your message in order, with
-  file paths for images, fences around pastes and shell output, and blockquotes
-  around citations.
+  Paste or drop images on Mac, iPhone, or iPad. The composer shows
+  **Attaching image…** while it saves each file under `.lf/scratch/attachments/`
+  in the Session’s checkout. Each removable chip shows the filename and size.
+  Images keep their paste or drop order. You can send when the imports finish.
+  Errors appear in the toolbar and clear on the next edit or attachment attempt.
+  Chat keeps PNG and JPEG, converts TIFF to PNG and other formats to JPEG, and
+  turns rotated images upright. The limit is 64 megapixels and 25 MiB in a local
+  Mac checkout or 20 MiB on iPhone, iPad, and remote Mac checkouts.
+  Attachments precede your message as file paths for images, fenced text for
+  pastes and shell output, and blockquotes for citations.
 - **Check delivery.** Submitting shows quiet **Sending** or **Queueing** status
   immediately until the Machine’s receipt lands (for example,
   `Saved <steer ID> · "LOO-12" already received it`), with subtle Force Touch
@@ -605,8 +609,8 @@ ends.
 | Transcript unreadable while the Machine answers | Last good rows with **Retry**. The composer stays available while active |
 | Stream disconnects or Machine unreachable | Last good rows stay visible with their time and the live tail clears. The draft is kept and **Retry** reconnects. Steering is disabled. A recorded **Ended** state stays visible |
 | Returned after disconnect or Mac sleep | One quiet catch-up hairline summarizing new turns, commands, edits, and failures (silent if nothing landed) |
-| Opening a Session on another Machine (before first live reading) | The cached transcript appears under **Waking Machine…**. With no cache, the notice appears in the empty canvas. **Hold** queues one message to send on the first live reading. **Cancel** returns the text and attachments to the composer. After 30 seconds, **Machine is still waking** offers **Try again** and keeps the message held. If the read fails, the message returns to the composer and the stale notice offers **Retry** |
-| Task runs on another Machine | Live transcript, cached instant open, live tail, paging, `@file` completion, steers, drafts, and reading handoffs follow the Task to its Machine. `!cmd` points to the Shell tab (**⌃\`**), and image paste requires a local checkout. **TUI** stays one toggle away for interactive Sessions |
+| Opening a Session on another Machine (before first live reading) | The cached transcript appears under **Waking Machine…**. With no cache, the notice appears in the empty canvas. **Hold** queues one message to send on the first live reading. **Cancel** returns the text and attachments to the composer. After 30 seconds, **Machine is still waking** offers **Try again** and keeps the message held. If the read fails, the message returns to the composer and the stale notice offers **Retry**. Pasting or dropping an image during the wait asks you to wait for the Machine to wake |
+| Task runs on another Machine | Live transcript, cached instant open, live tail, paging, `@file` completion, image paste and drop (up to 20 MiB), steers, drafts, and reading handoffs follow the Task to its Machine. `!cmd` points to the Shell tab (**⌃\`**). **TUI** stays one toggle away for interactive Sessions |
 
 ### Links in terminal panes
 
@@ -1050,16 +1054,20 @@ and switching Tasks preserve the grid size of the terminal on your Machine.
   [Harness & Model sheet](#switch-harness-or-model).
 - **Steer without opening a terminal.** Below the transcript, the composer
   accepts typed or iOS-dictated text with the same live inline markdown styling
-  and smart list, blockquote, and code-fence continuation on `Return` (image
-  paste is not yet available on iPhone). It offers the **+** menu for references and
-  handoff, and submits an explicit Session steer (with a `Steer │ Queue` switch
-  during a turn or running headless Session, and **Send** when an interactive
-  Session is idle). Once the Machine confirms
+  and smart list, blockquote, and code-fence continuation on `Return`. It offers
+  the **+** menu for references and handoff, and submits an explicit Session
+  steer (with a `Steer │ Queue` switch during a turn or running headless Session,
+  and **Send** when an interactive Session is idle). Once the Machine confirms
   it, the steer ID and delivery sentence appear beside the message. The eight
   newest saved steers in the Session update as they are received, keeping
-  their last receipt while offline. Drafts survive panel switches, backgrounding,
-  and app relaunches. An ended headless Session shows **Ended · read-only**
-  and keeps its receipts.
+  their last receipt while offline. Text drafts survive panel switches,
+  backgrounding, and app relaunches. An ended headless Session shows
+  **Ended · read-only** and keeps its receipts.
+- **Paste or drop images.** Paste screenshots, Photos selections, Safari images,
+  or image files into the composer. You can also drag in images on iPhone or iPad.
+  The phone uploads each image to the Session’s Machine over Tailscale. While the
+  Machine wakes or reconnects, the composer says **Wait for a live transcript.**
+  Image chips stay on this device for the current app session.
 - **Unconfirmed steers never auto-replay.** Each submission is saved on the
   phone with its Task and request ID before sending. If the link drops or a
   reply is lost, it stays marked **Delivery unconfirmed** across reconnects and

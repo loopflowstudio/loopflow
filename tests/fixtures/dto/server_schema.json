@@ -4379,6 +4379,10 @@
       ],
       "type": "object"
     },
+    "ImageBase64": {
+      "description": "Private image bytes in the wire's standard base64 encoding.",
+      "type": "string"
+    },
     "Inbox": {
       "description": "Where code the provider loads takes a message for an idle conversation,\nas its hook, plugin or extension names it at a boundary.",
       "oneOf": [
@@ -12818,6 +12822,63 @@
         },
         {
           "additionalProperties": false,
+          "description": "Save a Chat image in the Session's checkout on its owning Machine.",
+          "examples": [
+            {
+              "content_base64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4nGNg+A8AAQIBAEK+vGgAAAAASUVORK5CYII=",
+              "kind": "session.image.save",
+              "machine": null,
+              "name": "Screenshot",
+              "session": "session_00000000000000000000000000000001",
+              "work": null
+            }
+          ],
+          "properties": {
+            "content_base64": {
+              "$ref": "#/$defs/ImageBase64"
+            },
+            "kind": {
+              "const": "session.image.save",
+              "type": "string"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": "string"
+            },
+            "session": {
+              "$ref": "#/$defs/LfSessionId"
+            },
+            "work": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "session",
+            "work",
+            "machine",
+            "name",
+            "content_base64"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/SessionImageSaved"
+          },
+          "x-result-example": {
+            "byte_count": 68,
+            "path": ".lf/scratch/attachments/Screenshot-a1b2c3d4.png"
+          }
+        },
+        {
+          "additionalProperties": false,
           "description": "Start a Task shell in the checkout of the Machine that runs the Task\nand answer `{terminal_id}`. `shell_id` names it there: repeating it\nanswers the same terminal and starts nothing. `command` runs first\nafter login startup; `bootstrap` is Desktop's Ghostty startup JSON.\nA Task with no checkout is `not_found {reason: \"not_started\"}`.",
           "examples": [
             {
@@ -14736,6 +14797,24 @@
         "harness",
         "model",
         "surface"
+      ],
+      "type": "object"
+    },
+    "SessionImageSaved": {
+      "additionalProperties": false,
+      "properties": {
+        "byte_count": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "byte_count"
       ],
       "type": "object"
     },
@@ -26143,8 +26222,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 26,
-  "x-revision": 26,
+  "x-min-revision": 27,
+  "x-revision": 27,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

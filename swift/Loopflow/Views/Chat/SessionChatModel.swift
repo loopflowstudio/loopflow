@@ -85,6 +85,7 @@ public final class SessionChatModel {
     }
     private(set) var imageError: String?
     private var imageImports: [Task<Void, Never>] = []
+    var isAttachingImage: Bool { !imageImports.isEmpty }
     private(set) var shellError: String?
     private var shellTask: Task<Void, Never>?
 
@@ -481,7 +482,7 @@ public final class SessionChatModel {
     /// Keep pending imports with the draft when its editor unmounts.
     func attachImages(_ images: @autoclosure () -> [ChatImagePayload.Load], using attach: SessionChatActions.AttachImage?) {
         guard let attach else {
-            imageError = "Image paste needs a local checkout."
+            imageError = "Image paste needs a Session checkout."
             return
         }
         let loads = images()
@@ -701,7 +702,7 @@ public final class SessionChatModel {
 
     var canSubmit: Bool {
         acceptsSubmission && (awaitingFirstLive != nil || lastReadSucceeded)
-            && composerDraft.hasContent && imageImports.isEmpty
+            && composerDraft.hasContent && !isAttachingImage
     }
 
     /// Do not recall an injected request or turn a bounded preview into a draft.

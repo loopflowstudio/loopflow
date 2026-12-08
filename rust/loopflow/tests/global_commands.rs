@@ -2423,7 +2423,7 @@ fn task_checkout_explain_reuses_explicit_and_inferred_work_without_effects() {
     for args in [
         vec!["task", "checkout", "--explain", "--json"],
         vec![
-            "--task",
+            "--work",
             "INF-123",
             "task",
             "checkout",
@@ -2549,7 +2549,7 @@ fn scoped_first_task_run_prepares_with_its_own_options() {
     fs::create_dir_all(repo.path().join(".lf/graphs")).unwrap();
     fs::write(
         repo.path().join(".lf/graphs/first-start.yaml"),
-        "- cmd: list\n",
+        "- cmd: flow ls\n",
     )
     .unwrap();
     repo.stage_all();
@@ -2573,7 +2573,7 @@ fn scoped_first_task_run_prepares_with_its_own_options() {
             repo.path(),
             &[
                 "-b",
-                "--task",
+                "--work",
                 id,
                 "task",
                 "run",

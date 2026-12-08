@@ -417,6 +417,7 @@ impl Cli {
                 &self.command,
                 Some(
                     Commands::Open(_)
+                        | Commands::Page { .. }
                         | Commands::Steer { .. }
                         | Commands::Context { .. }
                         | Commands::Memory {

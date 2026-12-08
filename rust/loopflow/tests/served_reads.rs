@@ -4140,7 +4140,7 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
         } => {
             let mut spelled = Vec::new();
             if let Some(wave) = wave {
-                spelled.extend(words(&["--wave", wave]));
+                spelled.extend(words(&["--work", wave]));
             }
             spelled.extend(words(&["steer"]));
             spelled.extend(session.clone());
@@ -4215,10 +4215,10 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             }
             spelled.extend(id.clone());
             if let Some(task) = task {
-                spelled.extend(words(&["--task", task]));
+                spelled.extend(words(&["--work", task]));
             }
             if let Some(wave) = wave {
-                spelled.extend(words(&["--wave", wave]));
+                spelled.extend(words(&["--work", wave]));
             }
             spelled.extend(words(&["--prepare", "--json"]));
             (path(directory), spelled)

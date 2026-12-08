@@ -719,7 +719,7 @@ fn checkout_task_identity_ignores_main_and_parent_upstreams() {
         let launch = run_lf(
             repo.path(),
             home.path(),
-            &["-i", "skill", "identity-proof"],
+            &["-i", "skill", "run", "identity-proof"],
             Some(&path),
         );
         assert!(

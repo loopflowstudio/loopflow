@@ -146,7 +146,7 @@ async fn command_failures_exit_1_and_keep_retained_work() {
     for args in [
         vec!["session", "rename", "missing", "Name"],
         vec![
-            "--wave",
+            "--work",
             "fixture-wave-does-not-exist",
             "session",
             "resume",

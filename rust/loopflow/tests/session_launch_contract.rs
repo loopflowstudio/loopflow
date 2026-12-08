@@ -726,6 +726,7 @@ fn invalid_captured_step_does_not_start_a_provider() {
             "--",
             "-i",
             "skill",
+            "run",
             "probe",
         ])
         .output()

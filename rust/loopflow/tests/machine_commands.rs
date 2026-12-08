@@ -1122,6 +1122,7 @@ fn remote_preview_resolves_repository_on_selected_machine_without_launch_effects
                 "--repo",
                 selector,
                 "skill",
+                "run",
                 "probe",
                 "literal 'draft'; $(false)",
                 "--explain",
@@ -1266,7 +1267,7 @@ fn remote_preview_connection_failure_never_falls_back_to_local_execution() {
         &fixture.root.path().join("bin/ssh"),
         "#!/bin/sh\nexit 255\n",
     );
-    let output = fixture.run(&["on", "mini", "--explain", "skill", "debug"]);
+    let output = fixture.run(&["on", "mini", "--explain", "skill", "run", "debug"]);
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("unreachable"));
     assert!(output.stdout.is_empty());

@@ -86,6 +86,7 @@ def test_native_atlas_trials_keep_route_samples_and_incomplete_observations(tmp_
         )
         durations["toggle_pty_resizes"] = 0
         if trial["socket"] == str(relay):
+            del durations["cached_host_attach"]
             del durations["outliner_scroll_draw"]
             durations["toggle_pty_resizes"] = 1
         (directory / "result.json").write_text(
@@ -121,6 +122,9 @@ def test_native_atlas_trials_keep_route_samples_and_incomplete_observations(tmp_
     assert tried == [(str(local), "0"), (str(relay), "1"), (str(relay), "2"), (str(local), "3")]
     assert len(set(prefixes)) == 4
     assert not list(tmp_path.glob("NSIRD_*"))
+    assert rows["cached_tree_draw_rtt_50ms"].values == [1.0, 1.0]
+    attachment = rows["cached_host_attach_rtt_50ms"]
+    assert not attachment.values and attachment.errors == 2
     assert rows["outliner_scroll_draw_local"].values == [1.0, 1.0]
     missing = rows["outliner_scroll_draw_rtt_50ms"]
     assert missing.errors == 2

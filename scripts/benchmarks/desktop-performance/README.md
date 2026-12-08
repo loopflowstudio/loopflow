@@ -237,11 +237,14 @@ budget check returns nonzero for budget misses and still writes the report.
 Each process mounts `AtlasView` from the same saved tree and Machine reports,
 then starts live reads on the chosen socket. The cached tree draw reports
 snapshot decode, projection and preferences, window creation, and first
-AppKit layout and draw as separate rows as well as a total. Work Page
-switching is sampled at rest and while six mounted Ghostty PTYs render output
-from disposable children. The Open and Close samples require committed
-confirmation on the Machine feed. The trial also checks that Atlas persisted
-its cache and selected Work in the private fixture.
+AppKit layout and draw as separate rows as well as a total. The layout row
+is split into creating the SwiftUI host, attaching it, ordering the window
+front, and draining pending layout and draw. Attachment and ordering can
+run layout themselves, so these rows time calls, not rendering subsystems.
+Work Page switching is sampled at rest and while six mounted Ghostty PTYs
+render output from disposable children. The Open and Close samples require
+committed confirmation on the Machine feed. The trial also checks that Atlas
+persisted its cache and selected Work in the private fixture.
 
 Steer and Checkpoint samples time the optimistic Sending draw and the server
 receipt separately. Each Checkpoint answer, including relayed trials, advances

@@ -70,20 +70,31 @@ struct AtlasLatencyMeasurement {
         window.isReleasedWhenClosed = false
         let windowCreated = ProcessInfo.processInfo.systemUptime
         defer { window.contentView = nil; window.close() }
-        let cached = store.projection.entries(.all).count
-        try #require(cached == trial.cachedWorks && cached > 0)
+        var hosted = windowCreated
+        var attached = windowCreated
+        var ordered = windowCreated
         _ = window.measureFrame {
-            window.contentView = NSHostingView(rootView: AtlasView(store: store, deck: deck)
+            let host = NSHostingView(rootView: AtlasView(store: store, deck: deck)
                 .transaction { $0.disablesAnimations = true })
+            hosted = ProcessInfo.processInfo.systemUptime
+            window.contentView = host
+            attached = ProcessInfo.processInfo.systemUptime
             window.orderFront(nil)
+            ordered = ProcessInfo.processInfo.systemUptime
         }
         let drawn = ProcessInfo.processInfo.systemUptime
+        let cached = store.projection.entries(.all).count
+        try #require(cached == trial.cachedWorks && cached > 0)
         try #require(window.contentView?.tallestScrollView?.documentView != nil)
         try #require(connections.withLock { $0 } == 0)
         result.measurements["cached_snapshot_decode"] = (decoded - started) * 1000
         result.measurements["cached_store_projection"] = (projected - decoded) * 1000
         result.measurements["cached_window_setup"] = (windowCreated - projected) * 1000
         result.measurements["cached_first_layout"] = (drawn - windowCreated) * 1000
+        result.measurements["cached_host_init"] = (hosted - windowCreated) * 1000
+        result.measurements["cached_host_attach"] = (attached - hosted) * 1000
+        result.measurements["cached_window_order"] = (ordered - attached) * 1000
+        result.measurements["cached_layout_drain"] = (drawn - ordered) * 1000
         result.measurements["cached_tree_draw"] = (drawn - started) * 1000
         let observation = Task { await store.observe() }
         defer { observation.cancel() }

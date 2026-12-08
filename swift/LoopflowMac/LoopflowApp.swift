@@ -23,11 +23,12 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate, UNUserNotificat
     var openAtlasWindow: (() -> Void)?
     let atlasDeck = AtlasTerminalDeckStore()
     private var quitting = false
+    private var atlasObservation: Task<Void, Never>?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard !AppTestMode.shouldBypassRegistry else { return }
         if AppTestMode.current() == nil { SystemAttentionNotifications.center?.delegate = self }
-        Task { await atlas.observe() }
+        atlasObservation = Task { [atlas] in await atlas.observe() }
     }
 
     nonisolated func userNotificationCenter(
@@ -55,6 +56,7 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate, UNUserNotificat
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard !quitting else { return .terminateLater }
         quitting = true
+        atlasObservation?.cancel()
         workspaces.prepareForQuit()
         // Let leave cross SSH before AppKit tears down the PTYs. If delivery
         // fails, the remote connection's bounded absence policy owns cleanup.
@@ -212,6 +214,7 @@ struct LoopflowApp: App {
                     workspaces: workspaces, query: registryQuery, router: taskLinks,
                     openRepository: requestRepository,
                     openResolvedWorkLink: { try await openResolvedWorkLink($0) })
+                    .environment(AppTestMode.shouldBypassRegistry ? nil : delegate.atlas)
                     .modifier(appAppearance)
                     .onOpenURL { handleDeepLink($0) }
             }
@@ -337,7 +340,7 @@ struct LoopflowApp: App {
     @MainActor
     private func openResolvedWorkLink(_ resolved: WorkLink, raises: @MainActor () -> Bool = { true }) async throws {
         let exactSession = URLComponents(string: resolved.url)?.queryItems?.contains { $0.name == "session" } == true
-        if !exactSession, !AppTestMode.shouldBypassRegistry {
+        if !exactSession, resolved.target.path == nil, !AppTestMode.shouldBypassRegistry {
             let id = try await resolved.target.atlasWorkID(using: RegistryQueryLocal.shared)
             if raises() {
                 delegate.atlas.show(.page(.work(id)))

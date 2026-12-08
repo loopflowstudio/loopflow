@@ -7,7 +7,8 @@ import Observation
 public final class MobileSheetStack {
     public enum Page: Hashable {
         case fileReference(path: String)
-        case file(path: String)
+        case file(path: String, line: Int? = nil)
+        case reviewPage(path: String)
         case diff(path: String)
         case directory(path: String)
         case headlessSessions

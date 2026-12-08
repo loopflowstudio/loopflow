@@ -2,6 +2,7 @@
 use super::Launch;
 use crate::agent::{AgentFailure, AgentProcessResult, ProcessConfig};
 use crate::error::CoreError;
+use crate::git::turn_snapshots::{self, Boundary};
 use loopflow_model::{
     chat::types::{ConversationEvent, Lifecycle},
     id::AgentSessionId,
@@ -39,6 +40,16 @@ pub fn run(launch: &Launch<'_>, process: &ProcessConfig) -> Result<AgentProcessR
             runtime.observe_provider(agent_session.clone());
         }
 
+        let capture = |boundary, turn_id: Option<&str>| {
+            if let Some(cwd) = &launch_worktree {
+                let session = launch.recording.session.as_str().into();
+                super::dispatch::off_reactor(|| {
+                    turn_snapshots::record(&launch.recording.store, cwd, session, boundary, turn_id)
+                });
+            }
+        };
+        capture(Boundary::Start, None);
+        let mut completed_turn = None;
         let drive = async {
             if let Err(error) = harness.send_input(&prompt).await {
                 return launch_failure(error, harness.agent_session());
@@ -96,7 +107,11 @@ pub fn run(launch: &Launch<'_>, process: &ProcessConfig) -> Result<AgentProcessR
                                     break 1;
                                 }
                             }
-                            ConversationEvent::TurnCompleted { status, .. } => {
+                            ConversationEvent::TurnCompleted { status, turn_id } => {
+                                // Only these drivers emit the transcript's own turn ID.
+                                if matches!(launch.harness.kind(), loopflow_harness::HarnessKind::Codex | loopflow_harness::HarnessKind::OpenCode) {
+                                    completed_turn = Some(turn_id);
+                                }
                                 break match status {
                                     Lifecycle::Completed => 0,
                                     Lifecycle::Interrupted => 130,
@@ -138,10 +153,9 @@ pub fn run(launch: &Launch<'_>, process: &ProcessConfig) -> Result<AgentProcessR
             },
             None => drive.await,
         };
-        harness
-            .stop()
-            .await
-            .map_err(|error| CoreError::ExecutionFailed(error.to_string()))?;
+        let stopped = harness.stop().await;
+        capture(Boundary::End, completed_turn.as_deref());
+        stopped.map_err(|error| CoreError::ExecutionFailed(error.to_string()))?;
         result
     })
 }

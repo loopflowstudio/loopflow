@@ -7611,6 +7611,89 @@
       ],
       "type": "object"
     },
+    "ProofAvailability": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "available",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "unavailable",
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ProofOutcome": {
+      "enum": [
+        "passed",
+        "failed",
+        "running",
+        "unknown"
+      ],
+      "type": "string"
+    },
+    "ProofReceipt": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "command": {
+          "type": "string"
+        },
+        "duration_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "outcome": {
+          "$ref": "#/$defs/ProofOutcome"
+        },
+        "session_id": {
+          "$ref": "#/$defs/LfSessionId"
+        },
+        "stale_after_edits": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "command",
+        "outcome",
+        "duration_ms",
+        "at",
+        "session_id",
+        "stale_after_edits"
+      ],
+      "type": "object"
+    },
     "Provider": {
       "enum": [
         "daytona",
@@ -8096,7 +8179,6 @@
                 "kind": "read",
                 "turns": [
                   {
-                    "continuation": false,
                     "ended_at": null,
                     "id": null,
                     "items": [
@@ -8134,12 +8216,12 @@
                     ],
                     "key": null,
                     "model": null,
+                    "provenance": null,
                     "started_at": null,
                     "state": "running",
                     "usage": null
                   },
                   {
-                    "continuation": false,
                     "ended_at": "2026-12-05T18:10:19Z",
                     "id": "turn_42",
                     "items": [
@@ -8184,6 +8266,7 @@
                         "content": {
                           "duration_ms": 420,
                           "effect": "runs",
+                          "exit_code": null,
                           "input": {
                             "more": null,
                             "text": "{\"command\":\"cargo test\"}",
@@ -8214,6 +8297,7 @@
                         "content": {
                           "duration_ms": null,
                           "effect": "reads",
+                          "exit_code": null,
                           "input": {
                             "more": null,
                             "text": "{\"url\":\"https://example.com/retry\"}",
@@ -8242,6 +8326,11 @@
                       "source_gen": "gen_a91c"
                     },
                     "model": "claude-sonnet",
+                    "provenance": {
+                      "kind": "retried",
+                      "reason": "Process exited with status 1",
+                      "step": "implement"
+                    },
                     "started_at": "2026-12-05T18:10:04Z",
                     "state": "ended",
                     "usage": {
@@ -8336,6 +8425,130 @@
             "offset": 20024,
             "text": "🦊",
             "total_bytes": 20028
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "Checkout changes observed between the Session's turn boundaries.",
+          "examples": [
+            {
+              "kind": "session.turn_diffs",
+              "machine": "home_00000000000000000000000000000001",
+              "session": "session_00000000000000000000000000000001",
+              "work": "LOO-12"
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "session.turn_diffs",
+              "type": "string"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "session": {
+              "$ref": "#/$defs/LfSessionId"
+            },
+            "work": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "session",
+            "work",
+            "machine"
+          ],
+          "type": "object",
+          "x-result": {
+            "items": {
+              "$ref": "#/$defs/SessionTurnDiff"
+            },
+            "type": "array"
+          },
+          "x-result-example": [
+            {
+              "added": 18,
+              "after_oid": "9876543210987654321098765432109876543210",
+              "before_oid": "0123456789012345678901234567890123456789",
+              "files": 3,
+              "missed_reason": null,
+              "recorded_at": 1796710000,
+              "removed": 2,
+              "turn": {
+                "part_ordinal": 0,
+                "record_locator": "line:18",
+                "source_gen": "gen_1"
+              }
+            },
+            {
+              "added": 0,
+              "after_oid": null,
+              "before_oid": "9876543210987654321098765432109876543210",
+              "files": 0,
+              "missed_reason": "An untracked file exceeds 2 MiB",
+              "recorded_at": 1796710400,
+              "removed": 0,
+              "turn": null
+            }
+          ]
+        },
+        {
+          "additionalProperties": false,
+          "description": "Recent verification receipts recorded on the Work's Machine.",
+          "examples": [
+            {
+              "kind": "work.proof",
+              "work": "LOO-12"
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "work.proof",
+              "type": "string"
+            },
+            "work": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "work"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/WorkProof"
+          },
+          "x-result-example": {
+            "availability": {
+              "kind": "unavailable",
+              "reason": "Session session_02: missing at claude"
+            },
+            "receipts": [
+              {
+                "at": "2026-12-08T06:15:00Z",
+                "command": "cargo test -p loopflow-execution --lib proof::",
+                "duration_ms": 420,
+                "outcome": "passed",
+                "session_id": "session_00000000000000000000000000000001",
+                "stale_after_edits": true
+              },
+              {
+                "at": null,
+                "command": "cargo test | tail",
+                "duration_ms": null,
+                "outcome": "unknown",
+                "session_id": "session_00000000000000000000000000000001",
+                "stale_after_edits": false
+              }
+            ],
+            "truncated": false
           }
         },
         {
@@ -8454,7 +8667,7 @@
               "  └ Still running"
             ],
             "session_id": "session_00000000000000000000000000000001",
-            "transcript_anchor": "391b5449105bd1012852b928471a332643c366f2c1004c4237b5a2e96b42d1e5"
+            "transcript_anchor": "3993f982750c36a7baf26ad8e9e96579ec86839dd3f9235828bca4d1e1ec3424"
           }
         },
         {
@@ -9180,6 +9393,15 @@
         {
           "additionalProperties": false,
           "description": "`lf task file <issue> <path> [--at <rev>]`: one file of a Task's\ncheckout, or its version at a commit.",
+          "examples": [
+            {
+              "at": null,
+              "issue": "FIX-1",
+              "kind": "task.file",
+              "max_bytes": 262144,
+              "path": ".lf/scratch/explore.html"
+            }
+          ],
           "properties": {
             "at": {
               "type": [
@@ -9193,6 +9415,15 @@
             "kind": {
               "const": "task.file",
               "type": "string"
+            },
+            "max_bytes": {
+              "description": "Return metadata only when the file exceeds this many bytes.",
+              "format": "uint",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
             },
             "path": {
               "type": "string"
@@ -10462,7 +10693,7 @@
               "type": "string"
             },
             "kind": {
-              "const": "work.resolve",
+              "const": "work.link",
               "type": "string"
             },
             "url": {
@@ -15551,6 +15782,69 @@
         "ended_at",
         "model",
         "usage"
+      ],
+      "type": "object"
+    },
+    "SessionTurnDiff": {
+      "additionalProperties": false,
+      "properties": {
+        "added": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "after_oid": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "before_oid": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "files": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "missed_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "recorded_at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "removed": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "turn": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TranscriptItemKey"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "before_oid",
+        "after_oid",
+        "recorded_at",
+        "files",
+        "added",
+        "removed",
+        "missed_reason",
+        "turn"
       ],
       "type": "object"
     },
@@ -21220,6 +21514,14 @@
             "effect": {
               "$ref": "#/$defs/TranscriptToolEffect"
             },
+            "exit_code": {
+              "description": "The shell process's recorded exit code, when the harness supplies one.",
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
             "input": {
               "anyOf": [
                 {
@@ -21269,7 +21571,8 @@
             "input",
             "output",
             "effect",
-            "duration_ms"
+            "duration_ms",
+            "exit_code"
           ],
           "type": "object"
         },
@@ -21519,9 +21822,6 @@
     "TranscriptTurn": {
       "additionalProperties": false,
       "properties": {
-        "continuation": {
-          "type": "boolean"
-        },
         "ended_at": {
           "type": [
             "string",
@@ -21556,6 +21856,16 @@
             "null"
           ]
         },
+        "provenance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TranscriptTurnProvenance"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "started_at": {
           "type": [
             "string",
@@ -21584,7 +21894,7 @@
         "ended_at",
         "model",
         "usage",
-        "continuation",
+        "provenance",
         "items"
       ],
       "type": "object"
@@ -21623,6 +21933,44 @@
         "status"
       ],
       "type": "object"
+    },
+    "TranscriptTurnProvenance": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "continued",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "retried",
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            },
+            "step": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "step",
+            "reason"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "TranscriptTurnState": {
       "enum": [
@@ -21680,6 +22028,27 @@
         "started"
       ],
       "type": "string"
+    },
+    "TurnFork": {
+      "description": "The child Work a fork filed and where its checkout now holds the turn.",
+      "properties": {
+        "identifier": {
+          "type": "string"
+        },
+        "url": {
+          "description": "The `loopflow://` address that opens the child Work.",
+          "type": "string"
+        },
+        "work": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "work",
+        "identifier",
+        "url"
+      ],
+      "type": "object"
     },
     "TurnState": {
       "enum": [
@@ -23053,6 +23422,7 @@
       "type": "object"
     },
     "WorkLinkTarget": {
+      "additionalProperties": false,
       "properties": {
         "execution_machine": {
           "description": "The execution owner when it is another Machine.",
@@ -23063,6 +23433,20 @@
         },
         "kind": {
           "$ref": "#/$defs/WorkWorkspaceKind"
+        },
+        "line": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "repo_id": {
           "type": [
@@ -23108,7 +23492,9 @@
         "task_id",
         "wave",
         "session",
-        "execution_machine"
+        "execution_machine",
+        "path",
+        "line"
       ],
       "type": "object"
     },
@@ -23164,6 +23550,29 @@
         "person_key",
         "person_id",
         "machine_id"
+      ],
+      "type": "object"
+    },
+    "WorkProof": {
+      "additionalProperties": false,
+      "properties": {
+        "availability": {
+          "$ref": "#/$defs/ProofAvailability"
+        },
+        "receipts": {
+          "items": {
+            "$ref": "#/$defs/ProofReceipt"
+          },
+          "type": "array"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "receipts",
+        "availability",
+        "truncated"
       ],
       "type": "object"
     },
@@ -24786,6 +25195,48 @@
         },
         {
           "additionalProperties": false,
+          "description": "Fork a Session's turn into a child Work whose checkout holds the turn's\ncaptured tree as uncommitted changes (`after_oid` from `session.turn_diffs`).",
+          "examples": [
+            {
+              "after_oid": "9876543210987654321098765432109876543210",
+              "directory": "/repo",
+              "kind": "session.turn_fork",
+              "session": "session_00000000000000000000000000000001"
+            }
+          ],
+          "properties": {
+            "after_oid": {
+              "type": "string"
+            },
+            "directory": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "session.turn_fork",
+              "type": "string"
+            },
+            "session": {
+              "$ref": "#/$defs/LfSessionId"
+            }
+          },
+          "required": [
+            "kind",
+            "directory",
+            "session",
+            "after_oid"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/TurnFork"
+          },
+          "x-result-example": {
+            "identifier": "LOO-13",
+            "url": "loopflow://loopflow/task/LOO-13",
+            "work": "task_00000000000000000000000000000002"
+          }
+        },
+        {
+          "additionalProperties": false,
           "description": "`lf session rename --json -- <id> <name>`.",
           "properties": {
             "directory": {
@@ -26222,8 +26673,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 27,
-  "x-revision": 27,
+  "x-min-revision": 28,
+  "x-revision": 28,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

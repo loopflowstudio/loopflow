@@ -1,29 +1,28 @@
-#if os(macOS)
 import Foundation
-import Observation
-import Loopflow
 
 /// A Task's whole comparison read as one review: every file, its hunks, and the
 /// changes a reader steps through. Parsed from the patch `lf task diff` returns.
-struct ReviewDiff: Equatable, Sendable {
-    var files: [ReviewFile]
+public struct ReviewDiff: Equatable, Sendable {
+    public var files: [ReviewFile]
+
+    public init(files: [ReviewFile]) { self.files = files }
 
     /// Every change and moved block in the patch, in reading order, across files.
-    var stops: [ReviewStop] {
+    public var stops: [ReviewStop] {
         files.flatMap { file in file.stops.map { ReviewStop(id: $0, path: file.path) } }
     }
 
-    func file(_ path: String) -> ReviewFile? { files.first { $0.path == path } }
+    public func file(_ path: String) -> ReviewFile? { files.first { $0.path == path } }
 
     /// The index of the file a row belongs to: its header (`file:` and its
     /// path) or one of its blocks (its path, `#`, the block).
-    func fileIndex(holding id: String) -> Int? {
+    public func fileIndex(holding id: String) -> Int? {
         files.firstIndex { id == "file:\($0.path)" || id.hasPrefix($0.path + "#") }
     }
 
     // MARK: Parsing
 
-    static func parse(_ patch: String) -> ReviewDiff {
+    public static func parse(_ patch: String) -> ReviewDiff {
         var files: [ReviewFile] = []
         var current: FileBuilder?
         var old = 0, new = 0
@@ -81,7 +80,7 @@ struct ReviewDiff: Equatable, Sendable {
 
     /// Where a hunk starts on each side and how many lines it holds there:
     /// `@@ -12,7 +12,9 @@` → (12, 7, 12, 9).
-    static func hunkSpan(_ header: String) -> (old: Int, oldCount: Int, new: Int, newCount: Int) {
+    public static func hunkSpan(_ header: String) -> (old: Int, oldCount: Int, new: Int, newCount: Int) {
         let parts = header.split(separator: " ")
         func side(_ prefix: Character) -> (Int, Int) {
             guard let part = parts.dropFirst().first(where: { $0.first == prefix }) else { return (0, 0) }
@@ -143,15 +142,20 @@ struct ReviewDiff: Equatable, Sendable {
     }
 }
 
-struct ReviewStop: Equatable, Sendable {
-    let id: String
-    let path: String
+public struct ReviewStop: Equatable, Sendable {
+    public let id: String
+    public let path: String
+
+    public init(id: String, path: String) {
+        self.id = id
+        self.path = path
+    }
 
     /// A rendered file reads as one change, landing on its top.
-    static func rendered(_ path: String) -> ReviewStop { ReviewStop(id: "\(path)#rendered", path: path) }
+    public static func rendered(_ path: String) -> ReviewStop { ReviewStop(id: "\(path)#rendered", path: path) }
 }
 
-extension [ReviewStop] {
+public extension [ReviewStop] {
     /// The stop `offset` away from `current`; from nothing, the first or last.
     func stop(after current: String?, offset: Int) -> ReviewStop? {
         guard !isEmpty else { return nil }
@@ -163,63 +167,23 @@ extension [ReviewStop] {
     }
 }
 
-/// One Graph step's commits: a run of commits whose subjects start
-/// `lf <step>:`. A commit without that prefix is a step of its own.
-struct ReviewStep: Equatable, Sendable, Identifiable {
-    /// The step's name, or the subject of a commit standing alone.
-    let name: String
-    /// The first parent of the step's first commit.
-    let base: String
-    let commits: [TaskCommit]
-    /// A step's last commit, which no other step shares.
-    let head: String
-    var id: String { head }
+public struct ReviewFile: Equatable, Sendable, Identifiable {
+    public enum Status: String, Sendable { case modified, added, deleted, renamed, binary }
 
-    /// "implement · 3 commits".
-    var title: String { commits.count == 1 ? name : "\(name) · \(commits.count) commits" }
-
-    /// A commit joins the step before it only when it is the same step's and
-    /// builds on that step's head; anything between them, a merge included,
-    /// keeps them apart.
-    static func steps(_ commits: [TaskCommit]) -> [ReviewStep] {
-        var steps: [ReviewStep] = []
-        for commit in commits {
-            let name = Self.name(commit.subject)
-            if let name, let last = steps.last, last.head == commit.parent, Self.name(last.commits[0].subject) == name {
-                steps[steps.count - 1] = ReviewStep(name: name, base: last.base, commits: last.commits + [commit], head: commit.sha)
-            } else {
-                steps.append(ReviewStep(name: name ?? commit.subject, base: commit.parent, commits: [commit], head: commit.sha))
-            }
-        }
-        return steps
-    }
-
-    /// `implement` from `lf implement: parse the old name`.
-    private static func name(_ subject: String) -> String? {
-        guard subject.hasPrefix("lf "), let colon = subject.firstIndex(of: ":") else { return nil }
-        let name = subject[subject.index(subject.startIndex, offsetBy: 3)..<colon]
-        guard !name.isEmpty, name.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }) else { return nil }
-        return String(name)
-    }
-}
-
-struct ReviewFile: Equatable, Sendable, Identifiable {
-    enum Status: String, Sendable { case modified, added, deleted, renamed, binary }
-
-    let path: String
-    let oldPath: String?
-    let status: Status
-    let blocks: [ReviewBlock]
-    let additions: Int
-    let deletions: Int
+    public let path: String
+    public let oldPath: String?
+    public let status: Status
+    public let blocks: [ReviewBlock]
+    public let additions: Int
+    public let deletions: Int
     /// The file's lines as this patch reads them; a file marked viewed stays
     /// viewed until this changes. Equal only within one run of the app.
-    let fingerprint: Int
+    public let fingerprint: Int
     /// The rows the stream draws for it at most: one per line and hunk.
-    let rows: Int
-    var id: String { path }
+    public let rows: Int
+    public var id: String { path }
 
-    init(path: String, oldPath: String?, status: Status, blocks: [ReviewBlock]) {
+    public init(path: String, oldPath: String?, status: Status, blocks: [ReviewBlock]) {
         self.path = path
         self.oldPath = oldPath
         self.status = status
@@ -241,7 +205,7 @@ struct ReviewFile: Equatable, Sendable, Identifiable {
     }
 
     /// An insertion marks its new lines. A pure deletion marks the surviving line above it.
-    var gutterMarks: [Int: ReviewLine.Kind] {
+    public var gutterMarks: [Int: ReviewLine.Kind] {
         var result: [Int: ReviewLine.Kind] = [:]
         var preceding = 0
         for block in blocks {
@@ -269,7 +233,7 @@ struct ReviewFile: Equatable, Sendable, Identifiable {
     }
 
     /// The rendered block containing a working-file line.
-    func row(containing number: Int) -> String? {
+    public func row(containing number: Int) -> String? {
         for block in blocks {
             switch block {
             case .context(let line) where line.new == number: return block.id(in: path)
@@ -285,13 +249,13 @@ struct ReviewFile: Equatable, Sendable, Identifiable {
     }
 
     /// The id of the file's first row under its header.
-    var topID: String { blocks.first?.id(in: path) ?? "\(path)#empty" }
+    public var topID: String { blocks.first?.id(in: path) ?? "\(path)#empty" }
 
     /// The ids of the file's changes and moved blocks, in reading order.
-    var stops: [String] { blocks.filter(\.isStop).map { $0.id(in: path) } }
+    public var stops: [String] { blocks.filter(\.isStop).map { $0.id(in: path) } }
 
     /// Every line the patch shows for this file, context included.
-    var lines: [ReviewLine] { Self.lines(blocks) }
+    public var lines: [ReviewLine] { Self.lines(blocks) }
 
     private static func lines(_ blocks: [ReviewBlock]) -> [ReviewLine] {
         blocks.flatMap { block -> [ReviewLine] in
@@ -306,7 +270,7 @@ struct ReviewFile: Equatable, Sendable, Identifiable {
 
     /// The declaration the row `id` sits in: the nearest line above it that
     /// opens a function, type or heading, else the one git names for its hunk.
-    func enclosing(_ id: String) -> String? {
+    public func enclosing(_ id: String) -> String? {
         let markdown = ["md", "markdown"].contains((path as NSString).pathExtension.lowercased())
         var found: String?
         for block in blocks {
@@ -340,7 +304,7 @@ struct ReviewFile: Equatable, Sendable, Identifiable {
 
     /// What each hunk header skips, by block index: the unchanged lines between
     /// the last line shown above it and its first, and the declaration git names.
-    var gaps: [Int: ReviewGap] {
+    public var gaps: [Int: ReviewGap] {
         var gaps: [Int: ReviewGap] = [:]
         var lastNew = 0
         for (index, block) in blocks.enumerated() {
@@ -356,7 +320,7 @@ struct ReviewFile: Equatable, Sendable, Identifiable {
 
     /// The file with skipped lines shown: each hunk header that has lines here
     /// gives way to them, so the hunks on either side read as one run.
-    func opening(_ opened: [String: [ReviewLine]]) -> ReviewFile {
+    public func opening(_ opened: [String: [ReviewLine]]) -> ReviewFile {
         guard !opened.isEmpty else { return self }
         return ReviewFile(path: path, oldPath: oldPath, status: status, blocks: blocks.flatMap { block -> [ReviewBlock] in
             if case .hunk(let header) = block, let lines = opened[header] { return lines.map { .context($0) } }
@@ -366,16 +330,16 @@ struct ReviewFile: Equatable, Sendable, Identifiable {
 }
 
 /// The unchanged lines a hunk header stands for.
-struct ReviewGap: Equatable, Sendable {
+public struct ReviewGap: Equatable, Sendable {
     /// The skipped lines' numbers after the change; empty when nothing is skipped.
-    let new: Range<Int>
+    public let new: Range<Int>
     /// The first skipped line's number before the change.
-    let old: Int
+    public let old: Int
     /// The declaration git names for the hunk, when it names one.
-    let declaration: String
+    public let declaration: String
 
     /// `@@ -86,5 +90,5 @@ final class Store {` after new line 40 skips new lines 41–89.
-    init(_ header: String, after lastNew: Int) {
+    public init(_ header: String, after lastNew: Int) {
         let span = ReviewDiff.hunkSpan(header)
         // A side with no lines names the line before it.
         let start = max(span.newCount == 0 ? span.new + 1 : span.new, lastNew + 1)
@@ -386,7 +350,7 @@ struct ReviewGap: Equatable, Sendable {
     }
 
     /// "49 unchanged lines · final class Store {".
-    var label: String {
+    public var label: String {
         var pieces: [String] = []
         if !new.isEmpty { pieces.append(new.count == 1 ? "1 unchanged line" : "\(new.count) unchanged lines") }
         if !declaration.isEmpty { pieces.append(declaration) }
@@ -395,7 +359,7 @@ struct ReviewGap: Equatable, Sendable {
 
     /// The skipped lines, read from the file as it stands; nil when the file is
     /// too short to hold them, so it is no longer the file the hunk describes.
-    func lines(in content: String) -> [ReviewLine]? {
+    public func lines(in content: String) -> [ReviewLine]? {
         let text = content.split(separator: "\n", omittingEmptySubsequences: false)
         guard !new.isEmpty, new.upperBound - 1 <= text.count else { return nil }
         return new.map { number in
@@ -406,14 +370,14 @@ struct ReviewGap: Equatable, Sendable {
     }
 }
 
-enum ReviewBlock: Equatable, Sendable {
+public enum ReviewBlock: Equatable, Sendable {
     case hunk(String)
     case context(ReviewLine)
     case change(ReviewChange)
     case moved(ReviewMove)
 
     /// The block's row in a stream; a change's and a move's are their stops.
-    func id(in path: String) -> String {
+    public func id(in path: String) -> String {
         switch self {
         case .hunk(let header): "\(path)#\(header)"
         case .context(let line): "\(path)#c\(line.old ?? 0)-\(line.new ?? 0)"
@@ -422,7 +386,7 @@ enum ReviewBlock: Equatable, Sendable {
         }
     }
 
-    var isStop: Bool {
+    public var isStop: Bool {
         switch self {
         case .change, .moved: true
         case .hunk, .context: false
@@ -430,25 +394,32 @@ enum ReviewBlock: Equatable, Sendable {
     }
 }
 
-struct ReviewLine: Equatable, Sendable {
-    enum Kind: Sendable { case context, added, removed }
-    let kind: Kind
-    let text: String
-    let old: Int?
-    let new: Int?
+public struct ReviewLine: Equatable, Sendable {
+    public enum Kind: Sendable { case context, added, removed }
+    public let kind: Kind
+    public let text: String
+    public let old: Int?
+    public let new: Int?
+
+    public init(kind: Kind, text: String, old: Int?, new: Int?) {
+        self.kind = kind
+        self.text = text
+        self.old = old
+        self.new = new
+    }
 
     /// Past this many UTF-16 units a line is cut until you ask for the rest.
-    static let readable = 1_000
+    public static let readable = 1_000
 
     /// The line within its file: its old number when removed, else its new one.
     /// A change takes its first line's.
-    func id(in path: String) -> String {
+    public func id(in path: String) -> String {
         "\(path)#" + (kind == .removed ? "o\(old ?? 0)" : "n\(new ?? 0)")
     }
 
     /// The line itself when it opens a function or type, or in Markdown a
     /// heading: `pub(crate) async fn read(` or `## Remaining`.
-    func declaration(markdown: Bool) -> String? {
+    public func declaration(markdown: Bool) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespaces)
         if markdown { return trimmed.hasPrefix("#") && trimmed.drop { $0 == "#" }.first == " " ? trimmed : nil }
         var words = trimmed.split(separator: " ", maxSplits: 8).map { $0.split(separator: "(").first.map(String.init) ?? "" }
@@ -467,7 +438,7 @@ struct ReviewLine: Equatable, Sendable {
     ]
 
     /// The start of a line past `readable`, and how many UTF-16 units follow.
-    var cut: (shown: String, more: Int)? {
+    public var cut: (shown: String, more: Int)? {
         let units = text.utf16
         guard units.count > Self.readable else { return nil }
         let end = text.rangeOfComposedCharacterSequence(at: units.index(units.startIndex, offsetBy: Self.readable)).lowerBound
@@ -477,17 +448,17 @@ struct ReviewLine: Equatable, Sendable {
 }
 
 /// One run of removed lines followed by the lines that replaced them.
-struct ReviewChange: Equatable, Sendable {
-    let id: String
-    let removed: [ReviewLine]
-    let added: [ReviewLine]
+public struct ReviewChange: Equatable, Sendable {
+    public let id: String
+    public let removed: [ReviewLine]
+    public let added: [ReviewLine]
     /// Removed and added lines side by side; a modified line pairs with its
     /// replacement and carries word-level emphasis, a pure addition or removal
     /// stands alone. Found once, where the patch is parsed, since the stream
     /// lists every change's rows each time it is drawn.
-    let pairs: [ReviewPair]
+    public let pairs: [ReviewPair]
 
-    init(id: String, removed: [ReviewLine], added: [ReviewLine]) {
+    public init(id: String, removed: [ReviewLine], added: [ReviewLine]) {
         self.id = id
         self.removed = removed
         self.added = added
@@ -495,20 +466,27 @@ struct ReviewChange: Equatable, Sendable {
     }
 
     /// Each of a change's lines is a row of its own; the first carries the change's id.
-    func rowID(_ offset: Int) -> String { offset == 0 ? id : "\(id)+\(offset)" }
+    public func rowID(_ offset: Int) -> String { offset == 0 ? id : "\(id)+\(offset)" }
 
     /// Whether `id` names one of this change's rows.
-    func hasRow(_ id: String) -> Bool { id == self.id || id.hasPrefix(self.id + "+") }
+    public func hasRow(_ id: String) -> Bool { id == self.id || id.hasPrefix(self.id + "+") }
 }
 
-struct ReviewPair: Equatable, Sendable {
-    let removed: ReviewLine?
-    let added: ReviewLine?
+public struct ReviewPair: Equatable, Sendable {
+    public let removed: ReviewLine?
+    public let added: ReviewLine?
     /// Word-level segments for each side when the two lines are one edit.
-    let removedSegments: [ReviewSegment]?
-    let addedSegments: [ReviewSegment]?
+    public let removedSegments: [ReviewSegment]?
+    public let addedSegments: [ReviewSegment]?
 
-    static func align(_ removed: [ReviewLine], _ added: [ReviewLine]) -> [ReviewPair] {
+    public init(removed: ReviewLine?, added: ReviewLine?, removedSegments: [ReviewSegment]?, addedSegments: [ReviewSegment]?) {
+        self.removed = removed
+        self.added = added
+        self.removedSegments = removedSegments
+        self.addedSegments = addedSegments
+    }
+
+    public static func align(_ removed: [ReviewLine], _ added: [ReviewLine]) -> [ReviewPair] {
         (0..<max(removed.count, added.count)).map { index in
             let old = removed.indices.contains(index) ? removed[index] : nil
             let new = added.indices.contains(index) ? added[index] : nil
@@ -521,14 +499,14 @@ struct ReviewPair: Equatable, Sendable {
 }
 
 /// A run of text and whether it is the part that changed.
-struct ReviewSegment: Equatable, Sendable {
-    let text: String
-    let changed: Bool
+public struct ReviewSegment: Equatable, Sendable {
+    public let text: String
+    public let changed: Bool
 
     /// Word-level edits between two lines, or nil when they are not one edit:
     /// lines that share less than half their tokens read better as a removal
     /// and an addition.
-    static func edit(_ old: String, _ new: String) -> ([ReviewSegment], [ReviewSegment])? {
+    public static func edit(_ old: String, _ new: String) -> ([ReviewSegment], [ReviewSegment])? {
         guard let words = ReviewWords.edit(old, new) else { return nil }
         func side(_ dropped: ReviewWords.Kind) -> [ReviewSegment] {
             var segments: [ReviewSegment] = []
@@ -546,7 +524,7 @@ struct ReviewSegment: Equatable, Sendable {
     }
 
     /// Words, whitespace runs and single punctuation marks.
-    static func tokens(_ line: String) -> [String] {
+    public static func tokens(_ line: String) -> [String] {
         var tokens: [String] = []
         var word = ""
         var space = ""
@@ -571,14 +549,14 @@ struct ReviewSegment: Equatable, Sendable {
 
 /// One edit read in order: the words both sides share, the words removed
 /// and the words added in their place, as a redline shows them.
-struct ReviewWords: Equatable, Sendable {
-    enum Kind: Equatable, Sendable { case same, removed, added }
-    let text: String
-    let kind: Kind
+public struct ReviewWords: Equatable, Sendable {
+    public enum Kind: Equatable, Sendable { case same, removed, added }
+    public let text: String
+    public let kind: Kind
 
     /// Nil when the two texts are not one edit: they share less than half
     /// their tokens, or are too long to compare word by word.
-    static func edit(_ old: String, _ new: String) -> [ReviewWords]? {
+    public static func edit(_ old: String, _ new: String) -> [ReviewWords]? {
         let a = ReviewSegment.tokens(old), b = ReviewSegment.tokens(new)
         // Bound the quadratic table; very long lines keep line-level color.
         guard a.count * b.count <= 160_000, let table = LongestCommon.table(a, b) else { return nil }
@@ -617,31 +595,31 @@ struct ReviewWords: Equatable, Sendable {
 /// Lines removed in one place and added in another place of the same file.
 /// The destination reads as one collapsed row; expanding it pairs the old and
 /// new lines with their word-level edits. The source points at the destination.
-struct ReviewMove: Equatable, Sendable {
-    enum End: Sendable { case source, destination }
+public struct ReviewMove: Equatable, Sendable {
+    public enum End: Sendable { case source, destination }
 
-    let id: String
-    let end: End
+    public let id: String
+    public let end: End
     /// The other end's id: the source jumps to its destination.
-    let counterpart: String
+    public let counterpart: String
     /// The block's own lines: removed at the source, added at the destination.
-    let lines: [ReviewLine]
+    public let lines: [ReviewLine]
     /// The old lines, in order, for the destination's comparison.
-    let original: [ReviewLine]
+    public let original: [ReviewLine]
     /// First old line number and first new line number.
-    let from: Int
-    let to: Int
+    public let from: Int
+    public let to: Int
     /// Lines whose content changed beyond indentation.
-    let changedLines: Int
+    public let changedLines: Int
 
-    var pairs: [ReviewPair] { ReviewPair.align(original, lines) }
+    public var pairs: [ReviewPair] { ReviewPair.align(original, lines) }
 
     /// Shorter runs match too easily: a closing brace or blank line is not a move.
-    static let minimumLines = 3
+    public static let minimumLines = 3
 
     /// Pair a pure removal with a pure addition elsewhere in the file when most
     /// of their trimmed lines agree in order.
-    static func detect(in blocks: [ReviewBlock], path: String) -> [ReviewBlock] {
+    public static func detect(in blocks: [ReviewBlock], path: String) -> [ReviewBlock] {
         var blocks = blocks
         let changes: [(Int, ReviewChange)] = blocks.enumerated().compactMap { index, block in
             if case .change(let change) = block { return (index, change) }
@@ -683,8 +661,8 @@ struct ReviewMove: Equatable, Sendable {
 }
 
 /// Longest common subsequence lengths: `table[i][j]` covers `a[i...]` and `b[j...]`.
-enum LongestCommon {
-    static func table<T: Equatable>(_ a: [T], _ b: [T]) -> [[Int]]? {
+public enum LongestCommon {
+    public static func table<T: Equatable>(_ a: [T], _ b: [T]) -> [[Int]]? {
         guard !a.isEmpty, !b.isEmpty else { return nil }
         var table = Array(repeating: Array(repeating: 0, count: b.count + 1), count: a.count + 1)
         for i in stride(from: a.count - 1, through: 0, by: -1) {
@@ -695,274 +673,3 @@ enum LongestCommon {
         return table
     }
 }
-
-/// A line range keeps the source it was picked from, even after switching comparisons.
-struct ReviewSelection: Equatable, Sendable {
-    enum Side: String, Sendable { case old = "before", new = "after" }
-    enum Source: Equatable, Sendable {
-        case file(draft: Bool)
-        case diff(side: Side, revision: String)
-
-        var label: String {
-            switch self {
-            case .file(let draft): draft ? "unsaved draft" : "working file"
-            case .diff(let side, let revision): "\(side.rawValue), \(revision)"
-            }
-        }
-
-        var isFile: Bool { if case .file = self { true } else { false } }
-        var revision: String? { if case .diff(_, let revision) = self { revision } else { nil } }
-    }
-    let path: String
-    let source: Source
-    let first: Int
-    let last: Int
-
-    func extended(to line: Int) -> Self {
-        Self(path: path, source: source, first: min(first, line), last: max(last, line))
-    }
-
-    var range: String { first == last ? "L\(first)" : "L\(first)-\(last)" }
-
-    var reference: String { "`\(path):\(range)` (\(source.label)) " }
-
-    func numbered(in file: ReviewFile) -> [Int: String] {
-        guard case .diff(let side, _) = source else { return [:] }
-        var lines: [Int: String] = [:]
-        for line in file.lines {
-            if let number = side == .old ? line.old : line.new { lines[number] = line.text }
-        }
-        return lines
-    }
-
-    func excerpt(in file: ReviewFile) -> [String] {
-        let lines = numbered(in: file)
-        return (first...last).compactMap { lines[$0] }
-    }
-
-    static func side(_ side: Side, of file: ReviewFile) -> String {
-        file.lines.filter { side == .new ? $0.kind != .removed : $0.kind == .removed }.map(\.text).joined(separator: "\n")
-    }
-}
-
-struct ReviewComment: Equatable, Sendable, Identifiable {
-    enum Anchor: Equatable, Sendable {
-        case lines(ReviewSelection)
-        case page(path: String, reference: String)
-    }
-
-    let id = UUID()
-    let target: Anchor
-    let text: String
-    /// Original line text for `.lines` comments, used to re-anchor across edits; empty for `.page`.
-    let anchor: [String]
-    private var start: Int?
-
-    var detached: Bool {
-        guard case .lines = target else { return false }
-        return start == nil
-    }
-
-    var path: String {
-        switch target {
-        case .lines(let selection): selection.path
-        case .page(let path, _): path
-        }
-    }
-
-    func isPage(_ path: String) -> Bool {
-        if case .page(let itemPath, _) = target { itemPath == path } else { false }
-    }
-
-    /// The original line selection for a `.lines` comment; nil for `.page`.
-    var original: ReviewSelection? {
-        guard case .lines(let selection) = target else { return nil }
-        return selection
-    }
-
-    /// The current (possibly re-anchored) line selection for a `.lines` comment; nil for `.page`.
-    var selection: ReviewSelection? {
-        guard case .lines(let original) = target else { return nil }
-        guard let start else { return original }
-        return ReviewSelection(path: original.path, source: original.source,
-                               first: start, last: start + original.last - original.first)
-    }
-
-    init(selection: ReviewSelection, text: String, anchor: [String]) {
-        target = .lines(selection)
-        self.text = text
-        self.anchor = anchor
-        start = selection.first
-    }
-
-    init(pagePath: String, reference: String) {
-        target = .page(path: pagePath, reference: reference)
-        text = ""
-        anchor = []
-        start = nil
-    }
-
-    func anchored(in lines: [Int: String]) -> Self {
-        guard case .lines(let original) = target else { return self }
-        var next = self
-        next.start = nil
-        guard let first = anchor.first, anchor.count == original.last - original.first + 1 else { return next }
-        for (number, text) in lines where text == first {
-            if anchor.enumerated().allSatisfy({ lines[number + $0.offset] == $0.element }) {
-                guard next.start == nil else { next.start = nil; return next }
-                next.start = number
-            }
-        }
-        return next
-    }
-
-    static func oneLine(_ text: String) -> String {
-        let space = UnicodeScalar(" ")
-        let cleaned = String(String.UnicodeScalarView(text.unicodeScalars.map { scalar in
-            (scalar.value < 0x20 || scalar.value == 0x7f) ? space : scalar
-        }))
-        return cleaned.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-    }
-
-    static func message(_ comments: [ReviewComment], receipts: [String] = []) -> String {
-        let body = comments.enumerated().map { index, comment in
-            let prefix = comments.count > 1 ? "(\(index + 1)) " : ""
-            switch comment.target {
-            case .lines:
-                let changed = comment.detached ? "· lines since changed " : ""
-                let words = oneLine(comment.text)
-                let reference = comment.selection?.reference ?? ""
-                return prefix + reference + changed + words
-            case .page(_, let reference):
-                return prefix + oneLine(reference)
-            }
-        }.joined(separator: " ")
-        let suffix = receipts.isEmpty ? "" : " [already ran: \(receipts.map(oneLine).joined(separator: "; "))]"
-        return body + suffix + " "
-    }
-}
-
-@MainActor @Observable
-final class ReviewComments {
-    struct PageKey: Hashable, Sendable {
-        let path: String
-        let buildID: String
-    }
-
-    var items: [ReviewComment] = []
-    var selection: ReviewSelection? { didSet { if oldValue != selection { draft = "" } } }
-    var draft = ""
-    /// Saved opaque runtime state per rendered review page build. Swift owns this
-    /// so Desktop pages never touch `localStorage` and cannot resurrect sent notes.
-    private var pageStates: [PageKey: JSONValue] = [:]
-    /// Incremented after `insert(into:)` succeeds so a mounted `TaskHTMLView` clears itself.
-    private(set) var pageClearGeneration = 0
-
-    func select(path: String, source: ReviewSelection.Source, line: Int, extend: Bool) {
-        if extend, let current = selection, current.path == path, current.source == source {
-            selection = current.extended(to: line)
-        } else {
-            selection = ReviewSelection(path: path, source: source, first: line, last: line)
-        }
-    }
-
-    func add(anchor: [String]) {
-        guard let selection, !draft.allSatisfy(\.isWhitespace) else { return }
-        items.append(ReviewComment(selection: selection, text: draft, anchor: anchor))
-        self.selection = nil
-    }
-
-    /// Answer a review page's `ready` handshake. Returns saved state for `(path, buildID)`,
-    /// or `nil` when absent, cleared after send, or rebuilt with a new `buildID` (clearing
-    /// any stale state and items left over from an earlier build of `path`).
-    func pageReady(path: String, buildID: String) -> JSONValue? {
-        if let saved = pageStates[PageKey(path: path, buildID: buildID)] { return saved }
-        if removeStalePageStates(for: path, keeping: buildID) {
-            items.removeAll { $0.isPage(path) }
-        }
-        return nil
-    }
-
-    /// Store `state` for `(path, buildID)` and replace `path`'s `.page` entries in `items`.
-    func syncPage(path: String, buildID: String, state: JSONValue, items references: [String]) {
-        _ = removeStalePageStates(for: path, keeping: buildID)
-        pageStates[PageKey(path: path, buildID: buildID)] = state
-        let firstIndex = items.firstIndex { $0.isPage(path) }
-        items.removeAll { $0.isPage(path) }
-        let replacements = references.map { ReviewComment(pagePath: path, reference: $0) }
-        if let firstIndex, firstIndex <= items.count {
-            items.insert(contentsOf: replacements, at: firstIndex)
-        } else {
-            items.append(contentsOf: replacements)
-        }
-    }
-
-    @discardableResult
-    private func removeStalePageStates(for path: String, keeping buildID: String) -> Bool {
-        let staleKeys = pageStates.keys.filter { $0.path == path && $0.buildID != buildID }
-        for stale in staleKeys { pageStates.removeValue(forKey: stale) }
-        return !staleKeys.isEmpty
-    }
-
-    func reconcile(_ document: TaskFileDocument) {
-        let indices = items.indices.filter {
-            guard let original = items[$0].original else { return false }
-            return original.path == document.path && original.source.isFile
-        }
-        guard !indices.isEmpty else { return }
-        let lines = document.text.utf8.split(separator: 10, omittingEmptySubsequences: false).enumerated().map {
-            ($0.offset + 1, String(decoding: $0.element.dropLast($0.element.last == 13 ? 1 : 0), as: UTF8.self))
-        }
-        let numbered = Dictionary(uniqueKeysWithValues: lines)
-        for index in indices { items[index] = items[index].anchored(in: numbered) }
-    }
-
-    func reconcile(path: String, revision: String, file: ReviewFile?) {
-        for index in items.indices {
-            guard let selection = items[index].original,
-                  selection.path == path, selection.source.revision == revision else { continue }
-            items[index] = items[index].anchored(in: file.map { selection.numbered(in: $0) } ?? [:])
-        }
-    }
-
-    func insert(into conversation: (String) -> Bool) {
-        guard !items.isEmpty else { return }
-        guard conversation(ReviewComment.message(items, receipts: pageReceipts())) else { return }
-        items.removeAll()
-        pageStates = pageStates.compactMapValues(Self.sentPageState)
-        pageClearGeneration += 1
-    }
-
-    /// What a page keeps once its items are sent: its receipts, marked reported, so a
-    /// remounted page still shows "Filed …" in place of the button.
-    private static func sentPageState(_ state: JSONValue) -> JSONValue? {
-        guard case .object(let fields) = state, case .array(let receipts) = fields["receipts"],
-              !receipts.isEmpty else { return nil }
-        let reported = receipts.map { entry -> JSONValue in
-            guard case .object(var receipt) = entry else { return entry }
-            receipt["reported"] = .bool(true)
-            return .object(receipt)
-        }
-        return .object(["receipts": .array(reported)])
-    }
-
-    private func pageReceipts() -> [String] {
-        var ran: [String] = []
-        for key in pageStates.keys.sorted(by: { $0.path < $1.path }) {
-            guard case .object(let fields) = pageStates[key],
-                  case .array(let receipts) = fields["receipts"] else { continue }
-            for entry in receipts {
-                guard case .object(let receipt) = entry,
-                      case .string(let kind) = receipt["kind"],
-                      receipt["reported"] != .bool(true) else { continue }
-                if case .string(let summary) = receipt["summary"], !summary.isEmpty {
-                    ran.append("\(kind) → \(summary)")
-                } else {
-                    ran.append(kind)
-                }
-            }
-        }
-        return ran
-    }
-}
-#endif

@@ -51,24 +51,22 @@ extension MobileReadyTests {
                 #expect(feed.canReply(to: stop, work: work, machine: machine))
 
                 let phone = MobileCheckpointReply(checkpoint: stop, work: work)
-                phone.draft = "invalid choice"
-                await phone.submit(phone.draft, notices: notices) { request, target, id in
-                    guard case .sending("invalid choice") = phone.receipt else {
-                        Issue.record("The phone should show the draft while the write runs")
+                await phone.submit("continue", notices: notices) { request, target, id in
+                    guard case .sending("continue") = phone.receipt else {
+                        Issue.record("The phone should show the choice while the write runs")
                         throw CancellationError()
                     }
-                    #expect(phone.draft.isEmpty)
                     #expect(request.runStepId == stop.runStepId && request.generation == stop.generation)
                     #expect(target == work && !id.isEmpty)
-                    return try await client.reply(request, work: target, requestID: id)
+                    let invalid = CheckpointReplyRequest(runStepId: request.runStepId, generation: request.generation,
+                                                         value: "invalid choice")
+                    return try await client.reply(invalid, work: target, requestID: id)
                 }
-                try #require(phone.draft == "invalid choice", "\(notices.current?.text ?? "No refusal")")
                 #expect(phone.receipt == nil)
                 #expect(notices.current != nil)
                 #expect(feed.canReply(to: stop, work: work, machine: machine))
 
                 let secondPhone = MobileCheckpointReply(checkpoint: stop, work: work)
-                secondPhone.draft = "continue"
                 await phone.submit("continue", client: client, notices: notices)
                 guard case .checkpoint(.accepted(let winning)) = phone.receipt else {
                     Issue.record("Expected the phone to receive the accepted reply: \(notices.current?.text ?? "No refusal")")
@@ -77,13 +75,12 @@ extension MobileReadyTests {
                 #expect(winning.answeredBy == .person)
                 #expect(winning.answeredFrom == machine)
                 #expect(winning.generation == stop.generation && winning.runStepId == stop.runStepId)
-                await secondPhone.submit(secondPhone.draft, client: client, notices: notices)
+                await secondPhone.submit("continue", client: client, notices: notices)
                 guard case .checkpoint(.alreadyAnswered(let earlier)) = secondPhone.receipt else {
                     Issue.record("Expected the second phone to see the winning reply")
                     return
                 }
                 #expect(earlier == winning)
-                #expect(secondPhone.draft == "continue")
                 try await awaitAtlasChange {
                     feed.reports[machine]?.state?.works.contains { $0.workId == work } == false
                 }

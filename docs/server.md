@@ -14,11 +14,13 @@ running build as JSON without installing or modifying anything. `ready` means
 the server answers at a protocol revision this `lf` speaks, whichever build is
 asking; `executable_sha256` names the server's own executable.
 
-Server protocol revision 27 adds `session.image.save` for uploading Chat images
-to a Session's checkout, alongside typed Run stops and usage, explicit
-`machine` routing on target operations, and Session transcript metadata for
-model switching. Update the Desktop app, iPhone app, CLI, and servers on the
-Machines you connect to together so they can negotiate the same revision.
+Server protocol revision 28 adds `session.turn_diffs`, `work.proof`, and
+required-nullable `provenance` on `TranscriptTurn` (replacing `continuation`).
+Transcript tool items carry a nullable `exit_code` when the harness records the
+shell process's status. Revision 27 introduced `session.image.save` for uploading
+Chat images to a Session's checkout. Update the Desktop app, iPhone app, CLI,
+and servers on the Machines you connect to together so they can negotiate the
+same revision.
 
 ## Pick the right command
 
@@ -168,7 +170,12 @@ $ lf run answer step_00000000000000000000000000000009 --generation 1 continue --
 | `session.get` | Takes `session` and optional `machine`. Returns a Session with `status` (`SessionStatus`), bind-once `work_id`, nullable `run_id`, `run_step_id`, and `ended_at`, viewers, `usage` (`TokenUsage`), and recorded route. Unrecorded `routed_agent` and `fallback_reason` are `null`. A subscription follows this Session, including viewer changes from its held terminal. If the Session is absent, it reads `null` and ends. |
 | `session.image.save` | Saves a PNG or JPEG of up to 20 MiB decoded in the Session’s checkout. An explicit `machine` takes precedence over the `work` owner. With both selectors null, the server uses the local Session. Requests over 1 MiB use an upload ticket. Completed or moved Sessions return `conflict`, and symlinked scratch directories return `invalid`. |
 | `session.live_tail` | Reads or subscribes to new screen rows from a held interactive Session. Takes `session`, nullable `work`, and nullable `machine`. With both selectors null, the operation reads locally. |
+| `session.turn_diffs` | Lists up to 64 checkout-snapshot intervals (`before_oid`, `after_oid`, `recorded_at`, file counts, `missed_reason`, and joined transcript `turn` key) for a Session, bounded under 32 KiB. Patch hunks for an interval come from `task.diff` with `base` and `head` set to those OIDs. |
+| `session.turn_fork` | Takes `session` and `after_oid`, a capture listed by `session.turn_diffs`. Files a child Work of the Session's Work, starts its checkout at the HEAD recorded with that capture, and restores the captured tree as uncommitted changes. Returns the child's `work`, `identifier`, and `url` (a `loopflow://` address that opens it). Retrying a lost response files a second child. |
 | `session.switch` | Changes an interactive Session's `agent` (`harness[:model]`) on its owning Machine. Takes `session` and nullable `work` and `machine` selectors. Pass `confirm_restart: false` unless a restart has been confirmed. Switches OpenCode and Pi live when the running process serves its model socket. A confirmed idle restart uses the same native thread or seeds a new thread across harnesses. A busy Session schedules `after_turn`, and a stopped Session records `updated_for_next_start`. |
+| `work.proof` | Takes `work` and follows it to the checkout Machine. Returns up to 64 recent verification receipts across up to 24 Sessions, reading at most 500 tool items or 16 transcript pages per Session. `truncated` signals a read or result limit. Each receipt has an `outcome` (`passed`, `failed`, `running`, or `unknown`) and `stale_after_edits` based on captured checkout intervals. Shell pipelines stay `unknown`. An `unavailable` reason can accompany partial receipts. |
+| `task.file` | Reads a Task file from the checkout or at the optional revision `at`. With `max_bytes`, a larger file returns `state: "truncated"` and its size without content or binary data. Chat sets `max_bytes` to 262144 for inline review pages. |
+| `work.link` | Resolves a `loopflow://` address through the same Rust resolver as `lf open --link --json`. The target carries nullable `path` and `line` fields. The URL accepts a checkout-relative `?path=<file>` and an optional one-based `&line=<n>`. |
 | `steer.get` | A saved steer with its `origin_id`, receipt `sentence`, per-Session `deliveries`, and `retractable` flag, or `null` if absent. One-shot reads and subscriptions follow `work` to its Machine (or route to an explicit `machine`). A repository steer has a null target until its repository has a Work. |
 | `steer.preview` | The Sessions delivery would reach, with their receipt sentences. Wave and repository targets cover their subtree on the saving Machine (or an explicit `machine`). A Work preview follows its owner. An absent target returns `null`. An unreachable owner returns `unavailable`. |
 | `checkpoint.reply` | Atomically answers a step at its waiting generation and starts its continuation. The winner gets `accepted`. Repeat replies get `already_answered` with the winning answer. A stale step or generation returns `conflict`. |

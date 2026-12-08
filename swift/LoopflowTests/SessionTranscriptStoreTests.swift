@@ -656,7 +656,7 @@ struct SessionTranscriptStoreTests {
             content["turns"] = items.isEmpty ? [] : [[
                 "key": turnStart ? wireKey(0, gen: gen) as Any : NSNull(), "id": "turn",
                 "state": "running", "started_at": NSNull(), "ended_at": NSNull(), "model": NSNull(),
-                "usage": NSNull(), "continuation": !turnStart, "items": items,
+                "usage": NSNull(), "provenance": NSNull(), "items": items,
             ]]
         }
         return try JSONSerialization.data(withJSONObject: [
@@ -695,7 +695,7 @@ struct SessionTranscriptStoreTests {
 
     private func tool(_ status: String, at index: Int = 1) -> [String: Any] {
         ["key": wireKey(index, gen: "gen"), "native_id": NSNull(), "at": NSNull(),
-         "content": ["kind": "tool", "subject": NSNull(), "status": status, "name": "Read", "effect": "reads", "duration_ms": NSNull(), "input": NSNull(),
+         "content": ["kind": "tool", "subject": NSNull(), "status": status, "name": "Read", "effect": "reads", "duration_ms": NSNull(), "exit_code": NSNull(), "input": NSNull(),
                      "output": status == "completed" ? ["text": "contents", "total_bytes": 8, "more": NSNull()] as Any : NSNull()]]
     }
 }

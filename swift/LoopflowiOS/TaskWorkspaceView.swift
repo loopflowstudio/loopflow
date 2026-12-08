@@ -6,6 +6,7 @@ import SwiftUI
 struct TaskWorkspaceView: View {
     let client: RemoteMobileClient
     let feed: TaskFeed
+    let ready: MobileReadyFeed
     let task: MobileTask
     let deck: MobilePanelDeck
     let width: CGFloat
@@ -14,10 +15,12 @@ struct TaskWorkspaceView: View {
     let showPanel: (MobilePanelDeck.Panel) -> Void
     let openOverview: () -> Void
     let connectionRetry: Int
+    @Binding var selectedSession: String?
+    let openDeepLink: (URL) -> Void
+    @State private var reviewComments = ReviewComments()
     @Environment(\.theme) private var theme
     @Environment(\.scenePhase) private var scenePhase
     @State private var confirmingAbandon = false
-    @State private var selectedSession: TaskSession?
     @State private var terminalDrafts: [String: String] = [:]
     @State private var outline: WorkflowOutline?
     @State private var checkoutPane = CheckoutPane.changes
@@ -30,11 +33,13 @@ struct TaskWorkspaceView: View {
     @State private var begun: String?
     @State private var files: TaskFilesTree
 
-    init(client: RemoteMobileClient, feed: TaskFeed, task: MobileTask, deck: MobilePanelDeck, width: CGFloat,
+    init(client: RemoteMobileClient, feed: TaskFeed, ready: MobileReadyFeed, task: MobileTask, deck: MobilePanelDeck, width: CGFloat,
          sheet: MobileSheetStack, terminal: MobileTerminal, showPanel: @escaping (MobilePanelDeck.Panel) -> Void,
-         openOverview: @escaping () -> Void, connectionRetry: Int) {
+         openOverview: @escaping () -> Void, connectionRetry: Int,
+         selectedSession: Binding<String?>, openDeepLink: @escaping (URL) -> Void) {
         self.client = client
         self.feed = feed
+        self.ready = ready
         self.task = task
         self.deck = deck
         self.width = width
@@ -43,6 +48,8 @@ struct TaskWorkspaceView: View {
         self.showPanel = showPanel
         self.openOverview = openOverview
         self.connectionRetry = connectionRetry
+        _selectedSession = selectedSession
+        self.openDeepLink = openDeepLink
         _files = State(initialValue: TaskFilesTree(client: client, issue: task.id))
     }
 
@@ -52,13 +59,13 @@ struct TaskWorkspaceView: View {
     }
 
     private var primarySession: String? { task.primarySession ?? begun }
-    private var session: String? { selectedSession?.id ?? primarySession }
+    private var session: String? { selectedSession ?? primarySession }
     private var taskSessions: [TaskSession] {
         guard case .value(let current) = reading else { return [] }
         return current.work.sessions
     }
     private var sessionSeed: TranscriptSession? {
-        (taskSessions.first { $0.id == session } ?? selectedSession)?.transcriptSession
+        taskSessions.first { $0.id == session }?.transcriptSession
     }
     private var sessionStream: SessionTranscriptStream? {
         session.map { feed.sessionChats.stream(for: $0, task: task.id) }
@@ -447,7 +454,7 @@ struct TaskWorkspaceView: View {
 
     private func openSession(_ session: TaskSession) {
         if self.session != session.id { terminal.close() }
-        selectedSession = session.id == primarySession ? nil : session
+        selectedSession = session.id == primarySession ? nil : session.id
         showPanel(.chat)
     }
 
@@ -531,6 +538,7 @@ struct TaskWorkspaceView: View {
     private func chat(_ stream: SessionTranscriptStream, seed: TranscriptSession?) -> some View {
         let row = _lastRow
         let initialDirectory = task.workspace?.worktree
+        let work = WorkId(task.id)
         return SessionChatContainerView(notices: feed.notices, stream: stream, session: seed,
             machine: lastRow?.ownerMachineId ?? workspace?.machineId, checkout: workspace?.worktree,
             directory: { row.wrappedValue?.task.repo ?? initialDirectory },
@@ -538,15 +546,27 @@ struct TaskWorkspaceView: View {
             link: link, openFile: { path in
                 if inSheet { sheet.push(.fileReference(path: path)) }
                 else { sheet.present(.fileReference(path: path)) }
-            })
+            }, openDeepLink: openDeepLink, reviewComments: reviewComments,
+            readPage: { path, maxBytes in
+                try await client.query.taskFile(issue: task.id, path: path, maxBytes: maxBytes)
+            },
+            openPage: { path in
+                if inSheet { sheet.push(.reviewPage(path: path)) }
+                else { sheet.present(.reviewPage(path: path)) }
+            }, readPatch: { before, after in
+                try await client.query.taskDiff(issue: task.id, path: nil, base: before, head: after)
+            }, checkpoint: ready.checkpoint(for: work),
+            checkpointReply: { request, id in try await client.reply(request, work: work, requestID: id) })
     }
 
     @ViewBuilder private func sheetPage(_ page: MobileSheetStack.Page) -> some View {
         switch page {
         case .fileReference(let path):
             SessionFileReferenceView(client: client, task: task, sheet: sheet, path: path)
-        case .file(let path):
-            TaskFileView(client: client, task: task, path: path)
+        case .file(let path, let line):
+            TaskFileView(client: client, task: task, path: path, line: line)
+        case .reviewPage(let path):
+            TaskFileView(client: client, task: task, path: path, comments: reviewComments, openDeepLink: openDeepLink)
         case .diff(let path):
             TaskDiffView(client: client, task: task, path: path)
         case .directory(let path):
@@ -631,24 +651,33 @@ struct TaskChangesView: View {
                     Button("Try again") { Task { await load() } }.buttonStyle(LoopflowButtonStyle(.accent))
                 }
             case .failed: EmptyView()
-            case .value(let changes) where changes.files.isEmpty:
-                StateView("No changes yet")
             case .value(let changes):
-                List(changes.files) { file in
-                    Button {
-                        sheet.present(.diff(path: file.path))
-                    } label: {
-                        VStack(alignment: .leading, spacing: Spacing.xs) {
-                            Text((file.path as NSString).lastPathComponent)
-                                .font(Typography.textStrong)
-                                .foregroundStyle(theme.palette.text)
-                            Text(detail(file))
-                                .font(Typography.meta)
-                                .foregroundStyle(theme.palette.textSecondary)
-                                .lineLimit(2)
-                        }
+                List {
+                    ProofOfWorkStrip(revision: receivedAt.map { String($0.timeIntervalSinceReferenceDate) } ?? "") {
+                        try await client.query.workProof(work: task.id)
                     }
+                    .id(task.id)
                     .listRowBackground(theme.palette.background)
+                    if changes.files.isEmpty {
+                        Text("No changes yet").foregroundStyle(theme.palette.textSecondary)
+                            .listRowBackground(theme.palette.background)
+                    }
+                    ForEach(changes.files) { file in
+                        Button {
+                            sheet.present(.diff(path: file.path))
+                        } label: {
+                            VStack(alignment: .leading, spacing: Spacing.xs) {
+                                Text((file.path as NSString).lastPathComponent)
+                                    .font(Typography.textStrong)
+                                    .foregroundStyle(theme.palette.text)
+                                Text(detail(file))
+                                    .font(Typography.meta)
+                                    .foregroundStyle(theme.palette.textSecondary)
+                                    .lineLimit(2)
+                            }
+                        }
+                        .listRowBackground(theme.palette.background)
+                    }
                 }
                 .listStyle(.plain)
                 .refreshable { await load() }
@@ -702,6 +731,9 @@ struct TaskFileView: View {
     let client: RemoteMobileClient
     let task: MobileTask
     let path: String
+    var line: Int? = nil
+    var comments: ReviewComments? = nil
+    var openDeepLink: ((URL) -> Void)? = nil
     @Environment(\.theme) private var theme
     @State private var file = Loaded<TaskFileSnapshot>.loading
 
@@ -715,12 +747,11 @@ struct TaskFileView: View {
                 }
             case .value(let file):
                 if let content = file.content {
-                    CodeScroll {
-                        Text(content)
-                            .font(Typography.mono)
-                            .foregroundStyle(theme.palette.text)
-                            .textSelection(.enabled)
-                            .padding(Spacing.md)
+                    if let comments, let openDeepLink,
+                       content.contains(ReviewPageBridge.stamp) {
+                        MobileReviewPage(html: content, path: path, comments: comments, client: client, openDeepLink: openDeepLink)
+                    } else {
+                        source(content)
                     }
                 } else {
                     StateView(file.state.title)
@@ -730,6 +761,38 @@ struct TaskFileView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(theme.palette.background)
         .task { await load() }
+    }
+
+    private func source(_ content: String) -> some View {
+        ScrollViewReader { proxy in
+            CodeScroll {
+                Group {
+                    if let line, let parts = Self.around(line, in: content) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            if !parts.before.isEmpty { Text(verbatim: parts.before) }
+                            Text(verbatim: parts.line.isEmpty ? " " : parts.line)
+                                .background(theme.palette.surfaceMuted)
+                                .id(line)
+                            if !parts.after.isEmpty { Text(verbatim: parts.after) }
+                        }
+                        .task(id: line) { proxy.scrollTo(line, anchor: .topLeading) }
+                    } else {
+                        Text(verbatim: content)
+                    }
+                }
+                .font(Typography.mono)
+                .foregroundStyle(theme.palette.text)
+                .textSelection(.enabled)
+                .padding(Spacing.md)
+            }
+        }
+    }
+
+    private static func around(_ line: Int, in content: String) -> (before: String, line: String, after: String)? {
+        let lines = content.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+        guard lines.indices.contains(line - 1) else { return nil }
+        return (lines.prefix(line - 1).joined(separator: "\n"), String(lines[line - 1]),
+                lines.dropFirst(line).joined(separator: "\n"))
     }
 
     private func load() async {

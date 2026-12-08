@@ -89,7 +89,7 @@ final class AtlasStore {
         projection = AtlasTreeProjection(works: snapshot?.work?.works ?? [], machines: cachedMachines)
     }
 
-    /// Cache publication has already happened in init.
+    /// One app observation feeds Atlas and repository windows after init publishes the cache.
     func observe() async {
         await withTaskGroup(of: Void.self) { group in
             group.addTask { await self.observeWorkTreeScope() }

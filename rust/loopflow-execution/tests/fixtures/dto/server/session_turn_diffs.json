@@ -1,0 +1,1 @@
+{"type":"request","id":"turn-diffs-1","operation":{"kind":"session.turn_diffs","session":"session_00000000000000000000000000000001","work":"LOO-12","machine":"home_00000000000000000000000000000001"},"select":null,"sender":null,"request_id":null}

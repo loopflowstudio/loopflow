@@ -658,12 +658,13 @@ excerpts. Alongside the map it writes `.lf/scratch/surface-inventory.md`
 cross-checked against `HEAD` source and verified doc or help drift.
 
 `surface-review` verifies that `surface-inventory.md` and
-`surface-map.page.html` match `HEAD`, then launches three parallel headless
-reviewers—**Grammarian** (naming, verbs, flag and schema consistency),
+`surface-map.page.html` describe the same snapshot at `HEAD`, then launches
+three parallel headless reviewers—**Grammarian** (naming, verbs, flag and schema consistency),
 **Journeys** (end-to-end tasks, surprises, missing escape hatches), and
 **Boundaries** (ownership across interfaces, thin vs. leaky adapters)—with
-read-only repo access and no build commands. It verifies their citations, opens
-the ranked topics in `.lf/scratch/surface-topics.html`, and links topics and
+instructions to use read-only probes, skip builds, and write only their own
+reports. It verifies their citations, opens the ranked topics in
+`.lf/scratch/surface-topics.html`, and links topics and
 map nodes in both directions. Rebuilding the map clears its topic links until
 the next review.
 
@@ -682,9 +683,10 @@ extends: lf:surface-map
 
 When a repository declares multiple surfaces and none is named, `surface-map`
 checks `.lf/scratch/arch-diff.md` for `HEAD` first and picks the surface(s)
-touched by that batch. Without a matching `arch-diff.md`, it maps the
-surface(s) relevant to the current Work—or all declared surfaces when they fit
-cleanly in one map.
+touched by that batch. If there is no matching batch or no public interface
+moved, it maps the surface(s) relevant to the current Work, all declared
+surfaces when they fit in one map, or the primary surface. The inventory names
+any omitted interfaces.
 
 ### Unified technical reviews (`tech-review`)
 

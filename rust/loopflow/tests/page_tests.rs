@@ -376,6 +376,164 @@ fn page_build_compiles_map_with_live_file_panels() {
 }
 
 #[test]
+fn page_build_compiles_surface_map_topics_and_tech_review_cross_links() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    repo.create_file("cli.rs", "pub fn status() {}\n");
+    repo.stage_all();
+    repo.commit("Define CLI");
+    let base = repo.head_sha();
+    repo.create_file("api.rs", "pub fn read_status() {}\n");
+    repo.stage_all();
+    repo.commit("Expose status through the API");
+    let head = repo.head_sha();
+    let build = |name: &str, source: &str, base: Option<&str>| {
+        let path = format!(".lf/scratch/{name}.page.html");
+        repo.create_file(&path, source);
+        let mut cmd = lf_cmd(repo.path(), home.path());
+        cmd.args(["page", "build", &path]);
+        if let Some(base) = base {
+            cmd.args(["--base", base]);
+        }
+        let result = cmd.output().unwrap();
+        assert!(
+            result.status.success(),
+            "{path}: {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        fs::read_to_string(repo.path().join(format!(".lf/scratch/{name}.html"))).unwrap()
+    };
+    let surface_map = format!(
+        r#"<h1>Public interface at <code>{head}</code></h1>
+<button data-show="delta:on">Show surface badges</button>
+<button data-show="delta:off">Hide badges</button>
+<div data-panel="delta:on">One CLI command and one API operation</div>
+<div data-panel="delta:off">Badges hidden</div>
+<div class="lf-split">
+  <div class="lf-sticky">
+    <lf-map>
+      <lf-node key="cli" title="CLI" delta="1 command">Status command</lf-node>
+      <lf-node key="api" title="API" delta="1 operation">Status operation</lf-node>
+      <lf-lens key="structure" label="Surface Structure"><lf-tier>cli</lf-tier><lf-tier>api</lf-tier></lf-lens>
+      <lf-lens key="callers" label="Who Calls It"><lf-tier>api</lf-tier><lf-tier>cli</lf-tier></lf-lens>
+      <lf-edge from="cli" to="api"/>
+    </lf-map>
+  </div>
+  <div class="lf-pane">
+    <section data-panel="node:cli">
+      <h2>CLI</h2>
+      <div class="lf-tabs">
+        <button data-show="tab-cli:surface">Surface</button>
+        <button data-show="tab-cli:def">Definition</button>
+        <button data-show="tab-cli:drift">Drift</button>
+      </div>
+      <div data-panel="tab-cli:surface">Status command</div>
+      <div data-panel="tab-cli:def"><lf-file path="cli.rs" lines="1-1">
+        <lf-note line="1">Canonical entry point.</lf-note>
+      </lf-file></div>
+      <div data-panel="tab-cli:drift">No verified drift</div>
+      <ul class="lf-topic-links"><li><a href="surface-topics.html#topic:1">Status naming</a></li></ul>
+    </section>
+    <section data-panel="node:api"><h2>API</h2><lf-file path="api.rs" lines="1-1"/></section>
+  </div>
+</div>"#
+    );
+    let topics = |links: &str, evidence: &str| {
+        format!(
+            r#"<h1>Review topics</h1>
+<div class="lf-rail-layout">
+  <nav class="lf-rail-list"><button data-show="topic:1">1. Status naming</button></nav>
+  <div class="lf-pane">
+    <section data-panel="topic:1">
+      <h2>1. Should status use the same verb?</h2>
+      <p>{links}</p>
+      <lf-file path="cli.rs" lines="1-1"/>
+      {evidence}
+      <div class="lf-perspectives">
+        <div><h3>Grammarian</h3><p>Both names describe one concept.</p></div>
+        <div><h3>Journeys</h3><p>Scripts already know the CLI spelling.</p></div>
+        <div><h3>Boundaries</h3><p>The API can retain its own operation names.</p></div>
+      </div>
+      <div data-choice="status" data-label="Status naming">
+        <button data-value="align">Align the verbs</button>
+        <button data-value="keep">Keep interface vocabulary</button>
+      </div>
+      <div data-question="compatibility" data-label="Compatibility">
+        <p>Which callers cannot migrate?</p><textarea></textarea>
+      </div>
+    </section>
+  </div>
+</div>"#
+        )
+    };
+    let assert_link = |from: &str, to: &str, file: &str, panel: &str| {
+        assert!(from.contains(&format!(r#"href="{file}#{panel}""#)));
+        assert!(to.contains(&format!(r#"data-panel="{panel}""#)));
+    };
+    let surface = build("surface-map", &surface_map, None);
+    let cli_link = r#"<a href="surface-map.html#node:cli">CLI</a>"#;
+    let surface_topics = build("surface-topics", &topics(cli_link, ""), None);
+    for expected in [
+        r#"data-panel="lens:structure""#,
+        r#"data-panel="lens:callers""#,
+        r#"data-show="delta:off""#,
+        r#"data-panel="tab-cli:def""#,
+        r#"<span class="lf-delta">1 command</span>"#,
+        "Canonical entry point.",
+        "pub fn status() {}",
+    ] {
+        assert!(surface.contains(expected), "surface map omitted {expected}");
+    }
+    for expected in [
+        r#"class="lf-perspectives""#,
+        r#"data-choice="status""#,
+        r#"data-question="compatibility""#,
+    ] {
+        assert!(
+            surface_topics.contains(expected),
+            "topics omitted {expected}"
+        );
+    }
+    assert_link(&surface, &surface_topics, "surface-topics.html", "topic:1");
+    assert_link(&surface_topics, &surface, "surface-map.html", "node:cli");
+
+    let arch_map = r#"<h1>Architecture map</h1>
+<lf-map>
+  <lf-node key="contract" title="Status contract">Read boundary</lf-node>
+  <lf-lens key="core" label="Core"><lf-tier>contract</lf-tier></lf-lens>
+</lf-map>
+<section data-panel="node:contract">
+  <h2>Status contract</h2>
+  <lf-diff path="api.rs" lines="1-1"/>
+  <ul class="lf-topic-links"><li><a href="tech-topics.html#topic:1">Status naming</a></li></ul>
+</section>"#;
+    let arch = build("arch-map", arch_map, Some(&base));
+    let surface = build(
+        "surface-map",
+        &format!(
+            "{}\n{}",
+            r#"<a href="arch-map.html">Architecture map</a>"#,
+            surface_map.replace("surface-topics.html#", "tech-topics.html#")
+        ),
+        None,
+    );
+    let links =
+        format!(r#"{cli_link} · <a href="arch-map.html#node:contract">Status contract</a>"#);
+    let tech_topics = build(
+        "tech-topics",
+        &topics(&links, r#"<lf-diff path="api.rs" lines="1-1"/>"#),
+        Some(&base),
+    );
+    assert!(tech_topics.contains("pub fn read_status() {}"));
+    assert!(surface.contains(r#"href="arch-map.html""#));
+    assert!(!surface.contains("surface-topics.html#"));
+    assert_link(&surface, &tech_topics, "tech-topics.html", "topic:1");
+    assert_link(&arch, &tech_topics, "tech-topics.html", "topic:1");
+    assert_link(&tech_topics, &surface, "surface-map.html", "node:cli");
+    assert_link(&tech_topics, &arch, "arch-map.html", "node:contract");
+}
+
+#[test]
 fn page_build_checks_component_focus_bindings_at_original_source_lines() {
     let repo = TestRepo::new();
     let home = tempfile::tempdir_in("/tmp").unwrap();

@@ -3703,7 +3703,7 @@ mod artifact_tests {
         let json = serde_json::to_string(&preview.to_string()).unwrap();
         fs::write(
             &program,
-            format!("#include <stdio.h>\nint main(void) {{ puts({}); return 0; }}\n"),
+            format!("#include <stdio.h>\nint main(void) {{ puts({json}); return 0; }}\n"),
         )
         .unwrap();
         let output = std::process::Command::new("cc")

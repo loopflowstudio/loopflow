@@ -109,11 +109,18 @@ struct AtlasLatencyMeasurement {
         // Time the same action that the Open button and Close command run.
         // The fixture Work has no real Session, checkout or checkpoint.
         for open in [true, false] {
+            let metric = open ? "open_echo" : "close_echo"
+            let target: AtlasCanvas = if open { .page(.work(trial.work)) }
+                else if let parent = store.openAncestor(of: trial.work) { .page(.work(parent.id)) }
+                else { .allWork }
             var write: Task<Bool, Never>?
             var echoed = false
+            var action = 0.0
             let elapsed = window.measureFrame {
+                let started = DispatchTime.now().uptimeNanoseconds
                 write = open ? store.open(trial.work) : store.close(trial.work)
-                echoed = store.isOpen(trial.work) == open
+                echoed = store.isOpen(trial.work) == open && store.canvas == target
+                action = Double(DispatchTime.now().uptimeNanoseconds - started) / 1_000_000
             }
             try #require(echoed)
             let receipt = try #require(write)
@@ -121,19 +128,20 @@ struct AtlasLatencyMeasurement {
             try await wait(for: "committed Open/Close in the Machine reading") {
                 (store.projection.openOwners[trial.work] != nil) == open
             }
+            let saved = DesktopPreferencesStore(directory: directory).load().visits.current
+            try #require(saved.canvas == target)
             if open {
-                let saved = DesktopPreferencesStore(directory: directory).load().visits.current
-                try #require(saved.canvas == .page(.work(trial.work)))
                 try await wait(for: "persisted Atlas cache") {
                     cacheModified(at: cacheURL).map { $0 > seeded } == true
                 }
                 _ = window.measureFrame { store.show(.allWork) }
-                let target = AtlasCanvas.page(.work(trial.work))
                 let navigation = window.measureFrame { store.show(target) }
                 try #require(store.canvas == target)
                 result.measurements["work_page_switch_draw"] = navigation
             }
-            result.measurements[open ? "open_echo_draw" : "close_echo_draw"] = elapsed
+            result.measurements["\(metric)_action"] = action
+            result.measurements["\(metric)_layout_drain"] = elapsed - action
+            result.measurements["\(metric)_draw"] = elapsed
         }
 
         _ = window.measureFrame { store.show(.allWork) }

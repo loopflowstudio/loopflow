@@ -84,10 +84,12 @@ def test_native_atlas_trials_keep_route_samples_and_incomplete_observations(tmp_
         durations = dict.fromkeys(
             atlas_latency.NATIVE_METRICS.keys() - atlas_latency.OPTIONAL_CAPTURE, 1.0
         )
+        durations.update(open_echo_draw=31.0, open_echo_action=2.0, open_echo_layout_drain=29.0)
         durations["toggle_pty_resizes"] = 0
         if trial["socket"] == str(relay):
             del durations["cached_host_attach"]
             del durations["outliner_scroll_draw"]
+            del durations["open_echo_layout_drain"]
             durations["toggle_pty_resizes"] = 1
         (directory / "result.json").write_text(
             json.dumps(
@@ -129,9 +131,18 @@ def test_native_atlas_trials_keep_route_samples_and_incomplete_observations(tmp_
     missing = rows["outliner_scroll_draw_rtt_50ms"]
     assert missing.errors == 2
     assert missing.columns()[:3] == ["unavailable"] * 3
+    assert rows["open_echo_draw_local"].values == [31.0, 31.0]
+    assert rows["open_echo_action_local"].values == [2.0, 2.0]
+    assert rows["open_echo_layout_drain_local"].values == [29.0, 29.0]
+    drain = rows["open_echo_layout_drain_rtt_50ms"]
+    assert not drain.values and drain.errors == 2
     assert rows["toggle_pty_resizes_local"].values == [0, 0]
     assert rows["toggle_pty_resizes_rtt_50ms"].values == [1, 1]
-    assert failures == ["toggle_pty_resizes_rtt_50ms observed redundant size calls."]
+    assert failures == [
+        "open_echo_draw_local p95 31.00 ms exceeds <16 ms.",
+        "open_echo_draw_rtt_50ms p95 31.00 ms exceeds <16 ms.",
+        "toggle_pty_resizes_rtt_50ms observed redundant size calls.",
+    ]
     capture = rows["first_compositor_capture_local"]
     assert not capture.values and capture.errors == 0
     assert "2 capture observations unavailable" in capture.detail

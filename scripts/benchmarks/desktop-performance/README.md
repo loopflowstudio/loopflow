@@ -242,9 +242,12 @@ is split into creating the SwiftUI host, attaching it, ordering the window
 front, and draining pending layout and draw. Attachment and ordering can
 run layout themselves, so these rows time calls, not rendering subsystems.
 Work Page switching is sampled at rest and while six mounted Ghostty PTYs
-render output from disposable children. The Open and Close samples require
-committed confirmation on the Machine feed. The trial also checks that Atlas
-persisted its cache and selected Work in the private fixture.
+render output from disposable children. The Open and Close samples split the
+synchronous optimistic action from the subsequent AppKit layout and draw drain.
+The budget still applies to the whole action and draw. Each sample requires
+the optimistic open state and destination, committed confirmation on the
+Machine feed, and the persisted visit in the private fixture. The trial also
+checks that Atlas persisted its cache.
 
 Steer and Checkpoint samples time the optimistic Sending draw and the server
 receipt separately. Each Checkpoint answer, including relayed trials, advances

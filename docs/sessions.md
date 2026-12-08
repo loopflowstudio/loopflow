@@ -196,11 +196,13 @@ lf session card <session>
   prompt, a crash, Ctrl+C before you typed), or the transcript can be deleted.
   Opening it again, from the server, `lf resume` or a pane, starts a fresh
   thread with its original request; the old thread stays in `lf session history`.
-  Resumable inputs live in the main store separately from `~/.lf/history.db`, so
-  deleting or locking `history.db` degrades recorded usage to `null` (never `0`)
-  without preventing Session resume, Run admission, checkpoint replies, or
-  steers. A saved conversation always resumes its thread; if the provider
-  refuses, the Session stays as it was.
+  Resumable inputs and authoritative provider-thread ownership (`session_threads`)
+  live in the main store separately from `~/.lf/history.db`, so deleting or
+  locking `history.db` degrades missing live usage to `null` (never `0`) without
+  preventing Session resume, Run admission, checkpoint replies, or steers, and
+  recreating `history.db` starts a new generation so prior synced daily rollups
+  stay intact instead of being retracted to zero. A saved conversation always
+  resumes its thread; if the provider refuses, the Session stays as it was.
 
   ```bash
   lf resume 7f3a2c

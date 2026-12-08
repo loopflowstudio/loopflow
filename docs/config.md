@@ -39,15 +39,21 @@ in the selected window (`7d`, `30d`, or `all`).
   repository). Press `q` to quit.
 - **Deterministic non-TTY and JSON output:** when stdout/stdin is not a TTY,
   or the terminal is smaller than 80×24, `lf config` prints a plain table.
-  `lf config --json` returns `routes` keyed by Skill and a `usage` report.
-  A removed Skill can still appear in usage without a current route.
+  `lf config --json` returns `routes` keyed by Skill and a `usage` report
+  (`skills`, `total_cost_usd`, `top_works`, `average_work_cost_usd`,
+  `priced_work_count`, `work_count`). Each entry in `skills` and `top_works`
+  carries a shared `usage` object (`{ input_tokens, cached_input_tokens,
+  output_tokens, cost_usd }`). A removed Skill can still appear in usage
+  without a current route.
 - **Rollup-backed and honest about missing data:** `lf config` reads
   `usage_daily_rollups` alone, so a missing or locked `history.db` cannot stall
   it and spend + fallbacks cover every synced Machine. Unpriced turns report
   `null` cost/share/average (never `$0.00`), and a window where no turn
   recorded its routed agent reports `fallbacks: null` (never `0`).
 
-  Token totals include cached input and output without counting cached input
+  In `TokenUsage`, `input_tokens` counts all input tokens (uncached, cache
+  reads, and cache writes) and `cached_input_tokens` is the cache-read share,
+  so table totals include cached input and output without counting cached input
   twice. A fallback counts when the alternate agent starts a recorded turn. A
   refusal that never starts a turn does not count. Older and imported turns
   without launch evidence still contribute any usage they reported.
@@ -273,11 +279,14 @@ global layer. Pass `--json` for the structured record:
     { "source": { "kind": "invocation" }, "value": { "kind": "inherited" } },
     { "source": { "kind": "work_setting", "work_id": "a1b2c3..." }, "value": { "kind": "cleared" } },
     { "source": { "kind": "repo_file", "work_id": "repo_00000000000000000000000000000002" }, "value": { "kind": "set", "value": "claude" } },
-    { "source": { "kind": "personal_global", "work_id": "6a270ff8-8482-5c54-9ba6-23d2786d9769" }, "value": { "kind": "set", "value": "codex" } },
+    { "source": { "kind": "personal_root" }, "value": { "kind": "set", "value": "codex" } },
     { "source": { "kind": "builtin" }, "value": { "kind": "inherited" } }
   ]
 }
 ```
+
+Host-local Work settings appear in `layers` with
+`{ "kind": "local_work_setting", "work_id": "<work-id>" }`.
 
 From inside a repository, `--work sync` selects a top-level `sync` or a unique
 nested match, and `--work platform/sync` selects the nested Work explicitly

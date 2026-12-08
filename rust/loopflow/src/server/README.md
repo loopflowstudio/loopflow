@@ -41,23 +41,30 @@ Each `Work` carries optional typed modalities (`repository`, `tracker`, `doc`,
 ```
 
 `work.get` returns `WorkDetail` (`work` from the same projection as `work.tree`,
-root→leaf `lineage`, `brief`, `memory`, `settings`, `comments`, `spend`). Its
-planning facts carry no local path, Workspace, or Run. `lf work show --json`
-and `work.get` return the same projection on the same Machine. `spend.machines`
-is a flat list of `MachineSpend` entries (`machine_id`, `completeness`,
-`synced_at`, `cost_usd`, `input_tokens`, `output_tokens`). It sums attributed
-turns for this Work and its descendants using live local history (`synced_at: null`)
-on the answering Machine and cached daily rollups from the Personal channel
-for other Machines (with a Unix timestamp in `synced_at`). If local history is
-unreadable, its last rollup is used when available. Cost is `null` when no turn
+root→leaf `lineage`, `brief`, `memory`, `settings` with typed `ConfigValue`,
+`comments`, `spend`). Its planning facts carry no local path, Workspace, or Run.
+`lf work show --json` and `work.get` return the same projection on the same
+Machine. `spend.machines` is a flat list of `MachineSpend` entries (`machine_id`,
+`completeness`, `synced_at`, and `usage: TokenUsage` carrying `input_tokens`,
+`cached_input_tokens`, `output_tokens`, and `cost_usd`). `input_tokens` counts
+all input tokens (uncached, cache reads, and cache writes); `cached_input_tokens`
+is the cache-read share. It sums attributed turns for this Work and its
+descendants using live local history (`synced_at: null`, combined with any
+preserved prior-generation local rollups after a `history.db` recreate) on the
+answering Machine and cached daily rollups from the Personal channel for other
+Machines (with a Unix timestamp in `synced_at`). If local history is unreadable,
+its last rollup is used when available. `cost_usd` is `null` when no turn
 reported it, and `completeness: "partial"` when only some did.
 
 `work.open` (`{ directory, work, watching: bool }`) updates `watching` on the
 owning Machine and returns the updated `WorkExecution`.
 
 ```json
-{"type":"request","id":"ra-1","operation":{"kind":"run.admit","directory":"/repo","request_id":"req-1","work":"LOO-12","graph":null,"from":null,"agent":null,"approve":false},"select":null,"sender":null,"request_id":null}
+{"type":"request","id":"ra-1","operation":{"kind":"run.admit","directory":"/repo","request_id":"req-1","work":"LOO-12","flow":null,"from":null,"agent":null,"approve":false},"select":null,"sender":null,"request_id":null}
 ```
+
+`flow` is a `FlowSelector`: `null` (default Flow), `{"kind":"named","name":"code"}`,
+or `{"kind":"inline","yaml":"..."}`.
 
 ```json
 {
@@ -70,20 +77,24 @@ owning Machine and returns the updated `WorkExecution`.
 }
 ```
 
-- **Lost-reply recovery.** `run.admit` records `{workspace_id, run_id}` in
-  `creation_receipts` (`kind = "run.admit"`) under the body `request_id` and is
-  never cached in `command_answers`. Retrying the exact request after a dropped
-  connection or mid-placement crash returns the same `workspace` and `run_id`
-  with live `state` and `sentence`, without creating a second checkout or Run.
-  The envelope `request_id` only correlates the frame.
-- **Conflicts and standing Runs.** Retrying the same `request_id` with any
+- **Single `request_id` and lost-reply recovery.** `run.admit` carries its sole
+  durable admission identity in the operation's `request_id` (stored in
+  `creation_receipts` under `kind = "run.admit"` and never written to
+  `command_answers`). The socket envelope `request_id` must be `null`; sending a
+  non-null envelope `request_id` returns `invalid` and admits nothing. Retrying
+  the exact request after a dropped connection or mid-placement crash returns
+  the same `workspace` and `run_id` with live `state` and `sentence`, without
+  creating a second checkout or Run.
+- **Conflicts and primary Runs.** Retrying the same `request_id` with any
   changed payload field returns `conflict` and mutates nothing. If a primary
-  Run already stands on the Workspace, `run.admit` returns `conflict` naming
-  that Run without advancing it. Continuing and `--from` stay on `task.run`
-  until checkpoint replies land.
-- **Receipt inspection.** `creation.get` recognizes `kind = "run.admit"`. If a
-  Run admitted by an earlier receipt was later replaced, recovery reports
-  `outcome_unknown` instead of replaying stale state.
+  Run is already active on the Workspace, `run.admit` returns `conflict` naming
+  that Run without advancing it.
+- **Receipt inspection and live replay.** `creation.get` (taking `work` instead
+  of `task`) recognizes `kind = "run.admit"`. Replaying a completed `request_id`
+  after its Run was replaced or its Workspace retired looks up `(workspace_id,
+  run_id)` directly and returns the live `RunAdmitResult` (`state: "ended"`,
+  `workspace.ended_at` set when retired, and a sentence naming the replacement
+  or end) rather than `outcome_unknown`.
 
 ## All-Machines reads
 
@@ -119,21 +130,22 @@ per live peer across all local subscribers, filtering each subscriber's
 A database commit that changes delivery sends an updated reading. After retraction the sentence reads `Retracted <id>.`
 
 ```json
-{"type":"subscribe","id":"sg-1","operation":{"kind":"steer.get","steer":"11111111-1111-4111-8111-111111111111","task":"LOO-12"},"select":null,"resume":null,"sender":null}
+{"type":"subscribe","id":"sg-1","operation":{"kind":"steer.get","steer":"11111111-1111-4111-8111-111111111111","work":"LOO-12","machine":null},"select":null,"resume":null,"sender":null}
 ```
 
-Send the original write’s `task` with the steer ID. A null Task reads locally.
-A Task ID follows the Task to its Machine. If that Machine goes offline, the
-subscription names it in an `unavailable` frame.
+Send the original write’s `work` with the steer ID (or an explicit `machine`). A
+null `work` and `machine` reads locally. A `work` selector follows the Work to
+its Machine. If that Machine goes offline, the subscription names it in an
+`unavailable` frame.
 The result's `target` is null when a repository steer has no corresponding Work.
 
 ## Session continuity
 
 The owning Machine holds one draft and one reading handoff per Session in RAM.
-Pass the Task to route requests to its Machine. Subscriptions follow Task moves
-and report `unavailable` when the Machine goes offline. Drafts and handoffs
-stay on the Machine that received them. All four operations return `not_found`
-for an unknown Session.
+Pass `work` (or an explicit `machine`) to route requests to its Machine.
+Subscriptions follow Work moves and report `unavailable` when the Machine goes
+offline. Drafts and handoffs stay on the Machine that received them. All four
+operations return `not_found` for an unknown Session.
 
 | Operation | Behavior |
 |---|---|
@@ -156,6 +168,17 @@ evicts the oldest unwatched entry or returns `busy` when every entry is watched.
 
 ## Client contract invariants
 
+- Protocol revision 24 (`MIN_REVISION = 24`): `ClientMessage::Mark { id, mark }`
+  replaces `checkpoint`, and `ServerMessage::Reading.resume` replaces
+  `checkpoint`. Target operations standardize on `work`, `session`, `run`,
+  `flow`, and optional explicit `machine`. Peer forwarding clears `machine` on
+  the forwarded message and never forwards further from a peer (`kind == "machine"`)
+  connection.
+- `Workspace.pull_request`, `landing`, and `ci_incident` are scoped strictly to
+  one `workspace_id` on both owned and unbound Workspaces. A new Workspace never
+  embeds an unsettled PR from a retired predecessor; attempting to publish while
+  another Workspace holds an unsettled PR for the same Work refuses with
+  `invalid_authority` naming the blocking PR.
 - `session.open` sends startup updates as `progress` frames with the
   request ID, followed by a terminal ID or typed error. Repeating the same
   launch request recovers its terminal ID. The optional `settings` YAML mapping

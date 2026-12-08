@@ -185,16 +185,19 @@ Pass `--work <ID>` to route the reply to the Machine running the Work.
 
 `lf work show --json` returns the same `work` record as `lf work tree --json`,
 its root-to-leaf `lineage`, `brief`, inherited `memory` and
-`settings`, saved `comments`, and `spend` (a flat per-Machine list with
-`synced_at` and `completeness`). For execution, find the Work ID in
+`settings` (each with a typed `ConfigValue`: `set`, `cleared`, or `inherited`),
+saved `comments`, and `spend` (a flat per-Machine list with `usage: TokenUsage`,
+`synced_at`, and `completeness`). For execution, find the Work ID in
 `lf machine state --json`. Use `lf run status <run-id> --json` for the frozen
 Flow's steps and Run state.
 
 Subtree spend (`lf work spend <ID>`) rolls up across your Machines (laptop,
 hub, and drained rentals) from `usage_daily_rollups` over the Personal sync
-channel, keeping token totals and completeness (`complete`, `partial`, or
-`unavailable`) beside provider cost. When no turn under a Task or its
-descendants recorded a cost, cost stays omitted (`null` in JSON), never `$0.00`.
+channel, keeping `usage` (`input_tokens` including cache reads and cache writes,
+`cached_input_tokens`, `output_tokens`, and `cost_usd`) and completeness
+(`complete`, `partial`, or `unavailable`) per Machine. When no turn under a Work
+or its descendants recorded a cost, cost stays omitted (`null` in JSON), never
+`$0.00`.
 
 Planning reads query this Machine's local store, so they answer instantly and
 work offline. `lf machine state` and `lf machine ready` add live registered
@@ -380,19 +383,24 @@ cleanly and do not block.
 In Loopflow Desktop and on iOS, completing a parent with open children opens a
 confirmation dialog with the same choices ([Surfaces](surfaces.md#changes-show-at-once)).
 
-Completing, abandoning, or deleting a Task ends its live primary Run, clears
-`watching` on its Machine, and removes its waiting checkpoints from
-`lf machine ready`. A Workspace or Session can still keep the Task in
-`lf machine state`. See [Execution reads and writes](server.md#execution-reads-and-writes).
+Completing, abandoning, or deleting a Task closes any waiting stop, ends its
+live primary Run, clears `watching` on its Machine, and removes its waiting
+checkpoints from `lf machine ready`. A Workspace or Session can still keep the
+Task in `lf machine state`. See [Execution reads and writes](server.md#execution-reads-and-writes).
 
 `lf work reopen` works on both done and abandoned Tasks. It restores the Task
 to `started` (or `unstarted` if it never ran) and turns auto off. If the Task
 was parked mid-Flow when it finished and no newer primary Run exists, reopening
-restores that Run at the same step with its waiting checkpoint intact. The
-abandoned attempt's closed PR stays in the Task's history. If its Workspace and
-local branch were deleted, the next `lf run` starts a fresh Workspace from
-main. Any surviving Workspace or local branch keeps its work. The next publish
-opens a new PR linked to the same issue.
+restores that Run by opening a fresh waiting step with a new `run_step_id` — so
+a delayed reply naming the pre-completion `run_step_id` returns `conflict`
+instead of advancing the reopened Run. The abandoned attempt's closed PR stays
+in the Task's history. `Workspace.pull_request`, `landing`, and `ci_incident`
+are scoped strictly to one Workspace, so a fresh Workspace never inherits an
+unsettled PR from a retired predecessor; if an unsettled PR for the same Work is
+still open on another Workspace, publishing refuses and names the blocking PR.
+If its Workspace and local branch were deleted, the next `lf run` starts a fresh
+Workspace from main. Any surviving Workspace or local branch keeps its work. The
+next publish opens a new PR linked to the same issue once no blocking PR remains.
 
 A done Task's conversation is still yours. `lf session attach --work LOO-12` reopens it
 after the Workspace is gone, in the repository's main checkout, and it goes on

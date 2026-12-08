@@ -1362,6 +1362,227 @@ fn connection_history(db: &rusqlite::Connection, session: &loopflow_execution::s
 }
 
 #[test]
+fn resume_rollover_explains_the_decision_and_opens_a_waiting_thread() {
+    use loopflow_harness::HarnessKind;
+    let repo = TestRepo::new();
+    for harness in HarnessKind::ALL {
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path();
+        let _env = support::EnvGuard::with_home(&[], Some(home));
+        let session = connection_session(home, repo.path());
+        let native = uuid::Uuid::new_v4().to_string();
+        let mut thread = native.clone();
+        let earlier = "Earlier request in the old thread";
+        let (source, row) = match harness {
+            HarnessKind::Codex => (
+                home.join(format!(
+                    ".codex/sessions/2026/12/08/rollout-2026-12-08T10-00-00-{native}.jsonl"
+                )),
+                serde_json::json!({"type":"event_msg","payload":{"type":"user_message","message":earlier}}),
+            ),
+            HarnessKind::Claude => (
+                loopflow_harness::transcript::live::claude_project(
+                    &home.join(".claude"),
+                    repo.path(),
+                )
+                .join(format!("{native}.jsonl")),
+                serde_json::json!({"type":"user","userType":"external","message":{"content":earlier}}),
+            ),
+            HarnessKind::Pi => {
+                let file = home.join("old-pi.jsonl");
+                thread = file.to_str().unwrap().to_owned();
+                (
+                    file,
+                    serde_json::json!({"type":"message","id":"request","message":{"role":"user","content":earlier}}),
+                )
+            }
+            HarnessKind::Antigravity => (
+                loopflow_harness::transcript::antigravity::file(
+                    &home.join(".gemini/antigravity-cli"),
+                    &native,
+                ),
+                serde_json::json!({"step_index":0,"type":"USER_INPUT","userInput":{"userResponse":earlier}}),
+            ),
+            HarnessKind::OpenCode => {
+                thread = format!("ses_{}", native.replace('-', ""));
+                (
+                    home.join(".local/share/opencode/opencode.db"),
+                    serde_json::json!({"text":earlier}),
+                )
+            }
+        };
+        fs::create_dir_all(source.parent().unwrap()).unwrap();
+        if harness == HarnessKind::OpenCode {
+            let transcript = rusqlite::Connection::open(&source).unwrap();
+            transcript
+                .execute_batch("CREATE TABLE session_message(id,session_id,type,seq,data)")
+                .unwrap();
+            transcript
+                .execute(
+                    "INSERT INTO session_message VALUES('request',?1,'user',1,?2)",
+                    rusqlite::params![thread, row.to_string()],
+                )
+                .unwrap();
+        } else {
+            fs::write(&source, format!("{row}\n")).unwrap();
+        }
+        let db = rusqlite::Connection::open(home.join(".lf/loopflow.db")).unwrap();
+        db.execute(
+            "UPDATE agent_sessions SET provider=?2,provider_thread=?3,skill='default' WHERE id=?1",
+            rusqlite::params![session.id, harness.as_str(), thread],
+        )
+        .unwrap();
+        db.execute(
+            "UPDATE session_inputs SET provider_thread=?2 WHERE session_id=?1",
+            rusqlite::params![session.id, thread],
+        )
+        .unwrap();
+        let history = rusqlite::Connection::open(home.join(".lf/history.db")).unwrap();
+        let turn = |seconds: Option<i64>, peak: Option<i64>| {
+            history
+                .execute(
+                    "INSERT OR REPLACE INTO turns(session_id,provider_thread,provider_turn,
+                     started_at,ended_at,peak_request_tokens,tool_results)
+                     VALUES(?1,?2,'last',unixepoch()-4201,unixepoch()-?3,?4,0)",
+                    rusqlite::params![session.id, thread, seconds, peak],
+                )
+                .unwrap();
+        };
+        let explain = || -> serde_json::Value {
+            serde_json::from_str(&success(
+                command(
+                    home,
+                    repo.path(),
+                    &["resume", &session.id, "--explain", "--json"],
+                )
+                .output()
+                .unwrap(),
+            ))
+            .unwrap()
+        };
+        turn(Some(4200), Some(210000));
+        let report = explain();
+        assert_eq!(
+            report["action"]["intent"], "new_thread",
+            "{harness:?}: {report}"
+        );
+        assert_eq!(report["opening"]["label"], "Open here");
+        let help = report["opening"]["help"].as_str().unwrap();
+        assert!(
+            help.contains("conversation log") && help.contains("210000 tokens"),
+            "{help}"
+        );
+        let log = loopflow_execution::ops::session::local_capture_dir(session.input_key().unwrap())
+            .unwrap()
+            .join("conversation.md");
+        assert!(!log.exists(), "explanation wrote {}", log.display());
+        if harness != HarnessKind::OpenCode {
+            continue;
+        }
+
+        for (age, peak) in [
+            (Some(300), Some(210000)),
+            (Some(4200), Some(60000)),
+            (Some(4200), None),
+            (None, Some(210000)),
+        ] {
+            turn(age, peak);
+            assert_eq!(explain()["action"]["intent"], "resume", "{age:?} {peak:?}");
+        }
+        let set = |key, value| {
+            success(
+                command(home, repo.path(), &["set", "--global", key, value])
+                    .output()
+                    .unwrap(),
+            );
+        };
+        turn(Some(1000), Some(210000));
+        assert_eq!(explain()["action"]["intent"], "resume");
+        set("rollover_idle_seconds", "900");
+        assert_eq!(explain()["action"]["intent"], "new_thread");
+        set("rollover_tokens", "0");
+        assert_eq!(explain()["action"]["intent"], "resume");
+        set("rollover_tokens", "150000");
+        let hidden = source.with_extension("away");
+        fs::rename(&source, &hidden).unwrap();
+        let unavailable = explain();
+        assert_eq!(unavailable["action"]["intent"], "resume", "{unavailable}");
+
+        let bin = home.join("bin");
+        fs::create_dir(&bin).unwrap();
+        let program = bin.join("opencode");
+        fs::write(
+            &program,
+            "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 1.0.0; exit; fi\nprintf '%s\\n' \"$@\" > \"$HOME/opening-argv\"\n",
+        )
+        .unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        let path = std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(
+            &std::env::var_os("PATH").unwrap_or_default(),
+        )))
+        .unwrap();
+        let open = || {
+            let output = command(home, repo.path(), &["resume", &session.id])
+                .env("PATH", &path)
+                .output()
+                .unwrap();
+            let notice = String::from_utf8_lossy(&output.stderr)
+                .contains("thread set aside: 210k tokens at its largest, idle 16m.");
+            success(output);
+            (
+                fs::read_to_string(home.join("opening-argv")).unwrap(),
+                notice,
+            )
+        };
+        let current = || -> (String, String) {
+            db.query_row(
+                "SELECT i.receipt_key,i.provider_thread FROM session_inputs i
+                 JOIN agent_sessions s ON s.current_capture=i.seq WHERE s.id=?1",
+                [&session.id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap()
+        };
+        let old = current();
+        fs::create_dir_all(log.parent().unwrap()).unwrap();
+        let (argv, notice) = open();
+        assert!(argv.lines().any(|arg| arg == thread));
+        assert!(!notice, "no notice when the native thread continues");
+        assert_eq!(current(), old, "unreadable log should retain the input");
+        fs::rename(hidden, &source).unwrap();
+
+        let (argv, notice) = open();
+        assert!(notice, "rollover should say what it did");
+        let new = current();
+        assert_ne!(new, old);
+        assert!(argv.lines().any(|arg| arg == new.1));
+        for expected in [
+            earlier,
+            "210000 tokens",
+            "wait for the next message",
+            log.to_str().unwrap(),
+        ] {
+            assert!(argv.contains(expected), "missing {expected:?}: {argv}");
+        }
+        assert!(fs::read_to_string(log).unwrap().contains(earlier));
+        assert_eq!(explain()["action"]["intent"], "resume");
+        let (argv, notice) = open();
+        assert!(argv.lines().any(|arg| arg == new.1) && !notice);
+        assert_eq!(current(), new, "the new thread has no completed turns yet");
+        let (title, skill): (String, String) = db
+            .query_row(
+                "SELECT title,skill FROM agent_sessions WHERE id=?1",
+                [&session.id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(title, session.title);
+        assert_eq!(skill, "default");
+    }
+}
+
+#[test]
 fn session_resume_explain_shares_explicit_native_and_inferred_selection_without_effects() {
     let home = tempfile::tempdir().unwrap();
     let _env = support::EnvGuard::with_home(&[], Some(home.path()));

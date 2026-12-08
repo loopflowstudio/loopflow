@@ -219,7 +219,7 @@ pub(super) async fn prepare_pending_input(
         &serde_json::json!({"id":session.id,"agent":pending}),
         false,
     )?;
-    super::create_thread(store, session, Some(&pending), &request, &identity).await
+    super::create_thread(store, session, Some(&pending), &request, &identity, None).await
 }
 
 /// The process was started and its recorded agent confirms the pending choice.

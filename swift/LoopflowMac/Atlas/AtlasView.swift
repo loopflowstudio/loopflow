@@ -32,7 +32,6 @@ struct AtlasView: View {
         .frame(minWidth: 840, minHeight: 480)
         .overlay(alignment: .bottom) { NoticeView(center: store.notices) }
         .focusedSceneValue(\.atlasStore, store)
-        .task { await store.observe() }
         .onChange(of: store.projection.retainedSessions, initial: true) { _, sessions in deck.retain(sessions) }
     }
 

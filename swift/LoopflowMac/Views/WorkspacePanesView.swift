@@ -451,6 +451,7 @@ struct SplitDivider: View {
 }
 
 struct SessionPaneView: View {
+    @Environment(AtlasStore.self) private var atlas: AtlasStore?
     @Environment(\.interfaceDensity) private var density
     @Environment(\.paneWindowVisible) private var windowVisible
     @Environment(\.theme) private var theme
@@ -1153,6 +1154,13 @@ struct SessionPaneView: View {
             .flatMap { $0.split(separator: "-").first }.map { Set([String($0)]) } ?? []
         let referencePlace = item?.record.workspace?.identity ?? pane.content.location ?? checkout
         let directory = localChatDirectory(checkout)
+        let work = item?.record.workId ?? task.map { WorkId($0.runtime?.workId ?? $0.id) }
+        let checkpoint = work.flatMap { atlas?.projection.checkpoint(for: $0)?.value }
+        let checkpointReply: SessionChatActions.CheckpointReply? = if let atlas, let work {
+            { request, id in try await atlas.reply(request, work: work, requestID: id) }
+        } else {
+            nil
+        }
         // The Session or Work owner can change while this draft is open.
         func currentLocalDirectory() -> String? {
             let record = sessions.sessions.first(where: { $0.id == key.sessionId })?.record
@@ -1217,9 +1225,11 @@ struct SessionPaneView: View {
                 attachImage: attachImage,
                 runShell: runShell,
                 shellUnavailable: chatShellUnavailable(checkout, task: task),
-                modelSwitcher: switcher
+                modelSwitcher: switcher,
+                checkpointReply: checkpointReply
             ), session: hostSession, waitingInTerminal: report?.state == .blocked ? report?.displayText : nil,
-                referencePrefixes: trackerPrefixes, showsComposer: showsComposer)
+                referencePrefixes: trackerPrefixes, showsComposer: showsComposer, checkpoint: checkpoint,
+                checkpointShortcuts: isFocused)
         }
         .simultaneousGesture(TapGesture().onEnded { focusPane() })
     }

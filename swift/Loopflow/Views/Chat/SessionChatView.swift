@@ -20,6 +20,7 @@ public struct SessionChatActions {
     public typealias Complete = @MainActor (ChatCompletionTrigger) async -> ChatCompletions
     public typealias AttachImage = @MainActor (ChatImagePayload) async throws -> ChatAttachment
     public typealias RunShell = @MainActor (String) async throws -> ChatAttachment
+    public typealias CheckpointReply = @MainActor (CheckpointReplyRequest, String) async throws -> CheckpointReplyResult
 
     public typealias ModelSwitcher = (machine: String, load: HarnessCatalogStore.Load, switchAgent: SessionChatModel.SwitchModel)
 
@@ -36,6 +37,7 @@ public struct SessionChatActions {
     let runShell: RunShell?
     let shellUnavailable: String
     let modelSwitcher: ModelSwitcher?
+    let checkpointReply: CheckpointReply?
 
     public init(
         steer: @escaping SessionChatModel.Steer,
@@ -50,7 +52,8 @@ public struct SessionChatActions {
         attachImage: AttachImage? = nil,
         runShell: RunShell? = nil,
         shellUnavailable: String = "Local checkout unavailable. Use the Shell tab (⌃`).",
-        modelSwitcher: ModelSwitcher? = nil
+        modelSwitcher: ModelSwitcher? = nil,
+        checkpointReply: CheckpointReply? = nil
     ) {
         self.steer = steer
         self.loadEarlier = loadEarlier
@@ -65,6 +68,7 @@ public struct SessionChatActions {
         self.runShell = runShell
         self.shellUnavailable = shellUnavailable
         self.modelSwitcher = modelSwitcher
+        self.checkpointReply = checkpointReply
     }
 }
 
@@ -126,6 +130,8 @@ public struct SessionChatView: View {
     let hostSession: TranscriptSession?
     let link: PendingChanges.Link
     let showsComposer: Bool
+    let checkpoint: Checkpoint?
+    let checkpointShortcuts: Bool
 
     @Environment(\.hardwareKeyboardConnected) private var hardwareKeyboardConnected
     @Environment(\.palette) private var palette
@@ -150,7 +156,9 @@ public struct SessionChatView: View {
         waitingInTerminal: String? = nil,
         referencePrefixes: Set<String> = [],
         link: PendingChanges.Link = .connected,
-        showsComposer: Bool = true
+        showsComposer: Bool = true,
+        checkpoint: Checkpoint? = nil,
+        checkpointShortcuts: Bool = true
     ) {
         self.model = model
         self.actions = actions
@@ -159,6 +167,8 @@ public struct SessionChatView: View {
         self.referencePrefixes = referencePrefixes
         self.link = link
         self.showsComposer = showsComposer
+        self.checkpoint = checkpoint
+        self.checkpointShortcuts = checkpointShortcuts
     }
 
     public var body: some View {
@@ -189,7 +199,8 @@ public struct SessionChatView: View {
                 }
             if showsComposer {
                 ChatComposerView(model: model, session: session,
-                                 actions: actions, jumpToQuote: jumpToQuote, canSend: link == .connected)
+                                 actions: actions, jumpToQuote: jumpToQuote, canSend: link == .connected,
+                                 checkpoint: checkpoint, checkpointShortcuts: checkpointShortcuts)
             }
         }
         .allowsHitTesting(!model.commandListOpen)

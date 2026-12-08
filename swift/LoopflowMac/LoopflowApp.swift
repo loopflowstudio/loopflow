@@ -19,6 +19,12 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
     lazy var atlas = AtlasStore(transport: LiveAtlasTransport())
     let atlasDeck = AtlasTerminalDeckStore()
     private var quitting = false
+    private var atlasObservation: Task<Void, Never>?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        guard !AppTestMode.shouldBypassRegistry else { return }
+        atlasObservation = Task { [atlas] in await atlas.observe() }
+    }
 
     /// Quit can start inside a MainActor job (the UI-test snapshot's `.task`).
     /// AppKit's terminate-later loop then runs nested inside that job, where
@@ -26,6 +32,7 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard !quitting else { return .terminateLater }
         quitting = true
+        atlasObservation?.cancel()
         workspaces.prepareForQuit()
         // Let leave cross SSH before AppKit tears down the PTYs. If delivery
         // fails, the remote connection's bounded absence policy owns cleanup.
@@ -178,6 +185,7 @@ struct LoopflowApp: App {
                     workspaces: workspaces, query: registryQuery, router: taskLinks,
                     openRepository: requestRepository,
                     openResolvedWorkLink: { try await openResolvedWorkLink($0) })
+                    .environment(AppTestMode.shouldBypassRegistry ? nil : delegate.atlas)
                     .modifier(appAppearance)
                     .onOpenURL { handleDeepLink($0) }
             }

@@ -6,6 +6,7 @@ import SwiftUI
 struct TaskWorkspaceView: View {
     let client: RemoteMobileClient
     let feed: TaskFeed
+    let ready: MobileReadyFeed
     let task: MobileTask
     let deck: MobilePanelDeck
     let width: CGFloat
@@ -30,11 +31,12 @@ struct TaskWorkspaceView: View {
     @State private var begun: String?
     @State private var files: TaskFilesTree
 
-    init(client: RemoteMobileClient, feed: TaskFeed, task: MobileTask, deck: MobilePanelDeck, width: CGFloat,
+    init(client: RemoteMobileClient, feed: TaskFeed, ready: MobileReadyFeed, task: MobileTask, deck: MobilePanelDeck, width: CGFloat,
          sheet: MobileSheetStack, terminal: MobileTerminal, showPanel: @escaping (MobilePanelDeck.Panel) -> Void,
          openOverview: @escaping () -> Void, connectionRetry: Int) {
         self.client = client
         self.feed = feed
+        self.ready = ready
         self.task = task
         self.deck = deck
         self.width = width
@@ -531,6 +533,7 @@ struct TaskWorkspaceView: View {
     private func chat(_ stream: SessionTranscriptStream, seed: TranscriptSession?) -> some View {
         let row = _lastRow
         let initialDirectory = task.workspace?.worktree
+        let work = WorkId(task.id)
         return SessionChatContainerView(notices: feed.notices, stream: stream, session: seed,
             machine: lastRow?.ownerMachineId ?? workspace?.machineId, checkout: workspace?.worktree,
             directory: { row.wrappedValue?.task.repo ?? initialDirectory },
@@ -538,7 +541,8 @@ struct TaskWorkspaceView: View {
             link: link, openFile: { path in
                 if inSheet { sheet.push(.fileReference(path: path)) }
                 else { sheet.present(.fileReference(path: path)) }
-            })
+            }, checkpoint: ready.checkpoint(for: work),
+            checkpointReply: { request, id in try await client.reply(request, work: work, requestID: id) })
     }
 
     @ViewBuilder private func sheetPage(_ page: MobileSheetStack.Page) -> some View {

@@ -33,7 +33,10 @@ actor LiveAtlasTransport: AtlasTransport {
     }
 
     func reply(_ request: CheckpointReplyRequest, work: WorkId, requestID: String) async throws -> CheckpointReplyResult {
-        try await write(.checkpointReply(directory: "/", work: work, reply: request), requestID: requestID).decode()
+        let change = ServedWrite.checkpointReply(directory: "/", work: work, reply: request)
+        return try await ReplySend.checkpoint { [location] in
+            try await ServerClient.change(change, requestID: requestID, location: location)
+        }
     }
 
     func routing(for work: WorkId) async throws -> [ConfigExplain] {

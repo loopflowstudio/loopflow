@@ -330,14 +330,8 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
     public func reply(_ reply: CheckpointReplyRequest, work: WorkId, requestID: String) async throws -> CheckpointReplyResult {
         let write = ServedWrite.checkpointReply(directory: "/", work: work, reply: reply)
         let link = try await connection()
-        do {
-            return try await link.write(write, requestID: requestID).result.decode()
-        } catch where ServerLink.lostLink(error) {
-            do {
-                return try await connection().write(write, requestID: requestID).result.decode()
-            } catch where ServerLink.lostLink(error) {
-                throw ServerError(code: "outcome_unknown", message: "The Machine did not confirm your reply", data: .null)
-            }
+        return try await ReplySend.checkpoint {
+            try await link.write(write, requestID: requestID)
         }
     }
 

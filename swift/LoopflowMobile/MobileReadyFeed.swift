@@ -99,6 +99,20 @@ public final class MobileReadyFeed {
                 && $0.addressee == .person && $0.answer == nil
         }
     }
+
+    public func checkpoint(for work: WorkId) -> Checkpoint? {
+        let ordered = reports.keys.sorted()
+        for live in [true, false] {
+            for machine in ordered {
+                guard let report = reports[machine], report.stateReach.isLive == live,
+                      let execution = report.state?.works.first(where: { $0.workId == work && $0.status == .ready }),
+                      let checkpoint = execution.checkpoints.first(where: { $0.addressee == .person && $0.answer == nil })
+                else { continue }
+                return checkpoint
+            }
+        }
+        return nil
+    }
 }
 
 /// The reply stays with the opened checkpoint, even when an update removes
@@ -107,7 +121,6 @@ public final class MobileReadyFeed {
 public final class MobileCheckpointReply {
     public let checkpoint: Checkpoint
     public let work: WorkId
-    public var draft = ""
     private let sender = ReplySend()
 
     public init(checkpoint: Checkpoint, work: WorkId) {
@@ -123,13 +136,10 @@ public final class MobileCheckpointReply {
 
     func submit(_ text: String, notices: NoticeCenter,
                 reply: (CheckpointReplyRequest, WorkId, String) async throws -> CheckpointReplyResult) async {
-        guard receipt == nil, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        let previous = draft
-        draft = ""
-        let restore = await sender.send(text, notices: notices) { requestID in
+        guard receipt == nil, checkpoint.options.contains(where: { $0.value == text }) else { return }
+        _ = await sender.send(text, notices: notices) { requestID in
             let request = CheckpointReplyRequest(runStepId: checkpoint.runStepId, generation: checkpoint.generation, value: text)
             return .checkpoint(try await reply(request, work, requestID))
         }
-        if restore { draft = previous }
     }
 }

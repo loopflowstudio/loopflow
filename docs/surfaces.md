@@ -402,8 +402,9 @@ pointer or scrolling dismisses the hint immediately.
   show no Checkpoint card). Press `1`–`9` (or click/tap an option) to answer
   the Machine's served options in order—today `1` is **Continue**, and further
   options bind automatically when served. Any unsent composer draft stays intact
-  across the swap and when toggling **Steer instead** / **Answer Checkpoint** to
-  send direction instead of answering. While offline or waking the Machine, the
+  across the swap. Choose **Steer instead** to send direction, or select
+  **Answer Checkpoint** from the composer's **+** menu to return to the card.
+  While offline or waking the Machine, the
   option reads **Hold answer** (`Held for generation N until Machine answers`
   with **Cancel**) and submits once on the first live reading. If another device
   or Session already settled `(run_step_id, generation)`, the held answer drops

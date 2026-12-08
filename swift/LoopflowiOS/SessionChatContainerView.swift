@@ -14,6 +14,8 @@ struct SessionChatContainerView: View {
     let pullRequest: URL?
     let link: PendingChanges.Link
     let openFile: (String) -> Void
+    var checkpoint: Checkpoint?
+    var checkpointReply: SessionChatActions.CheckpointReply?
 
     @Environment(\.palette) private var palette
     @Environment(\.openURL) private var openURL
@@ -30,7 +32,7 @@ struct SessionChatContainerView: View {
                 if let warning = stream.draftWarning { message(warning, ink: palette.warning) }
                 if let notice = stream.notice { message(notice, ink: palette.textSecondary) }
                 SessionChatView(model: stream.model, actions: actions, session: session, link: link,
-                                showsComposer: stream.showsComposer)
+                                showsComposer: stream.showsComposer, checkpoint: checkpoint)
             }
         }
         .onChange(of: stream.model.draft) { _, _ in stream.persistDraft() }
@@ -47,7 +49,7 @@ struct SessionChatContainerView: View {
             Task { await stream.loadMore(key) }
         }, retry: stream.retry, openReference: openReference, modelSwitcher: machine.map { machine in
             (machine, { refresh in try await stream.loadHarnessCatalog(machine: machine, refresh: refresh) }, stream.switchAgent)
-        })
+        }, checkpointReply: checkpointReply)
     }
 
     private func message(_ text: String, ink: Color) -> some View {

@@ -46,6 +46,13 @@ struct MobileDeckView: View {
         })
     }
 
+    private var followsReady: Bool {
+        guard scenePhase == .active else { return false }
+        if sheet.shownSession != nil { return true }
+        if deck.resting == .chat && deck.task != nil && !deck.showingOverview && terminal.link == nil { return true }
+        return deck.resting == .list && homePage == .ready
+    }
+
     var body: some View {
         GeometryReader { viewport in
             ZStack {
@@ -84,8 +91,8 @@ struct MobileDeckView: View {
         .task(id: [feed.filter.rawValue, feed.wave ?? "", String(scenePhase == .active)]) {
             if scenePhase == .active { await feed.start() } else { feed.stop() }
         }
-        .task(id: homePage == .ready && scenePhase == .active ? connectionRetry : nil) {
-            if homePage == .ready && scenePhase == .active { await ready.follow(client) }
+        .task(id: followsReady ? connectionRetry : nil) {
+            if followsReady { await ready.follow(client) }
         }
         .onChange(of: feed.pendingChanges.link) { _, link in
             if link != .connected { ready.markCached() }
@@ -119,7 +126,7 @@ struct MobileDeckView: View {
             home
                 .mobilePanel(.list, in: deck, width: width, covered: sheet.top != nil)
             if let task = deck.task {
-                TaskWorkspaceView(client: client, feed: feed, task: task, deck: deck, width: width,
+                TaskWorkspaceView(client: client, feed: feed, ready: ready, task: task, deck: deck, width: width,
                                   sheet: sheet, terminal: terminal, showPanel: rest, openOverview: openOverview,
                                   connectionRetry: connectionRetry)
                     .id(task.id)

@@ -14,6 +14,7 @@ struct ChatComposerControls: View {
     let actions: SessionChatActions
     let canSend: Bool
     let modelSwitcher: HarnessModelSwitcherView?
+    var canReturnToCheckpoint = false
     @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.appearsActive) private var appearsActive
@@ -33,7 +34,8 @@ struct ChatComposerControls: View {
                                 ? $busySendMode : nil,
                              symbol: model.isRunningShell ? "stop.fill" : "arrow.up",
                              modelSwitcher: modelSwitcher,
-                             stashShortcut: actions.commands().first { $0.id == "chat-stash" }?.keys) {
+                             stashShortcut: actions.commands().first { $0.id == "chat-stash" }?.keys,
+                             canReturnToCheckpoint: canReturnToCheckpoint) {
                 editor
             } feedback: {
                 feedback

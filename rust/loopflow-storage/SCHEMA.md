@@ -92,7 +92,7 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 - `plan_stamps` — **leaving → LOO-1187, work_plan_carrier**: owner_id, field, at, machine_id
 - `plan_unsent`: repo, owner_table, owner_id, field
 - `repository_plans`: id, repo, selected
-- `usage_daily_rollups`: machine_id, day, work_id, skill, agent, turn_count, priced_turns, metered_turns, input_tokens, cached_input_tokens, cache_write_tokens, output_tokens, reasoning_tokens, cost_usd, updated_at, routed_turns, fallback_turns
+- `usage_daily_rollups`: machine_id, day, work_id, skill, agent, turn_count, priced_turns, metered_turns, input_tokens, cached_input_tokens, cache_write_tokens, output_tokens, reasoning_tokens, cost_usd, updated_at, routed_turns, fallback_turns, history_generation
 
 ## Steer
 

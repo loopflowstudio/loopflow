@@ -41,11 +41,13 @@ and sends only its own rows through the hub (including turns drained from a
 rental before it returns). Raw repository paths are normalized to canonical
 repository IDs so local paths never leave the Machine.
 Turns without a usable start date are still local evidence, but cannot go in a
-daily bucket. Each `~/.lf/history.db` carries a generation ID; deleting and
-recreating `history.db` starts a new generation and never retracts previously
-synced spend from `usage_daily_rollups` or peers. A Work detail combines live
-local history with any preserved prior-generation local rollups and shows synced
-spend from other Machines as cached.
+daily bucket. Each `~/.lf/history.db` carries a generation ID. If you remove
+the file while Loopflow is stopped, the recreated file starts a new generation.
+Buckets absent from that generation keep their previously synced spend. A Work
+detail combines live local history with any preserved prior-generation local
+rollups and shows synced spend from other Machines as cached. New turns in the
+same daily bucket replace that bucket's previous measurement. A date correction
+within one generation retracts the old bucket when it is empty.
 
 Every spend summary — subtree spend on Work detail (`WorkDetail.spend`),
 Skill × Agent breakdowns (`UsageReport.skills`), top Work (`UsageReport.top_works`),

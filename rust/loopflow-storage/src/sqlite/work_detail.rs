@@ -707,10 +707,9 @@ mod tests {
             .collect::<rusqlite::Result<Vec<_>>>()
             .unwrap();
         assert!(
-            plan.iter().any(
-                |line| line.contains("SEARCH history.turns USING INDEX turns_work")
-                    || line.contains("SEARCH turns USING INDEX turns_work")
-            ),
+            plan.iter().any(|line| {
+                line.starts_with("SEARCH ") && line.contains(" USING INDEX turns_work ")
+            }),
             "{plan:?}"
         );
         let detail = work_detail(&path, REPO, None, root.as_str())

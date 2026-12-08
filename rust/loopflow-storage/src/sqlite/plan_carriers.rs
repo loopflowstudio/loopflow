@@ -1368,7 +1368,7 @@ fn apply_records(
                             "only the originating Machine can upload its usage rollups".into(),
                         ));
                     }
-                    _ => usage_rollups::save(conn, key, state, origin)?,
+                    _ => usage_rollups::save(conn, key, state, origin, None)?,
                 }
             }
             PlanRecordId::WorkLink(_) => work_records::apply_link(conn, repo, id, &fields, origin)?,

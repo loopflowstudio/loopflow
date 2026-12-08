@@ -224,11 +224,20 @@ peer for `machines.state` over SSH returns `invalid`.
   `machine.state` stream per peer across all subscribers (including filtered
   `lf machine ready` and unfiltered `lf machine state` consumers). Disconnected
   streams retry every five seconds. A subscription freshness check (`mark`)
-  confirms live peers within a bounded window and demotes unconfirmed peers to
-  `cached` without dropping healthy idle watches. Active provider waits expire
+  reuses peer readings confirmed in the past five seconds. It gives older
+  live peers two seconds to confirm in parallel, then marks unconfirmed
+  readings `cached` without closing their streams. Idle streams aren't
+  demoted between checks. Active provider waits expire
   on a live feed at their retry time. Cached checkpoints stay visible with an
   “as of” time. Answering while their owner is offline returns `unavailable`
   and names the Machine.
+
+Forwarded terminal attach tickets expire no later than the owning Machine's
+ticket or 60 seconds, whichever is earlier. An attachment to a different
+terminal is refused. For up to five minutes after expiry, the requesting admission
+can receive `conflict` with `reason: "ticket_expired"` and request a fresh attach.
+An unknown ticket and a ticket issued to another admission both return
+`not_found`.
 
 Rust derives `WorkExecution.status` in order of precedence. A local pause gives
 `held` (`"Held here."`). An unanswered checkpoint addressed to you or a blocked

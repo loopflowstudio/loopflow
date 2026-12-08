@@ -1205,8 +1205,14 @@ mod tests {
                 ));
                 assert!(receive(&mut refused).await.is_none());
             }
-            assert!(server.tickets.redeem(&foreign, &laptop).is_none());
-            assert!(server.tickets.redeem(&local, &Admission::Local).is_none());
+            assert!(matches!(
+                server.tickets.redeem(&foreign, &laptop),
+                crate::server::ticket::RedeemOutcome::NotFound
+            ));
+            assert!(matches!(
+                server.tickets.redeem(&local, &Admission::Local),
+                crate::server::ticket::RedeemOutcome::NotFound
+            ));
         });
     }
 }

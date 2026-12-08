@@ -28,7 +28,7 @@ use super::outbox::{Outbox, Reservation, MAX_OPEN, MAX_RETAINED, MAX_WRITES};
 use super::peers::PeerPool;
 use super::remote::Control;
 use super::subscriptions::{Member, SubscriptionOrigin, Subscriptions};
-use super::ticket::{Admission, Purpose, Tickets, UploadedRequest};
+use super::ticket::{Admission, Purpose, RedeemOutcome, Tickets, UploadedRequest};
 use super::wire::{
     ClientIdentity, ClientMessage, ConnectedClient, Limits, Operation, Sender, ServerMessage,
     ServerOperation, SessionAttached, SessionStarted, Status, Welcome, MAX_BULK, MAX_CONNECTIONS,
@@ -1897,30 +1897,58 @@ async fn attach_there(
     tickets: &Tickets,
     admission: &Admission,
 ) -> ServerMessage {
+    let requested_at = SystemTime::now();
     let answer = ask_there(peers, machine.clone(), sender, operation, None)
         .await
-        .and_then(|result| serde_json::from_value::<SessionAttached>(result).map_err(unavailable));
-    let issued = match answer {
-        Ok(issued) => issued,
-        Err(refusal) => return ServerMessage::error(Some(id), refusal),
-    };
-    let ticket = tickets.issue(
+        .and_then(|result| serde_json::from_value::<SessionAttached>(result).map_err(unavailable))
+        .and_then(|issued| wrap_terminal_ticket(tickets, admission, machine, requested_at, issued));
+    match answer {
+        Ok(attached) => response(
+            id,
+            serde_json::to_value(attached).expect("a ticket serializes"),
+        ),
+        Err(refusal) => ServerMessage::error(Some(id), refusal),
+    }
+}
+
+fn wrap_terminal_ticket(
+    tickets: &Tickets,
+    admission: &Admission,
+    machine: loopflow_model::durable::Machine,
+    requested_at: SystemTime,
+    issued: SessionAttached,
+) -> Result<SessionAttached, Error> {
+    let now = SystemTime::now();
+    let local_deadline = now + TICKET_LIFETIME;
+    let expires = requested_at
+        .checked_add(Duration::from_millis(issued.expires_in_ms))
+        .map_or(local_deadline, |upstream| upstream.min(local_deadline));
+    let expires_in_ms = expires.duration_since(now).unwrap_or_default().as_millis() as u64;
+    if expires_in_ms == 0 {
+        return Err(ticket_expired(None));
+    }
+    let ticket = tickets.issue_until(
         admission.clone(),
         Purpose::RemoteTerminal {
             machine,
             ticket: issued.ticket,
             terminal_id: issued.terminal_id.clone(),
         },
+        expires,
     );
-    response(
-        id,
-        serde_json::to_value(SessionAttached {
-            ticket,
-            terminal_id: issued.terminal_id,
-            expires_in_ms: issued.expires_in_ms,
-        })
-        .expect("a ticket serializes"),
-    )
+    Ok(SessionAttached {
+        ticket,
+        terminal_id: issued.terminal_id,
+        expires_in_ms,
+    })
+}
+
+fn ticket_expired(ticket: Option<&str>) -> Error {
+    let mut data = serde_json::json!({ "reason": "ticket_expired" });
+    if let Some(ticket) = ticket {
+        data["ticket"] = Value::from(ticket);
+    }
+    Error::new(ErrorCode::Conflict, "the attach ticket expired").with(data)
 }
 
 /// A ticketed connection's held terminal: here, or another Machine's through
@@ -1938,53 +1966,84 @@ pub(super) enum TerminalStream {
 async fn bridge_there(
     machine: &loopflow_model::durable::Machine,
     ticket: String,
-) -> Result<Result<TerminalStream, Error>> {
-    let mut ssh =
-        tokio::process::Command::from(loopflow_execution::machine::ssh::Pipe::command(machine)?)
-            .kill_on_drop(true)
-            .spawn()
-            .context("could not start ssh")?;
+    expected: &loopflow_model::id::TerminalId,
+    expires: SystemTime,
+) -> Result<TerminalStream, Error> {
+    use loopflow_execution::machine::{client::HANDSHAKE, ssh::Pipe};
+    let remaining = || {
+        expires
+            .duration_since(SystemTime::now())
+            .unwrap_or_default()
+    };
+    if remaining().is_zero() {
+        return Err(ticket_expired(None));
+    }
+    let command = Pipe::command(machine).map_err(|error| unavailable_on(machine, error))?;
+    let mut ssh = tokio::process::Command::from(command)
+        .kill_on_drop(true)
+        .spawn()
+        .context("could not start ssh")
+        .map_err(|error| unavailable_on(machine, error))?;
     let mut output = ssh.stdout.take().expect("piped SSH stdout");
     let mut input = ssh.stdin.take().expect("piped SSH stdin");
-    let mut line = serde_json::to_vec(&ClientMessage::Attach { ticket })?;
+    let mut line =
+        serde_json::to_vec(&ClientMessage::Attach { ticket }).expect("attach serializes");
     line.push(b'\n');
-    let answer = tokio::time::timeout(loopflow_execution::machine::client::HANDSHAKE, async {
+    let wait = remaining();
+    if wait.is_zero() {
+        return Err(ticket_expired(None));
+    }
+    let answer = tokio::time::timeout(wait.min(HANDSHAKE), async {
         input.write_all(&line).await?;
         let mut answer = Vec::new();
-        loop {
+        for _ in 0..MAX_MESSAGE {
             match output.read_u8().await? {
-                b'\n' => return std::io::Result::Ok(answer),
+                b'\n' => return anyhow::Ok(answer),
                 byte => answer.push(byte),
             }
         }
+        anyhow::bail!("peer bridge reply exceeds the control message limit");
     })
     .await;
     let answer = match answer {
+        _ if remaining().is_zero() => return Err(ticket_expired(None)),
         Ok(Ok(answer)) => answer,
-        Ok(Err(failure)) => return Ok(Err(unavailable_on(machine, anyhow::Error::from(failure)))),
+        Ok(Err(failure)) => return Err(unavailable_on(machine, failure)),
+        Err(_) if wait <= HANDSHAKE => return Err(ticket_expired(None)),
         Err(_) => {
-            return Ok(Err(unavailable_on(
+            return Err(unavailable_on(
                 machine,
                 anyhow::anyhow!("its server did not open the terminal bridge in time"),
-            )))
+            ))
         }
     };
-    match serde_json::from_slice::<ServerMessage>(&answer)? {
-        ServerMessage::Bridged { .. } => Ok(Ok(TerminalStream::There {
-            _ssh: ssh,
-            stream: tokio::io::join(output, input),
-        })),
+    match serde_json::from_slice::<ServerMessage>(&answer)
+        .map_err(|error| unavailable_on(machine, error.into()))?
+    {
+        ServerMessage::Bridged { terminal_id } if terminal_id == *expected => {
+            Ok(TerminalStream::There {
+                _ssh: ssh,
+                stream: tokio::io::join(output, input),
+            })
+        }
+        ServerMessage::Bridged { terminal_id } => Err(unavailable_on(
+            machine,
+            anyhow::anyhow!("peer bridged terminal {terminal_id}, expected {expected}"),
+        )),
         ServerMessage::Error {
             code,
             message,
             data,
             ..
-        } => Ok(Err(Error {
+        } => Err(Error {
             code,
             message,
             data,
-        })),
-        other => anyhow::bail!("unexpected peer message before bridging: {other:?}"),
+        }),
+        _ => Err(unavailable_on(
+            machine,
+            anyhow::anyhow!("unexpected peer message before bridging"),
+        )),
     }
 }
 
@@ -2002,20 +2061,20 @@ pub(super) async fn ticketed<C: Carrier>(
     admission: &Admission,
     tickets: &Tickets,
 ) -> Result<Option<TerminalStream>> {
-    let Some(purpose) = tickets.redeem(ticket, admission) else {
-        send(
-            carrier,
-            &ServerMessage::error(
-                None,
-                Error::new(
+    let (purpose, expires) = match tickets.redeem(ticket, admission) {
+        RedeemOutcome::Admitted { purpose, expires } => (purpose, expires),
+        refused => {
+            let error = match refused {
+                RedeemOutcome::Expired => ticket_expired(Some(ticket)),
+                _ => Error::new(
                     ErrorCode::NotFound,
                     "ticket is unknown, expired or was issued to another connection",
                 )
                 .with(serde_json::json!({ "ticket": ticket })),
-            ),
-        )
-        .await?;
-        return Ok(None);
+            };
+            send(carrier, &ServerMessage::error(None, error)).await?;
+            return Ok(None);
+        }
     };
     match purpose {
         Purpose::Terminal(terminal) => {
@@ -2055,14 +2114,22 @@ pub(super) async fn ticketed<C: Carrier>(
         }
         Purpose::RemoteTerminal {
             machine,
-            ticket,
+            ticket: upstream,
             terminal_id,
-        } => match bridge_there(&machine, ticket).await? {
+        } => match bridge_there(&machine, upstream, &terminal_id, expires).await {
             Ok(stream) => {
                 send(carrier, &ServerMessage::Bridged { terminal_id }).await?;
                 Ok(Some(stream))
             }
-            Err(refusal) => {
+            Err(mut refusal) => {
+                if refusal.code == ErrorCode::Conflict
+                    && refusal
+                        .data
+                        .as_ref()
+                        .is_some_and(|data| data["reason"] == "ticket_expired")
+                {
+                    refusal = ticket_expired(Some(ticket));
+                }
                 send(carrier, &ServerMessage::error(None, refusal)).await?;
                 Ok(None)
             }
@@ -3388,6 +3455,121 @@ mod tests {
     }
 
     #[test]
+    fn protocol_p1_wrapper_ticket_uses_the_earlier_deadline_and_reports_expiry() {
+        use super::{
+            wrap_terminal_ticket, RedeemOutcome, SessionAttached, SystemTime, TICKET_LIFETIME,
+        };
+        use crate::server::peers::tests::machine;
+        use loopflow_model::id::TerminalId;
+
+        with_empty_home(async {
+            let server = Arc::new(Server::fixture());
+            let tickets = &server.tickets;
+            let owner = Admission::Local;
+            let issued = |expires_in_ms| SessionAttached {
+                ticket: "owner-ticket".into(),
+                terminal_id: TerminalId::new(),
+                expires_in_ms,
+            };
+            let requested_at = SystemTime::now() - Duration::from_secs(10);
+            let wrapped =
+                wrap_terminal_ticket(tickets, &owner, machine(), requested_at, issued(30_000))
+                    .unwrap();
+            assert!(wrapped.expires_in_ms > 0 && wrapped.expires_in_ms <= 20_000);
+            assert!(matches!(
+                tickets.redeem(&wrapped.ticket, &owner),
+                RedeemOutcome::Admitted { expires, .. }
+                    if expires == requested_at + Duration::from_secs(30)
+            ));
+            let before = SystemTime::now();
+            let capped =
+                wrap_terminal_ticket(tickets, &owner, machine(), before, issued(u64::MAX)).unwrap();
+            assert_eq!(capped.expires_in_ms, TICKET_LIFETIME.as_millis() as u64);
+            assert!(matches!(
+                tickets.redeem(&capped.ticket, &owner),
+                RedeemOutcome::Admitted { expires, .. }
+                    if expires <= SystemTime::now() + TICKET_LIFETIME
+            ));
+            let error = wrap_terminal_ticket(tickets, &owner, machine(), requested_at, issued(500))
+                .unwrap_err();
+            assert_eq!(error.code, ErrorCode::Conflict);
+            assert_eq!(error.data.unwrap()["reason"], "ticket_expired");
+
+            let ticket = tickets.issue_until(
+                owner,
+                Purpose::RemoteTerminal {
+                    machine: machine(),
+                    ticket: "owner-ticket".into(),
+                    terminal_id: TerminalId::new(),
+                },
+                requested_at,
+            );
+            let mut client = Client::connect_to(&server);
+            client
+                .send(&ClientMessage::Attach {
+                    ticket: ticket.clone(),
+                })
+                .await;
+            assert!(matches!(
+                client.receive().await,
+                Some(ServerMessage::Error { code: ErrorCode::Conflict, data: Some(data), .. })
+                    if data["reason"] == "ticket_expired" && data["ticket"] == ticket
+            ));
+            client.ended().await;
+        });
+    }
+
+    #[test]
+    fn protocol_p1_refuses_a_bridge_to_a_different_terminal() {
+        use super::{bridge_there, SystemTime, TICKET_LIFETIME};
+        use crate::server::peers::tests::{machine, ssh_script};
+        use loopflow_model::id::TerminalId;
+
+        with_empty_home(async {
+            let bin = tempfile::tempdir().unwrap();
+            let wrong = TerminalId::new();
+            let answer =
+                serde_json::to_string(&ServerMessage::Bridged { terminal_id: wrong }).unwrap();
+            let _path = ssh_script(
+                bin.path(),
+                format!("#!/bin/sh\nIFS= read -r attach\nprintf '%s\\n' '{answer}'\n"),
+            );
+            let error = bridge_there(
+                &machine(),
+                "owner-ticket".into(),
+                &TerminalId::new(),
+                SystemTime::now() + TICKET_LIFETIME,
+            )
+            .await
+            .err()
+            .expect("a bridge for another terminal must not be opened");
+            assert_eq!(error.code, ErrorCode::Unavailable);
+            assert!(error.message.contains("peer bridged terminal"), "{error:?}");
+
+            let _path = ssh_script(
+                bin.path(),
+                "#!/bin/sh\nwhile IFS= read -r ignored; do :; done\n",
+            );
+            let terminal = TerminalId::new();
+            let error = tokio::time::timeout(
+                Duration::from_secs(3),
+                bridge_there(
+                    &machine(),
+                    "owner-ticket".into(),
+                    &terminal,
+                    SystemTime::now() + Duration::from_millis(100),
+                ),
+            )
+            .await
+            .expect("a stalled bridge must not outlive the wrapper ticket")
+            .err()
+            .expect("a stalled bridge must fail");
+            assert_eq!(error.code, ErrorCode::Conflict);
+            assert_eq!(error.data.unwrap()["reason"], "ticket_expired");
+        });
+    }
+
+    #[test]
     fn measured_read_returns_the_ordinary_result_and_a_request_work_receipt() {
         with_empty_home(async {
             let mut client = Client::connect();
@@ -3772,7 +3954,10 @@ mod tests {
                 ));
                 refused.ended().await;
             }
-            assert!(tickets.redeem(&remote, &phone).is_none());
+            assert!(matches!(
+                tickets.redeem(&remote, &phone),
+                super::RedeemOutcome::NotFound
+            ));
             let Client {
                 mut reader,
                 mut writer,

@@ -335,7 +335,7 @@ impl PeerSubscription {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::{client, PeerPool, PeerSubscription, READ_TIME};
     use crate::lf::commands::read::Read;
     use crate::server::wire::{
@@ -349,7 +349,11 @@ mod tests {
     use std::path::Path;
     use std::time::Duration;
 
-    fn peer_script(bin: &Path, identity: Option<&MachineId>, after_welcome: &str) -> EnvVarGuard {
+    pub(in crate::server) fn peer_script(
+        bin: &Path,
+        identity: Option<&MachineId>,
+        after_welcome: &str,
+    ) -> EnvVarGuard {
         let welcome = ServerMessage::Welcome(Welcome {
             client_id: "fixture".into(),
             revision: REVISION,
@@ -379,14 +383,14 @@ printf '%s\n' '{}'
         )
     }
 
-    fn ssh_script(bin: &Path, script: impl AsRef<[u8]>) -> EnvVarGuard {
+    pub(in crate::server) fn ssh_script(bin: &Path, script: impl AsRef<[u8]>) -> EnvVarGuard {
         let ssh = bin.join("ssh");
         std::fs::write(&ssh, script).unwrap();
         std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o755)).unwrap();
         EnvVarGuard::set("PATH", bin.to_str().unwrap())
     }
 
-    fn machine() -> Machine {
+    pub(in crate::server) fn machine() -> Machine {
         Machine {
             id: MachineId::new(),
             route: "mini".into(),

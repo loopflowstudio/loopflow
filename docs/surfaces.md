@@ -27,9 +27,15 @@ lf open --work LOO-12 --host desktop          # open in Loopflow Desktop
 - `--host desktop|rex|cmux|herdr|tmux|terminal` picks the host explicitly; a
   failure never silently falls back to another host.
 - `loopflow://<repo>/task/<ID>` links carry no local path or hostname, so they
-  work on any machine that has the repo. Generate a Markdown link with
-  `lf --work LOO-12 open --link --format markdown` (paste into PRs, Slack, or
-  notes; installing `lf` registers the `loopflow:` URL handler).
+  work on any machine that has the repo. Add optional
+  `?path=<repo-relative>&line=<n>` (`line` requires `path`; rejects `..`,
+  absolute paths, control characters, and `0`) to jump directly to a file or
+  line—for example,
+  `loopflow://loopflow/task/LOO-12?path=src/parser.rs&line=42`. Generate a
+  Markdown link with `lf --work LOO-12 open --link --format markdown` (paste
+  into PRs, Slack, or notes; installing `lf` registers the `loopflow:` URL
+  handler on Mac, and Loopflow for iPhone registers `loopflow:` and resolves
+  links through the paired Machine).
 
 The Desktop presentation command opens a source file or selects lines for review
 (for review pages, use [`lf page open`](#review-pages)):
@@ -66,7 +72,7 @@ lf page open .lf/scratch/ship-review.html --host browser   # force browser (or -
 | Where you work | `lf page open` does | `⌘↩` sends |
 |---|---|---|
 | Browser beside Rex or any terminal | Opens `http://127.0.0.1:<port>/<token>/f/<path>` and prints it | `task.steer` (Task pages) or `session.steer` (Wave, standalone Session, repo) through `lf server`; the dock prints the server's delivery line |
-| Loopflow Desktop | Opens the page in **Files** quietly (`lf desktop files`) | Notes, choices, and answers join **Diff** line comments in Desktop's shared comments strip and insert into the conversation input |
+| Loopflow Desktop | Opens the page in **Files** quietly (`lf desktop files`), and renders pages referenced by `lf page build` / `lf page open` as inline selectable cards in **Chat** | Notes, choices, and answers from either the inline card or the full page join **Diff** line comments in Desktop's shared pending notes and go with your next message |
 | Headless Graph step (`lf -b` / auto) | Prints the local URL and exits without popping a browser window | Desktop's file watcher shows a quiet **Updated** notice if the Task is open; open the URL or file when ready |
 | Offline (`file://` or stopped server) | Double-click the file | Copies the same one-line message to the clipboard |
 
@@ -120,7 +126,14 @@ On the page:
   clipboard copy.
 
 Drafts are keyed by file path and build hash: reloading the page keeps them,
-and rebuilding the page starts clean. If `lf server` stops or restarts while a
+and rebuilding the page starts clean. In **Chat** on Mac and iPhone, a compiled
+page referenced by a turn's `lf page build` or `lf page open` call renders as an
+inline card built from the page's `#lf-page` stamp (`controls`) without parsing
+HTML. Picking an option in the card writes to the same saved selection state as
+the full page—so choices made inline appear selected when you click **Open full
+page**, and the reverse—and adds the note to your next message. Pages built
+without `controls` in their stamp, missing files, or files larger than 256 KiB
+appear as plain links. If `lf server` stops or restarts while a
 page is open in a browser (or a stale URL fails to reconnect), the page shows a
 banner (`Loopflow server disconnected — run lf page open <path>`) and `⌘↩`
 falls back to copying. Browser loopback serves checkouts
@@ -245,7 +258,7 @@ require that Machine become available again when it reports live.
 | **⌘1–9** | Open the 1st–9th visible sidebar target (works while the sidebar is hidden) |
 | **⌘W** | Close the current open Work (or **Hand back** to its open parent). On All Work, Ready, or a closed Page, close the window. |
 | **⌘Z** | Undo the last sidebar **Close** or **Complete** batch (when not typing in a text field, terminal, or web view) |
-| `1` / `2` | Choose a discrete Flow Checkpoint option in the input line |
+| `1`–`9` | Choose a Flow Checkpoint option in the input line in served order |
 | `Enter` / **⌘Enter** | Send a Steer immediately (`Enter`) or after the current turn (**⌘Enter**) |
 | **⌘,** | Open [Settings](#settings) |
 
@@ -283,6 +296,17 @@ Open a repository window for the Task workspace and Dashboards.
 - The Sidebar and Browser slide in and out while the conversation takes its
   new width in one step. In narrow Files panes, the file browser slides over
   the document. macOS Reduce Motion skips the slides.
+- **Proof-of-work receipts in Changes:** the top of **Changes** (inside the
+  scroll stream, collapsible to one summary line) lists recent verification
+  commands observed across the Work's Sessions (such as `cargo test`,
+  `swift test`, `pytest`, or `ruff`). Each receipt shows the command as run,
+  up to 240 characters, with its outcome, duration, and time. A command
+  without recorded exit evidence can show **Running** while it is live.
+  Pipelines show **Unknown** because the exit code belongs to the pipeline.
+  If a checkout interval with changes ends after a passing check, the receipt
+  is marked **Stale — edited since**. With no recorded checks, the strip reads
+  **No verification commands recorded**. An unreadable transcript names why
+  beside any partial receipts.
 - **Dashboards:** saved side-by-side grids of Tasks selected by query. Each
   tile is headed by the Task's sidebar row, with the sentence saying where its
   workflow stands.
@@ -418,12 +442,70 @@ pointer or scrolling dismisses the hint immediately.
   the pointer.
 - Click a checkout file reference to open **Files** beside the Session at the
   cited line. Remote paths resolve on the Task’s Machine. Safe local documents
-  outside the checkout are revealed in Finder. Task links open the Task in Desktop,
-  and matching PR references open its diff or pull request.
+  outside the checkout are revealed in Finder. Bare and Markdown `loopflow://`
+  links in prose jump directly to the target Work, Session, or
+  `?path=<file>&line=<n>` location, and matching PR references open the diff or
+  pull request.
+- Chat collapses the prompt of a continued or retried turn behind
+  **Continued automatically** or **Retried after step failed**. Open the
+  disclosure to see the prompt and any recorded retry reason.
 - Open the composer’s **+** menu and choose **Continue on iPhone** (or press `h`
   while reading an interactive Session) to save your reading position and
   pending draft text without touching the running terminal. See
   [Pick up between Mac and iPhone](#pick-up-between-mac-and-iphone).
+
+#### Checkpoints, review cards, and turn diffs
+
+```text
+▸ Checkout changes observed between snapshots · 3 files · +18 −2
+
+│ Checkpoint · ship-review                             Steer instead
+│ [ 1 Continue ]
+```
+
+- **Inline Flow Checkpoints.** When the Work has a waiting Checkpoint addressed
+  to you and the Session pane accepts input, the Checkpoint card swaps into the
+  composer slot (and unmounts if you switch to **TUI**; ended headless Sessions
+  show no Checkpoint card). Press `1`–`9` (or click/tap an option) to answer
+  the Machine's served options in order—today `1` is **Continue**, and further
+  options bind automatically when served. Any unsent composer draft stays intact
+  across the swap. Choose **Steer instead** to send direction, or select
+  **Answer Checkpoint** from the composer's **+** menu to return to the card.
+  While offline or waking the Machine, the
+  option reads **Hold answer** (`Held for generation N until Machine answers`
+  with **Cancel**) and submits once on the first live reading. If another device
+  or Session already settled `(run_step_id, generation)`, the held answer drops
+  without retrying and reports the winner
+  (`Your held answer was not applied. <answerer> settled generation <n> from <machine>.`).
+  An unconfirmed reply shows **Reply unconfirmed** and never retries
+  automatically.
+- **Inline `lf page` cards.** When a turn runs `lf page build` or
+  `lf page open` on a compiled `.lf/scratch/*.html` page whose `#lf-page` stamp
+  includes `controls`, Chat shows its choices inline as flat selectable rows
+  beside **Open full page** (opening **Files** on Mac or an offline sheet on
+  iPhone). Picking an option adds the same pending note to your next message and
+  syncs selection state with the full page.
+- **Per-turn checkout diff cards.** After turns where tracked or untracked
+  checkout files changed between turn-boundary snapshots, Chat inserts a
+  collapsed card labelled **Checkout changes observed between snapshots · N
+  files · +A −D** (intervals without a matching turn appear in time order;
+  empty intervals show no card; changes are never attributed to a specific agent
+  because the checkout is shared). Expand the card to inspect hunks with
+  token-level intraline highlights. Select a line, then Shift-click a second
+  line on Mac or touch and hold it on iPhone and choose **Extend range**.
+  Write a note and choose **Pin note**. It joins the pending notes from
+  **Diff** and review pages. After the Machine saves the message, the note
+  shows **Sent HH:MM**. If a snapshot was skipped (non-Git directory, missing checkout,
+  or untracked budget exceeded), the card reads **Snapshot skipped: \<reason\>**.
+  Sessions without a Task show the summary header only.
+- **Fork a turn.** An expanded card with a captured end snapshot offers
+  **Fork**. It files a child Work of the Session's Work, starts its checkout at
+  the HEAD the turn was captured on, and restores the captured tree there as
+  uncommitted changes, with no new commit in the child's history. The child's
+  brief names the source Work, Session, capture time, snapshot, and starting
+  HEAD. The card then reads **Forked into \<id\>**; select it to open the
+  child. The source Session and checkout are untouched. The child checkout must
+  be clean, so a restore that finds changes fails and the card shows why.
 
 #### Compose, cite, and run local commands
 
@@ -552,6 +634,7 @@ With the transcript focused, use these shortcuts.
 
 | Key | Does |
 |---|---|
+| `1`–`9` | Answer an open Flow Checkpoint option in served order |
 | `j` / `k` | Move focus to the next or previous turn |
 | `PageUp` / `PageDown` / `Home` / `End` | Scroll the focused transcript |
 | `o` | Toggle disclosures in the focused turn |
@@ -1032,9 +1115,24 @@ and switching Tasks preserve the grid size of the terminal on your Machine.
   keyboard. The phone caches only committed transcript rows.
   [Chat activity modes and live tail](#chat-and-tui-in-a-session-pane).
 - **Browse details.** Tap a transcript path to see its diff or, for an unchanged
-  file, its contents. Files, directories, and diffs from the checkout open in
+  file, its contents. Bare and Markdown `loopflow://` links in prose—and
+  `loopflow://` links opened from other apps—resolve on the paired Machine and
+  route to the target Task, Session, or `?path=<file>&line=<n>` file reference
+  (if no Machine is reachable, a Notice explains why and the current pane
+  stays). Files, directories, and diffs from the checkout open in
   the same sheet. **Whole file** opens the source from a diff. **Back** returns
   one page. **Close** or a downward drag on the sheet header dismisses it.
+- **Checkpoints, review cards, turn diffs, and proof receipts.** Task Chat on
+  iPhone renders the same inline Flow Checkpoint card (tap an option or press
+  `1`–`9` with a hardware keyboard, toggle **Steer instead** without losing your
+  draft, or **Hold answer** while offline/waking with the same CAS loser notice
+  if another reply wins), inline `lf page` cards with **Open full page** in an
+  offline sheet, collapsed per-turn **Checkout changes observed between
+  snapshots** diff cards with intraline highlights and line-range notes, and
+  collapsed provenance disclosures (**Continued automatically**, **Retried after
+  step failed**). **Changes** shows the collapsible **Proof-of-work receipts**
+  strip at the top of its scroll stream with exact verification commands and
+  **Stale — edited since** markers when edits follow a passing check.
 - **Switch Sessions within a Task.** The Chat `···` menu lists interactive
   Sessions, running headless Sessions, and the five most recently ended.
   **All Sessions…** opens the full headless list. A headless Session streams
@@ -1106,6 +1204,7 @@ and switching Tasks preserve the grid size of the terminal on your Machine.
 
   | Key | Does |
   |---|---|
+  | `1`–`9` | Answer an open Flow Checkpoint option in served order |
   | **⌘[** / **⌘]** | Move left or right across the three panels (Task list · Chat · Checkout) |
   | **⌘O** | Open the Session Overview grid |
   | **⌘F** | Find in the loaded transcript |

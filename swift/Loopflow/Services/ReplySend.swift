@@ -22,6 +22,25 @@ public final class ReplySend {
         return false
     }
 
+    /// A lost or unreadable answer leaves the outcome unknown.
+    public nonisolated static func checkpoint(_ perform: @Sendable () async throws -> ServerAnswer) async throws -> CheckpointReplyResult {
+        let answer: ServerAnswer
+        do {
+            answer = try await perform()
+        } catch where ServerLink.lostLink(error) {
+            throw unconfirmedCheckpoint
+        }
+        do {
+            return try answer.result.decode()
+        } catch {
+            throw unconfirmedCheckpoint
+        }
+    }
+
+    private nonisolated static var unconfirmedCheckpoint: ServerError {
+        ServerError(code: "outcome_unknown", message: "The Machine did not confirm your reply", data: .null)
+    }
+
     /// Returns whether to restore the draft. An unknown outcome keeps the sent
     /// text visible while the live feed catches up.
     public func send(_ text: String, notices: NoticeCenter,

@@ -8316,6 +8316,7 @@ fn server_routed_task_workspace() {
         issue: task.to_string(),
         path: file.into(),
         at: None,
+        max_bytes: None,
     };
     let before_move = client.request(&read_file).unwrap().result;
     assert_eq!(before_move["content"], "old laptop copy");
@@ -9002,8 +9003,11 @@ exit 1
         client.request(&read_file).unwrap().result["content"],
         "edited on mini\n"
     );
+    // Keep background peer watches from racing `ensure()` against `served_mini`.
+    fs::write(&offline, "").unwrap();
     drop(restarted);
     let restarted = served_mini(&fixture);
+    fs::remove_file(&offline).unwrap();
     let saved = client
         .request_with_id(save(&original), "save-after-restart")
         .unwrap();

@@ -1321,17 +1321,19 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             issue,
             path,
             at,
+            max_bytes,
             recoveries,
             json,
         } => {
             // Recovery copies are files beside this Machine's checkout.
             let snapshot: loopflow_execution::ops::task::TaskFileSnapshot = if *recoveries {
-                loopflow_execution::ops::task::task_file(issue, path, at.as_deref(), true)?
+                loopflow_execution::ops::task::task_file(issue, path, at.as_deref(), None, true)?
             } else {
                 task_read(Read::TaskFile {
                     issue: issue.clone(),
                     path: path.clone(),
                     at: at.clone(),
+                    max_bytes: *max_bytes,
                 })?
             };
             if *json {
@@ -2231,6 +2233,7 @@ fn preview_invocation(cli: &Cli, args: &[String]) -> anyhow::Result<()> {
                 stack_on: stack_on.clone(),
                 directive: directive.clone(),
                 branch: None,
+                start_at: None,
                 from_last_fetch: false,
                 auto_on: false,
             },
@@ -2887,6 +2890,7 @@ fn dispatch_here(
                     directive: directive.clone(),
                     design: design.clone(),
                     recover_from: recover_from.clone(),
+                    start_at: None,
                 },
             )?;
             loopflow_execution::ops::task::prepare_conversation_beside(&task);
@@ -2935,6 +2939,7 @@ fn dispatch_here(
                 stack_on: stack_on.clone(),
                 directive: directive.clone(),
                 branch: None,
+                start_at: None,
                 from_last_fetch: false,
                 auto_on: false,
             },

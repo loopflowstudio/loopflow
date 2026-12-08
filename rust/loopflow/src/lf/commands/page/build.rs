@@ -22,7 +22,7 @@ use super::html::{
     enclosing_tag_name, escape_html, extract_title, line_at, unescape_html_attr,
     validate_repo_relative,
 };
-use super::{components, diff, is_page_source, map, operations};
+use super::{components, controls, diff, is_page_source, map, operations};
 
 static FORBIDDEN_TAG_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)<\s*(html|head|style|script)\b").expect("static tag regex"));
@@ -78,19 +78,22 @@ pub(super) fn build(cli: &Cli, source: &Path, base_override: Option<&str>) -> Re
 
     let output_abs = cwd.join(&output_path);
     let rel_output = repo_relative_path(&output_abs, &repo_root, &output_path);
+    let path = rel_output.to_string_lossy().replace('\\', "/");
+    let controls = controls::extract(&body_html, &path);
     let stamp = PageStamp {
         work,
         directory: repo_root.to_string_lossy().into_owned(),
         base,
         head,
-        path: rel_output.to_string_lossy().replace('\\', "/"),
+        path,
         build_id: short_sha256(&body_html),
+        controls,
         protocol: ProtocolStamp {
             revision: crate::server::wire::REVISION,
             min_revision: crate::server::wire::MIN_REVISION,
         },
     };
-    let stamp_json = serde_json::to_string(&stamp)?.replace("</", "<\\/");
+    let stamp_json = serde_json::to_string(&stamp)?.replace('<', "\\u003c");
 
     let title = extract_title(&body_html).unwrap_or_else(|| {
         output_path
@@ -141,6 +144,7 @@ struct PageStamp {
     head: String,
     path: String,
     build_id: String,
+    controls: Vec<controls::Control>,
     protocol: ProtocolStamp,
 }
 

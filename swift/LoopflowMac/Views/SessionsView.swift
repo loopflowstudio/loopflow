@@ -480,6 +480,7 @@ final class SessionsWorkspace {
     private var persistenceLoaded = false
     var isLoadingSavedLayout: Bool { isRestoringIntent || (persistenceQuery != nil && !persistenceLoaded) }
     @ObservationIgnored private var persistenceTask: Task<Void, Never>?
+    let reviewComments = ReviewComments()
     private var taskFiles: TaskFilesStore?
 
     /// The Task's one Files store. It reads by Task through the server, so the
@@ -488,7 +489,7 @@ final class SessionsWorkspace {
                query: RegistryQuery = RegistryQueryLocal.shared) -> TaskFilesStore {
         if let files = taskFiles { return files }
         let files = TaskFilesStore(issue: issue, cwd: cwd, machine: machine, machineLabel: machineLabel,
-                                   localMachineID: localMachineId, query: query)
+                                   localMachineID: localMachineId, query: query, comments: reviewComments)
         files.measurementRepository = measurementRepository
         files.localRepository = retainedStore?.repoPath ?? measurementRepository
         taskFiles = files
@@ -504,6 +505,27 @@ final class SessionsWorkspace {
         let machine: String?
         let label: String?
         let cwd: String
+    }
+
+    func revealFile(_ snapshot: TaskFileSnapshot, line: Int? = nil, at place: FilesPlace,
+                    query: RegistryQuery) async throws {
+        guard snapshot.state != .missing else {
+            throw RegistryQueryError("The file could not be found in the Task’s checkout.")
+        }
+        let files = files(at: place, query: query)
+        await files.reconcileDocument(files.document(snapshot.path), with: snapshot)
+        try Task.checkCancellation()
+        guard files.machine == place.machine, files.cwd == place.cwd else {
+            throw RegistryQueryError("The Task’s checkout moved before the file could open.")
+        }
+        selectFilesPage()
+        let location = (place.machine ?? localMachineId).map {
+            WorkspaceIdentity(machineId: $0, worktree: place.cwd)
+        }
+        guard multiplexer.showBrowser(.files, location: location, focus: false) != nil else {
+            throw RegistryQueryError("The Files pane is unavailable.")
+        }
+        files.openPresentation(.init(path: snapshot.path, lines: line.map { $0...$0 }), reusingSnapshot: true)
     }
 
     /// Place Files from its content: the Task and the checkout it was read in.

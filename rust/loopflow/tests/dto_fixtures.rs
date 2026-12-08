@@ -1187,6 +1187,8 @@ fn work_links_carry_readable_labels_routes_and_conversation_relation() {
     assert!(links[0].route.host.is_none());
     assert_eq!(links[1].conversation, ConversationRelation::Unknown);
     assert!(links[1].url.contains("?repository="));
+    assert_eq!(links[1].target.path.as_deref(), Some("src/example.rs"));
+    assert_eq!(links[1].target.line, Some(42));
     assert_eq!(
         serde_json::to_value(links).unwrap(),
         serde_json::from_str::<serde_json::Value>(json).unwrap()
@@ -1197,6 +1199,11 @@ fn work_links_carry_readable_labels_routes_and_conversation_relation() {
     let mut missing: serde_json::Value = serde_json::from_str(json).unwrap();
     missing[0]["route"].as_object_mut().unwrap().remove("host");
     assert!(serde_json::from_value::<Vec<WorkLink>>(missing).is_err());
+    for key in ["path", "line"] {
+        let mut missing: serde_json::Value = serde_json::from_str(json).unwrap();
+        missing[0]["target"].as_object_mut().unwrap().remove(key);
+        assert!(serde_json::from_value::<Vec<WorkLink>>(missing).is_err());
+    }
 }
 
 #[test]

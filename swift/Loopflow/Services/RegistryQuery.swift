@@ -33,6 +33,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case sessionHistoryGet(id: String)
     case sessionTranscript(id: String, task: String?, before: String?, machine: String? = nil)
     case sessionTranscriptChunk(id: String, task: String?, more: String, machine: String? = nil)
+    case sessionTurnDiffs(session: String, task: String?, machine: String? = nil)
+    case workProof(work: String)
     case sessionContinuity(session: String, task: String?, machine: String? = nil)
     case sessionLiveTail(session: String, task: String?, machine: String? = nil)
     case steerGet(steer: String, task: String?, machine: String? = nil)
@@ -52,7 +54,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case taskDetail(directory: String, issue: String)
     case taskChanges(issue: String, base: String, head: String?)
     case taskDiff(issue: String, path: String?, base: String, head: String?, draft: String?)
-    case taskFile(issue: String, path: String, at: String?)
+    case taskFile(issue: String, path: String, at: String?, maxBytes: UInt64? = nil)
     case taskFilesSymbols(issue: String, name: String, path: String?)
     case taskFilesGrep(issue: String, query: String, wholeWord: Bool)
     case taskFilesFind(issue: String, query: String?, limit: UInt?)
@@ -74,7 +76,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case planList(directory: String, wave: String?, task: String?, all: Bool)
     case repoTracker(directory: String)
     case memoryList(directory: String, args: MemoryListArgs)
-    case workResolve(directory: String, url: String)
+    case workLink(directory: String, url: String)
     case repoPath(id: String)
     case waveGraph(directory: String, wave: String?)
     case sessionRetention
@@ -131,8 +133,9 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             argv += ["--base", base, "--json"] + argument("--head", head)
             if draft != nil { argv.append("--draft") }
             return argv
-        case .taskFile(let issue, let path, let at):
+        case .taskFile(let issue, let path, let at, let maxBytes):
             return ["task", "file", issue, path, "--json"] + argument("--at", at)
+                + argument("--max-bytes", maxBytes.map(String.init))
         case .taskFilesSymbols(let issue, let name, let path):
             return ["task", "symbols", issue, "--json"] + argument("--path", path) + ["--", name]
         case .taskFilesGrep(let issue, let query, let wholeWord):
@@ -143,7 +146,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .taskFiles(let issue, let path, let cursor, let showIgnored):
             return ["task", "files", issue, path, "--json"] + argument("--cursor", cursor)
                 + (showIgnored ? ["--show-ignored"] : [])
-        case .waveList, .wavePlan, .waveGraph, .steerGet, .sessionContinuity, .sessionLiveTail, .harnessCatalog:
+        case .waveList, .wavePlan, .waveGraph, .steerGet, .sessionContinuity, .sessionTurnDiffs, .sessionLiveTail, .harnessCatalog, .workProof:
             return nil
         case .machineSelf:
             return ["machine", "self", "--json"]
@@ -182,7 +185,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
                 + (args.local ? ["--local"] : []) + (args.retired ? ["--retired"] : [])
         case .repoTracker:
             return ["repo", "tracker", "--json"]
-        case .workResolve(_, let url):
+        case .workLink(_, let url):
             return ["open", url, "--link", "--json"]
         case .repoPath(let id):
             return ["--repo-id", id, "repo", "path"]
@@ -222,6 +225,9 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             TaggedFields("session.transcript", ["session": id, "work": task, "machine": machine, "before": before])
         case .sessionTranscriptChunk(let id, let task, let more, let machine):
             TaggedFields("session.transcript.chunk", ["session": id, "work": task, "machine": machine, "more": more])
+        case .sessionTurnDiffs(let session, let task, let machine):
+            TaggedFields("session.turn_diffs", ["session": session, "work": task, "machine": machine])
+        case .workProof(let work): TaggedFields("work.proof", ["work": work])
         case .sessionContinuity(let session, let task, let machine):
             TaggedFields("session.continuity", ["session": session, "work": task, "machine": machine])
         case .sessionLiveTail(let session, let task, let machine):
@@ -252,8 +258,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             TaggedFields("task.changes", ["issue": issue, "base": base, "head": head])
         case .taskDiff(let issue, let path, let base, let head, let draft):
             TaggedFields("task.diff", ["issue": issue, "path": path, "base": base, "head": head, "draft": draft])
-        case .taskFile(let issue, let path, let at):
-            TaggedFields("task.file", ["issue": issue, "path": path, "at": at])
+        case .taskFile(let issue, let path, let at, let maxBytes):
+            TaggedFields("task.file", ["issue": issue, "path": path, "at": at, "max_bytes": maxBytes])
         case .taskFilesSymbols(let issue, let name, let path):
             TaggedFields("task.files.symbols", ["issue": issue, "name": name, "path": path])
         case .taskFilesGrep(let issue, let query, let wholeWord):
@@ -289,8 +295,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .repoTracker(let directory): TaggedFields("repo.tracker", ["directory": directory])
         case .memoryList(let directory, let args):
             TaggedFields("memory.list", ["directory": directory, "args": args])
-        case .workResolve(let directory, let url):
-            TaggedFields("work.resolve", ["directory": directory, "url": url])
+        case .workLink(let directory, let url):
+            TaggedFields("work.link", ["directory": directory, "url": url])
         case .repoPath(let id): TaggedFields("repo.path", ["id": id])
         case .waveGraph(let directory, let wave):
             TaggedFields("wave.graph", ["directory": directory, "wave": wave])
@@ -359,6 +365,8 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
                        sequence: Int, records: ProgramStatusRecords)
     /// With `preview`, the Task a bind would assign, assigning nothing.
     case sessionBind(directory: String, id: String, task: String, preview: Bool)
+    /// Fork the turn ending at capture `afterOID` into a child Work whose checkout holds that turn's tree.
+    case sessionTurnFork(directory: String, session: String, afterOID: String)
     /// Start the Session's provider process as its own `lf` process, assigning nothing.
     /// The repository's conversation when it names no Session, Task or Wave.
     case sessionResume(directory: String, id: String?, task: String?, wave: String?, agent: String?)
@@ -386,7 +394,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     /// The equivalent `lf` command where one exists, without its `--cwd`.
     public var argv: [String]? {
         switch self {
-        case .workOpen, .checkpointReply, .taskSteer, .steerRetract, .checkoutSync:
+        case .workOpen, .checkpointReply, .taskSteer, .steerRetract, .checkoutSync, .sessionTurnFork:
             return nil
         case .memoryAdd(_, let target, _):
             return ["memory", "add", "--json"] + target.flags
@@ -583,6 +591,8 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
                                             "records": records])
         case .sessionBind(let directory, let id, let task, let preview):
             TaggedFields("session.bind", ["directory": directory, "id": id, "task": task, "preview": preview])
+        case .sessionTurnFork(let directory, let session, let afterOID):
+            TaggedFields("session.turn_fork", ["directory": directory, "session": session, "after_oid": afterOID])
         case .sessionResume(let directory, let id, let task, let wave, let agent):
             TaggedFields("session.resume", ["directory": directory, "id": id, "task": task, "wave": wave,
                                             "agent": agent])
@@ -877,7 +887,7 @@ public struct RegistryQuery: Sendable {
     /// Resolve a public Work address through Rust's repository and Work owners.
     /// Reads only: no checkout, Session or window is prepared.
     public func workLink(_ url: URL) async throws -> WorkLink {
-        let links = try await serve(.workResolve(directory: "/", url: url.absoluteString)).decode([WorkLink].self)
+        let links = try await serve(.workLink(directory: "/", url: url.absoluteString)).decode([WorkLink].self)
         guard let link = links.first, links.count == 1 else {
             throw RegistryQueryError("The Work link did not resolve to one destination.")
         }
@@ -979,6 +989,14 @@ public struct RegistryQuery: Sendable {
     /// Continue a preview using its opaque more token.
     public func sessionTranscriptChunk(id: String, task: String?, more: String, machine: String? = nil) async throws -> TranscriptItemChunk {
         try await serve(.sessionTranscriptChunk(id: id, task: task, more: more, machine: machine)).decode(TranscriptItemChunk.self)
+    }
+
+    public func sessionTurnDiffs(session: String, task: String?, machine: String? = nil) async throws -> [SessionTurnDiff] {
+        try await serve(.sessionTurnDiffs(session: session, task: task, machine: machine)).decode([SessionTurnDiff].self)
+    }
+
+    public func workProof(work: String) async throws -> WorkProof {
+        try await serve(.workProof(work: work)).decode(WorkProof.self)
     }
 
     /// Replacement tail pages as `SubscriptionFrame<SessionTranscriptPage>` lines.
@@ -1157,13 +1175,15 @@ public struct RegistryQuery: Sendable {
     }
 
     /// One file of the Task worktree, or its read-only version at commit `at`
-    /// (`parent`, `head` or a resolved SHA).
+    /// (`parent`, `head` or a resolved SHA). With `maxBytes`, larger files
+    /// return size and state without their content.
     public func taskFile(
         issue: String,
         path: String,
-        at: String? = nil
+        at: String? = nil,
+        maxBytes: UInt64? = nil
     ) async throws -> TaskFileSnapshot {
-        try await serve(.taskFile(issue: issue, path: path, at: at)).decode(TaskFileSnapshot.self)
+        try await serve(.taskFile(issue: issue, path: path, at: at, maxBytes: maxBytes)).decode(TaskFileSnapshot.self)
     }
 
     public func saveTaskFile(issue: String, path: String, revision: String,
@@ -1242,6 +1262,10 @@ public struct RegistryQuery: Sendable {
 
     public func previewSessionBinding(id: String, task: String) async throws -> SessionBindingPreview {
         try Self.decode(SessionBindingPreview.self, from: await write(.sessionBind(directory: "/", id: id, task: task, preview: true)))
+    }
+
+    public func forkTurn(session: String, afterOID: String) async throws -> TurnFork {
+        try Self.decode(TurnFork.self, from: await write(.sessionTurnFork(directory: "/", session: session, afterOID: afterOID)))
     }
 
     public func bindSession(id: String, taskId: String, cwd: String?) async throws -> SessionRecord {

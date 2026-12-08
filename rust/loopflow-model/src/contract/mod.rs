@@ -9,10 +9,12 @@ mod session_image;
 mod session_live_tail;
 mod session_switch;
 mod session_transcript;
+mod session_turn_diffs;
 mod system;
 mod time;
 mod usage;
 mod work;
+mod work_proof;
 mod workspace;
 
 pub use harness_models::{
@@ -37,8 +39,9 @@ pub use session_transcript::{
     TranscriptItemChunk, TranscriptItemContent, TranscriptItemKey, TranscriptRequestSource,
     TranscriptRetention, TranscriptRetentionPolicy, TranscriptSession, TranscriptText,
     TranscriptToolEffect, TranscriptToolSubject, TranscriptToolSubjectKind, TranscriptTurn,
-    TranscriptTurnFact, TranscriptTurnState, TranscriptWindow,
+    TranscriptTurnFact, TranscriptTurnProvenance, TranscriptTurnState, TranscriptWindow,
 };
+pub use session_turn_diffs::SessionTurnDiff;
 pub use system::{
     ConfigExplain, ConfigLayer, ConfigLayerSource, ConfigValue, MachineReading,
     MachineReadingValue, SyncChannelStatus, SyncScope, SyncStatus,
@@ -50,6 +53,7 @@ pub use work::{
     SpendCompleteness, TrackerBinding, Work, WorkDetail, WorkEnd, WorkEndReason, WorkList,
     WorkOwner, WorkSpend,
 };
+pub use work_proof::{ProofAvailability, ProofOutcome, ProofReceipt, WorkProof};
 pub use workspace::{CiIncident, Landing, PullRequest, Workspace, WorkspaceList};
 
 #[cfg(test)]

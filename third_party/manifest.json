@@ -945,6 +945,10 @@
       "path": "third_party/notices/crate-objc2-encode.txt",
       "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54"
     },
+    "selectors@0.41.0": {
+      "path": "third_party/notices/crate-selectors.txt",
+      "sha256": "f8fa8f754750129ec15feb6ba874fed85084ec4ad58fec807870a3c25e271a40"
+    },
     "tiktoken-rs@0.12.1": {
       "path": "third_party/notices/crate-tiktoken-rs.txt",
       "sha256": "f7c6ddf9d84fd7b8ad5917e4074d4c05e4c1dfb752a28a0058f06bd0f5e2edcc"
@@ -1098,6 +1102,14 @@
     "apache-2.0": {
       "url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
       "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    "crate-selectors-declaration": {
+      "url": "https://raw.githubusercontent.com/servo/stylo/34d25f741765a0bdb894f8271852e633299352d8/selectors/Cargo.toml",
+      "sha256": "83a81d4b9309f7a2eefa9e2309c30d131b18e2d6737a2057bcb1583f2a465fb3"
+    },
+    "mpl-2.0": {
+      "url": "https://www.mozilla.org/media/MPL/2.0/index.txt",
+      "sha256": "3f3d9e0024b1921b067d6f7f88deb4a60cbe7a78e76c64e3f1d7fc3b779b9d04"
     }
   }
 }

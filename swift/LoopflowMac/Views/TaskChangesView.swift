@@ -46,6 +46,15 @@ struct TaskChangesView: View {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 0) {
                             header.fillsPane()
+                            if let task {
+                                let work = task.runtime?.workId ?? store.issue
+                                ProofOfWorkStrip(revision: proofRevision) {
+                                    try await store.query.workProof(work: work)
+                                }
+                                .id(work)
+                                .padding(.horizontal, Spacing.md)
+                                .padding(.bottom, Spacing.sm)
+                            }
                             stream
                             footer.id("footer")
                         }
@@ -87,6 +96,10 @@ struct TaskChangesView: View {
                 do { try await Task.sleep(for: .seconds(60)) } catch { return }
             }
         }
+    }
+
+    private var proofRevision: String {
+        "\(store.machine ?? "")|\(store.workingChanges?.hashValue ?? 0)"
     }
 
     // MARK: Header

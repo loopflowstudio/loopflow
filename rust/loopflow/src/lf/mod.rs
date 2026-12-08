@@ -2877,6 +2877,9 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         /// Read the file at this commit (parent, head or a resolved SHA) instead of the working tree
         #[arg(long, conflicts_with = "recoveries")]
         at: Option<String>,
+        /// Return metadata only when the file exceeds this many bytes
+        #[arg(long, conflicts_with = "recoveries")]
+        max_bytes: Option<usize>,
         /// Inspect retained versions, including late writes; omitted for fast content reads
         #[arg(long)]
         recoveries: bool,

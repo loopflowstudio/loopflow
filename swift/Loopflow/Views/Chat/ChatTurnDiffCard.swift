@@ -22,7 +22,6 @@ struct ChatTurnDiffCard: View {
     @State private var forking = false
     @State private var forked: TurnFork?
     @State private var forkFailure: String?
-    @Environment(\.openURL) private var openURL
 
     static func summary(_ interval: SessionTurnDiff) -> String {
         if let reason = interval.missedReason { return "Snapshot skipped: \(reason)" }
@@ -97,12 +96,7 @@ struct ChatTurnDiffCard: View {
                     .buttonStyle(LoopflowButtonStyle())
                     .disabled(forking)
                 if let forked {
-                    Button("Forked into \(forked.identifier)") {
-                        if let url = URL(string: forked.url) { openURL(url) }
-                    }
-                    .buttonStyle(.plain)
-                    .font(Typography.meta)
-                    .foregroundStyle(palette.accentInk)
+                    ForkOutcomeRow(forked: forked)
                 } else if let forkFailure {
                     Text(verbatim: forkFailure).font(Typography.meta).foregroundStyle(palette.textSecondary)
                 }
@@ -320,5 +314,21 @@ extension ReviewFile {
                     + change.pairs.compactMap { pair in pair.added.map { row($0, pair.addedSegments) } }
             }
         }
+    }
+}
+
+
+struct ForkOutcomeRow: View {
+    let forked: TurnFork
+    @Environment(\.palette) private var palette
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        Button("Forked into \(forked.identifier)") {
+            if let url = URL(string: forked.url) { openURL(url) }
+        }
+        .buttonStyle(.plain)
+        .font(Typography.meta)
+        .foregroundStyle(palette.accentInk)
     }
 }

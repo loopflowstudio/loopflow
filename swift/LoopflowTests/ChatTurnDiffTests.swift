@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 import ViewInspector
 @testable import Loopflow
@@ -31,6 +32,15 @@ struct ChatTurnDiffTests {
         #expect(timeline.placing([beforeWindow], hasOlder: false)[nil] == [beforeWindow])
         #expect(ChatTurnDiffCard.summary(betweenTurns) == "Snapshot skipped: Missing checkout")
         #expect(ChatTurnDiffCard.summary(joined) == "Checkout changes observed between snapshots · 1 file · +1 −1")
+    }
+
+    @Test func forkOutcomeOpensTheAnsweredURL() throws {
+        var opened: [URL] = []
+        let forked = TurnFork(work: "task_2", identifier: "LOO-13", url: "loopflow://loopflow/task/LOO-13")
+        let view = ForkOutcomeRow(forked: forked)
+            .environment(\.openURL, OpenURLAction { opened.append($0); return .handled })
+        try view.inspect().find(button: "Forked into LOO-13").tap()
+        #expect(opened == [URL(string: "loopflow://loopflow/task/LOO-13")!])
     }
 
     @Test func patchHighlightsChangedTokensAndRangeNotesRideTheNextMessage() async throws {

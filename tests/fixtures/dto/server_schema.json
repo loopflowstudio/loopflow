@@ -22035,17 +22035,18 @@
         "identifier": {
           "type": "string"
         },
-        "work": {
+        "url": {
+          "description": "The `loopflow://` address that opens the child Work.",
           "type": "string"
         },
-        "worktree": {
+        "work": {
           "type": "string"
         }
       },
       "required": [
         "work",
         "identifier",
-        "worktree"
+        "url"
       ],
       "type": "object"
     },
@@ -25230,8 +25231,8 @@
           },
           "x-result-example": {
             "identifier": "LOO-13",
-            "work": "task_00000000000000000000000000000002",
-            "worktree": "/Users/maya/src/loopflow.fork-of-loo-12"
+            "url": "loopflow://loopflow/task/LOO-13",
+            "work": "task_00000000000000000000000000000002"
           }
         },
         {

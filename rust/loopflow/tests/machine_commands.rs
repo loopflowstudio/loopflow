@@ -9292,13 +9292,13 @@ fn mini_command(fixture: &Machines, args: &[&str]) -> Command {
     command
 }
 
-/// Mini's own server, ready with its Machine identity loaded for peer welcomes.
+/// Mini's own server, ready with its Machine identity, as `lf server connect` there finds it.
 fn served_mini(fixture: &Machines) -> Child {
     use loopflow_execution::machine::client::Connection;
     use std::time::{Duration, Instant};
     let server = Child(mini_command(fixture, &["server", "run"]).spawn().unwrap());
     let deadline = Instant::now() + Duration::from_secs(20);
-    loop {
+    let socket = loop {
         let status: Value = serde_json::from_slice(
             &mini_command(fixture, &["server", "status"])
                 .output()
@@ -9307,17 +9307,26 @@ fn served_mini(fixture: &Machines) -> Child {
         )
         .unwrap();
         if status["ready"] == true {
-            let socket = status["socket"].as_str().unwrap();
-            if Connection::open_at(Path::new(socket))
-                .ok()
-                .is_some_and(|connection| connection.welcome().machine.is_some())
-            {
-                return server;
-            }
+            break std::path::PathBuf::from(status["socket"].as_str().unwrap());
         }
         assert!(
             Instant::now() < deadline,
-            "mini's server did not become ready with its Machine identity: {status}"
+            "mini's server did not become ready: {status}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    // The server answers status and hellos before its background identity read finishes.
+    // Peer verification rejects a welcome whose `machine` is still null.
+    loop {
+        if Connection::open_at(&socket)
+            .ok()
+            .is_some_and(|connection| connection.welcome().machine.is_some())
+        {
+            return server;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "mini's server did not read its Machine identity"
         );
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -11104,6 +11113,84 @@ esac
         "<p>Rental review</p>"
     );
     assert!(!laptop.join(".lf/scratch/shot.png").exists());
+}
+
+#[test]
+fn interactive_transcript_usage_includes_open_sessions_in_repo_and_task_reports() {
+    use loopflow_execution::transcript::facts::{record_session, Moment};
+    use serde_json::json;
+
+    let fixture = Machines::new();
+    let repo = loopflow_test_support::TestRepo::new();
+    let checkout = repo.path().canonicalize().unwrap();
+    let home = fixture.root.path().join("local");
+    let store = loopflow_execution::store::open_sqlite(&home.join("loopflow.db")).unwrap();
+    let task = SharedPlan::create_task(
+        &store,
+        &checkout,
+        loopflow_execution::durable::TaskId::new(),
+    );
+    let session = store.test_session(
+        "interactive",
+        &loopflow_storage::session_record::new_artifact_key(),
+    );
+    let transcript = home.join("pi.jsonl");
+    let now = chrono::Utc::now().timestamp();
+    let timestamp = |seconds| {
+        chrono::DateTime::from_timestamp(seconds, 0)
+            .unwrap()
+            .to_rfc3339()
+    };
+    let rows = [
+        json!({"type":"session","version":3,"id":"s","cwd":checkout}),
+        json!({"type":"message","id":"u1","parentId":"s","timestamp":timestamp(now-180),
+            "message":{"role":"user","content":"List files"}}),
+        json!({"type":"message","id":"a1","parentId":"u1","timestamp":timestamp(now-175),
+            "message":{"role":"assistant","model":"gemini","stopReason":"stop",
+                "usage":{"input":10,"output":5,"cacheRead":0,"cacheWrite":0},
+                "content":[{"type":"text","text":"Two files."}]}}),
+        json!({"type":"message","id":"u2","parentId":"a1","timestamp":timestamp(now-90),
+            "message":{"role":"user","content":"Which files?"}}),
+        json!({"type":"message","id":"a2","parentId":"u2","timestamp":timestamp(now-85),
+            "message":{"role":"assistant","model":"gemini","stopReason":"stop",
+                "usage":{"input":13,"output":7,"cacheRead":0,"cacheWrite":0},
+                "content":[{"type":"text","text":"Cargo.toml and Cargo.lock."}]}}),
+    ];
+    let transcript_text: String = rows.iter().map(|row| format!("{row}\n")).collect();
+    fs::write(&transcript, transcript_text).unwrap();
+    store.conn.lock().unwrap().execute(
+        "UPDATE agent_sessions SET provider='pi',provider_thread=?2,cwd=?3,repo=?3,
+            task_id=?4,bound_at=?5,work_source='bound',input_published=0,agent_started_at=?6 WHERE id=?1",
+        rusqlite::params![session.id, transcript.to_str().unwrap(), checkout.to_str().unwrap(), task.as_str(), now-120, now-200],
+    ).unwrap();
+
+    let usage = |flags: &[&str], weekly: bool| {
+        let mut command = fixture.command(&["usage", "--json"]);
+        command.current_dir(&checkout).args(flags);
+        if weekly {
+            command.arg("--weekly");
+        }
+        let output = command.output().unwrap();
+        assert_success(&output);
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        let (rows, key) = if weekly {
+            (&report["weeks"], "total")
+        } else {
+            (&report, "usage")
+        };
+        rows.as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|row| row[key]["output_tokens"].as_i64())
+            .sum::<i64>()
+    };
+    for moment in [Moment::TurnEnd, Moment::Exit] {
+        record_session(&store, &session.id, moment);
+        assert_eq!(usage(&[], false), 12);
+        assert_eq!(usage(&[], true), 12);
+        assert_eq!(usage(&["--work", task.as_str()], false), 7);
+        assert_eq!(usage(&["--work", task.as_str()], true), 7);
+    }
 }
 
 #[test]

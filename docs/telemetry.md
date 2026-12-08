@@ -93,6 +93,19 @@ rows.
 steers, carried conversation, and tool output. Check or adjust your authoring
 targets with `lf context` ([Context budgets](config.md#context-budgets-and-assembly)).
 
+### Interactive TUI turns
+
+When you launch `claude`, `codex`, `agy`, `pi`, or `opencode` with `lf`, completed turns
+appear in `lf usage` and `lf usage --weekly` while the TUI is still open.
+Use `lf usage --work LOO-12` to see turns from Sessions launched for that Task.
+If you bind a Session later, turns started before the bind count toward the
+repository. Turns started at or after the bind count toward the Task. Sessions
+launched without a Task or Wave count toward their repository.
+
+The server fills in missing Work attribution at startup and hourly. You can
+also run `lf machine prune` to fill it immediately. For older turns with no
+recorded start, reports use the saved usage time, then the completion time.
+
 ## Finished work
 
 `lf work ls --closed --json` lists completed and abandoned Tasks with their saved

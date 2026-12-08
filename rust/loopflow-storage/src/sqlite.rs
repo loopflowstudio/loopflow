@@ -62,6 +62,7 @@ pub mod session_recovery;
 pub mod sessions;
 mod turns;
 pub use sessions::SessionCaller;
+pub use turns::TranscriptTurn;
 pub mod task_ownership;
 pub mod workspaces;
 

@@ -1846,9 +1846,7 @@ fn a_run_that_ended_waiting_on_a_limit_starts_again_at_that_step_without_replayi
     )
     .output()
     .unwrap();
-    assert!(
-        String::from_utf8_lossy(&read.stdout).contains("ended while waiting for claude capacity")
-    );
+    assert!(String::from_utf8_lossy(&read.stdout).contains("ended while waiting to retry claude"));
 
     let again = task.task_run(&["task", "run", "INF-123"]);
     assert!(!again.success(), "{}", again.text);

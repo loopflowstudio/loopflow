@@ -693,7 +693,7 @@ fn build_prompt_at(
         task_input: task_input
             .map(|(store, seed)| loopflow_execution::ops::task_input::TaskInput::new(store, seed)),
         stream: !is_interactive,
-        wait_for_capacity: !is_interactive && loopflow_execution::ops::graph_process::in_graph(),
+        waits_out_refusals: !is_interactive && loopflow_execution::ops::graph_process::in_graph(),
         ..Default::default()
     };
     let mut agent_config = prepared.config;

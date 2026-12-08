@@ -432,6 +432,14 @@ pointer or scrolling dismisses the hint immediately.
   shows **Sent HH:MM**. If a snapshot was skipped (non-Git directory, missing checkout,
   or untracked budget exceeded), the card reads **Snapshot skipped: \<reason\>**.
   Sessions without a Task show the summary header only.
+- **Fork a turn.** An expanded card with a captured end snapshot offers
+  **Fork**. It files a child Work of the Session's Work, starts its checkout at
+  the HEAD the turn was captured on, and restores the captured tree there as
+  uncommitted changes, with no new commit in the child's history. The child's
+  brief names the source Work, Session, capture time, snapshot, and starting
+  HEAD. The card then reads **Forked into \<id\>**; select it to open the
+  child. The source Session and checkout are untouched. The child checkout must
+  be clean, so a restore that finds changes fails and the card shows why.
 
 #### Compose, cite, and run local commands
 

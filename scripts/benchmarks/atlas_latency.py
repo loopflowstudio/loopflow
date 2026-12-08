@@ -67,6 +67,7 @@ NATIVE_METRICS = {
     "cached_window_order": ("ms", "order the window front"),
     "cached_layout_drain": ("ms", "drain layout and draw after ordering"),
     "work_page_switch_draw": ("ms", "All Work to Work Page layout/draw, no PTY load"),
+    "outliner_return_draw": ("ms", "Work Page to All Work layout/draw without an Open/Close write"),
     "streaming_work_switch_draw": ("ms", f"sidebar action with {PTY_STREAMS} mounted PTYs"),
     "open_echo_draw": ("ms", "optimistic Open action and AppKit layout/draw"),
     "open_echo_action": ("ms", "synchronous Open and optimistic state check"),

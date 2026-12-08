@@ -134,9 +134,11 @@ struct AtlasLatencyMeasurement {
                 try await wait(for: "persisted Atlas cache") {
                     cacheModified(at: cacheURL).map { $0 > seeded } == true
                 }
-                _ = window.measureFrame { store.show(.allWork) }
+                let returned = window.measureFrame { store.show(.allWork) }
+                try #require(store.canvas == .allWork && store.isOpen(trial.work))
                 let navigation = window.measureFrame { store.show(target) }
                 try #require(store.canvas == target)
+                result.measurements["outliner_return_draw"] = returned
                 result.measurements["work_page_switch_draw"] = navigation
             }
             result.measurements["\(metric)_action"] = action

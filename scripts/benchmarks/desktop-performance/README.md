@@ -242,7 +242,8 @@ is split into creating the SwiftUI host, attaching it, ordering the window
 front, and draining pending layout and draw. Attachment and ordering can
 run layout themselves, so these rows time calls, not rendering subsystems.
 Work Page switching is sampled at rest and while six mounted Ghostty PTYs
-render output from disposable children. The Open and Close samples split the
+render output from disposable children. The return from a Work Page to All Work
+is also timed without changing the open set. The Open and Close samples split the
 synchronous optimistic action from the subsequent AppKit layout and draw drain.
 The budget still applies to the whole action and draw. Each sample requires
 the optimistic open state and destination, committed confirmation on the

@@ -85,6 +85,7 @@ def test_native_atlas_trials_keep_route_samples_and_incomplete_observations(tmp_
             atlas_latency.NATIVE_METRICS.keys() - atlas_latency.OPTIONAL_CAPTURE, 1.0
         )
         durations.update(open_echo_draw=31.0, open_echo_action=2.0, open_echo_layout_drain=29.0)
+        durations["outliner_return_draw"] = 23.0
         durations["toggle_pty_resizes"] = 0
         if trial["socket"] == str(relay):
             del durations["cached_host_attach"]
@@ -132,6 +133,7 @@ def test_native_atlas_trials_keep_route_samples_and_incomplete_observations(tmp_
     assert missing.errors == 2
     assert missing.columns()[:3] == ["unavailable"] * 3
     assert rows["open_echo_draw_local"].values == [31.0, 31.0]
+    assert rows["outliner_return_draw_local"].values == [23.0, 23.0]
     assert rows["open_echo_action_local"].values == [2.0, 2.0]
     assert rows["open_echo_layout_drain_local"].values == [29.0, 29.0]
     drain = rows["open_echo_layout_drain_rtt_50ms"]

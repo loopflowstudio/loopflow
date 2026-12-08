@@ -528,6 +528,15 @@ fn page_build_expands_diffs_components_data_lf_and_rejects_broken_references() {
   <p>Rows grow unbounded on long Tasks.</p>
 </lf-component>
 
+<!-- <div data-choice="comment"><button>Ignore</button></div> -->
+<template><div data-choice="inactive"><button>Ignore</button></div></template>
+<div DATA-MULTISELECT=checks data-label="Checks &amp; receipts">
+  <button data-value="Unit&#10;tests"><b>Unit</b> tests &gt; 0</button>
+  <button>  Smoke &nbsp; test  </button>
+  <button data-value="&lt;!--&lt;script test">HTML markers</button>
+</div>
+<div data-question="q1"><textarea></textarea></div>
+
 <button data-lf='{{"kind":"task.create","title":"Prune retry log"}}'>File Task now</button>
 "#
         ),
@@ -634,14 +643,49 @@ fn page_build_expands_diffs_components_data_lf_and_rejects_broken_references() {
         .expect("missing stamp script");
     let stamp_json_start = stamp_start + r#"<script type="application/json" id="lf-page">"#.len();
     let stamp_json_end = html[stamp_json_start..].find("</script>").unwrap() + stamp_json_start;
-    let stamp: serde_json::Value =
-        serde_json::from_str(&html[stamp_json_start..stamp_json_end]).unwrap();
+    let stamp_text = &html[stamp_json_start..stamp_json_end];
+    assert!(!stamp_text.contains('<'));
+    let stamp: serde_json::Value = serde_json::from_str(stamp_text).unwrap();
     assert_eq!(stamp["work"]["kind"], "task");
     assert_eq!(stamp["work"]["issue"], issue);
     assert_eq!(stamp["path"], ".lf/scratch/ship-review.html");
     assert_eq!(stamp["build_id"].as_str().unwrap().len(), 16);
     assert_eq!(stamp["protocol"]["revision"], REVISION);
     assert_eq!(stamp["protocol"]["min_revision"], MIN_REVISION);
+    assert_eq!(
+        stamp["controls"],
+        serde_json::json!([
+            {
+                "kind": "choice",
+                "id": "f1",
+                "label": "Prune retry log",
+                "reference": "`.lf/scratch/ship-review.html` § Prune retry log: ",
+                "options": [
+                    {"value": "Fix here", "label": "Fix here", "reply": "Fix here"},
+                    {"value": "File Task", "label": "File Task", "reply": "File Task"},
+                    {"value": "Drop", "label": "Drop", "reply": "Drop"}
+                ]
+            },
+            {
+                "kind": "multiselect",
+                "id": "checks",
+                "label": "Checks & receipts",
+                "reference": "`.lf/scratch/ship-review.html` § Checks & receipts: ",
+                "options": [
+                    {"value": "Unit\ntests", "label": "Unit tests > 0", "reply": "Unit tests"},
+                    {"value": "Smoke test", "label": "Smoke test", "reply": "Smoke test"},
+                    {"value": "<!--<script test", "label": "HTML markers", "reply": "<!--<script test"}
+                ]
+            },
+            {
+                "kind": "question",
+                "id": "q1",
+                "label": "q1",
+                "reference": "`.lf/scratch/ship-review.html` § q1: ",
+                "options": []
+            }
+        ])
+    );
     assert!(
         html.contains("window.__lfDesktopApplyState"),
         "missing runtime JS"

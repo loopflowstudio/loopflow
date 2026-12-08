@@ -264,20 +264,54 @@ unless the agent reports status directly.
 ## Switch agents mid-conversation
 
 ```bash
-lf session switch <session> -a codex  # continue that Session on Codex
-lf session switch --on claude -a codex # switch the open Claude Sessions in this repository
-lf session new -a claude              # continue this scope on Claude
+lf session switch <session> -a pi:anthropic/claude-sonnet-4-6  # live model switch on Pi
+lf session switch <session> -a claude:sonnet                   # same harness, keeps native thread
+lf session switch <session> -a codex                           # cross-harness, seeds a new thread
+lf session switch --on claude -a codex                         # switch the open Claude Sessions in this repository
+lf session new -a claude                                       # continue this scope on a fresh Claude thread
+```
+
+```console
+$ lf session switch session_21fe… -a pi:anthropic/claude-sonnet-4-6
+session_21fe…  Fix paging: switched live, same process
+
+$ lf session switch session_675c… -a claude:sonnet
+session_675c…  CI under five: continues on claude:sonnet after its turn
 ```
 
 (`lf session switch` replaces the older `lf session move` spelling so `move`
-always means moving Work or a Session to another Machine.)
+always means moving Work or a Session to another Machine. Only interactive
+Sessions can switch; headless Sessions cannot.)
 
-The Session keeps its title, Task, and history. The new harness starts from a
-plain log of the conversation so far (requests, answers, and one line per tool
-call) rather than a lossy summary. A busy Session switches after its current
-turn, and an idle Session uses the new agent at its next open. Future `lf session attach`
-and `lf open` calls and Desktop reopen on the new provider until you switch
-again.
+The Session keeps its title, Task, and history. Two rules decide what happens:
+
+- **Thread:** switching models within the same harness keeps the native provider
+  thread. Switching to a different harness starts a fresh thread seeded from a
+  plain log of the conversation so far (requests, answers, and one line per tool
+  call) rather than a lossy summary.
+- **Timing:** **OpenCode** and **Pi** switch models live inside the running
+  process—idle or mid-turn—with no restart (a process started before live model
+  switching lacks the live socket and falls back to restarting). **Claude**,
+  **Codex**, **Antigravity**, and any cross-harness switch require a process
+  restart: an idle running Session restarts on the new agent, a busy Session
+  finishes its current turn first (interrupt first to switch sooner), and a
+  stopped Session records the target without starting a process and launches on
+  it at the next open or wake.
+
+| Harness | Same-harness model switch | Notes |
+|---|---|---|
+| **OpenCode** | Live (same process) | Uses `provider/model` IDs; pre-upgrade processes restart |
+| **Pi** | Live (same process) | Uses `provider/model` IDs; pre-upgrade processes restart |
+| **Claude** | Restart, same native thread | Resumes with `--model` |
+| **Codex** | Restart, same native thread | Reopens the same thread on the new model |
+| **Antigravity** | Restart, same native thread | Resumes with `--model` |
+
+An explicit model recorded on a Session persists across resumes even when
+repository or global config names a different default agent; an explicit `-a`
+flag or environment override still takes precedence. Future `lf session attach`,
+`lf open`, Desktop, and iPhone open on the new agent until you switch again. For
+the unified picker in Desktop and iPhone, see
+[Switch harness or model](surfaces.md#switch-harness-or-model).
 
 One Session can own a sequence of provider threads over time (for example across
 harness switches or `lf session new`), while two Sessions can never claim the

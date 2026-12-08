@@ -497,14 +497,26 @@ pub(super) async fn prepare_task_placement(
         None => None,
     };
     let observe_pr = recorded_branch.is_some() || plan.strategy != PlacementStrategy::Create;
-    prepare_placement(
+    let mut placement = prepare_placement(
         main_repo,
         plan,
         workspace_slug,
         stack_parent,
         observe_pr,
         !options.from_last_fetch,
-    )
+    )?;
+    if let Some(commit) = &options.start_at {
+        if placement.plan.strategy != PlacementStrategy::Create {
+            return Err(task_error(format!(
+                "branch {} already exists; it cannot start at {commit}",
+                placement.plan.branch
+            )));
+        }
+        // The integration base stays where the stack puts it; only the checkout moves.
+        placement.checkout_rev = rev_parse(main_repo, &format!("{commit}^{{commit}}"))
+            .map_err(|error| task_error(format!("failed to resolve {commit}: {error}")))?;
+    }
+    Ok(placement)
 }
 
 pub(super) fn prepare_placement(

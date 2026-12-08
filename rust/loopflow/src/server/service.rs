@@ -895,6 +895,8 @@ impl Start {
                     | Read::RunGet { .. }
                     | Read::SessionTranscript { .. }
                     | Read::SessionTranscriptChunk { .. }
+                    | Read::SessionTurnDiffs { .. }
+                    | Read::WorkProof { .. }
                     | Read::SessionContinuity { .. }
                     | Read::SessionLiveTail { .. }
                     | Read::SteerGet { .. }

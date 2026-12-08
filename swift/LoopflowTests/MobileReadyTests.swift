@@ -22,9 +22,11 @@ struct MobileReadyTests {
 
         feed.apply([MachineReading(machine: machine, label: "Mini", reading: .live(value: state))])
         #expect(feed.canReply(to: stop, work: execution.workId, machine: machine))
+        #expect(feed.checkpoint(for: execution.workId) == stop)
         feed.apply([MachineReading(machine: machine, label: "Mini", reading: .cached(at: state.observedAt, value: state))])
         #expect(feed.reports[machine]?.stateReach == .cached(at: state.observedAt))
         #expect(!feed.canReply(to: stop, work: execution.workId, machine: machine))
+        #expect(feed.checkpoint(for: execution.workId) == stop)
 
         feed.apply([MachineReading(machine: machine, label: "Mini",
                                    reading: .unreachable(lastSeenAt: nil, reason: "offline"))])
@@ -40,5 +42,6 @@ struct MobileReadyTests {
         #expect(!feed.canReply(to: stop, work: execution.workId, machine: machine))
         feed.apply([])
         #expect(feed.reports.isEmpty)
+        #expect(feed.checkpoint(for: execution.workId) == nil)
     }
 }

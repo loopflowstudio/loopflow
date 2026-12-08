@@ -9,14 +9,11 @@ import WebKit
 /// read-only Diff views (`ReviewRenderedView`).
 @MainActor
 struct TaskHTMLBridge {
-    static let handlerName = "loopflow"
-    static let clearScript = "window.__lfDesktopApplyState?.(null);"
-    static let pageStamp = #"<script type="application/json" id="lf-page">"#
 
     let store: TaskFilesStore
     let path: String
 
-    var clearGeneration: Int { store.comments.pageClearGeneration }
+    var savedState: JSONValue? { store.comments.savedPageState(path: path) }
 
     func makeMessageHandler() -> any WKScriptMessageHandlerWithReply {
         LoopflowScriptMessageHandler(store: store, path: path)
@@ -31,24 +28,8 @@ struct TaskHTMLBridge {
             return (nil, "Invalid bridge message")
         }
         switch type {
-        case "ready":
-            guard let buildID = payload["build_id"] as? String else {
-                return (NSNull(), nil)
-            }
-            guard let saved = store.comments.pageReady(path: path, buildID: buildID) else {
-                return (NSNull(), nil)
-            }
-            return ((try? Self.foundationObject(from: saved)) ?? NSNull(), nil)
-
-        case "sync":
-            guard let buildID = payload["build_id"] as? String,
-                  let rawState = payload["state"],
-                  let state = try? Self.jsonValue(from: rawState) else {
-                return (NSNull(), nil)
-            }
-            let references = (payload["items"] as? [String] ?? []).filter { !$0.isEmpty }
-            store.comments.syncPage(path: path, buildID: buildID, state: state, items: references)
-            return (NSNull(), nil)
+        case "ready", "sync":
+            return (ReviewPageBridge(comments: store.comments, path: path).reply(to: payload), nil)
 
         case "operation":
             guard let rawOperation = payload["operation"],
@@ -82,11 +63,6 @@ struct TaskHTMLBridge {
         }
         let data = try JSONSerialization.data(withJSONObject: object)
         return try JSONDecoder().decode(JSONValue.self, from: data)
-    }
-
-    private static func foundationObject(from value: JSONValue) throws -> Any {
-        let data = try JSONEncoder().encode(value)
-        return try JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed)
     }
 
     fileprivate static func confirmOperation(_ operation: JSONValue) async -> Bool {
@@ -174,10 +150,12 @@ struct TaskHTMLView: View {
             }
         }
         .task(id: html) { await show() }
-        .onChange(of: bridge?.clearGeneration ?? 0) { _, _ in
+        .onChange(of: bridge?.savedState) { _, state in
             guard let page, bridge != nil else { return }
             Task {
-                _ = try? await page.callJavaScript(TaskHTMLBridge.clearScript, contentWorld: .page)
+                _ = try? await page.callJavaScript(
+                    ReviewPageBridge.applyState,
+                    arguments: ["state": ReviewPageBridge.foundationState(state)], contentWorld: .page)
             }
         }
         .task(id: FileFind.Scan(query: find?.query, revision: loaded)) {
@@ -266,7 +244,7 @@ struct TaskHTMLView: View {
             do { try await Task.sleep(for: .milliseconds(800)) } catch { return }
         }
         if page == nil {
-            guard let rules = await TaskHTMLRules.offline() else {
+            guard let rules = await ReviewPageRules.offline() else {
                 rulesUnavailable = true
                 return
             }
@@ -276,7 +254,7 @@ struct TaskHTMLView: View {
             configuration.userContentController.keepEmbeddedPageFocusLocal()
             if let bridge {
                 configuration.userContentController.addScriptMessageHandler(
-                    bridge.makeMessageHandler(), contentWorld: .page, name: TaskHTMLBridge.handlerName)
+                    bridge.makeMessageHandler(), contentWorld: .page, name: ReviewPageBridge.handlerName)
             }
             page = WebPage(configuration: configuration, navigationDecider: TaskHTMLLinks())
         }
@@ -305,31 +283,10 @@ private struct TaskHTMLLinks: WebPage.NavigationDeciding {
     func decidePolicy(for action: WebPage.NavigationAction,
                       preferences: inout WebPage.NavigationPreferences) async -> WKNavigationActionPolicy {
         guard action.navigationType == .linkActivated, let url = action.request.url,
-              ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "") else { return .allow }
+              ["http", "https", "mailto", "loopflow"].contains(url.scheme?.lowercased() ?? "") else { return .allow }
         NSWorkspace.shared.open(url)
         return .cancel
     }
 }
 
-/// One compiled rule list blocks every network scheme for rendered pages.
-@MainActor
-private enum TaskHTMLRules {
-    private static var compiled: Task<WKContentRuleList?, Never>?
-    private static let rules = #"""
-    [{"trigger":{"url-filter":"^https?://"},"action":{"type":"block"}},
-     {"trigger":{"url-filter":"^wss?://"},"action":{"type":"block"}},
-     {"trigger":{"url-filter":"^ftp://"},"action":{"type":"block"}}]
-    """#
-
-    static func offline() async -> WKContentRuleList? {
-        let compiled = compiled ?? Task {
-            try? await WKContentRuleListStore.default().compileContentRuleList(
-                forIdentifier: "loopflow-offline-pages", encodedContentRuleList: rules)
-        }
-        Self.compiled = compiled
-        let result = await compiled.value
-        if result == nil, Self.compiled == compiled { Self.compiled = nil }
-        return result
-    }
-}
 #endif

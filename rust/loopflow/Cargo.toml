@@ -113,6 +113,7 @@ thiserror = "2.0"
 uuid = { version = "1", features = ["v4", "v5"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
 regex = "1"
+scraper = { version = "0.29", default-features = false }
 ignore = "0.4"
 
 sha2 = "0.10"

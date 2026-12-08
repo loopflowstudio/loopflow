@@ -136,6 +136,37 @@ struct ChatTimelineProjection {
     let rows: [Row]
     let indexByID: [Row.ID: Int]
     let turnAnchors: [Row]
+    let reviewPages: [Row.ID: [String]]
+
+    /// A joined capture follows its turn. A capture without a join follows the latest
+    /// turn that had started by then. Keep older captures out of the window until paged in.
+    func placing(_ intervals: [SessionTurnDiff], hasOlder: Bool) -> [Row.ID?: [SessionTurnDiff]] {
+        guard !intervals.isEmpty else { return [:] }
+        var lastRow: [Int: Row.ID] = [:]
+        for row in rows { lastRow[row.turnIndex] = row.id }
+        var previousRow: Row.ID?
+        let positions = turns.enumerated().map { index, turn in
+            previousRow = lastRow[index] ?? previousRow
+            return (key: turn.key, start: turn.startedAt.flatMap(ChatTimestampFormatter.recordedDate), row: previousRow)
+        }
+        let firstStart = positions.lazy.compactMap(\.start).first
+        var placed: [Row.ID?: [SessionTurnDiff]] = [:]
+        var seen: Set<SessionTurnDiff> = []
+        for interval in intervals.sorted(by: { $0.recordedAt.rawValue < $1.recordedAt.rawValue }) {
+            guard (interval.files > 0 || interval.missedReason != nil), seen.insert(interval).inserted else { continue }
+            let row: Row.ID?
+            if let key = interval.turn {
+                guard let position = positions.first(where: { $0.key == key }) else { continue }
+                row = position.row
+            } else {
+                let date = interval.recordedAt.date
+                if hasOlder, date < (firstStart ?? .distantFuture) { continue }
+                row = positions.last(where: { ($0.start ?? .distantFuture) <= date })?.row
+            }
+            placed[row, default: []].append(interval)
+        }
+        return placed
+    }
 
     func anchor(for key: ChatItemKey) -> Row? {
         turnAnchors.first { $0.itemKey == key }
@@ -159,6 +190,7 @@ struct ChatTimelineProjection {
         let anchoredDigest = digest.flatMap { $0.activity == .outsideWindow ? nil : $0 }
         var rows: [Row] = []
         var turnAnchors: [Row] = []
+        var pageRows: [String: Row.ID] = [:]
         for (index, turn) in turns.enumerated() {
             var followsWork = false
             var turnAnchor: ChatItemKey?
@@ -178,6 +210,8 @@ struct ChatTimelineProjection {
                 append(.seam(turn.conversation, anchor: turn.key ?? turn.items.first?.key))
             }
 
+            let firstContent = rows.count
+            var reviewTools: [(ChatItem, String)] = []
             var work: [ChatItem] = []
             func flushWork() {
                 guard let first = work.first else { return }
@@ -190,6 +224,7 @@ struct ChatTimelineProjection {
             }
 
             for item in turn.items {
+                if let path = ReviewPage.path(in: item) { reviewTools.append((item, path)) }
                 switch (activity, WorkBurst.Kind(item)) {
                 case (.grouped, _?):
                     work.append(item)
@@ -209,7 +244,14 @@ struct ChatTimelineProjection {
                 }
             }
             flushWork()
+            if rows.count == firstContent, let last = reviewTools.last {
+                append(.item(last.0))
+            }
+            if let last = rows.last, last.turnIndex == index {
+                for (_, path) in reviewTools { pageRows[path] = last.id }
+            }
         }
+        reviewPages = Dictionary(grouping: pageRows, by: \.value).mapValues { $0.map(\.key).sorted() }
         self.rows = rows
         self.turnAnchors = turnAnchors
         indexByID = Dictionary(rows.enumerated().lazy.map { ($0.element.id, $0.offset) }, uniquingKeysWith: { first, _ in first })

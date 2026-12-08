@@ -2804,12 +2804,12 @@ struct TaskFilesTests {
         files.comments.select(path: "a.swift", source: .diff(side: .new, revision: files.diffReview.revision), line: 1, extend: false)
         files.comments.draft = "Explain\nthis line"
         files.comments.add(anchor: ["uno"])
-        files.comments.reconcile(doc)
+        files.comments.reconcile(path: doc.path, text: doc.text)
         files.comments.reconcile(path: "a.swift", revision: files.diffReview.revision, file: nil)
         #expect(files.comments.items.count == 3)
 
         // Failed send retains items and state; successful send delivers one line and clears state.
-        let beforeClear = files.comments.pageClearGeneration
+        let beforeClear = files.comments.savedPageState(path: pagePath)
         var delivered: [String] = []
         func send(available: Bool) throws {
             let strip = ReviewCommentsStrip(store: files, isFocused: true) {
@@ -2819,11 +2819,10 @@ struct TaskFilesTests {
             try strip.inspect().find(viewWithAccessibilityIdentifier: "changes-send").button().tap()
         }
         try send(available: false)
-        #expect(files.comments.items.count == 3 && files.comments.pageClearGeneration == beforeClear)
+        #expect(files.comments.items.count == 3 && files.comments.savedPageState(path: pagePath) == beforeClear)
 
         try send(available: true)
         #expect(files.comments.items.isEmpty)
-        #expect(files.comments.pageClearGeneration == beforeClear + 1)
         let sent = try #require(delivered.first)
         #expect(!sent.unicodeScalars.contains { $0.value < 0x20 || $0.value == 0x7f })
         #expect(sent.contains("(1) `scratch/ship-review.html` § Design › \"loopback carrier\" keep this short"))
@@ -2908,7 +2907,7 @@ struct TaskFilesTests {
             .inspect().find(TaskHTMLView.self).actualView()
         #expect(plainHTML.bridge == nil)
 
-        let compiled = "<h1>Review</h1>\(TaskHTMLBridge.pageStamp){}</script>"
+        let compiled = "<h1>Review</h1>\(ReviewPageBridge.stamp){}</script>"
         await htmlDoc.reconcile(snapshot(compiled, path: pagePath))
         let readingHTML = try TaskFileReadingView(document: htmlDoc, store: files)
             .inspect().find(TaskHTMLView.self).actualView()

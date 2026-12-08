@@ -12,6 +12,7 @@ use anyhow::{anyhow, Result};
 
 use crate::server::wire::{BoundaryMoment, SessionBoundary, SessionBoundaryAnswer};
 use loopflow_execution::context_block::ContextDelivery;
+use loopflow_execution::git::turn_snapshots::{self, Boundary};
 use loopflow_execution::steer::{NativeBoundary, SteerAdapter};
 use loopflow_execution::store::SharedStore;
 use loopflow_execution::transport::registry::Registry;
@@ -140,6 +141,18 @@ pub(super) fn answer_with(
         };
         let thread = thread.ok_or_else(no_thread)?;
         store.record_native_turn(adapter, thread, yielded, open_tools)?;
+        let boundary = if yielded {
+            Boundary::End
+        } else {
+            Boundary::Start
+        };
+        record_checkout(
+            store,
+            adapter,
+            &delivery.repo,
+            boundary,
+            callback["turn_id"].as_str(),
+        );
         if !yielded || callback["provider"] == "agy" {
             reset_draft(store, terminals, adapter, received)?;
         }
@@ -161,8 +174,17 @@ pub(super) fn answer_with(
     }
     if *moment == BoundaryMoment::Event {
         loopflow_execution::harness::pi::observe_native(store, adapter, callback)?;
-        if callback["type"] == "agent_start" {
-            reset_draft(store, terminals, adapter, received)?;
+        // Pi's hook turn UUID identifies receipts. Its transcript keys a
+        // turn on the user message in the provider's file.
+        match callback["type"].as_str() {
+            Some("agent_start") => {
+                record_checkout(store, adapter, &delivery.repo, Boundary::Start, None);
+                reset_draft(store, terminals, adapter, received)?;
+            }
+            Some("agent_settled") => {
+                record_checkout(store, adapter, &delivery.repo, Boundary::End, None);
+            }
+            _ => {}
         }
         return Ok((nothing, reachable));
     }
@@ -198,6 +220,24 @@ pub(super) fn answer_with(
     };
     store.with_provider_context(adapter, thread, selects, || Ok(()))?;
     Ok((nothing, reachable))
+}
+
+fn record_checkout(
+    store: &SqliteStore,
+    adapter: &SteerAdapter,
+    cwd: &std::path::Path,
+    boundary: Boundary,
+    turn_id: Option<&str>,
+) {
+    match store.session(&adapter.session) {
+        Ok(Some(session)) if session.interactive => {
+            turn_snapshots::record(store, cwd, session.id, boundary, turn_id);
+        }
+        Ok(_) => {}
+        Err(error) => {
+            tracing::warn!(%error, session = adapter.session, "could not identify checkout snapshot Session")
+        }
+    }
 }
 
 /// A submitted prompt consumed the draft before this hook began. A new edit
@@ -322,6 +362,7 @@ mod tests {
     use super::{answer, After, TurnEnd};
     use crate::server::wire::{BoundaryGap, BoundaryMoment, SessionBoundary};
     use loopflow_execution::context_block::ContextDelivery;
+    use loopflow_execution::git::turn_snapshots;
     use loopflow_execution::steer::{NativeBoundary, SteerAdapter};
     use loopflow_storage::sqlite::SqliteStore;
 
@@ -416,6 +457,88 @@ mod tests {
             gap: None,
             printed: Vec::new(),
             inbox: None,
+        }
+    }
+
+    #[test]
+    fn native_turns_capture_checkout_changes_without_tool_snapshots() {
+        use loopflow_harness::HarnessKind;
+        use serde_json::json;
+
+        let pi_home = tempfile::tempdir().unwrap();
+        let pi_thread = pi_home.path().join("native.jsonl");
+        for harness in HarnessKind::ALL {
+            let thread = if harness == HarnessKind::Pi {
+                pi_thread.to_str().unwrap()
+            } else {
+                "native"
+            };
+            let (home, store, adapter, delivery) = fixture_on(thread);
+            store
+                .conn
+                .lock()
+                .unwrap()
+                .execute(
+                    "UPDATE agent_sessions SET provider=?1 WHERE id=?2",
+                    [harness.as_str(), adapter.session.as_str()],
+                )
+                .unwrap();
+            let repo = home.path().join("repo");
+            store.relocate_session(&adapter.session, &repo).unwrap();
+            let git = |args: &[&str]| loopflow_execution::git::git_stdout(&repo, args).unwrap();
+            git(&["init", "-q"]);
+            std::fs::write(repo.join("source"), "before\n").unwrap();
+            git(&["add", "source"]);
+            git(&[
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.test",
+                "commit",
+                "--no-gpg-sign",
+                "--no-verify",
+                "-qm",
+                "baseline",
+            ]);
+            for (i, moment, event) in [
+                (0, BoundaryMoment::Tool, "UserPromptSubmit"),
+                (1, BoundaryMoment::Tool, "PostToolUse"),
+                (2, BoundaryMoment::Stop, "Stop"),
+            ] {
+                let (moment, callback) = if harness == HarnessKind::Pi {
+                    let event = ["agent_start", "tool_execution_end", "agent_settled"][i];
+                    (
+                        BoundaryMoment::Event,
+                        json!({
+                            "type": event, "sessionFile": thread, "turn": "pi-receipt",
+                            "openTools": 0, "pendingInput": 0, "events": []
+                        }),
+                    )
+                } else {
+                    let mut callback = json!({
+                        "session_id": thread, "hook_event_name": event, "provider": harness.as_str(),
+                    });
+                    if harness == HarnessKind::Codex {
+                        callback["turn_id"] = json!("native-turn");
+                    }
+                    (moment, callback)
+                };
+                let request = boundary(moment, &adapter, &delivery, callback);
+                answer(&store, &request).unwrap_or_else(|error| panic!("{harness:?}: {error:#}"));
+                if i == 0 {
+                    std::fs::write(repo.join("source"), "after\n").unwrap();
+                }
+            }
+            let session = store.session(&adapter.session).unwrap().unwrap();
+            let diffs = turn_snapshots::session_turn_diffs(&store, &session).unwrap();
+            assert_eq!(diffs.len(), 1, "{harness:?}: {diffs:?}");
+            assert_eq!(
+                (diffs[0].files, diffs[0].added, diffs[0].removed),
+                (1, 1, 1),
+                "{harness:?}: {diffs:?}"
+            );
+            let refs = git(&["for-each-ref", "--format=%(refname)", "refs/lf/turns"]);
+            assert_eq!(refs.lines().count(), 2, "{harness:?}");
         }
     }
 

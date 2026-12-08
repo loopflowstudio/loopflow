@@ -21,10 +21,10 @@ struct SessionTranscriptWindowTests {
     @Test func stitchesAcrossPagesWithoutJoiningAnEarlierProviderThread() throws {
         var window = SessionTranscriptWindow()
         window.replaceTail(try page(before: "same", turns: [turn([item(2, "updated"), item(3, "tail")],
-                                                                  key: nil, state: "ended", continuation: true)]))
+                                                                  key: nil, state: "ended")]))
         let start = "2026-12-07T01:02:03.456Z"
         #expect(window.prepend(try page(before: "thread", turns: [
-            turn([item(1, "first"), item(2, "preview")], startedAt: start),
+            turn([item(1, "first"), item(2, "preview")], provenance: ["kind": "continued"], startedAt: start),
         ]),
                                before: "same"))
         #expect(window.prepend(try page(generation: "other", thread: "previous",
@@ -35,6 +35,7 @@ struct SessionTranscriptWindowTests {
         #expect(turns.map(\.state) == [.running, .ended])
         #expect(turns[1].key == chatKey(0))
         #expect(turns.map(\.startedAt) == [nil, start])
+        #expect(turns.map(\.provenance) == [nil, .continued])
         #expect(rows(window) == ["previous thread", "first", "updated", "tail"])
         #expect(window.transcript?.hasOlder == false)
     }
@@ -42,7 +43,7 @@ struct SessionTranscriptWindowTests {
     @Test func anchorsAnItemOverlapToItsTurnAndSkipsEmptyTurns() throws {
         var window = SessionTranscriptWindow()
         window.replaceTail(try page(before: "history", turns: [
-            turn([item(2, "updated"), item(3, "added")], key: nil, state: "ended", continuation: true),
+            turn([item(2, "updated"), item(3, "added")], key: nil, state: "ended"),
             turn([], key: 80),
         ]))
         #expect(window.prepend(try page(turns: [
@@ -58,8 +59,8 @@ struct SessionTranscriptWindowTests {
     @Test func stitchesOnlyLeadingContinuationsOfTheSameTurn() throws {
         var window = SessionTranscriptWindow()
         window.replaceTail(try page(before: "history", turns: [
-            turn([item(2, "different turn")], key: nil, id: "different", continuation: true),
-            turn([item(3, "nonleading continuation")], key: nil, id: "different", continuation: true),
+            turn([item(2, "different turn")], key: nil, id: "different"),
+            turn([item(3, "nonleading continuation")], key: nil, id: "different"),
         ]))
         #expect(window.prepend(try page(turns: [turn([item(1, "earlier")])]), before: "history"))
         #expect(window.transcript?.turns.map { $0.items.map(\.key) } == [[chatKey(1)], [chatKey(2)], [chatKey(3)]])
@@ -72,7 +73,7 @@ struct SessionTranscriptWindowTests {
     @Test(arguments: ["other thread", "other generation"])
     func keepsLeadingContinuationsSeparateAcrossSources(difference: String) throws {
         var window = SessionTranscriptWindow()
-        window.replaceTail(try page(before: "earlier", turns: [turn([item(2, "tail")], key: nil, continuation: true)]))
+        window.replaceTail(try page(before: "earlier", turns: [turn([item(2, "tail")], key: nil)]))
         let generation = difference == "other generation" ? "old" : "gen"
         let thread = difference == "other thread" ? "old" : "active"
         #expect(window.prepend(try page(generation: generation, thread: thread, turns: [
@@ -290,11 +291,11 @@ private func page(before: String? = nil, generation: String = "gen", thread: Str
 }
 
 private func turn(_ items: [[String: Any]], key: Int? = 0, id: String = "turn", generation: String = "gen",
-                  state: String = "running", continuation: Bool = false,
+                  state: String = "running", provenance: [String: String]? = nil,
                   startedAt: String? = nil) -> [String: Any] {
     ["key": key.map { wireKey($0, generation) } as Any? ?? NSNull(),
      "id": id, "state": state, "started_at": startedAt as Any? ?? NSNull(), "ended_at": NSNull(), "model": NSNull(),
-     "usage": NSNull(), "continuation": continuation, "items": items]
+     "usage": NSNull(), "provenance": provenance as Any? ?? NSNull(), "items": items]
 }
 
 private func item(_ id: Int, _ text: String, generation: String = "gen", more: String? = nil,
@@ -308,7 +309,7 @@ private func tool(_ id: Int, name: String, effect: String = "runs", durationMs: 
     ["key": wireKey(id, "gen"), "native_id": NSNull(), "at": NSNull(),
      "content": ["kind": "tool", "name": name, "effect": effect, "status": "completed", "subject": subject as Any? ?? NSNull(),
                  "input": input as Any? ?? NSNull(), "output": output as Any? ?? NSNull(),
-                 "duration_ms": durationMs as Any? ?? NSNull()]]
+                 "duration_ms": durationMs as Any? ?? NSNull(), "exit_code": NSNull()]]
 }
 
 private func wireText(_ text: String, more: String?, total: Int?) -> [String: Any] {

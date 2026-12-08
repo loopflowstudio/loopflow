@@ -85,6 +85,7 @@ pub struct WorkLink {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct WorkLinkTarget {
     pub kind: WorkWorkspaceKind,
     #[serde(rename = "repo_path")]
@@ -99,6 +100,10 @@ pub struct WorkLinkTarget {
     pub session: Option<String>,
     /// The execution owner when it is another Machine.
     pub execution_machine: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub path: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub line: Option<u32>,
 }
 
 /// The selected host, or no host when focusing a recorded view.
@@ -223,6 +228,9 @@ impl Resolved {
     }
 
     fn fallback_argv(&self) -> Vec<String> {
+        if self.url.file.is_some() {
+            return vec!["lf".into(), "open".into(), self.url.to_string()];
+        }
         if let (Some(machine), Some(session)) = (&self.url.machine, &self.session) {
             return vec![
                 "lf".into(),
@@ -304,6 +312,8 @@ impl Resolved {
                 wave: self.wave.clone(),
                 session: self.session.clone(),
                 execution_machine: self.execution_machine.clone(),
+                path: self.url.file.as_ref().map(|file| file.path.clone()),
+                line: self.url.file.as_ref().and_then(|file| file.line),
             },
             conversation,
             conversation_reason,
@@ -1301,11 +1311,13 @@ fn url_target(
     let url = WorkUrl::parse(text)?;
     let session = session.or_else(|| url.session.clone());
     if let Some(machine) = &url.machine {
-        return machine_session(
+        let mut resolved = machine_session(
             machine.as_str(),
             session.context("Machine link requires a Session")?,
             directory,
-        );
+        )?;
+        resolved.url.file = url.file;
+        return Ok(resolved);
     }
     let repository = repository_for(store, &url, directory)?;
     let (task, wave) = match &url.target {
@@ -1315,11 +1327,43 @@ fn url_target(
     };
     let mut context = work_context(&repository, task, wave, session.as_deref())?;
     // An explicit repository address does not inherit the checkout's Task.
-    if matches!(url.target, WorkTarget::Repository) && session.is_none() {
+    let plain_repository = matches!(url.target, WorkTarget::Repository) && session.is_none();
+    if plain_repository {
         context.task = ContextFact::Unbound;
         context.wave = ContextFact::Unbound;
     }
-    describe(store, &context, session, None)
+    let mut resolved = describe(store, &context, session, None)?;
+    if let Some(file) = &url.file {
+        if let Some(reason) = &resolved.execution_unavailable {
+            bail!("Task execution location unavailable: {reason}");
+        }
+        if resolved.execution_machine.is_none() {
+            let checkout = match &context.checkout {
+                ContextFact::Bound { value, .. } if !plain_repository => Path::new(value),
+                _ if resolved.task.is_none() => &resolved.repository_path,
+                _ => bail!("{} has no checkout for {}", resolved.label, file.path),
+            };
+            check_link_file(checkout, &file.path)?;
+        }
+    }
+    resolved.url.file = url.file;
+    Ok(resolved)
+}
+
+fn check_link_file(checkout: &Path, path: &str) -> Result<()> {
+    let root = checkout
+        .canonicalize()
+        .with_context(|| format!("Checkout {} is unavailable", checkout.display()))?;
+    let file = root
+        .join(path)
+        .canonicalize()
+        .with_context(|| format!("File {path:?} is unavailable in {}", root.display()))?;
+    anyhow::ensure!(
+        file.starts_with(&root) && loopflow_execution::observe::is_file(&file),
+        "{path:?} does not resolve to a file inside {}",
+        root.display()
+    );
+    Ok(())
 }
 
 /// What `lf --cwd <directory> open <url> --link --json` prints.

@@ -471,6 +471,7 @@ struct AtlasNavigationTests {
             #expect(store.restoringVisit.focus == .composer)
             let save = try #require(await saves.next(isolation: MainActor.shared))
             #expect(save.session == live.id && save.text == text)
+            #expect(save.seat == .installation(device: "Mac"))
 
             try await store.stageDrop(.url(link), onto: local)
             try await store.stageDrop(.url(file), onto: local)
@@ -508,6 +509,62 @@ struct AtlasNavigationTests {
             answering.clear()
             #expect(answering.draft == "An unsent answer")
             #expect(answering.draftTarget == reply)
+        }
+    }
+
+    @Test func sidebarDropJoinsOnlyTheVisibleChatAndKeepsItsUnsentText() async throws {
+        let fixture = try AtlasFixtureTransport()
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = AtlasStore(transport: fixture, directory: directory)
+        let work = WorkId("work")
+        let composer = store.composer(for: .work(work))
+        let chat = AtlasTreeProjection.SessionAddress(machine: "studio", id: "shared")
+        let other = AtlasTreeProjection.SessionAddress(machine: "laptop", id: "shared")
+        let model = SessionChatModel()
+        model.draft = "Unsent text"
+        let otherModel = SessionChatModel()
+        composer.offerChatDropTarget(chat, host: UUID())
+        try await store.stageDrop(.text("Look at this"), onto: work)
+
+        await composer.consumePendingDrop(into: otherModel, at: other)
+        #expect(otherModel.draft.isEmpty)
+        await composer.consumePendingDrop(into: model, at: chat)
+        await composer.consumePendingDrop(into: model, at: chat)
+        #expect(model.draft == "Unsent text\n\nLook at this")
+        #expect(composer.pendingDrop == nil && composer.draft.isEmpty)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func chatWorkLinkOpensTheWorkOrItsExactSession() async throws {
+        let fixture = try AtlasFixtureTransport()
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = AtlasStore(transport: fixture, directory: directory)
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask { await store.observe() }
+            defer { group.cancelAll() }
+            let session = AtlasTreeProjection.SessionAddress(
+                machine: "home_00000000000000000000000000000001", id: "session_atlas_fixture")
+            try await awaitAtlasChange { store.projection.hasLiveSession(session) }
+            let work = try #require(store.projection.work(for: session))
+            let pageLink = try #require(URL(string: "loopflow://fixture/task/example"))
+            let sessionLink = try #require(URL(string: pageLink.absoluteString + "?session=\(session.id)"))
+            let response = """
+                [{"label":"Example","url":"\(pageLink)","markdown":"","fallback_argv":[],
+                  "target":{"kind":"task","repo_path":"/example","task_id":"\(work.rawValue)",
+                            "session":"\(session.id)","execution_machine":"\(session.machine)","path":null,"line":null},
+                  "conversation":"unknown","route":{"host":null,"reason":""}}]
+                """
+            let query = RegistryQuery(serve: { read in
+                guard case .workLink = read else { throw RegistryQueryError("Expected a Work link") }
+                return ReadOutput(response)
+            }) { _, _ in throw RegistryQueryError("Expected a served read") }
+
+            try await store.openChatLink(pageLink, using: query)
+            #expect(store.canvas == .page(.work(work)))
+            try await store.openChatLink(sessionLink, using: query)
+            #expect(store.canvas == .page(.session(machineId: session.machine, id: session.id)))
         }
     }
 

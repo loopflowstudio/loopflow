@@ -6,6 +6,17 @@ import Testing
 
 @Suite("RegistryQuery")
 struct RegistryQueryTests {
+    @Test func repositoryPathPreservesCheckoutWhitespace() async throws {
+        let path = "/src/checkout "
+        let cli = RegistryQuery { _, _ in path + "\n" }
+        let server = RegistryQuery(serve: { _ in
+            ReadOutput(RawJSON(try JSONEncoder().encode(path)))
+        }) { _, _ in throw RegistryQueryError("Unexpected CLI invocation") }
+
+        #expect(try await cli.repositoryPath(id: "repo") == path)
+        #expect(try await server.repositoryPath(id: "repo") == path)
+    }
+
     @Test func sessionLiveTailSubscriptionCarriesAnExplicitMachinePin() throws {
         let session = "session_00000000000000000000000000000001"
         let task = "LOO-12"

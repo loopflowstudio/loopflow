@@ -61,6 +61,16 @@ final class SessionChatCompletions {
         }, text: text)
     }
 
+    static func atlasWork(matching text: String, works: some Sequence<Work>, pullRequest: PullRequest?) -> ChatCompletions {
+        var linked = works.compactMap { work in
+            work.tracker?.identifier.map { ChatCompletionCandidate(token: "#" + $0, detail: work.title) }
+        }
+        if let number = pullRequest?.number {
+            linked.insert(ChatCompletionCandidate(token: "#\(number)", detail: "Pull request"), at: 0)
+        }
+        return match(linked, text: text)
+    }
+
     private static func match(_ candidates: [ChatCompletionCandidate], text: String) -> ChatCompletions {
         let needle = text.lowercased()
         var seen: Set<String> = []
@@ -71,7 +81,7 @@ final class SessionChatCompletions {
             if token.hasPrefix(needle) {
                 if seen.insert(token).inserted { prefix.append(candidate) }
             } else if token.contains(needle) || candidate.detail?.localizedCaseInsensitiveContains(text) == true {
-                if seen.insert(token).inserted { matches.append(candidate) }
+                if matches.count < ChatCompletions.limit, seen.insert(token).inserted { matches.append(candidate) }
             }
             if prefix.count == ChatCompletions.limit { break }
         }

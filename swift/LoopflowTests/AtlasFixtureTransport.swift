@@ -9,6 +9,8 @@ actor AtlasFixtureTransport: AtlasTransport {
     private let listIncludingEnded: WorkList
     private let works: [WorkId: Work]
     private let fixtureDetail: WorkDetail
+    private let emptyProof: WorkProof
+    private var workProofs: [WorkId: WorkProof]
     private let routingSeed: ConfigExplain
     private let fixtureUsage: UsageReport
     private var routeChanges: [WorkId: [String: ConfigValue]] = [:]
@@ -21,8 +23,9 @@ actor AtlasFixtureTransport: AtlasTransport {
     private var openWrite: (@Sendable (WorkId, Bool, String) async throws -> WorkExecution)?
     private var triageWrite: (@Sendable (String, WorkId) throws -> Void)?
     private(set) var triageWrites: [(action: String, work: WorkId)] = []
-    private let draftUpdates = AsyncStream.makeStream(of: (session: String, text: String).self)
+    private let draftUpdates = AsyncStream.makeStream(of: (session: String, text: String, seat: ContinuitySeat).self)
     private var sessionFeeds: [String: [String: [UUID: AsyncThrowingStream<Session, any Error>.Continuation]]] = [:]
+    private(set) var attachmentCalls = 0
     private var attachmentFailures: [ServerError] = []
     private var steers: [String: Steer] = [:]
     private var steerFeeds: [String: [UUID: AsyncThrowingStream<Steer, any Error>.Continuation]] = [:]
@@ -56,6 +59,17 @@ actor AtlasFixtureTransport: AtlasTransport {
         works = Dictionary(uniqueKeysWithValues: archived.works.map { ($0.id, $0) })
         let detail: [String: Any] = try Self.cast(work["detail"])
         fixtureDetail = try Self.decode(detail)
+        emptyProof = try Self.decode([
+            "receipts": [], "availability": ["kind": "available"], "truncated": false,
+        ])
+        workProofs = [fixtureDetail.work.id: try Self.decode([
+            "receipts": [[
+                "command": "swift test --filter AtlasDesktopTests", "outcome": "passed", "duration_ms": 420,
+                "at": "2026-12-08T06:15:00Z", "session_id": "session_00000000000000000000000000000001",
+                "stale_after_edits": false,
+            ]],
+            "availability": ["kind": "available"], "truncated": false,
+        ])]
         routingSeed = try Self.decode(loadFixture("contract_config_explain.json"))
         fixtureUsage = try Self.decode(loadFixture("contract_usage_report.json"))
 
@@ -202,10 +216,10 @@ actor AtlasFixtureTransport: AtlasTransport {
 
     func stageSessionDraft(session: String, work: WorkId, machine: String, seat: ContinuitySeat, text: String) throws {
         guard let target = sessions[machine]?[session], target.workId == work else { throw FixtureError.missingWork }
-        draftUpdates.continuation.yield((session, text))
+        draftUpdates.continuation.yield((session, text, seat))
     }
 
-    func observeDraftUpdates() -> AsyncStream<(session: String, text: String)> { draftUpdates.stream }
+    func observeDraftUpdates() -> AsyncStream<(session: String, text: String, seat: ContinuitySeat)> { draftUpdates.stream }
 
     func setWorkOpen(_ work: WorkId, open: Bool, requestID: String) async throws -> WorkExecution {
         callCount += 1
@@ -236,6 +250,16 @@ actor AtlasFixtureTransport: AtlasTransport {
             "memory": [], "settings": [], "comments": [],
             "spend": ["machines": []], "execution": NSNull(),
         ])
+    }
+
+    func workProof(_ work: WorkId) throws -> WorkProof {
+        callCount += 1
+        guard works[work] != nil else { throw FixtureError.missingWork }
+        return workProofs[work] ?? emptyProof
+    }
+
+    func setWorkProof(_ proof: WorkProof?, for work: WorkId) {
+        workProofs[work] = proof
     }
 
     func run(_ id: RunId, on machine: String) throws -> Run {
@@ -569,6 +593,7 @@ extension AtlasFixtureTransport {
     }
 
     func attachment(for session: String, on machine: String) throws -> AtlasTerminalAttachment? {
+        attachmentCalls += 1
         callCount += 1
         if !attachmentFailures.isEmpty { throw attachmentFailures.removeFirst() }
         guard isAvailable(machine) else { throw FixtureError.offline }

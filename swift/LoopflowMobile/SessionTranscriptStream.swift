@@ -357,6 +357,10 @@ public final class SessionTranscriptStream {
         }
     }
 
+    public func loadTurnDiffs() async throws -> [SessionTurnDiff] {
+        try await client.query.sessionTurnDiffs(session: sessionID, task: route.task, machine: route.machine)
+    }
+
     public func loadHarnessCatalog(machine: String, refresh: Bool) async throws -> HarnessCatalog {
         try await client.query.harnessCatalog(machine: machine, refresh: refresh)
     }

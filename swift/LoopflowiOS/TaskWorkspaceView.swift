@@ -551,6 +551,8 @@ struct TaskWorkspaceView: View {
             openPage: { path in
                 if inSheet { sheet.push(.reviewPage(path: path)) }
                 else { sheet.present(.reviewPage(path: path)) }
+            }, readPatch: { before, after in
+                try await client.query.taskDiff(issue: task.id, path: nil, base: before, head: after)
             }, checkpoint: ready.checkpoint(for: work),
             checkpointReply: { request, id in try await client.reply(request, work: work, requestID: id) })
     }
@@ -647,24 +649,33 @@ struct TaskChangesView: View {
                     Button("Try again") { Task { await load() } }.buttonStyle(LoopflowButtonStyle(.accent))
                 }
             case .failed: EmptyView()
-            case .value(let changes) where changes.files.isEmpty:
-                StateView("No changes yet")
             case .value(let changes):
-                List(changes.files) { file in
-                    Button {
-                        sheet.present(.diff(path: file.path))
-                    } label: {
-                        VStack(alignment: .leading, spacing: Spacing.xs) {
-                            Text((file.path as NSString).lastPathComponent)
-                                .font(Typography.textStrong)
-                                .foregroundStyle(theme.palette.text)
-                            Text(detail(file))
-                                .font(Typography.meta)
-                                .foregroundStyle(theme.palette.textSecondary)
-                                .lineLimit(2)
-                        }
+                List {
+                    ProofOfWorkStrip(revision: receivedAt.map { String($0.timeIntervalSinceReferenceDate) } ?? "") {
+                        try await client.query.workProof(work: task.id)
                     }
+                    .id(task.id)
                     .listRowBackground(theme.palette.background)
+                    if changes.files.isEmpty {
+                        Text("No changes yet").foregroundStyle(theme.palette.textSecondary)
+                            .listRowBackground(theme.palette.background)
+                    }
+                    ForEach(changes.files) { file in
+                        Button {
+                            sheet.present(.diff(path: file.path))
+                        } label: {
+                            VStack(alignment: .leading, spacing: Spacing.xs) {
+                                Text((file.path as NSString).lastPathComponent)
+                                    .font(Typography.textStrong)
+                                    .foregroundStyle(theme.palette.text)
+                                Text(detail(file))
+                                    .font(Typography.meta)
+                                    .foregroundStyle(theme.palette.textSecondary)
+                                    .lineLimit(2)
+                            }
+                        }
+                        .listRowBackground(theme.palette.background)
+                    }
                 }
                 .listStyle(.plain)
                 .refreshable { await load() }

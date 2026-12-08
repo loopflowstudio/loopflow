@@ -58,6 +58,8 @@ public final class SessionChatModel {
         let draft: ChatDraft
         public var body: String { draft.wire }
         public fileprivate(set) var state: State
+        fileprivate var lineNotes: [ReviewComment] = []
+        fileprivate var savedAt: Date?
 
         fileprivate var receipt: ChatSteerReceipt? {
             guard case .saved(let receipt) = state else { return nil }
@@ -823,6 +825,7 @@ public final class SessionChatModel {
                        using steer: @escaping Steer) async {
         guard canSubmit(including: comments) else { return }
         var draft = composerDraft
+        let lineNotes = comments?.items.filter { $0.original != nil } ?? []
         comments?.insert { note in
             draft.text = ChatDraft.join(draft.text, note)
             return true
@@ -830,11 +833,18 @@ public final class SessionChatModel {
         imageError = nil
         let hold = awaitingFirstLive != nil
         let submission = Submission(id: UUID().uuidString, delivery: hold || isBusy ? delivery : .immediate,
-                                    draft: draft, state: hold ? .held : .submitting)
+                                    draft: draft, state: hold ? .held : .submitting, lineNotes: lineNotes)
         composerDraft = ChatDraft()
         submissions.append(submission)
         if hold { heldSteer = steer }
         else { await send(submission, using: steer) }
+    }
+
+    var sentLineNotes: [(ReviewComment, Date)] {
+        submissions.flatMap { submission in
+            guard let date = submission.savedAt else { return [(ReviewComment, Date)]() }
+            return submission.lineNotes.map { ($0, date) }
+        }
     }
 
     public func restoreUnconfirmed(id: String, body: String, reason: String, delivery: SteerDeliveryMode = .immediate) {
@@ -885,6 +895,7 @@ public final class SessionChatModel {
         guard let index = submissions.firstIndex(where: { $0.id == requestID }),
               case .unconfirmed = submissions[index].state else { return }
         submissions[index].state = .saved(receipt)
+        submissions[index].savedAt = .now
         delivery?.refresh()
     }
 
@@ -916,6 +927,7 @@ public final class SessionChatModel {
         }
         submissions[index].state = state
         if case .saved = state {
+            submissions[index].savedAt = .now
             confirmedSubmissionID = submission.id
             delivery?.refresh()
         }

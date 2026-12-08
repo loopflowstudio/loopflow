@@ -1237,6 +1237,16 @@ struct SessionPaneView: View {
                         }
                     }
                 },
+                readTurnDiffs: {
+                    try await sessions.query.sessionTurnDiffs(session: key.sessionId, task: key.task,
+                                                            machine: key.machineId)
+                },
+                readPatch: taskId.map { id in
+                    { before, after in
+                        try await sessions.query.taskDiff(issue: task?.runtime?.workId ?? id, path: nil,
+                                                          base: before, head: after)
+                    }
+                },
                 commands: { context.chatCommands(pane) },
                 completions: { trigger in
                     switch trigger.kind {

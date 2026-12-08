@@ -380,9 +380,9 @@ pointer or scrolling dismisses the hint immediately.
   links in prose jump directly to the target Work, Session, or
   `?path=<file>&line=<n>` location, and matching PR references open the diff or
   pull request.
-- Turns started by automatic continuation or retry after a step failure collapse
-  behind a quiet provenance disclosure (**Continued automatically** or
-  **Retried after step failed**), with the prompt one click away.
+- Chat collapses the prompt of a continued or retried turn behind
+  **Continued automatically** or **Retried after step failed**. Open the
+  disclosure to see the prompt and any recorded retry reason.
 - Open the composer’s **+** menu and choose **Continue on iPhone** (or press `h`
   while reading an interactive Session) to save your reading position and
   pending draft text without touching the running terminal. See
@@ -425,10 +425,11 @@ pointer or scrolling dismisses the hint immediately.
   files · +A −D** (intervals without a matching turn appear in time order;
   empty intervals show no card; changes are never attributed to a specific agent
   because the checkout is shared). Expand the card to inspect hunks with
-  token-level intraline highlights. Click a line—or `Shift+click` a second line
-  for a `path:start-end` range—to pin a note (**Goes with your next message** →
-  **Sent HH:MM**) in the same shared pending-notes list used by **Diff** and
-  review pages. If a snapshot was skipped (non-Git directory, missing checkout,
+  token-level intraline highlights. Select a line, then Shift-click a second
+  line on Mac or touch and hold it on iPhone and choose **Extend range**.
+  Write a note and choose **Pin note**. It joins the pending notes from
+  **Diff** and review pages. After the Machine saves the message, the note
+  shows **Sent HH:MM**. If a snapshot was skipped (non-Git directory, missing checkout,
   or untracked budget exceeded), the card reads **Snapshot skipped: \<reason\>**.
   Sessions without a Task show the summary header only.
 

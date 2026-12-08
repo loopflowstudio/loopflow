@@ -1,6 +1,6 @@
 import Foundation
 
-public struct SessionTurnDiff: Codable, Equatable, Sendable {
+public struct SessionTurnDiff: Codable, Hashable, Sendable {
     public let beforeOID: String?
     public let afterOID: String?
     public let recordedAt: UnixSeconds

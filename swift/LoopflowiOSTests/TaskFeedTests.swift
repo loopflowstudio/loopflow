@@ -16,6 +16,7 @@ actor HeldServer: ServerCarrier {
     private var supportsContinuity = false
     private var workLinks: [String: JSONValue] = [:]
     private(set) var fileReads: [String] = []
+    private(set) var turnDiffReads: [JSONValue] = []
     private let terminalTicket: Bool
     private var transcriptReaders: [String: String] = [:]
     private var deliveryReaders: [String: String] = [:]
@@ -168,6 +169,12 @@ actor HeldServer: ServerCarrier {
                 "state": "text", "content": content, "revision": "revision", "size_bytes": content.utf8.count,
                 "recoveries": [], "data": NSNull(), "read_only_reason": NSNull(),
             ])
+        case "request" where kind == "session.turn_diffs":
+            turnDiffReads.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
+            let url = try XCTUnwrap(Bundle(for: TaskFeedTests.self)
+                .url(forResource: "session_turn_diffs_answer", withExtension: "json", subdirectory: "server"))
+            let response = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+            answer(id, result: try XCTUnwrap(response["result"]))
         case "request" where kind == "task.changes":
             answer(id, result: [
                 "issue_identifier": "LOO-1", "task_id": "task_fixture_1", "base_commit": "base", "head_commit": "head",

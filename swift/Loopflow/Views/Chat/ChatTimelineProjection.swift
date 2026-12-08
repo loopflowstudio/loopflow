@@ -138,6 +138,36 @@ struct ChatTimelineProjection {
     let turnAnchors: [Row]
     let reviewPages: [Row.ID: [String]]
 
+    /// A joined capture follows its turn. A capture without a join follows the latest
+    /// turn that had started by then. Keep older captures out of the window until paged in.
+    func placing(_ intervals: [SessionTurnDiff], hasOlder: Bool) -> [Row.ID?: [SessionTurnDiff]] {
+        guard !intervals.isEmpty else { return [:] }
+        var lastRow: [Int: Row.ID] = [:]
+        for row in rows { lastRow[row.turnIndex] = row.id }
+        var previousRow: Row.ID?
+        let positions = turns.enumerated().map { index, turn in
+            previousRow = lastRow[index] ?? previousRow
+            return (key: turn.key, start: turn.startedAt.flatMap(ChatTimestampFormatter.recordedDate), row: previousRow)
+        }
+        let firstStart = positions.lazy.compactMap(\.start).first
+        var placed: [Row.ID?: [SessionTurnDiff]] = [:]
+        var seen: Set<SessionTurnDiff> = []
+        for interval in intervals.sorted(by: { $0.recordedAt.rawValue < $1.recordedAt.rawValue }) {
+            guard (interval.files > 0 || interval.missedReason != nil), seen.insert(interval).inserted else { continue }
+            let row: Row.ID?
+            if let key = interval.turn {
+                guard let position = positions.first(where: { $0.key == key }) else { continue }
+                row = position.row
+            } else {
+                let date = interval.recordedAt.date
+                if hasOlder, date < (firstStart ?? .distantFuture) { continue }
+                row = positions.last(where: { ($0.start ?? .distantFuture) <= date })?.row
+            }
+            placed[row, default: []].append(interval)
+        }
+        return placed
+    }
+
     func anchor(for key: ChatItemKey) -> Row? {
         turnAnchors.first { $0.itemKey == key }
     }

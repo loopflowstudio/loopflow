@@ -18,6 +18,7 @@ struct SessionChatContainerView: View {
     var reviewComments: ReviewComments?
     var readPage: ((String) async throws -> TaskFileSnapshot)?
     var openPage: ((String) -> Void)?
+    var readPatch: ((String, String) async throws -> TaskDiffSnapshot)?
     var checkpoint: Checkpoint?
     var checkpointReply: SessionChatActions.CheckpointReply?
 
@@ -52,7 +53,8 @@ struct SessionChatContainerView: View {
         }, loadMore: { key in
             Task { await stream.loadMore(key) }
         }, retry: stream.retry, openReference: openReference, openDeepLink: openDeepLink,
-            reviewComments: reviewComments, readPage: readPage, openPage: openPage, attachImage: stream.saveImage, modelSwitcher: machine.map { machine in
+            reviewComments: reviewComments, readPage: readPage, openPage: openPage,
+            readTurnDiffs: stream.loadTurnDiffs, readPatch: readPatch, attachImage: stream.saveImage, modelSwitcher: machine.map { machine in
             (machine, { refresh in try await stream.loadHarnessCatalog(machine: machine, refresh: refresh) }, stream.switchAgent)
         }, checkpointReply: checkpointReply)
     }

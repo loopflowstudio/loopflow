@@ -10,6 +10,22 @@ import XCTest
 
 @MainActor
 final class SessionChatTests: XCTestCase {
+    func testCheckoutSnapshotsUseTheConversationRoute() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.forget() }
+        let taskChat = fixture.feed.sessionChats.stream(for: fixture.sessionID, task: fixture.task.id)
+        let standalone = fixture.feed.sessionChats.preview(for: fixture.sessionID, on: "mini")
+        let taskDiffs = try await taskChat.loadTurnDiffs()
+        let standaloneDiffs = try await standalone.loadTurnDiffs()
+
+        XCTAssertEqual(taskDiffs, standaloneDiffs)
+        XCTAssertEqual(taskDiffs.first?.turn?.recordLocator, "line:18")
+        let reads = await fixture.server.turnDiffReads
+        XCTAssertEqual(reads.map { $0["session"] }, [.string(fixture.sessionID), .string(fixture.sessionID)])
+        XCTAssertEqual(reads.map { $0["work"] }, [.string(fixture.task.id), .null])
+        XCTAssertEqual(reads.map { $0["machine"] }, [.null, .string("mini")])
+    }
+
     func testLiveTailToggleLivesInTheChatMenu() async throws {
         let fixture = try await Fixture()
         defer { fixture.forget() }

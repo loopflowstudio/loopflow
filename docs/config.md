@@ -104,22 +104,27 @@ skill:
     default_agent: codex               # tries Codex first, falls back to Claude
 ```
 
-Headless work follows the configured `agents` order. When the provider reports a usage
-limit or an unavailable model, the run moves to the next entry immediately. A revoked login
-skips the remaining models on that provider. For transient failures Loopflow
-handles, it retries the same agent after 2, 5, 15, and 30 seconds before moving
-on. Each move prints the provider's error and the next agent. See
+Headless work follows the configured `agents` order. When a provider reports an
+unavailable model or a missing login, the run moves on immediately. For transient
+failures Loopflow handles, it retries the same agent after 2, 5, 15, and 30
+seconds before moving on. A revoked or missing login skips the remaining models
+on that provider. Each move prints the provider's error and the next agent. See
 [Rate limits and usage refusals](troubleshooting.md#rate-limits-and-usage-refusals).
 
 - A new Session or worker walks the Skill’s model order on its execution Machine.
   It checks the launcher and, for Claude and Codex, the native login. The first
   usable entry keeps its configured model. If the whole list is unavailable,
   Loopflow checks the other installed harnesses.
-- **Flow steps** that exhaust the order on a usage limit wait 5, 15, 30, then 60
-  minutes, retrying from the first entry after each wait before stopping.
-  If the last agent exhausts its transient retries, the step stops.
-- **Other headless commands** stop once the list is exhausted (commit message
-  generation falls back to a default title).
+- **Flow steps** refused on a usage limit or a revoked login wait 1 minute, then
+  5 minutes, retrying the same agent in a fresh process with the Machine's
+  current login (resuming the thread if started), once per provider per step,
+  before moving to the next entry. If the whole order is exhausted on a usage
+  limit, the step then waits 5, 15, 30, then 60 minutes, retrying from the first
+  entry after each wait before stopping. If the last agent exhausts its
+  transient retries, the step stops.
+- **Other headless commands** move immediately on usage limits and revoked
+  logins and stop once the list is exhausted (commit message generation falls
+  back to a default title).
 - **Interactive Sessions** keep refusals visible and wait for you to retry or
   switch with `lf session switch <session> -a codex`.
 - **Single-entry bare `claude`** (`agents: [claude]` or `default_agent: claude`)

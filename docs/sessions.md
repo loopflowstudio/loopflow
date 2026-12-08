@@ -271,11 +271,10 @@ Earlier claude thread set aside: 210k tokens at its largest, idle 1h10m.
 Starting a fresh thread from the conversation log.
 ```
 
-A provider keeps the start of a conversation cached for about an hour. After
-that, the next turn on a big thread pays to read all of it again. When a
-Session's last turn peaked at **150k tokens or more** and ended **an hour or
-more** ago, `lf resume` and wake start a fresh thread on the same harness
-instead. The Session keeps its ID, title, Task, skill, and terminal. The new thread
+A provider's prompt cache goes cold once a thread sits idle. After that, the
+next turn on a big thread pays to read all of it again. When a Session's last
+turn peaked at **150k tokens or more** and ended **30 minutes or more** ago,
+`lf resume` and wake start a fresh thread on the same harness instead. The Session keeps its ID, title, Task, skill, and terminal. The new thread
 opens with the last messages from `conversation.md`, its full path (the agent
 reads more with its own tools), and the usual plan and memory. Opened with no
 message, the agent says what it picked up and waits for you.
@@ -287,7 +286,7 @@ or the log, it continues the native thread; unknown is never treated as cold.
 ```bash
 lf resume LOO-12 --explain         # says when the open would start a fresh thread, and why
 lf set --global rollover_tokens 0  # never roll over
-lf set --global rollover_idle_seconds 1800   # for a 30-minute cache
+lf set --global rollover_idle_seconds 3600   # wait a full hour
 ```
 
 Opening a running held terminal adds a view. Running clients are not

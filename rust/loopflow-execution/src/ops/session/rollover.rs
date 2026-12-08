@@ -58,7 +58,11 @@ pub(super) fn on_open(
 
 impl ColdThread {
     fn idle_text(&self) -> String {
-        format!("{}h{}m", self.idle / 3600, self.idle % 3600 / 60)
+        if self.idle < 3600 {
+            format!("{}m", self.idle / 60)
+        } else {
+            format!("{}h{}m", self.idle / 3600, self.idle % 3600 / 60)
+        }
     }
 
     pub(super) fn evidence(&self, session: &LfSession) -> String {

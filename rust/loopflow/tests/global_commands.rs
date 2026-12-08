@@ -1470,9 +1470,9 @@ fn resume_rollover_explains_the_decision_and_opens_a_waiting_thread() {
                     .unwrap(),
             );
         };
-        turn(Some(2000), Some(210000));
+        turn(Some(1000), Some(210000));
         assert_eq!(explain()["action"]["intent"], "resume");
-        set("rollover_idle_seconds", "1800");
+        set("rollover_idle_seconds", "900");
         assert_eq!(explain()["action"]["intent"], "new_thread");
         set("rollover_tokens", "0");
         assert_eq!(explain()["action"]["intent"], "resume");
@@ -1502,7 +1502,7 @@ fn resume_rollover_explains_the_decision_and_opens_a_waiting_thread() {
                 .output()
                 .unwrap();
             let notice = String::from_utf8_lossy(&output.stderr)
-                .contains("thread set aside: 210k tokens at its largest, idle 0h33m.");
+                .contains("thread set aside: 210k tokens at its largest, idle 16m.");
             success(output);
             (
                 fs::read_to_string(home.join("opening-argv")).unwrap(),

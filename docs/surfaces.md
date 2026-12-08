@@ -168,11 +168,13 @@ require that Machine become available again when it reports live.
   **red** for stopped Work (failed or interrupted Run, CI incident, or terminal
   error), **amber** for a checkpoint or blocked landing reply or a mounted
   terminal waiting on a prompt, and a quiet static dot while a live Run is
-  moving with nothing needing you. Expanded parents show only their own state;
-  collapsed parents roll up the highest-priority descendant dot and show a
-  subtle marker when they contain the active Work. Hover any dot for the full
-  status sentence and Machine. Visit any Page to inspect it, click **Open** to
-  watch it in the sidebar, or hover its row and click **×** to close it.
+  moving with nothing needing you. Pausing Work clears its red dot on that
+  Machine. A mounted terminal prompt can still need input. Expanded parents
+  show only their own state. Collapsed parents roll up the highest-priority
+  descendant dot and show a subtle marker when they contain the active Work.
+  Hover any dot for the full status sentence and Machine. Visit any Page to
+  inspect it, click **Open** to watch it in the sidebar, or hover its row and
+  click **×** to close it.
 - **Minimalist filters.** **Needs me** shows every Work counted by the top-bar
   pill, including Work you aren’t watching. Narrow the list with **Run state**
   (**Any**, **Running**, **Waiting**, **Stopped** — combining failed and interrupted Runs — **Idle**,

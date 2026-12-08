@@ -82,6 +82,41 @@ struct AtlasNavigationTests {
                                     collapsed: [], active: nil).last?.id == failed.workId)
     }
 
+    @Test func heldWorkKeepsOnlyMountedPromptAttention() async throws {
+        let fixture = try AtlasFixtureTransport()
+        let snapshot = await fixture.snapshot()
+        let works = try #require(snapshot.work?.works)
+        let laptop = try #require(snapshot.machines.first { $0.value.label == "Laptop" }?.key)
+        var machine = try #require(snapshot.machines[laptop])
+        var body = try loadFixture("contract_machine_state.json")
+        var executions = try #require(body["works"] as? [[String: Any]])
+        var run = try #require(executions[0]["primary_run"] as? [String: Any])
+        run["state"] = "interrupted"
+        executions[0]["primary_run"] = run
+        executions[0]["status"] = "held"
+        executions[0]["sentence"] = "Held here."
+        body["works"] = executions
+        let state: MachineState = try decode(body)
+        machine.state = state
+        machine.stateReach = .live
+        let work = try #require(state.works.first)
+        let session = try #require(work.sessions.first)
+        let address = AtlasTreeProjection.SessionAddress(machine: laptop, id: session.id)
+        #expect(work.workspaces.contains { $0.ciIncident != nil })
+
+        let projection = AtlasTreeProjection(works: works, machines: [laptop: machine], programStatuses: [address: .error])
+        #expect(projection.attention[work.workId] == nil)
+        #expect(projection.attentionOrder.isEmpty)
+        #expect(projection.sidebarTree(open: [work.workId], filter: .init(needsMe: true), collapsed: [], active: nil).isEmpty)
+        let rows = projection.sidebarTree(open: [work.workId], filter: .init(run: .stopped), collapsed: [], active: nil)
+        let row = try #require(rows.last)
+        #expect(row.id == work.workId)
+        #expect(row.attention == nil)
+
+        let prompt = AtlasTreeProjection(works: works, machines: [laptop: machine], programStatuses: [address: .blocked])
+        #expect(prompt.attention[work.workId]?.map(\.value) == [.prompt(session: address)])
+    }
+
     @Test(.timeLimit(.minutes(1)))
     func doneLoadsEndedWorkOnDemandAndRestoresSidebarPreferences() async throws {
         let fixture = try AtlasFixtureTransport()

@@ -152,13 +152,14 @@ struct AtlasTreeProjection: Sendable {
                 states[work.workId, default: []].append(report)
                 if work.watching { openOwners[work.workId, default: []].insert(id) }
                 let countsForAttention = report.cachedAt == nil && self.works[work.workId].map { $0.ended == nil } == true
+                let countsForStoppedAttention = countsForAttention && work.status != .held
                 if work.status == .ready {
                     ready[work.workId, default: []].append(report)
                     if countsForAttention {
                         attention[work.workId, default: []].append(report.withValue(.reply(sentence: work.sentence)))
                     }
                 }
-                if countsForAttention {
+                if countsForStoppedAttention {
                     if work.primaryRun?.state == .failed || work.primaryRun?.state == .interrupted {
                         attention[work.workId, default: []].append(report.withValue(.stopped(sentence: work.sentence)))
                     }
@@ -176,7 +177,7 @@ struct AtlasTreeProjection: Sendable {
                         switch program {
                         case .blocked:
                             attention[work.workId, default: []].append(report.withValue(.prompt(session: address)))
-                        case .error:
+                        case .error where countsForStoppedAttention:
                             attention[work.workId, default: []].append(
                                 report.withValue(.stopped(sentence: "Terminal reported an error.", session: address)))
                         default: break

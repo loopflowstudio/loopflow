@@ -47,6 +47,24 @@ struct AtlasAttentionTests {
         running[laptop]?.state = state
         let idle = AtlasTreeProjection(works: works, machines: running)
         #expect(changes(idle, ready).filter { $0.work == work }.map(\.sentence) == ["Waiting for review."])
+
+        var run = try #require(executions[0]["primary_run"] as? [String: Any])
+        run["state"] = "failed"
+        executions[0]["primary_run"] = run
+        executions[0]["sentence"] = "Implement exited with status 1."
+        frame["works"] = executions
+        running[laptop]?.state = try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: frame))
+        let failed = AtlasTreeProjection(works: works, machines: running)
+        #expect(changes(idle, failed).map(\.sentence) == ["Implement exited with status 1."])
+
+        run["state"] = "interrupted"
+        executions[0]["primary_run"] = run
+        executions[0]["status"] = "held"
+        executions[0]["sentence"] = "Held here."
+        frame["works"] = executions
+        running[laptop]?.state = try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: frame))
+        let held = AtlasTreeProjection(works: works, machines: running)
+        #expect(changes(failed, held).isEmpty)
     }
 
     @Test(.timeLimit(.minutes(1)))

@@ -19,7 +19,7 @@ struct AtlasDesktopTests {
             #expect(store.projection.entries(.ready, search: "Delivery").map(\.id) == matches.map(\.id))
             let area = try #require(store.projection.ancestors(of: task.id).first)
             let row = AtlasWorkRow(store: store, entry: task)
-            let sidebar = AtlasSidebarView(store: store, search: {})
+            let sidebar = AtlasSidebarView(store: store)
             let ready = AtlasOutlinerView(store: store, ready: true, filterFocused: $filterFocused)
             let sentence = "Land the checked head?"
             try row.inspect().find(button: "Page").tap()
@@ -37,15 +37,15 @@ struct AtlasDesktopTests {
             try areaPage.inspect().find(button: "Open").tap()
             _ = try areaPage.inspect().find(text: "Reporting here")
             _ = try sidebar.inspect().find(text: "Delivery")
-            #expect(throws: (any Error).self) { try sidebar.inspect().find(text: "Studio") }
+            _ = try sidebar.inspect().find(text: "Studio")
 
             try row.inspect().find(button: "Open").tap()
             #expect(store.selectedOpenWork == task.id)
-            #expect(store.projection.openEntries(store.openWork).map(\.depth) == [0, 1])
+            #expect(store.sidebarEntries.map(\.depth) == [0, 1, 2, 3])
             #expect(store.readyCount == 1)
-            let checkpoint = try #require(store.projection.reportedCheckpoints(for: task.id).first)
-            #expect(checkpoint.cachedAt == nil)
-            _ = try sidebar.inspect().find(text: "Checkpoint")
+            let attention = try #require(store.sidebarEntries.last?.attention)
+            #expect(attention.value == .reply(sentence: "Waiting for review."))
+            #expect(throws: (any Error).self) { try sidebar.inspect().find(text: "Checkpoint") }
             _ = try ready.inspect().find(text: sentence)
             try await awaitAtlasChange { store.canSetOpen(task.id) && store.projection.states[task.id]?.contains { $0.value.watching } == true }
             try taskPage.inspect().find(button: "Hand back").tap()
@@ -69,7 +69,7 @@ struct AtlasDesktopTests {
     @Test(.timeLimit(.minutes(1)))
     func readyCanvasKeepsWireSentencesAndProviderReports() async throws {
         try await withFixture { store, fixture in
-            let sidebar = AtlasSidebarView(store: store, search: {})
+            let sidebar = AtlasSidebarView(store: store)
             _ = try sidebar.inspect().find(text: "1")
             try sidebar.inspect().find(button: "Ready").tap()
             #expect(store.canvas == .ready)
@@ -138,8 +138,13 @@ struct AtlasDesktopTests {
                 try await awaitAtlasChange { store.canBind(session) }
                 #expect(try !page.inspect().find(button: "Bind to Work…").isDisabled())
                 try await store.bind(session, to: task)
-                try await awaitAtlasChange { store.projection.session(session) == nil }
+                try await awaitAtlasChange { store.projection.workID(for: session) == task }
                 #expect(store.canvas == .page(.work(task)))
+                #expect(!store.canBind(session))
+                store.step(.back)
+                #expect(store.canvas == .page(session))
+                #expect(throws: (any Error).self) { try page.inspect().find(button: "Bind to Work…") }
+                store.step(.forward)
                 let taskPage = AtlasWorkDetailView(store: store, selection: .work(task))
                 _ = try taskPage.inspect().find(text: "Explore the fixture")
 
@@ -304,11 +309,19 @@ struct AtlasDesktopTests {
             let workspace = try #require(first.workspaceId)
             let workspaceSelection = AtlasSelection.workspace(machineId: address.machine, id: workspace)
             #expect(store.projection.liveSessions(for: workspaceSelection) == [address])
-            let strip = AtlasTerminalStrip(presence: first.status, viewers: first.viewers, machine: "Laptop", open: { _ in })
-            _ = try strip.inspect().find(text: "Sized by desktop-view-8 · 1 view")
-            _ = try strip.inspect().find(text: "Available")
+            let strip = AtlasTerminalStrip(presence: first.status, viewers: first.viewers,
+                machine: nil, layout: .constant(.both), open: { _ in })
+            let options = try strip.inspect().find(ViewType.Menu.self)
+            _ = try options.find(text: "Sized by desktop-view-8 · 1 view")
+            _ = try options.find(text: "Page + Terminal")
+            #expect(throws: (any Error).self) { try strip.inspect().find(text: "Available") }
+            let transient = ServerError(code: "unavailable", message: "Attachment is temporarily unavailable", data: .null)
+            await fixture.failAttachments([transient])
             let attachment = try #require(try await store.attachment(for: address))
             #expect(attachment.argv.first == "/bin/sh")
+            #expect(store.notices.current == nil)
+            await fixture.failAttachments([transient, transient])
+            await #expect(throws: transient) { _ = try await store.attachment(for: address) }
 
             try await store.openViewer(.ghostty, for: address)
             try await store.openViewer(.rex, for: address)
@@ -316,8 +329,9 @@ struct AtlasDesktopTests {
             #expect(launches.map(\.viewer) == [.ghostty, .rex])
             #expect(launches.allSatisfy { $0.session == address.id && $0.machine == address.machine })
             let updated = try #require(try await stream.next())
-            _ = try AtlasTerminalStrip(presence: updated.status, viewers: updated.viewers, machine: "Laptop", open: { _ in })
-                .inspect().find(text: "Sized by desktop-view-8 · 3 views")
+            let updatedStrip = AtlasTerminalStrip(presence: updated.status, viewers: updated.viewers,
+                machine: nil, layout: .constant(.both), open: { _ in })
+            _ = try updatedStrip.inspect().find(ViewType.Menu.self).find(text: "Sized by desktop-view-8 · 3 views")
             await fixture.disconnect(address.machine)
             try await awaitAtlasChange { !store.isLive(address.machine) }
             #expect(store.projection.liveSessions(for: .work(work)).count == 1)

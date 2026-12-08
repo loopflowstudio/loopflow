@@ -19,7 +19,7 @@ struct ChatLiveTailRow: View {
                 .overlay(alignment: .topLeading) {
                     Text(verbatim: visible).accessibilityHidden(true)
                 }
-                .font(Typography.mono)
+                .codeFont()
         }
         .foregroundStyle(palette.textSecondary)
         .frame(maxWidth: .infinity, alignment: .leading)

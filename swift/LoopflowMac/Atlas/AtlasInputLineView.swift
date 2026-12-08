@@ -14,6 +14,10 @@ final class AtlasComposer {
     private(set) var savedSteer: SteerReceipt?
     private var steerMachine: String?
     private var retracting = false
+    private var heldReply: (text: String, target: AtlasInputTarget)?
+    @ObservationIgnored private var draftWriter: (@MainActor (String) async -> Void)?
+    @ObservationIgnored private var scheduledDraft: Task<Void, Never>?
+    @ObservationIgnored private var savingDraft: Task<Void, Never>?
 
     var receipt: ReplySend.Receipt? { send.receipt }
     var busy: Bool { send.isSending || retracting }
@@ -27,19 +31,46 @@ final class AtlasComposer {
     func edit(_ value: String, to target: AtlasInputTarget) {
         if draftTarget == nil { draftTarget = target }
         draft = value
-        if value.isEmpty { draftTarget = nil }
+        if value.isEmpty { clear() }
+        else { syncStagedDraft(value) }
     }
 
     func clear() {
-        draft = ""
-        draftTarget = nil
+        syncStagedDraft("")
+        draftWriter = nil
+        draft = heldReply?.text ?? ""
+        draftTarget = heldReply?.target
+        heldReply = nil
+    }
+
+    func stage(_ text: String, to target: AtlasInputTarget, write: (@MainActor (String) async -> Void)?) throws {
+        let replacesReply: Bool = if case .checkpoint = draftTarget { true } else { false }
+        let staged = replacesReply || !hasDraft ? text : draft + "\n\n" + text
+        guard staged.utf8.count <= AtlasDrop.textLimit else { throw AtlasDrop.Failure.tooLarge }
+        if replacesReply, let draftTarget { heldReply = (draft, draftTarget) }
+        if replacesReply || draftTarget == nil { draftTarget = target }
+        draftWriter = draftWriter ?? write
+        draft = staged
+        syncStagedDraft(staged, delay: .zero)
+    }
+
+    private func syncStagedDraft(_ text: String, delay: Duration = .milliseconds(250)) {
+        guard let draftWriter else { return }
+        scheduledDraft?.cancel()
+        scheduledDraft = Task { [weak self] in
+            do { try await Task.sleep(for: delay) } catch { return }
+            await self?.savingDraft?.value
+            guard !Task.isCancelled, let self else { return }
+            let write = Task { await draftWriter(text) }
+            self.savingDraft = write
+            await write.value
+        }
     }
 
     func submit(to store: AtlasStore, afterTurn: AtlasInputTarget? = nil) async {
         guard !busy, let draftTarget, hasDraft else { return }
         let target = afterTurn ?? draftTarget
         let text = draft
-        clear()
         let restore = await send.send(text, notices: store.notices) { requestID in
             switch target {
             case .checkpoint(let work, _, let stop):
@@ -55,7 +86,13 @@ final class AtlasComposer {
                 return .saved(saved)
             }
         }
-        if restore { edit(text, to: draftTarget) }
+        // Keep a newer drop if it arrived while this draft was being sent.
+        if !restore, self.draftTarget == draftTarget {
+            if draft == text { clear() }
+            else if draft.hasPrefix(text + "\n\n") { edit(String(draft.dropFirst(text.count + 2)), to: draftTarget) }
+        } else if !restore, heldReply?.target == draftTarget, heldReply?.text == text {
+            heldReply = nil
+        }
     }
 
     func trackSteer(_ id: String, from store: AtlasStore) async {
@@ -89,6 +126,7 @@ struct AtlasInputLineView: View {
     var workspaceSession: (AtlasTreeProjection.SessionAddress, String)? = nil
 
     @Environment(\.palette) private var palette
+    @FocusState private var composerFocused: Bool
     @State private var steerOverride: AtlasInputTarget?
     @State private var preview: SteerReaders?
     @State private var previewedTarget: SteerTarget?
@@ -150,6 +188,14 @@ struct AtlasInputLineView: View {
                 .padding(.vertical, Spacing.sm)
             }
             .background(palette.surface)
+            .onChange(of: store.navigationGeneration, initial: true) { _, _ in
+                if store.canvas.selection == selection, store.restoringVisit.focus == .composer {
+                    composerFocused = true
+                }
+            }
+            .onChange(of: composerFocused) { _, focused in
+                if focused { store.noteFocus(.composer, on: .page(selection)) }
+            }
             .task(id: previewScope) {
                 previewedTarget = nil
                 preview = nil
@@ -250,8 +296,10 @@ struct AtlasInputLineView: View {
                             .foregroundStyle(value.wrappedValue == option.value ? palette.accentInk : palette.text)
                     }
                     .buttonStyle(LoopflowButtonStyle())
-                    if index < 2 {
-                        button.keyboardShortcut(index == 0 ? "1" : "2", modifiers: [])
+                    if index == 0 {
+                        button.keyboardShortcut("1", modifiers: []).focused($composerFocused)
+                    } else if index == 1 {
+                        button.keyboardShortcut("2", modifiers: [])
                     } else {
                         button
                     }
@@ -262,6 +310,7 @@ struct AtlasInputLineView: View {
             let prompt = actionLabel(target) == "Answer" ? "Write an answer…" : "Write a Steer…"
             TextField(actionLabel(target), text: value, prompt: Text(prompt))
                 .textFieldStyle(.roundedBorder)
+                .focused($composerFocused)
                 .onSubmit { if canSend(target) { Task { await composer.submit(to: store) } } }
         }
     }

@@ -6,23 +6,29 @@ import Loopflow
 /// Machine and enough sibling Work to exercise the cached first paint.
 actor AtlasFixtureTransport: AtlasTransport {
     private let list: WorkList
+    private let listIncludingEnded: WorkList
     private let works: [WorkId: Work]
     private let fixtureDetail: WorkDetail
     private let routingSeed: ConfigExplain
     private let fixtureUsage: UsageReport
     private var routeChanges: [WorkId: [String: ConfigValue]] = [:]
-    private let localMachine: String
+    private let localMachineId: String
     private var runs: [String: [RunId: Run]]
     private var sessions: [String: [String: Session]]
     private var readings: [String: MachineReport]
     private var stateReadings: [String: MachineReadingValue<MachineState>] = [:]
     private var feeds: [UUID: AsyncThrowingStream<Reading<[MachineReading<MachineState>]>, any Error>.Continuation] = [:]
     private var openWrite: (@Sendable (WorkId, Bool, String) async throws -> WorkExecution)?
+    private var triageWrite: (@Sendable (String, WorkId) throws -> Void)?
+    private(set) var triageWrites: [(action: String, work: WorkId)] = []
+    private let draftUpdates = AsyncStream.makeStream(of: (session: String, text: String).self)
     private var sessionFeeds: [String: [String: [UUID: AsyncThrowingStream<Session, any Error>.Continuation]]] = [:]
+    private var attachmentFailures: [ServerError] = []
     private var steers: [String: Steer] = [:]
     private var steerFeeds: [String: [UUID: AsyncThrowingStream<Steer, any Error>.Continuation]] = [:]
     private(set) var viewerLaunches: [(viewer: AtlasTerminalViewer, session: String, machine: String)] = []
     private(set) var callCount = 0
+    private(set) var workTreeScopes: [Bool] = []
 
     init() throws {
         let work = try loadFixture("contract_work.json")
@@ -39,7 +45,15 @@ actor AtlasFixtureTransport: AtlasTransport {
         listObject["works"] = nodes
         let workList: WorkList = try Self.decode(listObject)
         list = workList
-        works = Dictionary(uniqueKeysWithValues: workList.works.map { ($0.id, $0) })
+        var ended = task
+        ended["id"] = "00000000-0000-4000-8000-000000000251"
+        ended["short_name"] = "retired-fixture"
+        ended["title"] = "Retired fixture"
+        ended["ended"] = ["at": 1_796_000_000, "reason": "completed"]
+        listObject["works"] = nodes + [ended]
+        let archived: WorkList = try Self.decode(listObject)
+        listIncludingEnded = archived
+        works = Dictionary(uniqueKeysWithValues: archived.works.map { ($0.id, $0) })
         let detail: [String: Any] = try Self.cast(work["detail"])
         fixtureDetail = try Self.decode(detail)
         routingSeed = try Self.decode(loadFixture("contract_config_explain.json"))
@@ -148,7 +162,7 @@ actor AtlasFixtureTransport: AtlasTransport {
             laptopId: Dictionary(uniqueKeysWithValues: laptopSessions.map { ($0.status.id, $0) }),
             secondId: ["session_atlas_fixture": try Self.decode(studioSession), companionId: try Self.decode(companion)],
         ]
-        localMachine = laptopId
+        localMachineId = laptopId
         readings = [
             laptopId: .init(label: laptopReading.label, state: laptop),
             secondId: .init(label: secondLabel, state: studio),
@@ -160,19 +174,42 @@ actor AtlasFixtureTransport: AtlasTransport {
         .init(work: list, machines: readings)
     }
 
-    func observeWorkTree() -> AsyncThrowingStream<Reading<WorkList>, any Error> {
+    func observeWorkTree(includeEnded: Bool) -> AsyncThrowingStream<Reading<WorkList>, any Error> {
         callCount += 1
-        return AsyncThrowingStream { $0.yield(.available(list)) }
+        workTreeScopes.append(includeEnded)
+        return AsyncThrowingStream { $0.yield(.available(includeEnded ? listIncludingEnded : list)) }
     }
+
+    func localMachine() -> String { localMachineId }
 
     func handleOpenWrites(_ write: @escaping @Sendable (WorkId, Bool, String) async throws -> WorkExecution) {
         openWrite = write
     }
 
+    func handleTriageWrites(_ write: @escaping @Sendable (String, WorkId) throws -> Void) {
+        triageWrite = write
+    }
+
+    func pauseWork(_ work: WorkId) throws { try recordTriage("pause", work) }
+    func completeWork(_ work: WorkId) throws { try recordTriage("complete", work) }
+    func reopenWork(_ work: WorkId) throws { try recordTriage("reopen", work) }
+
+    private func recordTriage(_ action: String, _ work: WorkId) throws {
+        try triageWrite?(action, work)
+        triageWrites.append((action, work))
+    }
+
+    func stageSessionDraft(session: String, work: WorkId, machine: String, seat: ContinuitySeat, text: String) throws {
+        guard let target = sessions[machine]?[session], target.workId == work else { throw FixtureError.missingWork }
+        draftUpdates.continuation.yield((session, text))
+    }
+
+    func observeDraftUpdates() -> AsyncStream<(session: String, text: String)> { draftUpdates.stream }
+
     func setWorkOpen(_ work: WorkId, open: Bool, requestID: String) async throws -> WorkExecution {
         callCount += 1
         if let openWrite { return try await openWrite(work, open, requestID) }
-        let machine = watchingMachine(for: work) ?? localMachine
+        let machine = watchingMachine(for: work) ?? localMachineId
         guard isAvailable(machine), let state = readings[machine]?.state else { throw FixtureError.offline }
         guard works[work] != nil else { throw FixtureError.missingWork }
         var body = try Self.fields(state)
@@ -361,7 +398,7 @@ extension AtlasFixtureTransport {
             readings[id]?.state?.works.contains { row in
                 row.workId == work && row.checkpoints.contains { $0.runStepId == request.runStepId }
             } == true
-        } ?? localMachine
+        } ?? localMachineId
         guard isAvailable(machine), let state = readings[machine]?.state else { throw FixtureError.offline }
         guard let index = state.works.firstIndex(where: { row in
             row.workId == work && row.checkpoints.contains { $0.runStepId == request.runStepId && $0.generation == request.generation }
@@ -532,11 +569,14 @@ extension AtlasFixtureTransport {
 
     func attachment(for session: String, on machine: String) throws -> AtlasTerminalAttachment? {
         callCount += 1
+        if !attachmentFailures.isEmpty { throw attachmentFailures.removeFirst() }
         guard isAvailable(machine) else { throw FixtureError.offline }
         guard sessions[machine]?[session] != nil else { return nil }
         return AtlasTerminalAttachment(workingDirectory: FileManager.default.temporaryDirectory.path,
             executable: "/bin/sh", arguments: ["-c", "printf 'Atlas fixture terminal\\r\\n'; exec /bin/cat"])
     }
+
+    func failAttachments(_ failures: [ServerError]) { attachmentFailures = failures }
 
     func openViewer(_ viewer: AtlasTerminalViewer, session: String, on machine: String) throws {
         callCount += 1

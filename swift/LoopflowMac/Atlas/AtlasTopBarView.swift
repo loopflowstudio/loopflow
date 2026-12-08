@@ -47,13 +47,19 @@ struct AtlasTopBarView: View {
                     count(waiting, "waiting").foregroundStyle(palette.warning)
                 }
                 .help("\(AtlasAction.needsMe.title) (\(AtlasAction.needsMe.key.display))")
+                dot
             }
-            if moving > 0 { count(moving, "moving").foregroundStyle(palette.textSecondary) }
+            if moving > 0 {
+                count(moving, "moving").foregroundStyle(palette.textSecondary)
+                dot
+            }
             Text(machineLabel).foregroundStyle(palette.textTertiary)
         }
         .lineLimit(1)
         .accessibilityIdentifier("atlas-telemetry")
     }
+
+    private var dot: some View { Text("·").foregroundStyle(palette.textTertiary) }
 
     private func count(_ number: Int, _ word: String) -> some View {
         HStack(spacing: Spacing.xxs) {

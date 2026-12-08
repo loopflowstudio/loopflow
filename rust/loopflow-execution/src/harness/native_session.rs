@@ -188,7 +188,7 @@ pub fn resume_config(
                 if steers.is_empty() {
                     String::new()
                 } else {
-                    crate::steer::render_complete(&steers)
+                    crate::steer::render_complete(&steers, 0)
                 }
             }
             LaunchKind::Batch | LaunchKind::Worker => String::new(),

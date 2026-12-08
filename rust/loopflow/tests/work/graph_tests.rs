@@ -2229,8 +2229,9 @@ fn install_review_primary(home: &Path, checkout: &Path, task: &support::Register
         .lock()
         .unwrap()
         .execute(
-            "UPDATE agent_sessions SET agent_exit_code=0,agent_ended_at=1 WHERE id=?1",
-            [&session],
+            "UPDATE agent_sessions SET agent_process_id=?2,agent_started_at=1,
+                    agent_exit_code=0,agent_ended_at=2 WHERE id=?1",
+            rusqlite::params![session, loopflow_model::id::AgentProcessId::new()],
         )
         .unwrap();
     thread

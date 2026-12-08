@@ -12,6 +12,14 @@ public struct ContinuitySeat: Codable, Equatable, Sendable {
         self.device = device
     }
 
+    @MainActor public static func installation(device: String) -> Self {
+        let key = "session-continuity-seat-\(device)"
+        let defaults = UserDefaults.standard
+        let id = defaults.string(forKey: key) ?? UUID().uuidString
+        defaults.set(id, forKey: key)
+        return Self(id: id, device: device)
+    }
+
     public init(from decoder: Decoder) throws {
         let fields = try decoder.contractFields(CodingKeys.self)
         id = try fields.decode(String.self, forKey: .id)

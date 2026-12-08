@@ -895,6 +895,8 @@ impl Start {
                     | Read::RunGet { .. }
                     | Read::SessionTranscript { .. }
                     | Read::SessionTranscriptChunk { .. }
+                    | Read::SessionTurnDiffs { .. }
+                    | Read::WorkProof { .. }
                     | Read::SessionContinuity { .. }
                     | Read::SessionLiveTail { .. }
                     | Read::SteerGet { .. }
@@ -5877,6 +5879,11 @@ mod tests {
 
         let home = tempfile::tempdir().unwrap();
         let home_path = home.path().to_path_buf();
+        let logs = home_path.join("logs");
+        std::fs::create_dir_all(&logs).unwrap();
+        // Keep a file open under `home` (matching a detached server's log) so Linux
+        // cannot rely on `IN_DELETE_SELF` firing before the descriptor closes.
+        let _open_log = std::fs::File::create(logs.join("server.log")).unwrap();
         let initial = home_identity(&home_path);
         let slots = Arc::new(Semaphore::new(MAX_CONNECTIONS));
         let _connected_client = slots.clone().try_acquire_owned().unwrap();

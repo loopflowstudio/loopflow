@@ -53,14 +53,16 @@ public struct ChatTurn: Equatable, Sendable {
     public let state: State
     public let items: [ChatItem]
     public let startedAt: String?
+    public let provenance: TranscriptTurnProvenance?
 
     public init(key: ChatItemKey?, conversation: ChatConversation, state: State, items: [ChatItem],
-                startedAt: String? = nil) {
+                startedAt: String? = nil, provenance: TranscriptTurnProvenance? = nil) {
         self.key = key
         self.conversation = conversation
         self.state = state
         self.items = items
         self.startedAt = startedAt
+        self.provenance = provenance
     }
 }
 

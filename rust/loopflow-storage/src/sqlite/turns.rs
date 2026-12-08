@@ -164,6 +164,19 @@ fn conflict(what: &str, session: &str, turn: &str) -> StoreError {
     ))
 }
 
+fn write_reading_in(
+    tx: &Transaction<'_>,
+    id: i64,
+    turn: &str,
+    at: i64,
+    reading: &Value,
+) -> StoreResult<bool> {
+    let usage = crate::session_record::resolve_usage(reading, None, at).ok_or_else(|| {
+        StoreError::InvalidData(format!("unreadable usage reading for turn {turn}"))
+    })?;
+    write_usage_in(tx, id, &usage, reading["provider"].as_str())
+}
+
 /// Write changed usage from a later turn end, or fill a missing request peak
 /// when the same usage is read again. Returns whether it wrote.
 fn write_usage_in(
@@ -238,23 +251,12 @@ fn write_usage_in(
     Ok(true)
 }
 
-/// Write a completion `detail` observed at `at` onto the turn `id`. A turn
-/// keeps its first end; another with a different status is a conflict.
-fn write_completion_in(tx: &Transaction<'_>, id: i64, at: i64, detail: &Value) -> StoreResult<()> {
-    let status = detail["status"].as_str();
-    let kept: Option<(Option<String>, String, String)> = tx
-        .query_row(
-            "SELECT status,session_id,provider_turn FROM turns WHERE id=?1 AND ended_at IS NOT NULL",
-            [id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )
-        .optional()?;
-    if let Some((kept, session, turn)) = kept {
-        if kept.as_deref() == status {
-            return Ok(());
-        }
-        return Err(conflict("completion", &session, &turn));
-    }
+fn write_first_completion_in(
+    tx: &Transaction<'_>,
+    id: i64,
+    at: i64,
+    detail: &Value,
+) -> StoreResult<()> {
     let context: Option<TurnContext> = match detail.get("context") {
         Some(context) if !context.is_null() => Some(serde_json::from_value(context.clone())?),
         _ => None,
@@ -265,11 +267,11 @@ fn write_completion_in(tx: &Transaction<'_>, id: i64, at: i64, detail: &Value) -
         "UPDATE turns SET ended_at=?2,status=?3,duration_ms=?4,error=?5,first_request_tokens=?6,
             peak_request_tokens=?7,tool_results=?8,tool_output_tokens=?9,compactions=?10,
             compaction_tokens=?11
-         WHERE id=?1",
+         WHERE id=?1 AND ended_at IS NULL",
         params![
             id,
             at,
-            status,
+            detail["status"].as_str(),
             detail["duration_ms"].as_i64(),
             error,
             context.as_ref().and_then(|c| count(c.first_request_tokens)),
@@ -281,6 +283,84 @@ fn write_completion_in(tx: &Transaction<'_>, id: i64, at: i64, detail: &Value) -
         ],
     )?;
     Ok(())
+}
+
+fn write_final_message_in(tx: &Transaction<'_>, id: i64, message: &str) -> StoreResult<()> {
+    tx.execute(
+        "UPDATE turns SET final_message=?2 WHERE id=?1 AND final_message IS NOT ?2",
+        params![id, message],
+    )?;
+    Ok(())
+}
+
+/// Facts from one transcript turn. Only a provider exit can supply an
+/// observation time for a turn whose transcript leaves it open.
+#[derive(Debug)]
+pub struct TranscriptTurn<'a> {
+    pub id: &'a str,
+    pub started_at: Option<i64>,
+    pub observed_at: i64,
+    pub usage: Option<&'a Value>,
+    pub completion: Option<&'a Value>,
+    pub final_message: Option<&'a str>,
+}
+
+/// Fill missing attribution for transcript turns in the given rowid range.
+/// An explicit bind takes effect at the turn's start. Old rows may only
+/// have a usage or completion timestamp.
+fn stamp_transcript_origins(tx: &Transaction<'_>, first: i64, last: i64) -> StoreResult<()> {
+    tx.execute(
+        "WITH owners AS (
+            SELECT t.id,s.repo,s.skill,
+                CASE WHEN s.bound_at IS NULL OR COALESCE(t.started_at,t.usage_at,t.ended_at)>=s.bound_at
+                     THEN s.task_id END AS task_id,
+                CASE WHEN s.bound_at IS NULL OR COALESCE(t.started_at,t.usage_at,t.ended_at)>=s.bound_at
+                     THEN s.wave_id END AS wave_id
+            FROM turns t CROSS JOIN store.agent_sessions s ON s.id=t.session_id
+            WHERE t.id BETWEEN ?1 AND ?2 AND t.captured_event IS NULL AND t.lf_process_id IS NULL
+         )
+         UPDATE turns AS t SET
+             repository=COALESCE(t.repository,o.repo),
+             skill=COALESCE(t.skill,o.skill),
+             task_id=COALESCE(t.task_id,o.task_id),
+             wave_id=COALESCE(t.wave_id,o.wave_id),
+             project_id=COALESCE(t.project_id,k.project_id)
+         FROM owners o LEFT JOIN store.tasks k ON k.id=o.task_id
+         WHERE t.id=o.id AND (
+             (t.repository IS NULL AND o.repo IS NOT NULL)
+             OR (t.skill IS NULL AND o.skill IS NOT NULL)
+             OR (t.task_id IS NULL AND o.task_id IS NOT NULL)
+             OR (t.wave_id IS NULL AND o.wave_id IS NOT NULL)
+             OR (t.project_id IS NULL AND k.project_id IS NOT NULL))",
+        params![first, last],
+    )?;
+    Ok(())
+}
+
+/// Keep the legacy fill in short transactions on the history writer.
+pub(super) fn backfill_transcript_origins(
+    history: &crate::history::HistoryFile,
+) -> StoreResult<()> {
+    let mut after = 0;
+    loop {
+        let last = history
+            .write("transcript turn attribution", |tx| {
+                let last: Option<i64> = tx.query_row(
+                    "SELECT MAX(id) FROM (SELECT id FROM turns WHERE id>?1 ORDER BY id LIMIT ?2)",
+                    params![after, CONVERT_BATCH],
+                    |row| row.get(0),
+                )?;
+                if let Some(last) = last {
+                    stamp_transcript_origins(tx, after + 1, last)?;
+                }
+                Ok(last)
+            })
+            .ok_or_else(|| StoreError::InvalidData("history.db is unavailable".into()))?;
+        let Some(last) = last else {
+            return Ok(());
+        };
+        after = last;
+    }
 }
 
 impl SqliteStore {
@@ -296,6 +376,35 @@ impl SqliteStore {
             turn_columns("t")
         ))?;
         query.query_row([input], read_turn).optional()?.transpose()
+    }
+
+    /// Record a transcript turn atomically, keeping any captured origin and
+    /// first completion.
+    pub fn record_transcript_turn(
+        &self,
+        session: &str,
+        thread: &AgentSessionId,
+        turn: TranscriptTurn<'_>,
+    ) {
+        self.write_history("transcript turn", |tx| {
+            let id = ensure_turn(tx, session, thread, turn.id)?;
+            if let Some(started) = turn.started_at {
+                tx.execute(
+                    "UPDATE turns SET started_at=?2 WHERE id=?1 AND started_at IS NULL",
+                    params![id, started],
+                )?;
+            }
+            if let Some(message) = turn.final_message {
+                write_final_message_in(tx, id, message)?;
+            }
+            if let Some(reading) = turn.usage {
+                write_reading_in(tx, id, turn.id, turn.observed_at, reading)?;
+            }
+            if let Some(completion) = turn.completion {
+                write_first_completion_in(tx, id, turn.observed_at, completion)?;
+            }
+            stamp_transcript_origins(tx, id, id)
+        });
     }
 
     /// Record that `turn` of `thread` started at `at`.
@@ -395,13 +504,9 @@ impl SqliteStore {
         at: i64,
         reading: &Value,
     ) -> bool {
-        let usage = crate::session_record::resolve_usage(reading, None, at);
         self.write_history("turn usage", |tx| {
-            let usage = usage.as_ref().ok_or_else(|| {
-                StoreError::InvalidData(format!("unreadable usage reading for turn {turn}"))
-            })?;
             let id = ensure_turn(tx, session, thread, turn)?;
-            write_usage_in(tx, id, usage, reading["provider"].as_str())
+            write_reading_in(tx, id, turn, at, reading)
         })
         .unwrap_or(false)
     }
@@ -418,7 +523,18 @@ impl SqliteStore {
     ) {
         self.write_history("turn completion", |tx| {
             let id = ensure_turn(tx, session, thread, turn)?;
-            write_completion_in(tx, id, at, detail)
+            let kept: Option<Option<String>> = tx
+                .query_row(
+                    "SELECT status FROM turns WHERE id=?1 AND ended_at IS NOT NULL",
+                    [id],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            match kept {
+                None => write_first_completion_in(tx, id, at, detail),
+                Some(status) if status.as_deref() == detail["status"].as_str() => Ok(()),
+                Some(_) => Err(conflict("completion", session, turn)),
+            }
         });
     }
 
@@ -433,11 +549,7 @@ impl SqliteStore {
     ) {
         self.write_history("turn final message", |tx| {
             let id = ensure_turn(tx, session, thread, turn)?;
-            tx.execute(
-                "UPDATE turns SET final_message=?2 WHERE id=?1 AND final_message IS NOT ?2",
-                params![id, message],
-            )?;
-            Ok(())
+            write_final_message_in(tx, id, message)
         });
     }
 
@@ -652,7 +764,7 @@ fn convert_thread(
                 write_usage_in(tx, id, usage, provider.as_deref())?;
             }
             if let (false, Some(row)) = (kept.1, completed) {
-                write_completion_in(tx, id, row.observed_at, &row.payload)?;
+                write_first_completion_in(tx, id, row.observed_at, &row.payload)?;
             }
             Ok(())
         });
@@ -777,8 +889,12 @@ fn dispatch_grouping(
 
 #[cfg(test)]
 mod tests {
+    use rusqlite::params;
     use serde_json::json;
 
+    use super::TranscriptTurn;
+    use crate::session::WorkSource::{Bound, Checkout, Declared};
+    use crate::sqlite::sessions::HistorySelection;
     use crate::sqlite::SqliteStore;
 
     fn store() -> (tempfile::TempDir, SqliteStore) {
@@ -786,6 +902,190 @@ mod tests {
         let store = crate::test_fixture::open(&home.path().join("loopflow.db")).unwrap();
         store.test_session("conversation", &crate::session_record::new_artifact_key());
         (home, store)
+    }
+
+    #[test]
+    fn transcript_attribution_respects_task_launches_and_prospective_binds() {
+        let (_home, store, task_id) = crate::test_fixture::store_with_task();
+        let task = store.task(&task_id).unwrap().unwrap();
+        let thread = "thread".into();
+        let reading =
+            json!({"provider":"claude","final":true,"usage":{"input_tokens":3,"output_tokens":4}});
+        let complete = json!({"status":"completed"});
+        let repo = store.work_history_scope("/repo", None).unwrap();
+        let work = store
+            .work_history_scope("/repo", Some(task.id.as_str()))
+            .unwrap();
+        let record = |session: &str, id, started_at| {
+            store.record_transcript_turn(
+                session,
+                &thread,
+                TranscriptTurn {
+                    id,
+                    started_at: Some(started_at),
+                    observed_at: started_at + 2,
+                    usage: Some(&reading),
+                    completion: Some(&complete),
+                    final_message: None,
+                },
+            );
+        };
+        let task_wave = task.wave_id.as_ref();
+        let task_owner = Some(&task.id);
+        for (source, session_task, wave, bound_at, turns) in [
+            (
+                Some(Declared),
+                task_owner,
+                task_wave,
+                None,
+                &[("declared", 100)][..],
+            ),
+            (
+                Some(Checkout),
+                task_owner,
+                task_wave,
+                None,
+                &[("checkout", 100)][..],
+            ),
+            (
+                Some(Bound),
+                task_owner,
+                task_wave,
+                Some(101),
+                &[("before", 100), ("at", 101)][..],
+            ),
+            (None, None, task_wave, None, &[("wave", 100)][..]),
+            (None, None, None, None, &[("repo", 100)][..]),
+        ] {
+            let mut session =
+                crate::test_fixture::conversation(None, session_task.cloned(), wave.cloned());
+            session.repo = Some("/repo".into());
+            session.work_source = source;
+            session.bound_at = bound_at;
+            let session = store.create_session_prepared(session, None).unwrap();
+            for &(id, started_at) in turns {
+                record(&session.id, id, started_at);
+                let row = store
+                    .session_turns(&session.id)
+                    .unwrap()
+                    .into_iter()
+                    .find(|row| row.turn == id)
+                    .unwrap();
+                let belongs = bound_at.is_none_or(|at| started_at >= at);
+                assert_eq!(row.repository.as_deref(), Some("/repo"));
+                assert_eq!(row.skill.as_deref(), Some("implement"));
+                assert_eq!(
+                    row.task_id.as_deref(),
+                    session_task.filter(|_| belongs).map(|id| id.as_str())
+                );
+                assert_eq!(
+                    row.wave_id.as_deref(),
+                    wave.filter(|_| belongs).map(|id| id.as_str())
+                );
+                assert_eq!(
+                    row.project_id.as_deref(),
+                    task.project_id
+                        .as_ref()
+                        .filter(|_| belongs && session_task.is_some())
+                        .map(|id| id.as_str())
+                );
+            }
+        }
+
+        let list = |selection| {
+            let pending = store
+                .pending_inputs(None, None, None, None, (100, false, None), selection)
+                .unwrap();
+            let mut turns: Vec<_> = pending
+                .inputs
+                .iter()
+                .flat_map(|input| store.read_history_input(&pending, input).unwrap().turns)
+                .map(|turn| turn.turn)
+                .collect();
+            turns.sort();
+            turns
+        };
+        assert_eq!(
+            list(HistorySelection::LocalWork(&work)),
+            ["at", "checkout", "declared"]
+        );
+        assert_eq!(
+            list(HistorySelection::LocalWork(&repo)),
+            ["at", "before", "checkout", "declared", "repo", "wave"]
+        );
+    }
+
+    #[test]
+    fn legacy_transcript_usage_survives_scoped_reads_prune_and_rollups() {
+        let (_home, store, task_id) = crate::test_fixture::store_with_task();
+        let mut session = crate::test_fixture::conversation(None, Some(task_id.clone()), None);
+        session.repo = Some("/repo".into());
+        let session = store.create_session_prepared(session, None).unwrap();
+        let thread = "thread".into();
+        assert!(store.record_turn_usage(
+            &session.id,
+            &thread,
+            "legacy",
+            103,
+            &json!({"provider":"claude","final":true,"usage":{"input_tokens":3,"output_tokens":4}}),
+        ));
+        crate::test_fixture::record_captured_start(&store, &session.id, "captured");
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE agent_sessions SET agent_started_at=101 WHERE id=?1",
+                params![session.id],
+            )
+            .unwrap();
+        let path = store.path().unwrap();
+        super::super::retention::prune(&path, &[], 110).unwrap();
+        let cursor = store.export_cursor().unwrap().history;
+        super::super::retention::prune(&path, &[], 110).unwrap();
+        assert_eq!(store.export_cursor().unwrap().history, cursor);
+
+        let read = |task, window| {
+            let pending = store
+                .pending_inputs(None, None, task, None, window, HistorySelection::Local)
+                .unwrap();
+            pending
+                .inputs
+                .iter()
+                .flat_map(|input| store.read_history_input(&pending, input).unwrap().turns)
+                .collect::<Vec<_>>()
+        };
+        let turns = read(Some(task_id.as_str()), (100, false, None));
+        assert_eq!(turns.len(), 2);
+        let legacy = turns.iter().find(|turn| turn.turn == "legacy").unwrap();
+        assert_eq!(legacy.task_id.as_deref(), Some(task_id.as_str()));
+        assert_eq!(legacy.repository.as_deref(), Some("/repo"));
+        assert_eq!(legacy.usage.as_ref().unwrap().usage.output_tokens, Some(4));
+        assert!(turns
+            .iter()
+            .any(|turn| turn.turn == "captured" && turn.captured_event.is_some()));
+        let includes_legacy = |window| read(None, window).iter().any(|turn| turn.turn == "legacy");
+        assert!(includes_legacy((0, false, None)));
+        assert!(includes_legacy((100, false, Some(0))));
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE agent_sessions SET agent_ended_at=104 WHERE id=?1",
+                params![session.id],
+            )
+            .unwrap();
+        assert!(!includes_legacy((100, false, Some(0))));
+        assert!(includes_legacy((104, true, None)));
+
+        store.refresh_local_usage_rollups().unwrap();
+        let output: i64 = store.conn.lock().unwrap().query_row(
+            "SELECT SUM(output_tokens) FROM usage_daily_rollups WHERE work_id=?1 AND day='1970-01-01'",
+            [task_id.as_str()],
+            |row| row.get(0),
+        ).unwrap();
+        assert_eq!(output, 4);
     }
 
     #[test]
@@ -889,27 +1189,37 @@ mod tests {
     fn transcript_reread_fills_a_missing_peak_without_changing_other_usage() {
         let (_home, store) = store();
         let thread = "thread".into();
+        let completion = json!({"status":"completed"});
         let write = |usage| {
-            store.record_turn_usage(
+            let reading = json!({"provider":"agy","final":true,"usage":usage});
+            store.record_transcript_turn(
                 "conversation",
                 &thread,
-                "turn",
-                12,
-                &json!({"provider":"agy","final":true,"usage":usage}),
+                TranscriptTurn {
+                    id: "turn",
+                    started_at: Some(10),
+                    observed_at: 12,
+                    usage: Some(&reading),
+                    completion: Some(&completion),
+                    final_message: None,
+                },
             )
         };
-        assert!(write(json!({"total_input_tokens":15,"output_tokens":5})));
-        assert!(write(
-            json!({"total_input_tokens":15,"output_tokens":5,"peak_input_tokens":8})
-        ));
-        assert!(!write(json!({"total_input_tokens":15,"output_tokens":5})));
+        let without_peak = json!({"total_input_tokens":15,"output_tokens":5});
+        let with_peak =
+            |peak| json!({"total_input_tokens":15,"output_tokens":5,"peak_input_tokens":peak});
+        write(without_peak.clone());
+        assert_eq!(
+            store.session_turns("conversation").unwrap()[0].peak_context(),
+            None
+        );
+        write(with_peak(8));
+        let cursor = store.export_cursor().unwrap().history;
+        write(without_peak);
+        write(with_peak(8));
+        assert_eq!(store.export_cursor().unwrap().history, cursor);
         assert_eq!(store.history.gap(), None);
-        assert!(!write(
-            json!({"total_input_tokens":15,"output_tokens":5,"peak_input_tokens":8})
-        ));
-        assert!(!write(
-            json!({"total_input_tokens":15,"output_tokens":5,"peak_input_tokens":9})
-        ));
+        write(with_peak(9));
         assert!(store.history.gap().is_some());
         let turns = store.session_turns("conversation").unwrap();
         assert_eq!(turns[0].peak_context(), Some(8));

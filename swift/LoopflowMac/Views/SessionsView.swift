@@ -43,9 +43,10 @@ struct ConsoleCommands: Commands {
             action("run")
             if let atlas, let work = atlas.selectedOpenWork {
                 let parent = atlas.openAncestor(of: work)
-                Button(parent == nil ? "Close Work" : "Hand back") { atlas.close(work) }
-                    .keyboardShortcut("w")
-                    .disabled(!atlas.canSetOpen(work))
+                let binding = AtlasAction.close.key
+                Button(parent == nil ? AtlasAction.close.title : "Hand back") { AtlasAction.close.perform(atlas) }
+                    .keyboardShortcut(binding)
+                    .disabled(!AtlasAction.close.enabled(atlas))
             } else if atlas == nil, actions != nil {
                 action("close")
             }
@@ -66,9 +67,9 @@ struct ConsoleCommands: Commands {
             ChatActivityPicker()
             action("chat-activity")
             if atlas == nil {
-                Button("Navigator") { actions?.navigate() }.keyboardShortcut("k")
+                Button("Navigator") { actions?.navigate() }.keyboardShortcut(DesktopKeyBinding.repositoryNavigator)
+                Button("Toggle Sidebar") { actions?.toggleSidebar() }.keyboardShortcut(DesktopKeyBinding.repositorySidebar)
             }
-            Button("Toggle Sidebar") { actions?.toggleSidebar() }.keyboardShortcut("\\")
             Button("Focus Sidebar") { actions?.focusSidebar() }.disabled(actions == nil)
             Button("Focus Terminal") { actions?.focusTerminal?() }.disabled(actions?.focusTerminal == nil)
             action("zoom")
@@ -109,7 +110,7 @@ struct ConsoleCommands: Commands {
                 }
                 .disabled(actions.map { action.available($0.context().with(args: args)) } != true)
                 if let binding {
-                    button.keyboardShortcut(binding.keyEquivalent, modifiers: binding.eventModifiers)
+                    button.keyboardShortcut(binding)
                 } else {
                     button
                 }
@@ -479,6 +480,7 @@ final class SessionsWorkspace {
     private var persistenceLoaded = false
     var isLoadingSavedLayout: Bool { isRestoringIntent || (persistenceQuery != nil && !persistenceLoaded) }
     @ObservationIgnored private var persistenceTask: Task<Void, Never>?
+    let reviewComments = ReviewComments()
     private var taskFiles: TaskFilesStore?
 
     /// The Task's one Files store. It reads by Task through the server, so the
@@ -487,7 +489,7 @@ final class SessionsWorkspace {
                query: RegistryQuery = RegistryQueryLocal.shared) -> TaskFilesStore {
         if let files = taskFiles { return files }
         let files = TaskFilesStore(issue: issue, cwd: cwd, machine: machine, machineLabel: machineLabel,
-                                   localMachineID: localMachineId, query: query)
+                                   localMachineID: localMachineId, query: query, comments: reviewComments)
         files.measurementRepository = measurementRepository
         files.localRepository = retainedStore?.repoPath ?? measurementRepository
         taskFiles = files
@@ -503,6 +505,27 @@ final class SessionsWorkspace {
         let machine: String?
         let label: String?
         let cwd: String
+    }
+
+    func revealFile(_ snapshot: TaskFileSnapshot, line: Int? = nil, at place: FilesPlace,
+                    query: RegistryQuery) async throws {
+        guard snapshot.state != .missing else {
+            throw RegistryQueryError("The file could not be found in the Task’s checkout.")
+        }
+        let files = files(at: place, query: query)
+        await files.reconcileDocument(files.document(snapshot.path), with: snapshot)
+        try Task.checkCancellation()
+        guard files.machine == place.machine, files.cwd == place.cwd else {
+            throw RegistryQueryError("The Task’s checkout moved before the file could open.")
+        }
+        selectFilesPage()
+        let location = (place.machine ?? localMachineId).map {
+            WorkspaceIdentity(machineId: $0, worktree: place.cwd)
+        }
+        guard multiplexer.showBrowser(.files, location: location, focus: false) != nil else {
+            throw RegistryQueryError("The Files pane is unavailable.")
+        }
+        files.openPresentation(.init(path: snapshot.path, lines: line.map { $0...$0 }), reusingSnapshot: true)
     }
 
     /// Place Files from its content: the Task and the checkout it was read in.
@@ -767,6 +790,10 @@ final class SessionsWorkspaceRegistry {
         return keys.filter { workspaces[$0]?.canOpenTerminals == true }
     }
 
+    /// Task conversations load prefetch found never ran. Prefetch leaves them
+    /// closed; selecting the Task or pressing open starts them.
+    private var unopenedConversations: Set<WorkWorkspaceKey> = []
+
     func openWarmConversations(store: SessionsStore) {
         guard !presentationClosed, !quitting else { return }
         sessions = store
@@ -778,11 +805,13 @@ final class SessionsWorkspaceRegistry {
             // A named Session already has a Chat address. Browsing the Work
             // never prepares a viewer for it.
             guard workspace.multiplexer.sessionPane?.sessionId == nil else { continue }
+            // A Task conversation that never ran waits to be selected or opened.
+            guard !unopenedConversations.contains(key) || key == selectedWork else { continue }
             let shown = key == selectedWork || visibleWork.contains(key)
             guard workspace.location != nil || (shown && workspace.owner != nil && !workspace.awaitsStart),
                   workspace.opensConversationAutomatically || key == selectedWork || recentTasks.contains(key)
             else { continue }
-            openings[key] = opening(workspace, key: key, existing: nil, store: store)
+            openings[key] = opening(workspace, key: key, existing: nil, asked: key == selectedWork, store: store)
         }
     }
 
@@ -802,7 +831,8 @@ final class SessionsWorkspaceRegistry {
             workspace.conversationClosed = false
             reconcileWarmth()
         }
-        let opening = opening(workspace, key: key, existing: existing, store: store)
+        unopenedConversations.remove(key)
+        let opening = opening(workspace, key: key, existing: existing, asked: true, store: store)
         openings[key] = opening
         await opening.value
     }
@@ -817,7 +847,7 @@ final class SessionsWorkspaceRegistry {
 
     /// One opening in the preparation slots.
     private func opening(_ workspace: SessionsWorkspace, key: WorkWorkspaceKey, existing: SessionItem?,
-                         store: SessionsStore) -> Task<Void, Never> {
+                         asked: Bool, store: SessionsStore) -> Task<Void, Never> {
         let sessionID = workspace.multiplexer.sessionPane?.sessionId
         return Task { [weak self, weak workspace] in
             guard let self, let workspace else { return }
@@ -829,7 +859,7 @@ final class SessionsWorkspaceRegistry {
                 }
             }
             await workspace.openConversation {
-                try await self.openWarmConversation(in: workspace, id: sessionID, existing: existing, store: store)
+                try await self.openWarmConversation(in: workspace, id: sessionID, existing: existing, asked: asked, store: store)
             }
         }
     }
@@ -837,7 +867,7 @@ final class SessionsWorkspaceRegistry {
     /// Prepare the conversation through the server, which answers it from
     /// wherever the Task runs; its record says where that is.
     private func openWarmConversation(in workspace: SessionsWorkspace, id: String?, existing: SessionItem?,
-                                      store: SessionsStore) async throws {
+                                      asked: Bool, store: SessionsStore) async throws {
         guard let key = workspace.key.legacy, !workspace.isLoadingSavedLayout,
               workspace.multiplexer.sessionPane?.sessionId == id,
               canPrepareConversation(id, existing: existing, in: key) else { return }
@@ -858,6 +888,11 @@ final class SessionsWorkspaceRegistry {
         guard !workspace.conversationClosed, target == id || target == record.id else { return }
         if key.kind == .task, let place = record.workspace?.identity { workspace.location = place }
         try Task.checkCancellation()
+        if key.kind == .task, id == nil, record.agentProcessId == nil, !asked {
+            unopenedConversations.insert(key)
+            return
+        }
+        unopenedConversations.remove(key)
         store.reconcile([record])
         store.adoptPreparation(record)
         // Its Session frame can arrive first; the person may have moved on since.
@@ -1780,7 +1815,7 @@ struct SessionsContentView: View {
             context: { actionContext }, failed: { actionFailed($0) }))
         .background {
             Button("Task actions") { actionTaskID = fileTask?.task.id }
-                .keyboardShortcut("/", modifiers: .command)
+                .keyboardShortcut(DesktopKeyBinding.taskActions)
                 .disabled(fileTask == nil)
                 .hidden().accessibilityHidden(true).frame(width: 0, height: 0)
         }
@@ -1881,7 +1916,7 @@ struct SessionsContentView: View {
                 }.padding(Spacing.sm)
             }
             if terminals, let task, active {
-                missingCheckout
+                missingCheckout(task.task)
                     .task(id: model.linkedTaskPage) {
                         if let request = model.linkedTaskPage,
                            request.taskID == task.task.id, request.repo == store.repoPath.normalizedFilePath {
@@ -1954,35 +1989,22 @@ struct SessionsContentView: View {
     }
 
     @ViewBuilder
-    private var missingCheckout: some View {
-        if let task = fileTask, task.task.reference.workspace?.localExists == false,
-           navigation.preparedTaskWorktrees[task.task.id] == nil {
-            HStack(spacing: Spacing.sm) {
-                if task.task.isCompleted {
-                    Text("Recorded checkout is missing. This Task is \(task.task.lifecycle.label); it cannot be restored.")
-                } else {
-                    Text("Recorded checkout is missing")
-                    Button("Restore checkout") { prepareTaskWorkspace() }.buttonStyle(LoopflowButtonStyle())
+    private func missingCheckout(_ task: RoadmapTask) -> some View {
+        if task.reference.workspace?.localExists == false, navigation.preparedTaskWorktrees[task.id] == nil {
+            if task.isCompleted {
+                Text("Recorded checkout is missing. This Task is \(task.lifecycle.label); it cannot be restored.")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .font(Typography.meta).foregroundStyle(palette.textSecondary)
+                    .padding(.horizontal, Spacing.md).padding(.vertical, Spacing.xs)
+                    .accessibilityIdentifier("work-missing-checkout")
+            } else {
+                Color.clear.frame(height: 0).task(id: task.id) {
+                    let repo = store.repoPath
+                    let issue = task.task.identifier
+                    navigation.prepareMissingCheckout(task.id, title: issue) {
+                        try await LocalWaveAgentLauncher.checkoutTask(repoPath: repo, issue: issue)
+                    }
                 }
-                Spacer()
-            }
-            .font(Typography.meta).foregroundStyle(palette.textSecondary)
-            .padding(.horizontal, Spacing.md).padding(.vertical, Spacing.xs)
-            .accessibilityIdentifier("work-missing-checkout")
-        }
-    }
-
-    private func prepareTaskWorkspace() {
-        guard let task = fileTask else { return }
-        let notices = navigation.notices
-        Task { @MainActor in
-            do {
-                let repo = store.repoPath
-                let issue = task.task.task.identifier
-                let path = try await LocalWaveAgentLauncher.checkoutTask(repoPath: repo, issue: issue)
-                navigation.preparedTaskWorktrees[task.task.id] = path
-            } catch {
-                notices.post(Notice("\(task.task.task.identifier) Could not prepare checkout: \(error.localizedDescription)"))
             }
         }
     }

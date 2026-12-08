@@ -83,6 +83,7 @@ public struct MarkdownBlocks: View, Equatable {
         let block: Block
         let style: Style
         @Environment(\.palette) private var palette
+        @Environment(\.typographyScale) private var scale
 
         public init(block: Block, style: Style = .body) {
             self.block = block
@@ -98,10 +99,19 @@ public struct MarkdownBlocks: View, Equatable {
                 }
                 content
             }
-            .font(style == .secondary ? Typography.meta : Typography.text)
+            .font(style == .secondary ? Typography.meta : scale.content)
             .foregroundStyle(style == .secondary ? palette.textSecondary : palette.text)
             .lineSpacing(block.kind == .code ? 0 : MarkdownBlocks.lineSpacing)
             .padding(.leading, MarkdownBlocks.indent(block))
+        }
+
+        private func heading(_ level: Int) -> Font {
+            if style == .secondary { return Typography.meta }
+            #if os(macOS)
+            return level <= 2 ? scale.heading : scale.paneTitle
+            #else
+            return level <= 2 ? Typography.lede : Typography.textStrong
+            #endif
         }
 
         @ViewBuilder
@@ -109,7 +119,7 @@ public struct MarkdownBlocks: View, Equatable {
             switch block.kind {
             case .heading(let level):
                 Text(styled(block.text))
-                    .font(style == .secondary ? Typography.meta : level <= 2 ? Typography.lede : Typography.textStrong)
+                    .font(heading(level))
                     .padding(.top, Spacing.xs)
             case .paragraph:
                 Text(styled(block.text))
@@ -138,6 +148,9 @@ public struct MarkdownBlocks: View, Equatable {
                 if run.inlinePresentationIntent?.contains(.code) == true {
                     if run.backgroundColor == nil { result[run.range].backgroundColor = palette.codeWell }
                     result[run.range].foregroundColor = palette.text
+                    #if os(macOS)
+                    result[run.range].font = scale.code
+                    #endif
                 }
                 if run.link != nil {
                     result[run.range].foregroundColor = palette.linkInk
@@ -232,9 +245,16 @@ private struct MarkdownCodeWell: View {
     @State private var hovered = false
     @FocusState private var focused: Bool
 
+    private var codeText: some View {
+        #if os(macOS)
+        Text(text).codeFont()
+        #else
+        Text(text).font(style == .secondary ? Typography.meta.monospaced() : Typography.mono)
+        #endif
+    }
+
     var body: some View {
-        Text(text)
-            .font(style == .secondary ? Typography.meta.monospaced() : Typography.mono)
+        codeText
             .padding(.vertical, Spacing.sm)
             .padding(.trailing, copyText == nil ? Spacing.sm : HitTarget.control)
             .frame(maxWidth: .infinity, alignment: .leading)

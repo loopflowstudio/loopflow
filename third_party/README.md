@@ -42,8 +42,8 @@ For a dependency/artifact update:
    signing/compression. Downloads are content-addressed and always checksum-checked.
 
 Packaging ships every notice, plus the source archive of each MPL-2.0
-component (z2d, option-ext), which that license requires be available to
-recipients. A crate's license comes from Cargo; a manifest component's from its
+component (z2d, option-ext, cssparser, cssparser-macros, dtoa-short, selectors),
+which that license requires be available to recipients. A crate's license comes from Cargo; a manifest component's from its
 `license` field, so a new MPL-2.0 GhosttyKit dependency needs one. Every other
 license in the inventory needs its notice only: libpng's GPL files are
 uncompiled examples, glslang's Bison output and Breakpad's configure scripts

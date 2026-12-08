@@ -729,6 +729,7 @@ struct LocatedItem {
     subject: Option<TranscriptToolSubject>,
     /// Set when a tool's result settles it with a usable measurement.
     duration_ms: Option<u64>,
+    exit_code: Option<i64>,
     /// None represents one oversized record, not an absent item.
     item: Option<TurnItem>,
 }
@@ -1048,6 +1049,7 @@ impl Turns {
             effect: TranscriptToolEffect::Other,
             subject: None,
             duration_ms: None,
+            exit_code: None,
             item,
         }
     }
@@ -1124,7 +1126,14 @@ impl Turns {
         self.item(located);
     }
 
-    fn resolve(&mut self, call: Option<&str>, failed: bool, text: String, timing: ToolTiming) {
+    fn resolve(
+        &mut self,
+        call: Option<&str>,
+        failed: bool,
+        text: String,
+        timing: ToolTiming,
+        exit_code: Option<i64>,
+    ) {
         let position = Position {
             record: self.record,
             part: self.output_part,
@@ -1156,6 +1165,7 @@ impl Turns {
                 };
                 *output = Some(text);
                 item.output = Some(position);
+                item.exit_code = exit_code.filter(|_| item.effect == TranscriptToolEffect::Runs);
                 item.duration_ms = match timing {
                     ToolTiming::Rows => elapsed_ms(&item.at, &self.at),
                     ToolTiming::Measured(ms) => ms,

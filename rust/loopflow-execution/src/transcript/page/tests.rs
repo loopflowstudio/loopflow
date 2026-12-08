@@ -65,6 +65,90 @@ fn turns(conversation: &TranscriptConversation) -> &[loopflow_model::contract::T
 }
 
 #[test]
+fn provenance_marks_the_first_turn_of_a_failed_step_retry() {
+    use loopflow_model::id::{LfProcessId, RunId, RunStepId};
+
+    let home = tempfile::tempdir().unwrap();
+    let store = store(home.path());
+    let file = home.path().join("pi.jsonl");
+    pi_turn(&file, "Try again");
+    append(
+        &file,
+        [
+            json!({"type":"message","id":"u2","parentId":"a","message":{"role":"user","content":"Follow-up"}}),
+            json!({"type":"message","id":"a2","parentId":"u2","message":{"role":"assistant","stopReason":"stop","content":[{"type":"text","text":"done"}]}}),
+        ],
+    );
+    active(&store, "pi", file.to_str().unwrap());
+    let run = RunId::new();
+    let failed = RunStepId::new();
+    let current = RunStepId::new();
+    let attempt = LfProcessId::new();
+    {
+        let conn = store.conn.lock().unwrap();
+        let repo = loopflow_model::durable::RepositoryId::new();
+        let work = loopflow_model::durable::TaskId::new();
+        conn.execute(
+            "INSERT INTO repository_plans(id,repo,selected) VALUES(?1,'/fixture',1)",
+            [repo.as_str()],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO tasks(repository_id,id,issue_identifier,created_at) VALUES(?1,?2,?2,1)",
+            params![repo.as_str(), work.as_str()],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE agent_sessions SET interactive=0,skill='implement' WHERE id=?1",
+            [SESSION],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO runs(run_id,task_id,is_primary,graph,step,updated_at,replaced_at) VALUES(?1,?2,1,'{}','end',2,2)",
+            params![run.as_str(), work.as_str()],
+        ).unwrap();
+        conn.execute(
+            "INSERT INTO run_attempts(lf_process_id,run_id,graph,compiled,started_at,ended_at)
+             VALUES(?1,?2,'test','{}',1,3)",
+            params![attempt.as_str(), run.as_str()],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO run_steps(id,run_id,graph_lf_process_id,lf_process_id,node,iterations,started_at,ended_at,exit_code,error)
+             VALUES(?1,?2,?3,?4,3,'[]',1,2,1,'Test failed')",
+            params![failed.as_str(), run.as_str(), attempt.as_str(), LfProcessId::new().as_str()],
+        ).unwrap();
+        conn.execute(
+            "INSERT INTO run_steps(id,run_id,graph_lf_process_id,lf_process_id,node,iterations,session_id,started_at,ended_at)
+             VALUES(?1,?2,?3,?4,3,'[]',?5,2,3)",
+            params![current.as_str(), run.as_str(), attempt.as_str(), LfProcessId::new().as_str(), SESSION],
+        )
+        .unwrap();
+    }
+    let conversation = page(&store, None);
+    assert_eq!(
+        turns(&conversation)[0].provenance,
+        Some(TranscriptTurnProvenance::Retried {
+            step: "implement".into(),
+            reason: "Test failed".into(),
+        })
+    );
+    assert_eq!(turns(&conversation)[1].provenance, None);
+
+    store
+        .conn
+        .lock()
+        .unwrap()
+        .execute(
+            "UPDATE run_steps SET exit_code=0 WHERE id=?1",
+            [failed.as_str()],
+        )
+        .unwrap();
+    let conversation = page(&store, None);
+    assert_eq!(turns(&conversation)[0].provenance, None);
+}
+
+#[test]
 fn token_usage_agrees_across_session_transcript_work_and_report() {
     use loopflow_model::contract::TokenUsage;
     use loopflow_model::id::WorkId;

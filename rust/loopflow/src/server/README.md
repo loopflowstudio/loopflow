@@ -201,9 +201,12 @@ to the terminal. Preview text stays in memory.
 
 ## Client contract invariants
 
-- Protocol revision 27 (`MIN_REVISION = 27`) adds `session.image.save`. The
-  owning Machine publishes a PNG or JPEG under the Session checkout's
-  `.lf/scratch/attachments/`. Large requests use the existing upload tickets.
+- Protocol revision 28 (`MIN_REVISION = 28`) carries turn provenance and
+  command exit evidence and serves `session.turn_diffs`, `work.proof`, and
+  `work.link`. A Work link's target carries nullable `path` and `line` fields.
+- Revision 27 introduced `session.image.save`. The owning Machine publishes a
+  PNG or JPEG under the Session checkout's `.lf/scratch/attachments/`. Large
+  requests use the existing upload tickets.
 - Revision 26 introduced `ClientMessage::Mark { id, mark }`, which
   replaces `checkpoint`, and `ServerMessage::Reading.resume` replaces
   `checkpoint`. Marks request a fresh reading whose `frame.answers` echoes

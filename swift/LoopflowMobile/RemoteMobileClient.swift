@@ -254,7 +254,7 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
 
     /// One Task's row as a reading of its repository lists it, with the
     /// conversation it has now; nil when that reading does not list it.
-    func task(id: String, directory: String) async throws -> MobileTask? {
+    public func task(id: String, directory: String) async throws -> MobileTask? {
         let plan = try await query.viewPlan(expression: "task:\(id)", repoPath: directory)
         return try mobileTasks(plan).first { $0.work.id == id }.map(MobileTask.init)
     }
@@ -275,6 +275,11 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
     }
 
     /// The live control connection, opened once for concurrent callers.
+    /// Run a compiled page operation after the native page has confirmed it.
+    public func runPageOperation(_ operation: JSONValue, requestID: String?) async throws -> RawJSON {
+        try await connection().sendRawOperation(operation, requestID: requestID)
+    }
+
     private func connection() async throws -> ServerLink {
         while let cached = opening {
             let link = try await cached.value
@@ -330,14 +335,8 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
     public func reply(_ reply: CheckpointReplyRequest, work: WorkId, requestID: String) async throws -> CheckpointReplyResult {
         let write = ServedWrite.checkpointReply(directory: "/", work: work, reply: reply)
         let link = try await connection()
-        do {
-            return try await link.write(write, requestID: requestID).result.decode()
-        } catch where ServerLink.lostLink(error) {
-            do {
-                return try await connection().write(write, requestID: requestID).result.decode()
-            } catch where ServerLink.lostLink(error) {
-                throw ServerError(code: "outcome_unknown", message: "The Machine did not confirm your reply", data: .null)
-            }
+        return try await ReplySend.checkpoint {
+            try await link.write(write, requestID: requestID)
         }
     }
 

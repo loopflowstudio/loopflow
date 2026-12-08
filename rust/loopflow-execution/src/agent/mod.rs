@@ -295,8 +295,8 @@ fn _record_limit_recovery(provider: &str, reason: &str, retry_at: Option<i64>) {
     });
 }
 
-/// Every agent the step may use refused it on a usage limit: it waits `delay`
-/// before starting its order again. The terminal and Task status say until when.
+/// A provider refused the step on a usage limit or a revoked login: it waits
+/// `delay` before trying again. The terminal and Task status say until when.
 fn _record_limit_wait(provider: &str, reason: &str, delay: Duration) {
     let retry_at = loopflow_storage::rows::now_unix()
         + i64::try_from(delay.as_secs()).expect("usage-limit wait fits in i64 seconds");
@@ -338,7 +338,7 @@ fn _record_stop(provider: &str, reason: &str, advice: &str) {
 }
 
 /// A provider whose client says it has no login is refused before its agent
-/// starts, as a revoked login would be after.
+/// starts: `SignedOut`, which never starts a refusal wait.
 fn _run_signed_in(
     launch: &AgentConfig,
     process: &ProcessConfig,
@@ -350,7 +350,7 @@ fn _run_signed_in(
         return Ok(AgentProcessResult {
             exit_code: 1,
             stderr: missing,
-            failure: Some(AgentFailure::CredentialInvalidated),
+            failure: Some(AgentFailure::SignedOut),
             ..Default::default()
         });
     }
@@ -444,10 +444,11 @@ pub struct ProcessConfig {
     pub timeout: Option<Duration>,
     /// Live resources for this lf invocation, retained across provider retries.
     pub runtime: Option<LfProcessRuntime>,
-    /// A Graph step waits for capacity once a usage limit has refused every
-    /// agent in its order. Everything else headless (commit messages, PR
-    /// text) has someone waiting on it and fails then.
-    pub wait_for_capacity: bool,
+    /// A Graph step waits out a refusal: 1 minute then 5 minutes per provider
+    /// for a usage limit or revoked login, and longer once every agent in its
+    /// order is out of capacity. Everything else headless (commit messages, PR
+    /// text) has someone waiting on it and moves or fails at once.
+    pub waits_out_refusals: bool,
 }
 
 /// Common Claude options shared by terminal and stream-input launches.
@@ -502,6 +503,9 @@ const TRANSIENT_RETRY_DELAYS: [Duration; 4] = [
     Duration::from_secs(15),
     Duration::from_secs(30),
 ];
+/// A native login can change while a provider process holds the old one: a
+/// refused provider gets these waits, once per step, before the step leaves it.
+const REFUSAL_RETRY_WAITS: [Duration; 2] = [Duration::from_secs(60), Duration::from_secs(5 * 60)];
 /// The last resort for a headless run every configured agent refused on a usage
 /// limit: wait, then start the order again; after the last wait, stop.
 const USAGE_LIMIT_WAITS: [Duration; 4] = [
@@ -540,6 +544,9 @@ pub enum AgentFailure {
     /// The native provider's credential was explicitly revoked.
     #[error("provider credential invalidated")]
     CredentialInvalidated,
+    /// The provider's client has no login at all; refused before any process.
+    #[error("provider credential invalidated")]
+    SignedOut,
 }
 
 impl AgentFailure {
@@ -551,7 +558,7 @@ impl AgentFailure {
             Self::ModelUnavailable => "provider_model_unavailable",
             Self::Transport => "provider_transport",
             Self::UsageLimit => "provider_usage_limit",
-            Self::CredentialInvalidated => "provider_credential_invalidated",
+            Self::CredentialInvalidated | Self::SignedOut => "provider_credential_invalidated",
         }
     }
 
@@ -575,7 +582,7 @@ impl AgentFailure {
     /// a transient failure. The earlier wins a tie.
     pub(crate) fn graver(self, other: Self) -> Self {
         let rank = |failure| match failure {
-            Self::CredentialInvalidated => 0,
+            Self::CredentialInvalidated | Self::SignedOut => 0,
             Self::UsageLimit => 1,
             Self::ModelUnavailable => 2,
             _ => 3,
@@ -770,6 +777,7 @@ fn _run_with_retries(
     let mut launched = false;
     let mut transient_failures = 0;
     let mut usage_waits = 0;
+    let mut refusal_waits: BTreeMap<loopflow_harness::HarnessKind, usize> = BTreeMap::new();
     loop {
         let agent = &attempt.agent;
         let provider = agent.harness.as_str();
@@ -793,7 +801,9 @@ fn _run_with_retries(
         let error = _single_line_evidence(&result.stderr);
         let (prompt, refusal) = match failure {
             AgentFailure::UsageLimit => (LIMIT_FAILOVER_PROMPT, true),
-            AgentFailure::CredentialInvalidated => (CREDENTIAL_FAILOVER_PROMPT, true),
+            AgentFailure::CredentialInvalidated | AgentFailure::SignedOut => {
+                (CREDENTIAL_FAILOVER_PROMPT, true)
+            }
             AgentFailure::ModelUnavailable => (MODEL_FAILOVER_PROMPT, true),
             _ => (RETRY_PROMPT, false),
         };
@@ -816,16 +826,39 @@ fn _run_with_retries(
 
         let label = failure.to_string();
         let reason = if error.is_empty() { &label } else { &error };
+        // The wait is for a login, and a login is per provider: each provider
+        // gets the waits once per step. A provider never signed in does not
+        // start them, but a retry that lands mid sign-in goes on with them.
+        let waited = refusal_waits.get(&agent.harness).copied().unwrap_or(0);
+        let waits = match failure {
+            AgentFailure::UsageLimit | AgentFailure::CredentialInvalidated => true,
+            AgentFailure::SignedOut => waited > 0,
+            _ => false,
+        };
+        if let (true, true, Some(&delay)) = (
+            waits,
+            process.waits_out_refusals,
+            REFUSAL_RETRY_WAITS.get(waited),
+        ) {
+            refusal_waits.insert(agent.harness, waited + 1);
+            tracing::warn!(%agent, %failure, %error, attempt = waited + 1, delay_ms = delay.as_millis(), resumed = attempt.resume_token.is_some(), "waiting before retrying the refused agent");
+            _record_limit_wait(provider, reason, delay);
+            wait(delay);
+            continue;
+        }
         // A revoked login is every model of its provider. Other failures
         // move to the next entry in order, even within the same provider.
-        let revoked = failure == AgentFailure::CredentialInvalidated;
+        let revoked = matches!(
+            failure,
+            AgentFailure::CredentialInvalidated | AgentFailure::SignedOut
+        );
         let next = rungs
             .iter()
             .enumerate()
             .skip(rung + 1)
             .find(|(_, next)| !revoked || next.harness != agent.harness);
         if let Some((index, next)) = next {
-            let retries = if refusal { 0 } else { transient_failures };
+            let retries = if refusal { waited } else { transient_failures };
             tracing::warn!(%agent, %failure, %error, %next, retries, "moving to the next agent");
             eprintln!("{}", _agent_move(agent, &label, &error, retries, next));
             if refusal {
@@ -843,7 +876,7 @@ fn _run_with_retries(
 
         if let (AgentFailure::UsageLimit, true, Some(&delay)) = (
             failure,
-            process.wait_for_capacity,
+            process.waits_out_refusals,
             USAGE_LIMIT_WAITS.get(usage_waits),
         ) {
             usage_waits += 1;
@@ -880,7 +913,7 @@ fn _run_with_retries(
 }
 
 /// Sleep `delay` of wall-clock time. `Instant` stops while a Mac sleeps, so a
-/// usage-limit wait checks `SystemTime` between short naps.
+/// refusal wait checks `SystemTime` between short naps.
 fn _sleep_wall_clock(delay: Duration) {
     let deadline = SystemTime::now() + delay;
     loop {
@@ -1289,7 +1322,7 @@ mod tests {
     /// A Graph step: it moves through its agents and waits for capacity.
     fn graph_process() -> ProcessConfig {
         ProcessConfig {
-            wait_for_capacity: true,
+            waits_out_refusals: true,
             ..Default::default()
         }
     }
@@ -1464,7 +1497,7 @@ mod tests {
         let mut attempts = Vec::new();
         let result = _run_with_retries(
             &launch,
-            &graph_process(),
+            &ProcessConfig::default(),
             |config, _| {
                 attempts.push(config.agent.to_string());
                 Ok(if config.agent.to_string() == "codex" {
@@ -1823,7 +1856,7 @@ mod tests {
                 let mut waits = Vec::new();
                 let result = _run_with_retries(
                     &launch,
-                    &graph_process(),
+                    &ProcessConfig::default(),
                     |attempt, _| {
                         Ok(if attempt.agent == launch.agent {
                             codex_calls += 1;
@@ -1992,7 +2025,7 @@ mod tests {
         let mut attempts = Vec::new();
         let result = _run_with_retries(
             &launch,
-            &graph_process(),
+            &ProcessConfig::default(),
             |config, _| {
                 attempts.push(config.clone());
                 Ok(scripted.next().expect("scripted attempt"))
@@ -2044,8 +2077,14 @@ mod tests {
             |delay| waits.push(delay),
         )
         .unwrap();
-        assert_eq!(attempts, 5);
-        assert_eq!(waits, USAGE_LIMIT_WAITS);
+        assert_eq!(
+            attempts,
+            1 + REFUSAL_RETRY_WAITS.len() + USAGE_LIMIT_WAITS.len()
+        );
+        assert_eq!(
+            waits,
+            [&REFUSAL_RETRY_WAITS[..], &USAGE_LIMIT_WAITS[..]].concat()
+        );
         assert_eq!(result.failure, Some(AgentFailure::UsageLimit));
         assert!(result.stderr.starts_with(
             "provider_usage_limit: You’ve hit your usage limit\nNo fallback remains."
@@ -2098,7 +2137,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(result.exit_code, 0);
-        assert_eq!(waits, [Duration::from_secs(5 * 60)]);
+        assert_eq!(waits, [REFUSAL_RETRY_WAITS[0]]);
         assert_eq!(attempts.len(), 2);
         assert_eq!(attempts[1].agent.to_string(), "claude:opus");
         assert_eq!(attempts[1].resume_token, Some("thread".into()));
@@ -2182,9 +2221,10 @@ mod tests {
             |delay| waits.push(delay),
         )
         .unwrap();
-        // Claude's other models share the dead login: one try, no wait.
-        assert_eq!(attempts, 1);
-        assert!(waits.is_empty());
+        // Claude's other models share the dead login: it is retried after
+        // the refusal waits, then stops.
+        assert_eq!(attempts, 1 + REFUSAL_RETRY_WAITS.len());
+        assert_eq!(waits, REFUSAL_RETRY_WAITS);
         assert!(
             result
                 .stderr
@@ -2201,7 +2241,7 @@ mod tests {
             ],
             ..pinned
         };
-        let mut scripted = vec![revoked(), done()].into_iter();
+        let mut scripted = vec![revoked(), revoked(), revoked(), done()].into_iter();
         let mut agents = Vec::new();
         let result = _run_with_retries(
             &ordered,
@@ -2214,7 +2254,142 @@ mod tests {
         )
         .unwrap();
         assert_eq!(result.exit_code, 0);
-        assert_eq!(agents, ["claude", "codex"]);
+        assert_eq!(agents, ["claude", "claude", "claude", "codex"]);
+    }
+
+    fn refused_as(failure: AgentFailure) -> AgentProcessResult {
+        AgentProcessResult {
+            failure: Some(failure),
+            agent_session: Some("thread".into()),
+            ..failed_result("provider refused the current turn")
+        }
+    }
+
+    #[test]
+    fn a_refused_agent_retries_after_one_then_five_minutes_before_moving() {
+        let launch = AgentConfig {
+            agent: Agent::parse("claude:opus").unwrap(),
+            fallback_agents: vec![Agent::parse("codex").unwrap()],
+            task_prompt: "finish".into(),
+            ..AgentConfig::default()
+        };
+        for failure in [
+            AgentFailure::CredentialInvalidated,
+            AgentFailure::UsageLimit,
+        ] {
+            for (refusals, expected_waits) in [
+                (1, vec![REFUSAL_RETRY_WAITS[0]]),
+                (2, REFUSAL_RETRY_WAITS.to_vec()),
+            ] {
+                let mut calls = 0;
+                let mut waits = Vec::new();
+                let mut attempts = Vec::new();
+                let result = _run_with_retries(
+                    &launch,
+                    &graph_process(),
+                    |config, _| {
+                        attempts.push(config.clone());
+                        calls += 1;
+                        Ok(if calls <= refusals {
+                            refused_as(failure)
+                        } else {
+                            done()
+                        })
+                    },
+                    |delay| waits.push(delay),
+                )
+                .unwrap();
+                assert_eq!(result.exit_code, 0);
+                assert_eq!(waits, expected_waits);
+                assert!(attempts.iter().all(|a| a.agent == launch.agent));
+                assert_eq!(attempts[1].resume_token, Some("thread".into()));
+                assert_eq!(attempts[1].route, None);
+            }
+        }
+    }
+
+    #[test]
+    fn the_refusal_waits_are_spent_once_per_provider() {
+        let launch = AgentConfig {
+            agent: Agent::parse("claude:opus").unwrap(),
+            fallback_agents: vec![
+                Agent::parse("claude:sonnet").unwrap(),
+                Agent::parse("codex").unwrap(),
+            ],
+            ..AgentConfig::default()
+        };
+        let mut agents = Vec::new();
+        let mut waits = Vec::new();
+        let process = graph_process();
+        let _ = _run_with_retries(
+            &launch,
+            &process,
+            |config, _| {
+                agents.push(config.agent.to_string());
+                Ok(refused_as(AgentFailure::UsageLimit))
+            },
+            |delay| waits.push(delay),
+        );
+        let both = REFUSAL_RETRY_WAITS.to_vec();
+        assert_eq!(
+            waits[..4],
+            [both.clone(), both].concat()[..],
+            "claude waits once, sonnet moves on, codex waits its own"
+        );
+        assert_eq!(
+            agents[..7],
+            [
+                "claude:opus",
+                "claude:opus",
+                "claude:opus",
+                "claude:sonnet",
+                "codex",
+                "codex",
+                "codex"
+            ]
+        );
+        // A later round after a usage-limit wait starts no new refusal waits.
+        assert_eq!(waits[4], USAGE_LIMIT_WAITS[0]);
+        assert_eq!(agents[7..10], ["claude:opus", "claude:sonnet", "codex"]);
+    }
+
+    #[test]
+    fn a_provider_never_signed_in_does_not_wait_unless_a_wait_is_under_way() {
+        let launch = AgentConfig {
+            agent: Agent::parse("claude").unwrap(),
+            ..AgentConfig::default()
+        };
+        let mut waits = Vec::new();
+        let mut attempts = 0;
+        let result = _run_with_retries(
+            &launch,
+            &graph_process(),
+            |_, _| {
+                attempts += 1;
+                Ok(failed_as("not signed in", AgentFailure::SignedOut))
+            },
+            |delay| waits.push(delay),
+        )
+        .unwrap();
+        assert_eq!((attempts, waits.len()), (1, 0));
+        assert_eq!(result.failure, Some(AgentFailure::SignedOut));
+
+        let mut scripted = vec![
+            refused_as(AgentFailure::CredentialInvalidated),
+            failed_as("not signed in", AgentFailure::SignedOut),
+            done(),
+        ]
+        .into_iter();
+        let mut waits = Vec::new();
+        let result = _run_with_retries(
+            &launch,
+            &graph_process(),
+            |_, _| Ok(scripted.next().expect("scripted attempt")),
+            |delay| waits.push(delay),
+        )
+        .unwrap();
+        assert_eq!(result.exit_code, 0);
+        assert_eq!(waits, REFUSAL_RETRY_WAITS);
     }
 
     #[test]
@@ -2275,7 +2450,7 @@ mod tests {
                 // Headless here is a Graph step; other headless work
                 // moves the same way and never waits (its own test).
                 let process = ProcessConfig {
-                    wait_for_capacity: true,
+                    waits_out_refusals: true,
                     task_input: task_bound.then(|| {
                         crate::ops::task_input::TaskInput::new(
                             store.clone(),
@@ -2312,34 +2487,55 @@ mod tests {
                     )
                     .unwrap();
                     assert_eq!(result.failure, Some(failure));
-                    // Only a headless usage limit waits: 5, 15, 30 and 60
-                    // minutes, each followed by the whole order again.
+                    // A usage limit or revoked login waits 1 and 5 minutes on each
+                    // provider once; only a usage limit then waits 5, 15, 30
+                    // and 60 minutes, each followed by the whole order again.
+                    let refused = failure != AgentFailure::ModelUnavailable;
                     let backoff = failure == AgentFailure::UsageLimit;
-                    assert_eq!(
-                        waits,
-                        if backoff {
-                            USAGE_LIMIT_WAITS.to_vec()
-                        } else {
-                            vec![]
+                    let providers = if pinned { 1 } else { 2 };
+                    let mut expected = Vec::new();
+                    if refused {
+                        for _ in 0..providers {
+                            expected.extend(REFUSAL_RETRY_WAITS);
                         }
-                    );
+                    }
+                    if backoff {
+                        expected.extend(USAGE_LIMIT_WAITS);
+                    }
+                    assert_eq!(waits, expected);
                     // A revoked login skips its provider's other models.
                     let order = match (!pinned, failure) {
                         (false, _) => 1,
                         (true, AgentFailure::CredentialInvalidated) => 2,
                         (true, _) => 3,
                     };
-                    let tries = if backoff {
-                        1 + USAGE_LIMIT_WAITS.len()
+                    let spent = if refused {
+                        1 + REFUSAL_RETRY_WAITS.len()
                     } else {
                         1
                     };
-                    assert_eq!(attempts.len(), order * tries);
+                    let first_round = if pinned {
+                        spent
+                    } else {
+                        match failure {
+                            AgentFailure::CredentialInvalidated => 2 * spent,
+                            AgentFailure::UsageLimit => 2 * spent + 1,
+                            _ => order,
+                        }
+                    };
+                    let later_rounds = if backoff {
+                        USAGE_LIMIT_WAITS.len() * order
+                    } else {
+                        0
+                    };
+                    assert_eq!(attempts.len(), first_round + later_rounds);
                     if backoff && !pinned {
                         // After a wait the order starts again at its first agent.
-                        assert_eq!(attempts[3].agent.to_string(), "claude:fable");
-                        assert!(attempts[3].resume_token.is_none());
-                        assert!(attempts[3].task_prompt.contains("finish the operation"));
+                        assert_eq!(attempts[first_round].agent.to_string(), "claude:fable");
+                        assert!(attempts[first_round].resume_token.is_none());
+                        assert!(attempts[first_round]
+                            .task_prompt
+                            .contains("finish the operation"));
                     }
                     assert_eq!(
                         attempts[0]
@@ -2348,7 +2544,7 @@ mod tests {
                             .map(AgentSessionId::as_str),
                         Some("native-thread")
                     );
-                    if attempts.len() == 3 {
+                    if failure == AgentFailure::ModelUnavailable && !pinned {
                         assert_eq!(
                             attempts[1]
                                 .resume_token
@@ -2360,8 +2556,8 @@ mod tests {
                         assert!(attempts[2].resume_token.is_none());
                         assert!(attempts[2].task_prompt.contains("finish the operation"));
                     }
-                    if order == 2 {
-                        assert_eq!(attempts[1].agent.to_string(), "codex");
+                    if failure == AgentFailure::CredentialInvalidated && !pinned {
+                        assert_eq!(attempts[3].agent.to_string(), "codex");
                     }
                 }
                 let mut dispatches = 0;

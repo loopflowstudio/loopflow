@@ -271,12 +271,39 @@ impl HomeRemovalWatcher {
         if wd < 0 {
             return Err(std::io::Error::last_os_error());
         }
+        // Linux defers IN_DELETE_SELF until the last dentry reference drops, which
+        // does not happen while a process holds an open file under `home` (such as
+        // `logs/server.log`) or keeps its working directory inside `home`. Watching
+        // the parent directory fires IN_DELETE / IN_MOVED_FROM as soon as `home` is
+        // unlinked or renamed out of its parent.
+        if let Some(parent) = home.parent() {
+            let parent = if parent.as_os_str().is_empty() {
+                Path::new(".")
+            } else {
+                parent
+            };
+            let parent_path = CString::new(parent.as_os_str().as_bytes()).map_err(|_| {
+                std::io::Error::new(std::io::ErrorKind::InvalidInput, "nul in path")
+            })?;
+            // SAFETY: `parent_path` is a valid NUL-terminated string and `watch_fd` is open.
+            let parent_wd = unsafe {
+                libc::inotify_add_watch(
+                    watch_fd.as_raw_fd(),
+                    parent_path.as_ptr(),
+                    libc::IN_DELETE | libc::IN_MOVED_FROM,
+                )
+            };
+            if parent_wd < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+        }
         Ok(Self { watch_fd })
     }
 
     pub fn drain(&self) {
         use std::os::fd::AsRawFd;
-        let mut buf = [0u8; 256];
+        // Must fit `sizeof(struct inotify_event) + NAME_MAX + 1` or `read` fails with EINVAL.
+        let mut buf = [0u8; 4096];
         // SAFETY: non-blocking read on inotify descriptor.
         unsafe {
             while libc::read(

@@ -274,13 +274,10 @@ pub async fn existing_connection(
 }
 
 /// The conversation `lf resume` selects, created when its scope has none.
-/// When `person_starting` is true, a newly created Task primary holds the
-/// server's recovery pass off while the caller's own launch comes up.
 pub async fn select_connection(
     store: &SharedStore,
     cwd: &Path,
     target: SessionTarget<'_>,
-    person_starting: bool,
 ) -> Result<Selected> {
     use crate::session::PrimaryScope;
     let scope = match locate(store, cwd, target).await? {
@@ -290,9 +287,7 @@ pub async fn select_connection(
     let (session, started) = match scope {
         PrimaryScope::Repository(repo) => primary::ensure(store, repo.as_path(), None).await?,
         PrimaryScope::Named(work) => primary::ensure(store, cwd, Some(work.as_str())).await?,
-        PrimaryScope::Task(task) => {
-            primary::ensure_task(store, cwd, task.as_str(), None, person_starting).await?
-        }
+        PrimaryScope::Task(task) => primary::ensure_task(store, cwd, task.as_str(), None).await?,
         _ => anyhow::bail!("Unsupported conversation scope: {scope:?}"),
     };
     Ok(Selected {
@@ -497,8 +492,7 @@ pub struct SessionOutlook {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SessionOutlookKind {
-    /// No agent runs yet and one is on its way: a Task's conversation the
-    /// server here is starting, or a start whose agent has no pid recorded.
+    /// The Session is starting and its agent has no pid recorded yet.
     Starting,
     /// It died and the server here starts it again, at `at`.
     ComingBack,
@@ -507,8 +501,7 @@ pub enum SessionOutlookKind {
     WaitingForYou,
     /// The person quit it. It stays quit.
     Quit,
-    /// No agent has run yet: its start failed, for `reason`. The server
-    /// tries again at `at`, or left it to `command`.
+    /// A start failed, for `reason`. Use `command` when present to open it.
     CouldNotStart,
 }
 
@@ -595,6 +588,7 @@ fn session_ending(
         .filter(|_| conversation || !task_primary);
     // One that never had an agent has no liveness to read: it is not Closed.
     let never_ran = session.agent_process_id.is_none() && ended.is_none();
+    let can_recover = conversation && !never_ran;
     let ending = match end {
         Some(end) => format!(
             "died {} ({})",
@@ -607,11 +601,9 @@ fn session_ending(
         None if never_ran => "not started".to_string(),
         None => "closed".to_string(),
     };
-    if ended.is_none() && failure.is_none() && !(never_ran && conversation) {
-        // Nothing says why it is down: a recorded agent this Machine cannot
-        // check, or one that went with no end recorded.
+    if ended.is_none() && failure.is_none() {
         let status_line = match state {
-            SessionState::Unknown => "unknown".to_string(),
+            SessionState::Unknown if !never_ran => "unknown".to_string(),
             _ => format!("{ending}; `{command}` opens it"),
         };
         return SessionEnding {
@@ -624,9 +616,9 @@ fn session_ending(
     if let Some(reason) =
         failure.and_then(|failure| failure.strip_prefix(crate::ops::recovery::WAITING_FOR_HARNESS))
     {
-        // The pass tries a Task's conversation again once the harness is
-        // ready; any other Session waits for its next steer or command.
-        let command = (!conversation).then_some(command);
+        // Recovery retries an opened Task's conversation once the harness
+        // is ready. Other Sessions can start on the next steer or command.
+        let command = (!can_recover).then_some(command);
         let status_line = match &command {
             Some(command) => format!("could not start: {reason}; `{command}` opens it"),
             None => format!("could not start: {reason}"),
@@ -644,7 +636,7 @@ fn session_ending(
         };
     }
     let facts = crate::ops::recovery::DownConversation {
-        here: conversation && session.task_checked_out_here,
+        here: can_recover && session.task_checked_out_here,
         exit_code: end.and_then(|end| end.exit_code),
         starts_since_turn: attempts,
         last_started_at: session.last_started_at,
@@ -662,8 +654,7 @@ fn session_ending(
     let verdict = crate::ops::recovery::server_start(&facts, claimed_here, server_runs);
     let at = match verdict {
         // A start counted after the agent ended is the one under way: it was
-        // due then. The backoff names the start after the next death, or
-        // after a start that failed before any agent ran.
+        // due then. The backoff names the start after the next death.
         ServerStart::At(next) => session
             .last_started_at
             .zip(end)
@@ -680,17 +671,11 @@ fn session_ending(
             None,
             end.map_or("quit".to_string(), |end| format!("quit {}", clock(end.at))),
         ),
-        (ServerStart::At(_), None) if never_ran => (
-            SessionOutlookKind::Starting,
-            None,
-            None,
-            "starting".to_string(),
-        ),
         (_, Some(failure)) => (
             SessionOutlookKind::CouldNotStart,
-            at,
+            None,
             Some(failure.to_string()),
-            format!("could not start: {failure}{}", again("tries", "trying", at)),
+            format!("could not start: {failure}"),
         ),
         (ServerStart::Left(left), None) => {
             let left = left_reason(left, attempts, conversation);

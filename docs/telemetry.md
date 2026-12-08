@@ -93,6 +93,19 @@ rows.
 steers, carried conversation, and tool output. Check or adjust your authoring
 targets with `lf context` ([Context budgets](config.md#context-budgets-and-assembly)).
 
+### Interactive TUI turns
+
+When you launch `claude`, `codex`, `agy`, `pi`, or `opencode` with `lf`, completed turns
+appear in `lf usage` and `lf usage --weekly` while the TUI is still open.
+Use `lf usage --work LOO-12` to see turns from Sessions launched for that Task.
+If you bind a Session later, turns started before the bind count toward the
+repository. Turns started at or after the bind count toward the Task. Sessions
+launched without a Task or Wave count toward their repository.
+
+The server fills in missing Work attribution at startup and hourly. You can
+also run `lf machine prune` to fill it immediately. For older turns with no
+recorded start, reports use the saved usage time, then the completion time.
+
 ## Finished work
 
 `lf work ls --closed --json` lists completed and abandoned Tasks with their saved
@@ -218,9 +231,26 @@ required-nullable `subject`, and required-nullable `duration_ms`:
   the paging boundary and can expire a chunk token for the old text. When routed
   with `--work <TASK>`, live subscriptions follow Task moves and emit an
   `unavailable` frame naming the Machine while it is offline.
-- **Partial turns and records.** If the opening of a turn is on an earlier page,
-  its `key`, `started_at`, and `usage` are null. A JSONL record larger than
+- **Partial turns, provenance, and records.** If the opening of a turn is on an
+  earlier page, its `key`, `started_at`, `usage`, and `provenance` are null.
+  Each turn carries
+  required-nullable `provenance` (`{"kind": "retried", "step": "…", "reason": "…"}`
+  for a retry after a step failure, `{"kind": "continued"}` for an automatic
+  continuation, or `null` for an ordinary turn; replaces `continuation`). A
+  headless Session's first turn carries retry provenance when the preceding
+  step failed at the same node in the same Run. A JSONL record larger than
   16 MiB appears as `omitted_record`.
+- **Turn-boundary checkout snapshots.** For interactive and headless Sessions
+  across `claude`, `codex`, `opencode`, `pi`, and `agy`, Loopflow captures
+  non-destructive checkout snapshots at turn start and end under local hidden
+  Git refs (`refs/lf/turns/<session_id>/<seq>`), using a temporary index
+  excluding `.lf/` so `git status` and the working index stay unchanged. Each
+  capture retains the newest 64 refs per Session and prunes turn refs older than
+  14 days. Non-Git directories, missing checkouts, or checkouts exceeding the
+  untracked budget (>500 files, >2 MiB for one file, or >16 MiB total) record a
+  `missed_reason` without capturing checkout files. For a missing or non-Git
+  checkout, Loopflow stores the receipt in the Machine’s local
+  `turn-snapshot-misses.git`.
 - **Conversation and content.** `conversation.harness` is `null` when the
   thread's provider was never recorded. In `conversation.content`, a `read`
   carries provider turns. A missing or expired source yields `facts_only`.

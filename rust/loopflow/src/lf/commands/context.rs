@@ -425,21 +425,25 @@ fn read_news(
     .flatten();
     let started =
         opening.is_none() && matches!(boundary, NativeBoundary::Select { source: "startup" });
+    let task_start = started
+        && matches!(
+            store.primary_scope(&adapter.session)?,
+            Some(loopflow_storage::session::PrimaryScope::Task(_))
+        );
     if let Err(error) = loopflow_execution::harness::task_updates::write(&store, &adapter.session)
-        .and_then(|()| match started {
+        .and_then(|()| match started && !task_start {
             true => store.baseline_task_updates(&adapter.session),
             false => Ok(()),
         })
     {
         tracing::warn!(session = adapter.session, %error, "Task updates unwritten at this boundary");
     }
-    // A start the server recorded on a conversation it can wake leaves the
-    // waiting steers to that wake, which runs them as a turn. A start that is
-    // already the opening prompt (`prompt == true`, e.g. Antigravity's
-    // PreInvocation), or one with no wake reach reads them here; the next boundary
-    // claims what the wake could not deliver.
+    // A Task opening with a fresh prompt can take its saved steers here.
+    // A resume without an opening prompt leaves them to the idle wake, or
+    // to the next boundary if the server cannot reach it.
     if !unrecorded
         && !prompt
+        && !task_start
         && matches!(boundary, NativeBoundary::Select { .. })
         && loopflow_execution::steer::is_idle_reachable(&store, adapter)?
     {

@@ -77,7 +77,8 @@ def test_docs_subscriptions_page_owns_native_auth_and_retry_policy(page: Page, b
     assert "Graph step, with or without a Task" in text
     assert "Other headless work" in text
     assert "Interactive, with or without a Task" in text
-    assert "Wait 5, 15, 30, then 60 minutes" in text
+    assert "Waits 1, then 5 minutes" in text
+    assert "Waits 5, 15, 30, then 60 minutes" in text
     assert "already has a named file keeps its own" in text
 
 

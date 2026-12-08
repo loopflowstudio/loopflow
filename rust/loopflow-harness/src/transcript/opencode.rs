@@ -273,16 +273,23 @@ fn parts(turns: &mut Turns, id: &str, content: &Value, projection: Option<&Proje
                         .filter(|input| !input.is_null()),
                 );
                 let timing = ToolTiming::Measured(tool_duration_ms(part));
+                let exit_code = state["metadata"]["metadata"]["exit"]
+                    .as_i64()
+                    .or_else(|| state["metadata"]["exit"].as_i64());
                 match state["status"].as_str() {
-                    Some("error") => {
-                        turns.resolve(Some(call), true, text_of(&state["error"]), timing)
-                    }
+                    Some("error") => turns.resolve(
+                        Some(call),
+                        true,
+                        text_of(&state["error"]),
+                        timing,
+                        exit_code,
+                    ),
                     Some("completed") => {
                         let output = match state["output"].as_str() {
                             Some(output) => output.to_owned(),
                             None => text_of(&state["content"]),
                         };
-                        turns.resolve(Some(call), false, output, timing);
+                        turns.resolve(Some(call), false, output, timing, exit_code);
                     }
                     _ => {}
                 }

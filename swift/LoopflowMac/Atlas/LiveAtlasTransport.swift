@@ -15,8 +15,8 @@ actor LiveAtlasTransport: AtlasTransport {
         self.runLf = runLf
     }
 
-    nonisolated func observeWorkTree() -> AsyncThrowingStream<Reading<WorkList>, any Error> {
-        readings(.workTree())
+    nonisolated func observeWorkTree(includeEnded: Bool) -> AsyncThrowingStream<Reading<WorkList>, any Error> {
+        readings(.workTree(includeEnded: includeEnded))
     }
 
     nonisolated func observeFleet() -> AsyncThrowingStream<Reading<[MachineReading<MachineState>]>, any Error> {
@@ -32,8 +32,27 @@ actor LiveAtlasTransport: AtlasTransport {
         try await write(.workOpen(directory: "/", work: work, watching: open), requestID: requestID).decode()
     }
 
+    func pauseWork(_ work: WorkId) async throws {
+        _ = try await write(.taskPause(directory: "/", issue: work.rawValue), requestID: UUID().uuidString)
+    }
+
+    func completeWork(_ work: WorkId) async throws {
+        _ = try await write(.taskComplete(directory: "/", issue: work.rawValue, children: nil), requestID: UUID().uuidString)
+    }
+
+    func reopenWork(_ work: WorkId) async throws {
+        _ = try await write(.taskReopen(directory: "/", issue: work.rawValue), requestID: UUID().uuidString)
+    }
+
+    func stageSessionDraft(session: String, work: WorkId, machine: String, seat: ContinuitySeat, text: String) async throws {
+        _ = try await operation(.sessionDraftSet(session: session, task: work.rawValue, seat: seat, text: text, machine: machine))
+    }
+
     func reply(_ request: CheckpointReplyRequest, work: WorkId, requestID: String) async throws -> CheckpointReplyResult {
-        try await write(.checkpointReply(directory: "/", work: work, reply: request), requestID: requestID).decode()
+        let change = ServedWrite.checkpointReply(directory: "/", work: work, reply: request)
+        return try await ReplySend.checkpoint { [location] in
+            try await ServerClient.change(change, requestID: requestID, location: location)
+        }
     }
 
     func routing(for work: WorkId) async throws -> [ConfigExplain] {
@@ -146,10 +165,16 @@ actor LiveAtlasTransport: AtlasTransport {
             let updates: AsyncThrowingStream<Reading<[MachineReading<MachineState>]>, any Error> = self.readings(.machinesState())
             var last: Session?
             for try await reading in updates where reading.current != nil {
-                let session = try await self.operation(.sessionGet(session: id, machine: machine)).decode(Session?.self)
-                guard let session else { return }
-                if session != last { continuation.yield(session) }
-                last = session
+                do {
+                    let session = try await self.operation(.sessionGet(session: id, machine: machine)).decode(Session?.self)
+                    guard let session else { return }
+                    if session != last { continuation.yield(session) }
+                    last = session
+                } catch where ServerLink.lostLink(error) {
+                    // Keep the Page mounted while the Machine feed reconnects.
+                    // Its next live frame supplies the next read.
+                    continue
+                }
             }
         }
     }
@@ -229,7 +254,7 @@ actor LiveAtlasTransport: AtlasTransport {
         return checkout
     }
 
-    private func localMachine() async throws -> String {
+    func localMachine() async throws -> String {
         if let machineID { return machineID }
         struct Identity: Decodable, Sendable { let id: String }
         let identity: Identity = try await read(.machineSelf)

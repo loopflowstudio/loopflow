@@ -1,0 +1,7 @@
+description: Map internal architecture and public interfaces, then review both in one discussion.
+steps:
+- step: arch-map
+- step: surface-map
+- checkpoint: after-maps
+- step: tech-review
+- checkpoint

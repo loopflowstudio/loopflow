@@ -451,6 +451,7 @@ struct SplitDivider: View {
 }
 
 struct SessionPaneView: View {
+    @Environment(AtlasStore.self) private var atlas: AtlasStore?
     @Environment(\.interfaceDensity) private var density
     @Environment(\.paneWindowVisible) private var windowVisible
     @Environment(\.theme) private var theme
@@ -649,8 +650,7 @@ struct SessionPaneView: View {
             paneContentChoices
         } label: {
             Text(stripTitle)
-                .font(Typography.paneTitle)
-                .tracking(Typography.paneTitleTracking)
+                .scaledPaneTitle()
                 .foregroundStyle(theme.palette.text)
                 .lineLimit(1)
         }
@@ -944,6 +944,7 @@ struct SessionPaneView: View {
                             store.selectShell(tab.id)
                         }
                         .accessibilityLabel("Shell \(index + 1)")
+                        .help("Shell \(index + 1)")
                     }
                     Button { do { try workspace.newShell() } catch { paneFailed(error) } }
                         label: { Image(systemName: "plus") }
@@ -960,21 +961,11 @@ struct SessionPaneView: View {
             let task = context.task(taskId)
             let (tabs, selectedID) = workspace.browserTabs(in: pane, task: task)
             ScrollViewReader { proxy in
-                ScrollView(.horizontal) {
-                    HStack(spacing: Spacing.xs) {
-                        ForEach(tabs) { tab in
-                            let shortcut: String? = if case .detail(let page) = tab {
-                                DesktopAction.shortcut("details", args: ["page": page.rawValue.lowercased()])
-                            } else {
-                                nil
-                            }
-                            paneTab(tab.title, selected: tab.id == selectedID, id: "browser-tab-\(tab.accessibilityID)") {
-                                workspace.selectBrowserTab(tab, focus: true)
-                            }
-                            .ghostHint(tab.title, shortcut: shortcut)
-                            .id(tab.id)
-                        }
-                    }.buttonStyle(.plain).font(Typography.meta)
+                ViewThatFits(in: .horizontal) {
+                    browserTabRow(tabs, selectedID: selectedID, compact: false)
+                    ScrollView(.horizontal) {
+                        browserTabRow(tabs, selectedID: selectedID, compact: true)
+                    }
                 }.fixedSize(horizontal: false, vertical: true)
                 .onChange(of: selectedID, initial: true) { if let selectedID { proxy.scrollTo(selectedID) } }
                 .onGeometryChange(for: CGFloat.self, of: \.size.width) { _ in
@@ -988,15 +979,52 @@ struct SessionPaneView: View {
         }
     }
 
-    private func paneTab(_ title: String, selected: Bool, id: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .lineLimit(1)
-                .fontWeight(selected ? .semibold : .regular)
-                .padding(.horizontal, Spacing.sm)
-                .frame(height: density.controlHeight)
-                .tabSelection(selected, palette: theme.palette)
+    private func browserTabRow(_ tabs: [BrowserPaneTab], selectedID: String?, compact: Bool) -> some View {
+        HStack(spacing: Spacing.xs) {
+            ForEach(tabs) { tab in
+                let shortcut: String? = if case .detail(let page) = tab {
+                    DesktopAction.shortcut("details", args: ["page": page.rawValue.lowercased()])
+                } else {
+                    nil
+                }
+                paneTab(tab.title, icon: compact ? browserTabIcon(tab) : nil, selected: tab.id == selectedID,
+                        id: "browser-tab-\(tab.accessibilityID)") {
+                    workspace.selectBrowserTab(tab, focus: true)
+                }
+                .help(compact && shortcut == nil ? tab.title : "")
+                .ghostHint(tab.title, shortcut: shortcut)
+                .id(tab.id)
+            }
         }
+        .buttonStyle(.plain)
+        .font(Typography.meta)
+    }
+
+    private func browserTabIcon(_ tab: BrowserPaneTab) -> String {
+        switch tab {
+        case .detail(let page): page.symbol
+        case .retained(.files): "folder"
+        case .retained(.graphLog): "point.3.connected.trianglepath.dotted"
+        case .retained(.task): "doc.text"
+        case .retained(.changes): TaskFilesStore.Page.changes.symbol
+        case .retained(.url): "globe"
+        }
+    }
+
+    private func paneTab(
+        _ title: String, icon: String? = nil, selected: Bool, id: String, action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Group {
+                if let icon { Image(systemName: icon) }
+                else { Text(title).lineLimit(1) }
+            }
+            .fontWeight(selected ? .semibold : .regular)
+            .padding(.horizontal, Spacing.sm)
+            .frame(height: density.controlHeight)
+            .tabSelection(selected, palette: theme.palette)
+        }
+        .accessibilityLabel(title)
         .accessibilityIdentifier(id)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -1154,6 +1182,13 @@ struct SessionPaneView: View {
         let referencePlace = item?.record.workspace?.identity ?? pane.content.location ?? checkout
         let directory = localChatDirectory(checkout)
         let remoteMachine = key.machineId.flatMap { $0 == workspace.localMachineId ? nil : $0 }
+        let work = item?.record.workId ?? task.map { WorkId($0.runtime?.workId ?? $0.id) }
+        let checkpoint = work.flatMap { atlas?.projection.checkpoint(for: $0)?.value }
+        let checkpointReply: SessionChatActions.CheckpointReply? = if let atlas, let work {
+            { request, id in try await atlas.reply(request, work: work, requestID: id) }
+        } else {
+            nil
+        }
         // The Session or Work owner can change while this draft is open.
         func currentLocalDirectory() -> String? {
             let record = sessions.sessions.first(where: { $0.id == key.sessionId })?.record
@@ -1210,6 +1245,37 @@ struct SessionPaneView: View {
                 retry: transcript.retry,
                 openTerminal: item.map { _ in { sessions.showSessionMode(.tui, in: pane, workspace: workspace) } },
                 openReference: { reference in Task { await openChatReference(reference, at: referencePlace) } },
+                openDeepLink: { url in Task { await openTerminalLink(.work(url), at: referencePlace) } },
+                reviewComments: taskId == nil ? nil : workspace.reviewComments,
+                readPage: taskId.map { id in
+                    { path, maxBytes in
+                        try await sessions.query.taskFile(issue: task?.runtime?.workId ?? id, path: path, maxBytes: maxBytes)
+                    }
+                },
+                openPage: { path in
+                    Task {
+                        do {
+                            guard let taskId else { return }
+                            let place = try workspace.filesPlace(taskId: taskId, task: task, location: referencePlace)
+                            let snapshot = try await sessions.query.taskFile(issue: place.taskId, path: path)
+                            try await workspace.revealFile(snapshot, at: place, query: sessions.query)
+                            onEnter?()
+                        } catch is CancellationError {
+                        } catch {
+                            context.notices().post(Notice(error.localizedDescription))
+                        }
+                    }
+                },
+                readTurnDiffs: {
+                    try await sessions.query.sessionTurnDiffs(session: key.sessionId, task: key.task,
+                                                            machine: key.machineId)
+                },
+                readPatch: taskId.map { id in
+                    { before, after in
+                        try await sessions.query.taskDiff(issue: task?.runtime?.workId ?? id, path: nil,
+                                                          base: before, head: after)
+                    }
+                },
                 commands: { context.chatCommands(pane) },
                 completions: { trigger in
                     switch trigger.kind {
@@ -1229,9 +1295,13 @@ struct SessionPaneView: View {
                 attachImage: attachImage,
                 runShell: runShell,
                 shellUnavailable: chatShellUnavailable(checkout, task: task),
-                modelSwitcher: switcher
+                modelSwitcher: switcher,
+                checkpointReply: checkpointReply,
+                forkTurn: { afterOID in try await sessions.query.forkTurn(session: key.sessionId, afterOID: afterOID) }
             ), session: hostSession, waitingInTerminal: report?.state == .blocked ? report?.displayText : nil,
-                referencePrefixes: trackerPrefixes, showsComposer: showsComposer)
+                referencePrefixes: trackerPrefixes, showsComposer: showsComposer, checkpoint: checkpoint,
+                checkpointShortcuts: isFocused)
+            .environment(\.extendsDiffSelection, { NSEvent.modifierFlags.contains(.shift) })
         }
         .simultaneousGesture(TapGesture().onEnded { focusPane() })
     }

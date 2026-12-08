@@ -500,7 +500,7 @@ struct FileDocumentControls: View {
         }
         .help(document.saving ? "Saving…" : "Save")
         .disabled(!document.canSave)
-        .keyboardShortcut("s")
+        .keyboardShortcut(DesktopKeyBinding.saveTaskFile)
     }
 }
 
@@ -531,7 +531,7 @@ struct TaskFileReadingView: View {
         case "html" where store.visit?.showsSource != true:
             let baseURL = store.machine == nil
                 ? URL(fileURLWithPath: store.cwd).appendingPathComponent(document.path) : nil
-            let bridge = document.text.contains(TaskHTMLBridge.pageStamp)
+            let bridge = document.text.contains(ReviewPageBridge.stamp)
                 ? TaskHTMLBridge(store: store, path: document.path) : nil
             TaskHTMLView(html: document.text, baseURL: baseURL, find: store.find,
                          bridge: bridge, ready: ready)

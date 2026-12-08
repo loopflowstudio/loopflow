@@ -20,6 +20,8 @@ public struct SessionChatActions {
     public typealias Complete = @MainActor (ChatCompletionTrigger) async -> ChatCompletions
     public typealias AttachImage = @MainActor (ChatImagePayload) async throws -> ChatAttachment
     public typealias RunShell = @MainActor (String) async throws -> ChatAttachment
+    public typealias ForkTurn = @MainActor (_ afterOID: String) async throws -> TurnFork
+    public typealias CheckpointReply = @MainActor (CheckpointReplyRequest, String) async throws -> CheckpointReplyResult
 
     public typealias ModelSwitcher = (machine: String, load: HarnessCatalogStore.Load, switchAgent: SessionChatModel.SwitchModel)
 
@@ -28,6 +30,12 @@ public struct SessionChatActions {
     let loadMore: (ChatItemKey) -> Void
     let retry: () -> Void
     let openTerminal: (() -> Void)?
+    let openDeepLink: ((URL) -> Void)?
+    let reviewComments: ReviewComments?
+    let readPage: ((String, UInt64) async throws -> TaskFileSnapshot)?
+    let openPage: ((String) -> Void)?
+    let readTurnDiffs: (() async throws -> [SessionTurnDiff])?
+    let readPatch: ChatTurnDiffCard.ReadPatch?
     let openReference: (MarkdownReference) -> Void
     let commands: () -> [SessionChatCommand]
     let completions: Complete?
@@ -36,6 +44,8 @@ public struct SessionChatActions {
     let runShell: RunShell?
     let shellUnavailable: String
     let modelSwitcher: ModelSwitcher?
+    let checkpointReply: CheckpointReply?
+    let forkTurn: ForkTurn?
 
     public init(
         steer: @escaping SessionChatModel.Steer,
@@ -44,13 +54,21 @@ public struct SessionChatActions {
         retry: @escaping () -> Void,
         openTerminal: (() -> Void)? = nil,
         openReference: @escaping (MarkdownReference) -> Void,
+        openDeepLink: ((URL) -> Void)? = nil,
+        reviewComments: ReviewComments? = nil,
+        readPage: ((String, UInt64) async throws -> TaskFileSnapshot)? = nil,
+        openPage: ((String) -> Void)? = nil,
+        readTurnDiffs: (() async throws -> [SessionTurnDiff])? = nil,
+        readPatch: ((_ before: String, _ after: String) async throws -> TaskDiffSnapshot)? = nil,
         commands: @escaping () -> [SessionChatCommand] = { [] },
         completions: Complete? = nil,
         completionCheckout: WorkspaceIdentity? = nil,
         attachImage: AttachImage? = nil,
         runShell: RunShell? = nil,
         shellUnavailable: String = "Local checkout unavailable. Use the Shell tab (⌃`).",
-        modelSwitcher: ModelSwitcher? = nil
+        modelSwitcher: ModelSwitcher? = nil,
+        checkpointReply: CheckpointReply? = nil,
+        forkTurn: ForkTurn? = nil
     ) {
         self.steer = steer
         self.loadEarlier = loadEarlier
@@ -58,6 +76,12 @@ public struct SessionChatActions {
         self.retry = retry
         self.openTerminal = openTerminal
         self.openReference = openReference
+        self.openDeepLink = openDeepLink
+        self.reviewComments = reviewComments
+        self.readPage = readPage
+        self.openPage = openPage
+        self.readTurnDiffs = readTurnDiffs
+        self.readPatch = readPatch
         self.commands = commands
         self.completions = completions
         self.completionCheckout = completionCheckout
@@ -65,6 +89,8 @@ public struct SessionChatActions {
         self.runShell = runShell
         self.shellUnavailable = shellUnavailable
         self.modelSwitcher = modelSwitcher
+        self.checkpointReply = checkpointReply
+        self.forkTurn = forkTurn
     }
 }
 
@@ -126,6 +152,8 @@ public struct SessionChatView: View {
     let hostSession: TranscriptSession?
     let link: PendingChanges.Link
     let showsComposer: Bool
+    let checkpoint: Checkpoint?
+    let checkpointShortcuts: Bool
 
     @Environment(\.hardwareKeyboardConnected) private var hardwareKeyboardConnected
     @Environment(\.palette) private var palette
@@ -135,9 +163,12 @@ public struct SessionChatView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.dismissGhostHint) private var dismissGhostHint
     @AppStorage(UserDefaults.chatActivityKey) private var activity = ChatActivity.grouped
+    @AppStorage(UserDefaults.chatLiveTailKey) private var liveTailEnabled = true
     @State private var position = ScrollPosition(idType: ChatTimelineProjection.Row.ID.self)
     @State private var visible: Set<ChatTimelineProjection.Row.ID> = []
     @State private var visibleWorkItems: Set<ChatItemKey> = []
+    @State private var turnDiffs: [SessionTurnDiff] = []
+    @State private var turnDiffFailure: String?
     @State private var turnHover = ChatTurnHover()
     @State private var userScrolling = false
     @State private var collapseRevision: UUID?
@@ -150,7 +181,9 @@ public struct SessionChatView: View {
         waitingInTerminal: String? = nil,
         referencePrefixes: Set<String> = [],
         link: PendingChanges.Link = .connected,
-        showsComposer: Bool = true
+        showsComposer: Bool = true,
+        checkpoint: Checkpoint? = nil,
+        checkpointShortcuts: Bool = true
     ) {
         self.model = model
         self.actions = actions
@@ -159,6 +192,8 @@ public struct SessionChatView: View {
         self.referencePrefixes = referencePrefixes
         self.link = link
         self.showsComposer = showsComposer
+        self.checkpoint = checkpoint
+        self.checkpointShortcuts = checkpointShortcuts
     }
 
     public var body: some View {
@@ -189,7 +224,8 @@ public struct SessionChatView: View {
                 }
             if showsComposer {
                 ChatComposerView(model: model, session: session,
-                                 actions: actions, jumpToQuote: jumpToQuote, canSend: link == .connected)
+                                 actions: actions, jumpToQuote: jumpToQuote, canSend: link == .connected,
+                                 checkpoint: checkpoint, checkpointShortcuts: checkpointShortcuts)
             }
         }
         .allowsHitTesting(!model.commandListOpen)
@@ -202,9 +238,11 @@ public struct SessionChatView: View {
         }
         .chatReadingShortcuts(model: model)
         .onChange(of: activity, initial: true) { _, activity in model.activity = activity }
+        .onChange(of: liveTailEnabled, initial: true) { _, enabled in model.liveTailEnabled = enabled }
         .task(id: FindScan(query: model.find?.query, revision: model.timelineRevision, prefixes: referencePrefixes)) {
             await model.refreshFind(referencePrefixes: referencePrefixes)
         }
+        .task(id: turnDiffRefresh) { await refreshTurnDiffs() }
         .onChange(of: model.find?.current) { _, match in
             guard let match else { return }
             model.setFollowingLatest(false)
@@ -229,6 +267,10 @@ public struct SessionChatView: View {
         }
         .foregroundStyle(palette.text)
         .environment(\.openURL, OpenURLAction { url in
+            if url.scheme?.lowercased() == "loopflow", let route = actions.openDeepLink {
+                route(url)
+                return .handled
+            }
             guard url.scheme?.lowercased() == MarkdownReference.scheme else {
                 openURL(url)
                 return .handled
@@ -253,7 +295,7 @@ public struct SessionChatView: View {
         if let value = model.reading.value {
             if value.source == .noConversation || (value.source == .read && value.turns.isEmpty),
                let readingSession = (model.reading.failure == nil ? session : value.session),
-               readingSession.isHeadless {
+               readingSession.isHeadless, turnDiffs.isEmpty {
                 let title = value.source == .noConversation ? "No conversation yet" : "No messages yet"
                 StateView(readingSession.isEndedHeadless ? "This Session ended with no recorded messages." : title,
                           sentence: model.reading.failure == nil && !readingSession.isEnded
@@ -266,7 +308,7 @@ public struct SessionChatView: View {
                 }
             } else if case .factsOnly(let reason, let count) = value.source {
                 let title = count == 1 ? "1 recorded turn" : "\(count) recorded turns"
-                if model.timeline.rows.isEmpty {
+                if model.timeline.rows.isEmpty, turnDiffs.isEmpty {
                     StateView(title, sentence: reason) {
                         if value.hasOlder { loadEarlier }
                     }
@@ -277,6 +319,8 @@ public struct SessionChatView: View {
             } else {
                 timeline(hasOlder: value.hasOlder)
             }
+        } else if !turnDiffs.isEmpty {
+            timeline(hasOlder: false)
         } else if link == .connected, let started = model.awaitingFirstLive {
             wakeNotice(started: started, inTranscript: false)
         } else if link == .connected, let reason = model.reading.failure {
@@ -297,10 +341,56 @@ public struct SessionChatView: View {
         source == .noConversation ? "Waiting for this Session to start." : "Waiting for recorded messages."
     }
 
+    private struct TurnDiffRefresh: Equatable {
+        let connected: Bool
+        let turn: ChatItemKey?
+        let state: ChatTurn.State?
+        let endedAt: UnixSeconds?
+    }
+
+    private var turnDiffRefresh: TurnDiffRefresh {
+        let latest = model.timeline.turns.last
+        return TurnDiffRefresh(connected: link == .connected && model.awaitingFirstLive == nil,
+                               turn: latest?.key, state: latest?.state, endedAt: session?.endedAt)
+    }
+
+    private func refreshTurnDiffs() async {
+        guard let read = actions.readTurnDiffs, turnDiffRefresh.connected else { return }
+        do {
+            // The transcript can expose completion before the checkout ref is published.
+            if !turnDiffs.isEmpty || turnDiffRefresh.turn != nil, session?.isEnded != true {
+                try await Task.sleep(for: .seconds(1))
+            }
+            let intervals = try await read()
+            try Task.checkCancellation()
+            turnDiffs = intervals
+            turnDiffFailure = nil
+        } catch is CancellationError {
+        } catch {
+            guard !Task.isCancelled else { return }
+            turnDiffFailure = error.localizedDescription
+        }
+    }
+
+    private func diffCards(_ intervals: [SessionTurnDiff]) -> some View {
+        ForEach(intervals, id: \.self) { interval in
+            ChatTurnDiffCard(interval: interval, read: actions.readPatch, fork: actions.forkTurn, comments: actions.reviewComments,
+                             model: model, canNote: showsComposer && session?.isEndedHeadless != true,
+                             willToggleDisclosure: willToggleDisclosure)
+        }
+    }
+
+    private func willToggleDisclosure(_ wasExpanded: Bool) {
+        collapseRevision = wasExpanded ? model.timelineRevision : nil
+        model.setFollowingLatest(false)
+    }
+
     private func timeline(hasOlder: Bool) -> some View {
         // A remounted lazy stack reports its visible rows after laying out its
         // document. Wait for that before comparing its size to the saved one.
         let target = model.chatViewport != nil && visible.isEmpty ? nil : model.continuityScrollTarget
+        let timeline = model.timeline
+        let intervals = timeline.placing(turnDiffs, hasOlder: hasOlder)
         return ScrollView {
             let commands = actions.commands()
             let copyShortcut = commands.first { $0.id == "chat-copy-turn" }?.keys
@@ -310,15 +400,28 @@ public struct SessionChatView: View {
                 if model.timeline.turns.isEmpty, let digest = model.catchUpDigest, digest.activity == .outsideWindow {
                     ChatContinuityRule(digest.label, dismiss: { model.setCatchUpDigest(nil) })
                 }
-                ForEach(model.timeline.rows) { row in
+                diffCards(intervals[nil] ?? [])
+                ForEach(timeline.rows) { row in
                     ChatTimelineRowView(row: row, turn: model.timeline.turns[row.turnIndex],
                                         referencePrefixes: referencePrefixes, loadMore: loadMore,
-                                        willToggleDisclosure: { wasExpanded in
-                                            collapseRevision = wasExpanded ? model.timelineRevision : nil
-                                        }, model: model, hover: turnHover,
+                                        willToggleDisclosure: willToggleDisclosure, model: model, hover: turnHover,
                                         copyShortcut: copyShortcut, citeShortcut: citeShortcut,
                                         workItemVisibility: updateWorkItemVisibility)
                         .id(row.id)
+                    if let comments = actions.reviewComments, let read = actions.readPage, let open = actions.openPage {
+                        ForEach(model.timeline.reviewPages[row.id] ?? [], id: \.self) { path in
+                            ChatPageCard(path: path, comments: comments, read: read, open: open)
+                        }
+                    }
+                    diffCards(intervals[row.id] ?? [])
+                }
+                if link == .connected, let turnDiffFailure {
+                    Text("Could not read checkout snapshots. \(turnDiffFailure)")
+                        .font(Typography.meta)
+                        .foregroundStyle(palette.textSecondary)
+                        .padding(.horizontal, density.textInset)
+                    Button("Retry checkout snapshots") { Task { await refreshTurnDiffs() } }
+                        .buttonStyle(LoopflowButtonStyle())
                 }
                 if link == .connected, model.reading.current?.turns.last?.state == .running,
                    let lines = model.liveTail {
@@ -478,13 +581,13 @@ public struct SessionChatView: View {
 
     private func answeringHeader(_ title: String) -> some View {
         HStack(spacing: Spacing.sm) {
-            Text("Answering").font(Typography.textStrong)
+            Text("Answering").contentStrongFont()
             Text(verbatim: title)
                 .lineLimit(1)
                 .foregroundStyle(palette.textSecondary)
             Spacer(minLength: 0)
         }
-        .font(Typography.text)
+        .contentFont()
         .padding(.horizontal, density.textInset)
         .readingColumn(density)
         .frame(minHeight: HitTarget.control)
@@ -571,7 +674,7 @@ public struct SessionChatView: View {
 
     private func bannerText(_ title: String, sentence: String?) -> some View {
         VStack(alignment: .leading, spacing: Spacing.xxs) {
-            Text(verbatim: title).font(Typography.textStrong)
+            Text(verbatim: title).contentStrongFont()
             if let sentence {
                 Text(verbatim: sentence).font(Typography.meta).foregroundStyle(palette.textSecondary)
             }

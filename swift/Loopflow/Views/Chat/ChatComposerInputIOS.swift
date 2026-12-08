@@ -8,6 +8,7 @@ struct ChatComposerControls: View {
     let actions: SessionChatActions
     let canSend: Bool
     let modelSwitcher: HarnessModelSwitcherView?
+    var canReturnToCheckpoint = false
     @Environment(\.palette) private var palette
     @AppStorage(UserDefaults.chatBusySendModeKey) private var busySendMode: SteerDeliveryMode = .immediate
     @State private var focused = false
@@ -15,8 +16,9 @@ struct ChatComposerControls: View {
 
     var body: some View {
         ChatComposerCard(model: model, actions: actions, title: model.submitLabel(busyMode: busySendMode),
-                         enabled: canSend && model.canSubmit, focused: focused, insert: insert, submit: submit,
-                         delivery: model.isBusy ? $busySendMode : nil, modelSwitcher: modelSwitcher) {
+                         enabled: canSend && model.canSubmit(including: actions.reviewComments), focused: focused, insert: insert, submit: submit,
+                         delivery: model.isBusy ? $busySendMode : nil, modelSwitcher: modelSwitcher,
+                         canReturnToCheckpoint: canReturnToCheckpoint) {
             ChatComposerInputIOS(
                 text: $model.draft, focusRequest: model.composeFocus, canRecall: model.composerDraft.isEmpty,
                 focusChanged: { editor, focused in
@@ -52,8 +54,8 @@ struct ChatComposerControls: View {
     }
 
     private func submit() {
-        guard canSend && model.canSubmit else { return }
-        Task { await model.submit(delivery: busySendMode, using: actions.steer) }
+        guard canSend && model.canSubmit(including: actions.reviewComments) else { return }
+        Task { await model.submit(delivery: busySendMode, including: actions.reviewComments, using: actions.steer) }
     }
 }
 

@@ -581,7 +581,8 @@ mod tests {
             assert_eq!(preview.lines(Some(wide)), Some(vec![]));
             assert_eq!(preview.lines(None), None);
             let mut advanced = turn.clone();
-            advanced.continuation = !advanced.continuation;
+            advanced.provenance =
+                Some(loopflow_model::contract::TranscriptTurnProvenance::Continued {});
             preview.set_turn(Some(advanced)).unwrap();
             assert_eq!(preview.lines(Some(last.clone())), Some(vec![]));
             let mut rows = last.rows.clone();

@@ -10,6 +10,22 @@ import XCTest
 
 @MainActor
 final class SessionChatTests: XCTestCase {
+    func testCheckoutSnapshotsUseTheConversationRoute() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.forget() }
+        let taskChat = fixture.feed.sessionChats.stream(for: fixture.sessionID, task: fixture.task.id)
+        let standalone = fixture.feed.sessionChats.preview(for: fixture.sessionID, on: "mini")
+        let taskDiffs = try await taskChat.loadTurnDiffs()
+        let standaloneDiffs = try await standalone.loadTurnDiffs()
+
+        XCTAssertEqual(taskDiffs, standaloneDiffs)
+        XCTAssertEqual(taskDiffs.first?.turn?.recordLocator, "line:18")
+        let reads = await fixture.server.turnDiffReads
+        XCTAssertEqual(reads.map { $0["session"] }, [.string(fixture.sessionID), .string(fixture.sessionID)])
+        XCTAssertEqual(reads.map { $0["work"] }, [.string(fixture.task.id), .null])
+        XCTAssertEqual(reads.map { $0["machine"] }, [.null, .string("mini")])
+    }
+
     func testLiveTailToggleLivesInTheChatMenu() async throws {
         let fixture = try await Fixture()
         defer { fixture.forget() }
@@ -348,6 +364,30 @@ final class SessionChatTests: XCTestCase {
         await terminal.open()
         let operations = await fixture.server.terminalOperations
         XCTAssertEqual(operations, [])
+    }
+
+    func testWorkFileAddressRoutesToTheRequestedLine() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.forget() }
+        let path = "src/changed.swift"
+        let address = "loopflow://loopflow/task/LOO-1?path=\(path)&line=2"
+        let url = try XCTUnwrap(URL(string: address))
+        await fixture.server.showWorkLink(.object([
+            "label": .string("LOO-1"), "url": .string(address), "markdown": .string(""),
+            "fallback_argv": .array([]), "conversation": .string("unknown"), "conversation_reason": .null,
+            "target": .object(["kind": .string("task"), "repo_path": .string("/repo"), "task": .string("LOO-1"),
+                               "task_id": .string(fixture.task.id), "path": .string(path), "line": .integer(2)]),
+            "route": .object(["host": .null, "reason": .string("fixture")]),
+        ]), url: address)
+        try fixture.save(fixture.page(message: "View \(address)."))
+        let workspace = try fixture.openWorkspace()
+        let chat = try workspace.inspect().find(SessionChatView.self).actualView()
+        let links = try chat.inspect().find(text: "View \(address).").attributedString().runs.compactMap(\.link)
+        XCTAssertEqual(links, [url])
+        await fixture.root.openDeepLink(url)
+        XCTAssertEqual(workspace.sheet.top, .file(path: path, line: 2))
+        let reads = await fixture.server.fileReads
+        XCTAssertTrue(reads.contains(path))
     }
 
     func testTranscriptFileLinksOpenADiffOrTheWholeFile() async throws {

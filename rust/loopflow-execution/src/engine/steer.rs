@@ -315,6 +315,9 @@ impl SteerDeliveryContext<'_> {
             match (self, reader.start_failure.as_deref()) {
                 (Self::Server(Some(_)), _) if reader.queued_start => Delivery::Start,
                 (_, Some(failure)) => Delivery::StartFailed(failure),
+                (_, None) if !reader.opened && !reader.addressed && !reader.queued_start => {
+                    Delivery::NextOpen
+                }
                 (Self::Server(Some(_)), None) => Delivery::Start,
                 (Self::Server(None), None) => Delivery::NextOpen,
                 (Self::Offline, None) => Delivery::ServerOffline,
@@ -754,7 +757,7 @@ mod tests {
         assert_eq!(
             run_and_conversation,
             "running implement step \"T-1 implement\" will read it after a tool call or on its next turn \
-             · Task conversation \"T-1 memory store\" will wake when the Machine server runs"
+             · Task conversation \"T-1 memory store\" will read it the next time it runs"
         );
 
         for chat in ["chat-a", "chat-b"] {
@@ -778,15 +781,16 @@ mod tests {
                  UPDATE run_attempts SET ended_at=2;",
             )
             .unwrap();
-        let conversation =
+        let reopens =
             "Task conversation \"T-1 memory store\" will wake when the Machine server runs";
+        let waits = "Task conversation \"T-1 memory store\" will read it the next time it runs";
         let next = |state: &str| {
             store.conn.lock().unwrap().execute_batch(state).unwrap();
             summary(&store).1
         };
         assert_eq!(
             next("UPDATE runs SET run_pid=1,run_os_started_at=1"),
-            format!("the code Graph's next step reads it when it starts · {conversation}")
+            format!("the code Graph's next step reads it when it starts · {waits}")
         );
         // A stopped Graph: nothing runs until someone runs the Task.
         assert_eq!(
@@ -794,14 +798,14 @@ mod tests {
                 "UPDATE runs SET run_pid=NULL,run_os_started_at=NULL,run_start=1,
                    lf_process_id=(SELECT lf_process_id FROM run_attempts)"
             ),
-            format!("the code Graph's next step reads it when T-1 runs · {conversation}")
+            format!("the code Graph's next step reads it when T-1 runs · {reopens}")
         );
         assert_eq!(
             next(
                 "INSERT INTO work_local(work_id,paused_at,paused_by)
                  VALUES('task_00000000000040008000000000000001',1,'{\"kind\":\"person\",\"name\":\"Author\"}')"
             ),
-            format!("the code Graph's next step reads it when T-1 runs · {conversation}")
+            format!("the code Graph's next step reads it when T-1 runs · {reopens}")
         );
     }
 
@@ -832,7 +836,7 @@ mod tests {
             .unwrap();
         }
         let conversation =
-            "Task conversation \"T-1 memory store\" will wake when the Machine server runs";
+            "Task conversation \"T-1 memory store\" will read it the next time it runs";
         let (sessions, text) = summary(&store);
         assert_eq!(sessions, ["worker", "primary"]);
         assert_eq!(
@@ -880,7 +884,7 @@ mod tests {
             text,
             "running debug step \"T-1 debug\" will read it after a tool call or on its next turn \
              · the code Graph's next step reads it when it starts \
-             · Task conversation \"T-1 memory store\" will wake when the Machine server runs"
+             · Task conversation \"T-1 memory store\" will read it the next time it runs"
         );
     }
 
@@ -937,7 +941,7 @@ mod tests {
         assert_eq!(
             text,
             "running implement batch \"T-1 implement\" will read it after a tool call or on its next turn \
-             · Task conversation \"T-1 memory store\" will wake when the Machine server runs"
+             · Task conversation \"T-1 memory store\" will read it the next time it runs"
         );
     }
 

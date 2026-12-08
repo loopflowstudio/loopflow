@@ -1207,7 +1207,7 @@ fn a_reopened_antigravity_task_hears_repository_direction_once() {
 }
 
 #[test]
-fn an_unviewed_antigravity_checkout_takes_its_steer_in_the_same_terminal() {
+fn an_unviewed_antigravity_task_conversation_takes_its_steer_in_the_same_terminal() {
     use std::time::{Duration, Instant};
 
     let fixture = Fixture::new("agy");
@@ -1229,6 +1229,24 @@ fn an_unviewed_antigravity_checkout_takes_its_steer_in_the_same_terminal() {
     );
 
     let db = rusqlite::Connection::open(machine.join("loopflow.db")).unwrap();
+    let (primary, agent): (String, Option<String>) = db
+        .query_row(
+            "SELECT s.id,s.agent_process_id
+             FROM task_primary_sessions p JOIN agent_sessions s ON s.id=p.session_id
+             WHERE p.task_id=?1",
+            [task.task.id.as_str()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert!(agent.is_none(), "checkout leaves the conversation unopened");
+    // A Session-addressed steer opens it without attaching a viewer.
+    success(
+        &fixture
+            .command()
+            .args(["steer", &primary, "First turn"])
+            .output()
+            .unwrap(),
+    );
     let activity = || -> Option<(String, u32, String, Option<String>, bool)> {
         db.query_row(
             "SELECT s.id,s.agent_pid,s.held_terminal_id,s.provider_thread,a.yielded

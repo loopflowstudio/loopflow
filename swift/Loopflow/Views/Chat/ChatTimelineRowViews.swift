@@ -65,7 +65,7 @@ struct ChatTimelineRowView: View {
     }
 
     var body: some View {
-        let envelope = content
+        let envelope = rowContent
             .overlay(alignment: .topTrailing) {
                 if let anchor = row.turnAnchor, row.itemKey == anchor, !isRequest {
                     // Request-less turns already have an inset before the
@@ -98,6 +98,29 @@ struct ChatTimelineRowView: View {
             }
         }
         #endif
+    }
+
+    @ViewBuilder private var rowContent: some View {
+        if let provenance = turn.provenance, turn.answeringPrompt == nil,
+           let key = row.itemKey, key == row.turnAnchor {
+            VStack(alignment: .leading, spacing: Spacing.xs) {
+                if case .retried = provenance {
+                    let expanded = model.isExpanded(key)
+                    disclosure(expanded, toggle: { model.toggleExpanded(key) }) {
+                        Text(verbatim: provenance.chatLabel)
+                    }
+                    if expanded { provenanceDetail(provenance) }
+                } else {
+                    Text(verbatim: provenance.chatLabel)
+                        .font(Typography.meta)
+                        .foregroundStyle(palette.textSecondary)
+                        .padding(.leading, density.textInset)
+                }
+                content
+            }
+        } else {
+            content
+        }
     }
 
     private var isRequest: Bool {
@@ -153,7 +176,30 @@ struct ChatTimelineRowView: View {
         case .catchUpDigest(let digest):
             ChatContinuityRule(digest.label, dismiss: { model.setCatchUpDigest(nil) })
         case .item(let item):
-            itemContent(item).padding(.top, itemSpacing)
+            if turn.answeringPrompt?.key == item.key, let provenance = turn.provenance {
+                let expanded = model.isExpanded(item.key)
+                VStack(alignment: .leading, spacing: Spacing.xs) {
+                    disclosure(expanded, toggle: { model.toggleExpanded(item.key) }) {
+                        Text(verbatim: provenance.chatLabel)
+                    }
+                    if expanded {
+                        provenanceDetail(provenance)
+                        itemContent(item)
+                    }
+                }
+                .padding(.top, itemSpacing)
+            } else {
+                itemContent(item).padding(.top, itemSpacing)
+            }
+        }
+    }
+
+    @ViewBuilder private func provenanceDetail(_ provenance: TranscriptTurnProvenance) -> some View {
+        if case .retried(let step, let reason) = provenance {
+            Text(verbatim: "\(step) · \(reason)")
+                .font(Typography.meta)
+                .foregroundStyle(palette.textSecondary)
+                .padding(.horizontal, density.textInset)
         }
     }
 
@@ -417,5 +463,14 @@ struct ChatTimelineRowView: View {
         Rectangle().fill(color).frame(width: width)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
+    }
+}
+
+extension TranscriptTurnProvenance {
+    var chatLabel: String {
+        switch self {
+        case .continued: "Continued automatically"
+        case .retried: "Retried after step failed"
+        }
     }
 }

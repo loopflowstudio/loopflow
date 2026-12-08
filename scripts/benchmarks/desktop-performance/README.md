@@ -236,15 +236,24 @@ budget check returns nonzero for budget misses and still writes the report.
 `--native` starts a fresh sandboxed Swift test process per trial and route.
 Each process mounts `AtlasView` from the same saved tree and Machine reports,
 then connects its `LiveAtlasTransport` to the chosen socket. The cached tree
-draw measures cache decode, projection, and AppKit layout and draw. The Work
-Page switch runs without PTY output. The Open and Close samples use a disposable
-Work and require committed confirmation on the Machine feed. The trial also
-checks that Atlas persisted its cache and selected Work in the private fixture.
-The Outliner samples move one viewport and edit the filter focused by `⌘K`.
+draw measures cache decode, projection, and AppKit layout and draw. Work Page
+switching is sampled at rest and while six mounted Ghostty PTYs render output
+from disposable children. The Open and Close samples require committed
+confirmation on the Machine feed. The trial also checks that Atlas persisted
+its cache and selected Work in the private fixture.
 
-The report keeps AppKit layout and draw separate from the first compositor frame
-and dropped-frame counts. Streaming navigation, Steer and Checkpoint echo,
-and TUI ↔ Chat measurements remain unavailable. Native build mode is debug.
+Steer and Checkpoint samples time the optimistic Sending draw and the server
+receipt separately. Each Checkpoint answer, including relayed trials, advances
+its own parked one-step Flow to completion. The Chat ↔ TUI samples dispatch
+`⇧⌘G` in the mounted Session pane, verify both transitions on the same Ghostty
+surface, and count calls to `ghostty_surface_set_size` at steady geometry.
+
+The Outliner samples move one viewport and edit the filter focused by `⌘K`.
+On a display host with screen-capture access, two extra rows time WindowServer
+captures of the cached window and the scrolled Outliner. These timings include
+capture overhead. The report leaves captures unavailable without access and
+dropped frames unavailable until presentation cadence can be measured. Native
+build mode is debug.
 
 | Flag | Default | Purpose |
 |---|---|---|

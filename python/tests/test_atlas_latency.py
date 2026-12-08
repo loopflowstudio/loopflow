@@ -75,18 +75,23 @@ def test_native_atlas_trials_keep_route_samples_and_incomplete_observations(tmp_
         trial = json.loads((directory / "trial.json").read_text())
         snapshot = json.loads((directory / "atlas-snapshot.json").read_text())
         assert trial["cachedWorks"] == len(snapshot["work"]["works"])
+        assert trial["terminalCount"] == 6
         assert prefixes[-1].name == f"NSIRD_{trial['processName']}_"
         staging = tmp_path / f"{prefixes[-1].name}owned"
         staging.mkdir()
-        tried.append(trial["socket"])
-        durations = dict.fromkeys(atlas_latency.NATIVE_DRAW_METRICS, 1.0)
+        tried.append((trial["socket"], trial["checkpointWork"]))
+        durations = dict.fromkeys(
+            atlas_latency.NATIVE_METRICS.keys() - atlas_latency.OPTIONAL_CAPTURE, 1.0
+        )
+        durations["toggle_pty_resizes"] = 0
         if trial["socket"] == str(relay):
             del durations["outliner_scroll_draw"]
+            durations["toggle_pty_resizes"] = 1
         (directory / "result.json").write_text(
             json.dumps(
                 {
                     "display": True,
-                    "milliseconds": durations,
+                    "measurements": durations,
                 }
             )
         )
@@ -94,15 +99,34 @@ def test_native_atlas_trials_keep_route_samples_and_incomplete_observations(tmp_
 
     monkeypatch.setattr(atlas_latency, "_native_command", command)
     monkeypatch.setattr(atlas_latency, "_foundation_temporary_items", lambda: tmp_path)
+    monkeypatch.setattr(
+        atlas_latency,
+        "_prepare_native_inputs",
+        lambda _, count: ("session", list(map(str, range(count)))),
+    )
     monkeypatch.setattr(atlas_latency.subprocess, "run", run)
     rows = {}
-    atlas_latency._measure_native(
-        tmp_path, {"local": local, "rtt_50ms": relay}, "owned", {"works": [{}]}, [], 2, rows
+    failures = atlas_latency._measure_native(
+        tmp_path,
+        atlas_latency.Machine(tmp_path, tmp_path, tmp_path / "server.log"),
+        "machine",
+        {"local": local, "rtt_50ms": relay},
+        "owned",
+        {"works": [{}]},
+        [],
+        2,
+        rows,
     )
-    assert tried == [str(local), str(relay), str(relay), str(local)]
+    assert tried == [(str(local), "0"), (str(relay), "1"), (str(relay), "2"), (str(local), "3")]
     assert len(set(prefixes)) == 4
     assert not list(tmp_path.glob("NSIRD_*"))
     assert rows["outliner_scroll_draw_local"].values == [1.0, 1.0]
     missing = rows["outliner_scroll_draw_rtt_50ms"]
     assert missing.errors == 2
     assert missing.columns()[:3] == ["unavailable"] * 3
+    assert rows["toggle_pty_resizes_local"].values == [0, 0]
+    assert rows["toggle_pty_resizes_rtt_50ms"].values == [1, 1]
+    assert failures == ["toggle_pty_resizes_rtt_50ms observed redundant size calls."]
+    capture = rows["first_compositor_capture_local"]
+    assert not capture.values and capture.errors == 0
+    assert "2 capture observations unavailable" in capture.detail

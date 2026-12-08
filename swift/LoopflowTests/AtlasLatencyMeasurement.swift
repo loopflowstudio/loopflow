@@ -12,14 +12,18 @@ import Testing
 struct AtlasLatencyMeasurement {
     private struct Trial: Decodable {
         let socket: String
+        let machine: String
         let work: WorkId
+        let session: String
+        let checkpointWork: WorkId
+        let terminalCount: Int
         let cachedWorks: Int
         let processName: String
     }
 
     private struct Result: Encodable {
         var display = false
-        var milliseconds: [String: Double] = [:]
+        var measurements: [String: Double] = [:]
     }
 
     @Test(.enabled(if: ProcessInfo.processInfo.environment["LF_ATLAS_MEASUREMENT"] != nil))
@@ -72,7 +76,10 @@ struct AtlasLatencyMeasurement {
         let firstDraw = (ProcessInfo.processInfo.systemUptime - started) * 1000
         try #require(window.contentView?.tallestScrollView?.documentView != nil)
         try #require(connections.withLock { $0 } == 0)
-        result.milliseconds["cached_tree_draw"] = firstDraw
+        result.measurements["cached_tree_draw"] = firstDraw
+        if let captured = await InteractionFrame.capture(window: window) {
+            result.measurements["first_compositor_capture"] = (captured - started) * 1000
+        }
 
         try await wait(for: "live Work and Machine readings") {
             store.projection.work(trial.work) != nil && store.canSetOpen(trial.work)
@@ -101,9 +108,9 @@ struct AtlasLatencyMeasurement {
                 let target = AtlasCanvas.page(.work(trial.work))
                 let navigation = window.measureFrame { store.show(target) }
                 try #require(store.canvas == target)
-                result.milliseconds["work_page_switch_draw"] = navigation
+                result.measurements["work_page_switch_draw"] = navigation
             }
-            result.milliseconds[open ? "open_echo_draw" : "close_echo_draw"] = elapsed
+            result.measurements[open ? "open_echo_draw" : "close_echo_draw"] = elapsed
         }
 
         _ = window.measureFrame { store.show(.allWork) }
@@ -111,12 +118,16 @@ struct AtlasLatencyMeasurement {
         let document = try #require(scroll.documentView)
         let previousY = scroll.contentView.bounds.minY
         let nextY = previousY + scroll.contentView.bounds.height
+        let scrollStarted = ProcessInfo.processInfo.systemUptime
         let scrollDraw = window.measureFrame {
             scroll.contentView.scroll(to: CGPoint(x: 0, y: nextY))
             scroll.reflectScrolledClipView(scroll.contentView)
         }
         try #require(scroll.documentView === document && scroll.contentView.bounds.minY > previousY)
-        result.milliseconds["outliner_scroll_draw"] = scrollDraw
+        result.measurements["outliner_scroll_draw"] = scrollDraw
+        if let captured = await InteractionFrame.capture(window: window) {
+            result.measurements["outliner_compositor_capture"] = (captured - scrollStarted) * 1000
+        }
 
         let search = try #require(NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
@@ -131,8 +142,197 @@ struct AtlasLatencyMeasurement {
             editor.insertText(trial.work.rawValue, replacementRange: NSRange(location: 0, length: 0))
         }
         try #require(document.frame.height < height)
-        result.milliseconds["outliner_filter_draw"] = filterDraw
+        result.measurements["outliner_filter_draw"] = filterDraw
+
+        let selection = AtlasSelection.work(trial.work)
+        let machine = trial.machine
+        try #require(store.isLive(machine))
+        _ = window.measureFrame { store.show(.page(selection)) }
+        let steer = store.composer(for: selection)
+        steer.edit("Atlas benchmark steer", to: .steer(.session(sessionId: trial.session),
+            title: "Atlas benchmark Session", machine: machine))
+        try await measureReply("steer", composer: steer, store: store, window: window, result: &result)
+        try #require(steer.savedSteer?.steerID.isEmpty == false)
+
+        try await wait(for: "owned waiting checkpoint") {
+            store.projection.checkpoint(for: trial.checkpointWork)?.machine == machine
+        }
+        let stop = try #require(store.projection.checkpoint(for: trial.checkpointWork)?.value)
+        let checkpointSelection = AtlasSelection.work(trial.checkpointWork)
+        _ = window.measureFrame { store.show(.page(checkpointSelection)) }
+        let checkpoint = store.composer(for: checkpointSelection)
+        checkpoint.edit("continue", to: .checkpoint(work: trial.checkpointWork, machine: machine, stop: stop))
+        try await measureReply("checkpoint", composer: checkpoint, store: store, window: window, result: &result)
+        guard case .checkpoint(.accepted(let answer)) = checkpoint.receipt else {
+            Issue.record("Expected an accepted checkpoint receipt. \(store.notices.current?.text ?? "")")
+            throw CancellationError()
+        }
+        try #require(answer.answeredValue == "continue")
+
+        #if canImport(GhosttyKit)
+        try await measureStreamingSwitch(trial, in: directory, store: store, window: window, result: &result)
+        try await measureToggle(trial, in: directory, machine: machine, result: &result)
+        #endif
     }
+
+    private func measureReply(_ name: String, composer: AtlasComposer, store: AtlasStore, window: NSWindow,
+                              result: inout Result) async throws {
+        let started = ProcessInfo.processInfo.systemUptime
+        let submission = Task {
+            await composer.submit(to: store)
+            return (ProcessInfo.processInfo.systemUptime - started) * 1000
+        }
+        defer { submission.cancel() }
+        await Task.yield()
+        try #require(composer.busy)
+        let sending = if case .sending = composer.receipt { true } else { false }
+        try #require(sending)
+        _ = window.measureFrame {}
+        result.measurements["\(name)_echo_draw"] = (ProcessInfo.processInfo.systemUptime - started) * 1000
+        let receipt = await submission.value
+        if case .saved = composer.receipt {
+            result.measurements["\(name)_ack"] = receipt
+        } else if case .checkpoint(.accepted) = composer.receipt {
+            result.measurements["\(name)_ack"] = receipt
+        }
+    }
+
+    #if canImport(GhosttyKit)
+    private var outputCommand: [String] {
+        ["/bin/zsh", "-f", "-c", #"""
+        zmodload zsh/zselect || exit 1
+        for ((n=0; n<1500; ++n)); do
+            printf 'atlas-output-%05d\n' "$n"
+            zselect -t 4
+        done
+        """#]
+    }
+
+    private func measureStreamingSwitch(_ trial: Trial, in directory: URL, store: AtlasStore,
+                                        window: NSWindow, result: inout Result) async throws {
+        let manager = GhosttyManager.shared
+        manager.initialize()
+        let streams = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 720, height: 500),
+                               styleMask: .titled, backing: .buffered, defer: false)
+        streams.isReleasedWhenClosed = false
+        let views = (0..<trial.terminalCount).map { index in
+            GhosttyMetalView(terminal: .shell("atlas-\(index)", machineId: trial.machine),
+                frame: CGRect(x: index % 2 * 360, y: index / 2 * 160, width: 360, height: 160))
+        }
+        defer {
+            streams.contentView = nil
+            streams.close()
+            for view in views { view.destroySurface() }
+        }
+        _ = streams.measureFrame {
+            streams.orderFront(nil)
+            for view in views {
+                streams.contentView?.addSubview(view)
+                view.workingDirectory = directory.path
+                view.command = buildGhosttyShellCommand(argv: outputCommand, env: [:])
+                view.onSurfaceFailed = { Issue.record("Owned PTY: \($0)") }
+                view.createSurface(manager: manager)
+            }
+        }
+        try #require(views.allSatisfy { $0.surface != nil && $0.window === streams })
+        try await wait(for: "all owned PTYs to render output") {
+            GhosttyManager.shared.tick()
+            return views.allSatisfy { $0.window === streams && terminalViewport($0).contains("atlas-output-") }
+        }
+
+        _ = window.measureFrame { store.show(.allWork) }
+        let before = views.map(terminalViewport)
+        let target = AtlasCanvas.page(.work(trial.work))
+        let elapsed = window.measureFrame { store.show(target) }
+        try #require(store.canvas == target)
+        try await wait(for: "all owned PTYs to advance during the navigation trial") {
+            GhosttyManager.shared.tick()
+            return zip(views, before).allSatisfy { view, prior in
+                let current = terminalViewport(view)
+                return current != prior && current.contains("atlas-output-")
+            }
+        }
+        result.measurements["streaming_work_switch_draw"] = elapsed
+    }
+
+    private func measureToggle(_ trial: Trial, in directory: URL, machine: String, result: inout Result) async throws {
+        let location = WorkspaceIdentity(machineId: machine, worktree: directory.path)
+        let workspaces = SessionsWorkspaceRegistry(localMachineId: machine, opensUnvisitedWork: false)
+        let key = WorkWorkspaceKey(repository: "atlas-benchmark", kind: .task, id: trial.work.rawValue)
+        let workspace = workspaces.workspace(for: key, title: "Atlas benchmark", location: location)
+        let query = RegistryQuery(subscribeRead: { _ in
+            let (lines, continuation) = AsyncThrowingStream<Data, any Error>.makeStream()
+            return LineSubscription(lines: lines, checkpoint: { _ in }, cancel: { continuation.finish() }, unreadable: { nil })
+        }) { _, _ in
+            Issue.record("Unexpected CLI invocation during the mode toggle")
+            throw CancellationError()
+        }
+        let model = WorkModel(query: query)
+        model.bindWorkspaces(workspaces, repository: key.repository)
+        let sessions = workspaces.sessionStore(repository: key.repository, repoPath: directory.path, query: query)
+        var wire = try loadFixture("session.json")
+        wire["id"] = trial.session
+        wire["workspace"] = ["machine_id": machine, "worktree": location.worktree,
+                             "task_id": trial.work.rawValue, "unavailable": NSNull()]
+        wire["open_argv"] = outputCommand
+        let record = try JSONDecoder().decode(SessionRecord.self, from: JSONSerialization.data(withJSONObject: wire))
+        let layout = workspace.multiplexer
+        layout.load(sessionId: record.id, location: location)
+        let pane = try #require(layout.sessionPane)
+        let id = try #require(pane.terminal)
+        let terminal = workspace.surfaces.view(for: id)
+        let transcriptKey = try #require(SessionTranscriptKey(pane: pane, workspace: workspace))
+        let transcripts = SessionTranscriptRegistry.shared
+        let manager = GhosttyManager.shared
+        // Ghostty owns this local child directly. There is no external relay or provider.
+        terminal.surface = manager.createSurface(workingDirectory: directory.path,
+            command: buildGhosttyShellCommand(argv: outputCommand, env: [:]), view: terminal)
+        let surface = try #require(terminal.surface)
+        sessions.reconcile([record])
+        _ = await transcripts.open(transcriptKey, in: sessions)
+        transcripts.setMode(.tui, for: transcriptKey)
+
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 920, height: 640),
+                              styleMask: .titled, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer {
+            window.contentView = nil
+            window.close()
+            terminal.destroySurface()
+        }
+        let monitor = DesktopActionMonitor(context: {
+            DesktopActionContext(model: model, workspaces: workspaces, workspace: workspace, pane: pane)
+        }, failed: { Issue.record($0) }).makeCoordinator()
+        _ = window.measureFrame {
+            window.contentView = NSHostingView(rootView: SessionPaneView(pane: pane, isFocused: true,
+                sessions: sessions, workspace: workspace, context: model.paneContext(in: workspace, sessions: sessions),
+                onFocus: { _, _ in }).transaction { $0.disablesAnimations = true })
+            window.makeKeyAndOrderFront(nil)
+        }
+        try await wait(for: "mounted TUI output") {
+            GhosttyManager.shared.tick()
+            return terminal.window === window && terminalViewport(terminal).contains("atlas-output-")
+        }
+        let size = terminal.frame.size
+        #if DEBUG
+        let resizes = terminal.surfaceResizeCount
+        #endif
+        let keyEvent = try terminalKeyEvent("G", 5, [.command, .shift], windowNumber: window.windowNumber)
+        for (mode, metric) in [(SessionChatStateStore.Mode.chat, "tui_to_chat_draw"), (.tui, "chat_to_tui_draw")] {
+            var handled = false
+            let elapsed = window.measureFrame { handled = monitor.handle(keyEvent, in: window) }
+            try #require(handled)
+            try #require(sessions.sessionMode(transcriptKey, in: pane) == mode)
+            try #require((terminal.window === window) == (mode == .tui))
+            try #require(terminal.surface == surface)
+            try #require(terminal.frame.size == size)
+            result.measurements[metric] = elapsed
+        }
+        #if DEBUG
+        result.measurements["toggle_pty_resizes"] = Double(terminal.surfaceResizeCount - resizes)
+        #endif
+    }
+    #endif
 
     private func cacheModified(at url: URL) -> Date? {
         try? FileManager.default.attributesOfItem(atPath: url.path)[.modificationDate] as? Date

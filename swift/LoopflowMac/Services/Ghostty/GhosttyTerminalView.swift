@@ -1337,6 +1337,10 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
         ghostty_surface_set_content_scale(surface, scale, scale)
     }
 
+    #if DEBUG
+    private(set) var surfaceResizeCount = 0
+    #endif
+
     private func updateSurfaceSize() {
         guard let surface else { return }
         // Unmounted, the view has no window to convert through; use the scale the
@@ -1344,6 +1348,9 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
         let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
         let backingSize = CGSize(width: bounds.width * scale, height: bounds.height * scale)
         guard backingSize.width > 0, backingSize.height > 0 else { return }
+        #if DEBUG
+        surfaceResizeCount += 1
+        #endif
         ghostty_surface_set_size(surface, UInt32(backingSize.width), UInt32(backingSize.height))
     }
 

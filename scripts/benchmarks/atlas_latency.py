@@ -50,18 +50,33 @@ WORK_TREE = dict(kind="work.tree", root=None, depth=None, include_ended=False)
 MACHINE_STATE = dict(kind="machine.state", status=None)
 MACHINES_STATE = dict(kind="machines.state", status=None)
 WRITERS = 6
+PTY_STREAMS = 6
 WRITE_HZ = 4
 QUIET_SECONDS = 35
 WRITE_SECONDS = 10
 PERSONAL_ROOT = "6a270ff8-8482-5c54-9ba6-23d2786d9769"
-NATIVE_DRAW_METRICS = {
-    "cached_tree_draw": "cache decode through first AppKit layout/draw",
-    "work_page_switch_draw": "All Work to Work Page layout/draw, no PTY load",
-    "open_echo_draw": "optimistic Open action and AppKit layout/draw",
-    "close_echo_draw": "optimistic Close action and AppKit layout/draw",
-    "outliner_scroll_draw": "one viewport scroll and AppKit layout/draw",
-    "outliner_filter_draw": "focused filter edit and AppKit layout/draw",
+NATIVE_METRICS = {
+    "cached_tree_draw": ("ms", "cache decode through first AppKit layout/draw"),
+    "work_page_switch_draw": ("ms", "All Work to Work Page layout/draw, no PTY load"),
+    "streaming_work_switch_draw": ("ms", f"sidebar action with {PTY_STREAMS} mounted PTYs"),
+    "open_echo_draw": ("ms", "optimistic Open action and AppKit layout/draw"),
+    "close_echo_draw": ("ms", "optimistic Close action and AppKit layout/draw"),
+    "steer_echo_draw": ("ms", "Steer action through optimistic Sending draw"),
+    "steer_ack": ("ms", "Steer action through saved server receipt"),
+    "checkpoint_echo_draw": ("ms", "Checkpoint action through optimistic Sending draw"),
+    "checkpoint_ack": ("ms", "Checkpoint action through accepted server receipt"),
+    "outliner_scroll_draw": ("ms", "one viewport scroll and AppKit layout/draw"),
+    "outliner_filter_draw": ("ms", "focused filter edit and AppKit layout/draw"),
+    "chat_to_tui_draw": ("ms", "Chat to TUI shortcut and AppKit layout/draw"),
+    "tui_to_chat_draw": ("ms", "TUI to Chat shortcut and AppKit layout/draw"),
+    "toggle_pty_resizes": ("calls", "Ghostty size calls across both toggles at steady geometry"),
+    "first_compositor_capture": ("ms", "cache decode through WindowServer capture, upper bound"),
+    "outliner_compositor_capture": (
+        "ms",
+        "viewport scroll through WindowServer capture, upper bound",
+    ),
 }
+OPTIONAL_CAPTURE = {"first_compositor_capture", "outliner_compositor_capture"}
 
 
 @dataclass(frozen=True)
@@ -355,6 +370,51 @@ def _prepare_workload(machine: Machine, minimum: int, works: list[dict]) -> str:
     return work
 
 
+def _prepare_native_inputs(machine: Machine, runs: int) -> tuple[str, list[str]]:
+    # Park a one-step ephemeral Flow per trial. Answering it exercises the real
+    # compare-and-set and advances to the end without starting a worker.
+    stop = "Atlas benchmark checkpoint"
+    graph = json.dumps(
+        {
+            "name": "atlas-benchmark",
+            "ephemeral": True,
+            "steps": [{"Breakpoint": {"name": stop, "sources": [], "returns": None}}],
+        }
+    )
+    checkpoints = [str(uuid.uuid4()) for _ in range(runs)]
+    repository = f"repo_{uuid.uuid4().hex}"
+    session = f"session_{uuid.uuid4().hex}"
+    now = int(time.time())
+    with closing(sqlite3.connect(machine.database, timeout=15)) as db, db:
+        db.execute(
+            "INSERT INTO repository_plans(id,repo,selected) VALUES (?,?,1)",
+            (repository, str(machine.home)),
+        )
+        db.execute(
+            "INSERT INTO agent_sessions(id,title,title_source,created_at,cwd,input_published) "
+            "VALUES (?,'Atlas benchmark Session','human',?,?,0)",
+            (session, now, str(machine.home)),
+        )
+        for work in checkpoints:
+            db.execute(
+                "INSERT INTO tasks(id,parent_task_id,repository_id,issue_identifier,"
+                "issue_title,created_at,updated_at) "
+                "VALUES (?,?,?,?,'Atlas benchmark checkpoint',?,?)",
+                (work, repository, repository, f"ATLAS-{work}", now, now),
+            )
+            run = db.execute(
+                "INSERT INTO runs(task_id,graph,step,updated_at) VALUES (?,?,?,?) RETURNING run_id",
+                (work, graph, stop, now),
+            ).fetchone()[0]
+            arrival = json.dumps({"id": str(uuid.uuid4()), "cursor": {"index": 0}})
+            db.execute(
+                "INSERT INTO run_steps(run_id,started_at,stop_kind,stop_generation,stop_payload) "
+                "VALUES (?,?,'checkpoint',1,?)",
+                (run, now, arrival),
+            )
+    return session, checkpoints
+
+
 @contextmanager
 def _writers(machine: Machine, work: str, facts: dict[str, int]):
     sessions = [f"session_{uuid.uuid4().hex}" for _ in range(WRITERS)]
@@ -463,6 +523,8 @@ def _foundation_temporary_items() -> Path:
 
 def _measure_native(
     root: Path,
+    machine: Machine,
+    machine_id: str,
     endpoints: dict[str, Path],
     work: str,
     tree: dict,
@@ -471,6 +533,8 @@ def _measure_native(
     samples: dict[str, Samples],
 ) -> list[str]:
     temporary_items = _foundation_temporary_items()
+    session, checkpoints = _prepare_native_inputs(machine, runs * len(endpoints))
+    checkpoint_for = iter(checkpoints)
     snapshot = json.dumps(
         {
             "work": tree,
@@ -486,7 +550,8 @@ def _measure_native(
     limits = json.loads(BUDGETS_PATH.read_text())["atlas_desktop"]
     rows = {
         route: {
-            name: Samples("ms", [], detail=detail) for name, detail in NATIVE_DRAW_METRICS.items()
+            name: Samples(unit, [], detail=detail)
+            for name, (unit, detail) in NATIVE_METRICS.items()
         }
         for route in endpoints
     }
@@ -507,7 +572,11 @@ def _measure_native(
                 json.dumps(
                     {
                         "socket": str(endpoint),
+                        "machine": machine_id,
                         "work": work,
+                        "session": session,
+                        "checkpointWork": next(checkpoint_for),
+                        "terminalCount": PTY_STREAMS,
                         "cachedWorks": len(tree["works"]),
                         "processName": process_name,
                     }
@@ -541,7 +610,7 @@ def _measure_native(
                 output = json.loads((directory / "result.json").read_text())
                 if output["display"] is False and process.returncode == 0:
                     return ["Native Atlas measurements unavailable on this display host."]
-                values = output["milliseconds"]
+                values = output["measurements"]
                 if process.returncode:
                     failures.append(f"Native Atlas trial {trial + 1} failed ({route}).")
             except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
@@ -552,19 +621,23 @@ def _measure_native(
             finally:
                 for staging in temporary_items.glob(f"{atomic_temp_prefix.name}*"):
                     shutil.rmtree(staging)
-            # Only known metric names and finite nonnegative durations reach a report.
+            # Keep only known metrics and numeric receipts from the helper.
             for name, row in rows[route].items():
                 value = values.get(name)
                 if type(value) in (int, float) and math.isfinite(value) and value >= 0:
                     row.values.append(value)
-                else:
+                elif name not in OPTIONAL_CAPTURE or value is not None:
                     row.errors += 1
 
     for route, metrics in rows.items():
         for name, row in metrics.items():
             p95 = row.p95()
-            if p95 is not None and p95 >= limits[name]:
-                failures.append(f"{name}_{route} p95 {p95:.2f} ms exceeds <{limits[name]:g} ms.")
+            if (limit := limits.get(name)) is not None and p95 is not None and p95 >= limit:
+                failures.append(f"{name}_{route} p95 {p95:.2f} ms exceeds <{limit:g} ms.")
+            if name == "toggle_pty_resizes" and any(row.values):
+                failures.append(f"{name}_{route} observed redundant size calls.")
+            if name in OPTIONAL_CAPTURE and len(row.values) < runs:
+                row.detail += f" ({runs - len(row.values)} capture observations unavailable)"
     return failures
 
 
@@ -662,10 +735,19 @@ def _measure(
     violations += _check_budgets(phases, WRITE_SECONDS)
     if args.native:
         with _connect(server.socket, server.revision) as (seed, _):
+            machine_id = seed.request("native-owner", {"kind": "machine.self"})["id"]
             native_tree = _subscribe(seed, WORK_TREE, "native-tree")["body"]
         facts["native_cached_works"] = len(native_tree["works"])
         violations += _measure_native(
-            root, endpoints, work, native_tree, frame["body"], args.runs, samples
+            root,
+            machine,
+            machine_id,
+            endpoints,
+            work,
+            native_tree,
+            frame["body"],
+            args.runs,
+            samples,
         )
     return violations
 
@@ -818,24 +900,14 @@ def main() -> int:
         f"{build} · {args.runs} trials · {args.rtt_ms:g} ms RTT"
     )
     notes = [*violations, *(f"{name}: {value}" for name, value in facts.items())]
-    for name in NATIVE_DRAW_METRICS:
+    for name, (unit, _) in NATIVE_METRICS.items():
         if not any(metric.startswith(f"{name}_") for metric in samples):
             detail = (
                 "native trial did not start" if args.native else "use --native on a display host"
             )
-            samples[name] = Samples("ms", [], detail=detail)
-    for name in (
-        "sidebar_jump_work_switch",
-        "steer_ui_echo",
-        "checkpoint_ui_echo",
-        "tui_chat_toggle",
-    ):
-        samples[name] = Samples("ms", [], detail="native journey unavailable")
-    samples["first_compositor_frame"] = Samples(
-        "ms", [], detail="compositor observations unavailable"
-    )
+            samples[name] = Samples(unit, [], detail=detail)
     samples["outliner_dropped_frames"] = Samples(
-        "frames", [], detail="compositor observations unavailable"
+        "frames", [], detail="window capture does not report dropped frames"
     )
     try:
         _report(args.report.expanduser(), context, samples, notes)

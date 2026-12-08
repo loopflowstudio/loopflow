@@ -620,23 +620,9 @@ impl Read {
                 argv.extend(optional("--expression", expression.as_ref()));
                 argv
             }
-            Self::SessionList {
-                directory,
-                headless,
-                after,
-                limit,
-                task,
-            } => {
-                let mut argv = at(directory, &["session", "list"]);
-                argv.extend(words(session_flags(*headless)));
-                argv.push("--json".into());
-                if let Some(limit) = limit {
-                    argv.extend(words(&["--page", "--limit", &limit.to_string()]));
-                    argv.extend(optional("--after", after.as_ref()));
-                } else {
-                    argv.extend(words(&["--limit", "0"]));
-                }
-                argv.extend(optional("--task", task.as_ref()));
+            Self::SessionList { directory, .. } => {
+                let mut argv = at(directory, &["session", "list", "--json"]);
+                argv.extend(self.session_list_flags());
                 argv
             }
             Self::TaskDetail { directory, issue } => {
@@ -1772,16 +1758,31 @@ impl Read {
         }
     }
 
-    /// The Sessions a `session list` read lists, its argv's flags parsed
-    /// as the command parses them, defaults included.
+    // The RPC and CLI select the same Sessions. Output format is not a filter.
+    fn session_list_flags(&self) -> Vec<String> {
+        let Self::SessionList {
+            headless,
+            after,
+            limit,
+            task,
+            ..
+        } = self
+        else {
+            unreachable!("session list read")
+        };
+        let mut flags = words(session_flags(*headless));
+        if let Some(limit) = limit {
+            flags.extend(words(&["--page", "--limit", &limit.to_string()]));
+            flags.extend(optional("--after", after.as_ref()));
+        } else {
+            flags.extend(words(&["--limit", "0"]));
+        }
+        flags.extend(optional("--task", task.as_ref()));
+        flags
+    }
+
     fn session_filter(&self, directory: &Path) -> anyhow::Result<SessionFilter> {
-        // Past `--cwd <directory> session list`.
-        let flags = std::iter::once("sessions".to_owned()).chain(
-            self.argv()
-                .expect("session list has a CLI spelling")
-                .into_iter()
-                .skip(4),
-        );
+        let flags = std::iter::once("sessions".to_owned()).chain(self.session_list_flags());
         let command = SessionListArgs::augment_args(clap::Command::new("sessions"));
         let args = SessionListArgs::from_arg_matches(&command.try_get_matches_from(flags)?)?;
         super::session::list_filter(&args, directory)
@@ -1940,8 +1941,8 @@ mod tests {
                 "/r",
                 "session",
                 "list",
-                "--headless",
                 "--json",
+                "--headless",
                 "--limit",
                 "0"
             ]

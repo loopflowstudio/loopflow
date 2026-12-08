@@ -91,6 +91,84 @@ fn json_entries(repo: &Path, home: &Path, args: &[&str]) -> Vec<serde_json::Valu
 }
 
 #[test]
+fn global_json_reaches_the_same_output_from_each_flag_position() {
+    let repo = fixture();
+    let home = tempfile::tempdir().unwrap();
+    for (leading, middle, trailing) in [
+        (
+            &["--json", "config", "catalog"][..],
+            &["config", "--json", "catalog"][..],
+            &["config", "catalog", "--json"][..],
+        ),
+        (
+            &["--json", "help", "machine", "state"][..],
+            &["help", "--json", "machine", "state"][..],
+            &["help", "machine", "state", "--json"][..],
+        ),
+    ] {
+        let read = |argv: &[&str]| -> serde_json::Value {
+            serde_json::from_slice(&success(run(repo.path(), home.path(), argv))).unwrap()
+        };
+        let expected = read(trailing);
+        assert_eq!(read(leading), expected);
+        assert_eq!(read(middle), expected);
+    }
+}
+
+#[test]
+fn global_json_validates_the_selected_command_before_effects() {
+    let repo = fixture();
+    let home = tempfile::tempdir().unwrap();
+    for (argv, message) in [
+        (
+            &["--json", "page", "open", "missing.html"][..],
+            "--json is unavailable",
+        ),
+        (
+            &["page", "open", "missing.html", "--json"][..],
+            "--json is unavailable",
+        ),
+        (
+            &["machine", "state", "--subscribe"][..],
+            "--subscribe requires --json",
+        ),
+        (&["session", "ls", "--page"][..], "--page requires --json"),
+        (
+            &["--json", "session", "history", "show", "missing", "--final"][..],
+            "--final conflicts with --json",
+        ),
+        (
+            &["session", "history", "show", "missing", "--final", "--json"][..],
+            "--final conflicts with --json",
+        ),
+    ] {
+        let output = run(repo.path(), home.path(), argv);
+        assert_eq!(output.status.code(), Some(2), "{argv:?}: {output:?}");
+        assert!(output.stdout.is_empty(), "{output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(message),
+            "{output:?}"
+        );
+    }
+    assert!(!home.path().join(".lf").exists());
+    for argv in [
+        &["lf", "--json", "machine", "state", "--subscribe"][..],
+        &["lf", "machine", "state", "--subscribe", "--json"][..],
+        &["lf", "--json", "session", "ls", "--page"][..],
+        &["lf", "session", "ls", "--page", "--json"][..],
+        &["lf", "--explain", "--json", "solo"][..],
+    ] {
+        assert!(
+            Cli::try_parse_from(argv)
+                .and_then(Cli::checked)
+                .unwrap()
+                .json,
+            "{argv:?}"
+        );
+    }
+}
+
+#[test]
 fn inspection_is_identical_across_spellings_and_has_no_launch_side_effects() {
     let repo = fixture();
     let home = tempfile::tempdir().unwrap();
@@ -577,7 +655,7 @@ fn open_remains_a_root_command() {
     ])
     .unwrap();
     assert!(
-        matches!(&composed.command, Some(Commands::Open(args)) if args.selection.session.as_deref() == Some("session-exact") && args.selection.json)
+        matches!(&composed.command, Some(Commands::Open(args)) if args.selection.session.as_deref() == Some("session-exact") && composed.json)
     );
     assert!(Cli::command()
         .find_subcommand("desktop")
@@ -602,7 +680,7 @@ fn desktop_state_uses_the_retained_reader_without_an_inspect_alias() {
         assert!(matches!(
             cli.command,
             Some(Commands::Desktop {
-                cmd: DesktopCommand::State { json: true }
+                cmd: DesktopCommand::State {}
             })
         ));
     }
@@ -650,7 +728,7 @@ fn history_owns_recorded_reads_and_replay() {
     };
     assert_eq!(feed.work.as_deref(), Some("LOO-123"));
     assert_eq!(feed.since, "24h");
-    assert!(feed.json);
+    assert!(cli.json);
 
     for verb in ["show", "replay"] {
         let args = ["lf", "history", verb, "exact-capture"];
@@ -1168,9 +1246,13 @@ fn desktop_verbs_take_pane_paths_without_public_lifetime_tokens() {
         cmd: DesktopCommand::Run { line: Some(line), .. }
     }) if line == "cargo test -p loopflow"));
     let cli = Cli::try_parse_from(["lf", "desktop", "goto", "2", "--json"]).unwrap();
-    assert!(matches!(cli.command, Some(Commands::Desktop {
-        cmd: DesktopCommand::Goto { index: 2, target }
-    }) if target.json));
+    assert!(cli.json);
+    assert!(matches!(
+        cli.command,
+        Some(Commands::Desktop {
+            cmd: DesktopCommand::Goto { index: 2, .. }
+        })
+    ));
     let cli =
         Cli::try_parse_from(["lf", "desktop", "do", "page", "-p", "tiles", "page=2"]).unwrap();
     assert!(matches!(cli.command, Some(Commands::Desktop {

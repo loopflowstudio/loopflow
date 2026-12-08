@@ -229,7 +229,7 @@ pub(super) fn run(
         receipts: vec![failed(target, host, format!("{error:#}"))],
         unknown: Vec::new(),
     });
-    if args.selection.json || cli.json {
+    if cli.json {
         println!("{}", serde_json::to_string_pretty(&report)?);
     } else {
         for receipt in &report.receipts {

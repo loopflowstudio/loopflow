@@ -85,7 +85,7 @@ fn print_defaults(defaults: &[CapacityDefault]) {
     }
 }
 
-pub fn run_pool(cmd: &PoolCommand) -> anyhow::Result<()> {
+pub fn run_pool(cmd: &PoolCommand, json: bool) -> anyhow::Result<()> {
     let store = open_store()?;
     let sqlite = &store.sqlite;
     match cmd {
@@ -93,7 +93,7 @@ pub fn run_pool(cmd: &PoolCommand) -> anyhow::Result<()> {
             loopflow_execution::store::rentals::add_pool(sqlite, name)?;
             println!("Added pool {name}; `lf machine add <dest> --pool {name}` adds a machine");
         }
-        PoolCommand::List { json } => {
+        PoolCommand::List {} => {
             let listings = loopflow_execution::store::rentals::pools(sqlite)?
                 .into_iter()
                 .map(|pool| {
@@ -107,7 +107,7 @@ pub fn run_pool(cmd: &PoolCommand) -> anyhow::Result<()> {
                     })
                 })
                 .collect::<anyhow::Result<Vec<_>>>()?;
-            if *json {
+            if json {
                 println!("{}", serde_json::to_string(&listings)?);
                 return Ok(());
             }
@@ -199,7 +199,12 @@ struct RentalListing {
     copied: Option<CopyCounts>,
 }
 
-pub fn run_ondemand(cmd: &OndemandCommand, batch: bool, args: &[String]) -> anyhow::Result<()> {
+pub fn run_ondemand(
+    cmd: &OndemandCommand,
+    batch: bool,
+    args: &[String],
+    json: bool,
+) -> anyhow::Result<()> {
     let store = open_store()?;
     let sqlite = &store.sqlite;
     // An SSH-addressed command manages templates on that Machine, even if it
@@ -268,7 +273,7 @@ pub fn run_ondemand(cmd: &OndemandCommand, batch: bool, args: &[String]) -> anyh
                 );
             }
         }
-        OndemandCommand::List { json } => {
+        OndemandCommand::List {} => {
             // A listing, even one a client polls, never ends a paid machine.
             let unreached = refresh_all(sqlite);
             let listings = loopflow_execution::store::rentals::ondemands(sqlite)?
@@ -287,7 +292,7 @@ pub fn run_ondemand(cmd: &OndemandCommand, batch: bool, args: &[String]) -> anyh
                     })
                 })
                 .collect::<anyhow::Result<Vec<_>>>()?;
-            if *json {
+            if json {
                 println!("{}", serde_json::to_string(&listings)?);
                 return Ok(());
             }
@@ -306,7 +311,6 @@ pub fn run_ondemand(cmd: &OndemandCommand, batch: bool, args: &[String]) -> anyh
             name,
             hours,
             max_usd,
-            json,
         } => {
             anyhow::ensure!(
                 hours.is_none_or(f64::is_finite),
@@ -326,7 +330,7 @@ pub fn run_ondemand(cmd: &OndemandCommand, batch: bool, args: &[String]) -> anyh
                     },
                 )?
             };
-            if *json {
+            if json {
                 println!("{}", serde_json::to_string(&rental)?);
             } else {
                 println!(

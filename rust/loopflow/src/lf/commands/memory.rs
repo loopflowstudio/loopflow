@@ -322,8 +322,6 @@ pub enum MemoryCommand {
         target: TargetArgs,
         #[command(flatten)]
         note: Note,
-        #[arg(long)]
-        json: bool,
     },
     /// List notes across the repository or on selected Work and its ancestors.
     List {
@@ -335,18 +333,12 @@ pub enum MemoryCommand {
         /// Include retired notes.
         #[arg(long)]
         retired: bool,
-        #[arg(long)]
-        json: bool,
         /// Print a JSON line now and each time memory changes, until stdin closes.
-        #[arg(short = 's', long, requires = "json")]
+        #[arg(short = 's', long)]
         subscribe: bool,
     },
     /// Read a full entry by ID or unique prefix.
-    Show {
-        id: String,
-        #[arg(long)]
-        json: bool,
-    },
+    Show { id: String },
     /// Search notes across the repository.
     Search {
         text: String,
@@ -355,30 +347,20 @@ pub enum MemoryCommand {
         /// Include retired notes.
         #[arg(long)]
         retired: bool,
-        #[arg(long)]
-        json: bool,
     },
     /// Replace a note's text.
     Edit {
         id: String,
         #[command(flatten)]
         note: Note,
-        #[arg(long)]
-        json: bool,
     },
     /// Stop including a note in default reads and launches.
-    Retire {
-        id: String,
-        #[arg(long)]
-        json: bool,
-    },
+    Retire { id: String },
     /// Move a note to the selected ancestor, or one step up without a scope flag.
     Promote {
         id: String,
         #[command(flatten)]
         target: TargetArgs,
-        #[arg(long)]
-        json: bool,
     },
 }
 
@@ -391,44 +373,37 @@ impl MemoryCommand {
     }
 }
 
-pub fn run(directory: &Path, cmd: &MemoryCommand, work: Option<&str>) -> Result<()> {
+pub fn run(directory: &Path, cmd: &MemoryCommand, work: Option<&str>, json: bool) -> Result<()> {
     let source;
     let selected;
     let text;
-    let (change, json) = match cmd {
-        MemoryCommand::Add { target, note, json } => {
+    let change = match cmd {
+        MemoryCommand::Add { target, note } => {
             source = memory::source();
             selected = target.target(directory, work)?;
             text = note.read(directory)?;
-            (
-                Change::Add {
-                    target: &selected,
-                    text: &text,
-                    source: &source,
-                },
-                json,
-            )
+            Change::Add {
+                target: &selected,
+                text: &text,
+                source: &source,
+            }
         }
-        MemoryCommand::Edit { id, note, json } => {
+        MemoryCommand::Edit { id, note } => {
             text = note.read(directory)?;
-            (Change::Edit { id, text: &text }, json)
+            Change::Edit { id, text: &text }
         }
-        MemoryCommand::Retire { id, json } => (Change::Retire { id }, json),
-        MemoryCommand::Promote { id, target, json } => {
+        MemoryCommand::Retire { id } => Change::Retire { id },
+        MemoryCommand::Promote { id, target } => {
             selected = target.target(directory, work)?;
-            (
-                Change::Promote {
-                    id,
-                    target: &selected,
-                },
-                json,
-            )
+            Change::Promote {
+                id,
+                target: &selected,
+            }
         }
         MemoryCommand::List {
             target,
             local,
             retired,
-            json,
             subscribe,
         } => {
             let args = ListArgs {
@@ -440,7 +415,7 @@ pub fn run(directory: &Path, cmd: &MemoryCommand, work: Option<&str>) -> Result<
                 return subscribe_list(directory.to_owned(), args, Transport::Stdio).map(drop);
             }
             let reading = read_list(directory, args)?;
-            if *json {
+            if json {
                 println!("{}", read_stream::selected_answer(&reading)?);
                 return Ok(());
             }
@@ -451,7 +426,6 @@ pub fn run(directory: &Path, cmd: &MemoryCommand, work: Option<&str>) -> Result<
             text,
             target,
             retired,
-            json,
         } => {
             let target = target.target(directory, work)?;
             return loopflow_execution::runtime::block_on(async {
@@ -475,7 +449,7 @@ pub fn run(directory: &Path, cmd: &MemoryCommand, work: Option<&str>) -> Result<
                 } else {
                     Vec::new()
                 };
-                if *json {
+                if json {
                     println!("{}", serde_json::to_string_pretty(&entries)?);
                 } else {
                     print_list(&entries, None);
@@ -483,20 +457,20 @@ pub fn run(directory: &Path, cmd: &MemoryCommand, work: Option<&str>) -> Result<
                 Ok(())
             });
         }
-        MemoryCommand::Show { id, json } => {
+        MemoryCommand::Show { id } => {
             let repo = loopflow_execution::repository::discover(directory)?.to_string();
             let store = loopflow_execution::store::read_existing_registry()?
                 .with_context(|| format!("No memory entry {id} in this repository"))?;
             let entry = store.sqlite.show_memory(&repo, id)?;
             let mut output = io::stdout().lock();
-            return match write_entry(&mut output, &entry, *json).and_then(|()| output.flush()) {
+            return match write_entry(&mut output, &entry, json).and_then(|()| output.flush()) {
                 Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(()),
                 result => Ok(result?),
             };
         }
     };
     let saved = write(directory, change)?;
-    if *json {
+    if json {
         println!("{}", serde_json::to_string(&saved)?);
     } else {
         println!("{}", saved.id);

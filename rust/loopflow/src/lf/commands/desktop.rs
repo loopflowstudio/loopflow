@@ -875,12 +875,7 @@ pub fn plan_view(
     )?)
 }
 
-fn view_plan(
-    cli: &crate::lf::Cli,
-    expression: Option<&str>,
-    passive: bool,
-    json: bool,
-) -> Result<()> {
+fn view_plan(cli: &crate::lf::Cli, expression: Option<&str>, passive: bool) -> Result<()> {
     if !passive && expression.is_none() {
         require_supported()?;
         // Default Work displays its arrangement, like `lf open --workspace`.
@@ -891,7 +886,6 @@ fn view_plan(
             session: None,
             link: false,
             format: None,
-            json,
             server: None,
         });
         return super::open::run_workspace(cli, &args);
@@ -948,7 +942,7 @@ fn view_plan(
         url.query_pairs_mut()
             .append_pair("repo", repo)
             .append_pair("view", expression);
-        return open_url(url, json);
+        return open_url(url, cli.json);
     }
     Ok(())
 }
@@ -1389,6 +1383,7 @@ pub fn shell(args: &crate::lf::desktop_inputs::ShellArgs) -> Result<()> {
 
 fn dispatch(cli: &crate::lf::Cli, command: &crate::lf::DesktopCommand) -> Result<()> {
     use crate::lf::{DesktopCommand, DesktopViewCommand};
+    let json = cli.json;
     match command {
         DesktopCommand::Shell { .. } => {
             unreachable!("shell runtime dispatch precedes Desktop control")
@@ -1423,14 +1418,13 @@ fn dispatch(cli: &crate::lf::Cli, command: &crate::lf::DesktopCommand) -> Result
             return Ok(());
         }
         DesktopCommand::View {
-            cmd: Some(DesktopViewCommand::Show { expression, json }),
+            cmd: Some(DesktopViewCommand::Show { expression }),
             ..
-        } => return view_plan(cli, expression.as_deref(), true, *json || cli.json),
+        } => return view_plan(cli, expression.as_deref(), true),
         DesktopCommand::View {
             expression,
-            json,
             cmd: None,
-        } => return view_plan(cli, expression.as_deref(), false, *json || cli.json),
+        } => return view_plan(cli, expression.as_deref(), false),
         DesktopCommand::Dashboard { .. } | DesktopCommand::Portfolio { .. } => {
             unreachable!("shared mutation dispatch precedes this command")
         }
@@ -1439,7 +1433,6 @@ fn dispatch(cli: &crate::lf::Cli, command: &crate::lf::DesktopCommand) -> Result
     // Arguments are checked before Desktop is contacted.
     let verb = Verb::parse(command)?;
     require_supported()?;
-    let json = cli.json || verb.target.json;
     let (bundle, caller) = super::open::desktop_context();
     let mut desktop = DesktopConnection::open(super::open::named_bundle(bundle.as_deref()))?;
     match verb.kind {
@@ -1705,26 +1698,21 @@ impl Verb {
                 .map(|(key, value)| (key.to_owned(), value))
                 .collect(),
         };
-        let bare = |json: bool| DesktopTargetArgs {
-            json,
-            ..Default::default()
-        };
         let window = |args: &DesktopWindowArgs| DesktopTargetArgs {
             pane: None,
             window: args.window.clone(),
-            json: args.json,
         };
         let (kind, target) = match command {
-            DesktopCommand::State { json } => (VerbKind::State, bare(*json)),
-            DesktopCommand::Ls { window, json } => (
+            DesktopCommand::State {} => (VerbKind::State, DesktopTargetArgs::default()),
+            DesktopCommand::Ls { window } => (
                 VerbKind::Ls,
                 DesktopTargetArgs {
                     window: window.clone(),
-                    ..bare(*json)
+                    ..DesktopTargetArgs::default()
                 },
             ),
-            DesktopCommand::Actions { json } => (VerbKind::Actions, bare(*json)),
-            DesktopCommand::Events { json } => (VerbKind::Events, bare(*json)),
+            DesktopCommand::Actions {} => (VerbKind::Actions, DesktopTargetArgs::default()),
+            DesktopCommand::Events {} => (VerbKind::Events, DesktopTargetArgs::default()),
             DesktopCommand::Wait { timeout, target } => {
                 (VerbKind::Wait { timeout: *timeout }, target.clone())
             }

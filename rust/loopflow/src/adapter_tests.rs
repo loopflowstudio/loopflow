@@ -88,11 +88,13 @@ mod operation_spellings {
                 .and_then(Cli::checked)
                 .unwrap_or_else(|error| panic!("{args:?}: {error}"))
         };
+        let auto = parse(task::spell_auto_on("LOO-1"));
+        assert!(auto.json);
         assert!(matches!(
-            parse(task::spell_auto_on("LOO-1")).command,
+            auto.command,
             Some(Commands::Task {
                 cmd: crate::lf::TaskCommand::Auto {
-                    cmd: crate::lf::AutoCommand::On { json: true, .. }
+                    cmd: crate::lf::AutoCommand::On { .. }
                 }
             })
         ));
@@ -110,10 +112,11 @@ mod operation_spellings {
                 }
                 .argv("LOO-1"),
             );
+            assert!(cli.json);
             assert!(matches!(
                 cli.command,
                 Some(Commands::Task {
-                    cmd: TaskCommand::Run(crate::lf::TaskRunArgs { json: true, .. })
+                    cmd: TaskCommand::Run(crate::lf::TaskRunArgs { .. })
                 })
             ));
             for noun in ["graph", "skill"] {

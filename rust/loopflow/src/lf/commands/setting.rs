@@ -95,12 +95,9 @@ pub struct ScopeArgs {
     /// The Graph step to resolve
     #[arg(long, requires = "graph")]
     step: Option<String>,
-    /// Print JSON (the only format; required by --subscribe)
-    #[arg(long)]
-    json: bool,
     /// Print a reading whenever a settings file changes, until stdin closes
-    #[arg(short = 's', long, requires = "json")]
-    subscribe: bool,
+    #[arg(short = 's', long)]
+    pub(crate) subscribe: bool,
     #[command(flatten)]
     selection: crate::lf::Selection,
 }

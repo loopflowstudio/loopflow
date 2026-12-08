@@ -52,8 +52,8 @@ pub struct Cli {
     #[arg(long)]
     pub explain: bool,
 
-    /// Emit invocation previews as JSON
-    #[arg(long)]
+    /// Emit supported output as JSON
+    #[arg(long, global = true)]
     pub json: bool,
 
     /// Docs paths, globs, or directories to include in context
@@ -279,7 +279,6 @@ impl Cli {
                         directive: place.directive,
                         design: place.design,
                         recover_from: place.recover_from,
-                        json: place.json,
                     },
                 });
             } else if place.name.is_none()
@@ -460,13 +459,123 @@ impl Cli {
                 "--yolo, --browser, --docs, and --clipboard require an agent launch\n",
             ));
         }
-        if self.json && !self.explain {
+        self.check_json()?;
+        Ok(self)
+    }
+
+    fn check_json(&self) -> Result<(), clap::Error> {
+        use clap::error::ErrorKind;
+        use commands::{history::HistoryCommand, memory::MemoryCommand};
+
+        let (requires_json, conflicts_with_json) = match &self.command {
+            Some(
+                Commands::Repo {
+                    cmd:
+                        Some(RepoCommand::Tracker {
+                            subscribe: true, ..
+                        }),
+                    ..
+                }
+                | Commands::Memory {
+                    cmd:
+                        MemoryCommand::List {
+                            subscribe: true, ..
+                        },
+                }
+                | Commands::Session {
+                    cmd:
+                        SessionCommand::History {
+                            cmd: None,
+                            feed:
+                                commands::history::HistoryFeed {
+                                    subscribe: true, ..
+                                },
+                            ..
+                        },
+                }
+                | Commands::Config {
+                    cmd:
+                        Some(ConfigCommand::Scope(commands::setting::ScopeArgs {
+                            subscribe: true, ..
+                        })),
+                    ..
+                }
+                | Commands::Machine {
+                    cmd:
+                        MachineCommand::Ready {
+                            subscribe: true, ..
+                        }
+                        | MachineCommand::State {
+                            subscribe: true, ..
+                        },
+                },
+            ) => (Some("--subscribe requires --json"), None),
+            Some(Commands::Session {
+                cmd: SessionCommand::List(SessionListArgs { page: true, .. }),
+            }) => (Some("--page requires --json"), None),
+            Some(
+                Commands::Desktop {
+                    cmd:
+                        DesktopCommand::View {
+                            cmd: Some(DesktopViewCommand::List { .. }),
+                            ..
+                        },
+                }
+                | Commands::Plan {
+                    cmd: PlanCommand::List { .. },
+                },
+            ) => (Some("this command requires --json"), None),
+            Some(Commands::Session {
+                cmd: SessionCommand::Receive { receipt: true, .. },
+            }) => (None, Some("--receipt conflicts with --json")),
+            Some(Commands::Session {
+                cmd:
+                    SessionCommand::History {
+                        cmd:
+                            Some(HistoryCommand::Show {
+                                final_answer: true, ..
+                            }),
+                        ..
+                    },
+            }) => (None, Some("--final conflicts with --json")),
+            Some(Commands::Config {
+                cmd: Some(ConfigCommand::Show { output, .. }),
+                ..
+            }) if output.all || output.explain => (
+                None,
+                Some("config show --all and --explain conflict with --json"),
+            ),
+            Some(Commands::Task {
+                cmd: TaskCommand::Diff { difftool: true, .. },
+            }) => (None, Some("--difftool conflicts with --json")),
+            Some(Commands::Ws {
+                cmd: WsCommand::Commit { step: Some(_), .. },
+            }) => (None, Some("--step conflicts with --json")),
+            Some(Commands::Ws {
+                cmd: WsCommand::Prune { branches: true, .. },
+            }) => (None, Some("--branches conflicts with --json")),
+            _ => (None, None),
+        };
+        if self.json {
+            if let Some(message) = conflicts_with_json {
+                return Err(clap::Error::raw(
+                    ErrorKind::ArgumentConflict,
+                    format!("{message}\n"),
+                ));
+            }
+            if !self.explain && !self.command.as_ref().is_some_and(Commands::supports_json) {
+                return Err(clap::Error::raw(
+                    ErrorKind::ArgumentConflict,
+                    "--json is unavailable for this command\n",
+                ));
+            }
+        } else if let Some(message) = requires_json {
             return Err(clap::Error::raw(
-                clap::error::ErrorKind::ArgumentConflict,
-                "root --json requires --explain; use the command's own --json when available\n",
+                ErrorKind::MissingRequiredArgument,
+                format!("{message}\n"),
             ));
         }
-        Ok(self)
+        Ok(())
     }
 
     /// Forward prompt and provider options to a captured step. Work and the
@@ -635,9 +744,6 @@ pub enum Commands {
         /// handing it over at the next tool call
         #[arg(long)]
         after_turn: bool,
-        /// Print the saved steer or the Task delivery receipt
-        #[arg(long = "json", id = "steer_json")]
-        json: bool,
     },
     /// Inspect and continue Sessions
     Session {
@@ -774,9 +880,6 @@ Writing rules:
     /// This repository: its identity and checkout, its tracker, CI and size
     #[command(args_conflicts_with_subcommands = true)]
     Repo {
-        /// Print the identity as JSON
-        #[arg(long)]
-        json: bool,
         #[command(subcommand)]
         cmd: Option<RepoCommand>,
     },
@@ -795,31 +898,20 @@ Writing rules:
         cmd: SelfCommand,
     },
     /// Discover commands, skills, and graphs
-    List {
-        path: Vec<String>,
-        #[arg(long)]
-        json: bool,
-    },
+    List { path: Vec<String> },
     /// Explain a command, skill, or graph without launching it
     Help {
         path: Vec<String>,
         #[arg(long)]
         all: bool,
-        /// Describe installed command arguments and available result schemas
-        #[arg(long)]
-        json: bool,
     },
     /// Read embedded Loopflow user documentation offline
     Docs {
         /// Topic slug (omit to list all topics)
         topic: Option<String>,
-        #[arg(long)]
-        json: bool,
     },
     /// Show Work memory targets, their sources, and current usage
     Context {
-        #[arg(long)]
-        json: bool,
         /// Inspect context for this Work
         #[arg(long, aliases = ["task", "wave"])]
         work: Option<String>,
@@ -843,6 +935,179 @@ Writing rules:
     External(Vec<String>),
 }
 
+impl Commands {
+    /// A global output request must not silently turn into ordinary stdout.
+    fn supports_json(&self) -> bool {
+        use commands::history::HistoryCommand;
+
+        match self {
+            Self::Help { .. }
+            | Self::Docs { .. }
+            | Self::List { .. }
+            | Self::Context { .. }
+            | Self::Steer { .. }
+            | Self::Open(_)
+            | Self::Memory { .. }
+            | Self::Plan { .. }
+            | Self::Eval {
+                cmd:
+                    EvalCommand::List { .. }
+                    | EvalCommand::Show { .. }
+                    | EvalCommand::Validate { .. }
+                    | EvalCommand::Run { .. }
+                    | EvalCommand::Grade { .. }
+                    | EvalCommand::Report { .. }
+                    | EvalCommand::Apply { .. },
+            }
+            | Self::Flow {
+                cmd:
+                    FlowCommand::List { .. } | FlowCommand::Show { .. } | FlowCommand::Customize { .. },
+            }
+            | Self::Graph {
+                cmd: GraphCommand::List { .. } | GraphCommand::Show { .. },
+            }
+            | Self::Server {
+                cmd:
+                    ServerCommand::Status
+                    | ServerCommand::Receipt { .. }
+                    | ServerCommand::Diagnostics { .. }
+                    | ServerCommand::Describe { .. },
+            }
+            | Self::Repo {
+                cmd: None | Some(RepoCommand::Tracker { .. } | RepoCommand::Ci { .. }),
+            }
+            | Self::Config {
+                cmd:
+                    None
+                    | Some(
+                        ConfigCommand::Catalog { .. }
+                        | ConfigCommand::Get { .. }
+                        | ConfigCommand::Set { .. }
+                        | ConfigCommand::Unset { .. }
+                        | ConfigCommand::Explain { .. }
+                        | ConfigCommand::User { .. }
+                        | ConfigCommand::Repo { .. }
+                        | ConfigCommand::Scope(_)
+                        | ConfigCommand::Show { .. },
+                    ),
+                ..
+            }
+            | Self::Self_ {
+                cmd:
+                    SelfCommand::Install {
+                        cmd: Some(InstallCommand::Preflight { .. }),
+                        ..
+                    },
+            } => true,
+            Self::Desktop { cmd } => !matches!(cmd, DesktopCommand::Shell { .. }),
+            Self::Session { cmd } => matches!(
+                cmd,
+                SessionCommand::Resume { .. }
+                    | SessionCommand::New { .. }
+                    | SessionCommand::Move { .. }
+                    | SessionCommand::Steers { .. }
+                    | SessionCommand::ObserveStatus { .. }
+                    | SessionCommand::Transcript { .. }
+                    | SessionCommand::Card { .. }
+                    | SessionCommand::Retention { .. }
+                    | SessionCommand::Rename { .. }
+                    | SessionCommand::Bind { .. }
+                    | SessionCommand::Receive { .. }
+                    | SessionCommand::List(_)
+                    | SessionCommand::Usage(_)
+                    | SessionCommand::History {
+                        cmd: None
+                            | Some(
+                                HistoryCommand::Show { .. }
+                                    | HistoryCommand::Search { .. }
+                                    | HistoryCommand::Linear { .. }
+                                    | HistoryCommand::Export { .. }
+                            ),
+                        ..
+                    }
+            ),
+            Self::Task { cmd } => matches!(
+                cmd,
+                TaskCommand::Tree { .. }
+                    | TaskCommand::SyncStatus { .. }
+                    | TaskCommand::Detail { .. }
+                    | TaskCommand::ClosedTasks { .. }
+                    | TaskCommand::Show { .. }
+                    | TaskCommand::Pane { .. }
+                    | TaskCommand::Spend { .. }
+                    | TaskCommand::Open { .. }
+                    | TaskCommand::Close { .. }
+                    | TaskCommand::Checkout { .. }
+                    | TaskCommand::Admit { .. }
+                    | TaskCommand::Complete { .. }
+                    | TaskCommand::Reopen { .. }
+                    | TaskCommand::Claim { .. }
+                    | TaskCommand::Unassign { .. }
+                    | TaskCommand::Location { .. }
+                    | TaskCommand::Retire { .. }
+                    | TaskCommand::Status { .. }
+                    | TaskCommand::Diff { .. }
+                    | TaskCommand::Changes { .. }
+                    | TaskCommand::Context { .. }
+                    | TaskCommand::Runs { .. }
+                    | TaskCommand::Symbols { .. }
+                    | TaskCommand::Grep { .. }
+                    | TaskCommand::Find { .. }
+                    | TaskCommand::Files { .. }
+                    | TaskCommand::File { .. }
+                    | TaskCommand::Save { .. }
+                    | TaskCommand::Abandon { .. }
+                    | TaskCommand::Update { .. }
+                    | TaskCommand::Links { .. }
+                    | TaskCommand::Link { .. }
+                    | TaskCommand::Unlink { .. }
+                    | TaskCommand::Move { .. }
+                    | TaskCommand::Report { .. }
+                    | TaskCommand::Pause { .. }
+                    | TaskCommand::Interrupt { .. }
+                    | TaskCommand::Wait { .. }
+                    | TaskCommand::Auto { .. }
+                    | TaskCommand::List(_)
+                    | TaskCommand::Create(_)
+                    | TaskCommand::Reply(_)
+                    | TaskCommand::Run(TaskRunArgs { quote: false, .. })
+            ),
+            Self::Machine { cmd } => matches!(
+                cmd,
+                MachineCommand::Logins { .. }
+                    | MachineCommand::Doctor { .. }
+                    | MachineCommand::Prune { .. }
+                    | MachineCommand::Self_ { .. }
+                    | MachineCommand::Ready { .. }
+                    | MachineCommand::State { .. }
+                    | MachineCommand::Run { .. }
+                    | MachineCommand::Runs { .. }
+                    | MachineCommand::Add { .. }
+                    | MachineCommand::List { .. }
+                    | MachineCommand::Status { .. }
+                    | MachineCommand::Pool {
+                        cmd: PoolCommand::List { .. }
+                    }
+                    | MachineCommand::Ondemand {
+                        cmd: OndemandCommand::List { .. } | OndemandCommand::Rent { .. }
+                    }
+            ),
+            Self::Ws { cmd } => matches!(
+                cmd,
+                WsCommand::Commit { .. }
+                    | WsCommand::Sync(_)
+                    | WsCommand::Publish { .. }
+                    | WsCommand::Submit(_)
+                    | WsCommand::Land { .. }
+                    | WsCommand::Place(_)
+                    | WsCommand::Ls { .. }
+                    | WsCommand::Prune { .. }
+            ),
+            _ => false,
+        }
+    }
+}
+
 fn parse_hook_harness(name: &str) -> Result<loopflow_harness::HarnessKind, String> {
     loopflow_harness::HarnessKind::parse(name).ok_or_else(|| format!("unknown harness {name}"))
 }
@@ -852,10 +1117,8 @@ fn parse_hook_harness(name: &str) -> Result<loopflow_harness::HarnessKind, Strin
 pub enum RepoCommand {
     /// Show the repository's hub, tracker, and pending changes
     Tracker {
-        #[arg(long)]
-        json: bool,
         /// Print a JSON line now and each time the status changes, until stdin closes
-        #[arg(short = 's', long, requires = "json")]
+        #[arg(short = 's', long)]
         subscribe: bool,
         #[command(flatten)]
         selection: crate::lf::Selection,
@@ -876,9 +1139,6 @@ pub enum RepoCommand {
         /// Scope to one GitHub owner/repo
         #[arg(long)]
         repo: Option<String>,
-        /// Emit the complete incident report as JSON
-        #[arg(long)]
-        json: bool,
     },
 }
 
@@ -895,9 +1155,6 @@ pub enum DesktopCommand {
     View {
         /// wave/task/query/kind/state expression; omitted uses the repository default
         expression: Option<String>,
-        /// Print the opening receipt as JSON
-        #[arg(long)]
-        json: bool,
         #[command(subcommand)]
         cmd: Option<DesktopViewCommand>,
     },
@@ -910,8 +1167,6 @@ pub enum DesktopCommand {
     Portfolio {
         #[command(subcommand)]
         cmd: Option<PortfolioArgs>,
-        #[arg(long, global = true, id = "portfolio_json")]
-        json: bool,
     },
     /// Read a saved Dashboard (its arrangement and slots) as JSON; `lf desktop dashboard slots` replaces the slots
     Layout {
@@ -925,25 +1180,13 @@ pub enum DesktopCommand {
         /// Desktop window: ID, position or ID suffix (default: this terminal's window)
         #[arg(long, value_name = "WINDOW")]
         window: Option<String>,
-        #[arg(long)]
-        json: bool,
     },
     /// Read actual windows and panes without launching, focusing, or acquiring clients
-    State {
-        #[arg(long)]
-        json: bool,
-    },
+    State {},
     /// List the verbs Desktop performs, with their arguments and default keys
-    Actions {
-        #[arg(long)]
-        json: bool,
-    },
+    Actions {},
     /// Stream window, pane and destination changes; the first change is every window
-    Events {
-        /// One change per line as JSON
-        #[arg(long)]
-        json: bool,
-    },
+    Events {},
     /// Wait for a shell tab's command to finish (exits with its status), else for the pane to appear
     #[command(
         after_help = "Exit status: the command's status when waiting on a shell tab, 1 when --for elapses, otherwise as for lf desktop."
@@ -1161,8 +1404,6 @@ pub enum DesktopViewCommand {
         /// Selection to apply with --all; omitted uses each repository's default
         #[arg(long, requires = "all")]
         expression: Option<String>,
-        #[arg(long, required = true)]
-        json: bool,
         /// Print a JSON line now and each time the plans change, until stdin closes
         #[arg(short = 's', long)]
         subscribe: bool,
@@ -1173,8 +1414,6 @@ pub enum DesktopViewCommand {
     Show {
         /// wave/task/query/kind/state expression; omitted uses the repository default
         expression: Option<String>,
-        #[arg(long)]
-        json: bool,
     },
 }
 
@@ -1510,26 +1749,16 @@ pub enum PageHost {
 #[derive(Debug, Subcommand)]
 pub enum EvalCommand {
     /// List evals and experiments in this repository (zero LLM spend)
-    List {
-        /// Output as JSON
-        #[arg(long)]
-        json: bool,
-    },
+    List {},
     /// Inspect one eval or experiment by name or path (zero LLM spend)
     Show {
         /// Eval ID, experiment name, or YAML path
         target: String,
-        /// Output as JSON
-        #[arg(long)]
-        json: bool,
     },
     /// Verify holdout probes fail at base_commit and pass at reference_commit (zero LLM spend)
     Validate {
         /// Eval IDs, experiment names, or paths (default: all evals in .lf/evals/)
         targets: Vec<String>,
-        /// Output as JSON
-        #[arg(long)]
-        json: bool,
     },
     /// Run an eval, set of evals, or named experiment in isolated sandboxes
     Run {
@@ -1563,9 +1792,6 @@ pub enum EvalCommand {
         /// Override the agent used for Judge Skill grading
         #[arg(long, value_name = "AGENT")]
         judge_agent: Option<String>,
-        /// Output final scorecard as JSON
-        #[arg(long)]
-        json: bool,
     },
     /// Re-run holdout probes and diff metrics on an existing run (default: latest)
     Reprobe {
@@ -1588,17 +1814,11 @@ pub enum EvalCommand {
         /// Override the agent used for Judge Skill grading
         #[arg(long, value_name = "AGENT")]
         judge_agent: Option<String>,
-        /// Output scorecard as JSON
-        #[arg(long)]
-        json: bool,
     },
     /// Show the Markdown (or --json) scorecard for a run (default: latest)
     Report {
         /// Run ID or directory path (default: latest run for this repo)
         run: Option<String>,
-        /// Output scorecard as JSON
-        #[arg(long)]
-        json: bool,
     },
     /// Install the winning candidate config from a run into the repo (default: latest)
     Apply {
@@ -1610,9 +1830,6 @@ pub enum EvalCommand {
         /// Commit and publish a PR via `lf publish`
         #[arg(long)]
         publish: bool,
-        /// Output result as JSON
-        #[arg(long)]
-        json: bool,
     },
 }
 
@@ -1624,8 +1841,6 @@ pub enum ServerCommand {
         /// The Task the creation was for, read where that Task runs
         #[arg(long)]
         task: Option<String>,
-        #[arg(long)]
-        json: bool,
     },
     /// Serve the private socket in the foreground (for the OS supervisor).
     Run,
@@ -1635,11 +1850,7 @@ pub enum ServerCommand {
     /// Report local readiness without registering or starting anything.
     Status,
     /// Live runtime counters from the local server (threads, SQLite opens, spawns, held facts).
-    Diagnostics {
-        /// Print JSON
-        #[arg(long)]
-        json: bool,
-    },
+    Diagnostics {},
     /// Configure private mobile access using this host's signed-in Tailscale installation.
     Mobile {
         /// Stop remote access without stopping local Sessions.
@@ -1650,11 +1861,7 @@ pub enum ServerCommand {
         status: bool,
     },
     /// Summarize the protocol this build speaks; needs no server.
-    Describe {
-        /// Print its JSON Schema, generated from the wire types
-        #[arg(long)]
-        json: bool,
-    },
+    Describe {},
 }
 
 impl MachineCommand {
@@ -1757,8 +1964,6 @@ pub struct DesktopTargetArgs {
     /// Desktop window: ID, position or ID suffix
     #[arg(long, value_name = "WINDOW")]
     pub window: Option<String>,
-    #[arg(long)]
-    pub json: bool,
 }
 
 /// Window-level verbs name no pane.
@@ -1767,8 +1972,6 @@ pub struct DesktopWindowArgs {
     /// Desktop window: ID, position or ID suffix
     #[arg(long, value_name = "WINDOW")]
     pub window: Option<String>,
-    #[arg(long)]
-    pub json: bool,
 }
 
 #[derive(Subcommand, Debug)]
@@ -1794,23 +1997,11 @@ In a repository, settings sync across your Machines. Use --work <name> to select
 #[derive(Subcommand, Debug)]
 pub enum FlowCommand {
     /// List repository and builtin Flows
-    List {
-        #[arg(long)]
-        json: bool,
-    },
+    List {},
     /// Inspect a Flow definition without running it
-    Show {
-        name: String,
-        #[arg(long)]
-        json: bool,
-    },
+    Show { name: String },
     /// Copy a builtin Flow to .lf/flows/ for editing, or print the existing file
-    Customize {
-        name: String,
-        /// Print `{"path": …}`
-        #[arg(long)]
-        json: bool,
-    },
+    Customize { name: String },
     #[command(external_subcommand)]
     External(Vec<String>),
 }
@@ -1819,17 +2010,11 @@ pub enum FlowCommand {
 pub enum GraphCommand {
     /// List authored graphs, or Graphs that ran
     List {
-        #[arg(long)]
-        json: bool,
         #[command(flatten)]
         inventory: commands::graph_inventory::GraphProcessInventoryArgs,
     },
     /// Inspect an authored graph, or a Graph run by its id
-    Show {
-        name: String,
-        #[arg(long)]
-        json: bool,
-    },
+    Show { name: String },
     /// Start a fresh Graph run past a standalone run's breakpoint
     Continue {
         run: loopflow_model::id::LfProcessId,
@@ -1862,8 +2047,6 @@ pub struct SessionConnectionArgs {
     /// Return connection data without starting the provider
     #[arg(long)]
     pub prepare: bool,
-    #[arg(long)]
-    pub json: bool,
 }
 
 impl SessionConnectionArgs {
@@ -1891,8 +2074,6 @@ impl SessionConnectionArgs {
 pub struct SessionListArgs {
     #[command(flatten)]
     pub selector: SessionSelectorArgs,
-    #[arg(long)]
-    pub json: bool,
     /// Include Sessions from every repository on this machine
     #[arg(long)]
     pub all: bool,
@@ -1909,7 +2090,7 @@ pub struct SessionListArgs {
     #[arg(long, default_value_t = 100)]
     pub limit: usize,
     /// Return a bounded stable-ID page with a continuation cursor
-    #[arg(long, requires = "json")]
+    #[arg(long)]
     pub page: bool,
     /// Previous page's next identity; keep the same filters
     #[arg(long, requires = "page")]
@@ -1960,14 +2141,10 @@ pub enum SessionCommand {
         /// Sessions from every repository on this machine
         #[arg(long)]
         all: bool,
-        #[arg(long)]
-        json: bool,
     },
     /// See which steers a Session has read and which wait
     Steers {
         id: String,
-        #[arg(long)]
-        json: bool,
         #[arg(long, default_value_t = 0)]
         after: i64,
         #[arg(long, default_value_t = 32)]
@@ -1991,8 +2168,6 @@ pub enum SessionCommand {
         /// Position in the stream, from 1; an older snapshot never replaces a newer one
         #[arg(long)]
         sequence: i64,
-        #[arg(long)]
-        json: bool,
     },
     /// Read what Sessions did, tagged with their Work; with an ID, one
     /// conversation's native start, usage and completion receipts
@@ -2018,8 +2193,6 @@ pub enum SessionCommand {
         /// Continue a cut text field using its more token
         #[arg(long)]
         more: Option<String>,
-        #[arg(long)]
-        json: bool,
         /// Stream JSON frames as the live tail changes, until stdin closes
         #[arg(short = 's', long, conflicts_with_all = ["before", "more"])]
         subscribe: bool,
@@ -2027,8 +2200,6 @@ pub enum SessionCommand {
     /// Read a recorded Session's card without attaching or taking input control
     Card {
         id: String,
-        #[arg(long)]
-        json: bool,
         #[command(flatten)]
         selection: crate::lf::Selection,
     },
@@ -2038,10 +2209,7 @@ pub enum SessionCommand {
     /// Show direct provider-authored usage from recorded Session inputs
     Usage(commands::history::UsageArgs),
     /// Show how much Session history providers still keep, and what they remove next
-    Retention {
-        #[arg(long)]
-        json: bool,
-    },
+    Retention {},
     /// Get back to a conversation: this scope's, a Task's, or an exact one
     #[command(
         name = "attach",
@@ -2086,8 +2254,6 @@ pub enum SessionCommand {
         /// Propose an agent-generated name; keeps a human-assigned name
         #[arg(long)]
         suggest: bool,
-        #[arg(long)]
-        json: bool,
     },
     /// Bind a Session as the Task's primary conversation without starting work
     #[command(
@@ -2102,8 +2268,6 @@ pub enum SessionCommand {
         /// Resolve the exact target without assigning the Session
         #[arg(long)]
         dry_run: bool,
-        #[arg(long)]
-        json: bool,
     },
     /// Hand a Session to another Machine: commit and push its branch, stop it
     /// here and print the move for `lf session receive` there
@@ -2155,10 +2319,8 @@ pub enum SessionCommand {
         arrived: Option<loopflow_model::durable::TaskId>,
         /// Print only the arrival receipt of a moved Task, for the Machine
         /// relaying the move to settle it where it was sent from
-        #[arg(long, hide = true, conflicts_with = "json")]
+        #[arg(long, hide = true)]
         receipt: bool,
-        #[arg(long)]
-        json: bool,
     },
 }
 
@@ -2179,9 +2341,6 @@ pub struct DeliveryArgs {
     /// Pull request body
     #[arg(long)]
     pub body: Option<String>,
-    /// Print the delivery receipt as JSON
-    #[arg(long)]
-    pub json: bool,
 }
 
 #[derive(Args, Debug)]
@@ -2203,9 +2362,6 @@ pub struct SyncArgs {
     pub adopt: bool,
     /// Branch or Task to sync onto; another open Task stacks this one on it, the default branch detaches
     pub onto: Option<String>,
-    /// Print the plan, or what the sync did
-    #[arg(long)]
-    pub json: bool,
 }
 
 /// `lf task auto on|off`.
@@ -2226,9 +2382,6 @@ for its branch."
         /// Direction for the run, published to the Task
         #[arg(long)]
         reason: Option<String>,
-        /// Print the run it started, as `task.auto.on` answers
-        #[arg(long)]
-        json: bool,
     },
     /// Take the breakpoints and the merge back: the run waits at its next one
     #[command(
@@ -2240,9 +2393,6 @@ step that merges, and auto-merge Loopflow armed is disarmed. With no ISSUE, the 
         /// Why, saved as a Task comment
         #[arg(long)]
         reason: Option<String>,
-        /// Print the Task and whether auto was on
-        #[arg(long)]
-        json: bool,
     },
 }
 
@@ -2276,15 +2426,9 @@ enum RunCommand {
         issue: Option<String>,
         #[arg(long)]
         after: Option<String>,
-        #[arg(long)]
-        json: bool,
     },
     /// Show one Run and every step it took or stopped at
-    Status {
-        run_id: String,
-        #[arg(long)]
-        json: bool,
-    },
+    Status { run_id: String },
     /// Hold the Run and keep its conversation open
     Pause {
         #[arg(value_name = "WORK")]
@@ -2292,8 +2436,6 @@ enum RunCommand {
         /// Stop the Run so another can start
         #[arg(long)]
         stop: bool,
-        #[arg(long)]
-        json: bool,
     },
     /// Continue the Work's primary Run (same as `lf run WORK`)
     Resume(Box<TaskRunArgs>),
@@ -2323,21 +2465,21 @@ impl RunArgs {
             None => TaskCommand::Run(self.start),
             Some(RunCommand::Resume(args)) => TaskCommand::Run(*args),
             Some(RunCommand::Answer(args)) => TaskCommand::Reply(args),
-            Some(RunCommand::Pause { issue, stop, json }) => {
+            Some(RunCommand::Pause { issue, stop }) => {
                 if stop {
-                    TaskCommand::Interrupt { issue, json }
+                    TaskCommand::Interrupt { issue }
                 } else {
-                    TaskCommand::Pause { issue, json }
+                    TaskCommand::Pause { issue }
                 }
             }
-            Some(RunCommand::Ls { issue, after, json }) => {
+            Some(RunCommand::Ls { issue, after }) => {
                 return Commands::Machine {
-                    cmd: MachineCommand::Runs { issue, after, json },
+                    cmd: MachineCommand::Runs { issue, after },
                 }
             }
-            Some(RunCommand::Status { run_id, json }) => {
+            Some(RunCommand::Status { run_id }) => {
                 return Commands::Machine {
-                    cmd: MachineCommand::Run { run_id, json },
+                    cmd: MachineCommand::Run { run_id },
                 }
             }
             Some(RunCommand::Standalone { flow, message }) => {
@@ -2377,8 +2519,6 @@ pub struct CheckpointAnswerArgs {
     /// The Session answering; a person answers without one
     #[arg(long)]
     pub session: Option<loopflow_model::id::LfSessionId>,
-    #[arg(long)]
-    pub json: bool,
 }
 
 // Derive each large argument group separately so Clap does not build all
@@ -2427,9 +2567,6 @@ pub struct TaskRunArgs {
     /// Open the Work's primary conversation locally after launch returns
     #[arg(long)]
     pub open: bool,
-    /// Print the launch receipt, including the Run ID for a new admission
-    #[arg(long)]
-    pub json: bool,
 }
 
 #[derive(Args, Debug)]
@@ -2474,8 +2611,6 @@ pub struct TaskCreateArgs {
     /// The graph it takes up in place of the default
     #[arg(long, requires = "run")]
     pub graph: Option<String>,
-    #[arg(long)]
-    pub json: bool,
 }
 
 #[derive(Args, Debug)]
@@ -2497,8 +2632,6 @@ pub struct TaskListArgs {
     /// Only Work in this state
     #[arg(long, value_parser = ["unstarted", "idle", "active", "moving", "done", "abandoned"])]
     pub state: Option<String>,
-    #[arg(long)]
-    pub json: bool,
     /// Page closed (done or abandoned) Work instead, most recently closed first
     #[arg(long)]
     pub closed: bool,
@@ -2533,22 +2666,15 @@ pub enum TaskCommand {
         include_ended: bool,
         #[arg(long)]
         subscribe: bool,
-        #[arg(long)]
-        json: bool,
     },
     /// Read pending Hub sync delivery
     #[command(hide = true)]
-    SyncStatus {
-        #[arg(long)]
-        json: bool,
-    },
+    SyncStatus {},
     /// Legacy Desktop detail payload
     #[command(hide = true)]
     Detail {
         #[arg(value_name = "WORK")]
         issue: String,
-        #[arg(long)]
-        json: bool,
         #[command(flatten)]
         selection: crate::lf::Selection,
     },
@@ -2558,8 +2684,6 @@ pub enum TaskCommand {
         work: String,
         #[arg(long)]
         after: Option<String>,
-        #[arg(long)]
-        json: bool,
     },
     /// List open Work in the selected repository
     #[command(name = "ls", alias = "list")]
@@ -2569,8 +2693,6 @@ pub enum TaskCommand {
     Show {
         #[arg(value_name = "WORK")]
         issue: String,
-        #[arg(long)]
-        json: bool,
         /// Print a JSON line now and each time the Work changes, until stdin closes
         #[arg(short = 's', long)]
         subscribe: bool,
@@ -2583,8 +2705,6 @@ pub enum TaskCommand {
     Pane {
         #[arg(value_name = "WORK")]
         issue: String,
-        #[arg(long)]
-        json: bool,
         #[arg(short = 's', long)]
         subscribe: bool,
         #[command(flatten)]
@@ -2594,22 +2714,16 @@ pub enum TaskCommand {
     Spend {
         #[arg(value_name = "WORK")]
         issue: String,
-        #[arg(long)]
-        json: bool,
     },
     /// Address this Work's checkpoints to the person on this Machine
     Open {
         #[arg(value_name = "WORK")]
         issue: String,
-        #[arg(long)]
-        json: bool,
     },
     /// Stop addressing this Work's checkpoints directly to the person
     Close {
         #[arg(value_name = "WORK")]
         issue: String,
-        #[arg(long)]
-        json: bool,
     },
 
     /// Exchange the repository plan with its hub, or sync a selected Work with its tracker
@@ -2635,8 +2749,6 @@ pub enum TaskCommand {
         /// Restore a missing Work branch from a deliberately recovered commit; never reset existing work
         #[arg(long, value_name = "COMMIT", conflicts_with_all = ["stack_on", "name", "directive", "design"])]
         recover_from: Option<String>,
-        #[arg(long)]
-        json: bool,
     },
     /// Answer a waiting checkpoint by its exact step and generation, and
     /// carry the run it advances (`checkpoint.reply`)
@@ -2656,8 +2768,6 @@ pub enum TaskCommand {
         from: Option<String>,
         #[arg(long)]
         request_id: String,
-        #[arg(long)]
-        json: bool,
     },
     /// Run the Work's Graph in its worktree until the next review;
     /// returns once it runs (`-b` runs every step headless to `end` and waits)
@@ -2687,9 +2797,6 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         /// Why, kept in the Work's completion
         #[arg(long)]
         reason: Option<String>,
-        /// Print the completed Work
-        #[arg(long)]
-        json: bool,
     },
     /// Reopen a done or abandoned Work at its current Graph position
     Reopen {
@@ -2697,9 +2804,6 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         issue: String,
         #[arg(long)]
         reason: Option<String>,
-        /// Print the reopened Work
-        #[arg(long)]
-        json: bool,
     },
     /// Create Work; with --run, also start its Graph
     #[command(
@@ -2710,16 +2814,12 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
     Claim {
         #[arg(value_name = "WORK")]
         issue: String,
-        #[arg(long)]
-        json: bool,
     },
     /// Unassign the Work: nobody owns it and its tracker shows no assignee; nothing
     /// moves it until someone claims or runs it. History stays intact
     Unassign {
         #[arg(value_name = "WORK")]
         issue: String,
-        #[arg(long)]
-        json: bool,
     },
     /// Read recorded execution location for legacy peers and Desktop
     #[command(hide = true)]
@@ -2731,8 +2831,6 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         peers: bool,
         #[arg(long, hide = true)]
         request: Option<String>,
-        #[arg(long)]
-        json: bool,
     },
     /// End Work and move its open children to its parent
     Retire {
@@ -2740,8 +2838,6 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         issue: Option<String>,
         #[arg(long)]
         reason: Option<String>,
-        #[arg(long)]
-        json: bool,
     },
     /// Read the legacy Task status payload
     #[command(hide = true)]
@@ -2749,8 +2845,6 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         /// Work selector. Defaults to this checkout's Work.
         #[arg(value_name = "WORK")]
         issue: Option<String>,
-        #[arg(long)]
-        json: bool,
         /// Print a JSON line now and each time the status changes, until stdin closes
         #[arg(short = 's', long)]
         subscribe: bool,
@@ -2770,10 +2864,8 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         /// Compare a UTF-8 draft read from stdin without writing the worktree
         #[arg(long, requires = "path")]
         draft: bool,
-        #[arg(long)]
-        json: bool,
         /// Open the comparison in Git's configured difftool (tracked files only)
-        #[arg(long, conflicts_with_all = ["draft", "json"])]
+        #[arg(long, conflicts_with = "draft")]
         difftool: bool,
     },
     /// List this Work's changed paths and comparison revisions
@@ -2785,15 +2877,11 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         /// Compare to this resolved commit instead of the working tree
         #[arg(long)]
         head: Option<String>,
-        #[arg(long)]
-        json: bool,
     },
     /// What each of this Work's Session inputs was made of
     Context {
         #[arg(value_name = "WORK")]
         issue: String,
-        #[arg(long)]
-        json: bool,
     },
     /// Page the Graphs that ran for this Work
     #[command(hide = true)]
@@ -2803,8 +2891,6 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         /// Previous page's next identity
         #[arg(long)]
         after: Option<String>,
-        #[arg(long)]
-        json: bool,
     },
     /// Find declarations of a name in this Work's checkout
     Symbols {
@@ -2814,8 +2900,6 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         /// Limit the search to this checkout-relative file
         #[arg(long)]
         path: Option<String>,
-        #[arg(long)]
-        json: bool,
     },
     /// Search for literal text in this Work's checkout
     Grep {
@@ -2825,8 +2909,6 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         /// Match only at word boundaries
         #[arg(long)]
         whole_word: bool,
-        #[arg(long)]
-        json: bool,
     },
     /// Find files anywhere in this Work's checkout, including scratch
     Find {
@@ -2836,8 +2918,6 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         /// Maximum paths to return
         #[arg(long)]
         limit: Option<usize>,
-        #[arg(long)]
-        json: bool,
     },
     /// List one directory in this Work's worktree
     Files {
@@ -2849,8 +2929,6 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         cursor: Option<String>,
         #[arg(long)]
         show_ignored: bool,
-        #[arg(long)]
-        json: bool,
     },
     /// Read one file from the Work checkout
     File {
@@ -2866,8 +2944,6 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         /// Inspect retained versions, including late writes; omitted for fast content reads
         #[arg(long)]
         recoveries: bool,
-        #[arg(long)]
-        json: bool,
     },
     /// Save UTF-8 stdin with an expected revision and retained recovery files
     Save {
@@ -2876,8 +2952,6 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         path: String,
         #[arg(long)]
         revision: String,
-        #[arg(long)]
-        json: bool,
     },
     /// Cancel Work and close any linked issue or PR. Its children keep their placement.
     Abandon {
@@ -2886,8 +2960,6 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         issue: Option<String>,
         #[arg(short = 'f', long)]
         force: bool,
-        #[arg(long)]
-        json: bool,
     },
     /// Cancel unfinished placed work, clean up delivery, then trash the tracker item
     Delete {
@@ -2918,9 +2990,6 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         /// Parent Work selector, or `none` for the repository root
         #[arg(long, value_name = "WORK")]
         parent: Option<String>,
-        /// Print the updated Work as JSON
-        #[arg(long)]
-        json: bool,
     },
     /// Pin Work to this Machine's sidebar
     Pin {
@@ -2936,8 +3005,6 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
     Links {
         #[arg(value_name = "WORK")]
         issue: String,
-        #[arg(long)]
-        json: bool,
     },
     /// Link a tracker Project. Omit the Project to create one.
     Link {
@@ -2946,8 +3013,6 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         #[arg(value_parser = ["linear:project", "asana:project"])]
         target: String,
         project: Option<String>,
-        #[arg(long)]
-        json: bool,
     },
     /// Remove the Project link directly on this Work
     Unlink {
@@ -2955,8 +3020,6 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         issue: String,
         #[arg(value_parser = ["linear:project", "asana:project"])]
         target: String,
-        #[arg(long)]
-        json: bool,
     },
     /// Move Work to another Machine, preserving its checkout and recorded work
     #[command(
@@ -2969,8 +3032,6 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         /// Destination Machine label or ID
         #[arg(long, value_name = "LABEL_OR_ID")]
         machine: String,
-        #[arg(long)]
-        json: bool,
     },
     /// Post progress to the Work's thread; an agent's report carries its Session's provenance
     Report {
@@ -2979,9 +3040,6 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         message: String,
         #[arg(short = 'w', long, hide = true)]
         wave: Option<String>,
-        /// Print the thread with the entry
-        #[arg(long)]
-        json: bool,
     },
     /// Turn the Work's auto setting on or off: whether runs continue through breakpoints
     Auto {
@@ -2993,16 +3051,12 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
     Pause {
         #[arg(value_name = "WORK")]
         issue: String,
-        #[arg(long)]
-        json: bool,
     },
     /// Stop the Task's running Graph or Task run and its scheduled automation
     #[command(hide = true)]
     Interrupt {
         #[arg(value_name = "WORK")]
         issue: String,
-        #[arg(long)]
-        json: bool,
     },
     /// Wait without polling an LM
     Wait {
@@ -3019,8 +3073,6 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         until: String,
         #[arg(long)]
         timeout: Option<String>,
-        #[arg(long)]
-        json: bool,
     },
 }
 
@@ -3171,11 +3223,7 @@ pub enum InstallCommand {
     /// planning references against this binary without changing that frontier.
     /// Exits non-zero on refusal so a caller can gate on it.
     #[command(hide = true)]
-    Preflight {
-        /// Emit the structured PromotionPreview as JSON.
-        #[arg(long)]
-        json: bool,
-    },
+    Preflight {},
     /// Advance the receipt-selected store with this exact candidate's registry.
     #[command(hide = true)]
     AdvanceSwitch {
@@ -3218,8 +3266,6 @@ pub enum PlanCommand {
         task: Option<String>,
         #[arg(long)]
         all: bool,
-        #[arg(long)]
-        json: bool,
         #[command(flatten)]
         selection: crate::lf::Selection,
     },
@@ -3233,8 +3279,6 @@ pub enum PlanCommand {
         /// Every repository's Waves
         #[arg(long)]
         all: bool,
-        #[arg(long, required = true)]
-        json: bool,
         /// Print a JSON line now and each time the plan changes, until stdin closes
         #[arg(short = 's', long)]
         subscribe: bool,
@@ -3308,10 +3352,7 @@ pub enum ConfigCommand {
         accept: bool,
     },
     /// Discover typed settings, destinations, combination rules and portability
-    Catalog {
-        #[arg(long)]
-        json: bool,
-    },
+    Catalog {},
     /// Inspect effective settings and declarations for Global, a checkout or a Wave
     Scope(commands::setting::ScopeArgs),
     /// Show effective settings and their sources without launching
@@ -3332,8 +3373,6 @@ pub enum ConfigCommand {
         key: String,
         #[command(flatten)]
         destination: commands::setting::DestinationArgs,
-        #[arg(long)]
-        json: bool,
     },
     /// Set a repository or Work setting and sync it across your Machines
     #[command(after_help = SETTING_KEYS)]
@@ -3342,9 +3381,6 @@ pub enum ConfigCommand {
         value: String,
         #[command(flatten)]
         destination: commands::setting::DestinationArgs,
-        /// Print the saved declaration
-        #[arg(long)]
-        json: bool,
     },
     /// Clear a setting's declaration and reveal the inherited value
     #[command(after_help = SETTING_KEYS)]
@@ -3352,9 +3388,6 @@ pub enum ConfigCommand {
         key: String,
         #[command(flatten)]
         destination: commands::setting::DestinationArgs,
-        /// Print the destination of the removed declaration
-        #[arg(long)]
-        json: bool,
     },
     /// Explain how a setting resolves where it would be declared: every
     /// source's candidate and the value a launch there uses
@@ -3362,14 +3395,9 @@ pub enum ConfigCommand {
         key: String,
         #[command(flatten)]
         destination: commands::setting::DestinationArgs,
-        #[arg(long)]
-        json: bool,
     },
     /// Print the configured participant display name.
-    User {
-        #[arg(long)]
-        json: bool,
-    },
+    User {},
     /// Establish or print this repository's selected planning identity
     Repo {
         /// Associate this checkout with a repository identity, retaining prior IDs
@@ -3378,8 +3406,6 @@ pub enum ConfigCommand {
         /// Reconnect retained Work after a move predating its Git locator
         #[arg(long, conflicts_with = "bind")]
         relocate: Option<loopflow_model::durable::RepositoryId>,
-        #[arg(long)]
-        json: bool,
     },
 }
 
@@ -3428,8 +3454,6 @@ pub enum MachineCommand {
     Logins {
         /// An added Machine
         machine: Option<String>,
-        #[arg(long)]
-        json: bool,
     },
     /// Receive service credentials (credential bytes use stdin only).
     Credentials {
@@ -3444,9 +3468,6 @@ pub enum MachineCommand {
         /// Diagnose repository planning without changing it
         #[arg(long = "plan")]
         planning: bool,
-        /// Emit the audit as JSON
-        #[arg(long)]
-        json: bool,
     },
     /// Apply store retention: end runs and agents nobody saw exit, expire
     /// Session history past 90 days and reclaim the space
@@ -3454,48 +3475,31 @@ pub enum MachineCommand {
         after_help = "The Machine server runs this every hour. Turns are kept; history an earlier \
                       lf wrote into loopflow.db moves to history.db."
     )]
-    Prune {
-        /// Emit the retention report as JSON
-        #[arg(long)]
-        json: bool,
-    },
+    Prune {},
     /// Print this machine's stable local Machine identity.
     #[command(name = "self")]
-    Self_ {
-        #[arg(long)]
-        json: bool,
-    },
+    Self_ {},
     /// List checkpoints addressed to you across registered Machines
     Ready {
-        #[arg(long)]
-        json: bool,
         /// Print a JSON line now and each time the list changes, until stdin closes
-        #[arg(short = 's', long, requires = "json")]
+        #[arg(short = 's', long)]
         subscribe: bool,
     },
     /// Show Works, Workspaces and Sessions across registered Machines
     State {
-        #[arg(long)]
-        json: bool,
         /// Print a JSON line now and each time the state changes, until stdin closes
-        #[arg(short = 's', long, requires = "json")]
+        #[arg(short = 's', long)]
         subscribe: bool,
     },
     /// Show one Run and every step it took or stopped at
     #[command(hide = true)]
-    Run {
-        run_id: String,
-        #[arg(long)]
-        json: bool,
-    },
+    Run { run_id: String },
     /// List Runs recorded on this Machine
     #[command(hide = true)]
     Runs {
         issue: Option<String>,
         #[arg(long)]
         after: Option<String>,
-        #[arg(long)]
-        json: bool,
     },
     /// Discover a remote machine and save its SSH destination
     Add {
@@ -3514,21 +3518,11 @@ pub enum MachineCommand {
         /// Maximum unfinished Tasks this machine holds at once (default 1)
         #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
         slots: Option<u32>,
-        #[arg(long)]
-        json: bool,
     },
     /// List saved machines without connecting
-    List {
-        label: Option<String>,
-        #[arg(long)]
-        json: bool,
-    },
+    List { label: Option<String> },
     /// Check reachability and version without prompting
-    Status {
-        label: Option<String>,
-        #[arg(long)]
-        json: bool,
-    },
+    Status { label: Option<String> },
     /// Show this Machine's hub, or select an added Machine as its hub
     Hub {
         machine: Option<String>,
@@ -3564,10 +3558,7 @@ pub enum PoolCommand {
     /// Name a pool of machines you own
     Add { name: String },
     /// Each pool's machines, cost, expiry and what they hold
-    List {
-        #[arg(long)]
-        json: bool,
-    },
+    List {},
     /// Change how many unfinished Tasks a machine holds at once, without connecting
     Slots {
         machine: String,
@@ -3623,10 +3614,7 @@ pub enum OndemandCommand {
         logins: Vec<loopflow_execution::provider_auth::Provider>,
     },
     /// Templates, budgets and the machines each has rented
-    List {
-        #[arg(long)]
-        json: bool,
-    },
+    List {},
     /// Change how many machines it rents at once; current machines stay
     Max { name: String, max: u32 },
     /// Rent a machine by hand; it lasts until its hours, its cap or `lf machine end`
@@ -3637,8 +3625,6 @@ pub enum OndemandCommand {
         /// Spend at most this much on it
         #[arg(long, value_name = "USD")]
         max_usd: Option<loopflow_storage::rental::Usd>,
-        #[arg(long)]
-        json: bool,
     },
     /// Forget it; its rentals' history stays
     Remove { name: String },
@@ -3672,11 +3658,8 @@ pub enum WsCommand {
         /// Commit only these paths, preserving other staged and unstaged edits
         #[arg(value_name = "PATH", conflicts_with = "no_add")]
         paths: Vec<String>,
-        /// Print what the commit left
-        #[arg(long)]
-        json: bool,
         /// Commit everything a finished skill step left, titled `lf <SKILL>: …`, and push
-        #[arg(long, value_name = "SKILL", conflicts_with_all = ["message", "no_add", "no_push", "paths", "json"])]
+        #[arg(long, value_name = "SKILL", conflicts_with_all = ["message", "no_add", "no_push", "paths"])]
         step: Option<String>,
     },
     /// Merge upstream into the current branch (default: main or stack parent)
@@ -3689,9 +3672,6 @@ pub enum WsCommand {
         /// Pull request body
         #[arg(long = "body")]
         body: Option<String>,
-        /// Print the published PR as JSON
-        #[arg(long)]
-        json: bool,
     },
     /// Sync and publish the exact head for a person to merge
     Submit(DeliveryArgs),
@@ -3714,8 +3694,6 @@ pub enum WsCommand {
     /// List live managed Workspaces on this Machine
     #[command(alias = "list")]
     Ls {
-        #[arg(long)]
-        json: bool,
         /// Fetch origin and fast-forward this repository's main before listing
         #[arg(long)]
         sync: bool,
@@ -3741,9 +3719,6 @@ pub enum WsCommand {
         /// Delete origin and local branches tied to merged PRs or finished Tasks
         #[arg(long, conflicts_with = "builds")]
         branches: bool,
-        /// Emit every checkout's verdict, or build cleanup receipts
-        #[arg(long, conflicts_with = "branches")]
-        json: bool,
         /// Keep output modified within this many hours
         #[arg(long, requires = "builds", default_value_t = 24)]
         retention_hours: u64,
@@ -3796,9 +3771,6 @@ pub struct WorkspacePlaceArgs {
     /// Restore a missing Work branch from a deliberately recovered commit
     #[arg(long, value_name = "COMMIT", conflicts_with_all = ["stack_on", "branch_name", "directive", "design"])]
     pub recover_from: Option<String>,
-    /// Print the Workspace or placement plan as JSON
-    #[arg(long)]
-    pub json: bool,
 }
 
 #[cfg(test)]
@@ -4213,14 +4185,11 @@ mod tests {
         let waves = Cli::try_parse_from(["lf", "work", "ls", "--named", "--json"])
             .and_then(Cli::checked)
             .unwrap();
+        assert!(waves.json);
         assert!(matches!(
             waves.command,
             Some(Commands::Task {
-                cmd: TaskCommand::List(TaskListArgs {
-                    json: true,
-                    named: true,
-                    ..
-                })
+                cmd: TaskCommand::List(TaskListArgs { named: true, .. })
             })
         ));
         assert!(Cli::command().find_subcommand("wave").is_none());
@@ -4281,6 +4250,7 @@ mod tests {
             "--json",
         ])
         .expect("parse CI report");
+        assert!(cli.json);
         assert!(matches!(
             cli.command,
             Some(Commands::Repo {
@@ -4288,7 +4258,7 @@ mod tests {
                     since,
                     wave: Some(wave),
                     repo: Some(repo),
-                    json: true,
+
                 }),
                 ..
             }) if since == "24h" && wave == "infrastructure" && repo == "loopflowstudio/loopflow"
@@ -4366,7 +4336,6 @@ mod tests {
                     stack_on,
                     directive,
                     design,
-                    json,
                     ..
                 },
         }) = cli.command
@@ -4381,7 +4350,7 @@ mod tests {
             design.as_deref(),
             Some(std::path::Path::new("scratch/child.md"))
         );
-        assert!(json);
+        assert!(cli.json);
     }
 
     #[test]
@@ -4461,7 +4430,7 @@ mod tests {
             assert!(matches!(
                 cli.command,
                 Some(Commands::Task {
-                    cmd: TaskCommand::Run(TaskRunArgs { issue: Some(issue), json: true, .. })
+                    cmd: TaskCommand::Run(TaskRunArgs { issue: Some(issue) , .. })
                 }) if issue == "LOO-42"
             ));
         }
@@ -4531,13 +4500,13 @@ mod tests {
         let cli = Cli::try_parse_from(["lf", "task", "interrupt", "INF-123"])
             .expect("parse task interrupt");
         let Some(Commands::Task {
-            cmd: TaskCommand::Interrupt { issue, json },
+            cmd: TaskCommand::Interrupt { issue },
         }) = cli.command
         else {
             panic!("expected task interrupt command");
         };
         assert_eq!(issue, "INF-123");
-        assert!(!json);
+        assert!(!cli.json);
         assert!(Cli::try_parse_from([
             "lf",
             "task",
@@ -4556,7 +4525,6 @@ mod tests {
         let Some(Commands::Steer {
             target,
             message,
-            json,
             after_turn,
         }) = steer.command
         else {
@@ -4586,7 +4554,7 @@ mod tests {
                 Some(Commands::External(_))
             ));
         }
-        assert!(!json);
+        assert!(!steer.json);
 
         for removed in ["acknowledge", "decide", "request-decision"] {
             assert!(
@@ -4649,11 +4617,12 @@ mod tests {
         let on = checked(&[
             "lf", "task", "auto", "on", "LOO-1", "--graph", "code", "--reason", "go", "--json",
         ]);
+        assert!(on.json);
         assert_eq!(on.task.as_deref(), Some("LOO-1"));
         assert!(matches!(
             &on.command,
             Some(Commands::Task { cmd: TaskCommand::Auto { cmd: AutoCommand::On {
-                issue: None, graph: Some(graph), reason: Some(reason), json: true
+                issue: None, graph: Some(graph), reason: Some(reason)
             } } }) if reason == "go" && graph == "code"
         ));
         // `lf ship` is no command of its own: it would name a skill.
@@ -4704,13 +4673,13 @@ mod tests {
 
         let open = Cli::try_parse_from(["lf", "session", "attach", "run_123", "--fork"])
             .expect("parse forked open");
+        assert!(!open.json);
         assert!(matches!(
             open.command,
             Some(Commands::Session {
                 cmd: SessionCommand::Resume {
                     id,
                     fork: true,
-                    connection: SessionConnectionArgs { json: false, .. },
                     ..
                 }
             }) if id.as_deref() == Some("run_123")
@@ -4738,7 +4707,7 @@ mod tests {
         assert!(matches!(
             rename.command,
             Some(Commands::Session {
-                cmd: SessionCommand::Rename { id, name, suggest: true, json: false }
+                cmd: SessionCommand::Rename { id, name, suggest: true }
             }) if id == "run_123" && name == ["Release", "notes"]
         ));
         assert!(Cli::try_parse_from(["lf", "session", "rename", "run_123"]).is_err());

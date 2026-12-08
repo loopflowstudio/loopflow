@@ -189,7 +189,9 @@ pub(super) fn run_with_io(
         }
     }
     // The checkout's server shares one inventory across a peer picker's keystrokes.
-    if let (Some((mut read, true)), Some(repository), false) = (search, &repository, preview) {
+    if let (Some(mut read), Some(repository), true, false) =
+        (search, &repository, cli.json, preview)
+    {
         // Only a resolved selector can use the peer protocol. A CLI selector
         // for a Task we do not hold is resolved by the destination CLI.
         let exact = read.workspace_task_mut().is_some_and(|selector| {
@@ -278,13 +280,13 @@ pub(super) fn run_with_io(
     // Only a person at a terminal views the remote Session; scripts and pipes
     // keep the plain SSH command, whose stdin reaches the provider directly.
     let attended = !cli.batch && std::io::stdin().is_terminal();
-    if let Some(connection) = connection
-        .filter(|connection| connection.prepare || ((connection.json || cli.json) && attended))
+    if let Some(connection) =
+        connection.filter(|connection| connection.prepare || (cli.json && attended))
     {
         if !connection.prepare {
             cmd.push("--prepare".into());
         }
-        if !connection.json && !cli.json {
+        if !cli.json {
             cmd.push("--json".into());
         }
         let bytes = loopflow_execution::runtime::block_on(request_with_env(
@@ -319,7 +321,7 @@ pub(super) fn run_with_io(
             return Ok(());
         }
         let record = prepared_remotely(record, &target, None)?;
-        if connection.json || cli.json {
+        if cli.json {
             output(&mut io, &format!("{}\n", serde_json::to_string(&record)?))?;
         } else {
             output(
@@ -524,7 +526,7 @@ fn sync_for_hub_launch(
 fn checkout_search(
     cmd: &crate::lf::TaskCommand,
     route: Option<&TaskExecutionRoute>,
-) -> Option<(super::read::Read, bool)> {
+) -> Option<super::read::Read> {
     use super::read::Read;
     use crate::lf::TaskCommand;
 
@@ -535,41 +537,25 @@ fn checkout_search(
             issue,
             query,
             limit,
-            json,
-        } => Some((
-            Read::TaskFind {
-                issue: owner_issue(issue),
-                query: query.clone(),
-                limit: *limit,
-            },
-            *json,
-        )),
-        TaskCommand::Symbols {
-            issue,
-            name,
-            path,
-            json,
-        } => Some((
-            Read::TaskSymbols {
-                issue: owner_issue(issue),
-                name: name.clone(),
-                path: path.clone(),
-            },
-            *json,
-        )),
+        } => Some(Read::TaskFind {
+            issue: owner_issue(issue),
+            query: query.clone(),
+            limit: *limit,
+        }),
+        TaskCommand::Symbols { issue, name, path } => Some(Read::TaskSymbols {
+            issue: owner_issue(issue),
+            name: name.clone(),
+            path: path.clone(),
+        }),
         TaskCommand::Grep {
             issue,
             query,
             whole_word,
-            json,
-        } => Some((
-            Read::TaskGrep {
-                issue: owner_issue(issue),
-                query: query.clone(),
-                whole_word: *whole_word,
-            },
-            *json,
-        )),
+        } => Some(Read::TaskGrep {
+            issue: owner_issue(issue),
+            query: query.clone(),
+            whole_word: *whole_word,
+        }),
         _ => None,
     }
 }

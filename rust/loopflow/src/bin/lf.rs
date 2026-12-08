@@ -844,13 +844,15 @@ fn print_task_control(
     Ok(())
 }
 
-fn dispatch_repository(cmd: &loopflow::lf::RepoCommand, args: &[String]) -> anyhow::Result<()> {
+fn dispatch_repository(
+    cmd: &loopflow::lf::RepoCommand,
+    args: &[String],
+    json: bool,
+) -> anyhow::Result<()> {
     use loopflow::lf::RepoCommand;
     match cmd {
-        RepoCommand::Tracker {
-            json, subscribe, ..
-        } => in_directory_runtime(args, |_| {
-            loopflow::lf::commands::tracker::run(*json, *subscribe)
+        RepoCommand::Tracker { subscribe, .. } => in_directory_runtime(args, |_| {
+            loopflow::lf::commands::tracker::run(json, *subscribe)
         }),
         RepoCommand::Path { id: Some(id) } => {
             println!(
@@ -862,12 +864,9 @@ fn dispatch_repository(cmd: &loopflow::lf::RepoCommand, args: &[String]) -> anyh
         RepoCommand::Path { id: None } => in_directory_runtime(args, |_| {
             loopflow::lf::commands::work_route::identity(None, None, true, false)
         }),
-        RepoCommand::Ci {
-            since,
-            wave,
-            repo,
-            json,
-        } => loopflow::lf::commands::ci::run(since, wave.as_deref(), repo.as_deref(), *json),
+        RepoCommand::Ci { since, wave, repo } => {
+            loopflow::lf::commands::ci::run(since, wave.as_deref(), repo.as_deref(), json)
+        }
     }
 }
 
@@ -1039,6 +1038,7 @@ fn run_work_status(
 }
 
 fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Result<()> {
+    let json = cli.json;
     match command {
         TaskCommand::Claim { .. } | TaskCommand::Unassign { .. } => {
             unreachable!("shared mutation dispatch precedes this command")
@@ -1055,7 +1055,7 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             println!("{status}");
             Ok(())
         }
-        TaskCommand::List(args) => loopflow::lf::commands::work::list(repo, args),
+        TaskCommand::List(args) => loopflow::lf::commands::work::list(repo, args, json),
         TaskCommand::ClosedTasks { work, after, .. } => {
             loopflow::lf::commands::screens::print(Read::TaskList {
                 directory: repo.to_path_buf(),
@@ -1070,7 +1070,6 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             flow,
             from,
             request_id,
-            json,
         } => loopflow::lf::commands::graph::admit_task_run(
             cli,
             loopflow_model::contract::RunAdmitRequest {
@@ -1082,7 +1081,7 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
                 agent: cli.agent.clone(),
                 approve: cli.batch,
             },
-            *json,
+            json,
         ),
         TaskCommand::Reply(args) => {
             loopflow::lf::commands::graph::reply_checkpoint(cli, repo, args)
@@ -1109,17 +1108,10 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             issue, subscribe, ..
         } => loopflow::lf::commands::desktop::task_pane(issue, *subscribe),
         TaskCommand::Show {
-            issue,
-            json,
-            subscribe,
-            ..
-        } => loopflow::lf::commands::work::show(repo, issue, *json || cli.json, *subscribe),
-        TaskCommand::Spend { issue, json } => {
-            loopflow::lf::commands::work::spend(repo, issue, *json || cli.json)
-        }
-        TaskCommand::Links { issue, json } => {
-            loopflow::lf::commands::work::links(repo, issue, *json)
-        }
+            issue, subscribe, ..
+        } => loopflow::lf::commands::work::show(repo, issue, json, *subscribe),
+        TaskCommand::Spend { issue } => loopflow::lf::commands::work::spend(repo, issue, json),
+        TaskCommand::Links { issue } => loopflow::lf::commands::work::links(repo, issue, json),
         TaskCommand::Open { .. }
         | TaskCommand::Close { .. }
         | TaskCommand::Pin { .. }
@@ -1129,17 +1121,13 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
         | TaskCommand::Retire { .. } => {
             unreachable!("shared mutation dispatch precedes this command")
         }
-        TaskCommand::Context { issue, json } => {
-            loopflow::lf::commands::usage::task_context(issue, *json)
-        }
-        TaskCommand::Runs { issue, after, json } => {
-            loopflow::lf::commands::graph_inventory::list_runs(
-                repo,
-                Some(issue),
-                after.as_deref(),
-                *json || cli.json,
-            )
-        }
+        TaskCommand::Context { issue } => loopflow::lf::commands::usage::task_context(issue, json),
+        TaskCommand::Runs { issue, after } => loopflow::lf::commands::graph_inventory::list_runs(
+            repo,
+            Some(issue),
+            after.as_deref(),
+            json,
+        ),
         TaskCommand::Reopen { .. } | TaskCommand::Complete { .. } => {
             unreachable!("shared mutation dispatch precedes this command")
         }
@@ -1160,33 +1148,26 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
                 },
                 cli.batch,
                 cli.agent.as_deref(),
+                json,
             )?;
             Ok(())
         }
         TaskCommand::Status {
-            issue,
-            json,
-            subscribe,
-            ..
+            issue, subscribe, ..
         } => run_work_status(
             repo,
             issue.as_deref().or(cli.work.as_deref()),
-            *json,
+            json,
             *subscribe,
         ),
-        TaskCommand::Changes {
-            issue,
-            base,
-            head,
-            json,
-        } => {
+        TaskCommand::Changes { issue, base, head } => {
             let snapshot: loopflow_execution::ops::task::TaskChangesSnapshot =
                 task_read(Read::TaskChanges {
                     issue: issue.clone(),
                     base: base.clone(),
                     head: head.clone(),
                 })?;
-            if *json {
+            if json {
                 println!("{}", serde_json::to_string_pretty(&snapshot)?);
             } else if snapshot.files.is_empty() {
                 println!("{} has no changes from its recorded base", issue);
@@ -1216,7 +1197,6 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             base,
             head,
             draft,
-            json,
             difftool,
         } => {
             let content = draft.then(read_task_draft).transpose()?;
@@ -1226,21 +1206,16 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
                 base,
                 head.as_deref(),
                 content.as_deref(),
-                *json,
+                json,
                 *difftool,
             )
         }
-        TaskCommand::Symbols {
-            issue,
-            name,
-            path,
-            json,
-        } => {
+        TaskCommand::Symbols { issue, name, path } => {
             let result =
                 loopflow_execution::ops::task::task_symbols(issue, name, path.as_deref(), &|| {
                     false
                 })?;
-            if *json {
+            if json {
                 println!("{}", serde_json::to_string_pretty(&result)?);
             } else {
                 for hit in result.hits {
@@ -1263,11 +1238,10 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             issue,
             query,
             whole_word,
-            json,
         } => {
             let result =
                 loopflow_execution::ops::task::task_grep(issue, query, *whole_word, &|| false)?;
-            if *json {
+            if json {
                 println!("{}", serde_json::to_string_pretty(&result)?);
             } else {
                 for hit in result.hits {
@@ -1283,10 +1257,9 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             issue,
             query,
             limit,
-            json,
         } => {
             let result = loopflow_execution::ops::task::task_find(issue, query.as_deref(), *limit)?;
-            if *json {
+            if json {
                 println!("{}", serde_json::to_string_pretty(&result)?);
             } else {
                 for path in result.paths {
@@ -1303,7 +1276,6 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             directory,
             cursor,
             show_ignored,
-            json,
         } => {
             let snapshot: loopflow_execution::ops::task::TaskDirectory =
                 task_read(Read::TaskFiles {
@@ -1312,7 +1284,7 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
                     cursor: cursor.clone(),
                     show_ignored: *show_ignored,
                 })?;
-            if *json {
+            if json {
                 println!("{}", serde_json::to_string_pretty(&snapshot)?);
             } else {
                 for entry in snapshot.entries {
@@ -1330,7 +1302,6 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             at,
             max_bytes,
             recoveries,
-            json,
         } => {
             // Recovery copies are files beside this Machine's checkout.
             let snapshot: loopflow_execution::ops::task::TaskFileSnapshot = if *recoveries {
@@ -1343,7 +1314,7 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
                     max_bytes: *max_bytes,
                 })?
             };
-            if *json {
+            if json {
                 println!("{}", serde_json::to_string_pretty(&snapshot)?);
             } else if snapshot.state != loopflow_execution::ops::task::TaskFileState::Text {
                 anyhow::bail!("{}: {:?}", snapshot.path, snapshot.state);
@@ -1373,29 +1344,27 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             issue,
             message,
             wave,
-            json,
         } => print_thread(
             &loopflow_execution::engine::task::report(repo, issue, wave.as_deref(), message)?,
-            *json,
+            json,
         ),
-        TaskCommand::Pause { issue, json } => {
+        TaskCommand::Pause { issue } => {
             let receipt = loopflow_execution::ops::task::pause::pause(issue)?;
-            if *json {
+            if json {
                 println!("{}", serde_json::to_string(&receipt)?);
             } else {
                 println!("{receipt}");
             }
             Ok(())
         }
-        TaskCommand::Interrupt { issue, json } => {
+        TaskCommand::Interrupt { issue } => {
             let result = loopflow_execution::engine::task::interrupt(issue)?;
-            print_task_control(&result, *json)
+            print_task_control(&result, json)
         }
         TaskCommand::Wait {
             issue,
             until,
             timeout,
-            json,
         } => {
             let timeout = timeout
                 .as_deref()
@@ -1412,7 +1381,7 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
                 timeout,
                 loopflow::lf::navigation::command_merges,
             )?;
-            if *json {
+            if json {
                 println!("{}", serde_json::to_string_pretty(&waited)?);
                 Ok(())
             } else {
@@ -1695,6 +1664,7 @@ fn run() -> anyhow::Result<()> {
                         &configuration_directory(&cli)?,
                         cli.work.as_deref(),
                         matrix,
+                        cli.json,
                     );
                 }
                 Some(Commands::Config {
@@ -1732,6 +1702,7 @@ fn run() -> anyhow::Result<()> {
                         &repo,
                         cli.wave.as_deref(),
                         cli.work.as_deref(),
+                        cli.json,
                     );
                 }
                 Some(Commands::Config {
@@ -1744,11 +1715,11 @@ fn run() -> anyhow::Result<()> {
                     });
                 }
                 Some(Commands::Config {
-                    cmd: Some(loopflow::lf::ConfigCommand::Catalog { json }),
+                    cmd: Some(loopflow::lf::ConfigCommand::Catalog {}),
                     ..
                 }) => {
                     journal::mark_effect_free_read();
-                    return loopflow::lf::commands::config::catalog(*json);
+                    return loopflow::lf::commands::config::catalog(cli.json);
                 }
                 Some(Commands::Config {
                     cmd: Some(loopflow::lf::ConfigCommand::Migrate { accept }),
@@ -1778,8 +1749,7 @@ fn run() -> anyhow::Result<()> {
                     let repo = configuration_directory(&cli)?;
                     return loopflow::lf::commands::config::show(
                         &repo,
-                        cli.wave.as_deref(),
-                        cli.work.as_deref(),
+                        &cli,
                         skill.as_deref(),
                         graph.as_deref(),
                         step.as_deref(),
@@ -1967,9 +1937,9 @@ fn run() -> anyhow::Result<()> {
         .filter(|_| cli.task.is_none())
         .map(CwdGuard::enter)
         .transpose()?;
-    if let Some(Commands::Context { json, .. }) = &cli.command {
+    if let Some(Commands::Context { .. }) = &cli.command {
         if !cli.explain {
-            return loopflow::lf::commands::context::run(*json || cli.json, cli.work.as_deref());
+            return loopflow::lf::commands::context::run(cli.json, cli.work.as_deref());
         }
     }
     let checkout_required = match &cli.command {
@@ -2083,7 +2053,7 @@ fn run() -> anyhow::Result<()> {
     }
     loopflow::lf::commands::work_route::resolve_repository_selection(&mut cli)?;
     if cli.explain {
-        return preview_invocation(&cli, &args);
+        return preview_invocation(&cli);
     }
     if desktop_read {
         return dispatch(cli, &args);
@@ -2094,7 +2064,6 @@ fn run() -> anyhow::Result<()> {
                 issue,
                 peers,
                 request,
-                json,
             },
     }) = &cli.command
     {
@@ -2103,7 +2072,7 @@ fn run() -> anyhow::Result<()> {
             issue,
             *peers,
             request.as_deref(),
-            *json || cli.json,
+            cli.json,
         );
     }
     match &cli.command {
@@ -2140,19 +2109,15 @@ fn run() -> anyhow::Result<()> {
     // Machine diagnosis must reach incompatible or uninitialized Machines without
     // ordinary admission creating or migrating the database first.
     if let Some(Commands::Machine {
-        cmd:
-            loopflow::lf::MachineCommand::Doctor {
-                json,
-                planning: false,
-            },
+        cmd: loopflow::lf::MachineCommand::Doctor { planning: false },
     }) = &cli.command
     {
-        return loopflow::lf::commands::doctor::run(*json);
+        return loopflow::lf::commands::doctor::run(cli.json);
     }
 
     // Availability and bootstrap are observational; no Work admission or repair.
     if let Some(Commands::Server { cmd }) = &cli.command {
-        return loopflow::lf::commands::server::run(cmd);
+        return loopflow::lf::commands::server::run(cmd, cli.json);
     }
 
     // Global-promotion commands dispatch before home routing, journal emission,
@@ -2180,7 +2145,7 @@ fn run() -> anyhow::Result<()> {
         ]
         .into_iter()
         .find_map(|(chosen, stream)| chosen.then_some(stream));
-        return loopflow::lf::commands::install::run(stream, cmd.as_ref());
+        return loopflow::lf::commands::install::run(stream, cmd.as_ref(), cli.json);
     }
 
     {
@@ -2192,28 +2157,14 @@ fn run() -> anyhow::Result<()> {
 
 /// Preview stops before process admission, Work preparation,
 /// automatic routing or provider discovery. Unsupported shapes never fall through.
-fn preview_invocation(cli: &Cli, args: &[String]) -> anyhow::Result<()> {
+fn preview_invocation(cli: &Cli) -> anyhow::Result<()> {
     let invocation = definition_invocation(cli)?;
     let _cwd = cli
         .ws
         .as_deref()
         .map(|name| CwdGuard::enter(&loopflow::lf::commands::ops::resolve_worktree(name)?))
         .transpose()?;
-    let mut matches = loopflow::lf::navigation::command_tree().try_get_matches_from(args)?;
-    let mut json = cli.json;
-    loop {
-        json |= matches
-            .try_get_one::<bool>("json")
-            .ok()
-            .flatten()
-            .copied()
-            .unwrap_or(false);
-        match matches.remove_subcommand() {
-            Some((_, child)) => matches = child,
-            None => break,
-        }
-    }
-    json |= matches!(&cli.command, Some(Commands::Steer { json: true, .. }));
+    let json = cli.json;
     // Entry resolution has normalized known selectors to exact Task IDs.
     // Every Task preview uses that same selection, regardless of its action.
     let task = if let Some(Commands::Task { cmd }) = &cli.command {
@@ -2235,7 +2186,7 @@ fn preview_invocation(cli: &Cli, args: &[String]) -> anyhow::Result<()> {
         cli.task.as_deref()
     };
     if let Some(Commands::Open(args)) = &cli.command {
-        return loopflow::lf::commands::open::explain(cli, args, json);
+        return loopflow::lf::commands::open::explain(cli, args);
     }
     if let Some(Commands::Task {
         cmd:
@@ -2473,7 +2424,6 @@ fn task_run_open_args(cli: &Cli) -> Option<TaskRunOpen> {
             TaskCommand::Run(loopflow::lf::TaskRunArgs {
                 open: true,
                 quote: false,
-                json,
                 ..
             }),
     }) = &cli.command
@@ -2489,7 +2439,7 @@ fn task_run_open_args(cli: &Cli) -> Option<TaskRunOpen> {
     }
     Some(TaskRunOpen {
         args,
-        json: *json || cli.json,
+        json: cli.json,
     })
 }
 
@@ -2622,6 +2572,7 @@ fn dispatch_here(
     args: &[String],
     execute: impl FnOnce(&mut Cli, Option<&loopflow_execution::ops::WorkBinding>) -> anyhow::Result<()>,
 ) -> anyhow::Result<()> {
+    let json = cli.json;
     // Only the operation a launcher started reports; a held terminal in
     // between passes the handoff on untouched.
     if cli.turns_auto_on()
@@ -2798,7 +2749,7 @@ fn dispatch_here(
                     agent: cli.agent.clone(),
                     approve: cli.batch,
                 },
-                run.json,
+                json,
             );
         }
     }
@@ -2869,7 +2820,6 @@ fn dispatch_here(
                 directive,
                 design,
                 recover_from,
-                json,
             },
     }) = &cli.command
     {
@@ -2901,7 +2851,7 @@ fn dispatch_here(
                 },
             )?;
             loopflow_execution::ops::task::prepare_conversation_beside(&task);
-            print_task(&task, *json)
+            print_task(&task, json)
         });
     }
     // `lf work run` places the Task and fills its defaults; from here it is
@@ -2918,7 +2868,6 @@ fn dispatch_here(
                 stack_on,
                 directive,
                 reason,
-                json,
                 ..
             }),
     }) = &cli.command
@@ -2950,19 +2899,13 @@ fn dispatch_here(
                 from_last_fetch: false,
                 auto_on: false,
             },
-            *json || cli.json,
+            json,
         );
     }
     if let Some(Commands::Task {
         cmd:
             TaskCommand::Auto {
-                cmd:
-                    loopflow::lf::AutoCommand::On {
-                        graph,
-                        reason,
-                        json,
-                        ..
-                    },
+                cmd: loopflow::lf::AutoCommand::On { graph, reason, .. },
             },
     }) = &cli.command
     {
@@ -2984,7 +2927,7 @@ fn dispatch_here(
                 auto_on: true,
                 ..Default::default()
             },
-            *json,
+            json,
         );
     }
     if let Some(Commands::Session { cmd }) = &cli.command {
@@ -3005,7 +2948,6 @@ fn dispatch_here(
         target,
         message,
         after_turn,
-        json,
     }) = &cli.command
     {
         journal::admit_process(&std::env::current_dir()?, args);
@@ -3018,7 +2960,7 @@ fn dispatch_here(
             target.as_deref(),
             message,
             delivery,
-            *json,
+            json,
         );
     }
     if let Some(Commands::Config { cmd, matrix }) = &cli.command {
@@ -3027,6 +2969,7 @@ fn dispatch_here(
                 &configuration_directory(&cli)?,
                 cli.work.as_deref(),
                 matrix,
+                cli.json,
             );
         }
         if let Some(cmd) = cmd.as_ref().filter(|cmd| cmd.is_declaration()) {
@@ -3036,6 +2979,7 @@ fn dispatch_here(
                     repo,
                     cli.wave.as_deref(),
                     cli.work.as_deref(),
+                    cli.json,
                 )
             });
         }
@@ -3181,6 +3125,7 @@ fn execute_command(
     args: &[String],
     binding: Option<&loopflow_execution::ops::WorkBinding>,
 ) -> anyhow::Result<()> {
+    let json = cli.json;
     match &cli.command {
         Some(Commands::Inline { .. }) => unreachable!("inline prompts dispatch as launches"),
         Some(
@@ -3222,8 +3167,8 @@ fn execute_command(
                     Ok(repo.to_owned())
                 })
             }),
-            loopflow::lf::ConfigCommand::Catalog { json } => {
-                loopflow::lf::commands::config::catalog(*json)
+            loopflow::lf::ConfigCommand::Catalog {} => {
+                loopflow::lf::commands::config::catalog(json)
             }
             loopflow::lf::ConfigCommand::Show {
                 skill,
@@ -3233,16 +3178,15 @@ fn execute_command(
             } => in_directory_runtime(args, |repo| {
                 loopflow::lf::commands::config::show(
                     repo,
-                    cli.wave.as_deref(),
-                    cli.work.as_deref(),
+                    cli,
                     skill.as_deref(),
                     graph.as_deref(),
                     step.as_deref(),
                     output,
                 )
             }),
-            loopflow::lf::ConfigCommand::User { json } => {
-                loopflow::lf::commands::config::print_user(*json)
+            loopflow::lf::ConfigCommand::User {} => {
+                loopflow::lf::commands::config::print_user(json)
             }
             loopflow::lf::ConfigCommand::Get { .. }
             | loopflow::lf::ConfigCommand::Set { .. }
@@ -3250,18 +3194,16 @@ fn execute_command(
             | loopflow::lf::ConfigCommand::Explain { .. } => {
                 unreachable!("settings dispatch precedes Work binding")
             }
-            loopflow::lf::ConfigCommand::Repo {
-                bind,
-                relocate,
-                json,
-            } => in_directory_runtime(args, |_| {
-                loopflow::lf::commands::work_route::identity(
-                    bind.as_ref(),
-                    relocate.as_ref(),
-                    false,
-                    *json,
-                )
-            }),
+            loopflow::lf::ConfigCommand::Repo { bind, relocate } => {
+                in_directory_runtime(args, |_| {
+                    loopflow::lf::commands::work_route::identity(
+                        bind.as_ref(),
+                        relocate.as_ref(),
+                        false,
+                        json,
+                    )
+                })
+            }
         },
         Some(Commands::Config { cmd: None, .. }) => {
             unreachable!("matrix dispatch precedes Work binding")
@@ -3278,18 +3220,18 @@ fn execute_command(
             unreachable!("Session dispatch precedes Work binding")
         }
         Some(Commands::Machine {
-            cmd: loopflow::lf::MachineCommand::Doctor { json, planning },
+            cmd: loopflow::lf::MachineCommand::Doctor { planning },
         }) => {
             if *planning {
                 let repo = loopflow_execution::repo::working_directory()?;
-                loopflow::lf::commands::ops::sync_planning(&repo, None, true, *json)
+                loopflow::lf::commands::ops::sync_planning(&repo, None, true, json)
             } else {
-                loopflow::lf::commands::doctor::run(*json)
+                loopflow::lf::commands::doctor::run(json)
             }
         }
-        Some(Commands::Server { cmd }) => loopflow::lf::commands::server::run(cmd),
+        Some(Commands::Server { cmd }) => loopflow::lf::commands::server::run(cmd, cli.json),
         Some(Commands::Machine { cmd }) => {
-            loopflow::lf::commands::machine::run(cmd, cli.batch, &args[1..])
+            loopflow::lf::commands::machine::run(cmd, cli.batch, &args[1..], cli.json)
         }
         Some(Commands::Ws { cmd }) => {
             let operation = if matches!(cmd, loopflow::lf::WsCommand::Sync(_)) {
@@ -3298,13 +3240,13 @@ fn execute_command(
                 "lf ws"
             };
             in_repo_runtime(args, operation, |repo| {
-                loopflow::lf::commands::ops::run_ws(repo, cmd, cli.agent.as_deref())
+                loopflow::lf::commands::ops::run_ws(repo, cmd, cli.agent.as_deref(), cli.json)
             })
         }
-        Some(Commands::Repo { cmd: Some(cmd), .. }) => dispatch_repository(cmd, args),
+        Some(Commands::Repo { cmd: Some(cmd), .. }) => dispatch_repository(cmd, args, cli.json),
         // Bare `lf repo`: the identity read `lf config repo` keeps for its edits.
-        Some(Commands::Repo { cmd: None, json }) => in_directory_runtime(args, |_| {
-            loopflow::lf::commands::work_route::identity(None, None, false, *json)
+        Some(Commands::Repo { cmd: None }) => in_directory_runtime(args, |_| {
+            loopflow::lf::commands::work_route::identity(None, None, false, json)
         }),
         Some(Commands::Self_ {
             cmd:
@@ -3390,6 +3332,7 @@ fn execute_command(
             &loopflow_execution::repo::working_directory()?,
             cmd,
             cli.work.as_deref(),
+            json,
         ),
         Some(Commands::Context { .. }) => unreachable!("context uses its selected Work directly"),
         Some(
@@ -3413,8 +3356,8 @@ fn execute_command(
                     loopflow::lf::commands::graph::run_task_graph(cli, &repo_root, binding)
                 })
             }
-            GraphCommand::List { json, inventory } if inventory.runs => {
-                loopflow::lf::commands::graph_inventory::list(inventory, *json)
+            GraphCommand::List { inventory } if inventory.runs => {
+                loopflow::lf::commands::graph_inventory::list(inventory, json)
             }
             _ => anyhow::bail!("not a Graph inspection command: {cmd:?}"),
         },
@@ -3756,7 +3699,7 @@ mod tests {
     }
 
     #[test]
-    fn reorder_args_keeps_nested_global_json_with_its_owner() {
+    fn reorder_args_preserves_global_json_for_nested_commands() {
         for args in [
             vec!["lf", "desktop", "portfolio", "--json"],
             vec!["lf", "desktop", "portfolio", "manual", "--json"],
@@ -3766,11 +3709,11 @@ mod tests {
                 Cli::try_parse_from(reorder_args(args.into_iter().map(String::from).collect()))
                     .and_then(Cli::checked)
                     .unwrap();
-            assert!(!cli.json);
+            assert!(cli.json);
             assert!(matches!(
                 cli.command,
                 Some(Commands::Desktop {
-                    cmd: loopflow::lf::DesktopCommand::Portfolio { json: true, .. }
+                    cmd: loopflow::lf::DesktopCommand::Portfolio { .. }
                 })
             ));
         }
@@ -3831,7 +3774,7 @@ mod tests {
             ("open --cwd -", "--cwd - open"),
             (
                 "session --primary --json list",
-                "session list --primary --json",
+                "--json session list --primary",
             ),
         ] {
             let reordered = reorder_args(argv(input));

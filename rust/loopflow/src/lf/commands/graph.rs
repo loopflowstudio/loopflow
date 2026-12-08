@@ -535,7 +535,7 @@ pub fn reply_checkpoint(
         else {
             unreachable!("checkpoint.reply answers with a CheckpointReplyResult")
         };
-        if args.json {
+        if cli.json {
             println!("{}", serde_json::to_string(&reply)?);
         } else {
             use loopflow_model::contract::CheckpointReplyResult::*;

@@ -38,8 +38,9 @@ plumbing commands stay hidden from `lf help` output. See
   - `--docs <paths>` attaches extra files, globs, or directories to a launch.
   - `-c, --clipboard` appends clipboard contents to a launch.
 - **Inspect:**
-  - `--json` is global and emits one JSON document matching the facts in plain text
-    (rejected on commands with no JSON output unless `--explain` is set).
+  - `--json` can go before or after the command and emits one JSON document
+    matching the facts in plain text. Commands without JSON output reject it
+    unless `--explain` is set.
     `--subscribe --json` streams NDJSON lines until stdin closes. Diagnostics print to stderr.
   - `--explain` previews the resolved Machine, repository, checkout, Work area,
     Work, and Session without launching.

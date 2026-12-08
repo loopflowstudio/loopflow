@@ -134,11 +134,12 @@ fn apply_override_to_experiment(exp: &mut Experiment, cli_override: Option<&Conf
 }
 
 pub fn run(cli: &Cli, cmd: &EvalCommand, repo: &Path) -> Result<()> {
+    let json = cli.json;
     let repo_dir =
         fs::canonicalize(repo).with_context(|| format!("resolve repo {}", repo.display()))?;
 
     match cmd {
-        EvalCommand::List { json } => {
+        EvalCommand::List {} => {
             let evals = discover_all_evals(&repo_dir)?;
             let exp_paths = discover_all_experiments(&repo_dir)?;
             let mut experiments = Vec::new();
@@ -156,7 +157,7 @@ pub fn run(cli: &Cli, cmd: &EvalCommand, repo: &Path) -> Result<()> {
                 evals: evals.iter().map(eval_row).collect(),
                 experiments,
             };
-            if *json {
+            if json {
                 println!("{}", serde_json::to_string_pretty(&out)?);
             } else {
                 if out.evals.is_empty() && out.experiments.is_empty() {
@@ -195,7 +196,7 @@ pub fn run(cli: &Cli, cmd: &EvalCommand, repo: &Path) -> Result<()> {
             }
             Ok(())
         }
-        EvalCommand::Show { target, json } => {
+        EvalCommand::Show { target } => {
             if let Some(exp_path) = resolve_experiment_path(&repo_dir, target) {
                 let exp = load_experiment(&exp_path, &repo_dir)?;
                 let detail = ExperimentDetail {
@@ -216,7 +217,7 @@ pub fn run(cli: &Cli, cmd: &EvalCommand, repo: &Path) -> Result<()> {
                         })
                         .collect(),
                 };
-                if *json {
+                if json {
                     println!("{}", serde_json::to_string_pretty(&detail)?);
                 } else {
                     println!(
@@ -264,7 +265,7 @@ pub fn run(cli: &Cli, cmd: &EvalCommand, repo: &Path) -> Result<()> {
                 symlink_paths: ev.symlink_paths,
                 timeout_seconds: ev.timeout_seconds,
             };
-            if *json {
+            if json {
                 println!("{}", serde_json::to_string_pretty(&detail)?);
             } else {
                 println!(
@@ -283,7 +284,7 @@ pub fn run(cli: &Cli, cmd: &EvalCommand, repo: &Path) -> Result<()> {
             }
             Ok(())
         }
-        EvalCommand::Validate { targets, json } => {
+        EvalCommand::Validate { targets } => {
             let defaults = load_eval_defaults(&repo_dir)?;
             let eval_list = if targets.is_empty() {
                 discover_all_evals(&repo_dir)?
@@ -311,7 +312,7 @@ pub fn run(cli: &Cli, cmd: &EvalCommand, repo: &Path) -> Result<()> {
             for ev in &eval_list {
                 results.push(validate_eval(ev, &repo_dir)?);
             }
-            if *json {
+            if json {
                 println!("{}", serde_json::to_string_pretty(&results)?);
             } else {
                 for r in &results {
@@ -353,7 +354,6 @@ pub fn run(cli: &Cli, cmd: &EvalCommand, repo: &Path) -> Result<()> {
             out,
             no_grade,
             judge_agent,
-            json,
         } => {
             let defaults = load_eval_defaults(&repo_dir)?;
             let is_single_experiment = targets.len() == 1
@@ -490,7 +490,7 @@ pub fn run(cli: &Cli, cmd: &EvalCommand, repo: &Path) -> Result<()> {
             }
 
             let scorecard = grade_and_report(&exp, &run_dir, *workers, !*no_grade)?;
-            if *json {
+            if json {
                 println!("{}", serde_json::to_string_pretty(&scorecard)?);
             } else {
                 println!("\n{}", format_markdown_report(&scorecard));
@@ -581,7 +581,6 @@ pub fn run(cli: &Cli, cmd: &EvalCommand, repo: &Path) -> Result<()> {
             run,
             workers,
             judge_agent,
-            json,
         } => {
             let run_dir = resolve_run_dir(&repo_dir, run.as_deref())?;
             let manifest = read_run_manifest(&run_dir)?;
@@ -590,14 +589,14 @@ pub fn run(cli: &Cli, cmd: &EvalCommand, repo: &Path) -> Result<()> {
                 exp.judge_agent = Some(ja.clone());
             }
             let scorecard = grade_and_report(&exp, &run_dir, *workers, true)?;
-            if *json {
+            if json {
                 println!("{}", serde_json::to_string_pretty(&scorecard)?);
             } else {
                 println!("\n{}", format_markdown_report(&scorecard));
             }
             Ok(())
         }
-        EvalCommand::Report { run, json } => {
+        EvalCommand::Report { run } => {
             let run_dir = resolve_run_dir(&repo_dir, run.as_deref())?;
             let scorecard_path = run_dir.join("scorecard.json");
             let scorecard: Scorecard = serde_json::from_str(
@@ -605,7 +604,7 @@ pub fn run(cli: &Cli, cmd: &EvalCommand, repo: &Path) -> Result<()> {
                     .with_context(|| format!("read {}", scorecard_path.display()))?,
             )
             .with_context(|| format!("parse {}", scorecard_path.display()))?;
-            if *json {
+            if json {
                 println!("{}", serde_json::to_string_pretty(&scorecard)?);
             } else {
                 print!("{}", format_markdown_report(&scorecard));
@@ -616,7 +615,6 @@ pub fn run(cli: &Cli, cmd: &EvalCommand, repo: &Path) -> Result<()> {
             run,
             commit,
             publish,
-            json,
         } => {
             let run_dir = resolve_run_dir(&repo_dir, run.as_deref())?;
             let manifest = read_run_manifest(&run_dir)?;
@@ -628,7 +626,7 @@ pub fn run(cli: &Cli, cmd: &EvalCommand, repo: &Path) -> Result<()> {
                 *commit,
                 *publish,
             )?;
-            if *json {
+            if json {
                 println!("{}", serde_json::to_string_pretty(&result)?);
             } else if result.applied {
                 println!(

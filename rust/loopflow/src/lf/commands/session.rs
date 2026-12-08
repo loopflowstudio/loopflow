@@ -49,40 +49,35 @@ pub fn run(
 }
 
 fn run_command(command: &SessionCommand, cli: &crate::lf::Cli) -> anyhow::Result<()> {
+    let json = cli.json;
     match command {
         SessionCommand::Card { id, .. } => {
             super::screens::print(super::read::Read::SessionCard { id: id.clone() })
         }
-        SessionCommand::List(args) => list_sessions(args),
-        SessionCommand::Usage(args) => super::history::usage(args, cli.work.as_deref()),
-        SessionCommand::Retention { json } => super::history_transcript::retention(*json),
+        SessionCommand::List(args) => list_sessions(args, json),
+        SessionCommand::Usage(args) => super::history::usage(args, cli.work.as_deref(), json),
+        SessionCommand::Retention {} => super::history_transcript::retention(json),
         SessionCommand::Transcript {
             id,
             before,
             more,
-            json,
             subscribe,
         } => super::session_transcript::run(
             id,
             cli.work.as_deref().or(cli.task.as_deref()),
             before.as_deref(),
             more.as_deref(),
-            *json,
+            json,
             *subscribe,
         ),
-        SessionCommand::History { cmd: Some(cmd), .. } => super::history::run(cmd),
+        SessionCommand::History { cmd: Some(cmd), .. } => super::history::run(cmd, json),
         SessionCommand::History {
             id: None,
             feed,
             cmd: None,
             ..
-        } => super::activity::run(feed, cli.work.as_deref()),
-        SessionCommand::Move {
-            id,
-            selector,
-            all,
-            json,
-        } => {
+        } => super::activity::run(feed, cli.work.as_deref(), json),
+        SessionCommand::Move { id, selector, all } => {
             use loopflow_execution::ops::session::moves_bulk::{
                 move_session, move_sessions, parse_target,
             };
@@ -124,14 +119,14 @@ fn run_command(command: &SessionCommand, cli: &crate::lf::Cli) -> anyhow::Result
                 Some(id) => move_session(&store, id, apply)?,
                 None => move_sessions(&store, &filter, apply)?,
             };
-            if *json {
+            if json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
             } else {
                 report.print();
             }
             Ok(())
         }
-        _ => loopflow_execution::runtime::block_on(run_async(command)),
+        _ => loopflow_execution::runtime::block_on(run_async(command, json)),
     }
 }
 
@@ -279,11 +274,10 @@ fn read_session_steers(
     Ok(SteerDeliveryContext::Offline.page(store, session, after, limit)?)
 }
 
-async fn run_async(command: &SessionCommand) -> anyhow::Result<()> {
+async fn run_async(command: &SessionCommand, json: bool) -> anyhow::Result<()> {
     match command {
         SessionCommand::Steers {
             id,
-            json,
             after,
             limit,
             source,
@@ -301,7 +295,7 @@ async fn run_async(command: &SessionCommand) -> anyhow::Result<()> {
                 return Ok(());
             }
             let status = read_session_steers(&store.sqlite, &session.id, *after, *limit)?;
-            if *json {
+            if json {
                 println!("{}", serde_json::to_string_pretty(&status)?);
             } else {
                 if let Some(waiting) = status.waiting {
@@ -328,7 +322,6 @@ async fn run_async(command: &SessionCommand) -> anyhow::Result<()> {
             agent_process,
             stream,
             sequence,
-            json,
         } => {
             let records = serde_json::from_reader(std::io::stdin().lock())
                 .context("invalid Program Status snapshot")?;
@@ -341,7 +334,7 @@ async fn run_async(command: &SessionCommand) -> anyhow::Result<()> {
                 &records,
             )
             .await?;
-            if *json {
+            if json {
                 println!("{}", serde_json::to_string(&recorded)?);
             }
             Ok(())
@@ -366,7 +359,7 @@ async fn run_async(command: &SessionCommand) -> anyhow::Result<()> {
             let events = store
                 .sqlite
                 .session_history(&session.id, *after, feed.limit)?;
-            if feed.json {
+            if json {
                 println!(
                     "{}",
                     serde_json::to_string(&serde_json::json!({"turns": turns, "events": events}))?
@@ -492,7 +485,7 @@ async fn run_async(command: &SessionCommand) -> anyhow::Result<()> {
             open_shared_store().await?;
             Ok(())
         }
-        SessionCommand::Receive { json, receipt, .. } => {
+        SessionCommand::Receive { receipt, .. } => {
             let mut input = String::new();
             std::io::Read::read_to_string(&mut std::io::stdin(), &mut input)?;
             let moved: loopflow_execution::ops::work_move::packet::Move =
@@ -510,7 +503,7 @@ async fn run_async(command: &SessionCommand) -> anyhow::Result<()> {
             }
             let Some(session) = received.session else {
                 let task = task.expect("a move without a Session moves a Task");
-                if *json {
+                if json {
                     println!("{}", serde_json::json!({ "task": task }));
                 } else {
                     println!("Task {task} is here; `lf run {task}` continues it");
@@ -518,7 +511,7 @@ async fn run_async(command: &SessionCommand) -> anyhow::Result<()> {
                 return Ok(());
             };
             let record = loopflow_execution::ops::session::surface(&store, &session).await?;
-            if *json {
+            if json {
                 println!("{}", serde_json::to_string(&record)?);
             } else {
                 println!(
@@ -583,10 +576,10 @@ impl SessionFacts {
 }
 
 /// `lf session list`.
-pub fn list_sessions(args: &SessionListArgs) -> anyhow::Result<()> {
+pub fn list_sessions(args: &SessionListArgs, json: bool) -> anyhow::Result<()> {
     let directory = std::env::current_dir()?;
     let filter = list_filter(args, &directory)?;
-    if !args.subscribe && list_remote_task(args, &filter, &directory)? {
+    if !args.subscribe && list_remote_task(args, json, &filter, &directory)? {
         return Ok(());
     }
     if args.subscribe {
@@ -598,7 +591,7 @@ pub fn list_sessions(args: &SessionListArgs) -> anyhow::Result<()> {
     }
     loopflow_execution::runtime::block_on(async {
         let store = open_shared_store().await?;
-        list(&store, args.json, &filter).await
+        list(&store, json, &filter).await
     })
 }
 
@@ -866,6 +859,7 @@ async fn list(
 /// Task runs here.
 fn list_remote_task(
     args: &SessionListArgs,
+    json: bool,
     filter: &loopflow_execution::session::SessionFilter,
     directory: &Path,
 ) -> anyhow::Result<bool> {
@@ -895,7 +889,7 @@ fn list_remote_task(
         return Ok(false);
     }
     let reading = read.read()?;
-    if args.json {
+    if json {
         println!(
             "{}",
             serde_json::to_string_pretty(&loopflow_execution::read_stream::selected_answer(
@@ -1052,13 +1046,11 @@ async fn resume(
         cli.agent.as_deref(),
         request_id,
         fork,
-        connection.json || cli.json,
+        cli.json,
     )
     .await?;
     match opening {
-        Opening::Done(session) => {
-            print_opened(connection.json || cli.json, &session).map(|()| None)
-        }
+        Opening::Done(session) => print_opened(cli.json, &session).map(|()| None),
         Opening::Launch(launch) => Ok(Some(launch)),
     }
 }
@@ -1192,7 +1184,7 @@ async fn new_thread(
         target,
         true,
         loopflow_execution::transport::ViewerOptions {
-            json: connection.json || cli.json,
+            json: cli.json,
             unfocused: connection.unfocused,
         },
         request_id,
@@ -1200,7 +1192,7 @@ async fn new_thread(
     )
     .await?;
     match opening {
-        Opening::Done(record) => print_opened(connection.json || cli.json, &record).map(|()| None),
+        Opening::Done(record) => print_opened(cli.json, &record).map(|()| None),
         Opening::Launch(launch) => Ok(Some(launch)),
     }
 }
@@ -1249,12 +1241,11 @@ async fn restarted(
 /// Whether opening a conversation answers with its Session record once the
 /// conversation returns, including one launched in this process.
 pub fn returns_record(command: &SessionCommand, cli: &crate::lf::Cli) -> bool {
-    match command {
-        SessionCommand::Resume { connection, .. } | SessionCommand::New { connection, .. } => {
-            connection.json || cli.json
-        }
-        _ => false,
-    }
+    cli.json
+        && matches!(
+            command,
+            SessionCommand::Resume { .. } | SessionCommand::New { .. }
+        )
 }
 
 pub fn print_returned(id: &str) -> anyhow::Result<()> {
@@ -1350,11 +1341,13 @@ pub(super) fn mutate(
     command: &SessionCommand,
     io: &mut loopflow_execution::command::CommandIo<'_>,
 ) -> anyhow::Result<()> {
-    if let SessionCommand::Resume { connection, .. } | SessionCommand::New { connection, .. } =
-        command
-    {
+    let json = cli.json;
+    if matches!(
+        command,
+        SessionCommand::Resume { .. } | SessionCommand::New { .. }
+    ) {
         let session = prepared(cli, directory)?;
-        if connection.json || cli.json {
+        if cli.json {
             writeln!(io.output, "{}", serde_json::to_string_pretty(&session)?)?;
         } else {
             writeln!(
@@ -1367,23 +1360,15 @@ pub(super) fn mutate(
     }
     loopflow_execution::runtime::block_on(async {
         match command {
-            SessionCommand::Rename {
-                id,
-                name,
-                suggest,
-                json,
-            } => rename(id, name, *suggest, *json, io.output).await,
-            SessionCommand::Bind {
-                id,
-                task,
-                dry_run,
-                json,
-            } => {
+            SessionCommand::Rename { id, name, suggest } => {
+                rename(id, name, *suggest, json, io.output).await
+            }
+            SessionCommand::Bind { id, task, dry_run } => {
                 let store = open_shared_store().await?;
                 if *dry_run {
                     let preview =
                         loopflow_execution::ops::session::preview_binding(&store, id, task).await?;
-                    if *json {
+                    if json {
                         writeln!(io.output, "{}", serde_json::to_string_pretty(&preview)?)?;
                     } else {
                         writeln!(
@@ -1395,7 +1380,7 @@ pub(super) fn mutate(
                     return Ok(());
                 }
                 let session = loopflow_execution::ops::session::bind(&store, id, task).await?;
-                if *json {
+                if json {
                     writeln!(io.output, "{}", serde_json::to_string_pretty(&session)?)?;
                 } else {
                     writeln!(

@@ -297,6 +297,7 @@ pub fn normalize_args(args: Vec<String>) -> Result<Vec<String>, clap::Error> {
 }
 
 pub fn inspect(cli: &Cli) -> Option<Result<()>> {
+    let json = cli.json;
     let command = cli.command.as_ref()?;
     if matches!(command,
         Commands::Graph { cmd: GraphCommand::List { inventory, .. } } if inventory.runs
@@ -323,8 +324,8 @@ pub fn inspect(cli: &Cli) -> Option<Result<()>> {
         let repo =
             loopflow_execution::repo::discover_repo_root(&cwd)?.unwrap_or_else(|| cwd.clone());
         match command {
-            Commands::Help { path, all, json } => {
-                if *json || cli.json {
+            Commands::Help { path, all } => {
+                if json {
                     println!(
                         "{}",
                         serde_json::to_string_pretty(&describe_command(path, *all)?)?
@@ -333,16 +334,14 @@ pub fn inspect(cli: &Cli) -> Option<Result<()>> {
                     print!("{}", render_help(path, &repo, *all)?);
                 }
             }
-            Commands::Docs { topic, json } => {
-                crate::lf::commands::docs::show(topic.as_deref(), *json || cli.json)?
-            }
-            Commands::List { path, json } => crate::lf::commands::list::show(path, &repo, *json)?,
+            Commands::Docs { topic } => crate::lf::commands::docs::show(topic.as_deref(), json)?,
+            Commands::List { path } => crate::lf::commands::list::show(path, &repo, json)?,
             Commands::Flow {
-                cmd: FlowCommand::List { json },
-            } => crate::lf::commands::graph::list(&repo, *json || cli.json)?,
+                cmd: FlowCommand::List {},
+            } => crate::lf::commands::graph::list(&repo, json)?,
             Commands::Flow {
-                cmd: FlowCommand::Show { name, json },
-            } => crate::lf::commands::graph::show(name, &repo, *json || cli.json)?,
+                cmd: FlowCommand::Show { name },
+            } => crate::lf::commands::graph::show(name, &repo, json)?,
             Commands::Flow {
                 cmd: FlowCommand::External(rest),
             } => {
@@ -352,26 +351,26 @@ pub fn inspect(cli: &Cli) -> Option<Result<()>> {
                 crate::lf::commands::graph::show(name, &repo, cli.json)?;
             }
             Commands::Graph {
-                cmd: GraphCommand::List { json, inventory },
+                cmd: GraphCommand::List { inventory },
             } => {
                 anyhow::ensure!(
                     inventory.is_empty(),
                     "filters over Graphs that ran require --runs"
                 );
-                crate::lf::commands::graph::list(&repo, *json)?;
+                crate::lf::commands::graph::list(&repo, json)?;
             }
             Commands::Graph {
-                cmd: GraphCommand::Show { name, json },
+                cmd: GraphCommand::Show { name },
             } => {
                 // A name no authored Graph has may be a run's id.
                 if matches!(
                     loopflow_execution::graph::load_authored_graph(name, &repo),
                     Err(loopflow_execution::error::LoadError::GraphNotFound(_))
-                ) && crate::lf::commands::graph_inventory::show_run(name, *json)?
+                ) && crate::lf::commands::graph_inventory::show_run(name, json)?
                 {
                     return Ok(());
                 }
-                crate::lf::commands::graph::show(name, &repo, *json)?;
+                crate::lf::commands::graph::show(name, &repo, json)?;
             }
             Commands::Flow {
                 cmd: FlowCommand::Customize { .. },

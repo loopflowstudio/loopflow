@@ -225,7 +225,7 @@ impl From<work::InventoryRow> for InventoryItem {
     }
 }
 
-pub fn list(directory: &Path, args: &crate::lf::TaskListArgs) -> Result<()> {
+pub fn list(directory: &Path, args: &crate::lf::TaskListArgs, json: bool) -> Result<()> {
     use loopflow_execution::read_stream::{run, selected_answer, Watch};
 
     let repo = discover(directory)?.to_string();
@@ -287,7 +287,7 @@ pub fn list(directory: &Path, args: &crate::lf::TaskListArgs) -> Result<()> {
             .last()
             .filter(|_| more)
             .map(|row| row.task.id.as_str());
-        if args.json {
+        if json {
             println!(
                 "{}",
                 selected_answer(&json!({ "tasks": tasks, "next": next }))?
@@ -305,7 +305,7 @@ pub fn list(directory: &Path, args: &crate::lf::TaskListArgs) -> Result<()> {
                 println!("more: lf work ls --closed --after {next} (keep the same filters)");
             }
         }
-    } else if args.json {
+    } else if json {
         let items: Vec<_> = rows.into_iter().map(InventoryItem::from).collect();
         println!("{}", selected_answer(&items)?);
     } else {

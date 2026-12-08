@@ -1180,8 +1180,6 @@ pub struct OpenSelection {
     pub link: bool,
     #[arg(long, value_enum, requires = "link")]
     pub format: Option<LinkFormat>,
-    #[arg(long)]
-    pub json: bool,
     /// Rex Unix socket endpoint
     #[arg(long)]
     pub server: Option<String>,
@@ -1378,19 +1376,18 @@ pub fn url_links(directory: &Path, url: &str) -> Result<Vec<WorkLink>> {
     Ok(vec![target.link(presentation)])
 }
 
-pub fn explain(cli: &crate::lf::Cli, args: &OpenArgs, json: bool) -> Result<()> {
+pub fn explain(cli: &crate::lf::Cli, args: &OpenArgs) -> Result<()> {
     if args.opens_workspace() {
-        let mut selection = args.selection.clone();
-        selection.json = json;
+        let selection = &args.selection;
         return print_links(
             cli,
             workspace_targets(cli, args)?,
-            &selection,
+            selection,
             route(selection.host),
         );
     }
     let link = target(cli, &args.selection)?.link(conversation::presentation(args)?);
-    if json {
+    if cli.json {
         println!(
             "{}",
             serde_json::to_string_pretty(&serde_json::json!({"links": [link], "unknown": []}))?
@@ -1421,7 +1418,7 @@ pub fn run(cli: &crate::lf::Cli, args: &OpenArgs) -> Result<()> {
             receipts: vec![receipt],
             unknown: Vec::new(),
         },
-        args.selection.json || cli.json,
+        cli.json,
     )
 }
 
@@ -1469,7 +1466,7 @@ pub(crate) fn run_workspace(cli: &crate::lf::Cli, args: &OpenArgs) -> Result<()>
                 receipts: vec![receipt],
                 unknown: Vec::new(),
             },
-            args.selection.json || cli.json,
+            cli.json,
         );
     }
     anyhow::ensure!(
@@ -1487,7 +1484,7 @@ pub(crate) fn run_workspace(cli: &crate::lf::Cli, args: &OpenArgs) -> Result<()>
 /// Every available conversation, each opened as one conversation.
 fn open_available(cli: &crate::lf::Cli, args: &OpenArgs) -> Result<()> {
     let (targets, unknown) = available(cli)?;
-    let json = args.selection.json || cli.json;
+    let json = cli.json;
     if targets.is_empty() && !json {
         println!("No available conversations.");
     }
@@ -1558,7 +1555,7 @@ fn print_links(
         .iter()
         .map(|target| target.link(presentation.clone()))
         .collect();
-    if args.json || cli.json {
+    if cli.json {
         println!("{}", serde_json::to_string_pretty(&links)?);
     } else {
         if links.is_empty() {

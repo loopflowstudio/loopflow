@@ -155,12 +155,12 @@ fn graph_inventory_flags_do_not_select_task_launch_context() {
     .unwrap();
     assert!(cli.task.is_none());
     assert!(cli.wave.is_none());
+    assert!(cli.json);
     match cli.command {
         Some(loopflow::lf::Commands::Graph {
-            cmd: loopflow::lf::GraphCommand::List { inventory, json },
+            cmd: loopflow::lf::GraphCommand::List { inventory },
         }) => {
             assert_eq!(inventory.for_task.as_deref(), Some("PROOF-1"));
-            assert!(json);
         }
         _ => panic!("expected Graph discovery"),
     }

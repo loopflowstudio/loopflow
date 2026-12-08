@@ -5,6 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
+use loopflow_execution::engine::steer::SteerDeliveryContext;
 use loopflow_execution::engine::Error;
 use loopflow_execution::harness::native_session;
 use loopflow_execution::harness::provider_launch::LaunchContext;
@@ -13,9 +14,27 @@ use loopflow_execution::ops::session::{self, switch, SessionInput};
 use loopflow_execution::steer::{self, ClaimedSteers, SteerAdapter};
 use loopflow_execution::store::SharedStore;
 use loopflow_execution::transport::registry::{CycleReadiness, KeptTerminal, Registry};
-use loopflow_model::contract::SessionSwitchResult;
+use loopflow_model::contract::{SessionLiveTail, SessionSwitchResult};
 use loopflow_model::id::{AgentProcessId, LfSessionId, TerminalId};
 use loopflow_storage::sqlite::SqliteStore;
+
+/// In-memory Session state shared by requests and subscriptions on this Machine.
+#[derive(Debug, Default)]
+pub(crate) struct HostedSessions {
+    pub(super) terminals: Option<Arc<Registry>>,
+    pub(crate) continuity: super::continuity::SessionContinuityStore,
+    pub(super) live_tail: Arc<super::live_tail::LiveTailStore>,
+}
+
+impl HostedSessions {
+    pub(crate) fn steering(&self) -> SteerDeliveryContext<'_> {
+        SteerDeliveryContext::Server(self.terminals.as_deref())
+    }
+
+    pub(crate) fn read_live_tail(&self, id: &LfSessionId) -> Result<SessionLiveTail, Error> {
+        self.live_tail.read(id, self.terminals.as_deref())
+    }
+}
 
 #[derive(Debug)]
 pub(super) struct Start {

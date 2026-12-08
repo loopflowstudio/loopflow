@@ -625,6 +625,16 @@ struct SessionPaneView: View {
                         .layoutPriority(1)
                 }
             }
+            if chatMode == .chat, !isPeeking,
+               let key = SessionTranscriptKey(pane: pane, workspace: workspace),
+               let transcript = transcripts.store(for: key) {
+                ChatLiveTailToggle(model: transcript.model)
+                    .toggleStyle(.checkbox)
+                    .font(Typography.meta)
+                    .controlSize(.small)
+                    .buttonStyle(LoopflowButtonStyle())
+                    .fixedSize()
+            }
             if item != nil, let chatMode { sessionModeToggle(selected: chatMode) }
         }
     }
@@ -1024,7 +1034,7 @@ struct SessionPaneView: View {
                     .disabled(!showsChat)
                     .allowsHitTesting(showsChat)
                     .accessibilityHidden(!showsChat)
-                    .onChange(of: mode == .chat ? windowVisible : nil, initial: true) { _, visible in
+                    .onChange(of: mode == .chat ? windowVisible && showsChat : nil, initial: true) { _, visible in
                         if let visible { transcript.activate(chatHost, visible: visible) }
                         else { transcript.deactivate(chatHost) }
                     }

@@ -86,6 +86,36 @@
                     "reason": "record exceeds the transcript parse limit",
                     "source_bytes": 20000000
                   }
+                },
+                {
+                  "key": {
+                    "source_gen": "gen_a91c",
+                    "record_locator": "142900:215",
+                    "part_ordinal": 0
+                  },
+                  "native_id": "tool_01",
+                  "at": null,
+                  "content": {
+                    "kind": "tool",
+                    "name": "shell",
+                    "status": "running",
+                    "subject": {
+                      "kind": "command",
+                      "text": "printf \"ok\""
+                    },
+                    "input": {
+                      "text": "{\"command\":\"printf \\\"ok\\\"\"}",
+                      "total_bytes": 27,
+                      "more": null
+                    },
+                    "output": {
+                      "text": "\u001b[32m\"ok\" /tmp/tea\u001b[0m\n🍵\u2028next\u2029",
+                      "total_bytes": 37,
+                      "more": null
+                    },
+                    "effect": "runs",
+                    "duration_ms": null
+                  }
                 }
               ]
             },

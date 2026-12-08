@@ -96,6 +96,19 @@ public final class SessionChatModel {
     public private(set) var submissions: [Submission] = []
     @ObservationIgnored fileprivate weak var delivery: SteerDeliverySubscriptions?
     weak var continuityController: SessionContinuityController?
+    @ObservationIgnored weak var liveTailController: SessionLiveTailController?
+    var liveTailEnabled = UserDefaults.standard.showsChatLiveTail {
+        didSet {
+            guard oldValue != liveTailEnabled else { return }
+            let defaults = UserDefaults.standard
+            if defaults.showsChatLiveTail != liveTailEnabled {
+                defaults.set(liveTailEnabled, forKey: UserDefaults.chatLiveTailKey)
+            }
+            if !liveTailEnabled { liveTail = nil }
+            liveTailController?.refresh()
+        }
+    }
+    var liveTail: [String]?
     @ObservationIgnored private var applyingContinuityDraft = false
 
     private(set) var readingHandoff: SessionReadingHandoff?
@@ -194,6 +207,7 @@ public final class SessionChatModel {
         if next.isLoading { return }
         let wasAvailable = reading.current != nil
         defer {
+            liveTailController?.refresh()
             if wasAvailable, reading.current == nil { markTranscriptGap(since: .now) }
             if wasAvailable != (reading.current != nil) { continuityController?.resumePendingWork() }
         }

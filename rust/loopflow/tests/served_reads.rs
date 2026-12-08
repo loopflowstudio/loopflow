@@ -833,6 +833,438 @@ fn headless_session_transcript_and_steering_follow_the_recorded_end() {
 }
 
 #[test]
+fn session_live_tail_tracks_canonical_flushes_on_either_side_of_a_repaint() {
+    use std::io::{Read as _, Write};
+
+    use loopflow::lf::commands::read::Read;
+    use loopflow_execution::engine::{Error, ErrorCode};
+    use loopflow_execution::machine::client::Connection;
+    use loopflow_execution::terminal_holder::wire::Launch;
+    use loopflow_execution::transport::registry::{self, Registry, Start};
+    use loopflow_execution::transport::wire::{self, Incoming, Request, Tag};
+    use loopflow_harness::HarnessKind;
+    use loopflow_model::id::LfSessionId;
+    use serde_json::json;
+    use sha2::{Digest, Sha256};
+
+    let home = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+    let _env = EnvGuard::with_home(&[], Some(home.path()));
+    std::env::set_var("LF_HOME", home.path());
+    let repo = TestRepo::new();
+    let session = LfSessionId::from("session_00000000000040008000000000000001");
+    let native = "0199a213-81c0-7800-8a8b-bbab2a035a53";
+    let db = home.path().join("loopflow.db");
+    let store = loopflow_execution::store::open_sqlite(&db).unwrap();
+    store.test_session(
+        session.as_str(),
+        &loopflow_storage::session_record::new_artifact_key(),
+    );
+    let ledger = rusqlite::Connection::open(&db).unwrap();
+    ledger
+        .execute(
+            "UPDATE agent_sessions SET provider='claude', provider_thread=?1 WHERE id=?2",
+            [native, session.as_str()],
+        )
+        .unwrap();
+
+    let path = home
+        .path()
+        .join(format!(".claude/projects/-fixture/{native}.jsonl"));
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let append = |record: Value| {
+        let mut source = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+            .unwrap();
+        writeln!(source, "{record}").unwrap();
+    };
+    append(json!({"type":"system","subtype":"init"}));
+    let fifo = home.path().join("screen");
+    assert!(std::process::Command::new("/usr/bin/mkfifo")
+        .arg(&fifo)
+        .status()
+        .unwrap()
+        .success());
+    struct Holder(std::process::Child);
+    impl Drop for Holder {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let mut holder = Holder(isolated_lf(repo.path(), home.path(), &["holder", "run"]));
+    let mut ready = String::new();
+    BufReader::new(holder.0.stdout.take().unwrap())
+        .read_line(&mut ready)
+        .unwrap();
+    let build = ready
+        .split_whitespace()
+        .nth(1)
+        .expect("holder reports its build");
+    let registry = Registry::open(build, Default::default()).unwrap();
+    let terminal = registry
+        .start(Start {
+            session: Some(session.clone()),
+            request: "live-tail-test".into(),
+            launch: Launch {
+                command: loopflow_execution::os_process::ProviderLaunch {
+                    argv: vec![
+                        "/bin/sh".into(),
+                        "-c".into(),
+                        r#"stty raw -echo
+printf 'Working (1s)\r\ncomposer\r\nfooter'
+while IFS= read -r frame; do printf '\033[2J\033[H%b' "$frame"; done < "$1""#
+                            .into(),
+                        "screen".into(),
+                        fifo.to_string_lossy().into_owned(),
+                    ],
+                    cwd: home.path().to_owned(),
+                    env: [("PATH".into(), "/usr/bin:/bin".into())].into(),
+                    ..Default::default()
+                },
+                placement: None,
+            },
+            rows: 24,
+            cols: 80,
+        })
+        .unwrap();
+    let mut screen = fs::OpenOptions::new().write(true).open(&fifo).unwrap();
+    registry.close();
+
+    let _server = Server::start(repo.path(), home.path());
+    let connect = || {
+        let connection = Connection::open().unwrap();
+        connection
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        connection
+    };
+    let mut mac = connect();
+    let mut phone = connect();
+    let query = Read::SessionLiveTail {
+        session: session.clone(),
+        task: None,
+    };
+    let mac_id = mac.subscribe(&query, None).unwrap();
+    let phone_id = phone.subscribe(&query, None).unwrap();
+    let reading = |client: &mut Connection, id: &str, expected: &Value| {
+        let frame = client
+            .reading(id)
+            .unwrap_or_else(|error| panic!("expected {expected} from {id}: {error:#}"))
+            .unwrap();
+        assert!(frame["unavailable"].is_null(), "{frame}");
+        assert_eq!(frame["body"]["session_id"], session.as_str());
+        frame["body"].clone()
+    };
+    let mut both = |expected: Value| {
+        let reading_on_mac = reading(&mut mac, &mac_id, &expected);
+        assert_eq!(reading_on_mac["lines"], expected);
+        assert_eq!(reading(&mut phone, &phone_id, &expected), reading_on_mac);
+        reading_on_mac["transcript_anchor"].clone()
+    };
+    assert!(both(Value::Null).is_null());
+    let unbound = Read::SessionLiveTail {
+        session: LfSessionId::from("session_unknown_live_tail"),
+        task: None,
+    };
+    let mut one_shot = connect();
+    let missing = one_shot.query(unbound).unwrap_err();
+    assert_eq!(
+        missing.downcast::<Error>().unwrap().code,
+        ErrorCode::NotFound
+    );
+    let transcript = Read::SessionTranscript {
+        id: session.to_string(),
+        task: None,
+        before: None,
+    };
+    let mut canonical_client = connect();
+    let mut canonical = || {
+        let page = canonical_client.query(&transcript).unwrap().result;
+        let mut turn = page["conversation"]["content"]["turns"]
+            .as_array()
+            .unwrap()
+            .last()
+            .unwrap()
+            .clone();
+        turn.sort_all_objects();
+        let anchor = format!("{:x}", Sha256::digest(serde_json::to_vec(&turn).unwrap()));
+        let text = turn["items"]
+            .as_array()
+            .and_then(|items| items.last())
+            .map(|item| item["content"]["body"]["text"].clone())
+            .unwrap_or(Value::Null);
+        (Value::String(anchor), text)
+    };
+
+    append(
+        json!({"type":"user","userType":"external","uuid":"u","message":{"content":"show the timing"}}),
+    );
+    let before = both(json!([]));
+    assert_eq!(before, canonical().0);
+    let mut paint = |rows: &str| {
+        writeln!(screen, r"Working (2s)\r\n{rows}\r\ncomposer\r\nfooter").unwrap();
+    };
+    let flush = |id: &str, body: &str| {
+        append(
+            json!({"type":"assistant","uuid":id,"message":{"id":id,"content":[{"type":"text","text":body}]}}),
+        );
+    };
+
+    // Screen first. The published prose disappears at the canonical advance.
+    paint("• The first block is here");
+    assert_eq!(both(json!(["• The first block is here"])), before);
+    assert_eq!(
+        connect().query(&query).unwrap().result["lines"],
+        json!(["• The first block is here"])
+    );
+    flush("first", "The first block is here");
+    let after_first = both(json!([]));
+    assert_eq!(
+        canonical(),
+        (after_first.clone(), json!("The first block is here"))
+    );
+    assert_ne!(after_first, before);
+    paint(r"• The first block is here\r\n• Running a tool");
+    assert_eq!(both(json!(["• Running a tool"])), after_first);
+
+    // Disk first. The next screen brings the committed block in wrapped rows
+    // together with fresh output, so taking the whole repaint as a baseline
+    // would hide the fresh row along with the duplicate.
+    flush(
+        "second",
+        "This block is on disk before it reaches the screen",
+    );
+    let after_second = both(json!([]));
+    assert_ne!(after_second, after_first);
+    assert_eq!(
+        canonical(),
+        (
+            after_second.clone(),
+            json!("This block is on disk before it reaches the screen")
+        )
+    );
+    paint(
+        r"• The first block is here\r\n• This block is on disk\r\n  before it reaches the screen\r\n• A tool finished",
+    );
+    assert_eq!(both(json!(["• A tool finished"])), after_second);
+
+    // Attaching a TUI viewer changes the grid while both Chat watches stay live.
+    let mut viewer = registry::connect(&terminal).unwrap();
+    viewer
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let attach = Incoming {
+        id: 1,
+        request: Request::Attach {
+            rows: 34,
+            cols: 63,
+            focused: Some(true),
+            name: Some("TUI".into()),
+            from: Some(0),
+        },
+    };
+    viewer
+        .write_all(&wire::frame(
+            Tag::Request,
+            &serde_json::to_vec(&attach).unwrap(),
+        ))
+        .unwrap();
+    assert_eq!(both(json!([])), after_second);
+    let mut witness = connect();
+    let witness_id = witness.subscribe(&query, None).unwrap();
+    assert_eq!(
+        reading(&mut witness, &witness_id, &json!([]))["lines"],
+        json!([])
+    );
+    let mut checkpoint = 0;
+    for captured in [
+        include_str!("fixtures/live_tail/claude_resize.json"),
+        include_str!("fixtures/live_tail/codex_resize.json"),
+    ] {
+        let capture: Value = serde_json::from_str(captured).unwrap();
+        for phase in ["resized", "repaint", "later"] {
+            checkpoint += 1;
+            let rows = capture[phase]["rows"].as_array().unwrap();
+            let rows: Vec<_> = rows.iter().map(|row| row.as_str().unwrap()).collect();
+            let marker = format!("live-tail-repaint-{checkpoint}");
+            paint(&format!(r"{}\033]0;{marker}\007", rows.join(r"\r\n")));
+            // The marker travels in PTY output and leaves the screen text alone.
+            let mut output = Vec::new();
+            while !output
+                .windows(marker.len())
+                .any(|bytes| bytes == marker.as_bytes())
+            {
+                let mut header = [0; 5];
+                viewer.read_exact(&mut header).unwrap();
+                let size = u32::from_be_bytes(header[1..].try_into().unwrap()) as usize;
+                let mut payload = vec![0; size];
+                viewer.read_exact(&mut payload).unwrap();
+                if header[0] == Tag::Out as u8 {
+                    output.extend(payload);
+                }
+            }
+            witness.checkpoint(&witness_id, checkpoint).unwrap();
+            loop {
+                let frame = witness.reading(&witness_id).unwrap().unwrap();
+                assert_eq!(frame["body"]["lines"], json!([]), "{phase}");
+                assert_eq!(frame["body"]["transcript_anchor"], after_second, "{phase}");
+                if frame["answers"] == checkpoint {
+                    break;
+                }
+            }
+        }
+    }
+    // A checkpoint can run before the observer's trailing coalesced snapshot.
+    // Keep watching the settled grid for an unsolicited repaint frame.
+    witness
+        .set_read_timeout(Some(Duration::from_millis(250)))
+        .unwrap();
+    let quiet = witness.reading(&witness_id).unwrap_err();
+    assert!(
+        quiet.chain().any(|error| {
+            error.downcast_ref::<std::io::Error>().is_some_and(|io| {
+                matches!(
+                    io.kind(),
+                    std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+                )
+            })
+        }),
+        "{quiet:#}"
+    );
+    drop(witness);
+    drop(viewer);
+    flush("third", "Canonical output after the resize");
+    let after_resize = both(json!([]));
+    assert_ne!(after_resize, after_second);
+    assert_eq!(after_resize, canonical().0);
+    paint("• New output after the resize");
+    assert_eq!(both(json!(["• New output after the resize"])), after_resize);
+
+    ledger
+        .execute(
+            "UPDATE agent_sessions SET interactive=0 WHERE id=?1",
+            [session.as_str()],
+        )
+        .unwrap();
+    both(Value::Null);
+    ledger
+        .execute(
+            "UPDATE agent_sessions SET interactive=1 WHERE id=?1",
+            [session.as_str()],
+        )
+        .unwrap();
+    both(json!([]));
+    append(
+        json!({"type":"assistant","uuid":"end","message":{"id":"end","stop_reason":"end_turn","content":[{"type":"text","text":"Finished"}]}}),
+    );
+    both(Value::Null);
+    append(
+        json!({"type":"user","userType":"external","uuid":"next","message":{"content":"start another turn"}}),
+    );
+    both(json!([]));
+    paint("• Preview before leaving");
+    both(json!(["• Preview before leaving"]));
+    drop(mac);
+    drop(phone);
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while one_shot.query(&query).unwrap().result["lines"] != json!([]) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the preview was retained after both clients left"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let mut rejoined = connect();
+    let id = rejoined.subscribe(&query, None).unwrap();
+    assert_eq!(reading(&mut rejoined, &id, &json!([]))["lines"], json!([]));
+    let write_rows = |path: &Path, rows: &[Value]| {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let mut file = fs::File::create(path).unwrap();
+        for row in rows {
+            writeln!(file, "{row}").unwrap();
+        }
+    };
+    for harness in HarnessKind::ALL {
+        let name = harness.as_str();
+        let thread = match harness {
+            HarnessKind::Claude => native.to_owned(),
+            HarnessKind::Codex => {
+                let path = home.path().join(format!(
+                    ".codex/sessions/2026/12/07/rollout-2026-12-07T12-00-00-{native}.jsonl"
+                ));
+                write_rows(
+                    &path,
+                    &[
+                        json!({"type":"event_msg","payload":{"type":"task_started","turn_id":"test"}}),
+                        json!({"type":"response_item","payload":{"type":"message","role":"user","content":"go"}}),
+                    ],
+                );
+                native.to_owned()
+            }
+            HarnessKind::Antigravity => {
+                let dir = home.path().join(".gemini/antigravity-cli");
+                let path = loopflow_harness::transcript::antigravity::file(&dir, native);
+                write_rows(
+                    &path,
+                    &[json!({"type":"USER_INPUT","step_index":1,"content":"go"})],
+                );
+                native.to_owned()
+            }
+            HarnessKind::OpenCode => {
+                let dir = home.path().join(".local/share/opencode");
+                fs::create_dir_all(&dir).unwrap();
+                let db = rusqlite::Connection::open(dir.join("opencode.db")).unwrap();
+                db.execute_batch(
+                    "CREATE TABLE session_message(id TEXT PRIMARY KEY, session_id TEXT NOT NULL,
+                        type TEXT NOT NULL, seq INTEGER NOT NULL, time_updated INTEGER NOT NULL, data TEXT NOT NULL);
+                     CREATE UNIQUE INDEX session_message_session_seq_idx ON session_message(session_id, seq);",
+                ).unwrap();
+                db.execute(
+                    "INSERT INTO session_message VALUES('user','thread','user',0,1000,?1)",
+                    [json!({"text":"go","time":{"created":1000}}).to_string()],
+                )
+                .unwrap();
+                "thread".to_owned()
+            }
+            HarnessKind::Pi => {
+                let path = home.path().join("pi.jsonl");
+                write_rows(
+                    &path,
+                    &[
+                        json!({"type":"message","id":"u","parentId":null,"message":{"role":"user","content":"go"}}),
+                    ],
+                );
+                path.to_string_lossy().into_owned()
+            }
+        };
+        ledger.execute(
+            "UPDATE agent_sessions SET provider=?1,provider_thread=?2,interactive=0 WHERE id=?3",
+            [name, thread.as_str(), session.as_str()],
+        ).unwrap();
+        let idle = reading(&mut rejoined, &id, &Value::Null);
+        assert!(idle["lines"].is_null() && idle["transcript_anchor"].is_null());
+        ledger
+            .execute(
+                "UPDATE agent_sessions SET interactive=1 WHERE id=?1",
+                [session.as_str()],
+            )
+            .unwrap();
+        let running = reading(&mut rejoined, &id, &json!([]));
+        assert_eq!(running["lines"], json!([]), "{name}");
+        assert_eq!(running["transcript_anchor"], canonical().0, "{name}");
+        let row = format!("• {name} output");
+        paint(&row);
+        let expected = json!([row]);
+        assert_eq!(reading(&mut rejoined, &id, &expected)["lines"], expected);
+    }
+    drop(screen);
+    let ended = reading(&mut rejoined, &id, &Value::Null);
+    assert!(ended["lines"].is_null() && ended["transcript_anchor"].is_null());
+}
+
+#[test]
 fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
     use loopflow::lf::commands::read::Read;
     use loopflow::server::wire::ServerOperation;
@@ -2407,7 +2839,9 @@ fn server_operations_match_their_lf_commands() {
         ),
         Read::SteerGet { .. } => unreachable!("steer.get is exercised over the wire"),
         Read::UsageReport { .. } => unreachable!("the Work sync fixture reads usage over the wire"),
-        Read::SessionContinuity { .. } => unreachable!("continuity is exercised over the wire"),
+        Read::SessionContinuity { .. } | Read::SessionLiveTail { .. } => {
+            unreachable!("ephemeral Session state is exercised over the wire")
+        }
         Read::HarnessCatalog { .. } => unreachable!("the Machine fixture reads the catalog over the wire"),
         Read::WaveList | Read::WavePlan { .. } | Read::WaveGraph { .. } => {
             unreachable!("Desktop-only reads are exercised over the wire below")

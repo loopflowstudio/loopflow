@@ -1,0 +1,17 @@
+{
+  "active": {
+    "session_id": "session_00000000000000000000000000000001",
+    "lines": ["• Checking the build", "  └ Still running"],
+    "transcript_anchor": "391b5449105bd1012852b928471a332643c366f2c1004c4237b5a2e96b42d1e5"
+  },
+  "waiting": {
+    "session_id": "session_00000000000000000000000000000001",
+    "lines": [],
+    "transcript_anchor": "391b5449105bd1012852b928471a332643c366f2c1004c4237b5a2e96b42d1e5"
+  },
+  "inactive": {
+    "session_id": "session_00000000000000000000000000000001",
+    "lines": null,
+    "transcript_anchor": null
+  }
+}

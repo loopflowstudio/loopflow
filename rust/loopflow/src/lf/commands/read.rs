@@ -23,7 +23,7 @@ use super::memory::{self, ListArgs};
 use super::usage;
 use super::waves::desktop_waves;
 use crate::lf::SessionListArgs;
-use crate::server::continuity::SessionContinuityStore;
+use crate::server::HostedSessions;
 use loopflow_execution::engine::steer::SteerDeliveryContext;
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::machine::client::{Connection, Response};
@@ -37,7 +37,7 @@ use loopflow_execution::read_stream::{Subscription, Transport};
 use loopflow_execution::session::SessionFilter;
 use loopflow_execution::transport::registry::Registry;
 use loopflow_model::contract::{
-    MachineReading, MachineState, SessionContinuity, WorkExecutionStatus,
+    MachineReading, MachineState, SessionContinuity, SessionLiveTail, WorkExecutionStatus,
 };
 use loopflow_model::durable::{Machine, MachineId, RepositoryId};
 use loopflow_model::id::{LfSessionId, SteerId, WorkId};
@@ -133,6 +133,13 @@ pub enum Read {
     #[serde(rename = "session.continuity")]
     #[schemars(extend("x-result" = generator.subschema_for::<SessionContinuity>()))]
     SessionContinuity {
+        session: LfSessionId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        task: Option<String>,
+    },
+    #[serde(rename = "session.live_tail")]
+    #[schemars(extend("x-result" = generator.subschema_for::<SessionLiveTail>()))]
+    SessionLiveTail {
         session: LfSessionId,
         #[serde(deserialize_with = "Option::deserialize")]
         task: Option<String>,
@@ -531,7 +538,8 @@ impl Read {
             | Self::WaveGraph { .. }
             | Self::SteerGet { .. }
             | Self::UsageReport { .. }
-            | Self::SessionContinuity { .. } => return None,
+            | Self::SessionContinuity { .. }
+            | Self::SessionLiveTail { .. } => return None,
             Self::SessionHistoryGet { id } => words(&["session", "history", "show", id]),
             Self::SessionTranscript { id, task, before } => {
                 let mut argv = optional("--work", task.as_ref());
@@ -887,21 +895,15 @@ impl Read {
         if let Self::MachinesState { status } = &self {
             return crate::server::machines::read_offline(status.as_deref());
         }
-        self.read_with(
-            SteerDeliveryContext::Offline,
-            None,
-            &|| false,
-            |machine, sender, read| match sender {
-                Some(sender) => Connection::open_on(machine, sender, None)?.query(read),
-                None => Connection::open_peer(machine, None)?.query(read),
-            },
-        )
+        self.read_with(None, &|| false, |machine, sender, read| match sender {
+            Some(sender) => Connection::open_on(machine, sender, None)?.query(read),
+            None => Connection::open_peer(machine, None)?.query(read),
+        })
     }
 
     pub(crate) fn read_with(
         mut self,
-        steering: SteerDeliveryContext<'_>,
-        continuity: Option<&SessionContinuityStore>,
+        hosted: Option<&HostedSessions>,
         cancelled: &dyn Fn() -> bool,
         query: impl FnOnce(&Machine, Option<Sender>, &Read) -> anyhow::Result<Response>,
     ) -> anyhow::Result<serde_json::Value> {
@@ -926,7 +928,7 @@ impl Read {
             self.localize_peer_reading(&mut result, &machine, &route)?;
             return Ok(result);
         }
-        self.read_here_until(steering, continuity, cancelled)
+        self.read_here_until(hosted, cancelled)
     }
 
     /// What `machine` answered for this read, as this Machine names it: the
@@ -991,6 +993,7 @@ impl Read {
                 | Self::TaskFilesWatch { .. }
                 | Self::SteerGet { task: Some(_), .. }
                 | Self::SessionContinuity { task: Some(_), .. }
+                | Self::SessionLiveTail { task: Some(_), .. }
                 | Self::SessionTranscript {
                     task: Some(_),
                     before: None,
@@ -1014,6 +1017,9 @@ impl Read {
                 task: Some(issue), ..
             }
             | Self::HarnessCatalog {
+                task: Some(issue), ..
+            }
+            | Self::SessionLiveTail {
                 task: Some(issue), ..
             }
             | Self::SessionTranscript {
@@ -1072,8 +1078,7 @@ impl Read {
     /// string.
     pub(crate) fn read_here_until(
         &self,
-        steering: SteerDeliveryContext<'_>,
-        continuity: Option<&SessionContinuityStore>,
+        hosted: Option<&HostedSessions>,
         cancelled: &dyn Fn() -> bool,
     ) -> anyhow::Result<serde_json::Value> {
         match self {
@@ -1090,6 +1095,8 @@ impl Read {
                 let store = loopflow_execution::store::read_existing_registry()?
                     .ok_or_else(|| anyhow::anyhow!("no Loopflow store exists on this Machine"))?;
                 let _snapshot = store.sqlite.read_snapshot()?;
+                let steering =
+                    hosted.map_or(SteerDeliveryContext::Offline, HostedSessions::steering);
                 value(&steering.steer(&store.sqlite, steer)?)
             }
             Self::SessionTranscript { id, before, .. } => {
@@ -1099,9 +1106,14 @@ impl Read {
                 value(&super::session_transcript::chunk(id, more)?)
             }
             Self::SessionContinuity { session, .. } => {
-                let continuity = continuity
+                let hosted = hosted
                     .ok_or_else(|| invalid("Session continuity requires the Machine server"))?;
-                value(&continuity.read(session)?)
+                value(&hosted.continuity.read(session)?)
+            }
+            Self::SessionLiveTail { session, .. } => {
+                let hosted = hosted
+                    .ok_or_else(|| invalid("Session live tail requires the Machine server"))?;
+                value(&hosted.read_live_tail(session)?)
             }
             Self::CreationGet { request_id, .. } => {
                 value(&loopflow_execution::engine::creation::lookup(request_id)?)
@@ -1446,6 +1458,7 @@ impl Read {
             | Self::SessionTranscript { .. }
             | Self::SessionTranscriptChunk { .. }
             | Self::SessionContinuity { .. }
+            | Self::SessionLiveTail { .. }
             | Self::SteerGet { .. }
             | Self::CreationGet { .. }
             | Self::ViewSelect { .. }

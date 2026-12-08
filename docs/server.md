@@ -14,7 +14,7 @@ running build as JSON without installing or modifying anything. `ready` means
 the server answers at a protocol revision this `lf` speaks, whichever build is
 asking; `executable_sha256` names the server's own executable.
 
-Server protocol revision 24 includes the effective harness, model, and model
+Server protocol revision 25 includes the effective harness, model, and model
 switch capability on Session transcript pages. Update the Desktop app, iPhone
 app, CLI, and servers on the Machines you connect to together so they can
 negotiate the same revision.

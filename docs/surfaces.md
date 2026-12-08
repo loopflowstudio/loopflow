@@ -269,6 +269,18 @@ The strip shows **Waiting**, **Error**, or **Stale** when there is something to 
   Unknown and MCP tools stay `other` (with `mcp__<server>__<verb>` and
   underscored names split with spaces for display), and Codex `exec` calls
   invoking `tools.apply_patch` appear as edits in every activity mode.
+- **Live tail** shows up to eight monospace lines from the held terminal at the
+  bottom of an interactive turn. For example, a test result can appear there
+  while the provider is still writing its reply. The committed transcript
+  replaces the preview in place. Find, Cite, Copy, and reading handoffs use the
+  committed rows.
+- Toggle **Live tail** in the pane strip or choose **Toggle live tail** in the
+  Chat command list (`?`). It defaults to on in every activity mode and remembers
+  your choice per device. Turning it off stops the watch immediately.
+  The preview clears when the turn, terminal, or connection ends. After a
+  terminal resize it waits for the next transcript update. OpenCode's
+  side-by-side layout suppresses the preview because the sidebar shares rows
+  with the conversation. Headless Sessions show only the transcript.
 - Human prompts sit on a quiet tinted surface with a leading ink spine, and wide
   panes align the header title, transcript, prompts, code blocks, and composer
   on the same 720 pt reading column. Hover or focus a code block to reveal
@@ -445,9 +457,9 @@ ends.
 | Ended headless Session | **Ended · read-only** footer, with `This Session ended with no recorded messages.` if the ended transcript is empty; prior receipts stay visible |
 | Transcript source missing or expired | **N recorded turns** with the Machine's reason |
 | Transcript unreadable while the Machine answers | Last good rows with **Retry**. The composer stays available while active |
-| Stream disconnects or Machine unreachable | Last good rows stay visible with their time, the draft is kept, and **Retry** reconnects. Steering is disabled. A recorded **Ended** state stays visible |
+| Stream disconnects or Machine unreachable | Last good rows stay visible with their time and the live tail clears. The draft is kept and **Retry** reconnects. Steering is disabled. A recorded **Ended** state stays visible |
 | Returned after disconnect or Mac sleep | One quiet catch-up hairline summarizing new turns, commands, edits, and failures (silent if nothing landed) |
-| Task runs on another Machine | Live transcript, paging, `@file` completion, steers, drafts, and reading handoffs follow the Task to its Machine. `!cmd` points to the Shell tab (**⌃\`**). **TUI** stays one toggle away for interactive Sessions |
+| Task runs on another Machine | Live transcript, live tail, paging, `@file` completion, steers, drafts, and reading handoffs follow the Task to its Machine. `!cmd` points to the Shell tab (**⌃\`**). **TUI** stays one toggle away for interactive Sessions |
 
 ### Links in terminal panes
 
@@ -854,8 +866,10 @@ and switching Tasks preserve the grid size of the terminal on your Machine.
   dismiss the keyboard. Tap a long reply or tool output to expand it.
   **Load earlier** reads older pages across provider threads. Chat keeps up to
   eight earlier pages until you leave the Session or background the app. For
-  further interactive Session history, open the terminal. [Chat activity
-  modes](#chat-and-tui-in-a-session-pane).
+  further interactive Session history, open the terminal. Toggle **Live tail**
+  in the Chat `···` menu or choose **Toggle live tail** in **⌘K** with a hardware
+  keyboard. The phone caches only committed transcript rows.
+  [Chat activity modes and live tail](#chat-and-tui-in-a-session-pane).
 - **Browse details.** Tap a transcript path to see its diff or, for an unchanged
   file, its contents. Files, directories, and diffs from the checkout open in
   the same sheet. **Whole file** opens the source from a diff. **Back** returns
@@ -892,9 +906,9 @@ and switching Tasks preserve the grid size of the terminal on your Machine.
   cached transcripts, drafts, and unconfirmed steers from the phone.
 - **Read while disconnected.** The line above the panels says **Reconnecting**
   and shows when the visible data was last read, if known. A longer outage
-  shows **Retry**. Chat and Files keep their cached contents. Chat disables
-  **Send**, **Steer**, and **Resend** until the link returns. If the last
-  reading has no recorded end, Chat says **Was working as of HH:MM:SS** or
+  shows **Retry**. Chat and Files keep their cached contents. The live tail clears,
+  and Chat disables **Send**, **Steer**, and **Resend** until the link returns.
+  If the last reading has no recorded end, Chat says **Was working as of HH:MM:SS** or
   **Nothing here says it stopped**.
 - **Read a Session with missing history.** An empty interactive Session opens
   directly above the composer. A running headless Session awaiting its provider
@@ -911,9 +925,9 @@ and switching Tasks preserve the grid size of the terminal on your Machine.
   the terminal link.
 - **Tasks on another Machine.** The paired server routes Chat, Changes, Files,
   and Shell to the Machine running the Task. When the Task moves, the live
-  transcript follows it. If that Machine is unreachable, Chat keeps cached rows
-  visible, names the Machine, and offers **Retry**. If the Machine answers that
-  the conversation is missing, Chat shows **Session not found** with **Retry**
+  transcript and live tail follow it. If that Machine is unreachable, Chat keeps
+  cached rows visible, names the Machine, and offers **Retry**. If the Machine
+  answers that the conversation is missing, Chat shows **Session not found** with **Retry**
   (and **Use terminal here** in the Chat `···` menu on interactive Sessions).
 - **iPad and hardware keyboards.** On iPad, Loopflow uses the same full-width
   three-panel deck as iPhone (and Continuity between Mac and iPad labels the

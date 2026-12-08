@@ -66,8 +66,14 @@ pub fn current_held_facts() -> u64 {
 }
 
 /// A subscriber woken whenever a held observation fact's revision advances.
-pub(crate) trait FactWatcher: Send + Sync {
+pub trait FactWatcher: Send + Sync {
     fn wake(&self);
+}
+
+impl FactWatcher for tokio::sync::Notify {
+    fn wake(&self) {
+        self.notify_one();
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -974,7 +980,7 @@ impl Cache {
         self.capture_inner(None, read)
     }
 
-    pub(crate) fn capture_for<T>(
+    pub fn capture_for<T>(
         self: &Arc<Self>,
         watcher: Weak<dyn FactWatcher>,
         read: impl FnOnce() -> T,

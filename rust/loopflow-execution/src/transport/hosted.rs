@@ -17,6 +17,7 @@ use loopflow_model::id::TerminalId;
 
 use super::held::Source;
 use super::input::{self, PendingInput};
+use super::live_tail::{ScreenObserver, ScreenSender};
 use super::registry::{CycleReadiness, ProviderReceipt, StoreWork};
 use super::wire::{CloseReason, Event, Incoming, Reply, Request, Tag};
 use super::{
@@ -51,8 +52,10 @@ pub(super) struct Hosted {
     writer: Option<String>,
     sizing: Sizing,
     size: (u16, u16),
+    grid_revision: u64,
     pending_input: PendingInput,
     output: Box<output::Output>,
+    screen: Option<ScreenObserver>,
     exit: Option<(u8, Instant)>,
     client: Option<native::NativeClient>,
     announced: bool,
@@ -123,8 +126,10 @@ impl Hosted {
             writer: None,
             sizing: Sizing::default(),
             size: (24, 80),
+            grid_revision: 0,
             pending_input: PendingInput::default(),
             output: Box::new(output::Output::new()),
+            screen: None,
             exit: None,
             client: None,
             announced: false,
@@ -192,6 +197,37 @@ impl Hosted {
     /// The rows and columns the execution is drawn at.
     pub fn size(&self) -> (u16, u16) {
         self.size
+    }
+
+    pub fn observe_screen(&mut self, sender: ScreenSender, child: &Source) {
+        self.screen = Some(ScreenObserver::new(
+            sender,
+            self.size,
+            &self.output.terminal,
+        ));
+        self.publish_screen(child);
+    }
+
+    pub fn stop_observing_screen(&mut self) {
+        if let Some(mut screen) = self.screen.take() {
+            screen.clear();
+        }
+    }
+
+    fn publish_screen(&mut self, child: &Source) {
+        if let Some(screen) = &mut self.screen {
+            if self.exit.is_some() || child.drained() {
+                screen.clear();
+            } else if self.replayed_through.is_none() {
+                screen.publish(
+                    &self.id,
+                    self.size,
+                    self.grid_revision,
+                    self.output.terminal.at_ground(),
+                    Instant::now(),
+                );
+            }
+        }
     }
 
     /// A connection that may become a viewer or carry the execution's requests.
@@ -397,6 +433,12 @@ impl Hosted {
             .and_then(|viewer| viewer.theme.clone());
         let resized = new_size.is_some_and(|size| size != self.size);
         if let Some((rows, cols)) = new_size {
+            if resized {
+                self.grid_revision += 1;
+                if let Some(screen) = &mut self.screen {
+                    screen.resize(rows, cols);
+                }
+            }
             self.size = (rows, cols);
             self.output.terminal.resize(rows);
         }
@@ -659,6 +701,7 @@ impl Hosted {
             self.leave_on_worker(worker);
             child.retire();
         }
+        self.publish_screen(child);
         Ok(Pass::Continue)
     }
 
@@ -689,6 +732,9 @@ impl Hosted {
             return;
         }
         let replies = self.output.terminal.write(bytes, answering);
+        if let Some(screen) = &mut self.screen {
+            screen.write(bytes);
+        }
         self.pending_input.push(&replies);
         let reports = self.output.take_reports();
         self.viewers.retain_mut(|viewer| {
@@ -770,6 +816,10 @@ impl Hosted {
     fn check_gap(&mut self, previous: u64, next: u64) {
         if previous != next {
             self.output.terminal.restart_at_gap();
+            self.grid_revision += 1;
+            if let Some(screen) = &mut self.screen {
+                screen.reset(self.size);
+            }
         }
     }
 
@@ -815,6 +865,11 @@ impl Hosted {
             .chain(Some(Instant::now() + Duration::from_secs(10)))
             .chain(child.retry_at())
             .chain(self.settling.as_ref().and_then(Settling::deadline))
+            .chain(
+                self.screen
+                    .as_ref()
+                    .and_then(|screen| screen.deadline(self.output.terminal.at_ground())),
+            )
             .min()
     }
 

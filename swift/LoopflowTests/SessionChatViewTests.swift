@@ -26,6 +26,34 @@ struct SessionChatViewTests {
         #expect(throws: InspectionError.self) { try worker.find(viewWithAccessibilityIdentifier: identifier) }
     }
 
+    @Test func sessionLiveTailPacesOnlyGrowthAndRespectsReduceMotion() {
+        #expect(ChatLiveTailRow.revealStart("Streaming", after: "", shown: nil, reduceMotion: false) == nil)
+        #expect(ChatLiveTailRow.revealStart("Streaming", after: "Stream", shown: "Strea", reduceMotion: false) == 5)
+        #expect(ChatLiveTailRow.revealStart("Streaming", after: "Stream", shown: "Strea", reduceMotion: true) == nil)
+        #expect(ChatLiveTailRow.revealStart("Stream", after: "Streaming", shown: "Streami", reduceMotion: false) == nil)
+        #expect(ChatLiveTailRow.revealStart("Repaint", after: "Stream", shown: "Strea", reduceMotion: false) == nil)
+    }
+
+    @Test func sessionLiveTailIsInsideTheTranscriptAndFollowsTheRunningTurn() throws {
+        let model = SessionChatModel()
+        let session = TranscriptSession(interactive: true, title: "Chat", skill: nil, endedAt: nil)
+        let reply = item(1, .message(body: ChatText("Committed prose")))
+        let reading = Reading.available(ChatTranscript(source: .read, session: session, turns: [turn([reply], state: .running)]))
+        model.apply(reading)
+        model.liveTail = ["Unflushed prose"]
+        let view = SessionChatView(model: model, actions: actions())
+        let transcript = try view.inspect().find(ViewType.ScrollView.self)
+        _ = try transcript.find(ChatLiveTailRow.self)
+        _ = try transcript.find(text: "Committed prose")
+        #expect(model.timeline.rows.map(\.id) == [.item(reply.key)])
+        _ = try ChatLiveTailToggle(model: model).inspect().find(ViewType.Toggle.self)
+
+        model.apply(reading.failed("Machine unavailable"))
+        #expect(try view.inspect().findAll(ChatLiveTailRow.self).isEmpty)
+        model.apply(.available(ChatTranscript(source: .read, session: session, turns: [turn([reply])])))
+        #expect(try view.inspect().findAll(ChatLiveTailRow.self).isEmpty)
+    }
+
     @Test(arguments: [false, true])
     func savedPlacePaintsTheReaderInsteadOfTheTailUnlessANewerHandoffWins(newerHandoff: Bool) async throws {
         let model = SessionChatModel()

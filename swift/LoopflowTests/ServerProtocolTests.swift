@@ -39,6 +39,25 @@ struct ServerProtocolTests {
                 == value("session_switch_answer")["result"])
     }
 
+    @Test func sessionLiveTailRequestsAndAnswersMatchTheWire() throws {
+        let id = "live-tail-1"
+        let read = ServedRead.sessionLiveTail(session: "session_00000000000000000000000000000001", task: nil)
+        let request = try value("session_live_tail")
+        #expect(try encoded(.request(id: id, operation: .read(read), select: nil, requestID: nil)) == request)
+        #expect(try encoded(.subscribe(id: id, operation: read, select: nil, resume: nil)) == .object([
+            "type": .string("subscribe"), "id": .string(id), "select": .null, "resume": .null, "sender": .null,
+            "operation": request["operation"],
+        ]))
+        guard case .response(let responseID, _, let result, _) = try message("session_live_tail_answer") else {
+            Issue.record("Missing live-tail response")
+            return
+        }
+        let fixtures = try JSONDecoder().decode([String: SessionLiveTail].self, from: loadFixtureData("session_live_tail.json"))
+        let active = try #require(fixtures["active"])
+        #expect(responseID == id)
+        #expect(try result.decode(SessionLiveTail.self) == active)
+    }
+
     @Test func sessionContinuityRequestsAndAnswersMatchTheWire() throws {
         let session = "session_00000000000000000000000000000001"
         let mac = ContinuitySeat(id: "seat_mac_1", device: "Mac")

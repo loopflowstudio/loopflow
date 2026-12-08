@@ -150,8 +150,7 @@ pub(super) struct Server {
     peers: Arc<PeerPool>,
     pub(super) tickets: Arc<Tickets>,
     subscriptions: Arc<Subscriptions>,
-    continuity: Arc<super::continuity::SessionContinuityStore>,
-    terminals: Option<Arc<Registry>>,
+    hosted: Arc<super::HostedSessions>,
     pub(super) stop: CancellationToken,
     pub(super) sessions: TaskTracker,
 }
@@ -162,16 +161,15 @@ impl Server {
         executable_sha256: String,
         terminals: Option<Arc<Registry>>,
     ) -> Arc<Self> {
-        let continuity = Arc::default();
+        let hosted = Arc::new(super::HostedSessions {
+            terminals,
+            ..Default::default()
+        });
         Arc::new(Self {
             instance,
             executable_sha256,
-            subscriptions: Arc::new(Subscriptions::new(
-                terminals.clone(),
-                Arc::clone(&continuity),
-            )),
-            continuity,
-            terminals,
+            subscriptions: Arc::new(Subscriptions::new(hosted.clone())),
+            hosted,
             identity: Identity::default(),
             slots: Arc::new(Semaphore::new(MAX_CONNECTIONS)),
             session_starts: Arc::new(Semaphore::new(MAX_SESSION_STARTS)),
@@ -407,7 +405,7 @@ pub(super) async fn run(
     let client_activity = Arc::new(Notify::new());
     let lifetime = {
         let slots = server.slots.clone();
-        let terminals = server.terminals.clone();
+        let terminals = server.hosted.terminals.clone();
         let activity = client_activity.clone();
         async move {
             if custom_home {
@@ -978,13 +976,13 @@ pub(super) async fn session<C: Carrier>(
     let Server {
         instance,
         tickets,
-        terminals,
+        hosted,
         subscriptions,
-        continuity,
         stop,
         sessions,
         ..
     } = listed.server;
+    let terminals = &hosted.terminals;
     let _session = sessions.token();
     let outgoing = listed.outbox.clone();
     let open = listed.open.clone();
@@ -1567,8 +1565,7 @@ pub(super) async fn session<C: Carrier>(
                     local_authority.clone(),
                 );
                 let uploaded_reservation = uploaded_reservation.take();
-                let terminals = terminals.clone();
-                let continuity = Arc::clone(continuity);
+                let hosted = hosted.clone();
                 let task = tasks.spawn(async move {
                     let Some(reservation) =
                         reserve_answer(&outgoing, uploaded_reservation, (slot, write)).await
@@ -1585,8 +1582,7 @@ pub(super) async fn session<C: Carrier>(
                         outgoing,
                         reservation,
                         local_authority,
-                        terminals,
-                        continuity,
+                        hosted,
                     )
                     .await;
                 });
@@ -2255,8 +2251,7 @@ async fn request(
     outgoing: Outbox,
     reservation: Arc<Reservation>,
     local_authority: Option<LocalAuthority>,
-    terminals: Option<Arc<Registry>>,
-    continuity: Arc<super::continuity::SessionContinuityStore>,
+    hosted: Arc<super::HostedSessions>,
 ) {
     #[cfg(test)]
     let completion = tests::take_request_completion(&id);
@@ -2265,7 +2260,7 @@ async fn request(
     let trace_id = loopflow_model::id::TraceId::default();
     let answer = match operation {
         Operation::Server(ServerOperation::SessionBoundary(boundary)) => {
-            let local_terminals = local_authority.and(terminals);
+            let local_terminals = local_authority.and_then(|_| hosted.terminals.clone());
             Answer::read(session_boundary(boundary, reservation.clone(), local_terminals).await)
         }
         operation => {
@@ -2278,8 +2273,7 @@ async fn request(
                 &trace_id,
                 reservation.clone(),
                 local_authority,
-                terminals,
-                continuity,
+                hosted,
             )
             .await
         }
@@ -2346,8 +2340,7 @@ async fn operate(
     trace_id: &loopflow_model::id::TraceId,
     reservation: Arc<Reservation>,
     local_authority: Option<LocalAuthority>,
-    terminals: Option<Arc<Registry>>,
-    continuity: Arc<super::continuity::SessionContinuityStore>,
+    hosted: Arc<super::HostedSessions>,
 ) -> Answer {
     use crate::lf::commands::write::Write;
 
@@ -2414,8 +2407,7 @@ async fn operate(
                 measured,
                 move || {
                     let _held = reservation;
-                    use loopflow_execution::engine::steer::SteerDeliveryContext;
-                    let steering = SteerDeliveryContext::Server(terminals.as_deref());
+                    let steering = hosted.steering();
                     Ok(serde_json::to_value(match origin {
                         Origin::Local { peers, .. } => change
                             .run_with(steering, |machine, sender, write| {
@@ -2439,8 +2431,7 @@ async fn operate(
             measured,
             reservation,
             local_authority,
-            terminals,
-            continuity,
+            hosted,
         )
         .await,
     )
@@ -2453,8 +2444,7 @@ async fn served(
     measured: bool,
     reservation: Arc<Reservation>,
     local_authority: Option<LocalAuthority>,
-    terminals: Option<Arc<Registry>>,
-    continuity: Arc<super::continuity::SessionContinuityStore>,
+    hosted: Arc<super::HostedSessions>,
 ) -> Result<serde_json::Value, Error> {
     match operation {
         Operation::Server(ServerOperation::MobileStatus) => {
@@ -2512,9 +2502,6 @@ async fn served(
                     Origin::Local { .. } | Origin::ResidentPeer => query,
                     Origin::Machine(sender) => place_peer_read(query, &sender.repository)?,
                 };
-                let steering = loopflow_execution::engine::steer::SteerDeliveryContext::Server(
-                    terminals.as_deref(),
-                );
                 measured_result(measured, || {
                     loopflow_execution::journal::request::isolate(|| {
                         loopflow_execution::observe::Cache::shared().read_once(|| match origin {
@@ -2528,8 +2515,7 @@ async fn served(
                                     })
                                 } else {
                                     query.read_with(
-                                        steering,
-                                        Some(&continuity),
+                                        Some(&hosted),
                                         &|| requester.strong_count() == 0,
                                         |machine, sender, read| match sender {
                                             Some(sender) => peers.query(machine, sender, read),
@@ -2538,11 +2524,8 @@ async fn served(
                                     )
                                 }
                             }
-                            Origin::Machine(_) | Origin::ResidentPeer => {
-                                query.read_here_until(steering, Some(&continuity), &|| {
-                                    requester.strong_count() == 0
-                                })
-                            }
+                            Origin::Machine(_) | Origin::ResidentPeer => query
+                                .read_here_until(Some(&hosted), &|| requester.strong_count() == 0),
                         })
                     })
                 })
@@ -2570,7 +2553,7 @@ async fn served(
             | ServerOperation::SessionReadingHandoff { .. }),
         ) => loopflow_execution::journal::request::spawn_blocking(move || {
             let _held = reservation;
-            continuity_operation(operation, origin, &continuity)
+            continuity_operation(operation, origin, &hosted.continuity)
         })
         .await
         .map_err(unavailable)?
@@ -2607,7 +2590,7 @@ async fn served(
                 .map_err(unavailable)?;
                 let result = super::session_runtime::switch_agent(
                     &Arc::new(store),
-                    terminals.as_deref(),
+                    hosted.terminals.as_deref(),
                     &session,
                     &target,
                     confirm_restart,
@@ -2637,8 +2620,7 @@ async fn served(
                         return Ok(peers.query(&machine, sender, &forwarded)?.result);
                     }
                 }
-                use loopflow_execution::engine::steer::SteerDeliveryContext;
-                let context = SteerDeliveryContext::Server(terminals.as_deref());
+                let context = hosted.steering();
                 Ok(serde_json::to_value(context.preview(store, &target)?)?)
             })
             .await
@@ -2649,7 +2631,7 @@ async fn served(
                     loopflow_execution::ops::session::session_get(
                         store,
                         session.as_str(),
-                        terminals.as_deref(),
+                        hosted.terminals.as_deref(),
                     )?,
                 )?)
             })
@@ -2661,8 +2643,7 @@ async fn served(
             limit,
         }) => {
             with_machine_store(reservation, move |store| {
-                use loopflow_execution::engine::steer::SteerDeliveryContext;
-                let context = SteerDeliveryContext::Server(terminals.as_deref());
+                let context = hosted.steering();
                 Ok(serde_json::to_value(
                     context.page(store, &session, after, limit)?,
                 )?)

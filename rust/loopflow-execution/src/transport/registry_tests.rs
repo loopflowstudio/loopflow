@@ -1459,3 +1459,115 @@ fn session_terminal_for_prefers_the_requested_live_terminal() {
     registry.close();
     kill(&place, &second);
 }
+
+#[tokio::test]
+async fn passive_live_tail_observes_held_output_without_becoming_a_viewer() {
+    use super::{ObservedScreen, ScreenWatch};
+    use loopflow_harness::HarnessKind;
+    use std::sync::Arc;
+
+    async fn screen_matching(
+        watch: &mut ScreenWatch,
+        mut matches: impl FnMut(Option<&ObservedScreen>) -> bool,
+    ) -> Option<Arc<ObservedScreen>> {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let screen = watch.snapshot();
+                if matches(screen.as_deref()) {
+                    return screen;
+                }
+                watch.changed().await.unwrap();
+            }
+        })
+        .await
+        .expect("the relay did not publish the expected screen")
+    }
+
+    let _ledger = TestLedgerGuard::new();
+    let registry = Registry::open(BUILD, Default::default()).unwrap();
+    holder();
+    let session = LfSessionId::from("session_observed");
+    let mut watch = registry.observe_session(&session).await.unwrap();
+    assert!(watch.snapshot().is_none());
+
+    for harness in HarnessKind::ALL {
+        let name = harness.as_str();
+        let probe = tempfile::tempdir().unwrap();
+        let dir = probe.path();
+        let enter = match harness {
+            HarnessKind::Claude | HarnessKind::Codex | HarnessKind::Pi => "",
+            _ => "\\033[?1049h",
+        };
+        let script = format!(
+            r#"cd '{dir}'
+stty raw -echo
+trap 'printf winch >> signals' WINCH
+cat </dev/tty > input &
+capture=$!
+trap 'kill "$capture"; wait "$capture"' EXIT
+stty size > before
+printf '{enter}\033[?1004h\033[6n{name} ready\r\nfooter'
+while [ ! -f update ]; do sleep 0.02; done
+stty size > after
+printf '\033[2;1H\033[K{name} tail'
+while [ ! -f finish ]; do sleep 0.02; done"#,
+            dir = dir.display(),
+        );
+        let terminal = registry
+            .start(shell(Some(&session), name, &script))
+            .unwrap();
+        let read = |file| std::fs::read(dir.join(file)).unwrap_or_default();
+        let screen = screen_matching(&mut watch, |screen| {
+            screen.is_some_and(|screen| screen.rows.iter().any(|row| row.contains("ready")))
+        })
+        .await
+        .unwrap();
+        assert_eq!(screen.terminal, terminal);
+        assert_eq!(screen.size, (24, 80));
+        assert_eq!(screen.grid_revision, 0);
+        let mut other = registry.observe_session(&session).await.unwrap();
+        assert!(Arc::ptr_eq(&screen, &other.snapshot().unwrap()));
+        let viewers = registry.viewers(&session).unwrap().unwrap();
+        assert_eq!(viewers.viewer_count, 0);
+        assert_eq!(viewers.size_owner, None);
+        wait_until("the detached screen's normal query reply", || {
+            read("input").ends_with(b"R")
+        });
+        assert_eq!(read("input"), b"\x1b[1;1R");
+
+        drop(other);
+        std::fs::write(dir.join("update"), []).unwrap();
+        screen_matching(&mut watch, |screen| {
+            screen.is_some_and(|screen| screen.rows.iter().any(|row| row.contains("tail")))
+        })
+        .await;
+        assert_eq!(read("before"), b"24 80\n");
+        assert_eq!(read("after"), read("before"));
+        assert_eq!(read("input"), b"\x1b[1;1R");
+        assert!(read("signals").is_empty());
+        assert_eq!(registry.viewers(&session).unwrap(), Some(viewers));
+
+        let mut viewer = View::attach_sized(&terminal, None, 96);
+        viewer.wait_for("tail");
+        let resized = screen_matching(&mut watch, |screen| {
+            screen.is_some_and(|screen| screen.size == (24, 96))
+        })
+        .await
+        .unwrap();
+        assert_eq!(resized.grid_revision, 1);
+        let owned = registry.viewers(&session).unwrap().unwrap();
+        assert_eq!(owned.viewer_count, 1);
+        assert!(owned.size_owner.is_some());
+        drop(registry.observe_session(&session).await.unwrap());
+        assert_eq!(registry.viewers(&session).unwrap(), Some(owned));
+
+        std::fs::write(dir.join("finish"), []).unwrap();
+        screen_matching(&mut watch, |screen| screen.is_none()).await;
+        drop(viewer);
+        wait_until("the hosted terminal to end", || {
+            registry.session_terminal(&session).is_none()
+        });
+    }
+    drop(watch);
+    registry.close();
+}

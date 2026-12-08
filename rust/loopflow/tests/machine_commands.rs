@@ -9288,12 +9288,13 @@ fn mini_command(fixture: &Machines, args: &[&str]) -> Command {
     command
 }
 
-/// Mini's own server, ready, as `lf server connect` there finds it.
+/// Mini's own server, ready with its Machine identity, as `lf server connect` there finds it.
 fn served_mini(fixture: &Machines) -> Child {
+    use loopflow_execution::machine::client::Connection;
     use std::time::{Duration, Instant};
     let server = Child(mini_command(fixture, &["server", "run"]).spawn().unwrap());
     let deadline = Instant::now() + Duration::from_secs(20);
-    loop {
+    let socket = loop {
         let status: Value = serde_json::from_slice(
             &mini_command(fixture, &["server", "status"])
                 .output()
@@ -9302,11 +9303,26 @@ fn served_mini(fixture: &Machines) -> Child {
         )
         .unwrap();
         if status["ready"] == true {
-            return server;
+            break std::path::PathBuf::from(status["socket"].as_str().unwrap());
         }
         assert!(
             Instant::now() < deadline,
             "mini's server did not become ready: {status}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    // The server answers status and hellos before its background identity read finishes.
+    // Peer verification rejects a welcome whose `machine` is still null.
+    loop {
+        if Connection::open_at(&socket)
+            .ok()
+            .is_some_and(|connection| connection.welcome().machine.is_some())
+        {
+            return server;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "mini's server did not read its Machine identity"
         );
         std::thread::sleep(Duration::from_millis(20));
     }

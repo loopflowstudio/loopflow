@@ -180,7 +180,7 @@ fn launch_captures_stderr() {
 
 #[test]
 fn model_unavailable_result_falls_through_or_stops_without_spending_quota() {
-    for (case, wait_for_capacity, fallbacks, expected_launches, stop) in [
+    for (case, waits_out_refusals, fallbacks, expected_launches, stop) in [
         (
             "fallback",
             true,
@@ -230,7 +230,7 @@ text = 'Fable 5 is currently unavailable. Switch to another model.' if failed el
             ..base_launch()
         };
         let process = ProcessConfig {
-            wait_for_capacity,
+            waits_out_refusals,
             ..base_process()
         };
         let result = run_agent(&launch, &process, HEADLESS).unwrap();
@@ -338,7 +338,7 @@ while read -r line; do :; done
             ..base_launch()
         };
         let process = ProcessConfig {
-            wait_for_capacity: true,
+            waits_out_refusals: false,
             ..base_process()
         };
         let result = run_agent(&launch, &process, HEADLESS).unwrap();
@@ -514,9 +514,7 @@ printf 'codex %s\n' "$method" >> "$LF_HOME/launches"
 turn=$(awk 'END {print NR}' "$LF_HOME/launches")
 printf '{"jsonrpc":"2.0","id":3,"result":{"turn":{"id":"%s"}}}\n' "$turn"
 printf '{"jsonrpc":"2.0","method":"turn/started","params":{"threadId":"0197f00d-aaaa-7000-8000-000000000001","turn":{"id":"%s","status":"inProgress"}}}\n' "$turn"
-if [ -e "$LF_HOME/refusal" ]; then
-    printf '{"jsonrpc":"2.0","method":"turn/completed","params":{"threadId":"0197f00d-aaaa-7000-8000-000000000001","turn":{"id":"%s","status":"failed","error":{"message":"You’ve hit your usage limit. Try again at Dec 12th, 2026 5:29 AM.","codexErrorInfo":"usageLimitExceeded"}}}}\n' "$turn"
-elif [ -e "$LF_HOME/persistent" ]; then
+if [ -e "$LF_HOME/persistent" ]; then
     # The last server disappears without completing its turn. No later Codex
     # resume will settle it once the Graph moves to Claude.
     if [ "$turn" = 5 ]; then exit 0; fi
@@ -534,13 +532,6 @@ while read -r line; do :; done
         "with open(os.path.join(os.environ['LF_HOME'], 'launches'), 'a') as launches:\n    launches.write('claude\\n')\ntext = 'finished on Claude'",
     );
     for (case, retries, answer, evidence, move_line) in [
-        (
-            "refusal",
-            0,
-            "finished on Claude",
-            "provider_usage_limit: You’ve hit your usage limit. Try again at Dec 12th, 2026 5:29 AM.",
-            Some("provider usage limit"),
-        ),
         (
             "recovers",
             1,
@@ -601,7 +592,7 @@ while read -r line; do :; done
             fs::read_to_string(home.path().join("launches")).unwrap(),
             launches
         );
-        assert_eq!(stderr.contains("provider usage limit"), case == "refusal", "{stderr}");
+        assert!(!stderr.contains("provider usage limit"), "{stderr}");
 
         let log = fs::read_to_string(home.path().join("logs/lf.log")).unwrap();
         let retry_lines = log
@@ -618,10 +609,15 @@ while read -r line; do :; done
         }
         assert_eq!(attempts, retries, "{log}");
         if move_line.is_some() {
-            let moved = log.lines().find(|line| line.contains("moving to the next agent"));
-            assert!(moved.is_some_and(|line| {
-                line.contains(move_evidence) && line.contains("next=claude:fable")
-            }), "{log}");
+            let moved = log
+                .lines()
+                .find(|line| line.contains("moving to the next agent"));
+            assert!(
+                moved.is_some_and(|line| {
+                    line.contains(move_evidence) && line.contains("next=claude:fable")
+                }),
+                "{log}"
+            );
         }
         if case == "persistent" {
             let history = rusqlite::Connection::open(home.path().join("history.db")).unwrap();
@@ -637,11 +633,7 @@ while read -r line; do :; done
         let store =
             loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();
         let refusal = store.unanswered_refusal("codex").unwrap();
-        if case == "refusal" {
-            assert_eq!(refusal.unwrap().0, format!("{evidence}; continuing on claude:fable"));
-        } else {
-            assert!(refusal.is_none(), "{refusal:?}");
-        }
+        assert!(refusal.is_none(), "{refusal:?}");
     }
 }
 

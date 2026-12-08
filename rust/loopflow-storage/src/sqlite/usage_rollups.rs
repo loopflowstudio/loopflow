@@ -210,6 +210,13 @@ fn add(total: &mut UsageRollupState, state: &UsageRollupState) {
 fn attach_history(conn: &Connection, path: &Path) -> StoreResult<()> {
     // A history lock must not delay a planning read or exchange.
     conn.busy_timeout(Duration::ZERO)?;
+    // A pooled connection keeps its attachment between reads.
+    let attached = conn
+        .prepare_cached("SELECT 1 FROM pragma_database_list WHERE name='history'")?
+        .exists([])?;
+    if attached {
+        return Ok(());
+    }
     crate::history::attach_existing(conn, path)
 }
 
@@ -511,10 +518,11 @@ impl SqliteStore {
                 machines: Vec::new(),
             });
         };
-        let mut conn = super::open_unmigrated(&path)?;
-        let snapshot = conn.savepoint()?;
-        Ok(WorkSpend {
-            machines: subtree_spend(&snapshot, &path, id)?,
+        self.history.with_spend_reader(&path, super::open_unmigrated, |conn| {
+            let snapshot = conn.savepoint()?;
+            Ok(WorkSpend {
+                machines: subtree_spend(&snapshot, &path, id)?,
+            })
         })
     }
 
@@ -524,13 +532,18 @@ impl SqliteStore {
         let Some(path) = self.path() else {
             return Ok(TokenUsage::UNREPORTED);
         };
-        let mut conn = super::open_unmigrated(&path)?;
-        let snapshot = conn.savepoint()?;
-        let usage = optional_history(|| {
-            attach_history(&snapshot, &path)?;
-            let sql = format!("SELECT {HISTORY_USAGE} FROM history.turns t WHERE t.session_id=?1");
-            Ok(snapshot.query_row(&sql, [session], |row| read_usage(row, 0))?)
-        })?;
+        let usage = self
+            .history
+            .with_spend_reader(&path, super::open_unmigrated, |conn| {
+                let snapshot = conn.savepoint()?;
+                optional_history(|| {
+                    attach_history(&snapshot, &path)?;
+                    let sql = format!(
+                        "SELECT {HISTORY_USAGE} FROM history.turns t WHERE t.session_id=?1"
+                    );
+                    Ok(snapshot.query_row(&sql, [session], |row| read_usage(row, 0))?)
+                })
+            })?;
         Ok(usage.unwrap_or(TokenUsage::UNREPORTED))
     }
 }

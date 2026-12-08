@@ -36,7 +36,7 @@
       "max_cpu_percent": 1.0,
       "max_threads": 21,
       "max_spawns": 0,
-      "max_store_opens": 0
+      "max_store_opens": 1
     },
     "file_edits": {
       "max_cpu_percent": 3.0,

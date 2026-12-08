@@ -7,7 +7,8 @@ use super::schema::Untyped;
 use crate::engine::{Error, ErrorCode};
 use crate::read_stream::SubscriptionFrame;
 use loopflow_model::contract::{
-    ContinuitySeat, DraftText, SessionContinuity, SessionDraftClaim, TranscriptItemKey,
+    ContinuitySeat, DraftText, ImageBase64, SessionContinuity, SessionDraftClaim,
+    SessionImageSaved, TranscriptItemKey,
 };
 use loopflow_model::id::LfSessionId;
 use loopflow_model::plan::{
@@ -17,9 +18,9 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 26 combines typed Run stops and usage with Session model switching.
-pub const REVISION: u32 = 26;
-pub const MIN_REVISION: u32 = 26;
+/// Revision 27 adds image uploads to a Session's checkout.
+pub const REVISION: u32 = 27;
+pub const MIN_REVISION: u32 = 27;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);
@@ -266,6 +267,18 @@ pub enum ServerOperation {
         machine: Option<loopflow_model::durable::MachineId>,
         agent: String,
         confirm_restart: bool,
+    },
+    /// Save a Chat image in the Session's checkout on its owning Machine.
+    #[serde(rename = "session.image.save")]
+    #[schemars(extend("x-result" = generator.subschema_for::<SessionImageSaved>()))]
+    SessionImageSave {
+        session: LfSessionId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        work: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<loopflow_model::durable::MachineId>,
+        name: String,
+        content_base64: ImageBase64,
     },
     /// Start a Task shell in the checkout of the Machine that runs the Task
     /// and answer `{terminal_id}`. `shell_id` names it there: repeating it

@@ -1,0 +1,10 @@
+{
+  "type": "response",
+  "id": "session-image-save-1",
+  "trace_id": "4b0e1f2a-9c3d-4e5f-8a6b-7c8d9e0f1a2b",
+  "result": {
+    "path": ".lf/scratch/attachments/Screenshot-a1b2c3d4.png",
+    "byte_count": 68
+  },
+  "revisions": null
+}

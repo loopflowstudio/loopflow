@@ -26,6 +26,7 @@ use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::work::task::Task;
 
 pub mod conversation_log;
+pub mod image;
 pub mod moves_bulk;
 pub mod primary;
 pub use primary::ensure_scope_worktree;

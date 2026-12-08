@@ -367,6 +367,11 @@ public final class SessionTranscriptStream {
                                                     confirmRestart: confirmRestart)
     }
 
+    public func saveImage(_ image: ChatImagePayload) async throws -> ChatAttachment {
+        guard isLive else { throw RegistryQueryError("Wait for a live transcript.") }
+        return try await image.upload(session: sessionID, task: route.task, machine: route.machine, using: client.query)
+    }
+
     public func steer(body: String, requestID: String, delivery: SteerDeliveryMode = .immediate,
                       directory: String?) async throws -> ChatSteerReceipt {
         guard isLive else {

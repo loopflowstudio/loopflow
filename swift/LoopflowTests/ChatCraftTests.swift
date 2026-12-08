@@ -97,8 +97,9 @@ struct ChatCraftTests {
         await #expect(throws: ChatImagePayload.Failure.invalidImage) {
             try await ChatImagePayload.data(Data("not an image".utf8)).save(in: root.path)
         }
-        await #expect(throws: ChatImagePayload.Failure.tooLarge) {
-            try await ChatImagePayload.data(Data(count: ChatImagePayload.byteLimit + 1)).save(in: root.path)
+        let localLimit = ChatImagePayload.localByteLimit
+        await #expect(throws: ChatImagePayload.Failure.tooLarge(maxBytes: localLimit)) {
+            try await ChatImagePayload.data(Data(count: localLimit + 1)).save(in: root.path)
         }
         let data = try Self.imageData(.png)
         await #expect(throws: ChatImagePayload.Failure.storage) {
@@ -107,15 +108,49 @@ struct ChatCraftTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: external.path).isEmpty)
     }
 
-    static func imageData(_ type: UTType) throws -> Data {
-        let context = try #require(CGContext(data: nil, width: 32, height: 32, bitsPerComponent: 8, bytesPerRow: 0,
+    @Test func imagePreparationRotatesJPEGAndKeepsTheSuggestedName() async throws {
+        let data = try Self.imageData(.jpeg, height: 16, orientation: 6)
+        let prepared = try await ChatImagePayload.data(data, suggestedName: "Camera Roll/IMG_1234.jpeg")
+            .prepare(maxEncodedBytes: ChatImagePayload.remoteByteLimit)
+        #expect(prepared.name == "Camera Roll/IMG_1234")
+        #expect(prepared.format == .jpeg)
+        let source = try #require(CGImageSourceCreateWithData(prepared.data as CFData, nil))
+        let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        #expect(image.width == 16)
+        #expect(image.height == 32)
+    }
+
+    @Test func imageUploadChecksTheEncodedLimitBeforeSending() async throws {
+        var png = try Self.imageData(.png)
+        let limit = ChatImagePayload.remoteByteLimit
+        // ImageIO reads the PNG dimensions before the padding at the end.
+        png.count = limit + 1
+        let query = RegistryQuery(operate: { _ in
+            Issue.record("An oversized image reached the Machine")
+            throw CancellationError()
+        }) { _, _ in throw CancellationError() }
+        await #expect(throws: ChatImagePayload.Failure.tooLarge(maxBytes: limit)) {
+            try await ChatImagePayload.data(png).upload(session: "chat", task: nil, machine: "mini", using: query)
+        }
+
+        let tiff = ChatImagePayload.data(try Self.imageData(.tiff))
+        let prepared = try await tiff.prepare(maxEncodedBytes: limit)
+        let tooSmall = prepared.data.count - 1
+        await #expect(throws: ChatImagePayload.Failure.tooLarge(maxBytes: tooSmall)) {
+            try await tiff.prepare(maxEncodedBytes: tooSmall)
+        }
+    }
+
+    static func imageData(_ type: UTType, height: Int = 32, orientation: Int = 1) throws -> Data {
+        let context = try #require(CGContext(data: nil, width: 32, height: height, bitsPerComponent: 8, bytesPerRow: 0,
                                             space: CGColorSpaceCreateDeviceRGB(),
                                             bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
         context.setFillColor(red: 1, green: 0, blue: 0, alpha: 1)
-        context.fill(CGRect(x: 0, y: 0, width: 32, height: 32))
+        context.fill(CGRect(x: 0, y: 0, width: 32, height: height))
         let data = NSMutableData()
         let destination = try #require(CGImageDestinationCreateWithData(data, type.identifier as CFString, 1, nil))
-        CGImageDestinationAddImage(destination, try #require(context.makeImage()), nil)
+        CGImageDestinationAddImage(destination, try #require(context.makeImage()),
+                                   [kCGImagePropertyOrientation: orientation] as CFDictionary)
         try #require(CGImageDestinationFinalize(destination))
         return data as Data
     }

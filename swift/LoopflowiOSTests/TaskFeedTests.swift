@@ -21,6 +21,7 @@ actor HeldServer: ServerCarrier {
     private var receiving: CheckedContinuation<Data?, any Error>?
     private(set) var writes: [String] = []
     private(set) var sessionSteers: [JSONValue] = []
+    private(set) var sessionImageSaves: [JSONValue] = []
     private(set) var terminalOperations: [String] = []
     private(set) var readingHandoffs: [JSONValue] = []
     private(set) var subscriptions: [String] = []
@@ -136,6 +137,10 @@ actor HeldServer: ServerCarrier {
                 .url(forResource: "session_steered", withExtension: "json", subdirectory: "server"))
             let receipt = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
             answer(id, result: try XCTUnwrap(receipt["result"]))
+        case "request" where kind == "session.image.save":
+            sessionImageSaves.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
+            let bytes = try XCTUnwrap(Data(base64Encoded: XCTUnwrap(operation?["content_base64"] as? String)))
+            answer(id, result: ["path": ".lf/scratch/attachments/screenshot-a1b2c3d4.png", "byte_count": bytes.count])
         case "request" where json["request_id"] is String:
             writes.append(try XCTUnwrap(json["request_id"] as? String))
             children.append(operation?["children"] as? String ?? "null")

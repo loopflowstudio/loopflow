@@ -449,10 +449,12 @@ struct SessionChatModelTests {
         })
         var started = received.makeAsyncIterator()
         _ = await started.next()
+        #expect(model.isAttachingImage)
         #expect(!model.canSubmit)
 
         model.resetComposer()
         model.draft = "New draft"
+        #expect(!model.isAttachingImage)
         #expect(model.canSubmit)
         finish.yield(.image(path: ".lf/scratch/attachments/old.png", byteCount: 10))
         finish.finish()

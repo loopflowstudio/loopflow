@@ -7,6 +7,10 @@ import Testing
 /// the Mac app.
 @Suite("DTO Fixtures")
 struct DTOFixtureTests {
+    @Test func sessionImageSavedRoundTripsAndRequiresEveryField() throws {
+        try check(SessionImageSaved.self, [loadFixture("session_image_saved.json")], name: "image saved")
+    }
+
     @Test func sessionLiveTailRoundTripsAndMatchesCanonicalTurn() throws {
         let wire = try loadFixture("session_live_tail.json")
         try check(SessionLiveTail.self, try ["active", "waiting", "inactive"].map { try #require(wire[$0]) },

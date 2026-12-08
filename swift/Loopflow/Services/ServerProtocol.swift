@@ -4,9 +4,9 @@ import Foundation
 /// and requests multiplexed by id. Mirrors `rust/loopflow-execution/src/machine/wire.rs`;
 /// carriers add no Work authority.
 public enum ServerProtocol {
-    /// Combines typed Run stops and usage with Session model switching.
-    public static let revision = 26
-    public static let minRevision = 26
+    /// Adds image uploads to a Session's checkout.
+    public static let revision = 27
+    public static let minRevision = 27
     static func compatibleRevision(_ revision: Int, minimum: Int) throws -> Int {
         let selected = min(Self.revision, revision)
         guard selected >= minRevision, selected >= minimum else {
@@ -232,6 +232,7 @@ public enum ServerOperation: Encodable, Sendable {
     case sessionDraftClaim(session: String, task: String?, seat: ContinuitySeat, machine: String? = nil)
     case sessionReadingHandoff(session: String, task: String?, seat: ContinuitySeat, lastReadKey: TranscriptItemKey, machine: String? = nil)
     case sessionSwitch(session: String, task: String?, machine: String?, agent: String, confirmRestart: Bool)
+    case sessionImageSave(session: String, task: String?, machine: String?, name: String, contentBase64: String)
     /// A ticket for the Session's held terminal, answered `{ticket, terminal_id,
     /// expires_in_ms}`. Naming the Task attaches wherever it runs.
     case sessionAttach(session: String, task: String?, machine: String? = nil)
@@ -290,6 +291,10 @@ public enum ServerOperation: Encodable, Sendable {
         case .sessionSwitch(let session, let task, let machine, let agent, let confirmRestart):
             try TaggedFields("session.switch", [
                 "session": session, "work": task, "machine": machine, "agent": agent, "confirm_restart": confirmRestart,
+            ]).encode(to: encoder, tag: "kind")
+        case .sessionImageSave(let session, let task, let machine, let name, let contentBase64):
+            try TaggedFields("session.image.save", [
+                "session": session, "work": task, "machine": machine, "name": name, "content_base64": contentBase64,
             ]).encode(to: encoder, tag: "kind")
         case .steerPreview(let target, let machine):
             try TaggedFields("steer.preview", ["target": target, "machine": machine]).encode(to: encoder, tag: "kind")

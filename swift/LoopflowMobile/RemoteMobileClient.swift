@@ -85,6 +85,28 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
         observe(.taskGet(directory: "/", issue: issue))
     }
 
+    func observeReady(connecting: @escaping @MainActor @Sendable () -> Void)
+        -> ServerWatch<SubscriptionFrame<[MachineReading<MachineState>]>>
+    {
+        observe(.machinesState(status: [.ready]), as: [MachineReading<MachineState>].self, connecting: connecting)
+    }
+
+    func observeWorkTree() -> ServerWatch<SubscriptionFrame<WorkList>> {
+        observe(.workTree(), as: WorkList.self)
+    }
+
+    private func observe<Body: Decodable & Sendable>(
+        _ read: ServedRead, as body: Body.Type, connecting: @escaping @MainActor @Sendable () -> Void = {}
+    ) -> ServerWatch<SubscriptionFrame<Body>> {
+        ServerLink.subscribe(read, connect: { [self] in
+            await connecting()
+            return try await connection()
+        }, map: { update in
+            guard case .reading(let frame) = update else { return nil }
+            return try frame.decode(SubscriptionFrame<Body>.self)
+        })
+    }
+
     func observe(_ read: ServedRead, connecting: @escaping @MainActor @Sendable () -> Void = {}) -> ServerWatch<RawJSON> {
         ServerLink.subscribe(read, connect: { [self] in
             await connecting()
@@ -303,6 +325,20 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
     /// A Task change under its request ID; a repeat after a lost answer runs nothing.
     public func change(_ change: ServedWrite, requestID: String) async throws -> Revisions? {
         try await connection().write(change, requestID: requestID).revisions
+    }
+
+    public func reply(_ reply: CheckpointReplyRequest, work: WorkId, requestID: String) async throws -> CheckpointReplyResult {
+        let write = ServedWrite.checkpointReply(directory: "/", work: work, reply: reply)
+        let link = try await connection()
+        do {
+            return try await link.write(write, requestID: requestID).result.decode()
+        } catch where ServerLink.lostLink(error) {
+            do {
+                return try await connection().write(write, requestID: requestID).result.decode()
+            } catch where ServerLink.lostLink(error) {
+                throw ServerError(code: "outcome_unknown", message: "The Machine did not confirm your reply", data: .null)
+            }
+        }
     }
 
     private func request(_ operation: ServerOperation) async throws -> RawJSON {

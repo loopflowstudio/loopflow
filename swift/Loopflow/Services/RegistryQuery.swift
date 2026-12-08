@@ -965,13 +965,13 @@ public struct RegistryQuery: Sendable {
     }
 
     /// The live tail, or the earlier page named by an opaque window cursor.
-    public func sessionTranscript(id: String, task: String?, before: String? = nil) async throws -> SessionTranscriptPage {
-        try await serve(.sessionTranscript(id: id, task: task, before: before)).decode(SessionTranscriptPage.self)
+    public func sessionTranscript(id: String, task: String?, before: String? = nil, machine: String? = nil) async throws -> SessionTranscriptPage {
+        try await serve(.sessionTranscript(id: id, task: task, before: before, machine: machine)).decode(SessionTranscriptPage.self)
     }
 
     /// Continue a preview using its opaque more token.
-    public func sessionTranscriptChunk(id: String, task: String?, more: String) async throws -> TranscriptItemChunk {
-        try await serve(.sessionTranscriptChunk(id: id, task: task, more: more)).decode(TranscriptItemChunk.self)
+    public func sessionTranscriptChunk(id: String, task: String?, more: String, machine: String? = nil) async throws -> TranscriptItemChunk {
+        try await serve(.sessionTranscriptChunk(id: id, task: task, more: more, machine: machine)).decode(TranscriptItemChunk.self)
     }
 
     /// Replacement tail pages as `SubscriptionFrame<SessionTranscriptPage>` lines.

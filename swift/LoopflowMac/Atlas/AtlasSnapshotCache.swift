@@ -6,7 +6,7 @@ import Loopflow
 actor AtlasSnapshotCache {
     struct Snapshot: Codable, Equatable {
         var work: WorkList?
-        var machines: [String: AtlasMachine] = [:]
+        var machines: [String: MachineReport] = [:]
     }
 
     static let maxBytes = 8 * 1024 * 1024
@@ -33,11 +33,11 @@ actor AtlasSnapshotCache {
         try update { $0.work = work }
     }
 
-    func saveMachines(_ machines: [String: AtlasMachine]) throws {
+    func saveMachines(_ machines: [String: MachineReport]) throws {
         try update { snapshot in
             snapshot.machines = machines.compactMapValues { machine in
                 guard machine.state != nil else { return nil }
-                return AtlasMachine(label: machine.label, state: machine.state)
+                return MachineReport(label: machine.label, state: machine.state)
             }
         }
     }
@@ -56,60 +56,5 @@ actor AtlasSnapshotCache {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try data.write(to: url, options: .atomic)
         saved = snapshot
-    }
-}
-
-/// The fleet can lose contact with a Machine while we still hold its last reports.
-struct AtlasMachine: Codable, Equatable, Sendable {
-    enum Reach: Equatable, Sendable {
-        case live
-        case cached(at: UnixSeconds?)
-        case unreachable(lastSeenAt: UnixSeconds?, reason: String)
-
-        var isLive: Bool { self == .live }
-
-        func freshness(observedAt: UnixSeconds?) -> String {
-            switch self {
-            case .live: "live"
-            case .cached(let at): (at ?? observedAt).map(atlasAsOf) ?? "awaiting report"
-            case .unreachable(let lastSeenAt, let reason):
-                [(observedAt ?? lastSeenAt).map(atlasAsOf), "unreachable: \(reason)"]
-                    .compactMap { $0 }.joined(separator: " · ")
-            }
-        }
-
-        func cachedAt(observedAt: UnixSeconds) -> UnixSeconds? {
-            switch self {
-            case .live: nil
-            case .cached(let at): at ?? observedAt
-            case .unreachable: observedAt
-            }
-        }
-    }
-
-    let label: String
-    var state: MachineState?
-    var stateReach: Reach = .cached(at: nil)
-
-    private enum CodingKeys: String, CodingKey { case label, state }
-
-    init(_ row: MachineReading<MachineState>, holding state: MachineState?) {
-        label = row.label
-        switch row.reading {
-        case .live(let value):
-            self.state = value
-            stateReach = .live
-        case .cached(let at, let value):
-            self.state = value
-            stateReach = .cached(at: at)
-        case .unreachable(let lastSeenAt, let reason):
-            self.state = state
-            stateReach = .unreachable(lastSeenAt: lastSeenAt, reason: reason)
-        }
-    }
-
-    init(label: String, state: MachineState?) {
-        self.label = label
-        self.state = state
     }
 }

@@ -296,7 +296,7 @@ struct AtlasPlanningFacets: View {
         if !detail.spend.machines.isEmpty {
             AtlasFacet("Spend by Machine") {
                 ForEach(detail.spend.machines, id: \.machineId) { spend in
-                    let source = [spend.machineId, spend.syncedAt.map(atlasAsOf)]
+                    let source = [spend.machineId, spend.syncedAt.map(MachineReport.asOf)]
                         .compactMap { $0 }.joined(separator: " · ")
                     spendLine(source, spend.usage.costUsd)
                 }

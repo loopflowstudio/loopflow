@@ -3359,6 +3359,14 @@ fn execute_command(
                 | TaskCommand::Files { .. }
                 | TaskCommand::Save { .. }),
         }) => run_task_command(cli, &std::env::current_dir()?, cmd),
+        // The reply's Work and checkpoint route it before the continuation
+        // opens the owning checkout, including for clients calling from /.
+        Some(Commands::Task {
+            cmd: cmd @ TaskCommand::Reply(_),
+        }) => {
+            let directory = loopflow_execution::repo::working_directory()?;
+            run_task_command(cli, &directory, cmd)
+        }
         Some(Commands::Task { cmd }) => {
             let directory = loopflow_execution::repo::working_directory()?;
             let repo = selected_task_repository(cli, &directory, cmd.selector())?;

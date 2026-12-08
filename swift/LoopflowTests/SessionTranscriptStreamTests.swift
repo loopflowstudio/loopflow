@@ -7,6 +7,30 @@ import ViewInspector
 
 @MainActor
 struct SessionTranscriptStreamTests {
+    @Test func readyOpensAndPagesTheReportedMachineTranscript() async throws {
+        let peer = TranscriptPeer(continuity: true, liveTail: true, transcriptMachine: "mini")
+        let fixture = try Fixture(peers: [peer])
+        let chats = SessionChats(client: fixture.client, cache: fixture.cache)
+        let stream = chats.preview(for: sessionID, on: "mini")
+        defer { stream.suspend(); peer.close(); fixture.remove() }
+
+        #expect(!stream.showsComposer)
+        stream.resume()
+        try await peer.waitForMessages("subscribe", kind: "session.transcript")
+        try await peer.reading(page(before: "earlier", items: [item(2, "Checkpoint context")]))
+        try await eventually("live transcript", timeout: .seconds(2)) { stream.isLive }
+        await peer.answer("earlier", with: try page(items: [item(1, "Earlier context")]))
+        await stream.loadEarlier()
+        #expect(rows(stream) == ["Earlier context", "Checkpoint context"])
+
+        let operations = await peer.messages.map { $0["operation"] }
+        let reads = operations.filter { $0["kind"] == .string("session.transcript") }
+        #expect(reads.count == 2)
+        #expect(reads.allSatisfy { $0["session"] == .string(sessionID) && $0["machine"] == .string("mini") && $0["work"] == .null })
+        #expect(!operations.contains { $0["kind"] == .string("session.continuity") })
+        #expect(!operations.contains { $0["kind"] == .string("session.live_tail") })
+    }
+
     @Test func modelSwitchUsesTheTaskRouteAndKeepsTheSavedPhoneDraft() async throws {
         let peer = TranscriptPeer()
         let fixture = try Fixture(peers: [peer])
@@ -811,7 +835,7 @@ private struct Fixture {
             })
     }
 
-    func stream() -> SessionTranscriptStream { SessionTranscriptStream(sessionID: sessionID, task: taskID, client: client, cache: cache) }
+    func stream() -> SessionTranscriptStream { SessionTranscriptStream(sessionID: sessionID, route: .work(taskID), client: client, cache: cache) }
     func remove() { try? FileManager.default.removeItem(at: root) }
 }
 
@@ -823,6 +847,7 @@ private actor TranscriptPeer: ServerCarrier {
     private let deliveryRegistration: AsyncStream<Void>?
     private let continuity: Bool
     private let liveTail: Bool
+    private let transcriptMachine: String?
     private var subscriptions: [String: String] = [:]
     private var continuitySubscription: String?
     private(set) var liveTailSubscription: String?
@@ -832,10 +857,12 @@ private actor TranscriptPeer: ServerCarrier {
     private var absent = false
     private var frames = 0
 
-    init(deliveryRegistration: AsyncStream<Void>? = nil, continuity: Bool = false, liveTail: Bool = false) {
+    init(deliveryRegistration: AsyncStream<Void>? = nil, continuity: Bool = false, liveTail: Bool = false,
+         transcriptMachine: String? = nil) {
         self.deliveryRegistration = deliveryRegistration
         self.continuity = continuity
         self.liveTail = liveTail
+        self.transcriptMachine = transcriptMachine
         (responses, replies) = AsyncStream.makeStream()
     }
     nonisolated func close() { replies.finish() }
@@ -887,14 +914,14 @@ private actor TranscriptPeer: ServerCarrier {
                 "claimed_draft_revision": "mac-draft",
                 "draft": ["holder": holder, "char_count": 12, "updated_at": 0, "revision": "phone-draft"]]])
         case (.string("subscribe"), .string("session.transcript")):
-            #expect(op["work"] == .string(taskID))
+            #expect(op["work"] == (transcriptMachine == nil ? .string(taskID) : .null))
             if absent { try refusal(id, "not_found", "Session was not found"); return }
             guard case .string(let session) = op["session"] else { throw RegistryQueryError("Missing Session ID") }
             #expect(op["before"] == .null)
             subscriptions[session] = id
             try response(id, NSNull())
         case (.string("request"), .string("session.transcript")):
-            #expect(op["work"] == .string(taskID))
+            #expect(op["work"] == (transcriptMachine == nil ? .string(taskID) : .null))
             if case .string(let cursor) = op["before"], let page = byCursor[cursor] {
                 try response(id, JSONSerialization.jsonObject(with: JSONEncoder().encode(page)))
             } else {

@@ -83,12 +83,8 @@ func atlasMachineName(_ machine: MachineRef) -> String {
     machine.label ?? machine.id ?? "Unknown Machine"
 }
 
-func atlasAsOf(_ at: UnixSeconds) -> String {
-    "as of " + at.date.formatted(.dateTime.hour().minute())
-}
-
 func atlasEvidence<Value: Sendable>(_ report: AtlasTreeProjection.Report<Value>) -> String {
-    [report.label, report.cachedAt.map(atlasAsOf)].compactMap { $0 }.joined(separator: " · ")
+    [report.label, report.cachedAt.map(MachineReport.asOf)].compactMap { $0 }.joined(separator: " · ")
 }
 
 func atlasFlowName(_ run: Run) -> String {

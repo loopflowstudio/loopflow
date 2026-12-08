@@ -34,7 +34,7 @@ struct AtlasTreeProjection: Sendable {
         let unconfirmedMachines: [MachineRef]
     }
 
-    private let machines: [String: AtlasMachine]
+    private let machines: [String: MachineReport]
     private var sessionStatuses: [SessionAddress: Report<SessionStatus>] = [:]
     var retainedSessions: Set<SessionAddress> { Set(sessionStatuses.keys) }
     private var sessionWork: [SessionAddress: WorkId] = [:]
@@ -48,7 +48,7 @@ struct AtlasTreeProjection: Sendable {
     private(set) var unboundSessions: [Report<SessionStatus>] = []
     private var workspaces: [String: [WorkspaceId: Report<Workspace>]] = [:]
 
-    init(works: [Work], machines: [String: AtlasMachine]) {
+    init(works: [Work], machines: [String: MachineReport]) {
         self.machines = machines
         self.works = Dictionary(works.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var roots: [WorkId] = []

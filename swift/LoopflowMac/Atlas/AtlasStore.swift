@@ -15,8 +15,8 @@ final class AtlasStore {
     private let logger = Logger(subsystem: "studio.loopflow", category: "atlas")
 
     private var workList: WorkList?
-    private(set) var machines: [String: AtlasMachine] = [:]
-    @ObservationIgnored private var fleet: [String: AtlasMachine] = [:]
+    private(set) var machines: [String: MachineReport] = [:]
+    @ObservationIgnored private var fleet: [String: MachineReport] = [:]
     private var confirmedOpen: [WorkId: Set<String>] = [:]
     private var pendingOpen: [WorkId: OpenChange] = [:]
     private var projectionGeneration = 0
@@ -344,9 +344,7 @@ final class AtlasStore {
                 try Task.checkCancellation()
                 fleetError = reading.failure
                 if let rows = reading.current {
-                    let latest = Dictionary(rows.map { row in
-                        (row.machine, AtlasMachine(row, holding: fleet[row.machine]?.state))
-                    }, uniquingKeysWith: { first, _ in first })
+                    let latest = MachineReport.merge(rows, holding: fleet)
                     guard latest != fleet else { continue }
                     fleet = latest
                     await rebuildProjection()
@@ -368,7 +366,7 @@ final class AtlasStore {
         await rebuildProjection()
     }
 
-    private static func openReports(_ machines: [String: AtlasMachine]) -> [WorkId: Set<String>] {
+    private static func openReports(_ machines: [String: MachineReport]) -> [WorkId: Set<String>] {
         var open: [WorkId: Set<String>] = [:]
         for (id, machine) in machines {
             for row in machine.state?.works ?? [] where row.watching {
@@ -378,7 +376,7 @@ final class AtlasStore {
         return open
     }
 
-    private func reconcileOpen(with latest: [String: AtlasMachine]) {
+    private func reconcileOpen(with latest: [String: MachineReport]) {
         let open = Self.openReports(latest)
         defer { confirmedOpen = open }
         guard !pendingOpen.isEmpty else { return }

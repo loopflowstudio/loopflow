@@ -13,7 +13,7 @@ actor AtlasFixtureTransport: AtlasTransport {
     private let localMachine: String
     private var runs: [String: [RunId: Run]]
     private var sessions: [String: [String: Session]]
-    private var readings: [String: AtlasMachine]
+    private var readings: [String: MachineReport]
     private var stateReadings: [String: MachineReadingValue<MachineState>] = [:]
     private var feeds: [UUID: AsyncThrowingStream<Reading<[MachineReading<MachineState>]>, any Error>.Continuation] = [:]
     private var openWrite: (@Sendable (WorkId, Bool, String) async throws -> WorkExecution)?

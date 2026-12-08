@@ -899,11 +899,20 @@ connection errors from ended rentals.
 
 ## Loopflow for iPhone
 
-Loopflow for iPhone opens on **Working**. Switch to **Ready for you** to filter
-the Task list. That filter is separate from the Flow-driven checkpoint inbox.
-For checkpoints addressed to you across registered Machines, use
-`lf machine ready`. The Atlas Work tree and native checkpoint inbox are still
-planned for iPhone.
+Loopflow for iPhone opens on **Working**. The **Show** menu there still offers
+**Ready for you** to filter the Task list.
+
+Tap **Ready** beside **Working** for checkpoints addressed to you and blocked
+PR landings across the paired Machine and its registered peers. Tap a row to
+read the question, answer it, or open a reported Session's transcript in Chat.
+Your reply shows as **Sending** immediately. If another device answered first,
+you see its winning answer. A refused reply restores the draft and shows the
+Machine's message.
+
+If a Machine goes offline, Ready keeps its last report with an **as of** time
+and enables replies when it receives a live report again. The Session
+transcript in Ready is read-only. Open a Task in Working to use the composer
+or its checkout.
 
 Open a Task on your iPhone or iPad over Tailscale. A Task with a conversation
 opens in **Chat**. Until it has one, it opens in **Changes**. Reading, steering,

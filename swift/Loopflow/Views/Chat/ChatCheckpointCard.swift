@@ -34,10 +34,14 @@ struct ChatCheckpointCard: View {
             } else if model.checkpointSending {
                 Text("Sending answer…").font(Typography.meta).foregroundStyle(palette.textSecondary)
             } else {
+                #if os(iOS)
+                VStack(alignment: .leading, spacing: Spacing.xs) { options }
+                #else
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: Spacing.xs) { options }.fixedSize(horizontal: true, vertical: false)
                     VStack(alignment: .leading, spacing: Spacing.xs) { options }
                 }
+                #endif
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -56,6 +60,14 @@ struct ChatCheckpointCard: View {
                 Task { await model.answerCheckpoint(checkpoint, option: option, connected: connected, using: reply) }
             }
             .buttonStyle(LoopflowButtonStyle())
+            #if os(iOS)
+            .frame(maxWidth: .infinity, minHeight: HitTarget.touch, alignment: .leading)
+            #else
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(palette.borderStrong).frame(height: Mark.keycapBase)
+                    .allowsHitTesting(false)
+            }
+            #endif
             if shortcuts, let key {
                 button.keyboardShortcut(key, modifiers: [])
             } else {

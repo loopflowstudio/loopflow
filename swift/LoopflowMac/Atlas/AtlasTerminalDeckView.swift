@@ -392,7 +392,9 @@ private struct AtlasSessionPane: View {
         let visibility: SessionTranscriptStore.Presentation = !windowVisible ? .covered : showsTerminal ? .terminal : .chat
         VStack(spacing: 0) {
             AtlasTerminalStrip(presence: presentation.status.value, viewers: presentation.reading?.viewers,
-                machine: remote ? store.machineName(address.machine) : nil, layout: $layout,
+                machine: remote ? store.machineName(address.machine) : nil,
+                crumb: repository.flatMap { store.projection.work($0) }.map { $0.shortName ?? $0.title },
+                key: work.flatMap { store.projection.work($0)?.shortName }, layout: $layout,
                 mode: presentation.canOpenTerminal ? presentation.mode : nil,
                 model: transcript?.model, modeShortcut: focused,
                 switchMode: switchMode) { viewer in
@@ -762,6 +764,8 @@ struct AtlasTerminalStrip: View {
     let presence: SessionStatus
     let viewers: Viewers?
     let machine: String?
+    var crumb: String? = nil
+    var key: String? = nil
     @Binding var layout: AtlasPageLayout
     var mode: SessionChatStateStore.Mode? = nil
     var model: SessionChatModel? = nil
@@ -773,8 +777,15 @@ struct AtlasTerminalStrip: View {
 
     var body: some View {
         HStack(spacing: Spacing.sm) {
+            if let crumb {
+                Text(verbatim: crumb + " /").lineLimit(1).foregroundStyle(palette.textSecondary)
+            }
+            if let key {
+                Text(verbatim: key).font(Typography.metaMono).lineLimit(1)
+            }
             Text(presence.title).scaledPaneTitle()
                 .lineLimit(1)
+                .foregroundStyle(palette.textSecondary)
                 .layoutPriority(1)
                 .help(presence.title)
             if let machine {
@@ -824,7 +835,8 @@ struct AtlasTerminalStrip: View {
         }
         .font(Typography.meta)
         .frame(height: density.stripHeight)
-        .padding(.horizontal, PaneGeometry.inset)
+        .padding(.leading, density.columnInset + density.textInset)
+        .padding(.trailing, PaneGeometry.inset)
         .contentShape(Rectangle())
     }
 

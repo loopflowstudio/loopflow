@@ -255,12 +255,12 @@ struct ChatComposerCard<Input: View>: View {
                 .padding(.horizontal, density.textInset)
             HStack(spacing: Spacing.xs) {
                 insertMenu
-                modelSwitcher
                 Spacer(minLength: 0)
                 feedback
                     .font(Typography.meta)
                     .foregroundStyle(palette.textSecondary)
                     .multilineTextAlignment(.trailing)
+                modelSwitcher
                 if let delivery { deliveryPicker(delivery) }
                 Button(action: submit) {
                     if title == "Hold" { Text("Hold").padding(.horizontal, Spacing.xs) }
@@ -377,6 +377,12 @@ struct ChatComposerCard<Input: View>: View {
                 .background(enabled ? (configuration.isPressed ? palette.accentPressed : palette.accent)
                             : .clear, in: shape)
                 .overlay { if !enabled { shape.strokeBorder(palette.borderStrong) } }
+                .overlay(alignment: .bottom) {
+                    if enabled {
+                        Rectangle().fill(palette.accentPressed).frame(height: Mark.keycapBase)
+                            .clipShape(shape)
+                    }
+                }
                 .keyboardFocusRing(focused, cornerRadius: CornerRadius.control)
                 .frame(minWidth: target, minHeight: target)
                 .contentShape(Rectangle())

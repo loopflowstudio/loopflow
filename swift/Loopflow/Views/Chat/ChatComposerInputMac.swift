@@ -1,6 +1,7 @@
 #if os(macOS)
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 extension SessionChatModel {
     public static func isComposerResponder(_ responder: NSResponder?) -> Bool {
@@ -34,6 +35,7 @@ struct ChatComposerControls: View {
             } feedback: {
                 feedback
             }
+            .onDrop(of: [.fileURL, .image], isTargeted: nil, perform: dropImages)
         }
     }
 
@@ -41,6 +43,8 @@ struct ChatComposerControls: View {
     private var feedback: some View {
         if model.isRunningShell {
             Text("Running command…")
+        } else if let imageError = model.imageError {
+            Text(verbatim: imageError).foregroundStyle(palette.failure)
         } else if model.shellCommand != nil {
             if actions.runShell == nil {
                 Text(verbatim: actions.shellUnavailable)
@@ -63,7 +67,12 @@ struct ChatComposerControls: View {
 
     private var editor: some View {
         ChatComposerInputMac(text: $model.draft, focusRequest: model.composeFocus, selectionChanged: updateSelection,
-                             handleKey: handleKey, attachPaste: { model.composerDraft.attachPaste($0) })
+                             handleKey: handleKey, attachPaste: { model.composerDraft.attachPaste($0) },
+                             attachImages: { images in
+                                 model.attachImages(using: actions.attachImage) {
+                                     images.map { image in { image } }
+                                 }
+                             })
             .overlay(alignment: .topLeading) {
                 if model.draft.isEmpty {
                     Text(model.isBusy ? "Steer …" : "Message …")
@@ -107,6 +116,42 @@ struct ChatComposerControls: View {
         }
         let delivery = alternate ? busySendMode.alternate : busySendMode
         Task { await model.submit(delivery: delivery, using: actions.steer) }
+    }
+
+    private func dropImages(_ providers: [NSItemProvider]) -> Bool {
+        guard !providers.isEmpty else { return false }
+        model.attachImages(using: actions.attachImage) {
+            // Request each provider while the drop is active, then consume
+            // the results in the original order.
+            providers.compactMap { provider in
+                guard let type = provider.registeredContentTypes.first(where: { $0 == .fileURL })
+                    ?? provider.registeredContentTypes.first(where: { $0.conforms(to: .image) }) else { return nil }
+                let (stream, result) = AsyncThrowingStream.makeStream(of: ChatImagePayload.self)
+                _ = provider.loadDataRepresentation(for: type) { data, error in
+                    do {
+                        if let error { throw error }
+                        guard let data else { throw ChatImageAttachment.Failure.invalidImage }
+                        if type == .fileURL {
+                            guard let url = URL(dataRepresentation: data, relativeTo: nil), url.isFileURL else {
+                                throw ChatImageAttachment.Failure.invalidImage
+                            }
+                            result.yield(.file(url))
+                        } else {
+                            result.yield(.data(data, name: "image"))
+                        }
+                        result.finish()
+                    } catch {
+                        result.finish(throwing: error)
+                    }
+                }
+                return {
+                    var iterator = stream.makeAsyncIterator()
+                    guard let payload = try await iterator.next() else { throw ChatImageAttachment.Failure.invalidImage }
+                    return payload
+                }
+            }
+        }
+        return true
     }
 
     private var trigger: ChatCompletionTrigger? {
@@ -241,6 +286,7 @@ struct ChatComposerInputMac: NSViewRepresentable {
     let selectionChanged: (Selection) -> Void
     let handleKey: (Key, Editor) -> Bool
     let attachPaste: (String) -> Bool
+    let attachImages: ([ChatImagePayload]) -> Void
     @Environment(\.palette) private var palette
     @Environment(\.isEnabled) private var enabled
 
@@ -255,7 +301,9 @@ struct ChatComposerInputMac: NSViewRepresentable {
         let editor = Editor()
         editor.delegate = context.coordinator
         editor.drawsBackground = false
-        editor.isRichText = false
+        editor.isRichText = true
+        editor.importsGraphics = false
+        editor.registerForDraggedTypes(Editor.imageTypes + [.fileURL])
         editor.isAutomaticQuoteSubstitutionEnabled = false
         editor.isAutomaticDashSubstitutionEnabled = false
         editor.isAutomaticTextReplacementEnabled = false
@@ -278,19 +326,22 @@ struct ChatComposerInputMac: NSViewRepresentable {
         coordinator.input = self
         editor.isEditable = enabled
         editor.isSelectable = enabled
-        let font = NSFont(name: Typography.sansFace, size: Typography.textSize)
-            ?? .systemFont(ofSize: Typography.textSize)
-        if editor.font != font { editor.font = font }
         let ink = NSColor(palette.text)
-        if editor.textColor != ink { editor.textColor = ink }
+        let muted = NSColor(palette.textSecondary)
+        let appearanceChanged = editor.ink != ink || editor.mutedInk != muted
+        editor.ink = ink
+        editor.mutedInk = muted
         editor.insertionPointColor = ink
 
-        if editor.string != text {
+        if !editor.hasMarkedText(), !editor.string.utf16.elementsEqual(text.utf16) {
             coordinator.updating = true
             editor.string = text
             editor.setSelectedRange(NSRange(location: text.utf16.count, length: 0))
             coordinator.updating = false
+            editor.restyle(force: true)
             coordinator.focusChanged(editor)
+        } else if appearanceChanged {
+            editor.restyle(force: true)
         }
         if coordinator.lastFocusRequest != focusRequest {
             coordinator.lastFocusRequest = focusRequest
@@ -303,13 +354,13 @@ struct ChatComposerInputMac: NSViewRepresentable {
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView scroll: NSScrollView, context: Context) -> CGSize? {
         guard let width = proposal.width, width > 0, let editor = scroll.documentView as? Editor,
-              let layout = editor.layoutManager, let container = editor.textContainer, let font = editor.font else {
+              let layout = editor.layoutManager, let container = editor.textContainer else {
             return nil
         }
         let inset = editor.textContainerInset
         container.containerSize.width = max(1, width - 2 * inset.width)
         layout.ensureLayout(for: container)
-        let line = layout.defaultLineHeight(for: font)
+        let line = layout.defaultLineHeight(for: editor.baseFont)
         let bottom = max(layout.usedRect(for: container).maxY, layout.extraLineFragmentRect.maxY)
         let height = ceil(min(bottom, line * 5) + 2 * inset.height)
         return CGSize(width: width, height: max(InterfaceDensity.composerWritingHeight, height))
@@ -329,11 +380,13 @@ struct ChatComposerInputMac: NSViewRepresentable {
         func textDidChange(_ notification: Notification) {
             guard !updating, let editor = notification.object as? Editor else { return }
             input.text = editor.string
+            editor.restyle()
             reportSelection(editor)
         }
 
         func textViewDidChangeSelection(_ notification: Notification) {
             guard !updating, let editor = notification.object as? Editor else { return }
+            editor.restyle()
             reportSelection(editor)
         }
 
@@ -341,6 +394,7 @@ struct ChatComposerInputMac: NSViewRepresentable {
             // A host can move focus during its own SwiftUI update.
             Task { @MainActor [weak self, weak editor] in
                 guard let self, let editor else { return }
+                editor.restyle()
                 reportSelection(editor)
             }
         }
@@ -352,6 +406,42 @@ struct ChatComposerInputMac: NSViewRepresentable {
 
     final class Editor: NSTextView {
         private var coordinator: Coordinator? { delegate as? Coordinator }
+        let baseFont = NSFont(name: Typography.sansFace, size: Typography.textSize)
+            ?? .systemFont(ofSize: Typography.textSize)
+        private let strongFont = NSFont(name: Typography.sansStrongFace, size: Typography.textSize)
+            ?? .systemFont(ofSize: Typography.textSize, weight: .semibold)
+        private let codeFont = NSFont(name: Typography.monoFace, size: Typography.textSize)
+            ?? .monospacedSystemFont(ofSize: Typography.textSize, weight: .regular)
+        var ink = NSColor.labelColor
+        var mutedInk = NSColor.secondaryLabelColor
+
+        private var stylingPlain = false
+
+        func restyle(force: Bool = false) {
+            guard !hasMarkedText(), let textStorage else { return }
+            let plain = textStorage.length > ChatComposerMarkdown.stylingLimit
+            if plain && stylingPlain && !force { return }
+            stylingPlain = plain
+            let base: [NSAttributedString.Key: Any] = [.font: baseFont, .foregroundColor: ink]
+            let selection = window?.firstResponder === self ? selectedRange() : nil
+            let spans = plain ? [] : ChatComposerMarkdown.styleSpans(in: string, selection: selection)
+            let undo = undoManager
+            undo?.disableUndoRegistration()
+            defer { undo?.enableUndoRegistration() }
+            textStorage.beginEditing()
+            textStorage.addAttributes(base, range: NSRange(location: 0, length: textStorage.length))
+            for span in spans {
+                let (key, value): (NSAttributedString.Key, Any) = switch span.style {
+                case .marker, .quote: (.foregroundColor, mutedInk)
+                case .strong: (.font, strongFont)
+                case .emphasis: (.font, NSFontManager.shared.convert(baseFont, toHaveTrait: .italicFontMask))
+                case .code: (.font, codeFont)
+                }
+                textStorage.addAttribute(key, value: value, range: span.range)
+            }
+            textStorage.endEditing()
+            typingAttributes = base
+        }
 
         override func becomeFirstResponder() -> Bool {
             let accepted = super.becomeFirstResponder()
@@ -369,7 +459,7 @@ struct ChatComposerInputMac: NSViewRepresentable {
             guard isEditable, !hasMarkedText() else { super.keyDown(with: event); return }
             let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
             if modifiers == .shift && (event.keyCode == 36 || event.keyCode == 76) {
-                insertNewline(nil)
+                continueNewline()
                 return
             }
             if modifiers == .option && (event.keyCode == 36 || event.keyCode == 76),
@@ -400,16 +490,82 @@ struct ChatComposerInputMac: NSViewRepresentable {
             return super.performKeyEquivalent(with: event)
         }
 
+        func continueNewline() {
+            let edit = ChatComposerMarkdown.continueNewline(in: string, selection: selectedRange())
+            insertText(edit.replacement, replacementRange: edit.range)
+            setSelectedRange(NSRange(location: edit.caret, length: 0))
+            scrollRangeToVisible(selectedRange())
+        }
+
+        static let imageTypes: [NSPasteboard.PasteboardType] = [
+            .png, .init(UTType.jpeg.identifier), .init(UTType.heic.identifier),
+            .init(UTType.heif.identifier), .tiff
+        ]
+
+        override var readablePasteboardTypes: [NSPasteboard.PasteboardType] {
+            [.string, .rtf, .fileURL] + Self.imageTypes
+        }
+
         override func paste(_ sender: Any?) {
-            if !paste(from: .general, raw: false) { super.paste(sender) }
+            paste(from: .general, raw: false)
+        }
+
+        override func readSelection(from pasteboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
+            guard type == .rtf else { return super.readSelection(from: pasteboard, type: type) }
+            return paste(from: pasteboard, raw: false)
         }
 
         @discardableResult
         func paste(from pasteboard: NSPasteboard, raw: Bool) -> Bool {
-            guard isEditable, let string = pasteboard.string(forType: .string) else { return false }
+            guard isEditable else { return false }
+            if !raw, receiveImages(from: pasteboard) { return true }
+            let plain = pasteboard.string(forType: .string)
+                ?? pasteboard.data(forType: .rtf).flatMap { NSAttributedString(rtf: $0, documentAttributes: nil)?.string }
+            guard let string = plain else { return false }
             if raw || coordinator?.input.attachPaste(string) != true {
                 insertText(string, replacementRange: selectedRange())
             }
+            return true
+        }
+
+        override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+            if isEditable, sender.draggingPasteboard.pasteboardItems?.contains(where: Self.offersImage) == true {
+                return .copy
+            }
+            return super.draggingEntered(sender)
+        }
+
+        override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+            if isEditable, sender.draggingPasteboard.pasteboardItems?.contains(where: Self.offersImage) == true {
+                return .copy
+            }
+            return super.draggingUpdated(sender)
+        }
+
+        override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+            if isEditable, receiveImages(from: sender.draggingPasteboard) { return true }
+            return super.performDragOperation(sender)
+        }
+
+        private static func imageFile(_ item: NSPasteboardItem) -> URL? {
+            guard let value = item.string(forType: .fileURL), let url = URL(string: value), url.isFileURL,
+                  UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true else { return nil }
+            return url
+        }
+
+        private static func offersImage(_ item: NSPasteboardItem) -> Bool {
+            item.availableType(from: imageTypes) != nil || imageFile(item) != nil
+        }
+
+        private func receiveImages(from pasteboard: NSPasteboard) -> Bool {
+            guard let attach = coordinator?.input.attachImages else { return false }
+            let images: [ChatImagePayload] = (pasteboard.pasteboardItems ?? []).compactMap { item in
+                if let url = Self.imageFile(item) { return .file(url) }
+                guard let type = item.availableType(from: Self.imageTypes), let data = item.data(forType: type) else { return nil }
+                return .data(data, name: "image")
+            }
+            guard !images.isEmpty else { return false }
+            attach(images)
             return true
         }
     }

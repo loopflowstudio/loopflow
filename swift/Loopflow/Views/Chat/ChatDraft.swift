@@ -38,6 +38,7 @@ public enum ChatAttachment: Equatable, Sendable {
     case shell(command: String, output: String, exitCode: Int32, truncated: Bool)
     case quote(text: String, source: ChatItemKey)
     case paste(String)
+    case image(name: String, path: String, byteCount: Int)
 
     var wire: String {
         switch self {
@@ -51,6 +52,8 @@ public enum ChatAttachment: Equatable, Sendable {
             return normalized.components(separatedBy: "\n").map { "> " + $0 }.joined(separator: "\n")
         case .paste(let text):
             return Self.fenced(text)
+        case .image(_, let path, _):
+            return path
         }
     }
 

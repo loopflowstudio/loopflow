@@ -1143,19 +1143,37 @@ struct SessionPaneView: View {
             .flatMap { $0.split(separator: "-").first }.map { Set([String($0)]) } ?? []
         let referencePlace = item?.record.workspace?.identity ?? pane.content.location ?? checkout
         let directory = localChatDirectory(checkout)
+        // The Session or Work owner can change while this draft is open.
+        func currentLocalDirectory() -> String? {
+            let record = sessions.sessions.first(where: { $0.id == key.sessionId })?.record
+            guard hostSession?.isHeadless == true || record != nil else { return nil }
+            return localChatDirectory(chatCheckout(hostSession?.isHeadless == true ? nil : record,
+                                                    task: taskId.flatMap(context.task)))
+        }
+
+        let attachImage: SessionChatActions.AttachImage?
         let runShell: SessionChatActions.RunShell?
         if let directory {
+            attachImage = { payload in
+                guard currentLocalDirectory() == directory else {
+                    throw RegistryQueryError("Image paste needs a local checkout.")
+                }
+                let attachment = try await ChatImageAttachment.save(payload, in: directory)
+                guard currentLocalDirectory() == directory else {
+                    throw RegistryQueryError("The Session’s local checkout changed while saving the image.")
+                }
+                return attachment
+            }
             runShell = { command in
-                // The Session or Work owner can change while this draft is open.
-                let record = sessions.sessions.first(where: { $0.id == key.sessionId })?.record
-                guard (hostSession?.isHeadless == true || record != nil),
-                      localChatDirectory(chatCheckout(hostSession?.isHeadless == true ? nil : record,
-                                                     task: taskId.flatMap(context.task))) == directory else {
+                guard currentLocalDirectory() == directory else {
                     throw RegistryQueryError("The Session’s local checkout changed. Use the Shell tab (⌃`).")
                 }
                 return try await ChatShellRunner.run(command, directory: directory)
             }
-        } else { runShell = nil }
+        } else {
+            attachImage = nil
+            runShell = nil
+        }
         return VStack(spacing: 0) {
             if let failure = transcript.pagingFailure {
                 FailureLine("Could not load more transcript.", machine: failure).padding(Spacing.sm)
@@ -1186,6 +1204,7 @@ struct SessionPaneView: View {
                     }
                 },
                 completionCheckout: checkout,
+                attachImage: attachImage,
                 runShell: runShell,
                 shellUnavailable: chatShellUnavailable(checkout, task: task),
                 modelSwitcher: switcher

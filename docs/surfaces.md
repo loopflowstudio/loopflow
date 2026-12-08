@@ -359,10 +359,10 @@ Each completed reference stays editable at the caret and travels as typed.
 - **Paste and attach images.** Text larger than 32 KiB becomes a removable
   attachment held in memory (**⌘⇧V** inserts it inline). In a local checkout on
   Mac, pasting a screenshot or dropping a PNG, JPEG, TIFF, or HEIC image (up to
-  25 MiB) onto the composer saves it under `.lf/scratch/attachments/`
-  (converting TIFF to PNG and HEIC to JPEG) and adds a removable image chip with
-  its filename and size—for example, pasting a screenshot adds a
-  `screenshot-a1b2c3d4.png` chip whose path travels with your message so every
+  25 MiB and 64 megapixels) onto the composer saves it under
+  `.lf/scratch/attachments/` (converting TIFF to PNG and HEIC to JPEG) and adds a
+  removable image chip with its filename and size. Pasting a screenshot can add
+  an `image-a1b2c3d4.png` chip whose path travels with your message so every
   harness reads it directly. Remote checkouts show
   `Image paste needs a local checkout.` instead, and iPhone does not accept
   image paste yet. When you send, attachments precede your text in order, with

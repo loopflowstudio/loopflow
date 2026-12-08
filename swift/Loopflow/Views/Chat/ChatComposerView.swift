@@ -334,6 +334,11 @@ private struct ChatAttachmentChip: View {
                 }
             case .paste(let text):
                 Text("Paste · \(text.utf8.count.formatted()) bytes").monospacedDigit()
+            case let .image(name, _, byteCount):
+                Image(systemName: "photo").accessibilityHidden(true)
+                Text(verbatim: name).truncationMode(.middle)
+                Text(ByteCountFormatter.string(fromByteCount: Int64(byteCount), countStyle: .file))
+                    .monospacedDigit().fixedSize()
             }
             Button(action: remove) {
                 Image(systemName: "xmark").accessibilityHidden(true)

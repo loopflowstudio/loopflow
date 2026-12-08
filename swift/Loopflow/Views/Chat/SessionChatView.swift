@@ -18,6 +18,7 @@ public struct SessionChatCommand: Identifiable {
 @MainActor
 public struct SessionChatActions {
     public typealias Complete = @MainActor (ChatCompletionTrigger) async -> ChatCompletions
+    public typealias AttachImage = @MainActor (ChatImagePayload) async throws -> ChatAttachment
     public typealias RunShell = @MainActor (String) async throws -> ChatAttachment
 
     public typealias ModelSwitcher = (machine: String, load: HarnessCatalogStore.Load, switchAgent: SessionChatModel.SwitchModel)
@@ -31,6 +32,7 @@ public struct SessionChatActions {
     let commands: () -> [SessionChatCommand]
     let completions: Complete?
     let completionCheckout: WorkspaceIdentity?
+    let attachImage: AttachImage?
     let runShell: RunShell?
     let shellUnavailable: String
     let modelSwitcher: ModelSwitcher?
@@ -45,6 +47,7 @@ public struct SessionChatActions {
         commands: @escaping () -> [SessionChatCommand] = { [] },
         completions: Complete? = nil,
         completionCheckout: WorkspaceIdentity? = nil,
+        attachImage: AttachImage? = nil,
         runShell: RunShell? = nil,
         shellUnavailable: String = "Local checkout unavailable. Use the Shell tab (⌃`).",
         modelSwitcher: ModelSwitcher? = nil
@@ -58,6 +61,7 @@ public struct SessionChatActions {
         self.commands = commands
         self.completions = completions
         self.completionCheckout = completionCheckout
+        self.attachImage = attachImage
         self.runShell = runShell
         self.shellUnavailable = shellUnavailable
         self.modelSwitcher = modelSwitcher

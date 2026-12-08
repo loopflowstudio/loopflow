@@ -1,5 +1,5 @@
 import Foundation
-import Loopflow
+@testable import Loopflow
 import SwiftUI
 import UIKit
 import ViewInspector
@@ -82,6 +82,48 @@ final class SessionChatTests: XCTestCase {
         try workspace.inspect().find(button: "Cancel").tap()
         XCTAssertEqual(stream.model.draft, "Hold until live")
         XCTAssertTrue(stream.model.submissions.isEmpty)
+    }
+
+    func testNativeComposerContinuesMarkdownAndLeavesImagePasteUnavailable() throws {
+        let model = SessionChatModel()
+        var sends = 0
+        let input = ChatComposerInputIOS(
+            text: Binding(get: { model.draft }, set: { model.draft = $0 }),
+            focusRequest: model.composeFocus, canRecall: true, focusChanged: { _, _ in },
+            send: { sends += 1 }, recall: { model.draft = "Recalled prompt"; return true },
+            escape: { $0.resignFirstResponder() }
+        )
+        let controller = UIHostingController(rootView: input)
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        window.rootViewController = controller
+        window.isHidden = false
+        defer { window.isHidden = true }
+        controller.view.layoutIfNeeded()
+        func findEditor(in view: UIView) -> ChatComposerInputIOS.Editor? {
+            (view as? ChatComposerInputIOS.Editor) ?? view.subviews.lazy.compactMap { findEditor(in: $0) }.first
+        }
+        let editor = try XCTUnwrap(findEditor(in: controller.view))
+        let recall = try XCTUnwrap(editor.keyCommands?.first { $0.input == UIKeyCommand.inputUpArrow })
+        editor.perform(recall.action)
+        XCTAssertEqual(model.draft, "Recalled prompt")
+        let send = try XCTUnwrap(editor.keyCommands?.first { $0.modifierFlags == .command && $0.input == "\r" })
+        editor.perform(send.action)
+        XCTAssertEqual(sends, 1)
+
+        editor.insertText("- **turtle**")
+        editor.insertText("\n")
+        XCTAssertEqual(model.draft, "- **turtle**\n- ")
+        XCTAssertEqual(editor.textStorage.attribute(.foregroundColor, at: 2, effectiveRange: nil) as? UIColor, editor.mutedInk)
+        editor.insertText("\n")
+        XCTAssertEqual(model.draft, "- **turtle**\n")
+
+        let clipboard = UIPasteboard.general
+        let previous = clipboard.items
+        defer { clipboard.items = previous }
+        clipboard.image = UIGraphicsImageRenderer(size: CGSize(width: 10, height: 10)).image { _ in }
+        XCTAssertFalse(editor.canPerformAction(#selector(UIResponderStandardEditActions.paste(_:)), withSender: nil))
+        editor.paste(nil)
+        XCTAssertEqual(model.draft, "- **turtle**\n")
     }
 
     func testGestureGateSeesTranscriptSelectionButNotAComposerSelection() {

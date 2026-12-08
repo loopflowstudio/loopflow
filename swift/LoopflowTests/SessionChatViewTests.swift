@@ -1092,6 +1092,84 @@ struct SessionChatViewTests {
         }
     }
 
+    @Test func nativeComposerContinuesMarkdownAndRevealsMarkersWhileEditing() async throws {
+        let model = SessionChatModel()
+        let window = host(SessionChatView(model: model, actions: actions()).environment(\.palette, .light))
+        defer { window.contentView = nil }
+        let editor = try #require(descendants(window.contentView, ChatComposerInputMac.Editor.self).first)
+        try #require(window.makeFirstResponder(editor))
+        editor.insertText("- **turtle**", replacementRange: editor.selectedRange())
+        editor.keyDown(with: try terminalKeyEvent("\r", 36, .shift))
+        #expect(model.draft == "- **turtle**\n- ")
+        let storage = try #require(editor.textStorage)
+        #expect(storage.attribute(.foregroundColor, at: 2, effectiveRange: nil) as? NSColor == editor.mutedInk)
+        editor.setSelectedRange(NSRange(location: 5, length: 0))
+        #expect(storage.attribute(.foregroundColor, at: 2, effectiveRange: nil) as? NSColor == editor.ink)
+        #expect(storage.attribute(.font, at: 5, effectiveRange: nil) as? NSFont != editor.baseFont)
+        editor.setSelectedRange(NSRange(location: storage.length, length: 0))
+        editor.keyDown(with: try terminalKeyEvent("\r", 36, .shift))
+        #expect(model.draft == "- **turtle**\n")
+    }
+
+    @Test func pastingAnImageAddsAnExistingChipAndSendsTheCheckoutPath() async throws {
+        let model = SessionChatModel()
+        model.apply(.available(ChatTranscript(source: .read)))
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let data = try ChatCraftTests.imageData(.tiff)
+        var sent: String?
+        let chat = SessionChatView(model: model, actions: actions(steer: { body, _, _ in
+            sent = body
+            return ChatSteerReceipt(steerID: "image", sentence: "Saved")
+        }, attachImage: { payload in
+            try await ChatImageAttachment.save(payload, in: directory.path)
+        }))
+        let window = host(chat)
+        defer { window.contentView = nil }
+        let editor = try #require(descendants(window.contentView, ChatComposerInputMac.Editor.self).first)
+        try #require(window.makeFirstResponder(editor))
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        board.declareTypes([.tiff], owner: nil)
+        #expect(board.setData(data, forType: .tiff))
+        #expect(editor.paste(from: board, raw: false))
+        try await settle(window, "attached screenshot") { model.composerDraft.attachments.count == 1 }
+        let attachment = try #require(model.composerDraft.attachments.first)
+        guard case let .image(name, path, _) = attachment else {
+            Issue.record("Expected an image attachment")
+            return
+        }
+        #expect(name.hasSuffix(".png"))
+        #expect(FileManager.default.fileExists(atPath: directory.appendingPathComponent(path).path))
+        try await settle(window, "ready to send the image") {
+            (try? chat.inspect().submitButton("Send").isDisabled()) == false
+        }
+        editor.keyDown(with: try terminalKeyEvent("\r", 36))
+        try await settle(window, "sent the screenshot path") { sent == path }
+    }
+
+    @Test func nativePasteStripsRichTextBeforeApplyingComposerStyles() throws {
+        let model = SessionChatModel()
+        let window = host(SessionChatView(model: model, actions: actions()))
+        defer { window.contentView = nil }
+        let editor = try #require(descendants(window.contentView, ChatComposerInputMac.Editor.self).first)
+        try #require(window.makeFirstResponder(editor))
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let styled = NSAttributedString(string: "Plain after pasting", attributes: [
+            .foregroundColor: NSColor.red, .font: NSFont.boldSystemFont(ofSize: 30)
+        ])
+        let data = try styled.data(from: NSRange(location: 0, length: styled.length),
+                                   documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf])
+        board.declareTypes([.rtf], owner: nil)
+        #expect(board.setData(data, forType: .rtf))
+        #expect(editor.paste(from: board, raw: false))
+        #expect(model.draft == styled.string)
+        #expect(editor.textStorage?.attribute(.font, at: 0, effectiveRange: nil) as? NSFont == editor.baseFont)
+        #expect(editor.textStorage?.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == editor.ink)
+    }
+
     @Test func nativePasteAttachesLargeTextUnlessRawWasRequested() throws {
         let model = SessionChatModel()
         let window = host(SessionChatView(model: model, actions: actions()))
@@ -1246,12 +1324,13 @@ struct SessionChatViewTests {
             throw CancellationError()
         },
         completions: SessionChatActions.Complete? = nil,
+        attachImage: SessionChatActions.AttachImage? = nil,
         runShell: SessionChatActions.RunShell? = nil
     ) -> SessionChatActions {
         SessionChatActions(steer: steer,
                            loadEarlier: loadEarlier, loadMore: loadMore, retry: retry,
                            openTerminal: openTerminal, openReference: openReference,
-                           completions: completions, runShell: runShell)
+                           completions: completions, attachImage: attachImage, runShell: runShell)
     }
 }
 

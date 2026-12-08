@@ -417,6 +417,50 @@ struct SessionChatModelTests {
         #expect(model.draft.isEmpty)
     }
 
+    @Test func recallsAJustSentDraftBeforeTheProviderTranscriptFlushes() async {
+        let model = SessionChatModel()
+        let earlier = item(1, .request(from: .person, body: ChatText("Earlier")))
+        model.apply(.available(transcript([turn([earlier])])))
+        let sent = ChatDraft(text: "  Keep the attachment", attachments: [.image(
+            name: "capture.png", path: ".lf/scratch/attachments/capture.png", byteCount: 12
+        )])
+        model.composerDraft = sent
+        await model.submit { body, _, _ in
+            #expect(body == sent.wire)
+            return ChatSteerReceipt(steerID: "one", sentence: "Saved")
+        }
+        #expect(model.recallLastPrompt())
+        #expect(model.composerDraft == sent)
+        #expect(!model.recallLastPrompt())
+    }
+
+    @Test func imageImportBlocksSendAndDoesNotRestoreAnImageAfterReset() async {
+        let model = SessionChatModel()
+        model.apply(.available(ChatTranscript(source: .read)))
+        model.draft = "With an image"
+        let (received, receive) = AsyncStream<Void>.makeStream()
+        let (results, finish) = AsyncStream<ChatAttachment>.makeStream()
+        let (returned, returnedImage) = AsyncStream<Void>.makeStream()
+        model.attachImages(using: { _ in
+            receive.yield(())
+            defer { returnedImage.yield(()) }
+            for await attachment in results { return attachment }
+            throw CancellationError()
+        }, load: { [{ .data(Data(), name: "image") }] })
+        var started = received.makeAsyncIterator()
+        _ = await started.next()
+        #expect(!model.canSubmit)
+
+        model.resetComposer()
+        model.draft = "New draft"
+        #expect(model.canSubmit)
+        finish.yield(.image(name: "old.png", path: ".lf/scratch/attachments/old.png", byteCount: 10))
+        finish.finish()
+        var completed = returned.makeAsyncIterator()
+        _ = await completed.next()
+        #expect(model.composerDraft == ChatDraft(text: "New draft"))
+    }
+
     @Test func oneExplicitSubmitKeepsTheExactBodyAndRefreshesDeliveryBySteerID() async throws {
         let model = SessionChatModel()
         model.apply(.available(ChatTranscript(source: .noConversation)))

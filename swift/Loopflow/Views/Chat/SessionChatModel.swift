@@ -77,11 +77,14 @@ public final class SessionChatModel {
     }
     var composerDraft = ChatDraft() {
         didSet {
-            if !applyingContinuityDraft, !composerDraft.text.utf8.elementsEqual(oldValue.text.utf8) {
-                continuityController?.composerChanged()
+            if !composerDraft.text.utf8.elementsEqual(oldValue.text.utf8) {
+                imageError = nil
+                if !applyingContinuityDraft { continuityController?.composerChanged() }
             }
         }
     }
+    private(set) var imageError: String?
+    private var imageImport: (id: UUID, generation: UUID, task: Task<Void, Never>)?
     private(set) var shellError: String?
     private var shellTask: Task<Void, Never>?
 
@@ -473,6 +476,38 @@ public final class SessionChatModel {
         composerDraft.attachments.remove(at: index)
     }
 
+    /// Keep pending imports with the draft when its editor unmounts.
+    func attachImages(using attach: SessionChatActions.AttachImage?,
+                      load: () -> [() async throws -> ChatImagePayload]) {
+        guard let attach else {
+            imageError = "Image paste needs a local checkout."
+            return
+        }
+        let loads = load()
+        guard !loads.isEmpty else { return }
+        let earlier = imageImport?.task
+        let generation = imageImport?.generation ?? UUID()
+        let id = UUID()
+        imageImport = (id, generation, Task { [weak self] in
+            await earlier?.value
+            guard self?.imageImport?.generation == generation else { return }
+            self?.imageError = nil
+            for load in loads {
+                do {
+                    let payload = try await load()
+                    guard self?.imageImport?.generation == generation else { return }
+                    let attachment = try await attach(payload)
+                    guard self?.imageImport?.generation == generation else { return }
+                    self?.composerDraft.attachments.append(attachment)
+                } catch {
+                    guard self?.imageImport?.generation == generation else { return }
+                    self?.imageError = error.localizedDescription
+                }
+            }
+            if self?.imageImport?.id == id { self?.imageImport = nil }
+        })
+    }
+
     func runShell(using run: @escaping SessionChatActions.RunShell) {
         guard shellTask == nil, let command = shellCommand, !command.isEmpty else { return }
         let original = draft
@@ -666,7 +701,7 @@ public final class SessionChatModel {
     }
 
     var canSubmit: Bool {
-        guard composerDraft.hasContent else { return false }
+        guard composerDraft.hasContent, imageImport == nil else { return false }
         if awaitingFirstLive != nil {
             return session?.isEndedHeadless != true && heldSubmission == nil
                 && !submissions.contains { $0.state == .submitting }
@@ -678,6 +713,14 @@ public final class SessionChatModel {
     @discardableResult
     func recallLastPrompt() -> Bool {
         guard composerDraft.isEmpty else { return false }
+        for submission in submissions.reversed() where submission.draft.hasContent {
+            switch submission.state {
+            case .held, .failed: continue
+            case .submitting, .saved, .unconfirmed:
+                composerDraft = submission.draft
+                return true
+            }
+        }
         for item in newestItemsFirst {
             if case .request(.person, let body) = item.content {
                 guard !body.hasMore else { return false }
@@ -690,6 +733,7 @@ public final class SessionChatModel {
 
     public func submit(delivery: SteerDeliveryMode = .immediate, using steer: @escaping Steer) async {
         guard canSubmit else { return }
+        imageError = nil
         let hold = awaitingFirstLive != nil
         let submission = Submission(id: UUID().uuidString, delivery: hold || isBusy ? delivery : .immediate,
                                     draft: composerDraft, state: hold ? .held : .submitting)
@@ -708,6 +752,9 @@ public final class SessionChatModel {
     public func resetComposer() {
         cancelShell()
         shellError = nil
+        imageImport?.task.cancel()
+        imageImport = nil
+        imageError = nil
         composerDraft = ChatDraft()
         stash = nil
         heldSteer = nil

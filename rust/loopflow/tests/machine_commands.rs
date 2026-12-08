@@ -9008,8 +9008,11 @@ exit 1
         client.request(&read_file).unwrap().result["content"],
         "edited on mini\n"
     );
+    // Keep background peer watches from racing `ensure()` against `served_mini`.
+    fs::write(&offline, "").unwrap();
     drop(restarted);
     let restarted = served_mini(&fixture);
+    fs::remove_file(&offline).unwrap();
     let saved = client
         .request_with_id(save(&original), "save-after-restart")
         .unwrap();
@@ -9289,8 +9292,9 @@ fn mini_command(fixture: &Machines, args: &[&str]) -> Command {
     command
 }
 
-/// Mini's own server, ready, as `lf server connect` there finds it.
+/// Mini's own server, ready with its Machine identity loaded for peer welcomes.
 fn served_mini(fixture: &Machines) -> Child {
+    use loopflow_execution::machine::client::Connection;
     use std::time::{Duration, Instant};
     let server = Child(mini_command(fixture, &["server", "run"]).spawn().unwrap());
     let deadline = Instant::now() + Duration::from_secs(20);
@@ -9303,11 +9307,17 @@ fn served_mini(fixture: &Machines) -> Child {
         )
         .unwrap();
         if status["ready"] == true {
-            return server;
+            let socket = status["socket"].as_str().unwrap();
+            if Connection::open_at(Path::new(socket))
+                .ok()
+                .is_some_and(|connection| connection.welcome().machine.is_some())
+            {
+                return server;
+            }
         }
         assert!(
             Instant::now() < deadline,
-            "mini's server did not become ready: {status}"
+            "mini's server did not become ready with its Machine identity: {status}"
         );
         std::thread::sleep(Duration::from_millis(20));
     }

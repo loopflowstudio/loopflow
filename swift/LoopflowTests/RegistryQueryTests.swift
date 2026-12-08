@@ -211,7 +211,7 @@ struct RegistryQueryTests {
         let pagePath = ".lf/scratch/explore.html"
         let file = ServedRead.taskFile(issue: "FIX-1", path: pagePath, at: nil)
         #expect(try object(file)
-            == object(#"{"kind":"task.file","issue":"FIX-1","path":".lf/scratch/explore.html","at":null}"#))
+            == object(#"{"kind":"task.file","issue":"FIX-1","path":".lf/scratch/explore.html","at":null,"max_bytes":null}"#))
         let inlinePage = ServedRead.taskFile(issue: "FIX-1", path: pagePath, at: nil, maxBytes: 262_144)
         #expect(try object(inlinePage)
             == object(#"{"kind":"task.file","issue":"FIX-1","path":".lf/scratch/explore.html","at":null,"max_bytes":262144}"#))

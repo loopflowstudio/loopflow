@@ -145,6 +145,7 @@ struct AtlasPage: View {
     @State private var readings: [Address: Session] = [:]
     @State private var errors: [Address: String] = [:]
     @State private var layout: AtlasPageLayout = .both
+    @State private var splitRatio = 0.62
     @State private var pendingTerminalFocus: Address?
     @State private var stageFocus: AtlasStageFocus = .session
     @State private var dropHost = UUID()
@@ -187,18 +188,23 @@ struct AtlasPage: View {
                     .foregroundStyle(palette.textSecondary)
                     .padding(.horizontal, Spacing.xxl)
             }
-            HSplitView {
-                if sessions.isEmpty || layout != .session {
-                    AtlasWorkDetailView(store: store, selection: selection,
-                        layout: sessions.isEmpty ? nil : $layout,
-                        focused: sessions.isEmpty || stageFocus == .detail).frame(minWidth: 250)
-                        .paneStage(focused: sessions.isEmpty || stageFocus == .detail)
-                        .simultaneousGesture(TapGesture().onEnded { stageFocus = .detail })
-                }
-                if !sessions.isEmpty, layout != .page, let workspace {
-                    sessionDeck(workspace, panes: panes, checkpoint: checkpoint?.value,
-                                checkpointPane: checkpointPane, dropPane: dropPane, composerFocus: composerFocus)
-                        .frame(minWidth: 280)
+            let detailFocused = sessions.isEmpty || layout == .page || stageFocus == .detail
+            let detail = AtlasWorkDetailView(store: store, selection: selection,
+                layout: sessions.isEmpty ? nil : $layout, focused: detailFocused,
+                didFocus: { stageFocus = .detail })
+                .paneStage(focused: detailFocused)
+                .simultaneousGesture(TapGesture().onEnded { stageFocus = .detail })
+            if sessions.isEmpty || layout == .page {
+                detail
+            } else if let workspace {
+                let deckView = sessionDeck(workspace, panes: panes, checkpoint: checkpoint?.value,
+                                           checkpointPane: checkpointPane, dropPane: dropPane, composerFocus: composerFocus)
+                if layout == .session {
+                    deckView
+                } else {
+                    RatioSplit(axis: .vertical, ratio: splitRatio, update: { splitRatio = $0 }, showsHairline: false) {
+                        deckView
+                    } second: { detail }
                 }
             }
             if editable.isEmpty || composer.receipt != nil {
@@ -426,13 +432,7 @@ private struct AtlasSessionPane: View {
                 ProgressView().accessibilityLabel("Reading transcript")
             }
         }
-        .background(focused ? theme.palette.stage : theme.palette.desk)
-        .clipShape(.rect(cornerRadius: PaneGeometry.cornerRadius))
-        .overlay {
-            RoundedRectangle(cornerRadius: PaneGeometry.cornerRadius)
-                .strokeBorder(focused ? theme.palette.stageEdge : theme.palette.border, lineWidth: Mark.hairline)
-                .allowsHitTesting(false)
-        }
+        .paneStage(focused: focused)
         .task(id: key) { await deck.transcripts.open(key, directory: "/", query: deck.query) }
         .background {
             if let transcript {

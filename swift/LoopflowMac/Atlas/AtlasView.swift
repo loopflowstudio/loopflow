@@ -15,6 +15,7 @@ struct AtlasView: View {
                 if !store.preferences.sidebarCollapsed {
                     AtlasSidebarView(store: store)
                         .frame(width: density == .compact ? 244 : 268)
+                    DeskSeamTicks(vertical: true).frame(width: PaneGeometry.spacing)
                 }
                 canvas
                     .padding(.leading, store.preferences.sidebarCollapsed ? PaneGeometry.spacing : 0)
@@ -55,8 +56,9 @@ struct AtlasView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        // A Page's panes each carry their own stage; the lists are one lit sheet.
         if case .page = store.canvas {
-            content.background(palette.stage, in: RoundedRectangle(cornerRadius: CornerRadius.pane))
+            content
         } else {
             content.paneStage(focused: true)
         }

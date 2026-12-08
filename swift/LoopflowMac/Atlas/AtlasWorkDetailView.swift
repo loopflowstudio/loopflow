@@ -6,6 +6,8 @@ struct AtlasWorkDetailView: View {
     let selection: AtlasSelection
     var layout: Binding<AtlasPageLayout>? = nil
     var focused = true
+    /// Keyboard focus landed in the page, so the Stage follows it here.
+    var didFocus: () -> Void = {}
     @FocusState private var detailFocused: Bool
     @Environment(\.palette) private var palette
     @Environment(\.interfaceDensity) private var density
@@ -94,7 +96,10 @@ struct AtlasWorkDetailView: View {
                 }
             }
             .onChange(of: detailFocused) { _, focused in
-                if focused { store.noteFocus(.page, on: .page(selection)) }
+                if focused {
+                    store.noteFocus(.page, on: .page(selection))
+                    didFocus()
+                }
             }
         }
         .task(id: work?.id) {

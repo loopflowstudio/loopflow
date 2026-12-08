@@ -406,8 +406,7 @@ struct SplitDivider: View {
             .fill(hovering || dragStart != nil ? palette.borderActive : .clear)
             .frame(width: axis == .vertical ? sizing.divider : nil,
                    height: axis == .horizontal ? sizing.divider : nil)
-            .overlay(alignment: axis == .vertical ? .top : .leading) { tick }
-            .overlay(alignment: axis == .vertical ? .bottom : .trailing) { tick }
+            .overlay { DeskSeamTicks(vertical: axis == .vertical) }
             .contentShape(Rectangle())
             .onHover { inside in
                 guard hovering != inside else { return }
@@ -439,16 +438,30 @@ struct SplitDivider: View {
                 commit?(value)
             }
     }
+}
+
+/// Two register ticks at the ends of a Desk seam, centered across it.
+struct DeskSeamTicks: View {
+    let vertical: Bool
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        let stack = vertical ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+        stack {
+            tick
+            Spacer(minLength: 0)
+            tick
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
 
     private var tick: some View {
-        let vertical = axis == .vertical
-        return Rectangle()
+        Rectangle()
             .fill(palette.registerTick)
             .frame(width: vertical ? Mark.tick.width : Mark.tick.height,
                    height: vertical ? Mark.tick.height : Mark.tick.width)
             .padding(vertical ? .vertical : .horizontal, Spacing.xxs)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
     }
 }
 

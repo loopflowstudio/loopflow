@@ -621,7 +621,7 @@ struct ServerProtocolTests {
             ("work_tree", "work-tree-1", .read(.workTree(root: WorkId("repo_00000000000000000000000000000002"), depth: 1))),
             ("run_get", "run-1", .read(.runGet(RunId(rawValue: "run_00000000000000000000000000000001")))),
             ("usage_report", "usage-1", .read(.usageReport(work: nil, from: "2026-12-01", before: "2026-12-08"))),
-            ("session_get", "session-get-1", .sessionGet(session: "session_5e55105e000040008000000000000001")),
+            ("session_get", "session-get-1", .read(.sessionGet(session: "session_5e55105e000040008000000000000001"))),
             ("steer_preview", "steer-preview-1", .steerPreview(target: .work(workId: work))),
             ("task_steer", "steer-1", .command(.taskSteer(directory: "/repo", issue: "LOO-1", message: "Keep the API small"))),
             ("steer_retract", "retract-1", .command(.steerRetract(directory: "/repo", steer: "9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f"))),
@@ -635,7 +635,7 @@ struct ServerProtocolTests {
         let schema = try schema()
         let reads = try arms("Read", tag: "kind", of: schema)
         let writes = try arms("Write", tag: "kind", of: schema)
-        for read in [ServedRead.workTree(), .workspaceList, .syncStatus,
+        for read in [ServedRead.workTree(), .workspaceList, .syncStatus, .sessionGet(session: "session_fixture"),
                      .configExplain(destination: .object(["kind": .string("personal_global")]), key: "agents.implement")] {
             let request = try encoded(.request(id: "read", operation: .read(read), select: nil, requestID: nil))
             guard case .object(let operation) = request["operation"], case .string(let kind) = operation["kind"] else {

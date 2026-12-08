@@ -19,7 +19,7 @@ use super::HostedSessions;
 use crate::lf::commands::read::Read;
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::machine::{client, wire::Sender};
-use loopflow_execution::read_stream::Subscription;
+use loopflow_execution::read_stream::{ReadingClock, Subscription};
 use loopflow_model::contract::{
     MachineReading, MachineReadingValue, MachineState, WorkExecutionStatus,
 };
@@ -31,6 +31,7 @@ use loopflow_storage::sqlite::StoreRevisions;
 struct Key {
     origin: SubscriptionOrigin,
     read: Vec<u8>,
+    clock: ReadingClock,
     database: PathBuf,
     directory: PathBuf,
 }
@@ -266,6 +267,7 @@ impl Key {
         Ok(Self {
             origin,
             read: serde_json::to_vec(&(read, select))?,
+            clock: read.reading_clock(),
             database: loopflow_execution::store::database_path_from_env()?,
             directory: std::env::current_dir()?,
         })
@@ -385,10 +387,8 @@ impl Delivery {
                             None => filtered,
                         };
                     }
-                    loopflow_execution::read_stream::identity(
-                        reading.frame["unavailable"].as_str(),
-                        projected.as_ref(),
-                    )?
+                    ReadingClock::Fleet
+                        .identity(reading.frame["unavailable"].as_str(), projected.as_ref())?
                 } else {
                     reading.identity
                 };
@@ -408,7 +408,7 @@ impl Delivery {
                     } else {
                         Value::Null
                     };
-                    let checkpoint = reading_checkpoint(scope, &frame)?;
+                    let checkpoint = reading_checkpoint(scope, identity);
                     let unchanged = resume.take().as_ref() == Some(&checkpoint)
                         && frame["answers"].is_null()
                         && frame["unavailable"].is_null();
@@ -986,6 +986,12 @@ impl Producer {
             .registry
             .upgrade()
             .and_then(|registry| registry.hosted.terminals.clone());
+        let mut viewers = match (&query, &terminals) {
+            (Read::SessionGet { session, .. }, Some(terminals)) => {
+                Some(terminals.observe_viewers(session).await?)
+            }
+            _ => None,
+        };
         #[cfg(test)]
         let mut pause = super::service::subscription_measurement::take_pause(_id, "setup");
         let notify = wake.clone();
@@ -1013,14 +1019,26 @@ impl Producer {
         latest.send_modify(|latest| latest.ready = true);
         let mut applied = 0;
         loop {
+            let mut viewers_changed = false;
             if lock(requested).generation <= applied {
-                wake.notified().await;
+                tokio::select! {
+                    _ = wake.notified() => {}
+                    result = async {
+                        match &mut viewers {
+                            Some(viewers) => viewers.changed().await,
+                            None => std::future::pending().await,
+                        }
+                    } => {
+                        result?;
+                        viewers_changed = true;
+                    }
+                }
             }
             if cancelled.load(Ordering::Acquire) {
                 return Ok(());
             }
             let generation = lock(requested).generation;
-            let force = generation > applied;
+            let force = generation > applied || viewers_changed;
             let pull = subscription.clone();
             let cancel = cancelled.clone();
             #[cfg(test)]
@@ -1071,7 +1089,7 @@ impl Producer {
                     rows: 0,
                 };
                 reason = frame["unavailable"].as_str().map(str::to_owned);
-                last = ends.ends_after(&frame["body"]);
+                last = reason.is_none() && ends.ends_after(&frame["body"]);
             }
             self.publish(frame, update.events, generation, headroom)?;
             if subscription.ended() {
@@ -1110,7 +1128,7 @@ impl Producer {
         if let Some(mut frame) = frame {
             let reason = frame["unavailable"].as_str();
             // Internal generations never appear in a consumer's envelope.
-            let identity = loopflow_execution::read_stream::identity(reason, frame.get("body"))?;
+            let identity = self.key.clock.identity(reason, frame.get("body"))?;
             frame["answers"] = Value::Null;
             reading = Some(Arc::new(Reading {
                 generation,
@@ -1358,7 +1376,8 @@ mod tests {
             });
             Arc::new(Reading {
                 generation,
-                identity: loopflow_execution::read_stream::identity(None, frame.get("body"))
+                identity: ReadingClock::Default
+                    .identity(None, frame.get("body"))
                     .unwrap(),
                 frame,
                 _retained: Arc::new(Retained::empty()),
@@ -1465,8 +1484,9 @@ mod tests {
                 "generated_at": at, "evidence_age_secs": at,
                 "condition": { "observed_at": at, "state": "ready" }, "title": "same"
             }});
-            let identity =
-                loopflow_execution::read_stream::identity(None, frame.get("body")).unwrap();
+            let identity = ReadingClock::Default
+                .identity(None, frame.get("body"))
+                .unwrap();
             Arc::new(Reading {
                 generation,
                 frame,
@@ -1508,8 +1528,9 @@ mod tests {
         use std::sync::Mutex;
         let frame =
             serde_json::json!({"answers": null, "unavailable": "snapshot failed", "body": null});
-        let identity =
-            loopflow_execution::read_stream::identity(Some("snapshot failed"), None).unwrap();
+        let identity = ReadingClock::Default
+            .identity(Some("snapshot failed"), None)
+            .unwrap();
         let (latest, receiver) = tokio::sync::watch::channel(Latest {
             ready: true,
             events: 0,
@@ -1560,7 +1581,9 @@ mod tests {
         use std::sync::Mutex;
 
         let reason = Some("snapshot failed".to_owned());
-        let identity = loopflow_execution::read_stream::identity(reason.as_deref(), None).unwrap();
+        let identity = ReadingClock::Default
+            .identity(reason.as_deref(), None)
+            .unwrap();
         let (latest, receiver) = tokio::sync::watch::channel(Latest {
             ready: true,
             events: 0,

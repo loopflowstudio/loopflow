@@ -142,14 +142,13 @@ actor LiveAtlasTransport: AtlasTransport {
     }
 
     nonisolated func observeSession(_ id: String, on machine: String) -> AsyncThrowingStream<Session, any Error> {
-        Self.stream { continuation in
-            let updates: AsyncThrowingStream<Reading<[MachineReading<MachineState>]>, any Error> = self.readings(.machinesState())
-            var last: Session?
-            for try await reading in updates where reading.current != nil {
-                let session = try await self.operation(.sessionGet(session: id, machine: machine)).decode(Session?.self)
-                guard let session else { return }
-                if session != last { continuation.yield(session) }
-                last = session
+        let updates: AsyncThrowingStream<Reading<Session>, any Error> = readings(.sessionGet(session: id, machine: machine))
+        return Self.stream { continuation in
+            for try await reading in updates {
+                if let session = reading.current { continuation.yield(session) }
+                else if let failure = reading.failure, failure != ServerLink.disconnected {
+                    throw RegistryQueryError(failure)
+                }
             }
         }
     }

@@ -291,7 +291,7 @@ without wall-clock thresholds:
 ```sh
 env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-storage --lib query_plans:: < /dev/null
 env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-execution --lib read_stream:: < /dev/null
-swift test --package-path swift --filter "AtlasStoreTests|LiveAtlasTransportTests|AtlasDesktopTests|SessionPaneChatTests"
+swift test --package-path swift --filter "AtlasStoreTests|LiveAtlasTransportTests|AtlasDesktopTests|SessionPaneChatTests|sixAtlasPanesUseOneFleetSubscription"
 ```
 
 - `query_plans::`: 0 growing SQLite scans and 0 empty writes across

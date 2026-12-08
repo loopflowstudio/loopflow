@@ -164,7 +164,7 @@ $ lf run answer step_00000000000000000000000000000009 --generation 1 continue --
 | `machine.state` | Returns local `MachineState` with `observed_at`, `works`, `unbound_workspaces`, `unbound_sessions`, and `provider_limits`. The `works` entries are `WorkExecution` records for Work with local activity, a watch, or a hold. A `status` filter retains matching `works`, clears both unbound lists, and passes active provider waits through. |
 | `run.get` | Takes `run` and optional `machine`. Returns a Run with `status` (`RunStatus`), its named or frozen ephemeral Flow, and steps whose `stop` is a typed `checkpoint` or `external_wait` (or `null`). |
 | `harness.catalog` | Installed harnesses (`claude`, `codex`, `agy`, `opencode`, `pi`), each harness's `model_switch` capability (`live_model_switch` or `restart_required`), discovered models, and any per-harness `models_error`, cached on the owning Machine. Takes nullable `work` and `machine` selectors. Pass `refresh: false` to use the cache or `refresh: true` to re-probe. |
-| `session.get` | Takes `session` and optional `machine`. Returns a Session with `status` (`SessionStatus`), bind-once `work_id`, nullable `run_id`, `run_step_id`, and `ended_at`, viewers, `usage` (`TokenUsage`), and recorded route. Unrecorded `routed_agent` and `fallback_reason` are `null`. |
+| `session.get` | Takes `session` and optional `machine`. Returns a Session with `status` (`SessionStatus`), bind-once `work_id`, nullable `run_id`, `run_step_id`, and `ended_at`, viewers, `usage` (`TokenUsage`), and recorded route. Unrecorded `routed_agent` and `fallback_reason` are `null`. A subscription follows this Session, including viewer changes from its held terminal. If the Session is absent, it reads `null` and ends. |
 | `session.live_tail` | Reads or subscribes to new screen rows from a held interactive Session. Takes `session`, nullable `work`, and nullable `machine`. With both selectors null, the operation reads locally. |
 | `session.switch` | Changes an interactive Session's `agent` (`harness[:model]`) on its owning Machine. Takes `session` and nullable `work` and `machine` selectors. Pass `confirm_restart: false` unless a restart has been confirmed. Switches OpenCode and Pi live when the running process serves its model socket. A confirmed idle restart uses the same native thread or seeds a new thread across harnesses. A busy Session schedules `after_turn`, and a stopped Session records `updated_for_next_start`. |
 | `steer.get` | A saved steer with its `origin_id`, receipt `sentence`, per-Session `deliveries`, and `retractable` flag, or `null` if absent. One-shot reads and subscriptions follow `work` to its Machine (or route to an explicit `machine`). A repository steer has a null target until its repository has a Work. |
@@ -194,7 +194,8 @@ delivery. These reads watch the `planning`, `sessions`, `graphs`, and
 - `--subscribe` watches local store revisions and shares one unfiltered
   `machine.state` stream per peer across all subscribers (including filtered
   `lf machine ready` and unfiltered `lf machine state` consumers). Disconnected
-  streams retry every five seconds. Active provider waits expire on a live
+  streams retry every five seconds. A newer `observed_at` alone does not emit a
+  reading. Active provider waits expire on a live
   feed at their retry time. Cached checkpoints stay visible with an
   “as of” time. Answering while their owner is offline returns `unavailable`
   and names the Machine.

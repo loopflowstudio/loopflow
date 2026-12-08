@@ -123,13 +123,13 @@ struct AtlasStoreTests {
             await closing.value
             #expect(!store.openWork.contains(work))
             let peerState = try #require(seed.machines[peer]?.state)
-            let newerPeer = try state(peerState, open: false, at: UnixSeconds(rawValue: peerState.observedAt.rawValue + 1))
+            let newerPeer = try state(peerState, open: false, at: peerState.observedAt, sentence: "Peer changed.")
             await fixture.publishState(.live(value: newerPeer), to: peer)
             try await awaitAtlasChange { store.machines[peer]?.state == newerPeer }
             #expect(!store.openWork.contains(work))
 
             // The owner reports Open again before this client ever reads Closed.
-            let reopened = try state(opened, open: true, at: UnixSeconds(rawValue: opened.observedAt.rawValue + 1))
+            let reopened = try state(opened, open: true, at: opened.observedAt, sentence: "Owner reopened the Work.")
             await fixture.publishState(.live(value: reopened), to: owner)
             try await awaitAtlasChange { store.machines[owner]?.state == reopened }
             #expect(store.openWork.contains(work))
@@ -201,6 +201,48 @@ struct AtlasStoreTests {
         #expect(store.preferences.selection == (code == .outcomeUnknown ? .work(work) : previousPage))
         #expect(store.notices.current?.text == "Open · \(failure.localizedDescription)")
         #expect(await fixture.callCount == 1)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func openAndCloseKeepTheirReceiptsWithoutFleetTicks() async throws {
+        let fixture = try AtlasFixtureTransport()
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let snapshot = await fixture.snapshot()
+        let machine = try #require(snapshot.machines.first { $0.value.label == "Laptop" }?.key)
+        let state = try #require(snapshot.machines[machine]?.state)
+        let closed = try #require(state.works.first)
+        let opened = try #require(self.state(state, open: true, at: state.observedAt).works.first)
+        #expect(!closed.watching)
+        await fixture.handleOpenWrites { _, open, _ in open ? opened : closed }
+        let store = AtlasStore(transport: fixture, directory: directory)
+
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask { await store.observe() }
+            defer { group.cancelAll() }
+            try await awaitAtlasChange { store.isLive(machine) }
+
+            let opening = try #require(store.open(closed.workId))
+            await opening.value
+            #expect(store.isOpen(closed.workId))
+            #expect(store.open(closed.workId) == nil)
+            #expect(store.canSetOpen(closed.workId))
+
+            let closing = try #require(store.close(closed.workId))
+            await closing.value
+            #expect(!store.isOpen(closed.workId))
+            #expect(store.close(closed.workId) == nil)
+            #expect(store.canSetOpen(closed.workId))
+        }
+    }
+
+    @Test func unreachableFreshnessUsesLatestKnownContact() {
+        let observed = UnixSeconds(rawValue: 1_796_507_000)
+        let contact = UnixSeconds(rawValue: observed.rawValue + 60)
+        let unreachable = MachineReport.Reach.unreachable(lastSeenAt: contact, reason: "offline")
+        #expect(unreachable.freshness(observedAt: observed) == "\(MachineReport.asOf(contact)) · unreachable: offline")
+        #expect(MachineReport.Reach.unreachable(lastSeenAt: observed, reason: "offline")
+            .freshness(observedAt: contact) == "\(MachineReport.asOf(contact)) · unreachable: offline")
     }
 
     @Test(.timeLimit(.minutes(1)))
@@ -317,11 +359,12 @@ struct AtlasStoreTests {
         }
     }
 
-    private func state(_ state: MachineState, open: Bool, at: UnixSeconds) throws -> MachineState {
+    private func state(_ state: MachineState, open: Bool, at: UnixSeconds, sentence: String? = nil) throws -> MachineState {
         let data = try JSONEncoder().encode(state)
         var fields = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
         var works = try #require(fields["works"] as? [[String: Any]])
         works[0]["watching"] = open
+        if let sentence { works[0]["sentence"] = sentence }
         fields["works"] = works
         fields["observed_at"] = at.rawValue
         return try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: fields))

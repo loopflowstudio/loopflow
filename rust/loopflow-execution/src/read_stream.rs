@@ -226,6 +226,7 @@ pub enum Transport {
         select: Option<Vec<String>>,
         /// Collect Task occurrences before selection, alongside the same snapshot.
         events: bool,
+        clock: ReadingClock,
     },
 }
 
@@ -258,7 +259,8 @@ where
             wake,
             select,
             events,
-        } => start_pull(watch, args, read, wake, select, events).map(Some),
+            clock,
+        } => start_pull(watch, args, read, wake, select, events, clock).map(Some),
     }
 }
 
@@ -499,6 +501,7 @@ fn start_pull<A, T, F, Fut>(
     wake: Box<dyn Fn() + Send + Sync>,
     select: Option<Vec<String>>,
     events: bool,
+    clock: ReadingClock,
 ) -> Result<Subscription>
 where
     A: DeserializeOwned + Clone + Send + 'static,
@@ -509,6 +512,7 @@ where
     let shared = mailbox();
     let inbox: Arc<dyn Inbox> = shared.clone();
     let mut reader = Reader::new(shared.clone(), None, watch, args, read, select)?;
+    reader.clock = clock;
     reader.observer = events.then(crate::read_stream::events::Observer::default);
     lock(&shared).pull_at = Some(Instant::now());
     let target: Arc<dyn PullTarget> = Arc::new(RegisteredPull {
@@ -618,6 +622,7 @@ struct Reader<A, F> {
     cost: Duration,
     failures: u32,
     sent: Option<[u8; 32]>,
+    clock: ReadingClock,
     /// The dotted paths each body keeps; none keeps it whole.
     select: Option<Vec<String>>,
     observer: Option<crate::read_stream::events::Observer>,
@@ -678,6 +683,7 @@ where
             cost: Duration::ZERO,
             failures: 0,
             sent: None,
+            clock: ReadingClock::Default,
         })
     }
 
@@ -786,15 +792,15 @@ where
                 update.events = observer.read(&store.sqlite, body)?;
             }
             let (unavailable, body) = match reading.map(|body| match &self.select {
-                Some(paths) => crate::engine::select::select(&body, paths),
-                None => body,
+                Some(paths) if !body.is_null() => crate::engine::select::select(&body, paths),
+                _ => body,
             }) {
                 Ok(body) => (None, Some(body)),
                 Err(error) => (Some(format!("{error:#}")), None),
             };
             drop(snapshot);
             self.cost = began.elapsed();
-            let identity = identity(unavailable.as_deref(), body.as_ref())?;
+            let identity = self.clock.identity(unavailable.as_deref(), body.as_ref())?;
             if self.force || self.sent != Some(identity) {
                 update.frame = Some(encode(&SubscriptionFrame {
                     answers: self.answers,
@@ -866,14 +872,48 @@ fn strip_reading_time(value: &mut serde_json::Value) {
     }
 }
 
-pub fn identity(unavailable: Option<&str>, body: Option<&serde_json::Value>) -> Result<[u8; 32]> {
-    let mut value = body.cloned().unwrap_or(serde_json::Value::Null);
-    strip_reading_time(&mut value);
-    // Streamed: a large reading is never held a third time as bytes.
-    let mut hash = Sha256::new();
-    serde_json::to_writer(&mut hash, &unavailable)?;
-    serde_json::to_writer(&mut hash, &value)?;
-    Ok(hash.finalize().into())
+/// Which Machine reading, if any, stamps its body with display time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ReadingClock {
+    Default,
+    Machine,
+    Fleet,
+}
+
+impl ReadingClock {
+    pub fn identity(
+        self,
+        unavailable: Option<&str>,
+        body: Option<&serde_json::Value>,
+    ) -> Result<[u8; 32]> {
+        use serde_json::Value;
+        let mut value = body.cloned().unwrap_or(Value::Null);
+        let strip_machine_clock = |state: &mut Value| {
+            if let Some(fields) = state.as_object_mut() {
+                fields.remove("observed_at");
+            }
+        };
+        match self {
+            Self::Machine => strip_machine_clock(&mut value),
+            Self::Fleet => {
+                if let Value::Array(rows) = &mut value {
+                    for row in rows {
+                        if let Some(state) = row.pointer_mut("/reading/value") {
+                            strip_machine_clock(state);
+                        }
+                    }
+                }
+            }
+            Self::Default => {}
+        }
+        strip_reading_time(&mut value);
+        // Streamed: a large reading is never held a third time as bytes.
+        let mut hash = Sha256::new();
+        serde_json::to_writer(&mut hash, &unavailable)?;
+        serde_json::to_writer(&mut hash, &value)?;
+        Ok(hash.finalize().into())
+    }
 }
 
 fn encode<T: Serialize>(frame: &SubscriptionFrame<'_, T>) -> Result<Vec<u8>> {
@@ -1304,7 +1344,7 @@ mod tests {
     use std::sync::{mpsc, Arc};
     use std::time::{Duration, Instant};
 
-    use super::{changed, identity, retry_due, start_pull, Subscription, Watch};
+    use super::{changed, retry_due, start_pull, ReadingClock, Subscription, Watch};
     use loopflow_storage::sqlite::StoreRevisions;
     use loopflow_storage::steer::SteerDeliveryMode;
 
@@ -1347,6 +1387,7 @@ mod tests {
                 }),
                 None,
                 false,
+                ReadingClock::Default,
             )
             .unwrap();
             (subscription, wakes)
@@ -1441,6 +1482,7 @@ mod tests {
             }),
             None,
             false,
+            ReadingClock::Default,
         )
         .unwrap();
         let agent = |expected: &str| {
@@ -1538,6 +1580,7 @@ mod tests {
             }),
             None,
             false,
+            ReadingClock::Default,
         )
         .unwrap();
         let mut checkpoint = 0;
@@ -1686,6 +1729,7 @@ mod tests {
             }),
             None,
             false,
+            ReadingClock::Default,
         )
         .unwrap();
         let agent = |expected: serde_json::Value| {
@@ -1729,6 +1773,7 @@ mod tests {
             }),
             None,
             false,
+            ReadingClock::Default,
         )
         .unwrap();
         assert_eq!(next_frame(&subscription, &wakes)["body"], 0);
@@ -1779,6 +1824,7 @@ mod tests {
                 }),
                 None,
                 false,
+                ReadingClock::Default,
             )
             .unwrap();
             assert_eq!(next_frame(&subscription, &wakes)["body"], false);
@@ -1826,11 +1872,66 @@ mod tests {
             serde_json::json!([{"id": 1, "condition": {"observed_at": at},
                 "task": {"tracker_state": {"state": "available", "synced_at": at}}}])
         };
-        let read = |body| identity(None, Some(&body)).unwrap();
+        let read = |body| ReadingClock::Default.identity(None, Some(&body)).unwrap();
         assert_eq!(read(rows(1)), read(rows(2)));
         assert_ne!(
             read(rows(1)),
-            identity(Some("gone"), Some(&rows(1))).unwrap()
+            ReadingClock::Default
+                .identity(Some("gone"), Some(&rows(1)))
+                .unwrap()
+        );
+    }
+
+    #[test]
+    fn machine_clocks_do_not_emit_frames_but_changed_evidence_does() {
+        use serde_json::{json, Value};
+
+        let _env = loopflow_test_support::env_lock().lock().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let _home =
+            crate::config::environment::EnvVarGuard::set("LF_HOME", home.path().to_str().unwrap());
+        for clock in [ReadingClock::Machine, ReadingClock::Fleet] {
+            let mut current = 0;
+            let mut reader = super::Reader::new(
+                super::mailbox(),
+                None,
+                Watch::Files,
+                (),
+                |_, ()| {
+                    current += 1;
+                    let state = json!({"observed_at": current, "evidence": {"observed_at": current / 3}});
+                    let body = match clock {
+                        ReadingClock::Machine => state,
+                        _ => json!([{"machine": "mini", "reading": {"kind": "live", "value": state}}]),
+                    };
+                    std::future::ready(Ok(body))
+                },
+                None,
+            )
+            .unwrap();
+            reader.clock = clock;
+            assert!(reader.step().unwrap().update.frame.is_some());
+            reader.cost = Duration::ZERO;
+            reader.commit_pending = true;
+            assert!(reader.step().unwrap().update.frame.is_none());
+            reader.cost = Duration::ZERO;
+            reader.commit_pending = true;
+            let frame: Value =
+                serde_json::from_slice(&reader.step().unwrap().update.frame.unwrap()).unwrap();
+            let state = match clock {
+                ReadingClock::Machine => &frame["body"],
+                _ => &frame["body"][0]["reading"]["value"],
+            };
+            assert_eq!(state["observed_at"], 3);
+            assert_eq!(state["evidence"]["observed_at"], 1);
+        }
+        assert_ne!(
+            ReadingClock::Default
+                .identity(None, Some(&json!({"observed_at": 1})))
+                .unwrap(),
+            ReadingClock::Default
+                .identity(None, Some(&json!({"observed_at": 2})))
+                .unwrap(),
         );
     }
 
@@ -1855,6 +1956,7 @@ mod tests {
             }),
             None,
             false,
+            ReadingClock::Default,
         )
         .unwrap();
         assert!(next_frame(&subscription, &wakes)["unavailable"].is_null());
@@ -1890,6 +1992,7 @@ mod tests {
             }),
             None,
             false,
+            ReadingClock::Default,
         )
         .unwrap();
         let (hist_tx, hist_wakes) = mpsc::channel();
@@ -1905,6 +2008,7 @@ mod tests {
             }),
             None,
             false,
+            ReadingClock::Default,
         )
         .unwrap();
         assert!(next_frame(&state_sub, &state_wakes)["unavailable"].is_null());

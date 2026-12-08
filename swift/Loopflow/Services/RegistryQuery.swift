@@ -76,7 +76,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case planList(directory: String, wave: String?, task: String?, all: Bool)
     case repoTracker(directory: String)
     case memoryList(directory: String, args: MemoryListArgs)
-    case workResolve(directory: String, url: String)
+    case workLink(directory: String, url: String)
     case repoPath(id: String)
     case waveGraph(directory: String, wave: String?)
     case sessionRetention
@@ -184,7 +184,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
                 + (args.local ? ["--local"] : []) + (args.retired ? ["--retired"] : [])
         case .repoTracker:
             return ["repo", "tracker", "--json"]
-        case .workResolve(_, let url):
+        case .workLink(_, let url):
             return ["open", url, "--link", "--json"]
         case .repoPath(let id):
             return ["--repo-id", id, "repo", "path"]
@@ -294,8 +294,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .repoTracker(let directory): TaggedFields("repo.tracker", ["directory": directory])
         case .memoryList(let directory, let args):
             TaggedFields("memory.list", ["directory": directory, "args": args])
-        case .workResolve(let directory, let url):
-            TaggedFields("work.resolve", ["directory": directory, "url": url])
+        case .workLink(let directory, let url):
+            TaggedFields("work.link", ["directory": directory, "url": url])
         case .repoPath(let id): TaggedFields("repo.path", ["id": id])
         case .waveGraph(let directory, let wave):
             TaggedFields("wave.graph", ["directory": directory, "wave": wave])
@@ -882,7 +882,7 @@ public struct RegistryQuery: Sendable {
     /// Resolve a public Work address through Rust's repository and Work owners.
     /// Reads only: no checkout, Session or window is prepared.
     public func workLink(_ url: URL) async throws -> WorkLink {
-        let links = try await serve(.workResolve(directory: "/", url: url.absoluteString)).decode([WorkLink].self)
+        let links = try await serve(.workLink(directory: "/", url: url.absoluteString)).decode([WorkLink].self)
         guard let link = links.first, links.count == 1 else {
             throw RegistryQueryError("The Work link did not resolve to one destination.")
         }

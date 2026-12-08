@@ -38,7 +38,7 @@ struct TerminalHyperlinkTests {
         "loopflow://update", "loopflow://open?repo=/tmp", "LOOPFLOW://SESSIONS",
         "loopflow://repo/task/LOO-1#fragment",
     ])
-    func workAddressesGoOnlyToTheWorkResolver(_ target: String) throws {
+    func workAddressesGoOnlyToTheWorkLinkr(_ target: String) throws {
         #expect(TerminalHyperlink(target: target) == .work(try #require(URL(string: target))))
     }
 
@@ -318,11 +318,11 @@ struct TerminalHyperlinkTests {
         let work = try #require(links.first)
         let reply = String(decoding: try JSONEncoder().encode([work]), as: UTF8.self)
         let query = RegistryQuery(serve: { read in
-            if read == .workResolve(directory: "/", url: work.url) { return ReadOutput(reply) }
-            if read == .workResolve(directory: "/", url: "loopflow://open?view=tasks") {
+            if read == .workLink(directory: "/", url: work.url) { return ReadOutput(reply) }
+            if read == .workLink(directory: "/", url: "loopflow://open?view=tasks") {
                 throw RegistryQueryError("Unknown Work link query `view`")
             }
-            if read == .workResolve(directory: "/", url: "loopflow://loopflow/task/LOO-1#fragment") {
+            if read == .workLink(directory: "/", url: "loopflow://loopflow/task/LOO-1#fragment") {
                 throw RegistryQueryError("Work links do not accept a fragment")
             }
             throw RegistryQueryError("No Task matches that Work link.")

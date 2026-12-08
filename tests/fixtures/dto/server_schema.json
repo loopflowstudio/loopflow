@@ -10604,7 +10604,7 @@
               "type": "string"
             },
             "kind": {
-              "const": "work.resolve",
+              "const": "work.link",
               "type": "string"
             },
             "url": {
@@ -23383,6 +23383,7 @@
       "type": "object"
     },
     "WorkLinkTarget": {
+      "additionalProperties": false,
       "properties": {
         "execution_machine": {
           "description": "The execution owner when it is another Machine.",
@@ -23393,6 +23394,20 @@
         },
         "kind": {
           "$ref": "#/$defs/WorkWorkspaceKind"
+        },
+        "line": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "repo_id": {
           "type": [
@@ -23438,7 +23453,9 @@
         "task_id",
         "wave",
         "session",
-        "execution_machine"
+        "execution_machine",
+        "path",
+        "line"
       ],
       "type": "object"
     },

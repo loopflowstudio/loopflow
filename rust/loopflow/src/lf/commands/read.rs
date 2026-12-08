@@ -505,9 +505,9 @@ pub enum Read {
     #[schemars(extend("x-result" = generator.subschema_for::<memory::MemoryReading>()))]
     MemoryList { directory: PathBuf, args: ListArgs },
     /// `lf --cwd <directory> open <url> --link`: what a Work address opens.
-    #[serde(rename = "work.resolve")]
+    #[serde(rename = "work.link")]
     #[schemars(extend("x-result" = generator.subschema_for::<Vec<crate::lf::commands::open::WorkLink>>()))]
-    WorkResolve { directory: PathBuf, url: String },
+    WorkLink { directory: PathBuf, url: String },
     /// `lf --repo-id <id> repo path`: a repository plan's
     /// checkout on this Machine.
     #[serde(rename = "repo.path")]
@@ -884,9 +884,7 @@ impl Read {
                 }
                 argv
             }
-            Self::WorkResolve { directory, url } => {
-                at(directory, &["open", url, "--link", "--json"])
-            }
+            Self::WorkLink { directory, url } => at(directory, &["open", url, "--link", "--json"]),
             Self::RepoPath { id } => words(&["--repo-id", &id.to_string(), "repo", "path"]),
             Self::SessionRetention => words(&["session", "retention", "--json"]),
             Self::MachineDoctor => words(&["machine", "doctor", "--json"]),
@@ -1486,7 +1484,7 @@ impl Read {
             Self::MemoryList { directory, args } => {
                 value(&memory::read_list(directory, args.clone())?)
             }
-            Self::WorkResolve { directory, url } => value(&super::open::url_links(directory, url)?),
+            Self::WorkLink { directory, url } => value(&super::open::url_links(directory, url)?),
             // The command prints the path alone.
             Self::RepoPath { id } => {
                 let checkout = super::work_route::repository_path(id)?;
@@ -1558,7 +1556,7 @@ impl Read {
             | Self::PlanList { directory, .. }
             | Self::RepoTracker { directory }
             | Self::MemoryList { directory, .. }
-            | Self::WorkResolve { directory, .. }
+            | Self::WorkLink { directory, .. }
             | Self::WaveGraph { directory, .. }
             | Self::SkillList { directory, .. } => Some(directory),
             Self::ConfigScope { directory, .. } => directory.as_mut(),

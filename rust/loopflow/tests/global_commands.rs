@@ -1056,6 +1056,25 @@ fn open_explain_reads_a_plain_repository_without_initializing_or_launching() {
     let folder = repo.path().file_name().unwrap().to_str().unwrap();
     assert_eq!(plain["links"][0]["url"], format!("loopflow://{folder}"));
     assert!(plain["links"][0]["target"]["repo_id"].is_null());
+    fs::create_dir(repo.path().join("src")).unwrap();
+    fs::write(repo.path().join("src/example file.rs"), "fn main() {}\n").unwrap();
+    let file_url = format!("loopflow://{folder}?path=src%2Fexample%20file.rs&line=1");
+    let links: serde_json::Value =
+        serde_json::from_str(&success(run(&["open", &file_url, "--link", "--json"]))).unwrap();
+    assert_eq!(links[0]["url"], file_url);
+    assert_eq!(links[0]["target"]["path"], "src/example file.rs");
+    assert_eq!(links[0]["target"]["line"], 1);
+    assert_eq!(links[0]["fallback_argv"][2], file_url);
+    #[cfg(unix)]
+    {
+        let outside = home.path().join("outside.txt");
+        fs::write(&outside, "outside checkout").unwrap();
+        std::os::unix::fs::symlink(outside, repo.path().join("outside-link")).unwrap();
+        let outside_url = format!("loopflow://{folder}?path=outside-link");
+        assert!(!run(&["open", &outside_url, "--link", "--json"])
+            .status
+            .success());
+    }
     assert!(success(run(&["open", "--explain"])).contains("Nothing was executed"));
     assert!(!home.path().join(".lf").exists());
     assert!(!repo.path().join(".lf/tmp").exists());
@@ -1095,6 +1114,13 @@ fn open_explain_preserves_state_and_matches_explicit_and_inferred_work() {
     assert_eq!(explicit, inferred);
     let folder = repo.path().file_name().unwrap().to_str().unwrap();
     assert_eq!(explicit, format!("loopflow://{folder}/task/INF-123"));
+    repo.create_file("tracked.rs", "fn main() {}\n");
+    let file_url = format!("loopflow://{folder}/task/INF-123?path=tracked.rs&line=1");
+    let links: serde_json::Value =
+        serde_json::from_str(&success(run(&["open", &file_url, "--link", "--json"]))).unwrap();
+    assert_eq!(links[0]["target"]["task"], "INF-123");
+    assert_eq!(links[0]["target"]["path"], "tracked.rs");
+    assert_eq!(links[0]["target"]["line"], 1);
     assert!(
         !run(&["open", "--session", "missing", "--explain", "--json"])
             .status

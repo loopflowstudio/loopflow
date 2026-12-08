@@ -2698,7 +2698,7 @@ fn server_operations_match_their_lf_commands() {
         | Read::PlanList { .. }
         | Read::RepoTracker { .. }
         | Read::MemoryList { .. }
-        | Read::WorkResolve { .. }
+        | Read::WorkLink { .. }
         | Read::RepoPath { .. }
         | Read::SessionRetention
         | Read::MachineDoctor
@@ -2860,9 +2860,9 @@ fn server_operations_match_their_lf_commands() {
                 Read::RepoTracker {
                     directory: repo.path().to_owned(),
                 },
-                Read::WorkResolve {
+                Read::WorkLink {
                     directory: "/".into(),
-                    url: format!("loopflow://{folder}/task/INF-123"),
+                    url: format!("loopflow://{folder}/task/INF-123?path=edit.txt&line=1"),
                 },
                 Read::RepoPath {
                     id: serde_json::from_value(repository["id"].clone()).unwrap(),

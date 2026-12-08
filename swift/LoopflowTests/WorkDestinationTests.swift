@@ -42,7 +42,7 @@ struct WorkDestinationTests {
                                 target: .init(kind: waveScoped ? .wave : .repository, repositoryPath: wave.wave.repo,
                                               repositoryId: "repo", task: nil, taskId: nil,
                                               wave: waveScoped ? wave.wave.id : nil, session: record.id,
-                                              executionMachine: nil),
+                                              executionMachine: nil, path: nil, line: nil),
                                 conversation: .otherConversation, conversationReason: nil,
                                 route: .init(host: .desktop, reason: "Selected Desktop"))
         await model.receiveWorkLink(try #require(LinkedWork(resolved)))

@@ -234,12 +234,10 @@ struct AtlasStoreTests {
         let snapshot = await fixture.snapshot()
         let projection = AtlasTreeProjection(works: try #require(snapshot.work).works, machines: snapshot.machines)
         let task = try #require(projection.ready.keys.first)
-        let available = (projection.states[task] ?? []).filter {
-            $0.value.sessions.contains { $0.availability == .available }
-        }
-        #expect(!available.isEmpty)
-        #expect(available.allSatisfy { $0.value.status != .ready })
-        #expect(projection.ready[task]?.count == 1)
+        let peer = try #require(projection.states[task]?.first { $0.label == "Studio Mac" })
+        #expect(peer.value.sessions.contains { $0.availability == .available })
+        #expect(peer.value.status == .idle)
+        #expect(projection.ready[task]?.map(\.label) == ["Laptop"])
     }
 
     @Test(.timeLimit(.minutes(1)))

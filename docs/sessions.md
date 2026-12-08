@@ -310,7 +310,9 @@ An explicit model recorded on a Session persists across resumes even when
 repository or global config names a different default agent; an explicit `-a`
 flag or environment override still takes precedence. Future `lf session attach`,
 `lf open`, Desktop, and iPhone open on the new agent until you switch again. For
-the unified picker in Desktop and iPhone, see
+bulk switches, these rules apply to every matching Session. To keep the current
+model, pass its harness name without a model. For the unified picker in Desktop
+and iPhone, see
 [Switch harness or model](surfaces.md#switch-harness-or-model).
 
 One Session can own a sequence of provider threads over time (for example across

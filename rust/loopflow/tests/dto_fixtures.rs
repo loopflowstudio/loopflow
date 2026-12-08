@@ -4,6 +4,29 @@ const WAVE_DETAIL: &str = include_str!("../../../tests/fixtures/dto/wave_detail.
 const ROADMAP: &str = include_str!("../../../tests/fixtures/dto/roadmap_snapshot.json");
 
 #[test]
+fn session_switch_keeps_required_nullable_fields() {
+    use loopflow_model::contract::SessionSwitchResult;
+    use serde_json::{from_str, from_value, to_value, Value};
+
+    let answer: Value = from_str(include_str!(
+        "../../loopflow-execution/tests/fixtures/dto/server/session_switch_answer.json"
+    ))
+    .unwrap();
+    let wire = &answer["result"];
+    assert_eq!(
+        to_value(from_value::<SessionSwitchResult>(wire.clone()).unwrap()).unwrap(),
+        *wire
+    );
+    for field in ["model", "receipt"] {
+        let mut nullable = wire.clone();
+        nullable[field] = Value::Null;
+        assert!(from_value::<SessionSwitchResult>(nullable.clone()).is_ok());
+        nullable.as_object_mut().unwrap().remove(field);
+        assert!(from_value::<SessionSwitchResult>(nullable).is_err());
+    }
+}
+
+#[test]
 fn session_continuity_keeps_nullable_metadata_and_private_claim_text_distinct() {
     use loopflow_model::contract::{SessionContinuity, SessionDraftClaim};
     use serde_json::{from_str, from_value, to_value, Value};

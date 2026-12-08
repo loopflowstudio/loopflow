@@ -138,6 +138,7 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_page.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_transcript.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_continuity.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_switch.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_draft_set.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_draft_claim.json"),
     include_str!(
@@ -156,6 +157,11 @@ pub(super) const REQUESTS: &[&str] = &[
 /// Recorded answers and the operation each answers. A new `response`
 /// fixture must be named here; subscriptions answer null.
 const RESPONSES: &[(&str, &str, &str)] = &[
+    (
+        "session_switch_answer",
+        "session.switch",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_switch_answer.json"),
+    ),
     (
         "session_continuity_answer",
         "session.continuity",

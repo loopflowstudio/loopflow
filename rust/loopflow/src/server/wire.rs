@@ -35,6 +35,7 @@ impl Operation {
                 self,
                 Self::Server(
                     ServerOperation::RentalRent { .. }
+                        | ServerOperation::SessionSwitch { .. }
                         | ServerOperation::SessionDraftSet { .. }
                         | ServerOperation::SessionDraftClaim { .. }
                         | ServerOperation::SessionReadingHandoff { .. }

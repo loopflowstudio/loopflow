@@ -6699,6 +6699,221 @@ fn served(fixture: &Machines) -> (Child, String) {
     }
 }
 
+/// Exercise the switch request and its CLI spelling against an actual held
+/// process. The fake harness records exactly what it was asked to resume.
+#[test]
+fn session_switch_preserves_the_native_thread_and_replaces_the_held_child() {
+    use loopflow::server::wire::{ServerOperation, SessionStarted};
+    use loopflow_execution::engine::{Error, ErrorCode};
+    use loopflow_execution::machine::client::Connection;
+    use loopflow_model::contract::{SessionSwitchOutcome, SessionSwitchResult};
+    use std::time::{Duration, Instant};
+
+    let fixture = Machines::new();
+    let home = fixture.root.path().join("local");
+    let bin = fixture.root.path().join("bin");
+    let repo = loopflow_test_support::TestRepo::new();
+    let thread = "0199a213-81c0-7800-8aa1-bbab2a035a61";
+    let id = claude_conversation(&fixture, repo.path(), thread);
+    let transcript = home
+        .join(".claude/projects")
+        .join(claude_project(repo.path()))
+        .join(format!("{thread}.jsonl"));
+    let prompt = serde_json::json!({
+        "type": "user", "userType": "external", "uuid": "u1",
+        "timestamp": "2026-11-10T16:00:00Z", "sessionId": thread, "cwd": repo.path(),
+        "message": {"role": "user", "content": "keep going"},
+    });
+    let reply = serde_json::json!({
+        "type": "assistant", "uuid": "a1", "timestamp": "2026-11-10T16:00:02Z",
+        "message": {"id": "m1", "role": "assistant", "stop_reason": "end_turn",
+            "content": [{"type": "text", "text": "Ready."}]},
+    });
+    fs::write(transcript, format!("{prompt}\n{reply}\n")).unwrap();
+    fs::write(
+        home.join(".claude.json"),
+        r#"{"projects":{"/":{"hasTrustDialogAccepted":true}}}"#,
+    )
+    .unwrap();
+    executable(
+        &bin.join("claude"),
+        r#"#!/bin/sh
+if [ "$1" = --version ]; then echo '2.1.302'; exit; fi
+printf '%s %s\n' "$$" "$*" >> "$HOME/launches"
+read -r answer < /dev/tty
+"#,
+    );
+    executable(
+        &bin.join("pi"),
+        r#"#!/bin/sh
+if [ "$1" = --version ]; then echo '1.6.0'; exit; fi
+read -r answer < /dev/tty
+"#,
+    );
+    let (_server, socket) = served(&fixture);
+    let _ended = EndRecorded(vec![home.clone()]);
+    let mut client = Connection::open_at(Path::new(&socket)).unwrap();
+    let store = loopflow_execution::store::open_sqlite(&home.join("loopflow.db")).unwrap();
+    let capture = store.session(&id).unwrap().unwrap().artifact_key;
+    let switch = |agent: &str, confirm_restart| ServerOperation::SessionSwitch {
+        session: id.as_str().into(),
+        task: None,
+        machine: None,
+        agent: agent.into(),
+        confirm_restart,
+    };
+    let receipt = fixture.run(&["-a", "claude:sonnet", "session", "switch", &id, "--json"]);
+    assert_success(&receipt);
+    let report: Value = serde_json::from_slice(&receipt.stdout).unwrap();
+    assert!(
+        report["moved"][0]["how"]
+            .as_str()
+            .is_some_and(|text| text.contains("at its next open")),
+        "{report}"
+    );
+    assert!(store.session_attachment(&id).unwrap().is_none());
+    assert_eq!(
+        store.pending_session_move(&id).unwrap().as_deref(),
+        Some("claude:sonnet"),
+    );
+
+    let opened: SessionStarted = serde_json::from_value(
+        client
+            .request(ServerOperation::SessionOpen {
+                session: id.as_str().into(),
+                request: "switch-fixture".into(),
+                rows: 24,
+                cols: 80,
+                task: None,
+                machine: None,
+                settings: None,
+                placement: None,
+            })
+            .unwrap()
+            .result,
+    )
+    .unwrap();
+    let original = store.session_attachment(&id).unwrap().unwrap();
+    let adapter = store.reserve_steer_adapter(&id, &original).unwrap();
+    store
+        .with_provider_context(
+            &adapter,
+            thread,
+            loopflow_storage::steer::NativeBoundary::Select { source: "resume" },
+            || Ok(()),
+        )
+        .unwrap();
+    store
+        .record_native_turn(&adapter, thread, false, Some(1))
+        .unwrap();
+    let refused = client
+        .request(switch("claude:opus", false))
+        .unwrap_err()
+        .downcast::<Error>()
+        .unwrap();
+    assert_eq!(refused.code, ErrorCode::Conflict);
+    assert_eq!(refused.data.unwrap()["reason"], "restart_required");
+    assert!(store.pending_session_move(&id).unwrap().is_none());
+    let deferred: SessionSwitchResult =
+        serde_json::from_value(client.request(switch("claude:opus", true)).unwrap().result)
+            .unwrap();
+    assert_eq!(deferred.outcome, SessionSwitchOutcome::AfterTurn);
+    assert_eq!(
+        store.session_attachment(&id).unwrap(),
+        Some(original.clone())
+    );
+
+    use loopflow_execution::context_block::ContextDelivery;
+    use loopflow_execution::machine::wire::{BoundaryMoment, SessionBoundary};
+    let delivery = home.join("switch-stop.json");
+    ContextDelivery {
+        identity: None,
+        repository: None,
+        repo: repo.path().to_owned(),
+        wave: None,
+        skill_file: None,
+        submitted_docs: None,
+        references: Vec::new(),
+        home: home.clone(),
+    }
+    .save(&delivery)
+    .unwrap();
+    client
+        .request(ServerOperation::SessionBoundary(SessionBoundary {
+            moment: BoundaryMoment::Stop,
+            adapter: Some(adapter),
+            callback: serde_json::json!({"hook_event_name":"Stop", "session_id":thread,
+                "background_tasks":[], "session_crons":[]}),
+            delivery,
+            gap: None,
+            printed: Vec::new(),
+            inbox: None,
+        }))
+        .unwrap();
+
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let launches = loop {
+        let launches = fs::read_to_string(home.join("launches")).unwrap_or_default();
+        if launches.lines().count() == 2 && store.pending_session_move(&id).unwrap().is_none() {
+            break launches;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "pending switch did not launch: {launches}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let mut launches = launches.lines();
+    let first = launches.next().unwrap();
+    let second = launches.next().unwrap();
+    assert!(first.contains("--model sonnet"), "{first}");
+    assert!(second.contains("--model opus"), "{second}");
+    assert!(first.contains(&format!("--resume {thread}")), "{first}");
+    assert!(second.contains(&format!("--resume {thread}")), "{second}");
+    assert_ne!(
+        first.split_whitespace().next(),
+        second.split_whitespace().next()
+    );
+    assert_eq!(store.session(&id).unwrap().unwrap().artifact_key, capture);
+    assert_eq!(store.session_thread(&id).unwrap().unwrap().as_str(), thread);
+    assert_eq!(
+        store.session_terminal(&id).unwrap(),
+        Some(opened.terminal_id.clone())
+    );
+
+    let replacement = store.session_attachment(&id).unwrap().unwrap();
+    let adapter = store.reserve_steer_adapter(&id, &replacement).unwrap();
+    store
+        .record_native_turn(&adapter, thread, true, Some(0))
+        .unwrap();
+    let cross: SessionSwitchResult = serde_json::from_value(
+        client
+            .request(switch("pi:openai/gpt-5", true))
+            .unwrap()
+            .result,
+    )
+    .unwrap();
+    assert_eq!(cross.outcome, SessionSwitchOutcome::Restarted);
+    let current = store.session(&id).unwrap().unwrap();
+    assert_ne!(current.artifact_key, capture);
+    assert_eq!(current.provider.as_deref(), Some("pi"));
+    assert_eq!(current.model.as_deref(), Some("openai/gpt-5"));
+    assert!(store.pending_session_move(&id).unwrap().is_none());
+    assert_eq!(
+        store
+            .input_provider_session(capture.as_deref().unwrap())
+            .unwrap()
+            .unwrap()
+            .agent_session
+            .as_str(),
+        thread,
+    );
+    assert!(current
+        .request
+        .as_deref()
+        .is_some_and(|seed| seed.contains("keep going")));
+}
+
 /// Open a held terminal through a ticket the laptop's server issued: its
 /// `bridged` answer, then the viewer protocol until the terminal shows `expected`.
 fn bridged_terminal(socket: &Path, ticket: &str, expected: &str) {

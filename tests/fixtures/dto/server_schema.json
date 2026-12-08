@@ -12605,6 +12605,67 @@
         },
         {
           "additionalProperties": false,
+          "description": "Change the agent of an interactive Session on its owning Machine.",
+          "examples": [
+            {
+              "agent": "claude:sonnet",
+              "confirm_restart": true,
+              "kind": "session.switch",
+              "machine": null,
+              "session": "session_00000000000000000000000000000001",
+              "task": null
+            }
+          ],
+          "properties": {
+            "agent": {
+              "type": "string"
+            },
+            "confirm_restart": {
+              "default": false,
+              "type": "boolean"
+            },
+            "kind": {
+              "const": "session.switch",
+              "type": "string"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "session": {
+              "$ref": "#/$defs/LfSessionId"
+            },
+            "task": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "session",
+            "task",
+            "machine",
+            "agent",
+            "confirm_restart"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/SessionSwitchResult"
+          },
+          "x-result-example": {
+            "harness": "claude",
+            "model": "sonnet",
+            "outcome": "restarted",
+            "receipt": "restarted on claude:sonnet",
+            "session_id": "session_00000000000000000000000000000001"
+          }
+        },
+        {
+          "additionalProperties": false,
           "description": "Start a Task shell in the checkout of the Machine that runs the Task\nand answer `{terminal_id}`. `shell_id` names it there: repeating it\nanswers the same terminal and starts nothing. `command` runs first\nafter login startup; `bootstrap` is Desktop's Ghostty startup JSON.\nA Task with no checkout is `not_found {reason: \"not_started\"}`.",
           "examples": [
             {
@@ -15019,6 +15080,52 @@
       "required": [
         "steer",
         "delivered_at"
+      ],
+      "type": "object"
+    },
+    "SessionSwitchOutcome": {
+      "enum": [
+        "already_active",
+        "switched_live",
+        "after_turn",
+        "updated_for_next_start",
+        "restarted"
+      ],
+      "type": "string"
+    },
+    "SessionSwitchResult": {
+      "additionalProperties": false,
+      "properties": {
+        "harness": {
+          "default": "",
+          "type": "string"
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "outcome": {
+          "$ref": "#/$defs/SessionSwitchOutcome",
+          "default": "already_active"
+        },
+        "receipt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "session_id": {
+          "$ref": "#/$defs/LfSessionId"
+        }
+      },
+      "required": [
+        "session_id",
+        "outcome",
+        "harness",
+        "model",
+        "receipt"
       ],
       "type": "object"
     },

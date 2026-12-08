@@ -53,6 +53,7 @@ pub enum CycleReadiness {
 
 struct CycleTarget {
     place: Place,
+    pid: u32,
     input: CycleReadiness,
 }
 
@@ -346,8 +347,8 @@ enum Command {
         entries: Vec<(TerminalId, Entry)>,
         unsettled: Vec<Unsettled>,
     },
-    ResetDraft(TerminalId, u32, Instant),
-    CycleTarget(TerminalId, u32, mpsc::Sender<Option<CycleTarget>>),
+    ResetDraft(TerminalId, Option<u32>, Instant),
+    CycleTarget(TerminalId, Option<u32>, mpsc::Sender<Option<CycleTarget>>),
     Viewers(
         TerminalId,
         mpsc::Sender<Option<loopflow_model::contract::Viewers>>,
@@ -558,18 +559,18 @@ impl Registry {
     }
 
     /// A provider turn began or ended. Earlier input belongs to that turn.
-    pub fn reset_draft(&self, terminal: &TerminalId, pid: u32, at: Instant) -> Result<()> {
+    pub fn reset_draft(&self, terminal: &TerminalId, pid: Option<u32>, at: Instant) -> Result<()> {
         self.send(Command::ResetDraft(terminal.clone(), pid, at))
     }
 
     /// Can the holder end this child without dropping a draft?
     pub fn cycle_readiness(&self, terminal: &TerminalId, pid: u32) -> Result<CycleReadiness> {
         Ok(self
-            .cycle_target(terminal, pid)?
+            .cycle_target(terminal, Some(pid))?
             .map_or(CycleReadiness::Unavailable, |target| target.input))
     }
 
-    fn cycle_target(&self, terminal: &TerminalId, pid: u32) -> Result<Option<CycleTarget>> {
+    fn cycle_target(&self, terminal: &TerminalId, pid: Option<u32>) -> Result<Option<CycleTarget>> {
         let (reply, target) = mpsc::channel();
         self.send(Command::CycleTarget(terminal.clone(), pid, reply))?;
         target
@@ -580,10 +581,38 @@ impl Registry {
     /// Wait for an actual exit, then settle the old attachment before the
     /// caller can prepare a replacement. The current viewer remains attached.
     pub fn end_for_wake(&self, terminal: &TerminalId, pid: u32) -> Result<Option<KeptTerminal>> {
+        self.end_child(terminal, self.cycle_target(terminal, Some(pid))?)
+    }
+
+    /// A confirmed switch owns the Session launch lock. The holder names its
+    /// foreground child, which can be a client of a separate provider process.
+    pub fn end_for_switch(
+        &self,
+        terminal: &TerminalId,
+        before_end: impl FnOnce() -> Result<()>,
+    ) -> Result<KeptTerminal> {
+        let target = self.cycle_target(terminal, None)?;
+        match target.as_ref().map(|target| &target.input) {
+            Some(CycleReadiness::Ready) => before_end()?,
+            Some(CycleReadiness::Draft) => {
+                anyhow::bail!("The terminal has a draft. Submit it before switching agents.")
+            }
+            _ => anyhow::bail!("The previous terminal could not be replaced"),
+        }
+        self.end_child(terminal, target)?
+            .context("The previous terminal could not be replaced")
+    }
+
+    fn end_child(
+        &self,
+        terminal: &TerminalId,
+        target: Option<CycleTarget>,
+    ) -> Result<Option<KeptTerminal>> {
         let Some(CycleTarget {
             place,
+            pid,
             input: CycleReadiness::Ready,
-        }) = self.cycle_target(terminal, pid)?
+        }) = target
         else {
             return Ok(None);
         };
@@ -1355,7 +1384,7 @@ fn run(
                 Command::ResetDraft(terminal, pid, at) => {
                     if let Some(entry) = terminals
                         .get_mut(&terminal)
-                        .filter(|entry| entry.child.owns(pid))
+                        .filter(|entry| pid.is_none_or(|pid| entry.child.owns(pid)))
                     {
                         entry.hosted.reset_draft(at);
                     }
@@ -1466,10 +1495,13 @@ fn run(
             let target = terminals
                 .get(&terminal)
                 .filter(|entry| {
-                    entry.child.supports_end() && entry.child.pid() == pid && !entry.child.drained()
+                    entry.child.supports_end()
+                        && pid.is_none_or(|pid| entry.child.pid() == pid)
+                        && !entry.child.drained()
                 })
                 .map(|entry| CycleTarget {
                     place: entry.place.clone(),
+                    pid: entry.child.pid(),
                     input: entry.hosted.cycle_readiness(),
                 });
             let _ = reply.send(target);

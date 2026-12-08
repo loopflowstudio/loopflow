@@ -7,20 +7,27 @@ use std::time::Duration;
 
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use loopflow_harness::ModelSwitchCapability;
+use loopflow_model::contract::{SessionSwitchOutcome, SessionSwitchResult};
+use loopflow_model::id::{AgentProcessId, LfSessionId};
 use loopflow_storage::session::TurnRoute;
 use loopflow_storage::sqlite::SqliteStore;
 
 use crate::config::Agent;
+use crate::engine::{Error, ErrorCode};
+use crate::session::LfSession;
 use crate::steer;
+use crate::store::SharedStore;
 
 const MODEL_SOCKET_TIMEOUT: Duration = Duration::from_secs(5);
 
-pub(super) fn parse_agent(agent: &str) -> Result<Agent> {
+pub fn parse_agent(agent: &str) -> Result<Agent> {
     let target = Agent::parse(agent)?;
     if let Some((_, model)) = agent.split_once(':') {
         ensure!(
-            model.len() <= 256 && !model.bytes().any(|byte| byte.is_ascii_control()),
-            "A model ID must be at most 256 bytes and contain no control characters"
+            !model.is_empty()
+                && model.len() <= 256
+                && !model.bytes().any(|byte| byte.is_ascii_control()),
+            "A model ID must be 1–256 bytes and contain no control characters"
         );
     }
     if let Some(model) = target.model.as_deref() {
@@ -29,34 +36,224 @@ pub(super) fn parse_agent(agent: &str) -> Result<Agent> {
     Ok(target)
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub(super) enum LiveSwitch {
-    AlreadyActive,
-    Switched,
+/// Change the agent under the same launch fence as open and wake. An idle
+/// replacement runs on the Machine that holds the terminal.
+pub fn switch_agent(
+    store: &SharedStore,
+    id: &LfSessionId,
+    target: &Agent,
+    confirm_restart: bool,
+    restart: impl FnOnce(&LfSessionId, &str) -> Result<()>,
+) -> Result<SessionSwitchResult> {
+    let _launch = super::lock_session_process(id)?;
+    switch_locked(store, id, target, confirm_restart, restart)
+}
+
+fn switch_locked(
+    store: &SharedStore,
+    id: &LfSessionId,
+    target: &Agent,
+    confirm_restart: bool,
+    restart: impl FnOnce(&LfSessionId, &str) -> Result<()>,
+) -> Result<SessionSwitchResult> {
+    use SessionSwitchOutcome::*;
+    let session = store
+        .sqlite
+        .session(id)?
+        .ok_or_else(|| super::session_not_found(id))?;
+    ensure!(session.interactive, "Session {id} is headless");
+    ensure!(
+        session.completed_at.is_none(),
+        "Session {id} is already complete"
+    );
+    if let Some(owner) = crate::ops::work_move::packet::other_machine(&store.sqlite, id)? {
+        bail!("Session {id} is on {owner}");
+    }
+    let pending = store.sqlite.pending_session_move(id)?;
+    let outcome = if matches_agent(&session, target) {
+        AlreadyActive
+    } else if switch_live(&store.sqlite, &session, target)? {
+        SwitchedLive
+    } else {
+        let summary = super::current_summary(store, id)?;
+        let state = super::session_state(&summary);
+        ensure!(
+            state != super::SessionState::Unknown || summary.agent_process_id.is_none(),
+            "Session {id} process status is unknown"
+        );
+        let running = super::is_running(state);
+        if running && !confirm_restart {
+            return Err(Error::new(
+                ErrorCode::Conflict,
+                "Changing this agent requires a restart",
+            )
+            .with(serde_json::json!({"reason": "restart_required"}))
+            .into());
+        }
+        let agent = target.to_string();
+        if !running {
+            store.sqlite.record_session_move(id, &agent)?;
+            UpdatedForNextStart
+        } else if !summary.available
+            || store
+                .sqlite
+                .idle_conversation_candidates(Some(id))?
+                .is_empty()
+            || super::listed(store, id)?
+                .and_then(|session| session.turn)
+                .is_some_and(|turn| !turn.handed_back())
+        {
+            store.sqlite.record_session_move(id, &agent)?;
+            AfterTurn
+        } else {
+            restart(id, &agent)?;
+            Restarted
+        }
+    };
+    if matches!(outcome, AlreadyActive | SwitchedLive) {
+        if let Some(pending) = pending {
+            store.sqlite.clear_session_move(id, &pending)?;
+        }
+    }
+    let model = match outcome {
+        AlreadyActive => session.model,
+        _ => target.model.clone(),
+    };
+    Ok(SessionSwitchResult {
+        session_id: id.clone(),
+        outcome,
+        harness: target.harness.as_str().into(),
+        model,
+        receipt: Some(outcome.receipt(target)),
+    })
+}
+
+/// A Stop may arrive after another launch already took this Session. Only the
+/// agent that yielded can advance its queued switch here.
+pub fn apply_pending_move(
+    store: &SharedStore,
+    id: &LfSessionId,
+    ended: &AgentProcessId,
+    restart: impl FnOnce(&LfSessionId, &str) -> Result<()>,
+) -> Result<()> {
+    let _launch = super::lock_session_process(id)?;
+    let Some(agent) = store.sqlite.pending_session_move(id)? else {
+        return Ok(());
+    };
+    if store
+        .sqlite
+        .session_attachment(id)?
+        .as_ref()
+        .map(|owner| &owner.agent_process_id)
+        == Some(ended)
+    {
+        switch_locked(store, id, &parse_agent(&agent)?, true, restart)?;
+    }
+    Ok(())
+}
+
+fn matches_agent(session: &LfSession, target: &Agent) -> bool {
+    session.provider.as_deref() == Some(target.harness.as_str())
+        && (target.model.is_none() || session.model == target.model)
+}
+
+/// A stopped Session's listing shows the agent its next open will use.
+pub(super) fn project_pending_agent(
+    store: &SqliteStore,
+    summary: &mut crate::session::SessionSummary,
+) -> Result<()> {
+    let stopped = summary.agent_process_id.is_none()
+        || summary.agent_process_evidence == crate::store::ProcessIdentityEvidence::Dead;
+    if !summary.interactive || !stopped || summary.launching || summary.completed_at.is_some() {
+        return Ok(());
+    }
+    if let Some(target) = queued_agent(store, &summary.id)? {
+        let harness = target.harness.as_str();
+        if summary.provider.as_deref() != Some(harness) {
+            summary.account = None;
+        }
+        summary.provider = Some(harness.to_owned());
+        summary.model = target.model;
+    }
+    Ok(())
+}
+
+pub(crate) fn queued_agent(store: &SqliteStore, id: &LfSessionId) -> Result<Option<Agent>> {
+    store
+        .pending_session_move(id)?
+        .as_deref()
+        .map(parse_agent)
+        .transpose()
+}
+
+/// Select a queued agent at the next open/wake, under the launch lock. The
+/// same harness keeps the capture and the native thread record.
+pub(super) async fn prepare_pending_input(
+    store: &SharedStore,
+    mut session: LfSession,
+) -> Result<LfSession> {
+    let Some(pending) = store.sqlite.pending_session_move(&session.id)? else {
+        return Ok(session);
+    };
+    let target = parse_agent(&pending)?;
+    if crate::config::agent_override().is_some_and(|agent| agent != pending) {
+        return Ok(session);
+    }
+    if session.provider.as_deref() == Some(target.harness.as_str()) {
+        if target.model.is_some() {
+            session.model = target.model;
+        }
+        return Ok(session);
+    }
+    let request = uuid::Uuid::new_v4().to_string();
+    let identity = crate::engine::creation::identity(
+        "session.new",
+        &request,
+        &serde_json::json!({"id":session.id,"agent":pending}),
+        false,
+    )?;
+    super::create_thread(store, session, Some(&pending), &request, &identity).await
+}
+
+/// The process was started and its recorded agent confirms the pending choice.
+pub fn finish_pending_move(store: &SqliteStore, id: &str) {
+    let clear = || -> Result<()> {
+        if let Some(pending) = store.pending_session_move(id)? {
+            let target = parse_agent(&pending)?;
+            if store
+                .session(id)?
+                .is_some_and(|session| matches_agent(&session, &target))
+            {
+                store.clear_session_move(id, &pending)?;
+            }
+        }
+        Ok(())
+    };
+    if let Err(error) = clear() {
+        tracing::warn!(session = id, %error, "could not clear the applied Session switch");
+    }
+}
+
+pub fn stop_for_switch(store: &SqliteStore, id: &LfSessionId) -> Result<()> {
+    crate::harness::agent_process::stop_session_agent(
+        store,
+        id,
+        crate::process::Departure::Terminal { to: None },
+    )
 }
 
 /// An existing process can change models only when its provider serves the
 /// control socket. Call under the Session launch lock.
-pub(super) fn switch_live(
-    store: &SqliteStore,
-    id: &str,
-    target: &Agent,
-) -> Result<Option<LiveSwitch>> {
-    let session = store
-        .session(id)?
-        .ok_or_else(|| super::session_not_found(id))?;
-    ensure!(session.interactive, "Session {id} is headless");
+fn switch_live(store: &SqliteStore, session: &LfSession, target: &Agent) -> Result<bool> {
+    let id = session.id.as_str();
     let harness = target.harness.as_str();
     if session.provider.as_deref() != Some(harness) {
-        return Ok(None);
-    }
-    if target.model == session.model {
-        return Ok(Some(LiveSwitch::AlreadyActive));
+        return Ok(false);
     }
     let Some(model) = target.model.as_deref().filter(|_| {
         target.harness.harness().model_switch_capability() == ModelSwitchCapability::LiveModelSwitch
     }) else {
-        return Ok(None);
+        return Ok(false);
     };
     let Some(candidate) = store
         .open_conversation_candidates()?
@@ -65,7 +262,7 @@ pub(super) fn switch_live(
             candidate.adapter.session == id && candidate.provider.as_deref() == Some(harness)
         })
     else {
-        return Ok(None);
+        return Ok(false);
     };
     let Some((socket, thread)) = candidate
         .endpoints
@@ -75,7 +272,7 @@ pub(super) fn switch_live(
         .zip(candidate.thread.as_deref())
         .filter(|_| steer::is_live(candidate.identity))
     else {
-        return Ok(None);
+        return Ok(false);
     };
     let attachment = store
         .session_attachment(id)?
@@ -95,7 +292,7 @@ pub(super) fn switch_live(
                 fallback_reason: None,
             },
         )?;
-        Ok(Ok(Some(LiveSwitch::Switched)))
+        Ok(Ok(true))
     })?
 }
 
@@ -192,7 +389,9 @@ mod tests {
             .unwrap();
 
         let target = parse_agent("pi:openai/new").unwrap();
-        assert_eq!(switch_live(&store, id, &target).unwrap(), None);
+        let session = store.session(id).unwrap().unwrap();
+        let id = session.id.as_str();
+        assert!(!switch_live(&store, &session, &target).unwrap());
         assert_eq!(
             legacy_wake.accept().unwrap_err().kind(),
             std::io::ErrorKind::WouldBlock
@@ -212,17 +411,16 @@ mod tests {
             }
         });
         assert_eq!(
-            switch_live(&store, id, &target).unwrap_err().to_string(),
+            switch_live(&store, &session, &target)
+                .unwrap_err()
+                .to_string(),
             "model is unavailable"
         );
         assert_eq!(
             store.session(id).unwrap().unwrap().model.as_deref(),
             Some("openai/old")
         );
-        assert_eq!(
-            switch_live(&store, id, &target).unwrap(),
-            Some(LiveSwitch::Switched)
-        );
+        assert!(switch_live(&store, &session, &target).unwrap());
         provider.join().unwrap();
         let updated = store.session(id).unwrap().unwrap();
         assert_eq!(updated.model.as_deref(), Some("openai/new"));

@@ -1,21 +1,22 @@
 //! Bulk moves over the Session selector: `lf session switch`. Interactive
-//! Sessions only. Each selected Session continues on another agent through a
-//! fresh seeded thread, now when idle, after its turn when busy.
+//! Sessions only. Report the same switch outcomes for one Session or a selection.
 
 use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
 
-use super::{is_running, list, new_thread, switch, SessionRecord};
+use super::{list, switch, SessionRecord};
+use crate::config::Agent;
 use crate::session::SessionFilter;
 use crate::store::SharedStore;
+use loopflow_model::contract::{SessionSwitchOutcome, SessionSwitchResult};
 use loopflow_model::id::LfSessionId;
 
 /// The `harness[:model]` a move continues the selected Sessions on.
-pub fn parse_target(agent: Option<&str>) -> Result<String> {
+pub fn parse_target(agent: Option<&str>) -> Result<Agent> {
     let Some(agent) = agent else {
         bail!("a Session switch needs a target: -a harness[:model]");
     };
-    Ok(switch::parse_agent(agent)?.to_string())
+    switch::parse_agent(agent)
 }
 
 #[derive(Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -56,14 +57,6 @@ impl MoveReport {
         }
     }
 
-    fn moved(&mut self, session: &SessionRecord, how: String) {
-        self.moved.push(Moved::new(session, how));
-    }
-
-    fn pending(&mut self, session: &SessionRecord, how: String) {
-        self.pending.push(Moved::new(session, how));
-    }
-
     fn skip(&mut self, session: &SessionRecord, reason: impl Into<String>) {
         self.skipped.push(Skipped {
             id: session.id.clone(),
@@ -85,10 +78,10 @@ impl Moved {
 
 /// Move the interactive Sessions `filter` selects to `agent`. The filter
 /// must select by `on`.
-pub async fn move_sessions(
+pub fn move_sessions(
     store: &SharedStore,
     filter: &SessionFilter,
-    agent: &str,
+    mut apply: impl FnMut(&LfSessionId) -> Result<SessionSwitchResult>,
 ) -> Result<MoveReport> {
     if filter.on.is_none() {
         bail!("a Session switch needs a selector: --on <harness[:model]>");
@@ -98,135 +91,38 @@ pub async fn move_sessions(
     selection.limit = 0;
     selection.after = None;
     let mut report = MoveReport::default();
-    for session in &list(store, &selection).await? {
-        move_agent(store, session, agent, &mut report).await;
+    for session in &crate::runtime::block_on(list(store, &selection))? {
+        record(&mut report, session, apply(&session.id));
     }
     Ok(report)
 }
 
 /// Switch one recorded interactive Session using the same idle/busy decision as bulk switching.
-pub async fn move_session(store: &SharedStore, id: &str, agent: &str) -> Result<MoveReport> {
-    let saved = super::session_by_id(store, id)
-        .await?
+pub fn move_session(
+    store: &SharedStore,
+    id: &str,
+    apply: impl FnOnce(&LfSessionId) -> Result<SessionSwitchResult>,
+) -> Result<MoveReport> {
+    let saved = crate::runtime::block_on(super::session_by_id(store, id))?
         .ok_or_else(|| super::session_not_found(id))?;
     anyhow::ensure!(saved.interactive, "Session {id} is headless");
     let session =
         super::listed(store, saved.id.as_str())?.ok_or_else(|| super::session_not_found(id))?;
     let mut report = MoveReport::default();
-    move_agent(store, &session, agent, &mut report).await;
+    record(&mut report, &session, apply(&session.id));
     Ok(report)
 }
 
-/// An idle Session continues on `agent` at its next open; a busy one after
-/// its turn, through its Stop hook.
-async fn move_agent(
-    store: &SharedStore,
-    session: &SessionRecord,
-    agent: &str,
-    report: &mut MoveReport,
-) {
-    let id = session.id.clone();
-    let sqlite = store.sqlite.clone();
-    let live = async {
-        let target = switch::parse_agent(agent)?;
-        crate::journal::request::spawn_blocking(move || {
-            let _launch = super::lock_session_process(&id)?;
-            switch::switch_live(&sqlite, &id, &target)
-        })
-        .await?
-    }
-    .await;
-    match live {
-        Ok(Some(switch::LiveSwitch::Switched)) => {
-            report.moved(session, "switched live, same process".to_owned());
-            return;
+fn record(report: &mut MoveReport, session: &SessionRecord, result: Result<SessionSwitchResult>) {
+    match result {
+        Ok(result) => {
+            let how = result.receipt.unwrap_or_default();
+            match result.outcome {
+                SessionSwitchOutcome::AlreadyActive => report.skip(session, how),
+                SessionSwitchOutcome::AfterTurn => report.pending.push(Moved::new(session, how)),
+                _ => report.moved.push(Moved::new(session, how)),
+            }
         }
-        Ok(Some(switch::LiveSwitch::AlreadyActive)) => {
-            report.skip(session, format!("already on {agent}"));
-            return;
-        }
-        Err(error) => {
-            report.skip(session, format!("{error:#}"));
-            return;
-        }
-        Ok(None) => {}
-    }
-    let busy = session.availability.is_none() && is_running(session.state);
-    if busy {
-        match store.sqlite.record_session_move(session.id.as_str(), agent) {
-            Ok(()) => report.pending(session, format!("continues on {agent} after its turn")),
-            Err(error) => report.skip(session, format!("{error:#}")),
-        }
-        return;
-    }
-    match new_thread(
-        store,
-        session.id.as_str(),
-        Some(agent),
-        false,
-        Default::default(),
-        &uuid::Uuid::new_v4().to_string(),
-    )
-    .await
-    {
-        Ok(_) => report.moved(session, format!("continues on {agent} at its next open")),
         Err(error) => report.skip(session, format!("{error:#}")),
-    }
-}
-
-/// Continue `session` on its pending move's agent; the server calls this once a
-/// Stop it answered has ended the turn. The request is cleared only after the
-/// new input is appended, so a failed or killed apply is retried at the
-/// Session's next Stop instead of lost.
-pub async fn apply_pending_move(store: &SharedStore, session: &str) -> Result<()> {
-    let Some(agent) = store.sqlite.pending_session_move(session)? else {
-        return Ok(());
-    };
-    new_thread(
-        store,
-        session,
-        Some(&agent),
-        false,
-        Default::default(),
-        &uuid::Uuid::new_v4().to_string(),
-    )
-    .await?;
-    store.sqlite.clear_session_move(session, &agent)?;
-    Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::apply_pending_move;
-
-    #[test]
-    fn a_failed_apply_leaves_the_move_for_the_next_stop() {
-        let _lock = crate::journal::test_env_lock();
-        let home = super::super::tests::SessionHome::new();
-        let runtime = tokio::runtime::Runtime::new().unwrap();
-        runtime.block_on(async {
-            let store = home.store().await;
-            store
-                .sqlite
-                .record_session_move("session_missing", "codex")
-                .unwrap();
-            assert!(apply_pending_move(&store, "session_missing").await.is_err());
-            assert_eq!(
-                store
-                    .sqlite
-                    .pending_session_move("session_missing")
-                    .unwrap(),
-                Some("codex".into())
-            );
-            store
-                .sqlite
-                .clear_session_move("session_missing", "claude:opus")
-                .unwrap();
-            assert!(store
-                .sqlite
-                .pending_session_move("session_missing")
-                .unwrap()
-                .is_some());
-        });
     }
 }

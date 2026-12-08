@@ -249,6 +249,19 @@ pub enum ServerOperation {
         #[serde(deserialize_with = "Option::deserialize")]
         placement: Option<String>,
     },
+    /// Change the agent of an interactive Session on its owning Machine.
+    #[serde(rename = "session.switch")]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::SessionSwitchResult>()))]
+    SessionSwitch {
+        session: LfSessionId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        task: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<loopflow_model::durable::MachineId>,
+        agent: String,
+        #[serde(default)]
+        confirm_restart: bool,
+    },
     /// Start a Task shell in the checkout of the Machine that runs the Task
     /// and answer `{terminal_id}`. `shell_id` names it there: repeating it
     /// answers the same terminal and starts nothing. `command` runs first

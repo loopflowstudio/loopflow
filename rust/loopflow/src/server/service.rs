@@ -897,7 +897,8 @@ impl Start {
                 | Self::Subscribe(Read::MachineStateGet | Read::ReadyList, ..)
                 | Self::Request(
                     Operation::Server(
-                        ServerOperation::PlanApply(_)
+                        ServerOperation::SessionSwitch { .. }
+                            | ServerOperation::PlanApply(_)
                             | ServerOperation::PlanChanges(_)
                             | ServerOperation::PlanTracker { .. }
                             | ServerOperation::PlanWatch { .. }
@@ -2569,6 +2570,49 @@ async fn served(
         .await
         .map_err(unavailable)?
         .map_err(unavailable),
+        Operation::Server(ServerOperation::SessionSwitch {
+            session,
+            task,
+            machine,
+            agent,
+            confirm_restart,
+        }) => {
+            if let Origin::Local { peers, .. } = origin {
+                if let Some(machine) = terminal_machine(true, &session, task, machine).await? {
+                    let operation = ServerOperation::SessionSwitch {
+                        session,
+                        task: None,
+                        machine: None,
+                        agent,
+                        confirm_restart,
+                    };
+                    return ask_there(peers, machine, None, operation, None).await;
+                }
+            }
+            loopflow_execution::journal::request::spawn_blocking(move || {
+                let _held = reservation;
+                use loopflow_execution::ops::session::switch;
+                let target = switch::parse_agent(&agent)
+                    .map_err(|error| Error::refused(&error, ErrorCode::Invalid))?;
+                let store = loopflow_execution::runtime::block_on(
+                    loopflow_execution::store::open_existing_store(),
+                )
+                .map_err(unavailable)?
+                .context("Machine registry is unavailable")
+                .map_err(unavailable)?;
+                let result = super::session_runtime::switch_agent(
+                    &Arc::new(store),
+                    terminals.as_deref(),
+                    &session,
+                    &target,
+                    confirm_restart,
+                )
+                .map_err(|error| Error::refused(&error, ErrorCode::Unavailable))?;
+                serde_json::to_value(result).map_err(unavailable)
+            })
+            .await
+            .map_err(unavailable)?
+        }
         Operation::Server(ServerOperation::SteerPreview { target }) => {
             with_machine_store(reservation, move |store| {
                 use loopflow_model::contract::SteerTarget;

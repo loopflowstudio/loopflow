@@ -14,7 +14,7 @@ mod recovery;
 mod remote;
 pub mod schema;
 mod service;
-mod session_runtime;
+pub(crate) mod session_runtime;
 mod subscriptions;
 mod ticket;
 mod wake;

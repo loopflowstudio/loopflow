@@ -139,7 +139,7 @@ fn run_in(store: &SqliteStore, run_id: &RunId) -> anyhow::Result<Option<Run>> {
                         work_id.clone(),
                         name.clone(),
                     );
-                    (name, Some(Stop::Checkpoint(checkpoint)))
+                    (name, Some(Stop::Checkpoint(Box::new(checkpoint))))
                 }
                 Some(RecordedStop::ExternalWait) => (
                     "External wait".into(),

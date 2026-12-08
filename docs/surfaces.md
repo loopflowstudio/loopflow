@@ -240,7 +240,7 @@ require that Machine become available again when it reports live.
 | `M` | Switch to **All Work** |
 | **⌘\\** | Toggle the sidebar |
 | **⌃Tab** / **⌃⇧Tab** | Open the hold-release recent switcher across Work, Sessions, and Workspaces |
-| **⌘⇧U** | Jump to the next Work that needs you (replies → terminal prompts → stopped) |
+| **⌘⇧U** | Jump to the next **Needs me** item (replies → terminal prompts → stopped) |
 | **⌘[** / **⌘]** | Step Back / Forward across Repos, Machines, panes, and scroll positions |
 | **⌘1–9** | Open the 1st–9th visible sidebar target (works while the sidebar is hidden) |
 | **⌘W** | Close the current open Work (or **Hand back** to its open parent). On All Work, Ready, or a closed Page, close the window. |

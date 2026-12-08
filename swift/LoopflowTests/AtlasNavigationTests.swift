@@ -223,8 +223,15 @@ struct AtlasNavigationTests {
         #expect(try JSONDecoder().decode(AtlasVisitLog.self, from: JSONEncoder().encode(log)) == log)
     }
 
-    @Test(arguments: [false, true])
-    func modifierReleaseCommitsWithTerminalOrWebFocus(web: Bool) throws {
+    enum SwitcherFocus: CaseIterable {
+        case web
+        #if canImport(GhosttyKit)
+        case terminal
+        #endif
+    }
+
+    @Test(arguments: SwitcherFocus.allCases)
+    func modifierReleaseCommitsWithTerminalOrWebFocus(focus: SwitcherFocus) throws {
         bootstrapLoopflowApp()
         let fixture = try AtlasFixtureTransport()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -233,9 +240,17 @@ struct AtlasNavigationTests {
         let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 300, height: 200),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        let responder: NSView = web ? NonStealingWKWebView(frame: .zero, configuration: WKWebViewConfiguration())
-            : GhosttyMetalView(terminal: .session("fixture", machineId: "local"))
-        (responder as? NonStealingWKWebView)?.allowsProgrammaticFocus = true
+        let responder: NSView
+        switch focus {
+        case .web:
+            let web = NonStealingWKWebView(frame: .zero, configuration: WKWebViewConfiguration())
+            web.allowsProgrammaticFocus = true
+            responder = web
+        #if canImport(GhosttyKit)
+        case .terminal:
+            responder = GhosttyMetalView(terminal: .session("fixture", machineId: "local"))
+        #endif
+        }
         window.contentView?.addSubview(responder)
         #expect(window.makeFirstResponder(responder))
         let monitor = AtlasKeyMonitor.Coordinator(store: store)
@@ -371,7 +386,11 @@ struct AtlasNavigationTests {
 
             let web = NonStealingWKWebView(frame: .zero, configuration: WKWebViewConfiguration())
             web.allowsProgrammaticFocus = true
-            for responder in [NSTextView(), GhosttyMetalView(terminal: .session("fixture", machineId: "local")), web] as [NSView] {
+            var responders: [NSView] = [NSTextView(), web]
+            #if canImport(GhosttyKit)
+            responders.append(GhosttyMetalView(terminal: .session("fixture", machineId: "local")))
+            #endif
+            for responder in responders {
                 window.contentView?.addSubview(responder)
                 #expect(window.makeFirstResponder(responder))
                 #expect(!monitor.handle(undo, in: window))

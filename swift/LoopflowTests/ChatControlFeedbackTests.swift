@@ -33,18 +33,17 @@ struct ChatControlFeedbackTests {
         let hints = GhostHintController(delay: .zero)
         defer { hints.dismiss() }
         let target = UUID()
-        let queued = try #require(hints.hover(target, at: .zero))
+        let queued = try #require(hints.trackPointer(over: target, at: .zero))
         await queued.value
         #expect(hints.visible == target)
 
-        hints.dismissOnAppEvents()
         let scroll = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
                                           wheel1: -12, wheel2: 0, wheel3: 0))
         application.sendEvent(try #require(NSEvent(cgEvent: scroll)))
         #expect(hints.visible == nil)
-        #expect(hints.hover(target, at: .zero) == nil)
+        #expect(hints.trackPointer(over: target, at: .zero) == nil)
 
-        let moved = try #require(hints.hover(target, at: CGPoint(x: 1, y: 0)))
+        let moved = try #require(hints.trackPointer(over: target, at: CGPoint(x: 1, y: 0)))
         await moved.value
         #expect(hints.visible == target)
     }

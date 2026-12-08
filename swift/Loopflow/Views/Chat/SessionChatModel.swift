@@ -70,7 +70,6 @@ public final class SessionChatModel {
     private(set) var lastReadSucceeded = false
     public private(set) var receivedAt: Date?
     public private(set) var awaitingFirstLive: Date?
-    let wakeTimeout: TimeInterval = 30
     @ObservationIgnored private var heldSteer: Steer?
     private(set) var confirmedSubmissionID: String?
     var activity: ChatActivity = .grouped {
@@ -85,7 +84,7 @@ public final class SessionChatModel {
         }
     }
     private(set) var imageError: String?
-    private var imageImport: (id: UUID, generation: UUID, task: Task<Void, Never>)?
+    private var imageImports: [Task<Void, Never>] = []
     private(set) var shellError: String?
     private var shellTask: Task<Void, Never>?
 
@@ -171,7 +170,7 @@ public final class SessionChatModel {
 
     public func stopWaitingForMachine() {
         awaitingFirstLive = nil
-        if heldSteer != nil, let heldSubmission { dismiss(heldSubmission.id) }
+        if let heldSubmission { dismiss(heldSubmission.id) }
     }
 
     /// Called only for a fresh answer from the Session's route, including an
@@ -480,35 +479,33 @@ public final class SessionChatModel {
     }
 
     /// Keep pending imports with the draft when its editor unmounts.
-    func attachImages(using attach: SessionChatActions.AttachImage?,
-                      load: () -> [() async throws -> ChatImagePayload]) {
+    func attachImages(_ images: @autoclosure () -> [ChatImagePayload.Load], using attach: SessionChatActions.AttachImage?) {
         guard let attach else {
             imageError = "Image paste needs a local checkout."
             return
         }
-        let loads = load()
+        let loads = images()
         guard !loads.isEmpty else { return }
-        let earlier = imageImport?.task
-        let generation = imageImport?.generation ?? UUID()
-        let id = UUID()
-        imageImport = (id, generation, Task { [weak self] in
+        let earlier = imageImports.last
+        let task = Task { [weak self] in
             await earlier?.value
-            guard self?.imageImport?.generation == generation else { return }
+            guard self != nil, !Task.isCancelled else { return }
             self?.imageError = nil
             for load in loads {
                 do {
                     let payload = try await load()
-                    guard self?.imageImport?.generation == generation else { return }
+                    guard self != nil, !Task.isCancelled else { return }
                     let attachment = try await attach(payload)
-                    guard self?.imageImport?.generation == generation else { return }
+                    guard !Task.isCancelled else { return }
                     self?.composerDraft.attachments.append(attachment)
                 } catch {
-                    guard self?.imageImport?.generation == generation else { return }
+                    guard !Task.isCancelled else { return }
                     self?.imageError = error.localizedDescription
                 }
             }
-            if self?.imageImport?.id == id { self?.imageImport = nil }
-        })
+            self?.imageImports.removeFirst()
+        }
+        imageImports.append(task)
     }
 
     func runShell(using run: @escaping SessionChatActions.RunShell) {
@@ -532,9 +529,8 @@ public final class SessionChatModel {
 
     func cancelShell() { shellTask?.cancel() }
 
-    public func openFind(prefill: String? = nil) {
+    public func openFind() {
         if find == nil { find = ChatFindState() }
-        if let prefill { queryFind(prefill) }
         findFocus = UUID()
     }
 
@@ -699,18 +695,13 @@ public final class SessionChatModel {
         return isBusy ? busyMode.label : "Send"
     }
 
-    private var canWrite: Bool {
-        awaitingFirstLive == nil && lastReadSucceeded && session?.isEndedHeadless != true
-            && !submissions.contains { $0.state == .submitting || $0.state == .held }
+    private var acceptsSubmission: Bool {
+        session?.isEndedHeadless != true && !submissions.contains { $0.state == .submitting || $0.state == .held }
     }
 
     var canSubmit: Bool {
-        guard composerDraft.hasContent, imageImport == nil else { return false }
-        if awaitingFirstLive != nil {
-            return session?.isEndedHeadless != true && heldSubmission == nil
-                && !submissions.contains { $0.state == .submitting }
-        }
-        return canWrite
+        acceptsSubmission && (awaitingFirstLive != nil || lastReadSucceeded)
+            && composerDraft.hasContent && imageImports.isEmpty
     }
 
     /// Do not recall an injected request or turn a bounded preview into a draft.
@@ -756,8 +747,8 @@ public final class SessionChatModel {
     public func resetComposer() {
         cancelShell()
         shellError = nil
-        imageImport?.task.cancel()
-        imageImport = nil
+        imageImports.forEach { $0.cancel() }
+        imageImports.removeAll()
         imageError = nil
         composerDraft = ChatDraft()
         stash = nil
@@ -767,7 +758,7 @@ public final class SessionChatModel {
     }
 
     func canResend(_ submission: Submission) -> Bool {
-        if case .unconfirmed = submission.state { return canWrite }
+        if case .unconfirmed = submission.state { return acceptsSubmission && awaitingFirstLive == nil && lastReadSucceeded }
         return false
     }
 

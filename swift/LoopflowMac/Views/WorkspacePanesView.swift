@@ -1089,9 +1089,9 @@ struct SessionPaneView: View {
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) { _ in
             transcript?.wake()
         }
-        .onChange(of: key, initial: true) { _, key in
+        .task(id: key) {
             peeking = nil
-            transcripts.open(key, in: sessions)
+            await transcripts.open(key, in: sessions)
         }
         .background {
             if let transcript {
@@ -1168,7 +1168,7 @@ struct SessionPaneView: View {
                 guard currentLocalDirectory() == directory else {
                     throw RegistryQueryError("Image paste needs a local checkout.")
                 }
-                let attachment = try await ChatImageAttachment.save(payload, in: directory)
+                let attachment = try await payload.save(in: directory)
                 guard currentLocalDirectory() == directory else {
                     throw RegistryQueryError("The Session’s local checkout changed while saving the image.")
                 }

@@ -121,7 +121,7 @@ struct SessionPaneChatTests {
         let transcripts = SessionTranscriptRegistry.shared
         for pane in workspace.multiplexer.layout.allPanes {
             let key = try #require(SessionTranscriptKey(pane: pane, workspace: workspace))
-            let model = transcripts.open(key, in: sessions).model
+            let model = await transcripts.open(key, in: sessions).model
             let endedHere = key.sessionId == ended.id
             let session = TranscriptSession(interactive: false, title: endedHere ? "Review" : "Implement",
                 skill: endedHere ? "review" : "implement", endedAt: endedHere ? ended.completedAt.map(UnixSeconds.init(rawValue:)) : nil,
@@ -196,7 +196,7 @@ struct SessionPaneChatTests {
         let pane = try #require(workspace.multiplexer.sessionPane)
         let key = try #require(SessionTranscriptKey(pane: pane, workspace: workspace))
         let transcripts = SessionTranscriptRegistry.shared
-        let transcript = transcripts.open(key, in: sessions)
+        let transcript = await transcripts.open(key, in: sessions)
         transcript.model.draft = "An unsent message"
         let notices = NoticeCenter()
         let view = SessionPaneView(pane: pane, isFocused: true, sessions: sessions, workspace: workspace,
@@ -254,7 +254,7 @@ struct SessionPaneChatTests {
         workspace.multiplexer.load(sessionId: record.id, location: location)
         let pane = try #require(workspace.multiplexer.sessionPane)
         let key = try #require(SessionTranscriptKey(pane: pane, workspace: workspace))
-        let transcript = SessionTranscriptRegistry.shared.open(key, in: sessions)
+        let transcript = await SessionTranscriptRegistry.shared.open(key, in: sessions)
         transcript.model.apply(.available(ChatTranscript(source: .read)))
         let notices = NoticeCenter()
         let view = SessionPaneView(pane: pane, isFocused: true, sessions: sessions, workspace: workspace,
@@ -282,7 +282,7 @@ struct SessionPaneChatTests {
         return try JSONDecoder().decode(SessionRecord.self, from: JSONSerialization.data(withJSONObject: wire))
     }
 
-    private func chatFixture(at checkout: WorkspaceIdentity? = nil, query: RegistryQuery, workItems: [RoadmapTask] = []) throws
+    private func chatFixture(at checkout: WorkspaceIdentity? = nil, query: RegistryQuery, workItems: [RoadmapTask] = []) async throws
         -> (SessionPaneView, SessionChatModel, SessionsWorkspace, SessionsWorkspaceRegistry, WorkModel) {
         let checkout = checkout ?? location
         let workspaces = SessionsWorkspaceRegistry(localMachineId: location.machineId, opensUnvisitedWork: false)
@@ -298,7 +298,7 @@ struct SessionPaneChatTests {
         let transcriptKey = try #require(SessionTranscriptKey(pane: pane, workspace: workspace))
         let transcripts = SessionTranscriptRegistry.shared
         transcripts.setMode(.chat, for: transcriptKey)
-        let transcript = transcripts.open(transcriptKey, in: sessions)
+        let transcript = await transcripts.open(transcriptKey, in: sessions)
         var context = model.paneContext(in: workspace, sessions: sessions)
         if !workItems.isEmpty { context.chatWorkItems = { workItems } }
         let view = SessionPaneView(pane: pane, isFocused: true, sessions: sessions, workspace: workspace,
@@ -312,7 +312,7 @@ struct SessionPaneChatTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let query = RegistryQuery { _, _ in throw RegistryQueryError("Shell doesn't steer") }
         let local = WorkspaceIdentity(machineId: location.machineId, worktree: root.path)
-        let (view, chat, workspace, _, _) = try chatFixture(at: local, query: query)
+        let (view, chat, workspace, _, _) = try await chatFixture(at: local, query: query)
         let command = #"pwd -P"#
         chat.draft = "!" + command
         let sharedView = try view.inspect().find(SessionChatView.self).actualView()
@@ -333,7 +333,7 @@ struct SessionPaneChatTests {
         #expect(chat.draft == "!" + command)
 
         let remote = WorkspaceIdentity(machineId: "studio", worktree: root.path)
-        let (remoteView, remoteChat, _, _, _) = try chatFixture(at: remote, query: query)
+        let (remoteView, remoteChat, _, _, _) = try await chatFixture(at: remote, query: query)
         remoteChat.draft = "!"
         _ = try remoteView.inspect().find(text: "Checkout is on studio. Use the Shell tab (⌃`).")
         #expect(try remoteView.inspect().find(button: "Run").isDisabled())
@@ -342,7 +342,7 @@ struct SessionPaneChatTests {
     #if canImport(GhosttyKit)
     @Test func browserTabKeysAndReloadLeaveTheChatComposerTyping() async throws {
         _ = NSApplication.shared
-        let (view, chat, workspace, workspaces, model) = try chatFixture(
+        let (view, chat, workspace, workspaces, model) = try await chatFixture(
             query: RegistryQuery { _, _ in throw RegistryQueryError("Fixture only") })
         let store = workspace.multiplexer
         let firstURL = try #require(URL(string: "https://first.invalid"))
@@ -458,7 +458,7 @@ struct SessionPaneChatTests {
         let previousActivity = defaults.object(forKey: activityKey)
         defaults.set(ChatActivity.grouped.rawValue, forKey: activityKey)
         defer { defaults.set(previousActivity, forKey: activityKey) }
-        let fixture = try chatFixture(query: RegistryQuery { _, _ in throw RegistryQueryError("Fixture only") })
+        let fixture = try await chatFixture(query: RegistryQuery { _, _ in throw RegistryQueryError("Fixture only") })
         let (view, chat, workspace, workspaces, model) = fixture
         let reply = ChatItem(key: .init(sourceGen: "keys", recordLocator: "1", partOrdinal: 0),
                              content: .message(body: ChatText("Read the keyboard fixture")))
@@ -676,7 +676,7 @@ struct SessionPaneChatTests {
             }
             return LineSubscription(lines: lines, checkpoint: { _ in }, cancel: { output.finish() }, unreadable: { nil })
         }) { _, _ in throw RegistryQueryError("Unexpected CLI invocation") }
-        let (view, chat, workspace, _, _) = try chatFixture(query: query)
+        let (view, chat, workspace, _, _) = try await chatFixture(query: query)
         let window = KeyWindow(contentRect: CGRect(x: 0, y: 0, width: 680, height: 540),
                                styleMask: [.titled], backing: .buffered, defer: false)
         window.contentView = NSHostingView(rootView: view)
@@ -726,7 +726,7 @@ struct SessionPaneChatTests {
         }) { _, _ in throw RegistryQueryError("Fixture only") }
         let roadmap = try JSONDecoder().decode(RoadmapSnapshot.self, from: loadFixtureData("roadmap_snapshot.json"))
         let remote = WorkspaceIdentity(machineId: "mini", worktree: location.worktree)
-        let (view, _, _, _, _) = try chatFixture(at: remote, query: query, workItems: roadmap.tasks.items)
+        let (view, _, _, _, _) = try await chatFixture(at: remote, query: query, workItems: roadmap.tasks.items)
         let sharedView = try view.inspect().find(SessionChatView.self).actualView()
         let complete = try #require(sharedView.actions.completions)
         func firstCandidate(for text: String) async throws -> String? {

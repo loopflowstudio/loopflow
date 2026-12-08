@@ -33,7 +33,7 @@ struct ChatComposerControls: View {
                                 ? $busySendMode : nil,
                              symbol: model.isRunningShell ? "stop.fill" : "arrow.up",
                              modelSwitcher: modelSwitcher,
-                             stashCommand: actions.commands().first { $0.id == "chat-stash" }) {
+                             stashShortcut: actions.commands().first { $0.id == "chat-stash" }?.keys) {
                 editor
             } feedback: {
                 feedback
@@ -75,9 +75,7 @@ struct ChatComposerControls: View {
         ChatComposerInputMac(text: $model.draft, focusRequest: model.composeFocus, selectionChanged: updateSelection,
                              handleKey: handleKey, attachPaste: { model.composerDraft.attachPaste($0) },
                              attachImages: { images in
-                                 model.attachImages(using: actions.attachImage) {
-                                     images.map { image in { image } }
-                                 }
+                                 model.attachImages(images.map { image in { image } }, using: actions.attachImage)
                              })
             .overlay(alignment: .topLeading) {
                 if model.draft.isEmpty {
@@ -124,40 +122,33 @@ struct ChatComposerControls: View {
         Task { await model.submit(delivery: delivery, using: actions.steer) }
     }
 
-    private func dropImages(_ providers: [NSItemProvider]) -> Bool {
+    func dropImages(_ providers: [NSItemProvider]) -> Bool {
         guard !providers.isEmpty else { return false }
-        model.attachImages(using: actions.attachImage) {
-            // Request each provider while the drop is active, then consume
-            // the results in the original order.
-            providers.compactMap { provider in
-                guard let type = provider.registeredContentTypes.first(where: { $0 == .fileURL })
-                    ?? provider.registeredContentTypes.first(where: { $0.conforms(to: .image) }) else { return nil }
-                let (stream, result) = AsyncThrowingStream.makeStream(of: ChatImagePayload.self)
+        model.attachImages(providers.compactMap(Self.droppedImage), using: actions.attachImage)
+        return true
+    }
+
+    private static func droppedImage(_ provider: NSItemProvider) -> ChatImagePayload.Load? {
+        let types = provider.registeredContentTypes
+        guard let type = types.contains(.fileURL) ? .fileURL : types.first(where: { $0.conforms(to: .image) }) else {
+            return nil
+        }
+        // The provider must receive its request before the drop handler returns.
+        let task = Task.immediate {
+            let data: Data = try await withCheckedThrowingContinuation { result in
                 _ = provider.loadDataRepresentation(for: type) { data, error in
-                    do {
-                        if let error { throw error }
-                        guard let data else { throw ChatImageAttachment.Failure.invalidImage }
-                        if type == .fileURL {
-                            guard let url = URL(dataRepresentation: data, relativeTo: nil), url.isFileURL else {
-                                throw ChatImageAttachment.Failure.invalidImage
-                            }
-                            result.yield(.file(url))
-                        } else {
-                            result.yield(.data(data, name: "image"))
-                        }
-                        result.finish()
-                    } catch {
-                        result.finish(throwing: error)
-                    }
-                }
-                return {
-                    var iterator = stream.makeAsyncIterator()
-                    guard let payload = try await iterator.next() else { throw ChatImageAttachment.Failure.invalidImage }
-                    return payload
+                    if let error { result.resume(throwing: error) }
+                    else if let data { result.resume(returning: data) }
+                    else { result.resume(throwing: ChatImagePayload.Failure.invalidImage) }
                 }
             }
+            if type != .fileURL { return ChatImagePayload.data(data) }
+            guard let url = URL(dataRepresentation: data, relativeTo: nil), url.isFileURL else {
+                throw ChatImagePayload.Failure.invalidImage
+            }
+            return .file(url)
         }
-        return true
+        return { try await task.value }
     }
 
     private var trigger: ChatCompletionTrigger? {
@@ -568,7 +559,7 @@ struct ChatComposerInputMac: NSViewRepresentable {
             let images: [ChatImagePayload] = (pasteboard.pasteboardItems ?? []).compactMap { item in
                 if let url = Self.imageFile(item) { return .file(url) }
                 guard let type = item.availableType(from: Self.imageTypes), let data = item.data(forType: type) else { return nil }
-                return .data(data, name: "image")
+                return .data(data)
             }
             guard !images.isEmpty else { return false }
             attach(images)

@@ -10,21 +10,33 @@ final class GhostHintController {
     @ObservationIgnored private var target: UUID?
     @ObservationIgnored private var pointer: CGPoint?
     @ObservationIgnored private var dwell: Task<Void, Never>?
-    @ObservationIgnored private var activityChanged: ((Bool) -> Void)?
+    @ObservationIgnored private var monitor: Any?
     private let delay: Duration
 
     init(delay: Duration = .milliseconds(700)) { self.delay = delay }
 
     @discardableResult
+    func trackPointer(over id: UUID, at location: CGPoint) -> Task<Void, Never>? {
+        guard let task = hover(id, at: location) else { return nil }
+        if monitor == nil {
+            monitor = NSEvent.addLocalMonitorForEvents(
+                matching: [.scrollWheel, .keyDown, .leftMouseDown, .rightMouseDown]
+            ) { [weak self] event in
+                self?.dismiss()
+                return event
+            }
+        }
+        return task
+    }
+
+    @discardableResult
     func hover(_ id: UUID, at location: CGPoint) -> Task<Void, Never>? {
         // Layout and scroll can report hover again while the pointer is still.
         guard location != pointer else { return nil }
-        let entering = target == nil
         pointer = location
         target = id
         visible = nil
         dwell?.cancel()
-        if entering { activityChanged?(true) }
         let task = Task { [weak self, delay] in
             do { try await Task.sleep(for: delay) } catch { return }
             guard !Task.isCancelled, let self else { return }
@@ -47,25 +59,8 @@ final class GhostHintController {
         dwell = nil
         target = nil
         visible = nil
-        activityChanged?(false)
-    }
-
-    func dismissOnAppEvents() {
-        var monitor: Any?
-        activityChanged = { [weak self] active in
-            if active {
-                monitor = NSEvent.addLocalMonitorForEvents(
-                    matching: [.scrollWheel, .keyDown, .leftMouseDown, .rightMouseDown]
-                ) { [weak self] event in
-                    self?.dismiss()
-                    return event
-                }
-            } else if let previous = monitor {
-                NSEvent.removeMonitor(previous)
-                monitor = nil
-            }
-        }
-        activityChanged?(target != nil)
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
     }
 }
 
@@ -90,7 +85,7 @@ struct GhostHintTarget: ViewModifier {
         content
             .onContinuousHover { phase in
                 switch phase {
-                case .active where enabled && appearsActive: hints?.hover(id, at: NSEvent.mouseLocation)
+                case .active where enabled && appearsActive: hints?.trackPointer(over: id, at: NSEvent.mouseLocation)
                 case .active, .ended: hints?.exit(id)
                 }
             }
@@ -105,11 +100,7 @@ struct GhostHintTarget: ViewModifier {
 }
 
 private struct GhostHintSurface: ViewModifier {
-    @State private var hints: GhostHintController = {
-        let hints = GhostHintController()
-        hints.dismissOnAppEvents()
-        return hints
-    }()
+    @State private var hints = GhostHintController()
     @Environment(\.palette) private var palette
 
     func body(content: Content) -> some View {

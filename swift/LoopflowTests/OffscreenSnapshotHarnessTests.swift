@@ -59,21 +59,21 @@ struct OffscreenSnapshotHarnessTests {
     private static let defaultThemes = "Loopflow Dark,Loopflow Light,Terracotta"
 
     @Test(.enabled(if: snapshotOutputDirectory != nil))
-    func captureRequestedSnapshots() throws {
+    func captureRequestedSnapshots() async throws {
         let environment = ProcessInfo.processInfo.environment
         let output = try #require(snapshotOutputDirectory)
         let themes = try resolveThemes(environment["LOOPFLOW_SNAPSHOT_THEMES"] ?? Self.defaultThemes)
         let name = environment["LOOPFLOW_SNAPSHOT_DENSITY"] ?? InterfaceDensity.compact.rawValue
         let density = try #require(InterfaceDensity(rawValue: name), "Choose compact or comfortable, got '\(name)'.")
-        try capture(in: URL(fileURLWithPath: output, isDirectory: true), themes: themes, density: density)
+        try await capture(in: URL(fileURLWithPath: output, isDirectory: true), themes: themes, density: density)
     }
 
-    @Test func writesDetailedTwoTimesPNGInEachTheme() throws {
+    @Test func writesDetailedTwoTimesPNGInEachTheme() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
 
         let themes = try resolveThemes(Self.defaultThemes)
-        try capture(in: directory, themes: themes, density: .compact, surfaces: [.mobileChat])
+        try await capture(in: directory, themes: themes, density: .compact, surfaces: [.mobileChat])
         let manifest = try Data(contentsOf: directory.appendingPathComponent("manifest.json"))
         let snapshots = try JSONDecoder().decode([Snapshot].self, from: manifest)
         #expect(snapshots.map(\.theme) == themes.map(\.name))
@@ -95,9 +95,9 @@ struct OffscreenSnapshotHarnessTests {
     }
 
     @Test(arguments: InterfaceDensity.allCases, [520, 960])
-    func paneTitleStartsOnTheChatRail(density: InterfaceDensity, width: Int) throws {
+    func paneTitleStartsOnTheChatRail(density: InterfaceDensity, width: Int) async throws {
         bootstrapLoopflowApp()
-        let fixtures = try Fixtures()
+        let fixtures = try await Fixtures()
         let bitmap = try render(fixtures.pane, size: NSSize(width: width, height: 720),
                                 theme: .dark, density: density)
         let paneWidth = CGFloat(width) - 2 * PaneGeometry.spacing
@@ -116,9 +116,9 @@ struct OffscreenSnapshotHarnessTests {
     }
 
     @Test(arguments: InterfaceDensity.allCases)
-    func tuiFocusChangesTheFrameAndLeavesTheTerminalGround(density: InterfaceDensity) throws {
+    func tuiFocusChangesTheFrameAndLeavesTheTerminalGround(density: InterfaceDensity) async throws {
         bootstrapLoopflowApp()
-        let fixtures = try Fixtures()
+        let fixtures = try await Fixtures()
         let width = 1120
         let height = 720
         let inset = Int(PaneGeometry.spacing)
@@ -159,9 +159,9 @@ struct OffscreenSnapshotHarnessTests {
     }
 
     private func capture(in directory: URL, themes: [ThemeDefinition], density: InterfaceDensity,
-                         surfaces: [Surface] = Surface.all) throws {
+                         surfaces: [Surface] = Surface.all) async throws {
         bootstrapLoopflowApp()
-        let fixtures = try Fixtures()
+        let fixtures = try await Fixtures()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         var snapshots: [Snapshot] = []
         for surface in surfaces {
@@ -224,7 +224,7 @@ struct OffscreenSnapshotHarnessTests {
             "Checking the waiting reason on the Task row…",
         ]
 
-        init() throws {
+        init() async throws {
             let decoder = JSONDecoder()
             roadmap = try decoder.decode(RoadmapSnapshot.self, from: loadFixtureData("roadmap_snapshot.json"))
             tasks = roadmap.tasks.items.filter { !$0.isCompleted }
@@ -274,7 +274,7 @@ struct OffscreenSnapshotHarnessTests {
             let chatSessions = chatWorkspace.sessionStore(repoPath: checkout, query: query)
             chatSessions.reconcile([chat])
             let transcriptKey = try #require(SessionTranscriptKey(pane: chatPane, workspace: chatWorkspace))
-            SessionTranscriptRegistry.shared.open(transcriptKey, in: chatSessions).model
+            await SessionTranscriptRegistry.shared.open(transcriptKey, in: chatSessions).model
                 .apply(.available(Self.chatTranscript(running: false)))
             pane = view(chatWorkspace, chatSessions)
 

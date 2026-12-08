@@ -173,9 +173,8 @@ struct ChatComposerCard<Input: View, Feedback: View>: View {
     var canRunShell = false
     var delivery: Binding<SteerDeliveryMode>?
     var symbol = "arrow.up"
-    var shortcut: KeyboardShortcut?
     var modelSwitcher: HarnessModelSwitcherView?
-    var stashCommand: SessionChatCommand?
+    var stashShortcut: String?
     @ViewBuilder let input: () -> Input
     @ViewBuilder let feedback: () -> Feedback
     @Environment(\.palette) private var palette
@@ -201,7 +200,6 @@ struct ChatComposerCard<Input: View, Feedback: View>: View {
                     else { Label(title, systemImage: symbol).labelStyle(.iconOnly) }
                 }
                 .buttonStyle(SubmitStyle(target: buttonTarget))
-                .keyboardShortcut(shortcut)
                 .disabled(!enabled)
             }
             .padding(.horizontal, Spacing.xs)
@@ -214,8 +212,8 @@ struct ChatComposerCard<Input: View, Feedback: View>: View {
         }
     }
 
-    @ViewBuilder private var insertMenu: some View {
-        let menu = Menu {
+    private var insertMenu: some View {
+        Menu {
             Button("@ File") { insert("@") }
             Button("# Work") { insert("#") }
             Button("$ Skill") { insert("$") }
@@ -224,7 +222,8 @@ struct ChatComposerCard<Input: View, Feedback: View>: View {
                     .disabled(!model.draft.isEmpty)
             }
             if let restoreStash = model.restoreStash {
-                Button("Restore stash", action: restoreStash)
+                let title = stashShortcut.map { "Restore stash (\($0))" } ?? "Restore stash"
+                Button(title, action: restoreStash)
             }
             ChatHandoffButton(model: model)
         } label: {
@@ -242,11 +241,7 @@ struct ChatComposerCard<Input: View, Feedback: View>: View {
         .buttonStyle(.plain)
         #endif
         .fixedSize()
-        if let stashCommand {
-            menu.ghostHint(stashCommand.title, shortcut: stashCommand.keys)
-        } else {
-            menu.help("Insert")
-        }
+        .help("Insert")
     }
 
     private func deliveryPicker(_ delivery: Binding<SteerDeliveryMode>) -> some View {
@@ -339,9 +334,9 @@ private struct ChatAttachmentChip: View {
                 }
             case .paste(let text):
                 Text("Paste · \(text.utf8.count.formatted()) bytes").monospacedDigit()
-            case let .image(name, _, byteCount):
+            case let .image(path, byteCount):
                 Image(systemName: "photo").accessibilityHidden(true)
-                Text(verbatim: name).truncationMode(.middle)
+                Text(verbatim: URL(filePath: path).lastPathComponent).truncationMode(.middle)
                 Text(ByteCountFormatter.string(fromByteCount: Int64(byteCount), countStyle: .file))
                     .monospacedDigit().fixedSize()
             }

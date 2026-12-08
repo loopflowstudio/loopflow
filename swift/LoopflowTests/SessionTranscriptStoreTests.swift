@@ -108,7 +108,7 @@ struct SessionTranscriptStoreTests {
         let sessions = workspace.sessionStore(repoPath: "/checkout", query: registry(subscribe: { _ in
             LineSubscription(lines: lines, checkpoint: { _ in }, cancel: {}, unreadable: { nil })
         }))
-        let store = first.open(identity, in: sessions)
+        let store = await first.open(identity, in: sessions)
         let host = UUID()
         store.activate(host)
         frames.yield(try frame(page(items: [message(1, "Stop here"), message(2, "Later")])))
@@ -119,7 +119,11 @@ struct SessionTranscriptStoreTests {
 
         let reopened = SessionTranscriptRegistry(directory: directory)
         #expect(reopened.mode(for: identity) == .chat)
-        let model = reopened.open(identity, in: sessions).model
+        async let firstWindow = reopened.open(identity, in: sessions)
+        let secondWindow = await reopened.open(identity, in: sessions)
+        let storeFromFirstWindow = await firstWindow
+        #expect(storeFromFirstWindow === secondWindow)
+        let model = secondWindow.model
         #expect(model.reading.current == nil)
         #expect(model.receivedAt == store.model.receivedAt)
         #expect(model.continuityScrollTarget == .item(key(1)))

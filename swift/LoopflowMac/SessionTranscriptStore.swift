@@ -65,12 +65,15 @@ final class SessionTranscriptRegistry {
     func store(for key: SessionTranscriptKey) -> SessionTranscriptStore? { stores[key] }
 
     @discardableResult
-    func open(_ key: SessionTranscriptKey, in sessions: SessionsStore) -> SessionTranscriptStore {
+    func open(_ key: SessionTranscriptKey, in sessions: SessionsStore) async -> SessionTranscriptStore {
         if let existing = store(for: key) { return existing }
         let cache = ChatTranscriptTailCache(directory: directory.appending(path: "session-chat-tails").appending(component: key.route))
+        let saved = await Task.detached { cache.load(key.sessionId) }.value
+        // Another window may have opened this Session during the disk read.
+        if let existing = store(for: key) { return existing }
         let store = SessionTranscriptStore(sessionID: key.sessionId, task: key.task,
                                            directory: sessions.repoPath, query: sessions.query,
-                                           state: state(for: key), cache: cache)
+                                           state: state(for: key), cache: cache, saved: saved)
         stores[key] = store
         return store
     }
@@ -173,7 +176,8 @@ final class SessionTranscriptStore {
     @ObservationIgnored private var delivery: SteerDeliverySubscriptions?
 
     init(sessionID: String, task: String?, directory: String, query: RegistryQuery,
-         state: SessionChatStateStore? = nil, cache: ChatTranscriptTailCache? = nil) {
+         state: SessionChatStateStore? = nil, cache: ChatTranscriptTailCache? = nil,
+         saved: ChatTranscriptTailCache.Tail? = nil) {
         let model = SessionChatModel()
         self.model = model
         self.sessionID = sessionID
@@ -185,7 +189,7 @@ final class SessionTranscriptStore {
         self.continuity = SessionContinuityController(model: model, query: query, session: sessionID,
                                                       task: task, device: "Mac")
         self.liveTail = SessionLiveTailController(model: model, query: query, session: sessionID, task: task)
-        if let saved = cache?.load(sessionID) {
+        if let saved {
             window.replaceTail(saved.page)
             model.apply(.unavailable(lastGood: window.transcript, reason: "Waiting for a fresh transcript"),
                         receivedAt: saved.receivedAt)

@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import Testing
+import UniformTypeIdentifiers
 import ViewInspector
 @testable import Loopflow
 
@@ -1128,7 +1129,7 @@ struct SessionChatViewTests {
         #expect(model.draft == "- **turtle**\n")
     }
 
-    @Test func pastingAnImageAddsAnExistingChipAndSendsTheCheckoutPath() async throws {
+    @Test func pastedAndDroppedImagesSendCheckoutPathsInOrder() async throws {
         let model = SessionChatModel()
         model.apply(.available(ChatTranscript(source: .read)))
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -1140,7 +1141,7 @@ struct SessionChatViewTests {
             sent = body
             return ChatSteerReceipt(steerID: "image", sentence: "Saved")
         }, attachImage: { payload in
-            try await ChatImageAttachment.save(payload, in: directory.path)
+            try await payload.save(in: directory.path)
         }))
         let window = host(chat)
         defer { window.contentView = nil }
@@ -1151,19 +1152,23 @@ struct SessionChatViewTests {
         board.declareTypes([.tiff], owner: nil)
         #expect(board.setData(data, forType: .tiff))
         #expect(editor.paste(from: board, raw: false))
-        try await settle(window, "attached screenshot") { model.composerDraft.attachments.count == 1 }
-        let attachment = try #require(model.composerDraft.attachments.first)
-        guard case let .image(name, path, _) = attachment else {
-            Issue.record("Expected an image attachment")
-            return
+        let file = directory.appending(path: "Photo.tiff")
+        try data.write(to: file)
+        let composer = try chat.inspect().find(ChatComposerControls.self).actualView()
+        let fileProvider = NSItemProvider(item: file.dataRepresentation as NSData, typeIdentifier: UTType.fileURL.identifier)
+        let imageProvider = NSItemProvider(item: data as NSData, typeIdentifier: UTType.tiff.identifier)
+        #expect(composer.dropImages([fileProvider, imageProvider]))
+        try await settle(window, "ready to send three images") {
+            model.composerDraft.attachments.count == 3 && model.canSubmit
         }
-        #expect(name.hasSuffix(".png"))
-        #expect(FileManager.default.fileExists(atPath: directory.appendingPathComponent(path).path))
-        try await settle(window, "ready to send the image") {
-            (try? chat.inspect().submitButton("Send").isDisabled()) == false
+        let paths = model.composerDraft.attachments.map(\.wire)
+        #expect(paths.map { URL(filePath: $0).lastPathComponent.split(separator: "-").first } == ["image", "Photo", "image"])
+        for path in paths {
+            #expect(path.hasSuffix(".png"))
+            #expect(FileManager.default.fileExists(atPath: directory.appendingPathComponent(path).path))
         }
         editor.keyDown(with: try terminalKeyEvent("\r", 36))
-        try await settle(window, "sent the screenshot path") { sent == path }
+        try await settle(window, "sent the three paths") { sent == paths.joined(separator: "\n\n") }
     }
 
     @Test func nativePasteStripsRichTextBeforeApplyingComposerStyles() throws {

@@ -67,12 +67,13 @@ struct ChatCraftTests {
         let data = try Self.imageData(type)
         let source = root.appendingPathComponent("Camera Roll.\(try #require(type.preferredFilenameExtension))")
         try data.write(to: source)
-        let attachment = try await ChatImageAttachment.save(.file(source), in: root.path)
-        guard case let .image(name, path, byteCount) = attachment else {
+        let attachment = try await ChatImagePayload.file(source).save(in: root.path)
+        guard case let .image(path, byteCount) = attachment else {
             Issue.record("Expected an image attachment")
             return
         }
         let png = type == .png || type == .tiff
+        let name = URL(filePath: path).lastPathComponent
         #expect(name.hasPrefix("Camera-Roll-"))
         #expect(name.hasSuffix(png ? ".png" : ".jpg"))
         #expect(path == ".lf/scratch/attachments/" + name)
@@ -93,16 +94,15 @@ struct ChatCraftTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let path = scratch.appendingPathComponent("attachments")
         try FileManager.default.createSymbolicLink(at: path, withDestinationURL: external)
-        await #expect(throws: ChatImageAttachment.Failure.invalidImage) {
-            try await ChatImageAttachment.save(.data(Data("not an image".utf8), name: "image"), in: root.path)
+        await #expect(throws: ChatImagePayload.Failure.invalidImage) {
+            try await ChatImagePayload.data(Data("not an image".utf8)).save(in: root.path)
         }
-        await #expect(throws: ChatImageAttachment.Failure.tooLarge) {
-            try await ChatImageAttachment.save(
-                .data(Data(count: ChatImageAttachment.byteLimit + 1), name: "image"), in: root.path)
+        await #expect(throws: ChatImagePayload.Failure.tooLarge) {
+            try await ChatImagePayload.data(Data(count: ChatImagePayload.byteLimit + 1)).save(in: root.path)
         }
         let data = try Self.imageData(.png)
-        await #expect(throws: ChatImageAttachment.Failure.storage) {
-            try await ChatImageAttachment.save(.data(data, name: "image"), in: root.path)
+        await #expect(throws: ChatImagePayload.Failure.storage) {
+            try await ChatImagePayload.data(data).save(in: root.path)
         }
         #expect(try FileManager.default.contentsOfDirectory(atPath: external.path).isEmpty)
     }

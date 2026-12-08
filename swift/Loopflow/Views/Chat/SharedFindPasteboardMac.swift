@@ -31,7 +31,8 @@ extension SessionChatModel {
     public var selectionForFind: String? { citation?.text }
     public func openFind(using pasteboard: SharedFindPasteboard) {
         if find == nil { findPasteboardChange = nil }
-        openFind(prefill: pasteboard.prefill(since: &findPasteboardChange))
+        openFind()
+        refreshFind(using: pasteboard)
     }
 
     public func refreshFind(using pasteboard: SharedFindPasteboard) {

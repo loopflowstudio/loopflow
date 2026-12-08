@@ -327,17 +327,12 @@ inserts a newline. For example, type
 `Compare @README.md with #LOO-12 using $debug`.
 Each completed reference stays editable at the caret and travels as typed.
 
-- **Format as you type.** Inline markdown (`**bold**`, `*italic*`, `` `code` ``,
-  `# ` headings, `> ` quotes, and fenced code blocks) styles live as you type:
-  syntax markers dim away from the cursor and return to full ink when the cursor
-  enters the span so raw syntax stays directly editable (drafts over 16,384
-  characters fall back to plain text). `Shift+Enter` on Mac (or `Return` on
-  iPhone) continues bullet lists (`- `, `* `, `+ `), checkboxes (`- [ ] `,
-  `- [x] ` → `- [ ] `), numbered lists (`1. ` → `2. `), and blockquotes (`> `);
-  pressing it on an empty prefix clears the prefix to exit. Opening a code fence
-  (```` ``` ```` or `~~~`) inserts the matching closing fence and places the
-  cursor between them, pausing list and quote continuation inside the fence.
-  Pasting styled text stays plain text.
+- **Format as you type.** Markdown styles bold, italic, code, headings, and
+  quotes. Syntax markers dim until the cursor enters the span. Drafts over
+  16,384 UTF-16 units use plain text. `Shift+Enter` on Mac or `Return` on
+  iPhone continues bullets, checkboxes, numbered lists, and blockquotes.
+  Press it on an empty marker to leave the list or quote, or after an opening
+  code fence to insert its closing fence and type between them.
 - **Complete a reference.** `@` searches files in a local or remote Task checkout
   with the same ranking as **⌘P**. `#` searches Work and PRs in the loaded
   roadmap. `$` searches Skills in a local checkout. You can type any reference
@@ -354,21 +349,16 @@ Each completed reference stays editable at the caret and travels as typed.
   chip to jump to its source while that turn is loaded.
 - **Park or recall a draft.** **⌘S** stashes text and attachments together.
   **Restore stash** swaps the saved draft with whatever you have typed since.
-  In an empty composer, `↑` recalls your last sent prompt immediately (including
-  one just sent before the transcript finishes flushing) and places the cursor
-  at the end; truncated previews are skipped.
-- **Paste and attach images.** Text larger than 32 KiB becomes a removable
-  attachment held in memory (**⌘⇧V** inserts it inline). In a local checkout on
-  Mac, pasting a screenshot or dropping a PNG, JPEG, TIFF, or HEIC image (up to
-  25 MiB and 64 megapixels) onto the composer saves it under
-  `.lf/scratch/attachments/` (converting TIFF to PNG and HEIC to JPEG) and adds a
-  removable image chip with its filename and size. Pasting a screenshot can add
-  an `image-a1b2c3d4.png` chip whose path travels with your message so every
-  harness reads it directly. Remote checkouts show
-  `Image paste needs a local checkout.` instead, and iPhone does not accept
-  image paste yet. When you send, attachments precede your text in order, with
-  fences around pastes and shell output, blockquotes around citations, and file
-  paths for images.
+  In an empty composer, `↑` recalls your last sent prompt with the cursor at
+  the end, even while the transcript is catching up. Recall requires the full prompt.
+- **Paste and attach images.** Styled text pastes as plain text. Pastes over
+  32 KiB become removable attachments unless you press **⌘⇧V** to insert them inline.
+  On Mac, paste or drop an image into a local checkout to save it under
+  `.lf/scratch/attachments/`. The chip shows the filename and size. PNG and JPEG
+  keep their formats, TIFF becomes PNG, and HEIC becomes JPEG. Images can be up
+  to 25 MiB and 64 megapixels. Attachments precede your message in order, with
+  file paths for images, fences around pastes and shell output, and blockquotes
+  around citations.
 - **Check delivery.** Submitting shows quiet **Sending** or **Queueing** status
   immediately until the Machine’s receipt lands (for example,
   `Saved <steer ID> · "LOO-12" already received it`), with subtle Force Touch
@@ -421,10 +411,8 @@ Select a symbol or error in **Files**, **Terminal**, or **Chat** and press
 **⌘E** (**Use Selection for Find**, also `lf desktop do use-selection-for-find`)
 to copy it to macOS’s shared Find pasteboard without touching your clipboard.
 Press **⌘F** in any of the three panes to open Find with that selection.
-Select a failing test name in Terminal, press **⌘E**, switch to Chat, and press
-**⌘F** to jump to the matching turn. Editing a Find query shares it with the
-other panes and macOS apps. Clearing the field keeps the last shared query
-available elsewhere.
+Editing the query shares it with other panes and macOS apps. Clearing the field
+keeps the last shared query available elsewhere.
 
 In a focused Chat pane, **⌘F** opens a compact floating pill over the
 transcript to search prose, thoughts, tool inputs and outputs, and folded

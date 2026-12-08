@@ -4,27 +4,27 @@ import UniformTypeIdentifiers
 
 public enum ChatImagePayload: Sendable {
     case file(URL)
-    case data(Data, name: String)
+    case data(Data)
 
-    fileprivate func read() throws -> (Data, String) {
+    typealias Load = @MainActor () async throws -> Self
+
+    private func read() throws -> (Data, String) {
         switch self {
-        case let .data(data, name):
-            return (data, name)
+        case .data(let data):
+            return (data, "image")
         case .file(let url):
             let access = url.startAccessingSecurityScopedResource()
             defer { if access { url.stopAccessingSecurityScopedResource() } }
             guard try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
-                throw ChatImageAttachment.Failure.invalidImage
+                throw Failure.invalidImage
             }
             let file = try FileHandle(forReadingFrom: url)
             defer { try? file.close() }
-            let data = try file.read(upToCount: ChatImageAttachment.byteLimit + 1) ?? Data()
+            let data = try file.read(upToCount: Self.byteLimit + 1) ?? Data()
             return (data, url.deletingPathExtension().lastPathComponent)
         }
     }
-}
 
-public enum ChatImageAttachment {
     static let byteLimit = 25 * 1024 * 1024
     private static let pixelLimit = 64_000_000
 
@@ -41,13 +41,10 @@ public enum ChatImageAttachment {
         }
     }
 
-    public static func save(_ payload: ChatImagePayload, in checkout: String) async throws -> ChatAttachment {
-        try await Task.detached(priority: .userInitiated) { try write(payload, in: checkout) }.value
-    }
-
-    private static func write(_ payload: ChatImagePayload, in checkout: String) throws -> ChatAttachment {
-        let (data, name) = try payload.read()
-        guard data.count <= byteLimit else { throw Failure.tooLarge }
+    @concurrent
+    public func save(in checkout: String) async throws -> ChatAttachment {
+        let (data, name) = try read()
+        guard data.count <= Self.byteLimit else { throw Failure.tooLarge }
         guard !data.isEmpty, let source = CGImageSourceCreateWithData(data as CFData, nil),
               let identifier = CGImageSourceGetType(source) as String?,
               let type = UTType(identifier), type.conforms(to: .image),
@@ -56,7 +53,7 @@ public enum ChatImageAttachment {
               let height = properties[kCGImagePropertyPixelHeight] as? Int, height > 0 else {
             throw Failure.invalidImage
         }
-        guard width <= pixelLimit / height else { throw Failure.tooManyPixels }
+        guard width <= Self.pixelLimit / height else { throw Failure.tooManyPixels }
         // Use ImageIO's orientation transform when encoding a new format so
         // pixels from a phone photo keep their upright orientation.
         let format: UTType = type == .png || type == .tiff ? .png : .jpeg
@@ -83,7 +80,7 @@ public enum ChatImageAttachment {
         }
         let fileExtension = format == .png ? "png" : "jpg"
         let suffix = UUID().uuidString.prefix(8).lowercased()
-        let filename = "\(safeStem(name))-\(suffix).\(fileExtension)"
+        let filename = "\(Self.safeStem(name))-\(suffix).\(fileExtension)"
         let folders = [".lf", "scratch", "attachments"]
         var directory = URL(fileURLWithPath: checkout, isDirectory: true)
         do {
@@ -104,7 +101,7 @@ public enum ChatImageAttachment {
         } catch {
             throw Failure.storage
         }
-        return .image(name: filename, path: (folders + [filename]).joined(separator: "/"), byteCount: contents.count)
+        return .image(path: (folders + [filename]).joined(separator: "/"), byteCount: contents.count)
     }
 
     private static func safeStem(_ name: String) -> String {

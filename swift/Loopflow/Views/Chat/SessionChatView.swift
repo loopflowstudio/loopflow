@@ -512,7 +512,7 @@ public struct SessionChatView: View {
     }
 
     private func wakeNotice(started: Date, inTranscript: Bool) -> some View {
-        let deadline = started.addingTimeInterval(model.wakeTimeout)
+        let deadline = started.addingTimeInterval(30)
         return TimelineView(.explicit([started, deadline])) { context in
             let timedOut = max(context.date, .now) >= deadline
             let title = timedOut ? "Machine is still waking" : "Waking Machine…"

@@ -92,7 +92,8 @@ Saved 0199a2f6 · the code Flow's next step reads it when LOO-12 runs
 ```
 
 A steer reaches every Session working on the Task before its next Flow step,
-after a tool call or on its next turn. An idle Task conversation wakes for it.
+after a tool call or on its next turn. An idle Task conversation wakes for it;
+one nobody has opened yet stays closed and reads it at its first open.
 Comments from teammates in Linear or Asana
 arrive the same way. When the Task runs on another Machine, the steer goes to
 that Machine ([Steer and read a Task another Machine runs](dev/machines.md#steer-and-read-a-task-another-machine-runs)).

@@ -364,8 +364,10 @@ pending until delivery is recorded.
   unclaimed steer can be retracted atomically via `steer.retract`; once any
   Session has claimed or received it, retraction is refused.
 - **Idle work sessions** on Claude, Codex, OpenCode, Pi, and Antigravity wake
-  for steers, Task comments, and Graph runs that settle, whether or not a pane
-  or viewer is open.
+  for steers and conductor notices, whether or not a pane or viewer is open.
+  Task progress (Graph runs that settle, position changes, and Task comments
+  that are not direction) never wakes one: it waits for the conversation's next
+  prompt or tool call, or arrives at its first open.
   On Antigravity, waking an idle conversation restarts `agy` in place inside
   the same terminal with the steer text as its turn input, so open panes and
   `lf resume` stay attached and repaint into the turn. If you have typed or
@@ -403,10 +405,20 @@ pending until delivery is recorded.
   start, once each. A recorded run end limits those lines to conversations
   that were open during the run. Claude shows the newest line in its status bar,
   under your own `statusLine` when you have one. Codex, OpenCode and Antigravity
-  show steps in Desktop and `lf run status <run-id>` only. The run settling is still
-  the one update that wakes the conversation.
+  show steps in Desktop and `lf run status <run-id>` only. The run settling
+  does not wake an idle conversation; it shows at the next prompt.
+- **A Task's conversation opens when you open it.** `lf work run` prepares it,
+  but nothing starts the agent until `lf resume LOO-12`, Desktop, or a steer
+  that needs it. A conversation that has never run reads
+  `not started; \`lf resume LOO-12\` opens it`, and its first prompt already
+  carries the Task's state and every update and steer saved since. A
+  checkpoint review (`breakpoint:`) never opens it, and neither does
+  `lf steer LOO-12` while the Task's Run is live, because the Run's worker
+  reads it. With no live Run, or when steering the Session by ID, the steer
+  opens it. A conversation that started and then died is restarted as before.
 - **Stopped interactive Sessions** start in a held terminal when steered by
-  name. A Task steer starts its stopped primary conversation and
+  name. A Task steer starts its stopped primary conversation (once it has run
+  before; see above) and
   reaches each running Session on the Task; the next Graph step reads it too.
   Wave and repository steers wait for the next boundary. Several steers saved
   while the server is down arrive together when it returns. Attach with

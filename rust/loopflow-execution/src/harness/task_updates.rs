@@ -310,8 +310,8 @@ fn write_task(store: &SqliteStore, task: &TaskId) -> StoreResult<()> {
         }
         let took_up_graph = old.position.is_none()
             && matches!(&observation.position, Some(TaskGraphPosition::At { step }) if step == "start");
-        // A parked review has its own steer. While held, a generic Graph
-        // update would wake the same conversation ahead of the review.
+        // A parked review has its own steer. While held, it already tells
+        // the conversation where the Graph stopped.
         if (!held_breakpoint && old.position != observation.position && !took_up_graph)
             || !changes.is_empty()
         {

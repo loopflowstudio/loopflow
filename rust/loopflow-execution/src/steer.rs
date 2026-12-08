@@ -59,7 +59,9 @@ pub fn claim_work_session_wake(
 ) -> crate::store::StoreResult<Option<ClaimedSteers>> {
     store.with_provider_context(adapter, thread, NativeBoundary::Turn, || {
         let (steers, remaining) = store.claim_wake_steers(adapter, Some(thread), false)?;
-        render_claim(steers, remaining, |steers, _| Ok(render_complete(steers)))
+        render_claim(steers, remaining, |steers, remaining| {
+            Ok(render_complete(steers, remaining))
+        })
     })
 }
 
@@ -219,7 +221,7 @@ fn render(
 
 /// Steers a turn of its own reads as its prompt: each one's attribution and
 /// complete text, unlike the excerpts a hook prints between tool calls.
-pub fn render_complete(steers: &[Steer]) -> String {
+pub fn render_complete(steers: &[Steer], remaining: usize) -> String {
     let mut text = String::from("<lf:steers>\n");
     for steer in steers {
         text.push_str(&format!(
@@ -227,6 +229,9 @@ pub fn render_complete(steers: &[Steer]) -> String {
             SteerKind::of(steer).header(steer),
             steer.text.trim_end()
         ));
+    }
+    if remaining > 0 {
+        text.push_str(&format!("{remaining} pending.\n"));
     }
     text.push_str("</lf:steers>\n");
     text

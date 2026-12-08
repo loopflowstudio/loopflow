@@ -608,12 +608,13 @@ fn naming() -> String {
 }
 
 // A held Task keeps its review unread until its primary's next turn.
-const WAKE_ALLOWED: &str = "(p.source NOT LIKE 'breakpoint:%' OR NOT EXISTS(
+const WAKE_DELIVERABLE: &str = "(p.source NOT LIKE 'breakpoint:%' OR NOT EXISTS(
     SELECT 1 FROM work_local hold WHERE hold.work_id=p.task_id AND hold.paused_at IS NOT NULL))";
+const PASSIVE_UPDATE: &str = "p.source LIKE 'update:%'";
 
 fn waking(named: bool) -> String {
     let pending = if named { naming() } else { unread() };
-    format!("{pending} AND {WAKE_ALLOWED}")
+    format!("{pending} AND {WAKE_DELIVERABLE} AND NOT ({PASSIVE_UPDATE})")
 }
 
 const ADDRESSES_SESSION: &str = "p.session_id=?1";
@@ -897,7 +898,8 @@ impl SqliteStore {
     }
 
     /// Whether an idle conversation has a steer that can open a turn.
-    /// Only direction naming a chat can open a turn there.
+    /// Task updates wait for a turn opened for another reason. A chat wakes
+    /// only for steers naming it.
     pub fn has_steers_to_wake(&self, session: &str, chat: bool) -> StoreResult<bool> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         Ok(conn.query_row(
@@ -1029,7 +1031,7 @@ fn recipients_in(read: &Connection, steer: &SteerId) -> StoreResult<SteerRecipie
                 COALESCE({TASK_CONVERSATION},0) AS task_conversation,
                 COALESCE(d.claimed_at>unixepoch()-{CLAIM_SECS},0) AS claimed,
                 d.delivered_at IS NOT NULL AS delivered,
-                COALESCE({named} AND {NEW_TO_WATCHER} AND {WAKE_ALLOWED},0) AS queued_start
+                COALESCE({named} AND {NEW_TO_WATCHER} AND {WAKE_DELIVERABLE},0) AS queued_start
              FROM agent_sessions s JOIN steers p ON p.id=?2
              {READER_ACTIVITY}
              LEFT JOIN steer_delivered d ON d.session_id=s.id AND d.steer_id=p.id
@@ -1052,6 +1054,12 @@ fn recipients_in(read: &Connection, steer: &SteerId) -> StoreResult<SteerRecipie
     Ok(SteerRecipients { readers, task })
 }
 
+enum SteerClaim {
+    Boundary,
+    Launch,
+    Wake { named: bool },
+}
+
 impl SqliteStore {
     /// The recipient of a Session's pending steers, including active claims.
     pub fn session_steer_waiter(&self, session: &str) -> StoreResult<SteerRecipient> {
@@ -1061,7 +1069,7 @@ impl SqliteStore {
                 SELECT COALESCE(MAX({ADDRESSES_SESSION}),0) AS addressed,
                        COALESCE(MAX({TASK_CONVERSATION}),0) AS task_conversation,
                        COALESCE(MAX(d.claimed_at>unixepoch()-{CLAIM_SECS}),0) AS claimed,
-                       COALESCE(MAX({named} AND {NEW_TO_WATCHER} AND {WAKE_ALLOWED}),0) AS queued_start
+                       COALESCE(MAX({named} AND {NEW_TO_WATCHER} AND {WAKE_DELIVERABLE}),0) AS queued_start
                 {PENDING_RECEIPTS} JOIN steers p ON p.id=a.id WHERE d.delivered_at IS NULL
              )
              SELECT {columns}, waiting.*, 0 AS delivered
@@ -1237,8 +1245,7 @@ impl SqliteStore {
         adapter: &SteerAdapter,
         provider_thread: &str,
     ) -> StoreResult<(Vec<Steer>, usize)> {
-        let pending = format!("{} AND p.delivery_mode='immediate'", unread());
-        self.claim_steers(adapter, Some(provider_thread), false, pending)
+        self.claim_steers(adapter, Some(provider_thread), SteerClaim::Boundary)
             .map(|(steers, remaining, _)| (steers, remaining))
     }
 
@@ -1249,12 +1256,12 @@ impl SqliteStore {
         adapter: &SteerAdapter,
         require_idle: bool,
     ) -> StoreResult<(Vec<Steer>, usize, i64)> {
-        let pending = if require_idle {
-            waking(false)
+        let claim = if require_idle {
+            SteerClaim::Wake { named: false }
         } else {
-            unread()
+            SteerClaim::Launch
         };
-        self.claim_steers(adapter, None, require_idle, pending)
+        self.claim_steers(adapter, None, claim)
     }
 
     /// Put a skipped launch's own claims back so the next hook can take them.
@@ -1277,7 +1284,8 @@ impl SqliteStore {
         Ok(())
     }
 
-    /// Claim only the direction that can wake the agent while it is idle.
+    /// Claim steers opening an idle turn. Held work sessions can take passive
+    /// updates with the steers that wake them.
     /// A provider that starts with no conversation yet supplies no thread.
     pub fn claim_wake_steers(
         &self,
@@ -1285,7 +1293,7 @@ impl SqliteStore {
         provider_thread: Option<&str>,
         chat: bool,
     ) -> StoreResult<(Vec<Steer>, usize)> {
-        self.claim_steers(adapter, provider_thread, true, waking(chat))
+        self.claim_steers(adapter, provider_thread, SteerClaim::Wake { named: chat })
             .map(|(steers, remaining, _)| (steers, remaining))
     }
 
@@ -1293,8 +1301,7 @@ impl SqliteStore {
         &self,
         adapter: &SteerAdapter,
         provider_thread: Option<&str>,
-        require_idle: bool,
-        pending: String,
+        claim: SteerClaim,
     ) -> StoreResult<(Vec<Steer>, usize, i64)> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -1314,7 +1321,7 @@ impl SqliteStore {
                     adapter.agent_process_id,
                     adapter.capability,
                     provider_thread,
-                    require_idle,
+                    matches!(claim, SteerClaim::Wake { .. }),
                 ],
                 |row| row.get(0),
             )
@@ -1328,8 +1335,34 @@ impl SqliteStore {
                 ))
             }
         }
+        let (pending, order) = match claim {
+            SteerClaim::Boundary => (
+                format!("{} AND p.delivery_mode='immediate'", unread()),
+                "p.seq".to_owned(),
+            ),
+            SteerClaim::Launch => (unread(), "p.seq".to_owned()),
+            SteerClaim::Wake { named: true } => (waking(true), "p.seq".to_owned()),
+            SteerClaim::Wake { named: false } => {
+                // Recheck inside the claim: a hook or retraction may have
+                // removed the trigger since the server decided to wake.
+                let has_trigger: bool = tx.query_row(
+                    &format!("SELECT EXISTS({})", waking(false)),
+                    [&adapter.session],
+                    |row| row.get(0),
+                )?;
+                if !has_trigger {
+                    return Ok((Vec::new(), 0, 0));
+                }
+                // A backlog of updates cannot crowd out the steers opening
+                // this turn. Keep each group in its original order.
+                (
+                    format!("{} AND {WAKE_DELIVERABLE}", unread()),
+                    format!("{PASSIVE_UPDATE}, p.seq"),
+                )
+            }
+        };
         let steers = tx
-            .prepare(&format!("{pending} ORDER BY p.seq LIMIT 8"))?
+            .prepare(&format!("{pending} ORDER BY {order} LIMIT 8"))?
             .query_map([&adapter.session], read_steer)?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         let claimed_at = time::OffsetDateTime::now_utc().unix_timestamp();

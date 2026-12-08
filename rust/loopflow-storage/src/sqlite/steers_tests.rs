@@ -911,6 +911,53 @@ fn woken(store: &SqliteStore) -> Vec<(String, bool)> {
 }
 
 #[test]
+fn a_passive_update_needs_an_actionable_steer_to_wake_work_sessions() {
+    let (_home, store, adapter) = fixture();
+    let session = &adapter.session;
+    task_with_primary(&store, session, "worker");
+    store
+        .record_native_turn(&adapter, "native", true, Some(0))
+        .unwrap();
+    let save = |source, revision, body| {
+        save_in(
+            &store.conn.lock().unwrap(),
+            ("task", "task"),
+            source,
+            revision,
+            &Author::Named("Fixture".into()),
+            body,
+            SteerDeliveryMode::Immediate,
+        )
+        .unwrap()
+    };
+    save("update:-:result", "1", "Previous result");
+    let update = save("update:-:result", "2", "Latest result");
+
+    let reads = crate::query_plans::statements(&store, || {
+        assert!(store.has_undelivered_steers(session).unwrap());
+        assert!(!store.has_steers_to_wake(session, false).unwrap());
+    });
+    let scans = crate::query_plans::growing_scans(&store, &reads);
+    assert!(scans.is_empty(), "{}", scans.join("\n"));
+    assert!(store
+        .claim_wake_steers(&adapter, Some("native"), false)
+        .unwrap()
+        .0
+        .is_empty());
+    assert!(store
+        .claim_launch_steers(&adapter, true)
+        .unwrap()
+        .0
+        .is_empty());
+    assert_eq!(store.session_steers(session, 0, 8).unwrap().pending, 1);
+
+    let direction = save("task", "1", "Review the result");
+    assert!(store.has_steers_to_wake(session, false).unwrap());
+    let (steers, remaining, _) = store.claim_launch_steers(&adapter, true).unwrap();
+    assert_eq!((steers, remaining), (vec![direction, update], 0));
+}
+
+#[test]
 fn work_steer_preview_matches_wave_and_repository_delivery() {
     use loopflow_model::{
         contract::SteerTarget,

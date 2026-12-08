@@ -248,7 +248,7 @@ fn steer_turn(
     let author = loopflow_execution::config::participant_name_in(directory)?
         .unwrap_or_else(|| "attribution unresolved".into());
     let steers = sqlite.take_session_steers(&session.id, &author, message)?;
-    let prompt = loopflow_execution::steer::render_complete(&steers);
+    let prompt = loopflow_execution::steer::render_complete(&steers, 0);
     super::run::resume(sqlite, &session, &prompt, cli, kind)?;
     Ok(true)
 }

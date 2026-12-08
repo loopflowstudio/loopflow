@@ -738,6 +738,41 @@ pub fn session_turn_diffs(
     Ok(diffs)
 }
 
+/// The HEAD a snapshot was taken on, where a fork's checkout must start.
+pub fn snapshot_head(repo: &Path, snapshot: &str) -> Result<String> {
+    let commit = format!("{snapshot}^{{commit}}");
+    let parent = format!("{snapshot}^");
+    let mut args = vec!["rev-parse", "--verify", "--quiet", &commit];
+    successful_output(&args, run_git(repo, &args)?).context("not a checkout snapshot")?;
+    args = vec!["rev-parse", "--verify", "--quiet", &parent];
+    let head = successful_output(&args, run_git(repo, &args)?)
+        .context("the snapshot has no recorded HEAD")?;
+    text(head)
+}
+
+/// Put a snapshot's tracked and untracked sources into a clean checkout at the
+/// snapshot's HEAD as uncommitted changes, so the checkout's history gains no
+/// commit. Refuses a checkout that is elsewhere or already changed.
+pub fn restore(checkout: &Path, snapshot: &str) -> Result<()> {
+    let head = snapshot_head(checkout, snapshot)?;
+    let at = git_command_text(checkout, &["rev-parse", "HEAD"])?;
+    ensure!(at == head, "checkout is not at the snapshot's HEAD");
+    let dirty = git_command_text(
+        checkout,
+        &["status", "--porcelain=v1", "--untracked-files=all"],
+    )?;
+    ensure!(dirty.is_empty(), "checkout already has changes");
+    // read-tree makes files match the snapshot tree; the mixed reset then
+    // unstages them, leaving the HEAD-to-snapshot difference as plain edits.
+    super::git_mutation(checkout, &["read-tree", "--reset", "-u", snapshot])?;
+    super::git_mutation(checkout, &["reset", "-q"])?;
+    Ok(())
+}
+
+fn git_command_text(repo: &Path, args: &[&str]) -> Result<String> {
+    text(successful_output(args, run_git(repo, args)?)?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -766,6 +801,83 @@ mod tests {
         )
         .unwrap();
         repo
+    }
+
+    #[test]
+    fn restore_puts_tracked_and_untracked_changes_in_a_fork_without_a_commit() {
+        let repo = repo();
+        let cwd = repo.path();
+        let session = LfSessionId::from("session_fork");
+        let head = git_stdout(cwd, &["rev-parse", "HEAD"]).unwrap();
+        fs::write(cwd.join("gone"), "deleted later\n").unwrap();
+        git_mutation(cwd, &["add", "gone"]).unwrap();
+        git_mutation(
+            cwd,
+            &[
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.test",
+                "commit",
+                "--no-gpg-sign",
+                "--no-verify",
+                "-qm",
+                "add gone",
+            ],
+        )
+        .unwrap();
+        let head = git_stdout(cwd, &["rev-parse", "HEAD"])
+            .unwrap()
+            .trim()
+            .to_owned();
+        fs::write(cwd.join("tracked"), "after\n").unwrap();
+        fs::remove_file(cwd.join("gone")).unwrap();
+        fs::write(cwd.join("new source"), "new\n").unwrap();
+        capture(
+            cwd,
+            &cwd.join("unused.git"),
+            session.clone(),
+            Boundary::End,
+            Some("t"),
+        )
+        .unwrap();
+        let snapshot = captures(cwd, &session, OffsetDateTime::now_utc())
+            .unwrap()
+            .remove(0)
+            .oid;
+        assert_eq!(snapshot_head(cwd, &snapshot).unwrap(), head);
+
+        let fork = tempfile::tempdir().unwrap();
+        let fork = fork.path().join("fork");
+        let path = fork.to_str().unwrap();
+        git_mutation(cwd, &["worktree", "add", "-q", "--detach", path, &head]).unwrap();
+        // The original checkout keeps its own changes.
+        let status = git_stdout(cwd, &["status", "--porcelain=v1"]).unwrap();
+        restore(&fork, &snapshot).unwrap();
+
+        assert_eq!(
+            git_stdout(cwd, &["status", "--porcelain=v1"]).unwrap(),
+            status
+        );
+        assert_eq!(fs::read_to_string(fork.join("tracked")).unwrap(), "after\n");
+        assert!(!fork.join("gone").exists());
+        assert_eq!(
+            fs::read_to_string(fork.join("new source")).unwrap(),
+            "new\n"
+        );
+        assert_eq!(
+            git_stdout(&fork, &["rev-parse", "HEAD"]).unwrap().trim(),
+            head
+        );
+        assert_eq!(
+            git_stdout(&fork, &["status", "--porcelain=v1"]).unwrap(),
+            " D gone\n M tracked\n?? \"new source\"\n"
+        );
+        let error = restore(&fork, &snapshot).unwrap_err();
+        assert!(
+            error.to_string().contains("already has changes"),
+            "{error:#}"
+        );
     }
 
     #[test]

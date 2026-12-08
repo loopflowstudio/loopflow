@@ -440,6 +440,12 @@ fn inventory_query(
             ) {sql} AND s.id IN work_sessions"
         );
     }
+    if let Some(work) = &filter.bound_work {
+        let id = bind(Value::Text(work.to_string()));
+        sql.push_str(&format!(
+            " AND (s.task_id={id} OR (s.task_id IS NULL AND s.wave_id={id}))"
+        ));
+    }
     if let Some(primary) = filter.primary {
         use crate::session::SessionPrimary;
         let scope = primary_scope_sql("s");

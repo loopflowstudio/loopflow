@@ -891,8 +891,8 @@ impl Start {
     fn uses_resident_settings(&self) -> bool {
         matches!(
             self,
-            Self::Request(Operation::Read(Read::MachineStateGet | Read::ReadyList), ..)
-                | Self::Subscribe(Read::MachineStateGet | Read::ReadyList, ..)
+            Self::Request(Operation::Read(Read::MachineStateGet { .. }), ..)
+                | Self::Subscribe(Read::MachineStateGet { .. }, ..)
                 | Self::Request(
                     Operation::Server(
                         ServerOperation::PlanApply(_)
@@ -918,7 +918,7 @@ impl Start {
                 | Operation::Measured(super::wire::MeasuredOperation::Read { query: read }),
                 ..,
             )
-            | Self::Subscribe(read, ..) => read.machine_source().is_some(),
+            | Self::Subscribe(read, ..) => matches!(read, Read::MachinesState { .. }),
             _ => false,
         }
     }
@@ -2506,9 +2506,9 @@ async fn served(
                                 peers,
                                 subscriptions,
                             } => {
-                                if let Some(source) = query.machine_source() {
-                                    super::machines::read(source, &peers, || {
-                                        subscriptions.held_machines(&query)
+                                if let Read::MachinesState { status } = &query {
+                                    super::machines::read(status.as_deref(), &peers, || {
+                                        subscriptions.held_machines()
                                     })
                                 } else {
                                     query.read_with(

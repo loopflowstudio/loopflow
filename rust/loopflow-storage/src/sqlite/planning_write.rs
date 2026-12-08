@@ -568,21 +568,9 @@ fn save_project_link(
     wave: &loopflow_model::id::WaveId,
     origin: WriteOrigin,
 ) -> StoreResult<()> {
-    let before: Option<String> = conn
-        .prepare_cached(
-            "SELECT l.id FROM projects p JOIN work_links l ON l.work_id=p.wave_id
-         AND l.external_id=p.external_project_id AND l.domain='tracker'
-         AND l.external_kind='project' AND l.unlinked_at IS NULL WHERE p.id=?1",
-        )?
-        .query_row([project], |row| row.get(0))
-        .optional()?;
-    let old = before
-        .as_ref()
-        .map(|id| super::work_records::read(conn, "work_links", id))
-        .transpose()?;
-    let id = conn.prepare_cached(
+    let binding = conn.prepare_cached(
         "WITH binding AS MATERIALIZED (
-            SELECT w.repository_id,p.external_project_id,p.project_slug,p.project_name,
+            SELECT w.repository_id,r.repo,p.external_project_id,p.project_slug,p.project_name,
                    COALESCE(o.tracker,(
                        SELECT l.provider FROM work_links l
                        WHERE l.work_id=w.id AND l.domain='tracker' AND l.external_kind='project'
@@ -598,46 +586,53 @@ fn save_project_link(
             ),p.external_project_id)
             WHERE p.id=?1 AND p.external_project_id IS NOT NULL
          )
-         INSERT INTO work_links(id,repo_id,work_id,domain,provider,external_kind,external_id,
-                                external_identifier,external_url,config_json,synced_at,created_at,updated_at)
          SELECT COALESCE(l.id,CASE WHEN first.id IS NULL THEN 'link_' || ?1 ELSE ?3 END),
-                b.repository_id,?2,'tracker',b.provider,'project',b.external_project_id,
-                b.project_slug,COALESCE(b.url,l.external_url),
+                b.repo,b.repository_id,b.provider,b.external_project_id,b.project_slug,COALESCE(b.url,l.external_url),
                 json_set(COALESCE(l.config_json,'{}'),'$.name',b.project_name),
-                COALESCE(b.observed_at,l.synced_at),unixepoch(),unixepoch()
+                COALESCE(b.observed_at,l.synced_at)
          FROM binding b
          LEFT JOIN work_links l ON l.work_id=?2 AND l.domain='tracker' AND l.provider=b.provider
             AND l.external_kind='project' AND l.external_id=b.external_project_id AND l.unlinked_at IS NULL
-         LEFT JOIN work_links first ON first.id='link_' || ?1
-         WHERE true
-         ON CONFLICT(id) DO UPDATE SET
-            external_identifier=excluded.external_identifier,external_url=excluded.external_url,
-            config_json=excluded.config_json,synced_at=excluded.synced_at,
-            updated_at=CASE WHEN (external_identifier,external_url,config_json) IS NOT
-                (excluded.external_identifier,excluded.external_url,excluded.config_json)
-                THEN excluded.updated_at ELSE updated_at END
-         WHERE (external_identifier,external_url,config_json,synced_at) IS NOT
-            (excluded.external_identifier,excluded.external_url,excluded.config_json,excluded.synced_at)
-         RETURNING id",
+         LEFT JOIN work_links first ON first.id='link_' || ?1",
     )?
-    .query_row(params![project, wave, format!("link_{}", uuid::Uuid::new_v4())], |row| row.get::<_,String>(0)).optional()?;
-    if let Some(id) = id {
-        let current = super::work_records::read(conn, "work_links", &id)?;
-        let changed = current
-            .iter()
-            .filter(|field| old.as_ref().is_none_or(|old| !old.contains(field)))
-            .map(|field| field.field())
-            .collect::<Vec<_>>();
-        if !changed.is_empty() {
-            super::plan_carriers::record_change(
-                conn,
-                "work_links",
-                &id,
-                &changed,
-                origin,
-                old.is_none(),
-            )?;
-        }
+    .query_row(params![project, wave, format!("link_{}", uuid::Uuid::new_v4())], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+            loopflow_model::plan::LinkBinding {
+                domain: "tracker".into(),
+                provider: row.get(3)?,
+                external_kind: "project".into(),
+                external_id: row.get(4)?,
+            },
+            row.get(5)?,
+            row.get(6)?,
+            row.get::<_, String>(7)?,
+            row.get::<_, Option<i64>>(8)?,
+        ))
+    }).optional()?;
+    if let Some((id, repo, repository, binding, identifier, url, config, observed_at)) = binding {
+        use loopflow_model::plan::PlanField;
+        let owner = loopflow_model::id::WorkId::parse(wave.as_str())
+            .map_err(|error| StoreError::InvalidData(error.to_string()))?;
+        super::work_records::apply_link_in(
+            conn,
+            (&repo, &repository),
+            &id,
+            &[
+                PlanField::LinkOwner(owner),
+                PlanField::Binding(binding),
+                PlanField::ExternalIdentifier(identifier),
+                PlanField::ExternalUrl(url),
+                PlanField::LinkConfig(Some(serde_json::from_str(&config)?)),
+            ],
+            origin,
+        )?;
+        conn.prepare_cached(
+            "UPDATE work_links SET synced_at=?2 WHERE id=?1 AND synced_at IS NOT ?2",
+        )?
+        .execute(params![id, observed_at])?;
     }
     Ok(())
 }

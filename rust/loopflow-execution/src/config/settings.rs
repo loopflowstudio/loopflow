@@ -127,8 +127,8 @@ impl Position {
             Self::OrgArea(_, id) | Self::Work(_, Some(id)) => ConfigLayerSource::WorkSetting {
                 work_id: id.clone(),
             },
-            Self::RepoGit(_, Some(id)) => ConfigLayerSource::RepoGitConfig {
-                repository_id: id.clone(),
+            Self::RepoGit(_, Some(id)) => ConfigLayerSource::RepoFile {
+                work_id: WorkId::parse(id.as_str()).expect("repository plans have Work IDs"),
             },
             Self::Invocation => ConfigLayerSource::Invocation,
             Self::RepoGit(_, None) | Self::Work(_, None) => return None,

@@ -17,10 +17,10 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// The newest revision this build speaks.
-pub const REVISION: u32 = 23;
-/// Revision 22 combines steer.get receipts with required-nullable transcript tool subjects.
-pub const MIN_REVISION: u32 = 22;
+/// Revision 24 adds the passive Session live-tail read.
+pub const REVISION: u32 = 24;
+/// Revision 23 serves Work execution and readiness on the Machine state feed.
+pub const MIN_REVISION: u32 = 23;
 /// The largest message a control connection carries, so a reading never waits
 /// behind a large body. Larger messages travel on a ticketed connection.
 pub const MAX_MESSAGE: usize = 1024 * 1024;

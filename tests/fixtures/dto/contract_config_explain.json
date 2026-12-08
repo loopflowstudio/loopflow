@@ -40,8 +40,8 @@
     },
     {
       "source": {
-        "kind": "repo_git_config",
-        "repository_id": "repo_00000000000000000000000000000002"
+        "kind": "repo_file",
+        "work_id": "repo_00000000000000000000000000000002"
       },
       "value": {
         "kind": "set",

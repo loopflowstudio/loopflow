@@ -15,8 +15,11 @@ use loopflow_execution::machine::login;
 use loopflow_execution::machine::ssh::remote_path;
 use loopflow_execution::ops::plan_hub;
 use loopflow_execution::store::Store;
-use loopflow_model::contract::{MachineState, ReadyItemKind, ReadyList, Remote};
-use loopflow_model::durable::{DefaultScope, Machine, MachineDefault, MachineRef, MachineSetting};
+use loopflow_model::contract::{
+    CheckpointParty, MachineReading, MachineReadingValue, MachineState, WorkExecutionStatus,
+};
+use loopflow_model::delivery::PrLandingState;
+use loopflow_model::durable::{DefaultScope, Machine, MachineDefault, MachineSetting};
 
 use super::read::Read;
 
@@ -29,10 +32,10 @@ pub fn run(cmd: &MachineCommand, batch: bool, args: &[String]) -> anyhow::Result
         MachineCommand::Prune { json } => return prune(*json),
         MachineCommand::Ready {
             json, subscribe, ..
-        } => return execution(Read::MachinesReady, *json, *subscribe),
+        } => return execution(Some(vec![WorkExecutionStatus::Ready]), *json, *subscribe),
         MachineCommand::State {
             json, subscribe, ..
-        } => return execution(Read::MachinesState, *json, *subscribe),
+        } => return execution(None, *json, *subscribe),
         // A rental the hub holds signs in with the hub's logins.
         MachineCommand::Login { machines, .. } => {
             if let Some(hub) = super::rental::hub_holding(machines)? {
@@ -44,7 +47,13 @@ pub fn run(cmd: &MachineCommand, batch: bool, args: &[String]) -> anyhow::Result
     loopflow_execution::runtime::block_on(run_async(cmd, batch))
 }
 
-fn execution(read: Read, json: bool, subscribe: bool) -> anyhow::Result<()> {
+fn execution(
+    status: Option<Vec<WorkExecutionStatus>>,
+    json: bool,
+    subscribe: bool,
+) -> anyhow::Result<()> {
+    let ready = status.is_some();
+    let read = Read::MachinesState { status };
     if subscribe {
         return super::server::print_subscription(
             super::server::connect_or_start()?,
@@ -61,83 +70,80 @@ fn execution(read: Read, json: bool, subscribe: bool) -> anyhow::Result<()> {
     if json {
         let answer = loopflow_execution::read_stream::selected_answer(&answer)?;
         println!("{}", serde_json::to_string(&answer)?);
-    } else if matches!(read, Read::MachinesReady) {
-        print_readings(answer, |ready: &ReadyList| &ready.machine, print_ready)?;
     } else {
-        print_readings(answer, |state: &MachineState| &state.machine, print_state)?;
-    }
-    Ok(())
-}
-
-fn print_readings<T: serde::de::DeserializeOwned>(
-    answer: serde_json::Value,
-    machine: impl Fn(&T) -> &MachineRef,
-    print: impl Fn(T) -> anyhow::Result<()>,
-) -> anyhow::Result<()> {
-    for reading in serde_json::from_value::<Vec<Remote<T>>>(answer)? {
-        match reading {
-            Remote::Live { value } => {
-                println!("{}", machine(&value).name());
-                print(value)?;
-            }
-            Remote::Cached { at, value } => {
-                println!(
-                    "{}: as of {}",
-                    machine(&value).name(),
-                    loopflow_execution::output::format_time(at)
-                );
-                print(value)?;
-            }
-            Remote::Unreachable {
-                machine, reason, ..
-            } => {
-                println!("{}: unreachable ({reason})", machine.name());
-            }
-            _ => {}
-        }
-    }
-    Ok(())
-}
-
-fn print_ready(ready: ReadyList) -> anyhow::Result<()> {
-    if ready.items.is_empty() {
-        println!("  Nothing waits for you on this Machine.");
-    }
-    let labels = loopflow_execution::ops::machine_state::work_labels(
-        ready.items.iter().filter_map(|item| item.work_id.as_ref()),
-    )?;
-    for item in ready.items {
-        match item.work_id.as_ref().and_then(|work| labels.get(work)) {
-            Some(label) => println!("  {label}: {}", item.sentence),
-            None => println!("  {}", item.sentence),
-        }
-        if let ReadyItemKind::Checkpoint { checkpoint } = &item.kind {
-            let work = item
-                .work_id
-                .as_ref()
-                .map_or_else(String::new, |work| format!(" --work {work}"));
-            for option in &checkpoint.options {
-                println!(
-                    "    lf run answer {} --generation {} {}{work}",
-                    checkpoint.run_step_id, checkpoint.generation, option.value
-                );
+        for machine in serde_json::from_value::<Vec<MachineReading<MachineState>>>(answer)? {
+            match machine.reading {
+                MachineReadingValue::Live { value } => {
+                    println!("{}", machine.label);
+                    print_state(value, ready)?;
+                }
+                MachineReadingValue::Cached { at, value } => {
+                    println!(
+                        "{}: as of {}",
+                        machine.label,
+                        loopflow_execution::output::format_time(at)
+                    );
+                    print_state(value, ready)?;
+                }
+                MachineReadingValue::Unreachable { reason, .. } => {
+                    println!("{}: unreachable ({reason})", machine.label);
+                }
+                _ => {}
             }
         }
     }
     Ok(())
 }
 
-fn print_state(state: MachineState) -> anyhow::Result<()> {
+fn print_state(state: MachineState, ready: bool) -> anyhow::Result<()> {
+    for limit in state.provider_limits {
+        println!("  {}", limit.sentence);
+    }
     if state.works.is_empty() {
-        println!("  No Work on this Machine.");
+        println!(
+            "{}",
+            if ready {
+                "  Nothing waits for you on this Machine."
+            } else {
+                "  No Work on this Machine."
+            }
+        );
     }
     let labels = loopflow_execution::ops::machine_state::work_labels(
         state.works.iter().map(|work| &work.work_id),
     )?;
     for work in state.works {
-        let open = if work.open { " (open)" } else { "" };
         let label = &labels[&work.work_id];
-        println!("  {label}{open}: {}", work.sentence);
+        let watching = if work.watching { " (watching)" } else { "" };
+        if !ready {
+            println!("  {label}{watching}: {}", work.sentence);
+            continue;
+        }
+        for checkpoint in work
+            .checkpoints
+            .iter()
+            .filter(|stop| stop.addressee == CheckpointParty::Person)
+        {
+            println!(
+                "  {label}{watching}: {} is waiting for your answer.",
+                checkpoint.question
+            );
+            for option in &checkpoint.options {
+                println!(
+                    "    lf run answer {} --generation {} {} --work {}",
+                    checkpoint.run_step_id, checkpoint.generation, option.value, work.work_id
+                );
+            }
+        }
+        for landing in work
+            .workspaces
+            .iter()
+            .filter_map(|workspace| workspace.landing.as_ref())
+        {
+            if landing.state == PrLandingState::Blocked {
+                println!("  {label}{watching}: {}", landing.sentence);
+            }
+        }
     }
     Ok(())
 }

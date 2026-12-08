@@ -10,7 +10,7 @@ enum AtlasInputTarget: Equatable {
 final class AtlasComposer {
     enum Receipt {
         case checkpoint(CheckpointReplyResult)
-        case steer(Steer)
+        case steer(AtlasSteerReceipt)
     }
 
     private(set) var draftTarget: AtlasInputTarget?
@@ -19,8 +19,10 @@ final class AtlasComposer {
     private(set) var busy = false
     private(set) var error: String?
 
-    var steer: Steer? {
-        if case .steer(let steer) = receipt { return steer }
+    var steer: Steer? { steerReceipt?.steer }
+
+    var steerReceipt: AtlasSteerReceipt? {
+        if case .steer(let receipt) = receipt { return receipt }
         return nil
     }
 
@@ -50,17 +52,20 @@ final class AtlasComposer {
         }
     }
 
-    func trackSteer(_ id: String, from store: AtlasStore) async {
-        for await update in await store.observeSteer(id) {
-            guard !Task.isCancelled, let current = steer, current.id == id else { return }
+    func trackSteer(_ tracked: AtlasSteerReceipt, from store: AtlasStore) async {
+        for await update in await store.observeSteer(tracked) {
+            guard !Task.isCancelled, let current = steerReceipt,
+                  current.machine == tracked.machine, current.steer.id == tracked.steer.id else { return }
             // The retract reply can arrive ahead of a buffered feed update.
-            if current.retractedAt == nil || update.retractedAt != nil { receipt = .steer(update) }
+            if current.steer.retractedAt == nil || update.retractedAt != nil {
+                receipt = .steer(AtlasSteerReceipt(machine: tracked.machine, steer: update))
+            }
         }
     }
 
     func retract(through store: AtlasStore) async {
-        guard !busy, let steer, steer.retractable, steer.retractedAt == nil else { return }
-        await perform { receipt = .steer(try await store.retractSteer(steer.id)) }
+        guard !busy, let steerReceipt, steerReceipt.steer.retractable, steerReceipt.steer.retractedAt == nil else { return }
+        await perform { receipt = .steer(try await store.retractSteer(steerReceipt)) }
     }
 
     private func perform(_ action: () async throws -> Void) async {
@@ -129,16 +134,15 @@ struct AtlasInputLineView: View {
                 .padding(.vertical, Spacing.sm)
             }
             .background(palette.surface)
-            .task(id: composer.steer?.id) {
-                if let id = composer.steer?.id { await composer.trackSteer(id, from: store) }
+            .task(id: composer.steerReceipt.map { [$0.machine, $0.steer.id] }) {
+                if let receipt = composer.steerReceipt { await composer.trackSteer(receipt, from: store) }
             }
         }
     }
 
     private var checkpointTarget: AtlasInputTarget? {
-        guard case .work(let work) = selection, let report = store.projection.checkpoint(for: work),
-              let machine = report.machine.id else { return nil }
-        return .checkpoint(machine: machine, stop: report.value)
+        guard case .work(let work) = selection, let report = store.projection.checkpoint(for: work) else { return nil }
+        return .checkpoint(machine: report.machine, stop: report.value)
     }
 
     private var steerTarget: AtlasInputTarget? {
@@ -174,15 +178,15 @@ struct AtlasInputLineView: View {
             let reach = store.projection.steerReach(for: id)
             let groups = Dictionary(grouping: reach.sessions, by: \.machine)
             let scope = groups.map { machine, sessions in
-                "\(atlasMachineName(machine)) (\(sessions.count))"
+                "\(store.machineName(machine)) (\(sessions.count))"
             }.sorted()
             VStack(alignment: .leading, spacing: Spacing.xxs) {
                 Text("Steer · \(title) and its subtree").font(Typography.textStrong)
                 Text(scope.isEmpty ? "No live Sessions confirmed" : scope.joined(separator: " · "))
-                    .help(reach.sessions.map { "\($0.value.title) · \(atlasMachineName($0.machine))" }.joined(separator: "\n"))
+                    .help(reach.sessions.map { "\($0.value.title) · \($0.label)" }.joined(separator: "\n"))
                 if !reach.unconfirmedMachines.isEmpty {
                     let unknown = reach.unconfirmedMachines.map { machine in
-                        "\(atlasMachineName(machine)) (\(machine.id.map(store.machineFreshness) ?? "awaiting report"))"
+                        "\(store.machineName(machine)) (\(store.machineFreshness(machine)))"
                     }
                     Text("Cannot confirm \(unknown.joined(separator: " · "))")
                 }
@@ -234,7 +238,8 @@ struct AtlasInputReceiptView: View {
                 Text("Accepted · \(answer.answeredValue)")
             case .checkpoint(.alreadyAnswered(let answer)):
                 Text("Already answered · \(answer.answeredValue) by \(answer.answeredBy.answerer) from \(answer.answeredFrom)")
-            case .steer(let steer):
+            case .steer(let receipt):
+                let steer = receipt.steer
                 HStack {
                     Text(steer.retractedAt == nil ? "Steer receipts" : "Steer taken back")
                     if steer.retractable && steer.retractedAt == nil {

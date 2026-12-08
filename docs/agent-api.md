@@ -141,6 +141,7 @@ Every read surface returns structured JSON, and works remotely with
 `lf --machine <id>`:
 
 ```bash
+lf work tree --root <work-id> --depth 1 --json        # scoped planning tree (add --include-ended for ended subtrees)
 lf work ls --named --json                             # named areas
 lf work show <area> --json                            # saved brief, lineage, settings, and spend
 lf work ls --json                                     # open Work with their parent IDs
@@ -157,11 +158,17 @@ lf session history show SESSION --instructions --json # why each instruction/ski
 lf session usage --work INF-123 --json                # token and cost breakdown
 lf session usage --weekly --json                      # weekly context cost and turn latency
 lf run ls --json                                      # active and recent Runs
-lf machine ready --json                               # parked checkpoints across registered Machines
+lf machine state --json                               # all reported execution across registered Machines
+lf machine ready --json                               # Ready Work (`status: ["ready"]`) and provider waits across registered Machines
 ```
 
-Add `--subscribe` to `lf work ls`, `lf work show`, `lf memory list`, `lf session ls`, `lf session history`,
-`lf session transcript`, `lf machine state`, `lf machine ready`, or `lf repo tracker` for live NDJSON updates until stdin closes.
+Both Machine commands return entries with `machine`, `label`, and `reading`.
+Check `reading.kind` before reading `reading.value`.
+
+Add `--subscribe` to `lf work tree`, `lf work ls`, `lf work show`,
+`lf memory list`, `lf session ls`, `lf session history`, `lf session transcript`,
+`lf machine state`, `lf machine ready`, or `lf repo tracker` for live NDJSON
+updates until stdin closes.
 
 Use `lf server status` for local client server health, `lf desktop` for Desktop
 pane automation, and `lf --machine <id>` to run any command on a remote

@@ -319,13 +319,14 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>) -> Result<()
             super::work::set_open(repo, issue, matches!(command, TaskCommand::Pin { .. })).map(drop)
         }
         TaskCommand::Open { issue, json } | TaskCommand::Close { issue, json } => {
-            let open = matches!(command, TaskCommand::Open { .. });
-            let at = super::work::set_open(repo, issue, open)?;
+            let watching = matches!(command, TaskCommand::Open { .. });
+            let execution = super::work::set_open(repo, issue, watching)?;
             if *json {
-                writeln!(io.output, "{}", serde_json::to_string(&at)?)?;
+                writeln!(io.output, "{}", serde_json::to_string(&execution)?)?;
+            } else if execution.watching {
+                writeln!(io.output, "Watching {issue}.")?;
             } else {
-                let state = if open { "open" } else { "closed" };
-                writeln!(io.output, "{issue} is {state}.")?;
+                writeln!(io.output, "Stopped watching {issue}.")?;
             }
             Ok(())
         }

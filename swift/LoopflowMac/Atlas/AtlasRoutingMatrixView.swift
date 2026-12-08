@@ -157,7 +157,7 @@ struct AtlasRoutingLayers: View {
                     case .cleared: Text("Cleared · inherits")
                     case .set(let token): Text(atlasAgent(token))
                     }
-                    if case .repoGitConfig = layer.source {
+                    if case .repoFile = layer.source {
                         Text("Read-only").foregroundStyle(palette.textSecondary)
                     }
                 }
@@ -263,7 +263,7 @@ private extension AtlasStore {
         case .workSetting(let id):
             projection.work(id).map { $0.isRepository ? "\($0.title) personal" : $0.title } ?? id.rawValue
         case .personalGlobal(let id): projection.work(id)?.title ?? "My Work"
-        case .repoGitConfig: ".lf/config.yaml"
+        case .repoFile: ".lf/config.yaml"
         case .builtin: "Built-in"
         }
     }

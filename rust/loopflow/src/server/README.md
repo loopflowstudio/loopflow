@@ -21,21 +21,39 @@ nc -U ~/.lf/machine.sock
 
 ## Work read and Run admission
 
-`work.get` and `run.admit` are the first operations speaking the target
-`loopflow-model::contract` wire shapes:
+`work.tree`, `work.get`, `work.open`, and `run.admit` speak the target
+`loopflow-model::contract` wire shapes (using `WorkId` everywhere, with no
+`RepositoryId`):
+
+```json
+{"type":"request","id":"wt-1","operation":{"kind":"work.tree","root":"00000000-0000-4000-8000-000000000002","depth":1,"include_ended":false},"select":null,"sender":null,"request_id":null}
+```
+
+`work.tree` accepts `{ root, depth, include_ended }`, returns `WorkList`, and
+supports live subscriptions (`Watch::Planning`). `root: null` starts at
+`My Work`. Depth counts levels below the root, defaults to 64, and is capped
+at 64. `include_ended: false` prunes ended subtrees and keeps the root itself.
+Each `Work` carries optional typed modalities (`repository`, `tracker`, `doc`,
+`chat`) plus `ended`, `rank`, and `owner`.
 
 ```json
 {"type":"request","id":"wg-1","operation":{"kind":"work.get","directory":"/repo","work":"LOO-12"},"select":null,"sender":null,"request_id":null}
 ```
 
-`work.get` returns `WorkDetail` (`work`, root→leaf `lineage`, `brief`,
-`memory`, `settings`, `comments`, `spend`). Its planning facts carry no local
-path, Workspace, or Run. `lf work show --json` and `work.get` return the same
-projection on the same Machine. Spend sums attributed turns for this Work and
-its descendants. It uses live history on the answering Machine and cached
-daily rollups from the Personal channel for other Machines. If local history is
-unreadable, its last rollup is used when available. Cost is `null` when no
-turn reported it, and `completeness: "partial"` when only some did.
+`work.get` returns `WorkDetail` (`work` from the same projection as `work.tree`,
+root→leaf `lineage`, `brief`, `memory`, `settings`, `comments`, `spend`). Its
+planning facts carry no local path, Workspace, or Run. `lf work show --json`
+and `work.get` return the same projection on the same Machine. `spend.machines`
+is a flat list of `MachineSpend` entries (`machine_id`, `completeness`,
+`synced_at`, `cost_usd`, `input_tokens`, `output_tokens`). It sums attributed
+turns for this Work and its descendants using live local history (`synced_at: null`)
+on the answering Machine and cached daily rollups from the Personal channel
+for other Machines (with a Unix timestamp in `synced_at`). If local history is
+unreadable, its last rollup is used when available. Cost is `null` when no turn
+reported it, and `completeness: "partial"` when only some did.
+
+`work.open` (`{ directory, work, watching: bool }`) updates `watching` on the
+owning Machine and returns the updated `WorkExecution`.
 
 ```json
 {"type":"request","id":"ra-1","operation":{"kind":"run.admit","directory":"/repo","request_id":"req-1","work":"LOO-12","graph":null,"from":null,"agent":null,"approve":false},"select":null,"sender":null,"request_id":null}
@@ -45,7 +63,7 @@ turn reported it, and `completeness: "partial"` when only some did.
 {
   "request_id": "req-1",
   "work_id": "00000000-0000-4000-8000-000000000004",
-  "workspace": {"id": "ws_…", "work_id": "00000000-0000-4000-8000-000000000004", "repository_id": "repo_…", "path": "/repo.record-run", "branch": "record-run", "base_commit": "bbbb…", "stack_parent_work_id": null, "stack_parent_branch": null, "pull_request": null, "landing": null, "ci_incident": null, "primary_run_id": "run_…", "ended_at": null},
+  "workspace": {"id": "ws_…", "work_id": "00000000-0000-4000-8000-000000000004", "repository": "00000000-0000-4000-8000-000000000001", "path": "/repo.record-run", "branch": "record-run", "base_commit": "bbbb…", "stack_parent_work_id": null, "stack_parent_branch": null, "pull_request": null, "landing": null, "ci_incident": null, "primary_run_id": "run_…", "ended_at": null},
   "run_id": "run_…",
   "state": "running",
   "sentence": "Running implement on code."
@@ -69,18 +87,31 @@ turn reported it, and `completeness: "partial"` when only some did.
 
 ## All-Machines reads
 
-`machines.state` and `machines.ready` accept one-shot reads and subscriptions
-from local clients, returning `Vec<Remote<MachineState>>` and
-`Vec<Remote<ReadyList>>` (this Machine first, then live registered peers sorted
-by `MachineId`, excluding ended rentals and blank routes). Each peer is asked
-only single-Machine `machine.state` / `ready.list`, and `machines.*` from a
-peer connection is refused with `invalid`.
+`machines.state` accepts `{ status: Option<Vec<WorkExecutionStatus>> }` for
+one-shot reads and subscriptions from local clients, returning
+`Vec<MachineReading<MachineState>>` (this Machine first, then registered
+peers sorted by `MachineId`, excluding ended rentals and blank routes). Each
+entry puts `machine` and `label` at the top level beside `reading`
+(`live | cached | unreachable`); `MachineState` carries no inner `machine`
+field.
+
+- `status: null` returns full `MachineState` (`observed_at`, `works`,
+  `unbound_workspaces`, `unbound_sessions`, `provider_limits`).
+- `status: [...]` retains matching `works`, clears `unbound_workspaces` and
+  `unbound_sessions`, and passes `provider_limits` through. `lf machine ready`
+  passes `status: ["ready"]`.
+- Each peer is asked only single-Machine unfiltered
+  `machine.state(status: null)`, and `machines.state` from a peer connection is
+  refused with `invalid`. Peer connections verify `Welcome.machine.id` against
+  the registered `MachineId` at the handshake, reporting a missing or
+  mismatched identity as `unreachable`.
 
 One-shot reads fan out concurrently with a 3-second per-peer deadline (returning
 `cached` when a live subscription already holds that peer's last reading, else
-`unreachable`). Subscriptions keep one shared peer stream per live peer,
-switching a disconnected peer that has answered to `cached` in memory and
-retrying every 5 seconds.
+`unreachable`). Subscriptions keep one shared unfiltered `machine.state` stream
+per live peer across all local subscribers, filtering each subscriber's
+`status` before delivery, switching a disconnected peer that has answered to
+`cached` in memory, and retrying every 5 seconds.
 
 ## Steer read
 
@@ -152,8 +183,8 @@ All subscribers share one passive screen observer seeded from the holder's
 retained PTY output. The first change after a quiet period publishes immediately
 and bursts coalesce over 60 ms. Dropping the last subscriber releases the grid.
 Reading the screen leaves PTY input, focus, query handling, and viewer sizing
-to the terminal. Preview text stays in memory. Revision 23 adds this operation.
-Chat on a revision 22 server continues with the canonical transcript when the
+to the terminal. Preview text stays in memory. Revision 24 adds this operation.
+Chat on a revision 23 server continues with the canonical transcript when the
 preview is unavailable.
 
 ## Client contract invariants

@@ -1072,7 +1072,13 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
         TaskCommand::Auto { .. } => {
             unreachable!("auto on and shared mutation dispatch precede this command")
         }
-        TaskCommand::Tree { .. } => loopflow::lf::commands::screens::print(Read::WorkList),
+        TaskCommand::Tree {
+            root,
+            depth,
+            include_ended,
+            subscribe,
+            ..
+        } => loopflow::lf::commands::work::tree(root.clone(), *depth, *include_ended, *subscribe),
         TaskCommand::SyncStatus { .. } => loopflow::lf::commands::screens::print(Read::SyncStatus),
         TaskCommand::Detail { issue, .. } => {
             loopflow::lf::commands::screens::print(Read::TaskDetail {

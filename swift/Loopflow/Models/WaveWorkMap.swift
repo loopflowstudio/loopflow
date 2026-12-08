@@ -199,6 +199,11 @@ public struct TaskRuntimeSnapshot: Decodable, Sendable, Hashable {
 public struct MachineRef: Codable, Sendable, Hashable {
     public let id: String?
     public let label: String?
+
+    public init(id: String?, label: String?) {
+        self.id = id
+        self.label = label
+    }
 }
 
 /// The person and Machine that own a Task.

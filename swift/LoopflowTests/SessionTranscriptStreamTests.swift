@@ -91,8 +91,8 @@ struct SessionTranscriptStreamTests {
         }
     }
 
-    @Test func sessionLiveTailRefusalFromRevision22LeavesChatAndSteeringLive() async throws {
-        let peer = TranscriptPeer(revision: 22)
+    @Test func sessionLiveTailRefusalFromRevision23LeavesChatAndSteeringLive() async throws {
+        let peer = TranscriptPeer(revision: 23)
         let fixture = try Fixture(peers: [peer])
         let stream = fixture.stream()
         defer { stream.suspend(); peer.close(); fixture.remove() }

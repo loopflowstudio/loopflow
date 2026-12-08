@@ -36,9 +36,11 @@ use loopflow_execution::ops::task::{
 use loopflow_execution::read_stream::{Subscription, Transport};
 use loopflow_execution::session::SessionFilter;
 use loopflow_execution::transport::registry::Registry;
-use loopflow_model::contract::{SessionContinuity, SessionLiveTail};
+use loopflow_model::contract::{
+    MachineReading, MachineState, SessionContinuity, SessionLiveTail, WorkExecutionStatus,
+};
 use loopflow_model::durable::{Machine, RepositoryId};
-use loopflow_model::id::{LfSessionId, SteerId};
+use loopflow_model::id::{LfSessionId, SteerId, WorkId};
 
 fn words(words: &[&str]) -> Vec<String> {
     words.iter().map(|word| word.to_string()).collect()
@@ -199,10 +201,16 @@ pub enum Read {
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::WorkDetail>()))]
     WorkGet { directory: PathBuf, work: String },
 
-    /// `lf work tree --json`: the saved Personal Work tree.
-    #[serde(rename = "work.list")]
+    /// `lf work tree --json`: a scoped, subscribable planning tree.
+    #[serde(rename = "work.tree")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::WorkList>()))]
-    WorkList,
+    WorkTree {
+        #[serde(deserialize_with = "Option::deserialize")]
+        root: Option<WorkId>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        depth: Option<u32>,
+        include_ended: bool,
+    },
     /// `lf work sync-status --json`: delivery for the Personal and repository channels.
     #[serde(rename = "sync.status")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::SyncStatus>()))]
@@ -285,22 +293,20 @@ pub enum Read {
     #[serde(rename = "wave.list")]
     #[schemars(extend("x-result" = generator.subschema_for::<Vec<crate::lf::commands::waves::WaveSnapshot>>()))]
     WaveList,
-    /// What waits for the person on this Machine.
-    #[serde(rename = "ready.list")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::ReadyList>()))]
-    ReadyList,
     /// This Machine's Works, Workspaces and Sessions.
     #[serde(rename = "machine.state")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::MachineState>()))]
-    MachineStateGet,
-    /// `lf machine state --json`: execution across registered Machines.
+    #[schemars(extend("x-result" = generator.subschema_for::<MachineState>()))]
+    MachineStateGet {
+        #[serde(deserialize_with = "Option::deserialize")]
+        status: Option<Vec<WorkExecutionStatus>>,
+    },
+    /// Execution across registered Machines, optionally filtered by Work status.
     #[serde(rename = "machines.state")]
-    #[schemars(extend("x-result" = generator.subschema_for::<Vec<loopflow_model::contract::Remote<loopflow_model::contract::MachineState>>>()))]
-    MachinesState,
-    /// `lf machine ready --json`: what waits for the person across registered Machines.
-    #[serde(rename = "machines.ready")]
-    #[schemars(extend("x-result" = generator.subschema_for::<Vec<loopflow_model::contract::Remote<loopflow_model::contract::ReadyList>>>()))]
-    MachinesReady,
+    #[schemars(extend("x-result" = generator.subschema_for::<Vec<MachineReading<MachineState>>>()))]
+    MachinesState {
+        #[serde(deserialize_with = "Option::deserialize")]
+        status: Option<Vec<WorkExecutionStatus>>,
+    },
     /// `lf ws ls --json`: live managed Workspaces on this Machine.
     #[serde(rename = "workspace.list")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::WorkspaceList>()))]
@@ -515,8 +521,7 @@ impl Read {
     pub fn argv(&self) -> Option<Vec<String>> {
         Some(match self {
             Self::WaveList
-            | Self::ReadyList
-            | Self::MachineStateGet
+            | Self::MachineStateGet { .. }
             | Self::WavePlan { .. }
             | Self::WaveGraph { .. }
             | Self::SteerGet { .. }
@@ -596,7 +601,19 @@ impl Read {
             }
             Self::TaskGet { directory, issue } => at(directory, &["task", "pane", issue, "--json"]),
             Self::WorkGet { directory, work } => at(directory, &["work", "show", work, "--json"]),
-            Self::WorkList => words(&["work", "tree", "--json"]),
+            Self::WorkTree {
+                root,
+                depth,
+                include_ended,
+            } => {
+                let mut argv = words(&["work", "tree", "--json"]);
+                argv.extend(optional("--root", root.as_ref()));
+                argv.extend(optional("--depth", *depth));
+                if *include_ended {
+                    argv.push("--include-ended".into());
+                }
+                argv
+            }
             Self::SyncStatus => words(&["work", "sync-status", "--json"]),
             Self::TaskStatus { directory, issue } => {
                 at(directory, &["task", "status", issue, "--json"])
@@ -675,8 +692,13 @@ impl Read {
             // No command streams it; this is the read each revision repeats.
             Self::TaskFilesWatch { issue } => words(&["task", "files", issue, ".", "--json"]),
             Self::MachineSelf => words(&["machine", "self", "--json"]),
-            Self::MachinesReady => words(&["machine", "ready", "--json"]),
-            Self::MachinesState => words(&["machine", "state", "--json"]),
+            Self::MachinesState { status }
+                if status.as_deref() == Some(&[WorkExecutionStatus::Ready]) =>
+            {
+                words(&["machine", "ready", "--json"])
+            }
+            Self::MachinesState { status: None } => words(&["machine", "state", "--json"]),
+            Self::MachinesState { .. } => return None,
             Self::WorkspaceList => words(&["ws", "ls", "--json"]),
             Self::RunGet { run_id } => words(&["run", "status", run_id.as_str(), "--json"]),
             Self::DesktopPortfolio => words(&["desktop", "portfolio", "--json"]),
@@ -858,21 +880,12 @@ impl Read {
     /// What `lf <argv>` prints, as a JSON value, read on the caller's thread.
     /// A Task another Machine runs is read by that Machine's server.
     pub fn read(self) -> anyhow::Result<serde_json::Value> {
-        if let Some(source) = self.machine_source() {
-            return crate::server::machines::read_offline(source);
+        if let Self::MachinesState { status } = &self {
+            return crate::server::machines::read_offline(status.as_deref());
         }
         self.read_with(None, &|| false, |machine, sender, read| {
             Connection::open_on(machine, sender, None)?.query(read)
         })
-    }
-
-    /// The single-Machine read that an aggregate asks here and of every peer.
-    pub(crate) fn machine_source(&self) -> Option<Self> {
-        match self {
-            Self::MachinesState => Some(Self::MachineStateGet),
-            Self::MachinesReady => Some(Self::ReadyList),
-            _ => None,
-        }
     }
 
     pub(crate) fn read_with(
@@ -1114,7 +1127,15 @@ impl Read {
                 value(&super::desktop::read_task_pane(directory, issue)?)
             }
             Self::WorkGet { directory, work } => value(&super::work::detail(directory, work)?),
-            Self::WorkList => value(&loopflow_execution::ops::work::list()?),
+            Self::WorkTree {
+                root,
+                depth,
+                include_ended,
+            } => value(&loopflow_execution::ops::work::tree(
+                root.as_ref(),
+                *depth,
+                *include_ended,
+            )?),
             Self::SyncStatus => value(&loopflow_execution::ops::work::sync_status()?),
             Self::TaskStatus { directory, issue } => {
                 value(&super::waves::read_task_detail(directory, issue, false)?)
@@ -1165,9 +1186,14 @@ impl Read {
                 value(&waves.unwrap_or_default())
             }
             Self::MachineSelf => value(&block_on(local_machine())??),
-            Self::ReadyList => value(&machine_state::ready()?),
-            Self::MachineStateGet => value(&machine_state::machine()?),
-            Self::MachinesState | Self::MachinesReady => {
+            Self::MachineStateGet { status } => {
+                let mut state = machine_state::machine()?;
+                if let Some(status) = status {
+                    state.filter(status);
+                }
+                value(&state)
+            }
+            Self::MachinesState { .. } => {
                 Err(invalid("An all-Machines read needs a local client").into())
             }
             Self::WorkspaceList => value(&loopflow_execution::ops::workspace::list()?),
@@ -1417,18 +1443,16 @@ impl Read {
             | Self::TaskFiles { .. }
             | Self::WaveList
             | Self::MachineSelf
-            | Self::ReadyList
             | Self::RunGet { .. }
-            | Self::MachineStateGet
-            | Self::MachinesState
-            | Self::MachinesReady
+            | Self::MachineStateGet { .. }
+            | Self::MachinesState { .. }
             | Self::WorkspaceList
             | Self::DesktopPortfolio
             | Self::ConfigCatalog
             | Self::ConfigGet { .. }
             | Self::ConfigExplain { .. }
             | Self::UsageReport { .. }
-            | Self::WorkList
+            | Self::WorkTree { .. }
             | Self::SyncStatus
             | Self::GraphRunGet { .. }
             | Self::SessionUsage { .. }
@@ -1497,6 +1521,11 @@ impl Read {
             Self::TaskGet { directory, issue } => {
                 super::desktop::subscribe_task_pane(&directory, &issue, transport)
             }
+            Self::WorkTree {
+                root,
+                depth,
+                include_ended,
+            } => super::work::subscribe_tree(root, depth, include_ended, transport),
             Self::WorkGet { directory, work } => {
                 super::work::subscribe_detail(directory, work, transport)
             }
@@ -1538,8 +1567,23 @@ impl Read {
             Self::MemoryList { directory, args } => {
                 memory::subscribe_list(directory, args, transport)
             }
-            Self::ReadyList => watch_machine(machine_state::ready_list, transport),
-            Self::MachineStateGet => watch_machine(machine_state::machine_state, transport),
+            Self::MachineStateGet { status } => {
+                use loopflow_execution::read_stream::{self, Watch};
+                read_stream::start(
+                    Watch::State,
+                    status,
+                    |store, status| async move {
+                        let mut state = machine_state::machine_state(
+                            &read_stream::require_store(store)?.sqlite,
+                        )?;
+                        if let Some(status) = status {
+                            state.filter(&status);
+                        }
+                        Ok(state)
+                    },
+                    transport,
+                )
+            }
             Self::RepoTracker { directory } => super::tracker::subscribe_status(
                 &super::tracker::status_repository(&directory)?,
                 transport,
@@ -1589,19 +1633,6 @@ impl Read {
         let args = SessionListArgs::from_arg_matches(&command.try_get_matches_from(flags)?)?;
         super::session::list_filter(&args, directory)
     }
-}
-
-fn watch_machine<T: Serialize + 'static>(
-    read: fn(&loopflow_storage::sqlite::SqliteStore) -> anyhow::Result<T>,
-    transport: Transport,
-) -> anyhow::Result<Option<Subscription>> {
-    use loopflow_execution::read_stream::{self, Watch};
-    read_stream::start(
-        Watch::State,
-        (),
-        move |store, ()| async move { read(&read_stream::require_store(store)?.sqlite) },
-        transport,
-    )
 }
 
 fn session_flags(headless: bool) -> &'static [&'static str] {

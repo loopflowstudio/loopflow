@@ -518,6 +518,26 @@ struct ServerProtocolTests {
         #expect(schema["x-min-revision"] as? Int == ServerProtocol.minRevision)
     }
 
+    @Test func revision23CarriesPlanningAndExecutionAnswers() throws {
+        guard case .response("work-tree-1", _, let tree, _) = try message("work_tree_result"),
+              case .response("open-1", _, let opened, _) = try message("work_opened"),
+              case .response("machines-state-1", _, let machines, _) = try message("machines_stated") else {
+            Issue.record("Missing Work tree, watch, or Machine answer")
+            return
+        }
+        let works = try tree.decode(WorkList.self)
+        #expect(works.works.last?.parentId == works.works.first?.id)
+        let execution = try opened.decode(WorkExecution.self)
+        #expect(execution.watching && execution.status == .idle)
+        let first = try #require(try machines.decode([MachineReading<MachineState>].self).first)
+        #expect(first.machine == "home_00000000000000000000000000000002")
+        guard case .live(let state) = first.reading else {
+            Issue.record("Missing live Machine reading")
+            return
+        }
+        #expect(state.observedAt == 1796507000)
+    }
+
     /// Operation kinds Swift encodes must appear in the Rust schema.
     /// Tagged cases also match the described name and fields.
     @Test func everyEncodedOperationIsTheDescribedOperation() throws {

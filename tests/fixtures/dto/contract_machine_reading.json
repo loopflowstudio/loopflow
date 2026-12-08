@@ -1,0 +1,49 @@
+[
+  {
+    "machine": "home_00000000000000000000000000000002",
+    "label": "Laptop",
+    "reading": {
+      "kind": "live",
+      "value": {
+        "observed_at": 1796507000,
+        "works": [],
+        "unbound_workspaces": [],
+        "unbound_sessions": [],
+        "provider_limits": []
+      }
+    }
+  },
+  {
+    "machine": "home_00000000000000000000000000000003",
+    "label": "Studio",
+    "reading": {
+      "kind": "cached",
+      "at": 1796506979,
+      "value": {
+        "observed_at": 1796506979,
+        "works": [],
+        "unbound_workspaces": [],
+        "unbound_sessions": [],
+        "provider_limits": []
+      }
+    }
+  },
+  {
+    "machine": "home_00000000000000000000000000000001",
+    "label": "Mini",
+    "reading": {
+      "kind": "unreachable",
+      "last_seen_at": 1796506970,
+      "reason": "Machine did not answer"
+    }
+  },
+  {
+    "machine": "home_00000000000000000000000000000004",
+    "label": "home_00000000000000000000000000000004",
+    "reading": {
+      "kind": "unreachable",
+      "last_seen_at": null,
+      "reason": "Machine did not answer"
+    }
+  }
+]

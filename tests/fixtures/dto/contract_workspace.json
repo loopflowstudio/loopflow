@@ -3,7 +3,6 @@
     {
       "id": "ws_00000000000000000000000000000001",
       "work_id": "00000000-0000-4000-8000-000000000004",
-      "repository_id": "repo_00000000000000000000000000000002",
       "path": "/checkout/studio-record-run",
       "branch": "record-run",
       "base_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
@@ -33,12 +32,12 @@
         ]
       },
       "primary_run_id": "run_00000000000000000000000000000001",
-      "ended_at": null
+      "ended_at": null,
+      "repository": "repo_00000000000000000000000000000002"
     },
     {
       "id": "ws_00000000000000000000000000000002",
       "work_id": null,
-      "repository_id": "repo_00000000000000000000000000000002",
       "path": "/checkout/studio-experiment",
       "branch": "experiment",
       "base_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
@@ -54,7 +53,8 @@
       "landing": null,
       "ci_incident": null,
       "primary_run_id": null,
-      "ended_at": null
+      "ended_at": null,
+      "repository": "repo_00000000000000000000000000000002"
     }
   ]
 }

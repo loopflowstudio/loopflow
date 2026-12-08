@@ -1245,6 +1245,9 @@ pub async fn open(
     let kind = crate::transport::session_kind(&session.id);
     drop(progress);
     if intent == NewThread {
+        if let (Some(cold), Some(_)) = (&cold, &continuation) {
+            crate::journal::request::diagnostic(format_args!("{}", cold.notice(&session)));
+        }
         let agent = handoff_agent(&session);
         let next = replace_thread(store, session, agent.as_deref(), continuation).await?;
         return fresh_launch(store, &next, launch_lock, kind)

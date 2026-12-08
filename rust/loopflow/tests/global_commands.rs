@@ -1497,13 +1497,17 @@ fn resume_rollover_explains_the_decision_and_opens_a_waiting_thread() {
         )))
         .unwrap();
         let open = || {
-            success(
-                command(home, repo.path(), &["resume", &session.id])
-                    .env("PATH", &path)
-                    .output()
-                    .unwrap(),
-            );
-            fs::read_to_string(home.join("opening-argv")).unwrap()
+            let output = command(home, repo.path(), &["resume", &session.id])
+                .env("PATH", &path)
+                .output()
+                .unwrap();
+            let notice = String::from_utf8_lossy(&output.stderr)
+                .contains("thread set aside: 210k tokens at its largest, idle 0h33m.");
+            success(output);
+            (
+                fs::read_to_string(home.join("opening-argv")).unwrap(),
+                notice,
+            )
         };
         let current = || -> (String, String) {
             db.query_row(
@@ -1516,11 +1520,14 @@ fn resume_rollover_explains_the_decision_and_opens_a_waiting_thread() {
         };
         let old = current();
         fs::create_dir_all(log.parent().unwrap()).unwrap();
-        assert!(open().lines().any(|arg| arg == thread));
+        let (argv, notice) = open();
+        assert!(argv.lines().any(|arg| arg == thread));
+        assert!(!notice, "no notice when the native thread continues");
         assert_eq!(current(), old, "unreadable log should retain the input");
         fs::rename(hidden, &source).unwrap();
 
-        let argv = open();
+        let (argv, notice) = open();
+        assert!(notice, "rollover should say what it did");
         let new = current();
         assert_ne!(new, old);
         assert!(argv.lines().any(|arg| arg == new.1));
@@ -1534,7 +1541,8 @@ fn resume_rollover_explains_the_decision_and_opens_a_waiting_thread() {
         }
         assert!(fs::read_to_string(log).unwrap().contains(earlier));
         assert_eq!(explain()["action"]["intent"], "resume");
-        assert!(open().lines().any(|arg| arg == new.1));
+        let (argv, notice) = open();
+        assert!(argv.lines().any(|arg| arg == new.1) && !notice);
         assert_eq!(current(), new, "the new thread has no completed turns yet");
         let (title, skill): (String, String) = db
             .query_row(

@@ -67,6 +67,17 @@ impl ColdThread {
         )
     }
 
+    /// What a person sees before the client opens on a fresh thread.
+    pub(super) fn notice(&self, session: &LfSession) -> String {
+        format!(
+            "Earlier {} thread set aside: {}k tokens at its largest, idle {}h{}m.\nStarting a fresh thread from the conversation log.",
+            session.provider.as_deref().unwrap_or("provider"),
+            self.tokens / 1000,
+            self.idle / 3600,
+            self.idle % 3600 / 60,
+        )
+    }
+
     /// A missing log leaves the native thread available to the caller.
     pub fn prepare(&self, store: &SqliteStore, session: &LfSession) -> Option<String> {
         self.opening(store, session)

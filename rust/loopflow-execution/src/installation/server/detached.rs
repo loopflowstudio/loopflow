@@ -32,7 +32,7 @@ pub(super) fn start(home: &Path, executable: &Path, replace: bool) -> Result<()>
     }
     command
         .args(["server", "run"])
-        .current_dir(home)
+        .current_dir("/")
         .env("LF_HOME", home)
         .env("LF_BIN", executable)
         .stdout(log.try_clone()?)

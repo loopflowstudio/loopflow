@@ -119,9 +119,10 @@ mod operation_spellings {
                     cmd: TaskCommand::Run(crate::lf::TaskRunArgs { .. })
                 })
             ));
-            for noun in ["graph", "skill"] {
+            use loopflow_execution::definition::DefinitionKind;
+            for kind in [DefinitionKind::Graph, DefinitionKind::Skill] {
                 let cli = parse(graph::spell(
-                    noun,
+                    kind,
                     "example",
                     optional("Keep it small"),
                     optional("codex"),
@@ -192,14 +193,16 @@ mod graph_instructions {
         )
         .unwrap();
         let plan = recipe(repo.path(), "chat");
-        assert!(plan
-            .contains("1. Run `lf __step --skill-input /captures/work.json -- -b skill -- work`."));
+        assert!(plan.contains(
+            "1. Run `lf __step --skill-input /captures/work.json -- -b skill run work`."
+        ));
         assert!(plan.contains("repeat steps 1 through 3"));
         assert!(plan.contains("repeat steps 3[repair].1 through 3[repair].1"));
         assert!(plan.contains("reassess at step 3[repair].2"));
         assert!(plan.contains("rejoin after step 3"));
-        assert!(plan
-            .contains("5. Run `lf __step --skill-input /captures/demo.json -- -b skill -- demo`."));
+        assert!(plan.contains(
+            "5. Run `lf __step --skill-input /captures/demo.json -- -b skill run demo`."
+        ));
         assert!(plan.contains("6. At after-review, present the completed work and its proposed continuation. Wait for a reply."));
         assert!(plan.contains("Repair the findings"));
         assert!(plan.contains("A deferred check alone is not a blocker"));
@@ -267,16 +270,16 @@ mod graph_instructions {
         .unwrap();
         let plan = recipe(repo.path(), "chat");
         assert!(
-            plan.contains("Run `lf __step --skill-input /captures/sync.json -- -b skill -- sync`")
+            plan.contains("Run `lf __step --skill-input /captures/sync.json -- -b skill run sync`")
         );
         assert!(
-            plan.contains("Run `lf __step --skill-input /captures/ship.json -- -b skill -- ship`")
+            plan.contains("Run `lf __step --skill-input /captures/ship.json -- -b skill run ship`")
         );
         assert!(plan.contains(
-            "Run `lf __step --skill-input /captures/implement.json -- -b skill -- implement`"
+            "Run `lf __step --skill-input /captures/implement.json -- -b skill run implement`"
         ));
         assert!(plan.contains(
-            "Run `lf __step --skill-input /captures/defaulted.json -- -b skill -- defaulted`"
+            "Run `lf __step --skill-input /captures/defaulted.json -- -b skill run defaulted`"
         ));
     }
 
@@ -310,9 +313,11 @@ mod graph_instructions {
             assert!(cli.batch);
             match cli.command.unwrap() {
                 Commands::Skill {
-                    cmd: SkillCommand::External(args),
+                    cmd: SkillCommand::Run(run),
+                } => {
+                    assert_eq!(run.name, name);
+                    assert!(run.message.is_empty());
                 }
-                | Commands::External(args) => assert_eq!(args, [name]),
                 command => panic!("expected skill invocation, got {command:?}"),
             }
         }

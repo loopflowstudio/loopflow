@@ -573,6 +573,7 @@ impl Read {
             | Self::SessionContinuity { .. }
             | Self::SessionTurnDiffs { .. }
             | Self::WorkProof { .. }
+            | Self::SkillList { .. }
             | Self::SessionLiveTail { .. } => return None,
             Self::SessionHistoryGet { id } => words(&["session", "history", "show", id]),
             Self::SessionTranscript {
@@ -891,12 +892,6 @@ impl Read {
                 if let Some(repo) = repo {
                     argv.extend(words(&["--repo", repo]));
                 }
-                argv.push("--json".into());
-                argv
-            }
-            Self::SkillList { directory, path } => {
-                let mut argv = at(directory, &["list"]);
-                argv.extend(path.iter().cloned());
                 argv.push("--json".into());
                 argv
             }

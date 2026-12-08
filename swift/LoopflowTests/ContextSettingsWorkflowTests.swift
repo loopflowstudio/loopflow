@@ -55,7 +55,7 @@ struct ContextSettingsWorkflowTests {
 
         func launchHasDiff(in checkout: URL) async throws -> Bool {
             if fm.fileExists(atPath: record.path) { try fm.removeItem(at: record) }
-            _ = try await lf.run(["-b", "skill", "probe", "-a", "pi"], cwd: checkout)
+            _ = try await lf.run(["-b", "skill", "run", "probe", "-a", "pi"], cwd: checkout)
             let captured = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: record)) as? [String: Any])
             let prompt = try #require(captured["input"] as? String)
             #expect(prompt.contains("Changed documentation."))

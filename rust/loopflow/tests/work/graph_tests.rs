@@ -1638,7 +1638,7 @@ fn bound_graphs_keep_task_context_and_leave_other_graphs_and_shared_edits_alone(
         assert_eq!(run["task_identifier"], task.task.identifier);
         assert_eq!(run["recorded_outcome"], "completed");
     }
-    for invocation in [vec!["skill", "contribution"], vec!["design"]] {
+    for invocation in [vec!["skill", "run", "contribution"], vec!["design"]] {
         let _ = fs::remove_file(home.path().join("prompts"));
         let mut args = vec!["--task", "INF-123"];
         args.extend(invocation);
@@ -2837,7 +2837,7 @@ fn worktree_selector_uses_the_named_checkout_without_changing_the_caller() {
     let output = run_lf(
         repo.path(),
         home.path(),
-        &["--wt", "selected", "graph", "show", "selected-only"],
+        &["--ws", "selected", "flow", "show", "selected-only"],
         None,
     );
     assert!(
@@ -2849,14 +2849,14 @@ fn worktree_selector_uses_the_named_checkout_without_changing_the_caller() {
     let output = run_lf(
         repo.path(),
         home.path(),
-        &["graph", "show", "selected-only"],
+        &["flow", "show", "selected-only"],
         None,
     );
     assert!(!output.status.success(), "{output:?}");
     for args in [
-        vec!["--wt", "selected", "help", "skill", "checkout-proof"],
-        vec!["--wt", "selected", "skill", "checkout-proof", "--help"],
-        vec!["skill", "checkout-proof", "--wt=selected", "--help"],
+        vec!["--ws", "selected", "help", "skill", "checkout-proof"],
+        vec!["--ws", "selected", "skill", "show", "checkout-proof"],
+        vec!["help", "skill", "checkout-proof", "--ws=selected"],
     ] {
         let output = run_lf(repo.path(), home.path(), &args, None);
         assert!(output.status.success(), "{output:?}");

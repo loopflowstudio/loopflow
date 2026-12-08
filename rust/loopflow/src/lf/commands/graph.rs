@@ -207,7 +207,7 @@ pub fn show(name: &str, repo: &Path, json: bool) -> Result<()> {
     Ok(())
 }
 
-/// `lf flow list [--json]` — Flow definitions with the topology each would capture.
+/// `lf flow ls [--json]` — Flow definitions with the topology each would capture.
 pub fn list(repo: &Path, json: bool) -> Result<()> {
     let catalog = loopflow_execution::graph::compiled::graph_catalog(repo)?;
     if json {
@@ -1763,10 +1763,15 @@ impl SkillExecutor for &RunningGraph<'_> {
         if let Some(task) = self.task.as_ref().filter(|_| self.task_run.is_some()) {
             args.extend(["--work".to_owned(), task.to_string()]);
         }
-        args.extend(["skill".to_owned(), "--".to_owned(), name.clone()]);
-        if !message.trim().is_empty() {
-            args.push(message);
-        }
+        args.extend(
+            loopflow_execution::engine::graph::run_argv(
+                loopflow_execution::definition::DefinitionKind::Skill,
+                name,
+                (!message.trim().is_empty()).then_some(message.as_str()),
+            )
+            .into_iter()
+            .map(str::to_owned),
+        );
         let mut args = loopflow_execution::graph::step_command(
             Some(input.path()),
             output.as_ref().map(GraphOutput::schema).as_ref(),

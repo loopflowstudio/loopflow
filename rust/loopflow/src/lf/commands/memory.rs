@@ -324,6 +324,7 @@ pub enum MemoryCommand {
         note: Note,
     },
     /// List notes across the repository or on selected Work and its ancestors.
+    #[command(name = "ls", alias = "list")]
     List {
         #[command(flatten)]
         target: TargetArgs,

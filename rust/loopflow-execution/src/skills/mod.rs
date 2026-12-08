@@ -804,7 +804,7 @@ mod tests {
             let root = repo.path().join(provider).join("skills");
             let wrapper = fs::read_to_string(root.join("team-ship/SKILL.md")).unwrap();
             assert!(wrapper.contains("# Graph: team/ship"));
-            assert!(wrapper.contains(" skill -- implement`."));
+            assert!(wrapper.contains(" skill run implement`."));
             assert!(wrapper.contains("loopflow-kind: graph"));
             assert!(!wrapper.contains("--instructions"));
             assert!(root.join("team-check/SKILL.md").exists());
@@ -962,12 +962,12 @@ mod tests {
         sync_skills(&options).unwrap();
         let local = repo.path().join(".claude/skills/pursue/SKILL.md");
         let reviewed = fs::read_to_string(&local).unwrap();
-        assert!(reviewed.contains(" skill -- demo`."));
+        assert!(reviewed.contains(" skill run demo`."));
         assert!(reviewed.contains("2. At after-review, present the completed work"));
         fs::write(&graph, "- compress\n").unwrap();
         sync_skills(&options).unwrap();
         let updated = fs::read_to_string(local).unwrap();
-        assert!(updated.contains(" skill -- compress`."));
+        assert!(updated.contains(" skill run compress`."));
         assert!(!updated.contains("after-review"));
         assert_eq!(fs::read_to_string(global).unwrap(), original);
     }

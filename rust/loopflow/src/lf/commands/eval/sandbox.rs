@@ -759,9 +759,17 @@ pub fn run_replicate(
         }
         let settings = serde_yaml_ng::to_string(&settings)?;
         if let Some(skill) = target_label.strip_prefix("skill:") {
-            cmd.args(["skill", skill, &prompt_text]);
+            cmd.args(loopflow_execution::engine::graph::run_argv(
+                loopflow_execution::definition::DefinitionKind::Skill,
+                skill,
+                Some(&prompt_text),
+            ));
         } else if let Some(graph) = target_label.strip_prefix("graph:") {
-            cmd.args(["graph", graph, &prompt_text]);
+            cmd.args(loopflow_execution::engine::graph::run_argv(
+                loopflow_execution::definition::DefinitionKind::Graph,
+                graph,
+                Some(&prompt_text),
+            ));
         }
         clean_command(
             &mut cmd,

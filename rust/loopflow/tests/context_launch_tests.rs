@@ -2157,7 +2157,7 @@ exit 23
             .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
             .env("NO_COLOR", "1")
             .current_dir(repo.path())
-            .args(["-i", "-a", "claude", "skill", "probe", &message]);
+            .args(["-i", "-a", "claude", "skill", "run", "probe", &message]);
         if preview {
             command.args(["--context", "--json"]);
         }
@@ -2301,7 +2301,7 @@ fn operator_context_preview_uses_resolved_skills_without_preparing_checkouts() {
     for args in [
         vec!["operate"],
         vec!["repo/operate"],
-        vec!["skill", "repo-operate"],
+        vec!["skill", "run", "repo-operate"],
         vec!["graph", "inspect"],
     ] {
         let output = preview(&args);

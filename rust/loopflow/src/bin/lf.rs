@@ -378,19 +378,35 @@ struct DefinitionInvocation<'a> {
 
 /// Read invocation syntax once for launch and preview, without loading definitions.
 fn definition_invocation(cli: &Cli) -> anyhow::Result<Option<DefinitionInvocation<'_>>> {
-    let (rest, kind) = match &cli.command {
+    let (name, messages, kind) = match &cli.command {
         Some(Commands::Graph {
             cmd: GraphCommand::External(rest),
-        }) => (rest, Some(DefinitionKind::Graph)),
+        }) => {
+            let (name, messages) = rest.split_first().context("no Flow specified")?;
+            (name, messages, Some(DefinitionKind::Graph))
+        }
         Some(Commands::Skill {
-            cmd: SkillCommand::External(rest),
-        }) => (rest, Some(DefinitionKind::Skill)),
-        Some(Commands::External(rest)) => (rest, None),
+            cmd: SkillCommand::Run(run),
+        }) => (
+            &run.name,
+            run.message.as_slice(),
+            Some(DefinitionKind::Skill),
+        ),
+        Some(Commands::Flow {
+            cmd: loopflow::lf::FlowCommand::Run(run),
+        }) => (
+            &run.name,
+            run.message.as_slice(),
+            Some(DefinitionKind::Graph),
+        ),
+        Some(Commands::External(rest)) => {
+            let (name, messages) = rest.split_first().context("no definition specified")?;
+            (name, messages, None)
+        }
         _ => return Ok(None),
     };
-    let (name, messages) = rest.split_first().context("no skill specified")?;
     let name = name.strip_suffix(':').unwrap_or(name);
-    anyhow::ensure!(!name.is_empty(), "no skill specified");
+    anyhow::ensure!(!name.is_empty(), "no definition specified");
     Ok(Some(DefinitionInvocation {
         name,
         kind,
@@ -550,7 +566,10 @@ fn launch_conversation(
         prepared_capture,
         command: Some(match skill {
             Some(skill) => Commands::Skill {
-                cmd: loopflow::lf::SkillCommand::External(vec![skill, first_turn]),
+                cmd: SkillCommand::Run(loopflow::lf::DefinitionRunArgs {
+                    name: skill,
+                    message: vec![first_turn],
+                }),
             },
             None => Commands::Inline {
                 prompt: vec![first_turn],
@@ -1811,7 +1830,7 @@ fn run() -> anyhow::Result<()> {
             .map_err(usage_exit)?;
         match &inner.command {
             Some(Commands::Skill {
-                cmd: SkillCommand::External(_),
+                cmd: SkillCommand::Run(_),
             }) => {}
             Some(Commands::Steer { .. }) if inner.batch && step.skill_input.is_none() => {}
             _ => anyhow::bail!(
@@ -1971,7 +1990,7 @@ fn run() -> anyhow::Result<()> {
             &cli.command,
             None | Some(Commands::Inline { .. } | Commands::External(_))
                 | Some(Commands::Skill {
-                    cmd: SkillCommand::External(_)
+                    cmd: SkillCommand::Run(_)
                 })
         )
     {
@@ -2529,7 +2548,10 @@ fn dispatch(cli: Cli, args: &[String]) -> anyhow::Result<()> {
         cli.command,
         None | Some(Commands::External(_) | Commands::Inline { .. })
             | Some(Commands::Skill {
-                cmd: SkillCommand::External(_)
+                cmd: SkillCommand::Run(_)
+            })
+            | Some(Commands::Flow {
+                cmd: loopflow::lf::FlowCommand::Run(_)
             })
             | Some(Commands::Graph {
                 cmd: GraphCommand::External(_)
@@ -2583,7 +2605,9 @@ fn dispatch_here(
             }) | Some(Commands::Ws {
                 cmd: loopflow::lf::WsCommand::Sync(_) | loopflow::lf::WsCommand::Land { .. }
             }) | Some(Commands::Skill {
-                cmd: SkillCommand::External(_)
+                cmd: SkillCommand::Run(_)
+            }) | Some(Commands::Flow {
+                cmd: loopflow::lf::FlowCommand::Run(_)
             }) | Some(Commands::Graph {
                 cmd: GraphCommand::External(_)
             })
@@ -3335,13 +3359,7 @@ fn execute_command(
             json,
         ),
         Some(Commands::Context { .. }) => unreachable!("context uses its selected Work directly"),
-        Some(
-            Commands::List { .. }
-            | Commands::Help { .. }
-            | Commands::Docs { .. }
-            | Commands::Flow { .. }
-            | Commands::Run(_),
-        ) => {
+        Some(Commands::Help { .. } | Commands::Flow { .. } | Commands::Run(_)) => {
             unreachable!("inspection returned before execution")
         }
         Some(Commands::Self_ {
@@ -3429,7 +3447,7 @@ mod tests {
         assert!(matches!(opened.command, Some(Commands::Open(_))));
         assert!(opened.task.is_none());
         assert!(opened.repository.is_none());
-        assert!(opened.repo.is_none());
+        assert!(opened.work.is_none());
         assert!(opened.ws.is_none());
         assert!(opened.cwd.is_none());
         assert_eq!(opened.agent, cli.agent);
@@ -3505,7 +3523,8 @@ mod tests {
         };
 
         for args in [
-            vec!["lf", "graph", "land", "keep", "together"],
+            vec!["lf", "flow", "run", "land", "keep", "together"],
+            vec!["lf", "flow", "run", "land:", "keep", "together"],
             vec!["lf", "graph", "land:", "keep", "together"],
             vec!["lf", "land:", "keep", "together"],
         ] {
@@ -3515,9 +3534,9 @@ mod tests {
         }
         std::fs::create_dir_all(repo.path().join(".lf/skills/team")).unwrap();
         std::fs::write(repo.path().join(".lf/skills/team/review.md"), "Review.").unwrap();
-        assert!(resolve(&["lf", "skill", "team/review"]).1.is_none());
+        assert!(resolve(&["lf", "skill", "run", "team/review"]).1.is_none());
         for name in ["land", "land:", "team/review", "team/review:"] {
-            let (target, message) = resolve(&["lf", "skill", name, "auth flow"]);
+            let (target, message) = resolve(&["lf", "skill", "run", name, "auth flow"]);
             let Target::Skill(skill) = target else {
                 panic!("expected skill")
             };
@@ -3601,8 +3620,8 @@ mod tests {
     #[test]
     fn global_agent_combines_with_selectors_without_consuming_literal_arguments() {
         for invocation in [
-            vec!["--work", "LOO-438", "skill", "task/session"],
-            vec!["--ws", "feature", "skill", "debug"],
+            vec!["--work", "LOO-438", "skill", "run", "task/session"],
+            vec!["--ws", "feature", "skill", "run", "debug"],
             vec!["-b", "-c", "--browser", "off", "graph", "ship-api"],
             vec!["task", "run", "LOO-438", "pursue"],
             vec!["publish"],
@@ -3633,7 +3652,7 @@ mod tests {
             }
         }
         for invocation in [
-            vec!["lf", "skill", "debug", "--", "-a", "literal"],
+            vec!["lf", "skill", "run", "debug", "--", "-a", "literal"],
             vec!["lf", "graph", "debug", "--", "-a", "literal"],
             vec!["lf", "debug", "--", "-a", "literal"],
         ] {
@@ -3785,12 +3804,12 @@ mod tests {
 
     #[test]
     fn reorder_args_stops_at_double_dash() {
-        let args: Vec<String> = ["lf", "skill", "debug", "--", "--wave", "literal"]
+        let args: Vec<String> = ["lf", "skill", "run", "debug", "--", "--wave", "literal"]
             .map(String::from)
             .to_vec();
         assert_eq!(
             reorder_args(args),
-            vec!["lf", "skill", "debug", "--", "--wave", "literal"]
+            vec!["lf", "skill", "run", "debug", "--", "--wave", "literal"]
         );
     }
 

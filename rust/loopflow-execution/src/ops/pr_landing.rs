@@ -315,16 +315,21 @@ fn admit_ci_fix(landing: &PrLanding, incident: &CiIncident, checks: &[CiCheck]) 
         if let Some(task) = &landing.task_id {
             command.extend(["--work".into(), task.to_string()]);
         }
-        command.extend([
-            "skill".into(),
-            "ci-fix".into(),
-            ci_fix_message(
-                landing,
-                incident,
-                checks,
-                &earlier_attempts(&store, &incident.identity)?,
-            ),
-        ]);
+        let message = ci_fix_message(
+            landing,
+            incident,
+            checks,
+            &earlier_attempts(&store, &incident.identity)?,
+        );
+        command.extend(
+            crate::engine::graph::run_argv(
+                crate::definition::DefinitionKind::Skill,
+                "ci-fix",
+                Some(&message),
+            )
+            .into_iter()
+            .map(str::to_owned),
+        );
         let mut argv = vec![context.lf_bin.to_string_lossy().into_owned()];
         argv.extend(crate::graph::step_command(
             None,

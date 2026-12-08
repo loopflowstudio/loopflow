@@ -187,8 +187,8 @@ impl Cli {
     pub fn may_launch_agent(&self) -> bool {
         match &self.command {
             None | Some(Commands::External(_) | Commands::Inline { .. }) => true,
-            Some(Commands::Skill { cmd }) => matches!(cmd, SkillCommand::External(_)),
-            Some(Commands::Flow { cmd }) => matches!(cmd, FlowCommand::External(_)),
+            Some(Commands::Skill { cmd }) => matches!(cmd, SkillCommand::Run(_)),
+            Some(Commands::Flow { cmd }) => matches!(cmd, FlowCommand::Run(_)),
             Some(Commands::Steer { .. }) => self.batch,
             Some(Commands::Graph { cmd }) => {
                 matches!(
@@ -457,6 +457,13 @@ impl Cli {
             return Err(clap::Error::raw(
                 clap::error::ErrorKind::ArgumentConflict,
                 "--yolo, --browser, --docs, and --clipboard require an agent launch\n",
+            ));
+        }
+        if matches!(&self.command, Some(Commands::Help { docs: true, path, .. }) if path.len() > 1)
+        {
+            return Err(clap::Error::raw(
+                clap::error::ErrorKind::TooManyValues,
+                "lf help --docs accepts at most one guide topic",
             ));
         }
         self.check_json()?;
@@ -797,7 +804,7 @@ Tags and controls:
 
 Use .lf-split with .lf-sticky for a map beside its detail pane, or
 .lf-rail-layout for a topic rail beside its discussion pane. For complete
-examples, run `lf docs orchestration`.
+examples, run `lf help orchestration --docs`.
 
 Build checks (fail naming element and line):
   Malformed, duplicate, missing, or unreachable focus bindings; invalid map
@@ -827,7 +834,7 @@ Writing rules:
         #[arg(trailing_var_arg = true)]
         prompt: Vec<String>,
     },
-    /// List, show, or customize Flow definitions
+    /// List, show, customize, or run Flows
     Flow {
         #[command(subcommand)]
         cmd: FlowCommand,
@@ -838,7 +845,7 @@ Writing rules:
         #[command(subcommand)]
         cmd: GraphCommand,
     },
-    /// Run a skill explicitly
+    /// List, show, customize, or run Skills
     Skill {
         #[command(subcommand)]
         cmd: SkillCommand,
@@ -868,6 +875,7 @@ Writing rules:
         cmd: ServerCommand,
     },
     /// Keep this build's Task and Wave terminals; started only by the server
+    #[command(hide = true)]
     Holder {
         #[command(subcommand)]
         cmd: HolderCommand,
@@ -897,18 +905,16 @@ Writing rules:
         #[command(subcommand)]
         cmd: SelfCommand,
     },
-    /// Discover commands, skills, and graphs
-    List { path: Vec<String> },
-    /// Explain a command, skill, or graph without launching it
+    /// Explain a command, Skill, Flow, or embedded guide
     Help {
+        /// Command path, definition name, or guide topic
         path: Vec<String>,
+        /// Show the complete public command tree
         #[arg(long)]
         all: bool,
-    },
-    /// Read embedded Loopflow user documentation offline
-    Docs {
-        /// Topic slug (omit to list all topics)
-        topic: Option<String>,
+        /// List embedded guides, or read a guide rather than a same-named command
+        #[arg(long)]
+        docs: bool,
     },
     /// Show Work memory targets, their sources, and current usage
     Context {
@@ -942,8 +948,6 @@ impl Commands {
 
         match self {
             Self::Help { .. }
-            | Self::Docs { .. }
-            | Self::List { .. }
             | Self::Context { .. }
             | Self::Steer { .. }
             | Self::Open(_)
@@ -958,6 +962,10 @@ impl Commands {
                     | EvalCommand::Grade { .. }
                     | EvalCommand::Report { .. }
                     | EvalCommand::Apply { .. },
+            }
+            | Self::Skill {
+                cmd:
+                    SkillCommand::List {} | SkillCommand::Show { .. } | SkillCommand::Customize { .. },
             }
             | Self::Flow {
                 cmd:
@@ -1397,6 +1405,7 @@ impl DesktopCommand {
 #[derive(Subcommand, Debug)]
 pub enum DesktopViewCommand {
     /// Print the repository's default and saved Dashboard plans as JSON
+    #[command(name = "ls", alias = "list")]
     List {
         /// Apply one selection across every portfolio repository
         #[arg(long)]
@@ -1513,7 +1522,7 @@ impl Commands {
             Self::Memory { cmd } => cmd.changes_work(),
             Self::Session { cmd } => cmd.changes_work(),
             Self::Graph { cmd } => cmd.changes_work(),
-            Self::Flow { .. } => false,
+            Self::Flow { cmd } => matches!(cmd, FlowCommand::Run(_)),
             Self::Skill { cmd } => cmd.changes_work(),
             Self::Desktop { cmd } => cmd.changes_work(),
             Self::Plan { cmd } => cmd.changes_work(),
@@ -1523,12 +1532,9 @@ impl Commands {
             Self::Steer { .. } => true,
             Self::Config { cmd, .. } => cmd.as_ref().is_some_and(ConfigCommand::changes_work),
             Self::Self_ { cmd } => cmd.changes_work(),
-            Self::List { .. }
-            | Self::Help { .. }
-            | Self::Docs { .. }
-            | Self::Context { .. }
-            | Self::Page { .. }
-            | Self::Eval { .. } => false,
+            Self::Help { .. } | Self::Context { .. } | Self::Page { .. } | Self::Eval { .. } => {
+                false
+            }
             Self::Open(_) | Self::Inline { .. } | Self::ContextBlock { .. } | Self::External(_) => {
                 true
             }
@@ -1634,8 +1640,8 @@ impl GraphCommand {
 impl SkillCommand {
     pub fn changes_work(&self) -> bool {
         match self {
-            Self::Customize { .. } => false,
-            Self::External(_) => true,
+            Self::List {} | Self::Show { .. } | Self::Customize { .. } => false,
+            Self::Run(_) => true,
         }
     }
 }
@@ -1749,6 +1755,7 @@ pub enum PageHost {
 #[derive(Debug, Subcommand)]
 pub enum EvalCommand {
     /// List evals and experiments in this repository (zero LLM spend)
+    #[command(name = "ls", alias = "list")]
     List {},
     /// Inspect one eval or experiment by name or path (zero LLM spend)
     Show {
@@ -1836,6 +1843,7 @@ pub enum EvalCommand {
 #[derive(Debug, Subcommand)]
 pub enum ServerCommand {
     /// Look up a submitted creation without retrying it
+    #[command(hide = true)]
     Receipt {
         request_id: String,
         /// The Task the creation was for, read where that Task runs
@@ -1843,9 +1851,11 @@ pub enum ServerCommand {
         task: Option<String>,
     },
     /// Serve the private socket in the foreground (for the OS supervisor).
+    #[command(hide = true)]
     Run,
     /// Pipe stdin and stdout to this Machine's server, starting it first if
     /// needed; another Machine runs it over SSH to reach the server.
+    #[command(hide = true)]
     Connect,
     /// Report local readiness without registering or starting anything.
     Status,
@@ -1861,6 +1871,7 @@ pub enum ServerCommand {
         status: bool,
     },
     /// Summarize the protocol this build speaks; needs no server.
+    #[command(hide = true)]
     Describe {},
 }
 
@@ -1976,6 +1987,11 @@ pub struct DesktopWindowArgs {
 
 #[derive(Subcommand, Debug)]
 pub enum SkillCommand {
+    /// List repository, personal, and builtin Skills
+    #[command(name = "ls", alias = "list")]
+    List {},
+    /// Read a Skill's resolved instructions and source
+    Show { name: String },
     /// Print the repository file that defines a skill. When the repository
     /// has none, write one that extends the builtin with its own section
     Customize {
@@ -1984,8 +2000,8 @@ pub enum SkillCommand {
         #[arg(long)]
         full: bool,
     },
-    #[command(external_subcommand)]
-    External(Vec<String>),
+    /// Run a named Skill
+    Run(DefinitionRunArgs),
 }
 
 const SETTING_KEYS: &str = "`lf config catalog` lists every preference and where it applies.
@@ -1997,18 +2013,27 @@ In a repository, settings sync across your Machines. Use --work <name> to select
 #[derive(Subcommand, Debug)]
 pub enum FlowCommand {
     /// List repository and builtin Flows
+    #[command(name = "ls", alias = "list")]
     List {},
     /// Inspect a Flow definition without running it
     Show { name: String },
     /// Copy a builtin Flow to .lf/flows/ for editing, or print the existing file
     Customize { name: String },
-    #[command(external_subcommand)]
-    External(Vec<String>),
+    /// Run a named Flow
+    Run(DefinitionRunArgs),
+}
+
+#[derive(Args, Debug)]
+pub struct DefinitionRunArgs {
+    pub name: String,
+    /// Direction for this invocation
+    pub message: Vec<String>,
 }
 
 #[derive(Subcommand, Debug)]
 pub enum GraphCommand {
     /// List authored graphs, or Graphs that ran
+    #[command(name = "ls", alias = "list")]
     List {
         #[command(flatten)]
         inventory: commands::graph_inventory::GraphProcessInventoryArgs,
@@ -2154,6 +2179,7 @@ pub enum SessionCommand {
         source: Option<String>,
     },
     /// Record one validated Program Status snapshot, read from stdin, from an active local terminal
+    #[command(hide = true)]
     ObserveStatus {
         id: String,
         /// The terminal marker in the current provider client receipt
@@ -2274,6 +2300,7 @@ pub enum SessionCommand {
     #[command(
         after_help = "`lf task move <task> --machine <machine>` moves a Task with its Session; run it again to deliver a Task that was sent but did not arrive. Run send and receive by hand to retry a Session whose receive failed:\n  lf session send <session> --to <machine> | lf on <machine> session receive"
     )]
+    #[command(hide = true)]
     Send {
         /// Session ID or provider conversation ID; with --task, the Task's
         /// conversation to carry
@@ -2292,6 +2319,7 @@ pub enum SessionCommand {
     },
     /// Admit a Session `lf session send` printed, read from stdin: check out its
     /// branch and place its conversation so it resumes here
+    #[command(hide = true)]
     Receive {
         /// Read no move; exit non-zero unless this Machine can receive one
         #[arg(long)]
@@ -2483,8 +2511,11 @@ impl RunArgs {
                 }
             }
             Some(RunCommand::Standalone { flow, message }) => {
-                return Commands::Graph {
-                    cmd: GraphCommand::External(std::iter::once(flow).chain(message).collect()),
+                return Commands::Flow {
+                    cmd: FlowCommand::Run(DefinitionRunArgs {
+                        name: flow,
+                        message,
+                    }),
                 }
             }
             Some(RunCommand::Continue {
@@ -2893,6 +2924,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         after: Option<String>,
     },
     /// Find declarations of a name in this Work's checkout
+    #[command(hide = true)]
     Symbols {
         #[arg(value_name = "WORK")]
         issue: String,
@@ -2902,6 +2934,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         path: Option<String>,
     },
     /// Search for literal text in this Work's checkout
+    #[command(hide = true)]
     Grep {
         #[arg(value_name = "WORK")]
         issue: String,
@@ -2911,6 +2944,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         whole_word: bool,
     },
     /// Find files anywhere in this Work's checkout, including scratch
+    #[command(hide = true)]
     Find {
         #[arg(value_name = "WORK")]
         issue: String,
@@ -2920,6 +2954,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         limit: Option<usize>,
     },
     /// List one directory in this Work's worktree
+    #[command(hide = true)]
     Files {
         #[arg(value_name = "WORK")]
         issue: String,
@@ -2931,6 +2966,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         show_ignored: bool,
     },
     /// Read one file from the Work checkout
+    #[command(hide = true)]
     File {
         #[arg(value_name = "WORK")]
         issue: String,
@@ -2946,6 +2982,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         recoveries: bool,
     },
     /// Save UTF-8 stdin with an expected revision and retained recovery files
+    #[command(hide = true)]
     Save {
         #[arg(value_name = "WORK")]
         issue: String,
@@ -3270,6 +3307,7 @@ pub enum PlanCommand {
         selection: crate::lf::Selection,
     },
     /// Print each Wave's plan as Desktop shows it: every Task's section, condition and controls
+    #[command(name = "ls", alias = "list")]
     List {
         /// One Wave; omitted reads the repository's Waves
         wave: Option<String>,
@@ -3456,6 +3494,7 @@ pub enum MachineCommand {
         machine: Option<String>,
     },
     /// Receive service credentials (credential bytes use stdin only).
+    #[command(hide = true)]
     Credentials {
         #[command(subcommand)]
         cmd: MachineCredentialCommand,
@@ -3520,6 +3559,7 @@ pub enum MachineCommand {
         slots: Option<u32>,
     },
     /// List saved machines without connecting
+    #[command(name = "ls", alias = "list")]
     List { label: Option<String> },
     /// Check reachability and version without prompting
     Status { label: Option<String> },
@@ -3558,6 +3598,7 @@ pub enum PoolCommand {
     /// Name a pool of machines you own
     Add { name: String },
     /// Each pool's machines, cost, expiry and what they hold
+    #[command(name = "ls", alias = "list")]
     List {},
     /// Change how many unfinished Tasks a machine holds at once, without connecting
     Slots {
@@ -3614,6 +3655,7 @@ pub enum OndemandCommand {
         logins: Vec<loopflow_execution::provider_auth::Provider>,
     },
     /// Templates, budgets and the machines each has rented
+    #[command(name = "ls", alias = "list")]
     List {},
     /// Change how many machines it rents at once; current machines stay
     Max { name: String, max: u32 },
@@ -4042,7 +4084,7 @@ mod tests {
         assert!(Cli::try_parse_from(["lf", "task", "admission", "LOO-1"]).is_err());
         assert!(Cli::try_parse_from(["lf", "task", "handoff", "LOO-1", "mini"]).is_err());
         for args in [
-            vec!["lf", "list"],
+            vec!["lf", "skill", "ls"],
             vec!["lf", "work", "ls", "--named", "--json"],
             vec!["lf", "wt", "publish"],
             vec!["lf", "--work", "product", "steer", "keep attribution"],
@@ -4179,8 +4221,9 @@ mod tests {
 
     #[test]
     fn discovery_and_named_work_reads_have_distinct_owners() {
-        let command = Cli::try_parse_from(["lf", "list"]).unwrap();
-        assert!(matches!(command.command, Some(Commands::List { .. })));
+        let root = Cli::command();
+        assert!(root.find_subcommand("list").is_none());
+        assert!(root.find_subcommand("docs").is_none());
         assert!(Cli::try_parse_from(["lf", "--list"]).is_err());
         let waves = Cli::try_parse_from(["lf", "work", "ls", "--named", "--json"])
             .and_then(Cli::checked)

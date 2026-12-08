@@ -1,5 +1,8 @@
 //! Command ownership, shorthand, and read-only inspection share Clap metadata.
-use loopflow_execution::skills::listing::{definition_source, format_written_steps};
+use loopflow_execution::error::LoadError;
+use loopflow_execution::skills::listing::{
+    definition_invocation, definition_source, format_written_steps,
+};
 use std::path::Path;
 use std::sync::LazyLock;
 
@@ -62,8 +65,9 @@ pub fn resolve_child(
         return Ok(Some(vec![owner.to_owned()]));
     }
     // Run also has a Work positional. Only exact verbs take precedence over
-    // Work names, so `lf run a` does not turn into `lf run answer`.
-    if prefix == ["run"] {
+    // Work names, so `lf run a` does not turn into `lf run answer`. Skill and
+    // Flow owners likewise require the verb before a definition name.
+    if matches!(prefix, [owner] if matches!(owner.as_str(), "run" | "skill" | "flow")) {
         return Ok(None);
     }
     // The retired PR group would otherwise abbreviate commands such as prune.
@@ -192,7 +196,7 @@ pub fn normalize_args(args: Vec<String>) -> Result<Vec<String>, clap::Error> {
             if current.get_name() == "help"
                 && output
                     .last()
-                    .is_some_and(|owner| matches!(owner.as_str(), "skill" | "graph"))
+                    .is_some_and(|owner| matches!(owner.as_str(), "skill" | "flow" | "graph"))
             {
                 output.push("--".to_string());
             }
@@ -307,49 +311,40 @@ pub fn inspect(cli: &Cli) -> Option<Result<()>> {
     if !matches!(
         command,
         Commands::Help { .. }
-            | Commands::Docs { .. }
-            | Commands::List { .. }
-            | Commands::Flow { .. }
+            | Commands::Flow {
+                cmd: FlowCommand::List {}
+                    | FlowCommand::Show { .. }
+                    | FlowCommand::Customize { .. }
+            }
             | Commands::Graph {
                 cmd: GraphCommand::List { .. } | GraphCommand::Show { .. }
             }
             | Commands::Skill {
-                cmd: SkillCommand::Customize { .. }
+                cmd: SkillCommand::List {}
+                    | SkillCommand::Show { .. }
+                    | SkillCommand::Customize { .. }
             }
     ) {
         return None;
     }
     Some((|| {
+        if let Commands::Help {
+            path, docs: true, ..
+        } = command
+        {
+            return crate::lf::commands::docs::show(path.first().map(String::as_str), json);
+        }
         let cwd = std::env::current_dir()?;
         let repo =
             loopflow_execution::repo::discover_repo_root(&cwd)?.unwrap_or_else(|| cwd.clone());
         match command {
-            Commands::Help { path, all } => {
-                if json {
-                    println!(
-                        "{}",
-                        serde_json::to_string_pretty(&describe_command(path, *all)?)?
-                    );
-                } else {
-                    print!("{}", render_help(path, &repo, *all)?);
-                }
-            }
-            Commands::Docs { topic } => crate::lf::commands::docs::show(topic.as_deref(), json)?,
-            Commands::List { path } => crate::lf::commands::list::show(path, &repo, json)?,
+            Commands::Help { path, all, .. } => show_help(path, &repo, *all, json)?,
             Commands::Flow {
                 cmd: FlowCommand::List {},
             } => crate::lf::commands::graph::list(&repo, json)?,
             Commands::Flow {
                 cmd: FlowCommand::Show { name },
             } => crate::lf::commands::graph::show(name, &repo, json)?,
-            Commands::Flow {
-                cmd: FlowCommand::External(rest),
-            } => {
-                let [name] = rest.as_slice() else {
-                    anyhow::bail!("Use `lf flow show <name>` to inspect a Flow.");
-                };
-                crate::lf::commands::graph::show(name, &repo, cli.json)?;
-            }
             Commands::Graph {
                 cmd: GraphCommand::List { inventory },
             } => {
@@ -387,11 +382,24 @@ pub fn inspect(cli: &Cli) -> Option<Result<()>> {
                 )?;
             }
             Commands::Skill {
+                cmd: SkillCommand::List {},
+            } => crate::lf::commands::list::show_skills(&repo, json)?,
+            Commands::Skill {
+                cmd: SkillCommand::Show { name },
+            } => {
+                let target = resolve_definition(&repo, name, Some(DefinitionKind::Skill))?;
+                print!("{}", definition_help(&COMMAND_TREE, &repo, target, json)?);
+            }
+            Commands::Skill {
                 cmd: SkillCommand::Customize { name, full },
-            } => println!(
-                "{}",
-                loopflow_execution::skills::customize(name, &repo, *full)?.display()
-            ),
+            } => {
+                let path = loopflow_execution::skills::customize(name, &repo, *full)?;
+                if json {
+                    println!("{}", serde_json::json!({ "path": path }));
+                } else {
+                    println!("{}", path.display());
+                }
+            }
             _ => unreachable!("inspection command selected above"),
         }
         Ok(())
@@ -496,12 +504,62 @@ pub fn describe_command(path: &[String], recursive: bool) -> Result<serde_json::
     }))
 }
 
-pub fn render_help(path: &[String], repo: &Path, all: bool) -> Result<String> {
-    let tree = command_tree();
+fn show_help(path: &[String], repo: &Path, all: bool, json: bool) -> Result<()> {
+    let tree = &*COMMAND_TREE;
+    let typed = match path {
+        [owner, name] => Some((owner, name, false)),
+        [owner, delimiter, name] if delimiter == "--" => Some((owner, name, true)),
+        _ => None,
+    };
+    if let Some((owner, name, escaped)) = typed {
+        let kind = match owner.as_str() {
+            "skill" => Some(DefinitionKind::Skill),
+            "flow" | "graph" => Some(DefinitionKind::Graph),
+            _ => None,
+        };
+        if let Some(kind) = kind {
+            let command = tree
+                .find_subcommand(owner)
+                .expect("definition collection exists");
+            if escaped || resolve_child(command, name, &path[..1])?.is_none() {
+                let target = resolve_definition(repo, name, Some(kind))?;
+                print!("{}", definition_help(tree, repo, target, json)?);
+                return Ok(());
+            }
+        }
+    }
+    if let [name] = path {
+        if resolve_child(tree, name, &[])?.is_none() {
+            match resolve_definition(repo, name, None) {
+                Ok(target) => {
+                    print!("{}", definition_help(tree, repo, target, json)?);
+                    return Ok(());
+                }
+                Err(LoadError::TargetNotFound(_))
+                    if loopflow_definitions::builtins::get_builtin_doc(name).is_some() =>
+                {
+                    return crate::lf::commands::docs::show(Some(name), json);
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
+    }
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&describe_command(path, all)?)?
+        );
+    } else {
+        print!("{}", render_command_help(tree, path, all)?);
+    }
+    Ok(())
+}
+
+fn render_command_help(tree: &Command, path: &[String], all: bool) -> Result<String> {
     if path.is_empty() {
         if all {
             let mut output = String::from("Usage: lf <command> | <name> [message]\n\n");
-            render_tree(&tree, &[], &mut output);
+            render_tree(tree, &[], &mut output);
             return Ok(output);
         }
         let names = tree
@@ -515,7 +573,8 @@ pub fn render_help(path: &[String], repo: &Path, all: bool) -> Result<String> {
             "  lf pursue [message]        build a change through to a published PR\n",
             "  lf run <work> [flow]       start or continue a Work's Run\n",
             "  lf run standalone <flow>   run a Flow in this checkout\n",
-            "  lf skill <name> [message]   select a skill explicitly\n\n",
+            "  lf skill run <name>        run a Skill explicitly\n",
+            "  lf flow run <name>         run a Flow explicitly\n\n",
             "Deliver\n",
             "  lf commit                  commit changes and push\n",
             "  lf sync                    merge the stack parent or default branch\n",
@@ -523,10 +582,10 @@ pub fn render_help(path: &[String], repo: &Path, all: bool) -> Result<String> {
             "  lf submit                  sync and publish for a person to merge\n",
             "  lf land                    sync, repair failing CI, and wait for merge\n\n",
             "Discover\n",
-            "  lf list                    commands, Skills, and Flows\n",
-            "  lf help <path>             explain a command or definition\n",
-            "  lf help --all              show the complete command tree\n",
-            "  lf docs [topic]            read embedded user docs\n\n",
+            "  lf help <path>             explain a command, Skill, Flow, or guide\n",
+            "  lf help --all              show the complete public command tree\n",
+            "  lf help --docs             list embedded guides\n",
+            "  lf skill ls | lf flow ls   list available Skills or Flows\n\n",
             "Commands\n",
         ));
         for row in names.chunks(5) {
@@ -539,34 +598,10 @@ pub fn render_help(path: &[String], repo: &Path, all: bool) -> Result<String> {
             ));
         }
         output.push_str("\nSelect: --work <selector>, --ws <name>, --cwd <path>\nTarget a Machine: lf on <machine> [--forward-agent] [--repo <name-or-path>] <cmd…>\nAgent selection: -a, --agent <harness[:model]> selects this invocation and its Graph steps; unrelated child work keeps its own preferences\n");
-        output.push_str("\nOmit owners when a command is unique: lf land → lf ws land.\nCommands take precedence; lf skill NAME runs a Skill and lf flow show NAME inspects a Flow.\n");
+        output.push_str("\nOmit owners when a command is unique: lf land → lf ws land.\nCommands take precedence over bare Skill and Flow names.\n");
         return Ok(output);
     }
-    let definition = match path {
-        [owner, name] => Some((owner, name, false)),
-        [owner, delimiter, name] if delimiter == "--" => Some((owner, name, true)),
-        _ => None,
-    };
-    if let Some((owner, name, escaped)) =
-        definition.filter(|(owner, _, _)| matches!(owner.as_str(), "skill" | "graph"))
-    {
-        let command = tree
-            .find_subcommand(owner)
-            .expect("definition collection exists");
-        // Collection verbs win unless explicitly escaped.
-        if escaped || resolve_child(command, name, &path[..1])?.is_none() {
-            let kind = match owner.as_str() {
-                "skill" => Some(DefinitionKind::Skill),
-                "graph" => Some(DefinitionKind::Graph),
-                _ => None,
-            };
-            return definition_help(&tree, repo, name, kind);
-        }
-    }
-    if path.len() == 1 && resolve_child(&tree, &path[0], &[])?.is_none() {
-        return definition_help(&tree, repo, &path[0], None);
-    }
-    let (command, canonical) = resolve_path(&tree, path)?;
+    let (command, canonical) = resolve_path(tree, path)?;
     let mut command = command
         .clone()
         .bin_name(format!("lf {}", canonical.join(" ")));
@@ -592,29 +627,10 @@ fn render_tree(command: &Command, prefix: &[String], output: &mut String) {
     }
 }
 
-pub(crate) fn definition_invocation(tree: &Command, name: &str, kind: DefinitionKind) -> String {
-    if kind == DefinitionKind::Graph {
-        return format!("lf run standalone {name}");
-    }
-    let label = kind.as_str();
-    let owner = tree
-        .find_subcommand(label)
-        .expect("definition kind has a command");
-    let escaped =
-        resolve_child(owner, name, &[label.to_string()]).map_or(true, |path| path.is_some());
-    format!("lf {label} {}{name}", if escaped { "-- " } else { "" })
-}
-
-fn definition_help(
-    tree: &Command,
-    repo: &Path,
-    name: &str,
-    kind: Option<DefinitionKind>,
-) -> Result<String> {
-    let target = resolve_definition(repo, name, kind)?;
+fn definition_help(tree: &Command, repo: &Path, target: Target, json: bool) -> Result<String> {
     let (name, kind, description, source) = match &target {
         Target::Breakpoint(_) | Target::Command(_) | Target::Xor(_) | Target::Loop(_) => {
-            anyhow::bail!("{name} is not a named skill or graph")
+            anyhow::bail!("not a named Skill or Flow")
         }
         Target::Skill(skill) => (
             skill.name.as_str(),
@@ -635,7 +651,19 @@ fn definition_help(
     };
     let label = kind.as_str();
     let source = definition_source(repo, source.as_deref());
-    let invocation = definition_invocation(tree, name, kind);
+    let invocation = definition_invocation(name, kind);
+    if json {
+        return Ok(format!(
+            "{}\n",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "name": name,
+                "kind": label,
+                "source": source,
+                "description": description,
+                "invocation": invocation,
+            }))?
+        ));
+    }
     let mut output =
         format!("{name} — {label} ({source})\n{description}\n\n  {invocation} [message]\n");
     match (kind, resolve_definition(repo, name, None)) {
@@ -656,7 +684,7 @@ fn definition_help(
             Ok(Target::Skill(skill)) => output.push_str(&format!(
                 "\nAlso available: skill {} (graph wins untyped lookup for {name})\n  {} [message]\n",
                 skill.name,
-                definition_invocation(tree, &skill.name, DefinitionKind::Skill)
+                definition_invocation(&skill.name, DefinitionKind::Skill)
             )),
             Ok(_) => unreachable!("typed skill lookup returns a skill"),
             Err(loopflow_execution::error::LoadError::SkillNotFound(_)) => {}
@@ -893,8 +921,8 @@ mod landing_tests {
             ("lf pr arm", false),
             ("lf --batch land", true),
             ("lf land --batch", false),
-            ("lf skill -- land", false),
-            ("lf skill -- pr-land", false),
+            ("lf skill run land", false),
+            ("lf skill run pr-land", false),
             ("lf publish", false),
         ] {
             let argv = shlex::split(words).unwrap();

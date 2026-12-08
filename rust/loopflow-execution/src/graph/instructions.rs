@@ -40,7 +40,13 @@ fn headless_command(skill: &Skill, input: &std::path::Path) -> Result<String, Lo
     let argv = super::step_command(
         Some(input),
         None,
-        ["-b", "skill", "--", &skill.name].map(str::to_owned),
+        std::iter::once("-b")
+            .chain(crate::engine::graph::run_argv(
+                crate::definition::DefinitionKind::Skill,
+                &skill.name,
+                None,
+            ))
+            .map(str::to_owned),
     );
     shlex::try_join(std::iter::once("lf").chain(argv.iter().map(String::as_str)))
         .map_err(|error| LoadError::InvalidGraph(error.to_string()))

@@ -158,7 +158,7 @@ fn launch_agent(repo: &Path, home: &Path, wave: Option<&str>) -> String {
     if let Some(wave) = wave {
         args.extend(["--wave", wave]);
     }
-    args.extend(["skill", "probe"]);
+    args.extend(["skill", "run", "probe"]);
     let output = lf(repo, home, &args);
     let stderr = String::from_utf8_lossy(&output.stderr);
     stderr

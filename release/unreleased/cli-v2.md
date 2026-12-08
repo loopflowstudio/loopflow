@@ -12,3 +12,13 @@ Locally, use `--cwd <path>` to work in another checkout. Replace the root
 `--chrome` with `--browser`. Use `--explain` to inspect selection
 without launching. Set invocation preferences through `LF_SETTINGS` if a
 launch needs to override saved preferences.
+
+Find commands, Skills, Flows, and offline guides through `lf help`. Use
+`lf help --docs` to list the guides and `lf help <topic> --docs` to read
+a guide whose name also names a command.
+
+Update scripts from `lf docs` to `lf help --docs` and replace `lf list`
+with `lf help --all`, `lf skill ls`, or `lf flow ls` depending on what they
+list. Use `lf skill run <name>` and `lf flow run <name>` for explicit launches,
+and `lf flow show <name>` for inspection. Bare `lf <name>` still runs a
+definition when no command claims it.

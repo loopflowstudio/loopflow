@@ -321,11 +321,15 @@ for line in sys.stdin:
     }
     unbound.stage_all();
     unbound.commit("Define default agent fixtures");
-    for owner in ["skill", "graph"] {
-        let output = command(unbound.path(), home.path(), &["-b", owner, "default-proof"])
-            .env("LF_AGENT_CHILD", "yes")
-            .output()
-            .unwrap();
+    for owner in ["skill", "flow"] {
+        let output = command(
+            unbound.path(),
+            home.path(),
+            &["-b", owner, "run", "default-proof"],
+        )
+        .env("LF_AGENT_CHILD", "yes")
+        .output()
+        .unwrap();
         assert!(
             output.status.success(),
             "{}",
@@ -1492,7 +1496,7 @@ fn automatic_agent_selection_requires_exactly_one_installed_harness() {
         let agent = inspect();
         assert!(agent["value"].is_null(), "{agent}");
         assert!(agent["candidates"].as_array().unwrap().is_empty());
-        let output = run(&["-b", "skill", "selection-proof"]);
+        let output = run(&["-b", "skill", "run", "selection-proof"]);
         assert!(!output.status.success());
         let error = String::from_utf8_lossy(&output.stderr);
         assert!(error.contains("No agent selected"), "{error}");

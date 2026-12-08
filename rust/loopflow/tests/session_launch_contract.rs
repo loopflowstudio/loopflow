@@ -707,7 +707,7 @@ fn invalid_captured_step_does_not_start_a_provider() {
             .command()
             .arg("__step")
             .args(flags)
-            .args(["--", "-b", "skill", "probe"])
+            .args(["--", "-b", "skill", "run", "probe"])
             .output()
             .unwrap();
         assert!(!output.status.success());
@@ -2654,7 +2654,7 @@ fn pi_public_headless_skill_delivers_context() {
                     "Unicode 雪 stays intact",
                 ]
             } else {
-                vec!["-b", "skill", "pi-proof", "Unicode 雪 stays intact"]
+                vec!["-b", "skill", "run", "pi-proof", "Unicode 雪 stays intact"]
             })
             .output()
             .unwrap();

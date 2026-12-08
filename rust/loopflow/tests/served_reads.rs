@@ -2703,7 +2703,6 @@ fn server_operations_match_their_lf_commands() {
         | Read::SessionRetention
         | Read::MachineDoctor
         | Read::RepoCi { .. }
-        | Read::SkillList { .. }
         | Read::TaskWait { .. } => (
             [
                 plans(),
@@ -2895,10 +2894,6 @@ fn server_operations_match_their_lf_commands() {
                     issue: "INF-123".into(),
                     until: loopflow_execution::ops::task::TaskWaitUntil::Terminal,
                 },
-                Read::SkillList {
-                    directory: repo.path().to_owned(),
-                    path: vec!["graph".into()],
-                },
             ],
             [
                 scoped_tree(),
@@ -2928,7 +2923,7 @@ fn server_operations_match_their_lf_commands() {
         }
         Read::WorkProof { .. } => unreachable!("proof receipts are read from the checkout over the wire"),
         Read::HarnessCatalog { .. } => unreachable!("the Machine fixture reads the catalog over the wire"),
-        Read::WaveList | Read::WavePlan { .. } | Read::WaveGraph { .. } => {
+        Read::SkillList { .. } | Read::WaveList | Read::WavePlan { .. } | Read::WaveGraph { .. } => {
             unreachable!("Desktop-only reads are exercised over the wire below")
         }
     };
@@ -2964,6 +2959,16 @@ fn server_operations_match_their_lf_commands() {
             serde_json::json!(wave)
         );
     }
+    let catalog = Read::SkillList {
+        directory: directory.clone(),
+        path: vec!["graph".into()],
+    };
+    assert!(catalog.argv().is_none());
+    assert!(server_read(catalog)
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|row| { row["name"] == "feature" && row["invocation"] == "lf flow run feature" }));
     assert_eq!(changes(&database), before, "Desktop reads changed Work");
     for query in reads {
         let owned = query.argv().unwrap();
@@ -4130,13 +4135,13 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             agent,
         } => {
             let mut spelled = Vec::new();
-            if id.is_none() && task.is_none() && wave.is_none() {
-                spelled.extend(words(&["--repo", &path(directory)]));
-            }
             if let Some(agent) = agent {
                 spelled.extend(words(&["--agent", agent]));
             }
             spelled.extend(words(&["session", "resume"]));
+            if id.is_none() && task.is_none() && wave.is_none() {
+                spelled.push("--repository".into());
+            }
             spelled.extend(id.clone());
             if let Some(task) = task {
                 spelled.extend(words(&["--task", task]));

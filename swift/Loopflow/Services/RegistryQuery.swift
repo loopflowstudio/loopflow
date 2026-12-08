@@ -81,7 +81,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case waveGraph(directory: String, wave: String?)
     case sessionRetention
     case machineDoctor
-    /// The commands, skills, graphs and Waves under `path`, as `lf list` shows them.
+    /// The discoverable commands, Skills, Flows and Waves under `path`.
     case skillList(directory: String, path: [String])
     /// A whole-tree revision of the Task's checkout after each change there,
     /// wherever the Task runs; subscribed only.
@@ -193,8 +193,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             return ["session", "retention", "--json"]
         case .machineDoctor:
             return ["machine", "doctor", "--json"]
-        case .skillList(_, let path):
-            return ["list"] + path + ["--json"]
+        case .skillList:
+            return nil
         case .taskFilesWatch(let issue):
             // No command streams it; this is the read each revision repeats.
             return ["task", "files", issue, ".", "--json"]

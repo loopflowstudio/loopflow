@@ -1,6 +1,6 @@
 ## Move repository Flows to `.lf/flows/`
 
-Use `lf flow list` to see which directory Loopflow reads. While `.lf/graphs/`
+Use `lf flow ls` to see which directory Loopflow reads. While `.lf/graphs/`
 exists, it takes precedence over `.lf/flows/` and customization is disabled.
 Check for stale, ignored copies in `.lf/flows/` before migrating. In manabot
 and fantasia, delete the old `.lf/flows/build.yaml` and remove its entry in

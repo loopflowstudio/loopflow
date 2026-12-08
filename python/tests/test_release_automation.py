@@ -56,7 +56,7 @@ def test_main_packages_build_every_green_main_commit_without_deploying():
     assert "tar czf" in commands
     assert "package-smoke/lf --version" in commands
     assert "package-smoke/lf --help" in commands
-    assert "package-smoke/lf list" in commands
+    assert "package-smoke/lf skill ls" in commands
     assert 'test "$(package-smoke/lf --version)" = "lf ${expected}"' in commands
 
     forbidden = [

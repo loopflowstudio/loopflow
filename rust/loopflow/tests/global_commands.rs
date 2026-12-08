@@ -101,7 +101,7 @@ fn global_skill_sync_exports_loopflow_and_prunes_native_copies() {
         assert!(exported("research").contains("loopflow-kind: skill"));
     }
 
-    let skills = run(&["list", "skill", "--json"]);
+    let skills = run(&["skill", "ls", "--json"]);
     let skills: Vec<serde_json::Value> = serde_json::from_str(&skills).unwrap();
     let find = |name: &str| skills.iter().find(|entry| entry["name"] == name);
     assert!(find("mine").is_some());

@@ -4,7 +4,7 @@ use std::process::{Command, Output};
 
 use clap::{CommandFactory, Parser};
 use loopflow::lf::navigation::normalize_args;
-use loopflow::lf::{Cli, Commands, GraphCommand, SkillCommand};
+use loopflow::lf::{Cli, Commands, GraphCommand};
 use loopflow_execution::definition::{resolve_definition, DefinitionKind, Target};
 use loopflow_execution::graph::compile_graph;
 use loopflow_execution::graph::load_graph;
@@ -176,7 +176,7 @@ fn inspection_is_identical_across_spellings_and_has_no_launch_side_effects() {
         vec![
             vec!["help", "debug"],
             vec!["debug", "--help"],
-            vec!["skill", "debug", "--help"],
+            vec!["skill", "show", "debug"],
         ],
         vec![
             vec!["help", "graph", "list"],
@@ -237,14 +237,14 @@ fn inspection_is_identical_across_spellings_and_has_no_launch_side_effects() {
     let collision = success(run(repo.path(), home.path(), &["help", "release-run"]));
     let collision = String::from_utf8(collision).unwrap();
     assert!(collision.contains("graph (.lf/graphs/release-run.yaml)"));
-    assert!(collision.contains("lf skill release-run"));
+    assert!(collision.contains("lf skill run release-run"));
     assert!(collision.contains("graph wins untyped lookup"));
     let skill = success(run(repo.path(), home.path(), &["help", "skill", "paired"]));
     assert!(String::from_utf8_lossy(&skill).contains("Skill paired body."));
     let overview = success(run(repo.path(), home.path(), &["--help"]));
     let overview = String::from_utf8(overview).unwrap();
     assert!(overview.starts_with("Usage: lf "));
-    assert!(overview.contains("--repo") && overview.contains("--machine"));
+    assert!(overview.contains("lf on <machine>") && overview.contains("--repo"));
     assert!(
         !home.path().join(".lf").exists(),
         "inspection wrote runtime state"
@@ -321,7 +321,7 @@ fn skill_help_does_not_offer_untyped_execution_when_the_graph_is_invalid() {
 
     let help = success(run(repo.path(), home.path(), &["help", "skill", "paired"]));
     let help = String::from_utf8(help).unwrap();
-    assert!(help.contains("lf skill paired [message]"), "{help}");
+    assert!(help.contains("lf skill run paired [message]"), "{help}");
     assert!(
         help.contains("Untyped lookup fails: invalid graph"),
         "{help}"
@@ -337,67 +337,42 @@ fn skill_help_does_not_offer_untyped_execution_when_the_graph_is_invalid() {
 fn typed_help_inspects_reserved_definitions_without_launching() {
     let repo = fixture();
     let home = tempfile::tempdir().unwrap();
-    // The removed verb no longer lists anything or falls back to the list Graph.
-    let retired = run(repo.path(), home.path(), &["skill", "list"]);
-    assert_eq!(retired.status.code(), Some(2));
-    assert!(retired.stdout.is_empty());
-    assert!(String::from_utf8_lossy(&retired.stderr).contains("skill not found: list"));
-    // A launch would have created the store and a Session in it.
-    let sessions = || {
-        let store = home.path().join(".lf/loopflow.db");
-        if !store.exists() {
-            return 0;
-        }
-        rusqlite::Connection::open(&store)
-            .unwrap()
-            .query_row("SELECT count(*) FROM agent_sessions", [], |row| {
-                row.get::<_, i64>(0)
-            })
-            .unwrap()
-    };
-    assert_eq!(sessions(), 0);
-
     fs::write(
         repo.path().join(".lf/skills/list.md"),
         "Reserved skill body.",
     )
     .unwrap();
 
-    for args in [
-        vec!["lf", "skill", "list"],
-        vec!["lf", "skill", "--", "list"],
-    ] {
-        let args = normalize_args(args.into_iter().map(str::to_string).collect()).unwrap();
-        let cli = Cli::try_parse_from(args).unwrap();
-        assert!(matches!(cli.command,
-            Some(Commands::Skill { cmd: SkillCommand::External(args) }) if args == ["list"]));
-    }
-    let skill = success(run(
-        repo.path(),
-        home.path(),
-        &["help", "skill", "--", "list"],
-    ));
+    let skill = success(run(repo.path(), home.path(), &["skill", "show", "list"]));
+    assert_eq!(
+        skill,
+        success(run(
+            repo.path(),
+            home.path(),
+            &["help", "skill", "--", "list"]
+        ))
+    );
     let skill = String::from_utf8(skill).unwrap();
     assert!(skill.contains("Reserved skill body."), "{skill}");
-    assert!(skill.contains("lf skill list"), "{skill}");
+    assert!(skill.contains("lf skill run list"), "{skill}");
     let graph = success(run(
         repo.path(),
         home.path(),
-        &["help", "graph", "--", "list"],
+        &["help", "flow", "--", "list"],
     ));
     let graph = String::from_utf8(graph).unwrap();
     assert!(graph.contains("graph (.lf/graphs/list.yaml)"), "{graph}");
+    assert!(graph.contains("lf flow run list"), "{graph}");
     for args in [["help", "skill", "list"], ["skill", "list", "--help"]] {
-        assert_eq!(
-            success(run(repo.path(), home.path(), &args)),
-            skill.as_bytes()
-        );
+        let output = success(run(repo.path(), home.path(), &args));
+        assert!(String::from_utf8_lossy(&output).contains("lf skill ls"));
     }
-    assert_eq!(
-        success(run(repo.path(), home.path(), &["help", "--", "task"])),
-        success(run(repo.path(), home.path(), &["help", "task"]))
-    );
-    assert_eq!(sessions(), 0, "inspection must not start an agent Session");
+    for args in [["skill", "rename"], ["flow", "paired"], ["flow", "r"]] {
+        let output = run(repo.path(), home.path(), &args);
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        assert!(String::from_utf8_lossy(&output.stderr).contains("unrecognized subcommand"));
+    }
+    assert!(!home.path().join(".lf").exists());
 }
 
 #[test]
@@ -431,26 +406,24 @@ fn removed_options_and_aliases_report_usage_errors_without_effects() {
 }
 
 #[test]
-fn list_preserves_kinds_overrides_sources_and_reserved_invocations() {
+fn skill_and_flow_catalogs_keep_same_named_definitions_separate() {
     let repo = fixture();
     let home = tempfile::tempdir().unwrap();
-    let entries = json_entries(repo.path(), home.path(), &["list", "--json"]);
-    let pair: Vec<_> = entries
+    let skills = json_entries(repo.path(), home.path(), &["skill", "ls", "--json"]);
+    let flows = json_entries(repo.path(), home.path(), &["flow", "ls", "--json"]);
+    let skill = skills
         .iter()
-        .filter(|row| row["name"] == "release-run")
-        .collect();
-    assert_eq!(pair.len(), 2);
-    assert_eq!(pair[0]["kind"], "graph");
-    assert_eq!(pair[1]["kind"], "skill");
-    assert_eq!(pair[1]["source"], ".lf/skills/release-run.md");
-    let reserved = entries
-        .iter()
-        .find(|row| row["kind"] == "graph" && row["name"] == "list")
+        .find(|row| row["name"] == "release-run")
         .unwrap();
-    assert_eq!(reserved["invocation"], "lf run standalone list");
-    assert!(!entries
+    let flow = flows
         .iter()
-        .any(|row| row["name"] == "solo" && row["kind"] == "graph"));
+        .find(|row| row["name"] == "release-run")
+        .unwrap();
+    assert_eq!(skill["source"], ".lf/skills/release-run.md");
+    assert_eq!(skill["invocation"], "lf skill run release-run");
+    assert_eq!(flow["source"], ".lf/graphs/release-run.yaml");
+    assert!(skills.iter().all(|row| row["kind"] == "skill"));
+    assert!(!flows.iter().any(|row| row["name"] == "solo"));
 }
 
 #[test]
@@ -466,29 +439,16 @@ fn skill_catalog_lists_literal_names_from_nested_sources() {
         .unwrap();
     }
 
-    let catalog = json_entries(repo.path(), home.path(), &["list", "skill", "--json"]);
+    let catalog = json_entries(repo.path(), home.path(), &["skill", "ls", "--json"]);
     assert!(catalog
         .iter()
         .any(|row| row["name"] == "team/review" && row["kind"] == "skill"));
     assert!(catalog.iter().any(|row| row["name"] == "team/nested/check"));
     assert!(!catalog.iter().any(|row| row["kind"] == "namespace"));
-    let scoped = json_entries(
-        repo.path(),
-        home.path(),
-        &["list", "skill", "team", "--json"],
-    );
-    let all = json_entries(repo.path(), home.path(), &["list", "--json"]);
-    let expected: Vec<_> = all
-        .into_iter()
-        .filter(|row| row["kind"] == "skill" && row["name"].as_str().unwrap().starts_with("team/"))
-        .collect();
-    assert_eq!(scoped, expected);
-    assert_eq!(scoped.len(), 2);
-    let text = success(run(repo.path(), home.path(), &["list", "skill", "team"]));
+    let text = success(run(repo.path(), home.path(), &["skill", "ls"]));
     let text = String::from_utf8(text).unwrap();
-    for row in &scoped {
-        assert!(text.contains(row["name"].as_str().unwrap()));
-        assert!(text.contains(row["invocation"].as_str().unwrap()));
+    for name in ["team/review", "team/nested/check"] {
+        assert!(text.contains(&format!("lf skill run {name}")));
     }
 
     assert!(!home.path().join(".lf").exists());
@@ -505,11 +465,7 @@ fn ambiguous_commands_never_fall_back_to_installed_definitions() {
         assert!(message.contains("lf session rename"), "{message}");
         assert!(message.contains("lf machine rename"), "{message}");
     }
-    let selected = success(run(
-        repo.path(),
-        home.path(),
-        &["skill", "rename", "--help"],
-    ));
+    let selected = success(run(repo.path(), home.path(), &["skill", "show", "rename"]));
     assert!(String::from_utf8_lossy(&selected).contains("Skill rename body."));
     assert!(!home.path().join(".lf").exists());
 }
@@ -623,10 +579,10 @@ fn shorthand_stops_at_leaf_and_passthrough_boundaries() {
 
 #[test]
 fn help_preserves_location_without_promoting_query_filters() {
-    for (args, task) in [
+    for (args, ws) in [
         (
-            vec!["lf", "--task", "LOO-123", "skill", "debug", "--help"],
-            Some("LOO-123"),
+            vec!["lf", "--ws", "selected", "skill", "show", "--help"],
+            Some("selected"),
         ),
         (
             vec!["lf", "history", "list", "--task", "LOO-123", "--help"],
@@ -637,7 +593,8 @@ fn help_preserves_location_without_promoting_query_filters() {
             normalize_args(args.into_iter().map(String::from).collect()).unwrap(),
         )
         .unwrap();
-        assert_eq!(cli.task.as_deref(), task);
+        assert_eq!(cli.ws.as_deref(), ws);
+        assert!(cli.task.is_none());
         assert!(matches!(cli.command, Some(Commands::Help { .. })));
     }
 }
@@ -646,7 +603,7 @@ fn help_preserves_location_without_promoting_query_filters() {
 fn open_remains_a_root_command() {
     let composed = Cli::try_parse_from([
         "lf",
-        "--task",
+        "--work",
         "LOO-427",
         "open",
         "--session",
@@ -1004,10 +961,10 @@ fn installation_configuration_and_app_commands_have_distinct_owners() {
             "end",
             "forward",
             "hub",
-            "list",
             "login",
             "logins",
             "logout",
+            "ls",
             "ondemand",
             "pool",
             "prune",
@@ -1123,36 +1080,6 @@ fn graph_help_validates_expansion_and_review_boundaries_without_effects() {
 }
 
 #[test]
-fn wave_catalog_reads_imported_definitions_and_keeps_empty_goals() {
-    let repo = fixture();
-    let home = tempfile::tempdir().unwrap();
-    std::fs::create_dir_all(repo.path().join(".lf/wave/parent/child")).unwrap();
-    std::fs::write(
-        repo.path().join(".lf/wave/parent/GOAL.md"),
-        "# Parent\n\nKeep exports reliable.\n",
-    )
-    .unwrap();
-    std::fs::write(repo.path().join(".lf/wave/parent/child/GOAL.md"), "").unwrap();
-    assert!(json_entries(repo.path(), home.path(), &["list", "wave", "--json"]).is_empty());
-    assert!(!home.path().join(".lf").exists());
-    let store =
-        loopflow_execution::store::open_sqlite(&home.path().join(".lf/loopflow.db")).unwrap();
-    loopflow_execution::work::wave::bootstrap::ensure_wave(
-        &store,
-        repo.path().canonicalize().unwrap().to_str().unwrap(),
-        "parent/child",
-    )
-    .unwrap();
-    let rows = json_entries(repo.path(), home.path(), &["list", "wave", "--json"]);
-    assert_eq!(rows.len(), 2);
-    assert_eq!(rows[0]["name"], "parent");
-    assert_eq!(rows[1]["name"], "parent/child");
-    assert_eq!(rows[0]["invocation"], "lf work show parent");
-    assert_eq!(rows[0]["description"], "Keep exports reliable.");
-    assert_eq!(rows[1]["description"], "No brief saved");
-}
-
-#[test]
 fn native_skill_help_and_graph_capture_keep_the_selected_source_and_declarations() {
     let repo = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
@@ -1172,7 +1099,7 @@ fn native_skill_help_and_graph_capture_keep_the_selected_source_and_declarations
         String::from_utf8(success(run(repo.path(), home.path(), &["help", "audit"]))).unwrap();
     assert!(help.contains(".claude/skills/audit/SKILL.md"), "{help}");
     assert!(help.contains("Audit $ARGUMENTS"), "{help}");
-    let entries = json_entries(repo.path(), home.path(), &["list", "skill", "--json"]);
+    let entries = json_entries(repo.path(), home.path(), &["skill", "ls", "--json"]);
     let audit = entries
         .iter()
         .find(|entry| entry["name"] == "audit")
@@ -1213,20 +1140,7 @@ fn desktop_verbs_take_pane_paths_without_public_lifetime_tokens() {
     use loopflow::lf::commands::desktop::DesktopKey;
     use loopflow::lf::DesktopCommand;
     let literal = "héλ🙂 \\n \"$(literal)\"";
-    let cli = Cli::try_parse_from([
-        "lf",
-        "--repo",
-        "project",
-        "--task",
-        "LOO-427",
-        "desktop",
-        "send",
-        "-p",
-        "2/shell:1",
-        literal,
-    ])
-    .unwrap();
-    assert_eq!(cli.task.as_deref(), Some("LOO-427"));
+    let cli = Cli::try_parse_from(["lf", "desktop", "send", "-p", "2/shell:1", literal]).unwrap();
     assert!(matches!(cli.command, Some(Commands::Desktop {
         cmd: DesktopCommand::Send { text: Some(text), target }
     }) if text == literal && target.pane.as_deref() == Some("2/shell:1")));
@@ -1725,18 +1639,22 @@ fn desktop_query_plan_reads_backlog_without_execution_or_desktop() {
 }
 
 #[test]
-fn docs_command_lists_and_reads_embedded_pages_offline() {
+fn help_lists_and_reads_embedded_guides_offline() {
     let repo = fixture();
     let home = tempfile::tempdir().unwrap();
 
-    let index = String::from_utf8(success(run(repo.path(), home.path(), &["docs"]))).unwrap();
+    let index =
+        String::from_utf8(success(run(repo.path(), home.path(), &["help", "--docs"]))).unwrap();
     assert!(index.contains("agent-api"), "{index}");
     assert!(index.contains("work"), "{index}");
     assert!(index.contains("sessions"), "{index}");
 
-    let index_json: serde_json::Value =
-        serde_json::from_slice(&success(run(repo.path(), home.path(), &["docs", "--json"])))
-            .unwrap();
+    let index_json: serde_json::Value = serde_json::from_slice(&success(run(
+        repo.path(),
+        home.path(),
+        &["help", "--docs", "--json"],
+    )))
+    .unwrap();
     let topics: Vec<&str> = index_json
         .as_array()
         .unwrap()
@@ -1746,17 +1664,35 @@ fn docs_command_lists_and_reads_embedded_pages_offline() {
     assert!(topics.contains(&"agent-api"));
     assert!(topics.contains(&"work"));
 
-    let work =
-        String::from_utf8(success(run(repo.path(), home.path(), &["docs", "work"]))).unwrap();
-    let work_md =
-        String::from_utf8(success(run(repo.path(), home.path(), &["docs", "work.md"]))).unwrap();
+    let work = String::from_utf8(success(run(
+        repo.path(),
+        home.path(),
+        &["help", "work", "--docs"],
+    )))
+    .unwrap();
+    let work_md = String::from_utf8(success(run(
+        repo.path(),
+        home.path(),
+        &["help", "--docs", "work.md"],
+    )))
+    .unwrap();
     assert_eq!(work, work_md);
     assert!(work.starts_with("# Work\n"), "{work}");
+    let command = success(run(repo.path(), home.path(), &["help", "work"]));
+    assert!(String::from_utf8_lossy(&command).contains("Usage: lf work"));
+    for args in [
+        &["help", "work", "ls", "--docs"][..],
+        &["--docs", "work.md", "help"][..],
+    ] {
+        let output = run(repo.path(), home.path(), args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
+        assert!(output.stdout.is_empty());
+    }
 
     let agent_api_json: serde_json::Value = serde_json::from_slice(&success(run(
         repo.path(),
         home.path(),
-        &["docs", "agent-api", "--json"],
+        &["help", "agent-api", "--json"],
     )))
     .unwrap();
     assert_eq!(agent_api_json["topic"], "agent-api");
@@ -1766,7 +1702,11 @@ fn docs_command_lists_and_reads_embedded_pages_offline() {
         .unwrap()
         .contains("lf -b -a codex research"));
 
-    let unknown = run(repo.path(), home.path(), &["docs", "nonexistent-topic"]);
+    let unknown = run(
+        repo.path(),
+        home.path(),
+        &["help", "--docs", "nonexistent-topic"],
+    );
     assert!(!unknown.status.success());
     let stderr = String::from_utf8_lossy(&unknown.stderr);
     assert!(stderr.contains("unknown doc topic"), "{stderr}");
@@ -1838,7 +1778,7 @@ fn skill_and_loopflow_cli_examples_resolve_against_command_tree() {
                 index += 1;
                 if matches!(
                     flag.as_str(),
-                    "-a" | "--agent" | "--machine" | "--repo" | "--wave" | "--task" | "--wt"
+                    "-a" | "--agent" | "--cwd" | "--work" | "--ws"
                 ) && index < tokens.len()
                 {
                     index += 1;
@@ -1870,6 +1810,7 @@ fn skill_and_loopflow_cli_examples_resolve_against_command_tree() {
                             | "pr"
                             | "session"
                             | "graph"
+                            | "flow"
                             | "skill"
                             | "wave"
                             | "machine"
@@ -1923,4 +1864,140 @@ fn nested_global_flags_have_distinct_ids() {
         let sub_path = format!("lf {}", sub.get_name());
         walk(sub, &sub_path, &root_globals);
     }
+}
+
+#[test]
+fn public_discovery_hides_plumbing_but_its_exact_commands_still_parse() {
+    let repo = fixture();
+    let home = tempfile::tempdir().unwrap();
+    let read = |args: &[&str]| success(run(repo.path(), home.path(), args));
+    let spec: serde_json::Value =
+        serde_json::from_slice(&read(&["help", "--all", "--json"])).unwrap();
+    let names = |rows: &serde_json::Value, key: &str| {
+        let mut names: Vec<String> = rows
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row[key].as_str().unwrap().into())
+            .collect();
+        names.sort();
+        names
+    };
+    assert_eq!(
+        names(&spec["root_arguments"], "name"),
+        [
+            "agent",
+            "batch",
+            "browser",
+            "clipboard",
+            "cwd",
+            "docs",
+            "explain",
+            "interactive",
+            "json",
+            "verbose",
+            "work",
+            "ws",
+            "yolo",
+        ]
+    );
+    let root = spec["definition"]["commands"].as_array().unwrap();
+    assert!(root.iter().any(|row| row["command"] == "lf on"));
+    for owner in ["skill", "flow"] {
+        let row = root
+            .iter()
+            .find(|row| row["command"] == format!("lf {owner}"))
+            .unwrap();
+        assert_eq!(
+            names(&row["commands"], "command"),
+            ["customize", "ls", "run", "show"].map(|verb| format!("lf {owner} {verb}"))
+        );
+    }
+
+    let all = String::from_utf8(read(&["help", "--all"])).unwrap();
+    for (owner, verbs) in [
+        ("", &["holder", "__step"][..]),
+        ("server", &["run", "connect", "describe", "receipt"]),
+        ("session", &["observe-status", "send", "receive"]),
+        ("machine", &["credentials"]),
+        (
+            "work",
+            &["symbols", "grep", "find", "files", "file", "save"],
+        ),
+    ] {
+        let mut parent = vec!["lf"];
+        let children = if owner.is_empty() {
+            root
+        } else {
+            parent.push(owner);
+            root.iter()
+                .find(|row| row["command"] == parent.join(" "))
+                .unwrap()["commands"]
+                .as_array()
+                .unwrap()
+        };
+        let help_path = if owner.is_empty() {
+            vec!["--help"]
+        } else {
+            vec![owner, "--help"]
+        };
+        let help = String::from_utf8(read(&help_path)).unwrap();
+        for verb in verbs {
+            let path = [parent.as_slice(), &[*verb]].concat().join(" ");
+            assert!(!children.iter().any(|row| row["command"] == path), "{path}");
+            assert!(
+                !all.lines()
+                    .any(|line| line.starts_with(&format!("{path}  "))),
+                "{path}"
+            );
+            assert!(
+                !help
+                    .lines()
+                    .filter_map(|line| line.split_whitespace().next())
+                    .any(|name| name == *verb),
+                "{path}"
+            );
+        }
+    }
+    for name in ["lf list", "lf docs"] {
+        assert!(!root.iter().any(|row| row["command"] == name));
+    }
+    let tree = loopflow::lf::navigation::command_tree();
+    assert!(
+        loopflow::lf::navigation::resolve_child(&tree, "holder", &[])
+            .unwrap()
+            .is_some()
+    );
+    assert!(loopflow::lf::navigation::resolve_child(&tree, "hol", &[])
+        .unwrap()
+        .is_none());
+    let server_schema: serde_json::Value =
+        serde_json::from_slice(&read(&["server", "describe", "--json"])).unwrap();
+    assert!(server_schema["$defs"]["RunStep"].is_object());
+    assert!(!home.path().join(".lf").exists());
+}
+
+#[test]
+fn skill_show_and_customize_report_resolved_content_and_path() {
+    let repo = fixture();
+    let home = tempfile::tempdir().unwrap();
+    let read = |args: &[&str]| -> serde_json::Value {
+        serde_json::from_slice(&success(run(repo.path(), home.path(), args))).unwrap()
+    };
+    let shown = read(&["skill", "show", "paired", "--json"]);
+    assert_eq!(shown, read(&["help", "skill", "paired", "--json"]));
+    assert_eq!(
+        shown,
+        serde_json::from_str::<serde_json::Value>(include_str!(
+            "../../../tests/fixtures/dto/cli_skill_show.json"
+        ))
+        .unwrap()
+    );
+    let customized = read(&["skill", "customize", "qa", "--json"]);
+    assert!(customized["path"]
+        .as_str()
+        .unwrap()
+        .ends_with(".lf/skills/qa.md"));
+    let skill = fs::read_to_string(repo.path().join(".lf/skills/qa.md")).unwrap();
+    assert!(skill.contains("extends: lf:qa"), "{skill}");
 }

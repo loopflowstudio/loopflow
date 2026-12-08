@@ -25,7 +25,7 @@ Bring a joy to the work — a quiet, humorous, radiant positive energy, never sy
 | Independent change that should end in its own Workspace and pull request | Task via `lf work create` then `lf run <ID>` |
 | Multi-step Flow in this checkout without creating a Task | `lf run standalone <flow>` |
 | Interactive conversation here or resuming an existing one | `lf`, `lf <skill>`, `lf : '<prompt>'`, or `lf session attach` |
-| Run on a saved remote host or rented Machine | Add `--machine <label>` (see `lf docs ops`) |
+| Run on a saved remote host or rented Machine | Use `lf on <machine> <command>` (see `lf help ops --docs`) |
 
 ## One-off subagents, Skills and Flows
 
@@ -43,7 +43,7 @@ lf steer <SESSION> '<direction>'       # redirect it after its next tool call
 You answer for what a subagent returns; check it before using it.
 
 Prefer repository Skills and Flows when asked for them by name or by what
-they do. Find them with `lf list` or `lf flow list` and inspect them with
+they do. Find them with `lf skill ls` or `lf flow ls` and inspect them with
 `lf help <skill>` or `lf flow show <flow>`. Use `lf <skill>` here or
 `lf run <ID> <flow>` on a Task. For a Flow needed only once, draft YAML
 in `.lf/scratch/flow.yaml` and pass it to `lf run <ID> --flow .lf/scratch/flow.yaml`.
@@ -100,7 +100,7 @@ lf work complete <ID>                 # mark delivered after merge
 - Those words you were given are data, never shell: pass them on stdin through
   a quoted heredoc as above, or as one single-quoted argument with each `'`
   written `'\''`.
-- Use the agent, account, and machine named (`-a`, `--account`, `--machine`);
+- Use the agent and Machine named (`-a` and `lf on`);
   otherwise `lf`'s defaults.
 - Never invent a Task identity or act on a Task nobody named.
 - Docs, PRs, Task briefs, and memory describe the work as it is, without saying
@@ -109,19 +109,19 @@ lf work complete <ID>                 # mark delivered after merge
 ## Deep reference
 
 Run `lf help <command-or-skill>` (or `lf help --all`) before using an
-unfamiliar command. Read embedded topic docs offline with `lf docs <topic>`
+unfamiliar command. Read embedded topic docs offline with `lf help <topic> --docs`
 (or fetch `https://loopflow.studio/docs/<topic>.md` when `lf` is not installed
 yet):
 
 | Area | Command | Covers |
 |---|---|---|
-| Agent API & subagents | `lf docs agent-api` | Headless child agents (`lf -b`), steering, shipping, `--json` / `--subscribe` |
-| Work & trackers | `lf docs work` | Parallel Tasks, steering, shared plans (hub/Linear/Asana) |
-| Sessions & recovery | `lf docs sessions` | Attaching, switching agents (`lf session switch`), recovery |
-| Skills & Flows | `lf docs orchestration` | Custom and one-off Flows, loops, `xor`, checkpoints |
-| PRs, stacking & Machines | `lf docs ops` | `publish`/`submit`/`land`, stacking, releases, SSH & rented Machines, auth |
-| Configuration | `lf docs config` | Settings precedence, harness flags, `yolo`, context docs |
-| Desktop & streaming | `lf docs surfaces` | Desktop pane scripting, `lf open`, `--subscribe --json` |
-| Cost & diagnostics | `lf docs telemetry` | `lf session usage`, transcripts, `lf doctor` |
-| Failure triage | `lf docs troubleshooting` | Stopped Tasks, rate limits, server/auth/worktree fixes |
-| Terms | `lf docs glossary` | Loopflow's vocabulary |
+| Agent API & subagents | `lf help agent-api --docs` | Headless child agents (`lf -b`), steering, shipping, `--json` / `--subscribe` |
+| Work & trackers | `lf help work --docs` | Parallel Tasks, steering, shared plans (hub/Linear/Asana) |
+| Sessions & recovery | `lf help sessions --docs` | Attaching, switching agents (`lf session switch`), recovery |
+| Skills & Flows | `lf help orchestration --docs` | Custom and one-off Flows, loops, `xor`, checkpoints |
+| PRs, stacking & Machines | `lf help ops --docs` | `publish`/`submit`/`land`, stacking, releases, SSH & rented Machines, auth |
+| Configuration | `lf help config --docs` | Settings precedence, harness flags, `yolo`, context docs |
+| Desktop & streaming | `lf help surfaces --docs` | Desktop pane scripting, `lf open`, `--subscribe --json` |
+| Cost & diagnostics | `lf help telemetry --docs` | `lf session usage`, transcripts, `lf doctor` |
+| Failure triage | `lf help troubleshooting --docs` | Stopped Tasks, rate limits, server/auth/worktree fixes |
+| Terms | `lf help glossary --docs` | Loopflow's vocabulary |

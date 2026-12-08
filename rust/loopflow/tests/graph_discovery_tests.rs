@@ -221,11 +221,11 @@ fn flow_definitions_read_one_directory_and_customize_only_after_migration() {
         );
         String::from_utf8(out.stdout).unwrap()
     };
-    let listed = stdout(&["flow", "list"]);
+    let listed = stdout(&["flow", "ls"]);
     assert!(listed.starts_with("# reading .lf/graphs/\n"), "{listed}");
     assert!(!listed.contains("flow-child-proof"), "{listed}");
     assert_eq!(
-        stdout(&["flow", "probe"]),
+        stdout(&["flow", "show", "probe"]),
         "explore\ncheckpoint: after-explore\n"
     );
     let rejected = run(&["flow", "customize", "feature"]);
@@ -234,10 +234,10 @@ fn flow_definitions_read_one_directory_and_customize_only_after_migration() {
     assert!(!repo.path().join(".lf/flows/feature.yaml").exists());
 
     std::fs::remove_dir_all(repo.path().join(".lf/graphs")).unwrap();
-    assert!(stdout(&["flow", "list"]).starts_with("# reading .lf/flows/\n"));
+    assert!(stdout(&["flow", "ls"]).starts_with("# reading .lf/flows/\n"));
     let show = stdout(&["flow", "show", "probe"]);
     assert_eq!(show, "implement\ncheckpoint: approve\n");
-    assert_eq!(stdout(&["flow", "probe"]), show);
+    assert_eq!(stdout(&["flow", "show", "probe"]), show);
     let entry: serde_json::Value =
         serde_json::from_str(&stdout(&["flow", "show", "probe", "--json"])).unwrap();
     assert_eq!(entry["source"], ".lf/flows/probe.yaml");
@@ -294,7 +294,7 @@ fn graph_catalog_and_work_selection_read_the_same_graphs() {
     };
     std::fs::create_dir_all(repo.path().join(".lf/flows")).unwrap();
     std::fs::write(repo.path().join(".lf/flows/feature.yaml"), "- cmd: help\n").unwrap();
-    let graphs = run(&["flow", "list", "--json"]);
+    let graphs = run(&["flow", "ls", "--json"]);
     assert!(graphs.status.success());
     let entry = |output: &std::process::Output| {
         serde_json::from_slice::<Vec<serde_json::Value>>(&output.stdout)

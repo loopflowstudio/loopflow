@@ -1464,7 +1464,7 @@ fn resume_refuses_a_graph_step_and_leaves_it_running() {
 
 #[test]
 fn a_headless_run_settles_its_step() {
-    headless_run(&["skill", "probe", "--message", "go"], false);
+    headless_run(&["skill", "run", "probe", "go"], false);
 }
 
 fn headless_run(command: &[&str], resume: bool) {

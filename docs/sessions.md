@@ -465,9 +465,11 @@ When you open a Task, an empty pane shows a centered spinner after a short delay
 so fast opens don't flash; refreshing over saved output keeps the scrollback
 clear and shows progress in the pane strip. The terminal opens directly below
 the pane strip. You can type once the terminal is attached and
-the provider is ready. After a Desktop restart, a Session with no live
-terminal on this Mac opens directly in **Chat**. Click **TUI** or press
-**⌘⇧G** to connect to its terminal. Switching back to **Chat** leaves the terminal running
+the provider is ready. In Desktop's primary window, Sessions open directly in **Chat** without
+attaching a terminal (and after a restart in repository windows, any Session
+without a live terminal on this Mac also opens in **Chat**). Click
+**Terminal** / **TUI** or press **⌘⇧G** to connect to its terminal. Switching
+back to **Chat** leaves the terminal running
 ([Chat and TUI in a Session pane](surfaces.md#chat-and-tui-in-a-session-pane)).
 
 If the connection drops, the last screen stays visible. The message over the

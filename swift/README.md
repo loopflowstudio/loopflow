@@ -25,10 +25,15 @@ then subscribes to `work.tree` and `machines.state`. The tree projection indexes
 the Machines watching each Work. `AtlasStore` overlays pending Open and Close
 requests until the owning Machine reports back.
 
-Each Page keeps its composer across navigation. The window's
-`AtlasTerminalDeckStore` owns the pane layouts and shared Ghostty surfaces.
-The test target uses `AtlasFixtureTransport` for offline scenarios and
-offscreen snapshots.
+Each Page keeps its composer across navigation; when a visible Chat pane hosts
+an editable composer (with no bottom receipt active), the duplicate bottom input
+line hides. The window's `AtlasTerminalDeckStore` owns pane layouts,
+window-transient Chat/Terminal view mode (defaulting to Chat with lazy Ghostty
+surface creation on first switch to Terminal), `SessionTranscriptStore` and
+`ReviewComments` retention, and shared Ghostty surfaces. `AtlasTransport` also
+serves `work.proof` for `ProofOfWorkStrip` on executable Work pages. The test
+target uses `AtlasFixtureTransport` for offline scenarios and offscreen
+snapshots.
 
 ```bash
 swift test --package-path swift \

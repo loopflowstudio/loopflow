@@ -410,8 +410,8 @@ pending until delivery is recorded.
 - **A Task's conversation opens when you open it.** `lf work run` prepares it,
   but nothing starts the agent until `lf resume LOO-12`, Desktop, or a steer
   that needs it. A conversation that has never run reads
-  `not started; \`lf resume LOO-12\` opens it`, and its first prompt already
-  carries the Task's state and every update and steer saved since. A
+  `not started; \`lf resume LOO-12\` opens it`. Its first prompt carries current
+  Task context and starts taking the updates and steers saved while closed. A
   checkpoint review (`breakpoint:`) never opens it, and neither does
   `lf steer LOO-12` while the Task's Run is live, because the Run's worker
   reads it. With no live Run, or when steering the Session by ID, the steer

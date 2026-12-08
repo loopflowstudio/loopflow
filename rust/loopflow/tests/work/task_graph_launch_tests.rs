@@ -2792,6 +2792,7 @@ fn pause_leaves_a_previously_quit_primary_quit() {
         .unwrap()
         .unwrap()
     };
+    task.ok(&["resume", "INF-123", "--json"]);
     wait_for("primary provider quit", || {
         summary()
             .agent_end
@@ -2891,6 +2892,34 @@ if (home / 'hold-turn').exists():
     let scope = PrimaryScope::Task(id.clone());
     let primary = || sqlite.primary_session(&scope).unwrap().unwrap();
     let before = primary();
+    assert_eq!(
+        loopflow_execution::store::session_projection::session_summary(
+            sqlite,
+            &before.id,
+            loopflow_storage::rows::now_unix(),
+        )
+        .unwrap()
+        .unwrap()
+        .agent_process_id,
+        None,
+        "starting the Task Run leaves the primary conversation unopened"
+    );
+    let socket = loopflow_execution::machine::socket_path_at(home).unwrap();
+    loopflow_execution::machine::client::Connection::open_at(&socket)
+        .unwrap()
+        .request(
+            loopflow_execution::machine::wire::ServerOperation::SessionOpen {
+                session: before.id.clone(),
+                request: uuid::Uuid::new_v4().to_string(),
+                rows: 24,
+                cols: 80,
+                work: None,
+                machine: None,
+                settings: None,
+                placement: None,
+            },
+        )
+        .unwrap();
     wait_for("the primary provider", || {
         sqlite
             .agent_process_identity(before.id.as_str())
@@ -3964,6 +3993,24 @@ fn a_batch_task_run_runs_through_breakpoints_to_the_end() {
     assert_eq!(task.graph()["position"], at("end"));
     // One Graph process ran proof and the demo worker.
     assert_eq!(support::recorded_graphs(task.home.path()).len(), 1);
+    let has_conversation: bool = task
+        .registered
+        .store
+        .sqlite
+        .conn
+        .lock()
+        .unwrap()
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM agent_sessions
+                           WHERE task_id=?1 AND interactive=1 AND agent_process_id IS NOT NULL)",
+            [task.registered.task.id.as_str()],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(
+        !has_conversation,
+        "the batch Run opened its Task conversation"
+    );
     let turns = stand_ins(&task);
     assert_eq!(turns.len(), 1);
     assert!(turns[0].contains("lf:skill:demo"), "{}", turns[0]);

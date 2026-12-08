@@ -221,10 +221,10 @@ fn reading(
     Ok((stored, old))
 }
 
-/// The Task's first reading is a baseline: its history is in every prompt
-/// already. After that, one steer says how its position and runs moved, and
-/// one per comment that is not direction, named for the Session that wrote it
-/// so that Session is not told. A Task with a parent also gets one notice for
+/// The Task's first reading is a baseline for position and runs. After that,
+/// one steer says how they moved. Each unread non-directional comment gets
+/// its own update, named for the Session that wrote it so it is not told.
+/// A Task with a parent also gets one notice for
 /// the conversations that conduct it when its standing moved; a child starts
 /// from nothing, so its first reading is news to them.
 fn write_task(store: &SqliteStore, task: &TaskId) -> StoreResult<()> {
@@ -331,22 +331,25 @@ fn write_task(store: &SqliteStore, task: &TaskId) -> StoreResult<()> {
             }
             updates.push((format!("update:-:{task}:{key}"), text));
         }
-        for comment in &comments {
-            if old.comments.contains(&comment.id) {
-                continue;
-            }
-            let writer = match &comment.author {
-                TaskCommentAuthor::Session { session_id, .. } => session_id,
-                _ => "-",
-            };
-            updates.push((
-                format!("update:{writer}:{}", comment.id),
-                format!(
-                    "Task {identifier}: new comment from {}: {}",
-                    comment.author, comment.body
-                ),
-            ));
+    }
+    for comment in &comments {
+        if old
+            .as_ref()
+            .is_some_and(|old| old.comments.contains(&comment.id))
+        {
+            continue;
         }
+        let writer = match &comment.author {
+            TaskCommentAuthor::Session { session_id, .. } => session_id,
+            _ => "-",
+        };
+        updates.push((
+            format!("update:{writer}:{}", comment.id),
+            format!(
+                "Task {identifier}: new comment from {}: {}",
+                comment.author, comment.body
+            ),
+        ));
     }
     // Another reader that wrote first reported the same change.
     store.save_task_update(task, stored.as_deref(), &reading, &updates)
@@ -964,13 +967,13 @@ mod tests {
     }
 
     #[test]
-    fn comments_after_launch_reach_the_conversation_but_its_own_do_not() {
+    fn comments_before_and_after_opening_reach_the_conversation_but_its_own_do_not() {
         let (_home, store, task) = task_session();
         let person = || TaskCommentAuthor::Person {
             name: Some("jack".into()),
         };
-        comment(&store, &task, "already in the prompt", person());
-        assert!(quiet(&store));
+        comment(&store, &task, "PR: saved before opening", person());
+        assert!(deliver(&store).contains("new comment from jack: PR: saved before opening"));
         comment(
             &store,
             &task,
@@ -987,7 +990,7 @@ mod tests {
         comment(&store, &task, "PR: https://example.test/pr/1", person());
         let update = deliver(&store);
         assert!(update.contains("new comment from jack: PR: https://example.test/pr/1"));
-        assert!(!update.contains("already in the prompt"));
+        assert!(!update.contains("saved before opening"));
         assert!(!update.contains("own progress"));
     }
 

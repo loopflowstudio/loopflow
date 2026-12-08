@@ -392,6 +392,115 @@ fn a_prepared_task_resume_opens_managed_and_fails_naming_a_missing_server() {
     assert!(!task.marked("provider-resumed"));
 }
 
+#[test]
+fn task_resume_opens_the_prepared_session_with_current_context_and_unread_updates() {
+    use loopflow_model::comment::{TaskComment, TaskCommentAuthor};
+
+    let task = InteractiveTask::new();
+    let home = task.home.path();
+    fs::write(
+        home.join("bin/claude"),
+        r#"#!/usr/bin/python3
+import json, os, pathlib, subprocess, sys
+if '--version' in sys.argv:
+    print('2.1.302')
+    sys.exit(0)
+home = pathlib.Path(os.environ['LF_HOME'])
+settings = json.load(open(sys.argv[sys.argv.index('--settings') + 1]))
+hooks = settings['hooks']
+thread = sys.argv[sys.argv.index('--session-id') + 1]
+(home / 'opening').write_text(sys.stdin.read())
+def boundary(event, **fields):
+    hook = hooks[event][0]['hooks'][0]['command']
+    callback = dict(session_id=thread, hook_event_name=event, **fields)
+    return subprocess.check_output(hook, shell=True, input=json.dumps(callback).encode()).decode()
+startup = json.loads(boundary('SessionStart', source='startup'))
+context = startup['hookSpecificOutput']['additionalContext']
+(home / 'startup-context').write_text(context)
+delivery = json.load(open(os.environ['LF_CONTEXT_DELIVERY']))
+refs = [pathlib.Path(delivery['repo']) / ref for ref in delivery['references']]
+(home / 'startup-references').write_text('\n'.join(ref.read_text() for ref in refs if str(ref) in context))
+(home / 'next-context').write_text(boundary('PostToolUse'))
+"#,
+    )
+    .unwrap();
+
+    let (session, _) = task.prepared(&["-a", "claude", "resume", "INF-123"]);
+    let store = loopflow_execution::store::open_sqlite(&home.join("loopflow.db")).unwrap();
+    let work = store.task_by_issue("INF-123").unwrap().unwrap();
+    store
+        .conn
+        .lock()
+        .unwrap()
+        .execute(
+            "UPDATE tasks SET issue_description='Current Task brief after preparation' WHERE id=?1",
+            [work.id.as_str()],
+        )
+        .unwrap();
+    store
+        .save_task_update(
+            &work.id,
+            None,
+            "{}",
+            &[(
+                "update:-:closed-progress".into(),
+                "Progress saved while the conversation was closed".into(),
+            )],
+        )
+        .unwrap();
+    store
+        .append_task_comment(
+            &work.id,
+            &TaskComment {
+                id: uuid::Uuid::new_v4().to_string(),
+                body: "PR: A comment saved while the conversation was closed".into(),
+                author: TaskCommentAuthor::Session {
+                    session_id: "worker".into(),
+                    requester: None,
+                },
+                created_at: Some("2026-11-07T22:00:00Z".into()),
+            },
+        )
+        .unwrap();
+
+    let path = format!("{}:/usr/bin:/bin", home.join("bin").display());
+    let _server = MachineServer::start_with_path(env!("CARGO_BIN_EXE_lf"), home, &path);
+    assert!(!home.join("opening").exists());
+    let pending = store.session_steers(&session, 0, 8).unwrap();
+    assert_eq!(pending.pending, 1, "{pending:?}");
+    let output = task.run(&["-a", "claude", "resume", "INF-123", "--json"]);
+    assert!(
+        output.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr),
+    );
+    let startup = fs::read_to_string(home.join("startup-context")).unwrap();
+    assert!(
+        startup.contains(&format!("This Session: {session}")),
+        "{startup}"
+    );
+    let references = fs::read_to_string(home.join("startup-references")).unwrap();
+    assert!(
+        references.contains("Current Task brief after preparation"),
+        "{references}"
+    );
+    assert!(
+        startup.contains("Progress saved while the conversation was closed"),
+        "{startup}"
+    );
+    assert!(
+        startup.contains("A comment saved while the conversation was closed"),
+        "{startup}"
+    );
+    let next = fs::read_to_string(home.join("next-context")).unwrap();
+    assert!(
+        !next.contains("while the conversation was closed"),
+        "{next}"
+    );
+    assert_eq!(store.session_steers(&session, 0, 8).unwrap().pending, 0);
+}
+
 /// Desktop's Task workspace reopens a pane that already has a Session by its
 /// id, naming the Task beside it: the id selects the managed conversation.
 #[test]

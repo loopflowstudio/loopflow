@@ -2980,13 +2980,13 @@ pub fn task_reopen(issue: &str, note: Option<&str>) -> OpsResult<Task> {
 }
 
 /// Prepare the Task's conversation beside work that does not open it here:
-/// `lf work run`, `lf task auto on` and `lf work checkout`. The Machine server's
-/// recovery pass starts a prepared conversation that never ran. Best-effort.
+/// `lf work run`, `lf task auto on` and `lf work checkout`. This records the
+/// conversation for a later opening. Best-effort.
 pub fn prepare_conversation_beside(task: &Task) {
     let prepared = block_on_task(async {
         let store = task_store().await?;
         let worktree = task.worktree().map_err(task_error)?.clone();
-        crate::ops::session::primary::ensure_task(&store, &worktree, task.id.as_str(), None, false)
+        crate::ops::session::primary::ensure_task(&store, &worktree, task.id.as_str(), None)
             .await
             .map_err(task_error)?;
         Ok(())

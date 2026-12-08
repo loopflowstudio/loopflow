@@ -273,13 +273,10 @@ pub async fn existing_connection(
 }
 
 /// The conversation `lf resume` selects, created when its scope has none.
-/// When `person_starting` is true, a newly created Task primary holds the
-/// server's recovery pass off while the caller's own launch comes up.
 pub async fn select_connection(
     store: &SharedStore,
     cwd: &Path,
     target: SessionTarget<'_>,
-    person_starting: bool,
 ) -> Result<Selected> {
     use crate::session::PrimaryScope;
     let scope = match locate(store, cwd, target).await? {
@@ -289,9 +286,7 @@ pub async fn select_connection(
     let (session, started) = match scope {
         PrimaryScope::Repository(repo) => primary::ensure(store, repo.as_path(), None).await?,
         PrimaryScope::Named(work) => primary::ensure(store, cwd, Some(work.as_str())).await?,
-        PrimaryScope::Task(task) => {
-            primary::ensure_task(store, cwd, task.as_str(), None, person_starting).await?
-        }
+        PrimaryScope::Task(task) => primary::ensure_task(store, cwd, task.as_str(), None).await?,
         _ => anyhow::bail!("Unsupported conversation scope: {scope:?}"),
     };
     Ok(Selected {

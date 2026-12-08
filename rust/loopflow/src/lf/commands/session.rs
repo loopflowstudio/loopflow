@@ -1070,10 +1070,8 @@ async fn select(
     request_id: Option<&str>,
     launch: bool,
 ) -> anyhow::Result<String> {
-    // Preparing or resuming a conversation for an opening caller holds the
-    // server's recovery pass off while the caller's own launch comes up.
     let selected =
-        loopflow_execution::ops::session::select_connection(store, directory, target, true).await?;
+        loopflow_execution::ops::session::select_connection(store, directory, target).await?;
     if selected.started {
         loopflow_execution::journal::request::diagnostic(format_args!(
             "Nothing to resume here; starting a new conversation."
@@ -1216,7 +1214,7 @@ async fn restarted(
     agent: Option<&str>,
 ) -> anyhow::Result<Opening> {
     let selected =
-        loopflow_execution::ops::session::select_connection(store, directory, target, true).await?;
+        loopflow_execution::ops::session::select_connection(store, directory, target).await?;
     let request_id = request_id
         .map(str::to_owned)
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
@@ -1418,7 +1416,7 @@ mod tests {
     use loopflow_execution::store::{open_store, storage_config_from_env};
 
     #[test]
-    fn prepared_task_resume_holds_recovery_off() {
+    fn prepared_task_resume_leaves_a_conversation_unopened() {
         let _lock = loopflow_test_support::env_lock().lock().unwrap();
         let home = tempfile::tempdir_in("/tmp").unwrap();
         let _ambient = crate::test_ambient::EnvGuard::new();
@@ -1477,19 +1475,12 @@ mod tests {
         .unwrap();
         let prepared = super::prepared(&cli, &checkout).unwrap();
 
-        let now = time::OffsetDateTime::now_utc().unix_timestamp();
-        let due = due_task_conversations(&store.sqlite, now).unwrap();
-        assert!(
-            due.now.is_empty(),
-            "preparing a Task resume for an opening caller must hold recovery off: {due:?}"
+        assert_eq!(
+            store.sqlite.task_primary(&task).unwrap().unwrap().id,
+            prepared.id
         );
-        let later = due_task_conversations(&store.sqlite, now + 60).unwrap();
-        assert!(
-            later
-                .now
-                .iter()
-                .any(|row| row.session.as_str() == prepared.id.as_str()),
-            "recovery still starts the prepared conversation after the initial backoff"
-        );
+        let due = due_task_conversations(&store.sqlite, i64::MAX).unwrap();
+        assert!(due.now.is_empty(), "{due:?}");
+        assert_eq!(due.next_at, None);
     }
 }

@@ -1,5 +1,5 @@
-//! The recovery pass: this Machine's work settles, and Task conversations that died, or were prepared and never
-//! started, come back. One watcher reads
+//! The recovery pass settles this Machine's work and restarts Task
+//! conversations whose agents died. One watcher reads
 //! the store when its planning, Session or process revisions move, and at
 //! least every minute for backoffs and deaths nothing recorded. Each due
 //! conversation is started the way `session.open` starts one, in a held
@@ -236,33 +236,19 @@ fn recover_conversations(
             }
             continue;
         }
-        // A start after a death is counted before it is made. A first start
-        // is counted only when it fails: its terminal holds the next pass off,
-        // and the first death after it comes back at once.
-        let attempt = match agent {
-            Some(agent) => match store.record_conversation_start(session, Some(agent), now)? {
-                Some(attempt) => attempt,
-                None => continue,
-            },
-            None => conversation.starts_since_turn + 1,
+        let Some(attempt) = store.record_conversation_start(session, agent, now)? else {
+            continue;
         };
-        let generation = agent.as_ref().map_or("new", |agent| agent.as_str());
         let request = format!(
-            "{}{session}:{generation}:{attempt}",
+            "{}{session}:{agent}:{attempt}",
             loopflow_execution::ops::recovery::RECOVER_REQUEST
         );
         match start(&conversation, request) {
             Ok(()) => {
-                match agent {
-                    Some(_) => store.record_start_failure(session, None)?,
-                    None => store.record_first_start(session)?,
-                }
+                store.record_start_failure(session, None)?;
                 tracing::info!(%session, task = %conversation.task, exit = ?conversation.exit_code, attempt, "Task conversation started")
             }
             Err(error) => {
-                if agent.is_none() {
-                    store.record_conversation_start(session, None, now)?;
-                }
                 let failure = format!("{error:#}");
                 store.record_start_failure(session, Some(&failure))?;
                 tracing::warn!(%session, task = %conversation.task, attempt, error = %failure, "Task conversation did not start")
@@ -549,35 +535,22 @@ mod tests {
     }
 
     #[test]
-    fn a_prepared_task_conversation_that_never_ran_is_started() {
+    fn recovery_leaves_a_prepared_task_conversation_unopened() {
         let fixture = fixture();
         fixture.execute(
-            "UPDATE agent_sessions SET agent_process_id=NULL WHERE id=?1",
+            "UPDATE agent_sessions SET agent_process_id=NULL,agent_pid=NULL,agent_os_started_at=NULL
+             WHERE id=?1",
             [fixture.session.as_str()],
         );
-        assert_eq!(
-            fixture.pass(NOW, false),
-            [format!("recover:{}:new:1", fixture.session)]
-        );
-        assert_eq!(
-            fixture.attempts(),
-            (0, None),
-            "a first start is not a death"
-        );
-        assert!(fixture.pass(NOW, true).is_empty(), "its terminal holds it");
-        // A first start that fails counts, and waits its backoff.
-        recover_conversations(
+        let wake = recover_conversations(
             &fixture.store,
             NOW,
             |_| false,
-            |_| Ok(None),
-            |_, _| Err(anyhow::anyhow!("no PTY left")),
+            |_| panic!("opening a prepared conversation is up to its caller"),
+            |_, _| panic!("recovery must not start a provider"),
         )
         .unwrap();
-        assert_eq!(fixture.attempts(), (1, Some(NOW)));
-        assert!(fixture.pass(NOW + 30, false).is_empty());
-        // The start that succeeds is its first: nothing started "again".
-        assert_eq!(fixture.pass(NOW + 60, false).len(), 1);
+        assert_eq!(wake, None);
         assert_eq!((fixture.attempts(), fixture.failure()), ((0, None), None));
     }
 

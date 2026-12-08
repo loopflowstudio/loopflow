@@ -684,7 +684,7 @@ fn the_pass_starts_what_the_outlook_says_the_server_starts() {
     set("agent_process_id=NULL,agent_ended_at=NULL,agent_exit_code=NULL");
     assert_eq!(
         read(),
-        (Some((Starting, false)), true),
+        (Some((Starting, false)), false),
         "prepared, never started"
     );
     set(&format!(
@@ -692,7 +692,7 @@ fn the_pass_starts_what_the_outlook_says_the_server_starts() {
     ));
     assert_eq!(
         read(),
-        (Some((CouldNotStart, true)), true),
+        (Some((CouldNotStart, true)), false),
         "its first start failed"
     );
     execute(

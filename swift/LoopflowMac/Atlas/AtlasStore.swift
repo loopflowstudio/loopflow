@@ -27,6 +27,8 @@ final class AtlasStore {
     private var pendingOpen: [WorkId: OpenChange] = [:]
     private var projectionGeneration = 0
     private(set) var navigationGeneration = 0
+    @ObservationIgnored private var promptNavigation: Int?
+    var isPromptJump: Bool { promptNavigation == navigationGeneration }
     private(set) var searchRequest = 0
     let switcher = MRUSwitcherController()
     @ObservationIgnored private var visitFocus: AtlasVisit.Focus?
@@ -64,9 +66,10 @@ final class AtlasStore {
         }
     }
 
-    init(transport: any AtlasTransport, directory: URL = WorkCache.homeDirectory,
+    init(transport: any AtlasTransport, directory: URL = WorkCache.homeDirectory, localMachineId: String? = nil,
          attentionNotifications: AttentionNotificationService? = nil) {
         self.transport = transport
+        self.localMachineId = localMachineId
         self.attentionNotifications = attentionNotifications
         cache = AtlasSnapshotCache(directory: directory)
         preferencesStore = DesktopPreferencesStore(directory: directory)
@@ -95,7 +98,7 @@ final class AtlasStore {
     }
 
     private func identifyLocalMachine() async {
-        localMachineId = try? await transport.localMachine()
+        if let id = try? await transport.localMachine() { localMachineId = id }
     }
 
     var sidebarEntries: [AtlasTreeProjection.SidebarEntry] {
@@ -226,6 +229,10 @@ final class AtlasStore {
         try await transport.workDetail(work)
     }
 
+    func proof(for work: WorkId) async throws -> WorkProof {
+        try await transport.workProof(work)
+    }
+
     func routing(for work: WorkId) async throws -> [ConfigExplain] {
         try await transport.routing(for: work)
     }
@@ -290,6 +297,7 @@ final class AtlasStore {
         case .stopped: .page
         }
         show(.page(.work(next)), focus: focus)
+        if case .prompt = signal.value { promptNavigation = navigationGeneration }
     }
 
     func observeProgramStatuses(_ statuses: [AtlasTreeProjection.SessionAddress: ProgramStatusState]) async {
@@ -317,16 +325,76 @@ final class AtlasStore {
         return composer
     }
 
+    func openChatLink(_ url: URL, using query: RegistryQuery) async throws {
+        let link = try await query.workLink(url)
+        let target = link.target
+        let explicitSession = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+            .queryItems?.contains { $0.name == "session" } == true
+        if target.path == nil, explicitSession, let session = target.session {
+            let matches = projection.retainedSessions.filter { address in
+                address.id == session && (target.executionMachine == nil || address.machine == target.executionMachine)
+            }
+            if matches.count == 1, let address = matches.first {
+                show(.page(.session(machineId: address.machine, id: address.id)))
+                return
+            }
+        }
+        let work = try await target.atlasWorkID(using: query)
+        if let path = target.path {
+            guard let localMachineId, target.executionMachine == nil || target.executionMachine == localMachineId else {
+                throw RegistryQueryError("This link names a file on another Machine.")
+            }
+            let directory: String
+            if target.kind == .repository {
+                directory = target.repositoryPath
+            } else {
+                let checkouts = (projection.states[work] ?? []).filter { $0.machine == localMachineId }
+                    .flatMap(\.value.workspaces).filter { $0.endedAt == nil }
+                guard checkouts.count == 1, let checkout = checkouts.first else {
+                    throw RegistryQueryError("This link needs a local checkout for the Work.")
+                }
+                directory = checkout.path
+            }
+            let root = URL(fileURLWithPath: directory, isDirectory: true).resolvingSymlinksInPath()
+            let file = root.appending(path: path).resolvingSymlinksInPath()
+            guard file.pathComponents.starts(with: root.pathComponents), file != root else {
+                throw RegistryQueryError("This link does not name a file inside the checkout.")
+            }
+            try Self.revealChatFile(file.path, relativeTo: nil)
+        } else {
+            show(.page(.work(work)))
+        }
+    }
+
+    static func revealChatFile(_ path: String, relativeTo directory: String?) throws {
+        let fullPath = (path as NSString).expandingTildeInPath
+        let file: URL
+        if fullPath.hasPrefix("/") {
+            file = URL(fileURLWithPath: fullPath)
+        } else if let directory {
+            file = URL(fileURLWithPath: directory, isDirectory: true).appending(path: fullPath)
+        } else {
+            throw RegistryQueryError("This file reference needs the Session’s local checkout.")
+        }
+        guard FileManager.default.fileExists(atPath: file.path) else {
+            throw RegistryQueryError("File unavailable: \(path)")
+        }
+        NSWorkspace.shared.activateFileViewerSelecting([file])
+    }
+
     func stageDrop(_ drop: AtlasDrop, onto id: WorkId) async throws {
         let selection = AtlasSelection.work(id)
         let title = projection.title(for: selection)
         let text = try await drop.draftText(imageDirectory: imageDirectory)
+        let composer = composer(for: selection)
+        let visibleChat = composer.chatDropSession
+        let session = composer.pendingDrop?.session ?? visibleChat ?? projection.liveSessions(for: selection).first
         let write: (@MainActor (String) async -> Void)?
-        if let address = projection.liveSessions(for: selection).first {
+        if let address = session, address != visibleChat {
             write = { [transport, logger] text in
                 do {
                     try await transport.stageSessionDraft(session: address.id, work: id, machine: address.machine,
-                                                          seat: .installation(device: "Desktop sidebar"), text: text)
+                                                          seat: .installation(device: "Mac"), text: text)
                 } catch {
                     logger.error("Could not sync Atlas draft: \(String(describing: type(of: error)))")
                 }
@@ -336,7 +404,7 @@ final class AtlasStore {
         }
         let target = AtlasInputTarget.steer(.work(workId: id), title: projection.work(id)?.title ?? title, machine: nil)
         do {
-            try composer(for: selection).stage(text, to: target, write: write)
+            try composer.stage(text, to: target, session: session, write: write)
         } catch {
             if case .image = drop, let saved = URL(string: text) { try? FileManager.default.removeItem(at: saved) }
             throw error

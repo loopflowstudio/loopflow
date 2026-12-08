@@ -9,14 +9,17 @@ import WebKit
 /// read-only Diff views (`ReviewRenderedView`).
 @MainActor
 struct TaskHTMLBridge {
-
-    let store: TaskFilesStore
+    let comments: ReviewComments
     let path: String
+    var localDirectoryOverride: @MainActor () async throws -> String? = { nil }
+    var sendOperation: @MainActor (JSONValue, String?) async throws -> RawJSON = { operation, requestID in
+        try await ServerClient.rawOperation(operation, requestID: requestID)
+    }
 
-    var savedState: JSONValue? { store.comments.savedPageState(path: path) }
+    var savedState: JSONValue? { comments.savedPageState(path: path) }
 
     func makeMessageHandler() -> any WKScriptMessageHandlerWithReply {
-        LoopflowScriptMessageHandler(store: store, path: path)
+        LoopflowScriptMessageHandler(bridge: self)
     }
 
     func handle(
@@ -29,23 +32,20 @@ struct TaskHTMLBridge {
         }
         switch type {
         case "ready", "sync":
-            return (ReviewPageBridge(comments: store.comments, path: path).reply(to: payload), nil)
+            return (ReviewPageBridge(comments: comments, path: path).reply(to: payload), nil)
 
         case "operation":
             guard let rawOperation = payload["operation"],
                   case .object(var fields)? = try? Self.jsonValue(from: rawOperation) else {
                 return (["error": "Invalid operation payload"], nil)
             }
-            if store.machine != nil,
-               fields["directory"] != nil,
-               let localDirectory = store.localRepository ?? store.measurementRepository {
-                fields["directory"] = .string(localDirectory)
-            }
-            let operation = JSONValue.object(fields)
-            guard await confirm(operation) else { return (["cancelled": true], nil) }
-            let requestID = payload["request_id"] as? String
             do {
-                let raw = try await store.sendPageOperation(operation, requestID)
+                if fields["directory"] != nil, let directory = try await localDirectoryOverride() {
+                    fields["directory"] = .string(directory)
+                }
+                let operation = JSONValue.object(fields)
+                guard await confirm(operation) else { return (["cancelled": true], nil) }
+                let raw = try await sendOperation(operation, payload["request_id"] as? String)
                 let result = try JSONSerialization.jsonObject(with: raw.bytes, options: .fragmentsAllowed)
                 return (["result": result], nil)
             } catch {
@@ -65,8 +65,8 @@ struct TaskHTMLBridge {
         return try JSONDecoder().decode(JSONValue.self, from: data)
     }
 
-    fileprivate static func confirmOperation(_ operation: JSONValue) async -> Bool {
-        guard let window = NSApp.keyWindow, window.attachedSheet == nil,
+    fileprivate static func confirmOperation(_ operation: JSONValue, in window: NSWindow?) async -> Bool {
+        guard let window, window.attachedSheet == nil,
               case .string(let kind) = operation["kind"] else { return false }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -93,23 +93,33 @@ struct TaskHTMLBridge {
     }
 }
 
-/// Weakly holds the store so `WKUserContentController` retains no cycle with `WebPage`.
-private final class LoopflowScriptMessageHandler: NSObject, WKScriptMessageHandlerWithReply {
-    weak var store: TaskFilesStore?
-    let path: String
-
+extension TaskHTMLBridge {
     init(store: TaskFilesStore, path: String) {
-        self.store = store
-        self.path = path
+        self.init(comments: store.comments, path: path, localDirectoryOverride: { [weak store] in
+            guard let store, store.machine != nil else { return nil }
+            return store.localRepository ?? store.measurementRepository
+        }, sendOperation: { [weak store] operation, id in
+            guard let store else { throw RegistryQueryError("The review page closed.") }
+            return try await store.sendPageOperation(operation, id)
+        })
+    }
+}
+
+private final class LoopflowScriptMessageHandler: NSObject, WKScriptMessageHandlerWithReply {
+    let bridge: TaskHTMLBridge
+
+    init(bridge: TaskHTMLBridge) {
+        self.bridge = bridge
     }
 
     func userContentController(
         _ userContentController: WKUserContentController,
         didReceive message: WKScriptMessage
     ) async -> (Any?, String?) {
-        guard message.frameInfo.isMainFrame, let store else { return (NSNull(), nil) }
-        return await TaskHTMLBridge(store: store, path: path)
-            .handle(message.body, confirm: TaskHTMLBridge.confirmOperation)
+        guard message.frameInfo.isMainFrame else { return (NSNull(), nil) }
+        return await bridge.handle(message.body) { operation in
+            await TaskHTMLBridge.confirmOperation(operation, in: message.webView?.window)
+        }
     }
 }
 
@@ -123,6 +133,7 @@ struct TaskHTMLView: View {
     var pageIndex = 0
     var pageCount = 1
     var ready: () -> Void = {}
+    var onOpenDeepLink: (@MainActor (URL) -> Void)?
 
     @State private var page: WebPage?
     @State private var rulesUnavailable = false
@@ -256,7 +267,7 @@ struct TaskHTMLView: View {
                 configuration.userContentController.addScriptMessageHandler(
                     bridge.makeMessageHandler(), contentWorld: .page, name: ReviewPageBridge.handlerName)
             }
-            page = WebPage(configuration: configuration, navigationDecider: TaskHTMLLinks())
+            page = WebPage(configuration: configuration, navigationDecider: TaskHTMLLinks(openDeepLink: onOpenDeepLink))
         }
         guard let page else { return }
         let restore = offset
@@ -280,11 +291,17 @@ struct TaskHTMLView: View {
 
 /// Links leave the page for the browser; everything else loads in place.
 private struct TaskHTMLLinks: WebPage.NavigationDeciding {
+    let openDeepLink: (@MainActor (URL) -> Void)?
+
     func decidePolicy(for action: WebPage.NavigationAction,
                       preferences: inout WebPage.NavigationPreferences) async -> WKNavigationActionPolicy {
         guard action.navigationType == .linkActivated, let url = action.request.url,
               ["http", "https", "mailto", "loopflow"].contains(url.scheme?.lowercased() ?? "") else { return .allow }
-        NSWorkspace.shared.open(url)
+        if url.scheme?.lowercased() == "loopflow", let openDeepLink {
+            openDeepLink(url)
+        } else {
+            NSWorkspace.shared.open(url)
+        }
         return .cancel
     }
 }

@@ -8,6 +8,11 @@ enum AtlasInputTarget: Equatable {
 
 @MainActor @Observable
 final class AtlasComposer {
+    struct PendingDrop: Equatable {
+        let session: AtlasTreeProjection.SessionAddress?
+        let text: String
+    }
+
     private let send = ReplySend()
     private(set) var draftTarget: AtlasInputTarget?
     private(set) var draft = ""
@@ -15,6 +20,9 @@ final class AtlasComposer {
     private var steerMachine: String?
     private var retracting = false
     private var heldReply: (text: String, target: AtlasInputTarget)?
+    private(set) var pendingDrop: PendingDrop?
+    @ObservationIgnored private var chatHost: (id: UUID, session: AtlasTreeProjection.SessionAddress)?
+    var chatDropSession: AtlasTreeProjection.SessionAddress? { chatHost?.session }
     @ObservationIgnored private var draftWriter: (@MainActor (String) async -> Void)?
     @ObservationIgnored private var scheduledDraft: Task<Void, Never>?
     @ObservationIgnored private var savingDraft: Task<Void, Never>?
@@ -31,19 +39,26 @@ final class AtlasComposer {
     func edit(_ value: String, to target: AtlasInputTarget) {
         if draftTarget == nil { draftTarget = target }
         draft = value
+        if let pendingDrop { self.pendingDrop = PendingDrop(session: pendingDrop.session, text: value) }
         if value.isEmpty { clear() }
         else { syncStagedDraft(value) }
     }
 
     func clear() {
         syncStagedDraft("")
+        resetStagedDraft()
+    }
+
+    private func resetStagedDraft() {
         draftWriter = nil
+        pendingDrop = nil
         draft = heldReply?.text ?? ""
         draftTarget = heldReply?.target
         heldReply = nil
     }
 
-    func stage(_ text: String, to target: AtlasInputTarget, write: (@MainActor (String) async -> Void)?) throws {
+    func stage(_ text: String, to target: AtlasInputTarget, session: AtlasTreeProjection.SessionAddress?,
+               write: (@MainActor (String) async -> Void)?) throws {
         let replacesReply: Bool = if case .checkpoint = draftTarget { true } else { false }
         let staged = replacesReply || !hasDraft ? text : draft + "\n\n" + text
         guard staged.utf8.count <= AtlasDrop.textLimit else { throw AtlasDrop.Failure.tooLarge }
@@ -51,7 +66,24 @@ final class AtlasComposer {
         if replacesReply || draftTarget == nil { draftTarget = target }
         draftWriter = draftWriter ?? write
         draft = staged
+        pendingDrop = PendingDrop(session: pendingDrop?.session ?? session, text: staged)
         syncStagedDraft(staged, delay: .zero)
+    }
+
+    func consumePendingDrop(into model: SessionChatModel, at address: AtlasTreeProjection.SessionAddress,
+                            beside checkpoint: Checkpoint? = nil) async {
+        guard let pendingDrop, pendingDrop.session == nil || pendingDrop.session == address, !busy else { return }
+        // Finish a write already handed off before Chat continuity becomes the writer.
+        await savingDraft?.value
+        guard !Task.isCancelled, self.pendingDrop == pendingDrop, !busy else { return }
+        scheduledDraft?.cancel()
+        resetStagedDraft()
+        model.stageDraft(pendingDrop.text, beside: checkpoint)
+    }
+
+    func offerChatDropTarget(_ address: AtlasTreeProjection.SessionAddress?, host: UUID) {
+        if let address { chatHost = (host, address) }
+        else if chatHost?.id == host { chatHost = nil }
     }
 
     private func syncStagedDraft(_ text: String, delay: Duration = .milliseconds(250)) {

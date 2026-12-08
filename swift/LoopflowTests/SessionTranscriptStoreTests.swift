@@ -156,7 +156,9 @@ struct SessionTranscriptStoreTests {
         try await eventually { reads.withLock { $0.count } == 1 }
         let began = try #require(store.model.awaitingFirstLive)
         store.model.draft = "After the Machine wakes"
-        await store.model.submit(delivery: .afterTurn, using: store.steer)
+        await store.model.submit(delivery: .afterTurn) { body, id, delivery in
+            try await store.steer(body: body, requestID: id, delivery: delivery)
+        }
         let id = try #require(store.model.submissions.first?.id)
         store.retry()
         #expect(try #require(store.model.awaitingFirstLive) > began)
@@ -168,6 +170,44 @@ struct SessionTranscriptStoreTests {
         try await eventually { store.model.latestKey == key(2) }
         #expect(store.model.awaitingFirstLive == nil)
         #expect(writes.withLock { $0 } == [id])
+    }
+
+    @Test func resolvingTheLocalMachineClearsWakingWithoutLosingAHeldDraft() async throws {
+        let (transcript, pages) = AsyncThrowingStream<Data, any Error>.makeStream()
+        let store = makeStore(registry(subscribe: { _ in
+            LineSubscription(lines: transcript, checkpoint: { _ in }, cancel: {}, unreadable: { nil })
+        }))
+        let host = UUID()
+        store.activate(host, remote: true)
+        defer { store.deactivate(host); pages.finish() }
+        #expect(store.model.awaitingFirstLive != nil)
+        store.model.draft = "Keep this draft"
+        await store.model.submit { _, _, _ in
+            Issue.record("Learning the local Machine is not a fresh transcript answer")
+            throw RegistryQueryError("Unexpected steer")
+        }
+        #expect(store.model.submissions.first?.state == .held)
+
+        store.activate(host, remote: false)
+        #expect(store.model.awaitingFirstLive == nil)
+        #expect(store.model.submissions.isEmpty)
+        #expect(store.model.draft == "Keep this draft")
+        store.retry()
+        #expect(store.model.awaitingFirstLive == nil)
+    }
+
+    @Test func unboundPeerSteerUsesTheResolvedLocalRepository() async throws {
+        let receipt = try loadFixtureData("task_steer_receipt.json")
+        let query = registry(change: { write, id in
+            #expect(write == .sessionSteer(directory: "/local/repository", session: Self.session, wave: nil, task: nil,
+                                           message: "Check this", delivery: .immediate, machine: "home_peer"))
+            #expect(id == "peer-steer")
+            return ServerAnswer(result: RawJSON(receipt), revisions: nil)
+        })
+        let key = SessionTranscriptKey(machineId: "home_peer", sessionId: Self.session, task: nil)
+        let store = SessionTranscriptStore(key: key, directory: "/", query: query)
+        _ = try await store.steer(body: "Check this", requestID: "peer-steer", delivery: .immediate,
+                                  directoryOverride: "/local/repository")
     }
 
     @Test func missingPlaceAndCorruptFileHaveDifferentRecovery() throws {
@@ -478,7 +518,9 @@ struct SessionTranscriptStoreTests {
         try await eventually { store.model.reading.current != nil }
 
         store.model.draft = "Check the second case"
-        let steer: SessionChatModel.Steer = store.steer
+        let steer: SessionChatModel.Steer = { body, id, delivery in
+            try await store.steer(body: body, requestID: id, delivery: delivery)
+        }
         await store.model.submit(delivery: .afterTurn, using: steer)
         let submission = try #require(store.model.submissions.first)
         guard case .unconfirmed = submission.state else {
@@ -550,7 +592,8 @@ struct SessionTranscriptStoreTests {
         try await eventually { watched.withLock { $0.isEmpty } }
     }
 
-    @Test func headlessSteerKeepsDeliveryAfterTheTranscriptEndsUnreadable() async throws {
+    @Test(arguments: [nil, "peer"] as [String?])
+    func headlessSteerKeepsDeliveryAfterTheTranscriptEndsUnreadable(machine: String?) async throws {
         let (stream, frames) = AsyncThrowingStream<Data, any Error>.makeStream()
         let (delivery, receipts) = AsyncThrowingStream<Data, any Error>.makeStream()
         let answer = try loadFixtureData("task_steer_receipt.json")
@@ -558,17 +601,17 @@ struct SessionTranscriptStoreTests {
         let reading = try loadSteerReading()
         let delivered = try reading.decode(Steer.self)
         let query = registry(subscribe: { read in
-            if read == .sessionTranscript(id: Self.session, task: Self.task, before: nil) {
+            if read == .sessionTranscript(id: Self.session, task: Self.task, before: nil, machine: machine) {
                 return LineSubscription(lines: stream, checkpoint: { _ in }, cancel: { frames.finish() }, unreadable: { nil })
             }
-            #expect(read == .steerGet(steer: saved.steerID, task: Self.task))
+            #expect(read == .steerGet(steer: saved.steerID, task: Self.task, machine: machine))
             return LineSubscription(lines: delivery, checkpoint: { _ in }, cancel: { receipts.finish() }, unreadable: { nil })
         }, change: { write, _ in
             #expect(write == .sessionSteer(directory: "/checkout", session: Self.session, wave: nil, task: Self.task,
-                                           message: "Check the fixture", delivery: .immediate))
+                                           message: "Check the fixture", delivery: .immediate, machine: machine))
             return ServerAnswer(result: RawJSON(answer), revisions: nil)
         })
-        let store = makeStore(query)
+        let store = makeStore(query, machine: machine)
         let host = UUID()
         store.activate(host)
         defer { store.deactivate(host) }
@@ -578,7 +621,9 @@ struct SessionTranscriptStoreTests {
         try await eventually { store.model.session?.skill == "implement" }
         store.model.draft = "Check the fixture"
         #expect(store.model.canSubmit)
-        await store.model.submit(using: store.steer)
+        await store.model.submit { body, id, delivery in
+            try await store.steer(body: body, requestID: id, delivery: delivery)
+        }
         #expect(store.model.submissions.first?.state == .saved(saved.chatReceipt(task: Self.task)))
 
         frames.yield(try frame(page(source: ["kind": "unreadable", "reason": "Provider unavailable", "facts": []],
@@ -618,8 +663,9 @@ struct SessionTranscriptStoreTests {
 
     private nonisolated static let task = "task_00000000000000000000000000000001"
 
-    private func makeStore(_ query: RegistryQuery) -> SessionTranscriptStore {
-        SessionTranscriptStore(sessionID: Self.session, task: Self.task, directory: "/checkout", query: query)
+    private func makeStore(_ query: RegistryQuery, machine: String? = nil) -> SessionTranscriptStore {
+        let key = SessionTranscriptKey(machineId: machine, sessionId: Self.session, task: Self.task)
+        return SessionTranscriptStore(key: key, directory: "/checkout", query: query)
     }
 
     private func registry(serve: (@Sendable (ServedRead) async throws -> ReadOutput)? = nil,

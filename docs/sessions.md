@@ -461,14 +461,15 @@ from anywhere continues it there ([Adopt work already in progress](work.md#adopt
 Work binding is permanent (bind-once): once a Session is bound to a Work, it
 cannot be rebound to a different Work.
 
-When you open a Task, an empty pane shows a centered spinner after a short delay
-so fast opens don't flash; refreshing over saved output keeps the scrollback
-clear and shows progress in the pane strip. The terminal opens directly below
-the pane strip. You can type once the terminal is attached and
-the provider is ready. After a Desktop restart, a Session with no live
-terminal on this Mac opens directly in **Chat**. Click **TUI** or press
-**⌘⇧G** to connect to its terminal. Switching back to **Chat** leaves the terminal running
-([Chat and TUI in a Session pane](surfaces.md#chat-and-tui-in-a-session-pane)).
+Desktop’s primary window opens Sessions in **Chat**. Choose **Terminal** or
+press **⌘⇧G** to attach to a live interactive Session. In a repository window,
+a Session without a live terminal on this Mac also opens in **Chat**, and the
+terminal tab is called **TUI**. Switching back to Chat leaves the terminal
+running. [Chat and TUI in a Session pane](surfaces.md#chat-and-tui-in-a-session-pane).
+
+While a repository window connects, an empty pane shows a spinner after a short
+delay. Refreshing a pane with saved output keeps the scrollback visible and
+shows progress in the strip. You can type when the provider is ready.
 
 If the connection drops, the last screen stays visible. The message over the
 terminal tells you how to continue.

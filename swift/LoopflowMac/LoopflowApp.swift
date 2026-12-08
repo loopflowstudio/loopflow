@@ -14,16 +14,23 @@ private func enrichProcessPathForGUILaunch() {
 
 @MainActor
 final class DesktopAppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
-    let workspaces = RepositoryWorkspaces(
-        localMachineId: AppTestMode.shouldBypassRegistry ? nil : WorkCache.home.load()?.machineId,
-        runtime: .shared)
+    private let cachedLocalMachineId: String?
+    let workspaces: RepositoryWorkspaces
     lazy var atlas = AtlasStore(
         transport: LiveAtlasTransport(),
+        localMachineId: cachedLocalMachineId,
         attentionNotifications: AppTestMode.current() == nil ? .init(delivery: SystemAttentionNotifications()) : nil)
     var openAtlasWindow: (() -> Void)?
     let atlasDeck = AtlasTerminalDeckStore()
     private var quitting = false
     private var atlasObservation: Task<Void, Never>?
+
+    override init() {
+        let local = AppTestMode.shouldBypassRegistry ? nil : WorkCache.home.load()?.machineId
+        cachedLocalMachineId = local
+        workspaces = RepositoryWorkspaces(localMachineId: local, runtime: .shared)
+        super.init()
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard !AppTestMode.shouldBypassRegistry else { return }

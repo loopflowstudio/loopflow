@@ -49,24 +49,26 @@ fn save_in(checkout: &Path, name: &str, content: ImageBase64) -> Result<SessionI
     let (bytes, extension) = decode(content)?;
     let suffix = Uuid::new_v4().simple().to_string();
     let filename = format!("{}-{}.{extension}", safe_stem(name), &suffix[..8]);
-    let path = git::scratch::save_new(checkout, &Path::new("attachments").join(filename), &bytes)
-        .map_err(|error| {
-        if error.downcast_ref::<io::Error>().is_some_and(|cause| {
-            cause.kind() == io::ErrorKind::InvalidInput
-                || matches!(cause.raw_os_error(), Some(libc::ELOOP | libc::ENOTDIR))
-        }) {
-            Error::new(
-                ErrorCode::Invalid,
-                "The scratch attachment path must use real directories",
-            )
-        } else {
-            Error::refused(&error, ErrorCode::Unavailable)
-        }
-    })?;
+    let relative = Path::new("attachments").join(filename);
+    let path = git::scratch::save_new(checkout, &relative, &bytes).map_err(storage_error)?;
     Ok(SessionImageSaved {
         path: path.to_string_lossy().into_owned(),
         byte_count: bytes.len(),
     })
+}
+
+fn storage_error(error: anyhow::Error) -> Error {
+    if error.downcast_ref::<io::Error>().is_some_and(|cause| {
+        cause.kind() == io::ErrorKind::InvalidInput
+            || matches!(cause.raw_os_error(), Some(libc::ELOOP | libc::ENOTDIR))
+    }) {
+        Error::new(
+            ErrorCode::Invalid,
+            "The scratch attachment path must use real directories",
+        )
+    } else {
+        Error::refused(&error, ErrorCode::Unavailable)
+    }
 }
 
 fn decode(content: ImageBase64) -> Result<(Vec<u8>, &'static str), Error> {

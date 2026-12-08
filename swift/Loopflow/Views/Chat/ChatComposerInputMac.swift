@@ -26,39 +26,19 @@ struct ChatComposerControls: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             if let trigger, let editor = selection.editor { completionList(for: trigger, editor: editor) }
-            ChatComposerCard(model: model, title: submitLabel, enabled: canSubmit,
+            ChatComposerCard(model: model, actions: actions, title: submitLabel, enabled: canSubmit,
                              focused: selection.isFocused, insert: insert, submit: { submit() },
-                             canRunShell: actions.runShell != nil,
                              delivery: model.isBusy && model.shellCommand == nil && !model.isRunningShell
                                 ? $busySendMode : nil,
                              symbol: model.isRunningShell ? "stop.fill" : "arrow.up",
                              modelSwitcher: modelSwitcher,
                              stashShortcut: actions.commands().first { $0.id == "chat-stash" }?.keys) {
                 editor
-            } feedback: {
-                feedback
             }
             .onDrop(of: [.fileURL, .image], isTargeted: nil, perform: dropImages)
         }
         .onChange(of: model.confirmedSubmissionID) { _, _ in
             if appearsActive { MacHaptics.submissionConfirmed.play(reduceMotion: reduceMotion) }
-        }
-    }
-
-    @ViewBuilder
-    private var feedback: some View {
-        if model.isRunningShell {
-            Text("Running command…")
-        } else if model.isAttachingImage {
-            Text("Attaching image…")
-        } else if let imageError = model.imageError {
-            Text(verbatim: imageError).foregroundStyle(palette.failure)
-        } else if model.shellCommand != nil {
-            if actions.runShell == nil {
-                Text(verbatim: actions.shellUnavailable)
-            } else if let error = model.shellError {
-                Text(verbatim: error).foregroundStyle(palette.failure)
-            }
         }
     }
 

@@ -1,11 +1,12 @@
 use std::ffi::{CStr, CString};
 use std::fs::{self, File};
 use std::io::{self, Write};
-use std::os::fd::{AsRawFd, FromRawFd};
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{ensure, Context, Result};
 use base64::Engine as _;
+use rustix::fs::{linkat, mkdirat, openat, unlinkat, AtFlags, Mode, OFlags};
+use rustix::io::Errno;
 use serde::{Deserialize, Serialize};
 
 /// A file carried between Machines in checkout notes, provider history, or a Session capture.
@@ -63,14 +64,28 @@ pub(crate) fn relative_path(path: &Path) -> Result<&Path> {
 /// Pin each directory before opening the next component. Retargeting a symlink
 /// during a search or save cannot redirect the open outside the checkout.
 pub(crate) fn parent_directory(root: &File, relative: &Path) -> io::Result<(File, CString)> {
-    let mut directory = root.try_clone()?;
+    walk_parent(root.try_clone()?, relative, false)
+}
+
+fn walk_parent(mut directory: File, relative: &Path, create: bool) -> io::Result<(File, CString)> {
+    let flags = OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
     let mut components = relative.components().peekable();
     while let Some(Component::Normal(name)) = components.next() {
         let name = CString::new(name.as_encoded_bytes())?;
         if components.peek().is_none() {
             return Ok((directory, name));
         }
-        directory = open_at(&directory, &name, libc::O_DIRECTORY)?;
+        let child = match openat(&directory, &name, flags, Mode::empty()) {
+            Err(Errno::NOENT) if create => {
+                match mkdirat(&directory, &name, Mode::from_raw_mode(0o755)) {
+                    Ok(()) | Err(Errno::EXIST) => {}
+                    Err(error) => return Err(error.into()),
+                }
+                openat(&directory, &name, flags, Mode::empty())?
+            }
+            result => result?,
+        };
+        directory = child.into();
     }
     Err(io::Error::new(
         io::ErrorKind::InvalidInput,
@@ -79,23 +94,8 @@ pub(crate) fn parent_directory(root: &File, relative: &Path) -> io::Result<(File
 }
 
 pub(crate) fn open_file(parent: &File, name: &CStr) -> io::Result<File> {
-    open_at(parent, name, libc::O_NONBLOCK)
-}
-
-fn open_at(parent: &File, name: &CStr, flags: libc::c_int) -> io::Result<File> {
-    // SAFETY: parent and name are live, and openat returns a fresh owned descriptor.
-    let fd = unsafe {
-        libc::openat(
-            parent.as_raw_fd(),
-            name.as_ptr(),
-            libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC | flags,
-        )
-    };
-    if fd < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: the successful openat returned a fresh descriptor owned by this File.
-    Ok(unsafe { File::from_raw_fd(fd) })
+    let flags = OFlags::RDONLY | OFlags::NONBLOCK | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    Ok(openat(parent, name, flags, Mode::empty())?.into())
 }
 
 pub(crate) fn write_file(path: &Path, bytes: &[u8]) -> Result<()> {
@@ -111,60 +111,17 @@ pub(crate) fn write_file(path: &Path, bytes: &[u8]) -> Result<()> {
 /// Create directories and publish a new file without following symlinks or
 /// replacing an existing file. Keep each directory pinned through the write.
 pub(crate) fn create_file(root: &Path, relative: &Path, bytes: &[u8]) -> io::Result<()> {
-    let mut directory = File::open(root)?;
-    let mut components = relative.components().peekable();
-    while let Some(Component::Normal(name)) = components.next() {
-        let name = CString::new(name.as_encoded_bytes())?;
-        if components.peek().is_none() {
-            return publish_file(&directory, &name, bytes);
-        }
-        directory = match open_at(&directory, &name, libc::O_DIRECTORY) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                // SAFETY: the descriptor and the relative name are live.
-                if unsafe { libc::mkdirat(directory.as_raw_fd(), name.as_ptr(), 0o755) } < 0 {
-                    let error = io::Error::last_os_error();
-                    if error.kind() != io::ErrorKind::AlreadyExists {
-                        return Err(error);
-                    }
-                }
-                open_at(&directory, &name, libc::O_DIRECTORY)?
-            }
-            result => result?,
-        };
-    }
-    Err(io::Error::new(
-        io::ErrorKind::InvalidInput,
-        "Expected a checkout-relative file",
-    ))
-}
-
-fn publish_file(parent: &File, name: &CStr, bytes: &[u8]) -> io::Result<()> {
-    let temporary = CString::new(format!(".{}", uuid::Uuid::new_v4().simple()))?;
-    let directory = parent.as_raw_fd();
-    // SAFETY: the descriptor and name are live. The open returns a fresh descriptor.
-    let fd = unsafe {
-        libc::openat(
-            directory,
-            temporary.as_ptr(),
-            libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_CLOEXEC,
-            0o600,
-        )
-    };
-    if fd < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: the successful openat returned a fresh descriptor owned by this File.
-    let mut file = unsafe { File::from_raw_fd(fd) };
-    let result = file.write_all(bytes).and_then(|()| {
-        // SAFETY: the descriptor and names are live. linkat publishes only to a vacant name.
-        if unsafe { libc::linkat(directory, temporary.as_ptr(), directory, name.as_ptr(), 0) } < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(())
-    });
-    // SAFETY: the descriptor and name remain live, even on write or publication failure.
-    if unsafe { libc::unlinkat(directory, temporary.as_ptr(), 0) } < 0 {
-        tracing::warn!(error = %io::Error::last_os_error(), "could not remove staged file");
+    let (parent, name) = walk_parent(File::open(root)?, relative, true)?;
+    let temporary = format!(".{}", uuid::Uuid::new_v4().simple());
+    let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC;
+    let private = Mode::from_raw_mode(0o600);
+    let mut file = File::from(openat(&parent, &temporary, flags, private)?);
+    let publish = || linkat(&parent, &temporary, &parent, &name, AtFlags::empty());
+    let result = file
+        .write_all(bytes)
+        .and_then(|()| publish().map_err(io::Error::from));
+    if let Err(error) = unlinkat(&parent, &temporary, AtFlags::empty()) {
+        tracing::warn!(%error, "could not remove staged file");
     }
     result
 }

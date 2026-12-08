@@ -17,11 +17,28 @@ public enum ChatImagePayload: Sendable {
     @MainActor
     static func loadRepresentation(_ type: UTType, from provider: NSItemProvider) -> Load {
         let suggestedName = provider.suggestedName
-        // Start the request inside the drop callback, even when earlier images are still importing.
-        let contents = AsyncThrowingStream<Data, any Error> { continuation in
-            _ = provider.loadDataRepresentation(for: type) { data, error in
-                if let data {
-                    continuation.yield(data)
+        return providerLoad { completion in
+            _ = provider.loadDataRepresentation(for: type, completionHandler: completion)
+        } payload: { data in
+            guard type == .fileURL else { return .data(data, suggestedName: suggestedName) }
+            guard let url = URL(dataRepresentation: data, relativeTo: nil), url.isFileURL else {
+                throw Failure.invalidImage
+            }
+            return .file(url, suggestedName: suggestedName)
+        }
+    }
+
+    /// UIKit can release a drop provider when the callback returns. Start each read
+    /// now and consume its result when the preceding attachment has finished.
+    @MainActor
+    static func providerLoad<Value: Sendable>(
+        _ start: (@escaping @Sendable (Value?, (any Error)?) -> Void) -> Void,
+        payload: @escaping @MainActor (Value) async throws -> Self
+    ) -> Load {
+        let values = AsyncThrowingStream<Value, any Error> { continuation in
+            start { value, error in
+                if let value {
+                    continuation.yield(value)
                     continuation.finish()
                 } else {
                     continuation.finish(throwing: error ?? Failure.invalidImage)
@@ -29,13 +46,8 @@ public enum ChatImagePayload: Sendable {
             }
         }
         return {
-            var iterator = contents.makeAsyncIterator()
-            guard let data = try await iterator.next() else { throw Failure.invalidImage }
-            guard type == .fileURL else { return .data(data, suggestedName: suggestedName) }
-            guard let url = URL(dataRepresentation: data, relativeTo: nil), url.isFileURL else {
-                throw Failure.invalidImage
-            }
-            return .file(url, suggestedName: suggestedName)
+            for try await value in values { return try await payload(value) }
+            throw Failure.invalidImage
         }
     }
 
@@ -120,9 +132,9 @@ public enum ChatImagePayload: Sendable {
             }
             CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: 0.88] as CFDictionary)
             guard CGImageDestinationFinalize(destination) else { throw Failure.invalidImage }
+            guard encoded.length <= maxEncodedBytes else { throw Failure.tooLarge(maxBytes: maxEncodedBytes) }
             contents = encoded as Data
         }
-        guard contents.count <= maxEncodedBytes else { throw Failure.tooLarge(maxBytes: maxEncodedBytes) }
         return Prepared(name: name, format: format, data: contents)
     }
 

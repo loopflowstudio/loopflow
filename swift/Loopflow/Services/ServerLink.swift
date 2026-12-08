@@ -169,7 +169,7 @@ public actor ServerLink {
     public func sendRawOperation(_ operation: JSONValue, requestID: String? = nil) async throws -> RawJSON {
         try await admitted {
             let id = UUID().uuidString
-            let message = try Self.rawOperationLine(id: id, operation: operation, requestID: requestID)
+            let message = try Self.encodeLine(RawOperationRequest(id: id, operation: operation, requestID: requestID))
             return try await self.sendRequest(id: id, message: message)
         }.result
     }
@@ -269,10 +269,6 @@ public actor ServerLink {
             try box.encodeNil(forKey: .sender)
             try box.encode(requestID, forKey: .requestID)
         }
-    }
-
-    private static func rawOperationLine(id: String, operation: JSONValue, requestID: String?) throws -> Data {
-        try encodeLine(RawOperationRequest(id: id, operation: operation, requestID: requestID))
     }
 
     private func requestOnce(_ operation: ServerOperation, requestID: String?, progress: Progress? = nil) async throws -> ServerAnswer {

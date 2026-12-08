@@ -4,7 +4,7 @@ public struct SessionImageSaved: Codable, Equatable, Sendable {
     public let path: String
     public let byteCount: Int
 
-    public init(path: String = "", byteCount: Int = 0) {
+    public init(path: String, byteCount: Int) {
         self.path = path
         self.byteCount = byteCount
     }

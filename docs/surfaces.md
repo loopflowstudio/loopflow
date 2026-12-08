@@ -353,21 +353,16 @@ Each completed reference stays editable at the caret and travels as typed.
   the end, even while the transcript is catching up. Recall requires the full prompt.
 - **Paste and attach images.** Styled text pastes as plain text. Pastes over
   32 KiB become removable attachments unless you press **⌘⇧V** to insert them inline.
-  Paste or drop images on Mac (local or remote checkouts), iPhone, or iPad to
-  save them under `.lf/scratch/attachments/` in the Session’s checkout on its
-  owning Machine—for example, pasting a screenshot shows `Attaching image…` in
-  the composer toolbar, attaches a removable chip
-  (`screenshot-a1b2c3d4.png · 420 KB`), and sends
-  `.lf/scratch/attachments/screenshot-a1b2c3d4.png` ahead of your message so the
-  agent can read it directly. PNG and JPEG keep their formats, TIFF becomes PNG,
-  and HEIC or other formats become JPEG (normalized upright on-device). Images
-  can be up to 64 megapixels, and up to 25 MiB in a local Mac checkout or 20 MiB
-  on iPhone, iPad, and remote Mac checkouts. Multiple images keep their paste or
-  drop order, and submit stays disabled until imports settle. Failures (such as
-  an oversized image, unsupported format, or a waking or disconnected Machine)
-  appear inline in the composer toolbar and clear on the next edit or attach
-  attempt. Attachments precede your message in order, with file paths for images,
-  fences around pastes and shell output, and blockquotes around citations.
+  Paste or drop images on Mac, iPhone, or iPad. The composer shows
+  **Attaching image…** while it saves each file under `.lf/scratch/attachments/`
+  in the Session’s checkout. Each removable chip shows the filename and size.
+  Images keep their paste or drop order. You can send when the imports finish.
+  Errors appear in the toolbar and clear on the next edit or attachment attempt.
+  Chat keeps PNG and JPEG, converts TIFF to PNG and other formats to JPEG, and
+  turns rotated images upright. The limit is 64 megapixels and 25 MiB in a local
+  Mac checkout or 20 MiB on iPhone, iPad, and remote Mac checkouts.
+  Attachments precede your message as file paths for images, fenced text for
+  pastes and shell output, and blockquotes for citations.
 - **Check delivery.** Submitting shows quiet **Sending** or **Queueing** status
   immediately until the Machine’s receipt lands (for example,
   `Saved <steer ID> · "LOO-12" already received it`), with subtle Force Touch
@@ -917,17 +912,11 @@ and switching Tasks preserve the grid size of the terminal on your Machine.
   their last receipt while offline. Text drafts survive panel switches,
   backgrounding, and app relaunches. An ended headless Session shows
   **Ended · read-only** and keeps its receipts.
-- **Paste or drop images.** Copy a screenshot, Photos selection (including
-  multiple photos), Safari image, or Files image and paste into the composer—or
-  drag and drop images on iPhone or iPad. The toolbar shows `Attaching image…`
-  while each image is normalized upright on-device (PNG and TIFF as PNG; JPEG,
-  HEIC, and other formats as JPEG, up to 20 MiB and 64 megapixels) and uploaded
-  over Tailscale to `.lf/scratch/attachments/` on the Session’s owning Machine.
-  Removable chips appear above the composer in paste or drop order and prepend
-  their checkout-relative paths when you send or steer. If the transcript is not
-  live (while disconnected or waking), attaching shows `Wait for a live
-  transcript.` inline. Image chips stay in memory for the current app session
-  and stay on the device rather than syncing through Continuity drafts.
+- **Paste or drop images.** Paste screenshots, Photos selections, Safari images,
+  or image files into the composer. You can also drag in images on iPhone or iPad.
+  The phone uploads each image to the Session’s Machine over Tailscale. While the
+  Machine wakes or reconnects, the composer says **Wait for a live transcript.**
+  Image chips stay on this device for the current app session.
 - **Unconfirmed steers never auto-replay.** Each submission is saved on the
   phone with its Task and request ID before sending. If the link drops or a
   reply is lost, it stays marked **Delivery unconfirmed** across reconnects and

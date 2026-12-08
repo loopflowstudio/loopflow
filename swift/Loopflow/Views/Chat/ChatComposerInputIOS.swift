@@ -14,7 +14,7 @@ struct ChatComposerControls: View {
     @State private var editor: ChatComposerInputIOS.Editor?
 
     var body: some View {
-        ChatComposerCard(model: model, title: model.submitLabel(busyMode: busySendMode),
+        ChatComposerCard(model: model, actions: actions, title: model.submitLabel(busyMode: busySendMode),
                          enabled: canSend && model.canSubmit, focused: focused, insert: insert, submit: submit,
                          delivery: model.isBusy ? $busySendMode : nil, modelSwitcher: modelSwitcher) {
             ChatComposerInputIOS(
@@ -37,12 +37,6 @@ struct ChatComposerControls: View {
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }
-            }
-        } feedback: {
-            if model.isAttachingImage {
-                Text("Attaching image…")
-            } else if let error = model.imageError {
-                Text(verbatim: error).foregroundStyle(palette.failure)
             }
         }
     }
@@ -205,19 +199,11 @@ struct ChatComposerInputIOS: UIViewRepresentable {
             }
             guard canLoadObject else { return nil }
             let suggestedName = provider.suggestedName
-            let images = AsyncThrowingStream<UIImage, any Error> { continuation in
+            return ChatImagePayload.providerLoad { completion in
                 _ = provider.loadObject(ofClass: UIImage.self) { (object: (any NSItemProviderReading)?, error: (any Error)?) in
-                    if let image = object as? UIImage {
-                        continuation.yield(image)
-                        continuation.finish()
-                    } else {
-                        continuation.finish(throwing: error ?? ChatImagePayload.Failure.invalidImage)
-                    }
+                    completion(object as? UIImage, error)
                 }
-            }
-            return {
-                var iterator = images.makeAsyncIterator()
-                guard let image = try await iterator.next() else { throw ChatImagePayload.Failure.invalidImage }
+            } payload: { image in
                 let data = try await Self.pngData(from: image)
                 return .data(data, suggestedName: suggestedName)
             }

@@ -130,7 +130,7 @@ impl Fixture {
             .collect::<Result<Vec<_>, _>>()
             .unwrap();
         ids.iter()
-            .map(|id| self.json(&["session", "card", id, "--json"])["session"].clone())
+            .map(|id| self.json(&["session", "show", id, "--json"])["session"].clone())
             .collect()
     }
 
@@ -851,7 +851,7 @@ fn conversation_keeps_its_name_and_identity_until_completed() {
         (saved_title.as_str(), saved_source.as_str()),
         ("Parser review", "human")
     );
-    let card = fixture.json(&["session", "card", &id, "--json"]);
+    let card = fixture.json(&["session", "show", &id, "--json"]);
     assert_eq!(card["session"]["id"], id);
     assert_eq!(card["session"]["state"], "closed");
 
@@ -1061,7 +1061,7 @@ fn inventory_scopes_before_paging_and_keeps_worktree_repository_identity() {
         "--json",
     ]);
     assert_eq!(current.as_array().unwrap().len(), 2);
-    let history = fixture.json(&["session", "card", "inventory-110", "--json"]);
+    let history = fixture.json(&["session", "show", "inventory-110", "--json"]);
     // A historical Session completion without an AgentProcess proves no death.
     assert_eq!(history["session"]["state"], "unknown");
     assert_eq!(

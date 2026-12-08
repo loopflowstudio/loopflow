@@ -48,12 +48,54 @@ pub fn run(
     }
 }
 
+fn show(id: &str, json: bool) -> anyhow::Result<()> {
+    let card = super::screens::session_card(id)?;
+    if json {
+        println!(
+            "{}",
+            loopflow_execution::read_stream::selected_answer(&card)?
+        );
+        return Ok(());
+    }
+    let session = &card.session;
+    let id = &session.id;
+    println!("{id} · {} · {}", session.state.label(), session.title);
+    if let Some(provider) = &session.provider {
+        match &session.model {
+            Some(model) => println!("agent: {provider}:{model}"),
+            None => println!("agent: {provider}"),
+        }
+    }
+    if let Some(work) = &session.work {
+        println!(
+            "work: {}",
+            session.work_path.as_deref().unwrap_or(work.as_str())
+        );
+    }
+    if let Some(workspace) = &session.workspace {
+        println!("ws: {}", workspace.worktree.display());
+    }
+    if let Some(status) = &session.status_line {
+        println!("status: {status}");
+    }
+    if let Some(holder) = &card.control_holder {
+        println!("recorded control holder: {holder}");
+    }
+    if let Some(line) = &card.last_line {
+        println!("last line: {line}");
+    }
+    if session.raw {
+        println!("next: lf session history show {id}");
+    } else {
+        println!("next: lf session transcript {id} · lf session steers {id}");
+    }
+    Ok(())
+}
+
 fn run_command(command: &SessionCommand, cli: &crate::lf::Cli) -> anyhow::Result<()> {
     let json = cli.json;
     match command {
-        SessionCommand::Card { id, .. } => {
-            super::screens::print(super::read::Read::SessionCard { id: id.clone() })
-        }
+        SessionCommand::Show { id, .. } => show(id, json),
         SessionCommand::List(args) => list_sessions(args, json),
         SessionCommand::Usage(args) => super::history::usage(args, cli.work.as_deref(), json),
         SessionCommand::Retention {} => super::history_transcript::retention(json),
@@ -392,7 +434,7 @@ async fn run_async(command: &SessionCommand, json: bool) -> anyhow::Result<()> {
             }
             Ok(())
         }
-        SessionCommand::Card { .. }
+        SessionCommand::Show { .. }
         | SessionCommand::List(_)
         | SessionCommand::Usage(_)
         | SessionCommand::Transcript { .. }

@@ -117,9 +117,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             return ["task", "pane", issue, "--json"]
         case .workGet(_, let work):
             return ["work", "show", work, "--json"]
-        case .workTree(let root, let depth, let includeEnded):
-            return ["work", "tree", "--json"] + argument("--root", root?.rawValue)
-                + argument("--depth", depth.map(String.init)) + (includeEnded ? ["--include-ended"] : [])
+        case .workTree: return nil
         case .machinesState(nil): return ["machine", "state", "--json"]
         case .machinesState: return nil
         case .workspaceList: return ["ws", "ls", "--json"]
@@ -459,10 +457,11 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
         case .sessionBind(_, let id, let task, let preview):
             return ["session", "bind", "--json", "--task", task] + (preview ? ["--dry-run"] : []) + ["--", id]
         case .sessionResume(_, let id, let task, let wave, let agent):
-            let repoPrimary = id == nil && task == nil && wave == nil
-            return argument("--agent", agent) + ["session", "resume"] + [id].compactMap { $0 }
-                + argument("--work", task ?? wave) + (repoPrimary ? ["--repository"] : [])
-                + ["--prepare", "--json"]
+            var argv = argument("--agent", agent) + ["session", "resume"]
+            if let id { argv.append(id) }
+            argv += argument("--work", task ?? wave)
+            if id == nil && task == nil && wave == nil { argv.append("--repository") }
+            return argv + ["--prepare", "--json"]
         case .sessionNew(_, let requestID, let id, _, let agent):
             return argument("--agent", agent) + ["session", "new", id, "--request-id", requestID, "--prepare", "--json"]
         case .sessionSteer, .waveRename, .waveRemove, .waveMachine, .waveCreate, .waveSync: return nil

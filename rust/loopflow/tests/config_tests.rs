@@ -464,7 +464,7 @@ fn work_step2_single_writer_acceptance() {
     sync(&store, personal, personal);
     sync(&store, repo_str, hub_channel);
 
-    let tree: WorkList = serde_json::from_str(&run(&["work", "tree", "--json"])).unwrap();
+    let tree: WorkList = serde_json::from_str(&run(&["work", "ls", "--all", "--json"])).unwrap();
     assert_eq!(tree.works[0].id, root);
     assert_eq!(tree.works[0].title, "My Work");
     let saved_repo = tree.works.iter().find(|node| node.id == repo_work).unwrap();
@@ -509,19 +509,17 @@ fn work_step2_single_writer_acceptance() {
     sync(&store, personal, personal);
     sync(&store, repo_str, hub_channel);
     let settings = |machine: &SqliteStore, channel: &str, owner: &WorkId| {
-        loopflow_storage::sqlite::work_detail::work_detail(
-            &machine.path().unwrap(),
-            channel,
-            None,
-            owner.as_str(),
-        )
-        .unwrap()
-        .unwrap()
-        .settings
-        .into_iter()
-        .filter(|setting| setting.work_id == *owner)
-        .map(|setting| (setting.key, setting.value))
-        .collect::<std::collections::BTreeMap<_, _>>()
+        SqliteStore::open_work_reader(&machine.path().unwrap(), || unreachable!())
+            .unwrap()
+            .unwrap()
+            .work_detail(Some(channel), None, owner.as_str())
+            .unwrap()
+            .unwrap()
+            .settings
+            .into_iter()
+            .filter(|setting| setting.work_id == *owner)
+            .map(|setting| (setting.key, setting.value))
+            .collect::<std::collections::BTreeMap<_, _>>()
     };
     for (machine, channel) in [(&store, repo_str), (&hub, hub_channel)] {
         let global = settings(machine, channel, &root);
@@ -710,7 +708,7 @@ fn work_step2_single_writer_acceptance() {
                 include_ended: false,
             },
             serde_json::to_value(
-                serde_json::from_str::<WorkList>(&run(&["work", "tree", "--json"])).unwrap(),
+                serde_json::from_str::<WorkList>(&run(&["work", "ls", "--all", "--json"])).unwrap(),
             )
             .unwrap(),
         ),

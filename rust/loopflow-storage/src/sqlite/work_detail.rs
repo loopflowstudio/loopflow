@@ -16,50 +16,78 @@ use super::work_tree::WorkLink;
 use crate::work::ancestry::full_lineage;
 use crate::{StoreError, StoreResult};
 
-pub fn work_detail(
-    path: &Path,
-    repo: &str,
-    checkout: Option<&Path>,
-    address: &str,
-) -> StoreResult<Option<WorkDetail>> {
-    read_work(path, repo, checkout, address, |snapshot, id| {
-        let (lineage, brief) = work_lineage(snapshot, id)?;
-        let work = lineage.last().cloned().ok_or(StoreError::NotFound)?;
-        let mut memory = Vec::new();
-        let mut settings = Vec::new();
-        let mut owner_channel = super::plan_carriers::PERSONAL_CHANNEL.to_owned();
-        for owner in &lineage {
-            if owner.is_repository() {
-                owner_channel =
-                    super::plan_carriers::owner_repo(snapshot, "tasks", owner.id.as_str())?
-                        .ok_or(StoreError::NotFound)?;
-            }
-            memory.extend(memory_in(snapshot, &owner_channel, owner)?);
-            settings.extend(
-                super::work_records::settings_in(snapshot, owner.id.as_str())?
-                    .into_iter()
-                    .map(|(key, value)| Setting {
-                        work_id: owner.id.clone(),
-                        key,
-                        value: if value.is_null() {
-                            ConfigValue::Cleared
-                        } else {
-                            ConfigValue::Set { value }
-                        },
-                    }),
-            );
+impl super::SqliteStore {
+    /// Use a fresh connection so a missing or locked history file remains
+    /// unavailable, even if a pooled connection still has it attached.
+    pub fn open_work_reader(
+        path: &Path,
+        token_key: crate::token_crypto::TokenKeySource,
+    ) -> StoreResult<Option<Self>> {
+        if !registry_exists(path)? {
+            return Ok(None);
         }
-        Ok(WorkDetail {
-            work,
-            lineage,
-            brief,
-            memory,
-            settings,
-            comments: comments_in(snapshot, id)?,
-            spend: WorkSpend {
-                machines: subtree_spend(snapshot, path, id)?,
-            },
-        })
+        Ok(Some(Self::with_history(
+            super::open_unmigrated(path)?,
+            token_key,
+            Some(path),
+        )))
+    }
+
+    pub fn work_detail(
+        &self,
+        repo: Option<&str>,
+        checkout: Option<&Path>,
+        address: &str,
+    ) -> StoreResult<Option<WorkDetail>> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let snapshot = conn.savepoint()?;
+        let Some(id) = super::work_tree::select_anywhere(&snapshot, repo, checkout, address)?
+        else {
+            return Ok(None);
+        };
+        let path = snapshot.path().map(Path::new).ok_or(StoreError::NotFound)?;
+        let detail = detail_in(&snapshot, path, &id)?;
+        Ok(Some(detail))
+    }
+}
+
+fn detail_in(snapshot: &Connection, path: &Path, id: &WorkId) -> StoreResult<WorkDetail> {
+    let (lineage, brief) = work_lineage(snapshot, id)?;
+    let work = lineage.last().cloned().ok_or(StoreError::NotFound)?;
+    let mut memory = Vec::new();
+    let mut settings = Vec::new();
+    let mut owner_channel = super::plan_carriers::PERSONAL_CHANNEL.to_owned();
+    for owner in &lineage {
+        if owner.is_repository() {
+            owner_channel = super::plan_carriers::owner_repo(snapshot, "tasks", owner.id.as_str())?
+                .ok_or(StoreError::NotFound)?;
+        }
+        memory.extend(memory_in(snapshot, &owner_channel, owner)?);
+        settings.extend(
+            super::work_records::settings_in(snapshot, owner.id.as_str())?
+                .into_iter()
+                .map(|(key, value)| Setting {
+                    work_id: owner.id.clone(),
+                    key,
+                    value: if value.is_null() {
+                        ConfigValue::Cleared
+                    } else {
+                        ConfigValue::Set { value }
+                    },
+                }),
+        );
+    }
+    Ok(WorkDetail {
+        work,
+        lineage,
+        brief,
+        memory,
+        settings,
+        comments: comments_in(snapshot, id)?,
+        spend: WorkSpend {
+            machines: subtree_spend(snapshot, path, id)?,
+        },
+        execution: None,
     })
 }
 
@@ -85,10 +113,7 @@ fn read_work<T>(
     address: &str,
     read: impl FnOnce(&Connection, &WorkId) -> StoreResult<T>,
 ) -> StoreResult<Option<T>> {
-    if !path
-        .try_exists()
-        .map_err(|err| StoreError::InvalidData(format!("cannot find the Work registry: {err}")))?
-    {
+    if !registry_exists(path)? {
         return Ok(None);
     }
     let mut conn = super::open_unmigrated(path)?;
@@ -96,6 +121,11 @@ fn read_work<T>(
     let repo = (!repo.is_empty()).then_some(repo);
     let id = super::work_tree::select_anywhere(&snapshot, repo, checkout, address)?;
     id.map(|id| read(&snapshot, &id)).transpose()
+}
+
+fn registry_exists(path: &Path) -> StoreResult<bool> {
+    path.try_exists()
+        .map_err(|err| StoreError::InvalidData(format!("cannot find the Work registry: {err}")))
 }
 
 /// The stable planning fields in both the full tree and repository list.
@@ -360,6 +390,17 @@ fn comments_in(conn: &Connection, id: &WorkId) -> StoreResult<Vec<Comment>> {
 
 #[cfg(test)]
 mod tests {
+    fn work_detail(
+        path: &Path,
+        repo: &str,
+        checkout: Option<&Path>,
+        address: &str,
+    ) -> crate::StoreResult<Option<WorkDetail>> {
+        SqliteStore::open_work_reader(path, || unreachable!("planning cannot read credentials"))?
+            .expect("fixture registry exists")
+            .work_detail(Some(repo), checkout, address)
+    }
+
     use super::*;
     use crate::sqlite::SqliteStore;
     use loopflow_model::comment::{TaskComment, TaskCommentAuthor};

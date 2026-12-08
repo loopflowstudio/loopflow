@@ -2355,6 +2355,18 @@ fn screen_reads_are_compact_passive_and_match_cli() {
     assert!(detail["pr"].is_object());
     assert!(detail["checks"].is_null());
     assert!(detail["current_session"].is_null());
+    let plain = read(
+        &directory,
+        home.path(),
+        &["session", "show", session.id.as_str()],
+        None,
+    );
+    assert!(
+        plain.starts_with(&format!("{} · unknown · ", session.id)),
+        "{plain}"
+    );
+    assert!(plain.contains("lf session transcript"), "{plain}");
+    assert!(plain.contains("lf session steers"), "{plain}");
     let card = card.read().unwrap();
     assert_eq!(card["liveness"], "unknown");
     assert!(card["last_line"].is_null());
@@ -2709,7 +2721,6 @@ fn server_operations_match_their_lf_commands() {
                 memory(),
                 sessions(true),
                 task_pane(),
-                Read::WorkTree { root: None, depth: None, include_ended: false },
                 Read::WorkspaceList,
                 Read::SyncStatus,
                 Read::WorkGet {
@@ -2849,7 +2860,6 @@ fn server_operations_match_their_lf_commands() {
                     closed: true,
                 },
                 Read::MachineList,
-                scoped_tree(),
                 history(),
                 all_plans(),
                 Read::PlanList {
@@ -2896,7 +2906,6 @@ fn server_operations_match_their_lf_commands() {
                 },
             ],
             [
-                scoped_tree(),
                 history(),
                 all_plans(),
                 Read::ViewSelect {
@@ -2959,6 +2968,17 @@ fn server_operations_match_their_lf_commands() {
             serde_json::json!(wave)
         );
     }
+    let tree = scoped_tree();
+    assert!(tree.argv().is_none(), "work.tree is server-only");
+    let saved = server_read(tree.clone());
+    assert_eq!(saved["works"][0]["id"], repository["id"]);
+    let mut connection = loopflow_execution::machine::client::Connection::open().unwrap();
+    let subscription = connection.subscribe(tree, None).unwrap();
+    let frame = connection
+        .reading(&subscription)
+        .unwrap()
+        .expect("a saved tree");
+    assert_eq!(frame["body"], saved, "{frame}");
     let catalog = Read::SkillList {
         directory: directory.clone(),
         path: vec!["graph".into()],

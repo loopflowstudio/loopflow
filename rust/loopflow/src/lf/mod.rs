@@ -1016,7 +1016,7 @@ impl Commands {
                     | SessionCommand::Steers { .. }
                     | SessionCommand::ObserveStatus { .. }
                     | SessionCommand::Transcript { .. }
-                    | SessionCommand::Card { .. }
+                    | SessionCommand::Show { .. }
                     | SessionCommand::Retention { .. }
                     | SessionCommand::Rename { .. }
                     | SessionCommand::Bind { .. }
@@ -1036,8 +1036,7 @@ impl Commands {
             ),
             Self::Task { cmd } => matches!(
                 cmd,
-                TaskCommand::Tree { .. }
-                    | TaskCommand::SyncStatus { .. }
+                TaskCommand::SyncStatus { .. }
                     | TaskCommand::Detail { .. }
                     | TaskCommand::ClosedTasks { .. }
                     | TaskCommand::Show { .. }
@@ -1545,8 +1544,7 @@ impl Commands {
 impl TaskCommand {
     pub fn changes_work(&self) -> bool {
         match self {
-            Self::Tree { .. }
-            | Self::SyncStatus { .. }
+            Self::SyncStatus { .. }
             | Self::Detail { .. }
             | Self::Pane { .. }
             | Self::Spend { .. }
@@ -1608,7 +1606,7 @@ impl SessionCommand {
     pub fn changes_work(&self) -> bool {
         match self {
             Self::ObserveStatus { .. }
-            | Self::Card { .. }
+            | Self::Show { .. }
             | Self::List { .. }
             | Self::Usage(_)
             | Self::Transcript { .. }
@@ -2223,8 +2221,8 @@ pub enum SessionCommand {
         #[arg(short = 's', long, conflicts_with_all = ["before", "more"])]
         subscribe: bool,
     },
-    /// Read a recorded Session's card without attaching or taking input control
-    Card {
+    /// Show a recorded Session without attaching or taking input control
+    Show {
         id: String,
         #[command(flatten)]
         selection: crate::lf::Selection,
@@ -2456,6 +2454,7 @@ enum RunCommand {
         after: Option<String>,
     },
     /// Show one Run and every step it took or stopped at
+    #[command(alias = "show")]
     Status { run_id: String },
     /// Hold the Run and keep its conversation open
     Pause {
@@ -2646,6 +2645,12 @@ pub struct TaskCreateArgs {
 
 #[derive(Args, Debug)]
 pub struct TaskListArgs {
+    /// Show the saved My Work tree across repositories
+    #[arg(long)]
+    pub all: bool,
+    /// Number of levels below the displayed root
+    #[arg(long, conflicts_with = "closed")]
+    pub depth: Option<u32>,
     /// Only Work whose title or identifier contains this text
     pub query: Option<String>,
     /// List named areas
@@ -2684,20 +2689,6 @@ pub struct TaskListArgs {
 
 #[derive(Subcommand, Debug)]
 pub enum TaskCommand {
-    /// Read the saved Personal Work tree
-    Tree {
-        /// Start at this Work ID instead of My Work
-        #[arg(long, value_name = "WORK_ID")]
-        root: Option<loopflow_model::id::WorkId>,
-        /// Number of levels below the root
-        #[arg(long)]
-        depth: Option<u32>,
-        /// Include completed, abandoned, and superseded Work
-        #[arg(long)]
-        include_ended: bool,
-        #[arg(long)]
-        subscribe: bool,
-    },
     /// Read pending Hub sync delivery
     #[command(hide = true)]
     SyncStatus {},
@@ -2716,7 +2707,7 @@ pub enum TaskCommand {
         #[arg(long)]
         after: Option<String>,
     },
-    /// List open Work in the selected repository
+    /// List open Work in this repository or the saved My Work tree
     #[command(name = "ls", alias = "list")]
     List(TaskListArgs),
     /// Show the saved Work brief and its execution on this Machine
@@ -3119,7 +3110,6 @@ impl TaskCommand {
             Self::List(_)
             | Self::ClosedTasks { .. }
             | Self::Create(_)
-            | Self::Tree { .. }
             | Self::Reply(_)
             | Self::SyncStatus { .. } => None,
             Self::Retire { issue, .. }
@@ -3171,7 +3161,6 @@ impl TaskCommand {
             Self::List(_)
             | Self::ClosedTasks { .. }
             | Self::Create(_)
-            | Self::Tree { .. }
             | Self::Reply(_)
             | Self::SyncStatus { .. } => None,
             Self::Retire { issue, .. }

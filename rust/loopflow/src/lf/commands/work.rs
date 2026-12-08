@@ -78,11 +78,7 @@ pub fn show(directory: &Path, address: &str, json: bool, subscribe: bool) -> Res
     if personal {
         return Ok(());
     }
-    if let Some(state) = loopflow_execution::ops::machine_state::machine()?
-        .works
-        .into_iter()
-        .find(|state| state.work_id == detail.work.id)
-    {
+    if let Some(state) = detail.execution {
         println!("{}", state.sentence);
         if let Some(run) = state.primary_run {
             println!("  Run {}", run.id);
@@ -98,32 +94,23 @@ pub fn show(directory: &Path, address: &str, json: bool, subscribe: bool) -> Res
         for session in state.sessions {
             println!("  Session {} · {}", session.id, session.title);
         }
+    } else if let Some(machine) = detail
+        .work
+        .owner
+        .as_ref()
+        .and_then(|owner| owner.machine_id.as_ref())
+        .map(work::remote_owner)
+        .transpose()?
+        .flatten()
+    {
+        let id = &detail.work.id;
+        println!(
+            "Runs on {machine} (execution unobserved here; run lf on {machine} work show {id})"
+        );
     } else {
         println!("No live execution recorded here.");
     }
     Ok(())
-}
-
-pub fn tree(
-    root: Option<WorkId>,
-    depth: Option<u32>,
-    include_ended: bool,
-    subscribe: bool,
-) -> Result<()> {
-    if subscribe {
-        return subscribe_tree(
-            root,
-            depth,
-            include_ended,
-            loopflow_execution::read_stream::Transport::Stdio,
-        )
-        .map(drop);
-    }
-    super::screens::print(super::read::Read::WorkTree {
-        root,
-        depth,
-        include_ended,
-    })
 }
 
 pub(crate) fn subscribe_tree(
@@ -182,6 +169,7 @@ struct InventoryFilters {
     state: Option<String>,
     named: Option<bool>,
     pinned: Option<bool>,
+    depth: Option<u32>,
 }
 
 impl InventoryFilters {
@@ -193,6 +181,7 @@ impl InventoryFilters {
             state: self.state.as_deref(),
             named: self.named.unwrap_or(false),
             pinned: self.pinned.unwrap_or(false),
+            depth: self.depth,
             ..Default::default()
         }
     }
@@ -228,7 +217,16 @@ impl From<work::InventoryRow> for InventoryItem {
 pub fn list(directory: &Path, args: &crate::lf::TaskListArgs, json: bool) -> Result<()> {
     use loopflow_execution::read_stream::{run, selected_answer, Watch};
 
-    let repo = discover(directory)?.to_string();
+    let repository = loopflow_execution::repository::containing(directory)?;
+    let Some(repo) = repository.as_ref().filter(|_| !args.all) else {
+        return list_saved(directory, args, json);
+    };
+    let heading = repo
+        .as_path()
+        .file_name()
+        .and_then(|name| name.to_str())
+        .map_or_else(|| repo.to_string(), str::to_owned);
+    let repo = repo.to_string();
     let filters = InventoryFilters {
         query: args.query.clone(),
         work: args.work.clone(),
@@ -236,6 +234,7 @@ pub fn list(directory: &Path, args: &crate::lf::TaskListArgs, json: bool) -> Res
         state: args.state.clone(),
         named: args.named.then_some(true),
         pinned: args.pinned.then_some(true),
+        depth: args.depth,
     };
     if args.subscribe {
         return run(Watch::State, filters, move |store, filters| {
@@ -293,6 +292,7 @@ pub fn list(directory: &Path, args: &crate::lf::TaskListArgs, json: bool) -> Res
                 selected_answer(&json!({ "tasks": tasks, "next": next }))?
             );
         } else {
+            println!("{heading} · closed Work");
             for row in &tasks {
                 let task = &row.task;
                 let ended = task
@@ -309,7 +309,76 @@ pub fn list(directory: &Path, args: &crate::lf::TaskListArgs, json: bool) -> Res
         let items: Vec<_> = rows.into_iter().map(InventoryItem::from).collect();
         println!("{}", selected_answer(&items)?);
     } else {
+        println!("{heading} · open Work");
         print_tree(&rows);
+    }
+    Ok(())
+}
+
+fn list_saved(directory: &Path, args: &crate::lf::TaskListArgs, json: bool) -> Result<()> {
+    ensure!(
+        args.query.is_none()
+            && !args.named
+            && !args.pinned
+            && args.project.is_none()
+            && args.state.is_none()
+            && !args.closed,
+        "search and inventory filters require a Git checkout without --all"
+    );
+    let root = args
+        .work
+        .as_deref()
+        .map(|address| read_saved(directory, address, work::select))
+        .transpose()?;
+    if args.subscribe {
+        subscribe_tree(
+            root,
+            args.depth,
+            false,
+            loopflow_execution::read_stream::Transport::Stdio,
+        )?;
+        return Ok(());
+    }
+
+    let tree = work::tree(root.as_ref(), args.depth, false)?;
+    if json {
+        println!(
+            "{}",
+            loopflow_execution::read_stream::selected_answer(&tree)?
+        );
+        return Ok(());
+    }
+
+    let mut children = std::collections::HashMap::<_, Vec<_>>::new();
+    let mut works = tree.works.iter();
+    let root = works.next();
+    for work in works {
+        children
+            .entry(work.parent_id.as_ref())
+            .or_default()
+            .push(work);
+    }
+    println!(
+        "{} · saved plan",
+        root.map_or("My Work", |root| &root.title)
+    );
+    let mut stack = Vec::new();
+    if let Some(root) = root {
+        stack.extend(
+            children
+                .remove(&Some(&root.id))
+                .into_iter()
+                .flatten()
+                .rev()
+                .map(|work| (work, 1)),
+        );
+    }
+    while let Some((work, depth)) = stack.pop() {
+        let indent = "  ".repeat(depth);
+        println!("{indent}{}", work.title);
+        if let Some(children) = children.remove(&Some(&work.id)) {
+            stack.extend(children.into_iter().rev().map(|child| (child, depth + 1)));
+        }
     }
     Ok(())
 }

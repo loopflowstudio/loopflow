@@ -224,7 +224,7 @@ pub enum Read {
     #[serde(rename = "task.detail")]
     #[schemars(extend("x-result" = generator.subschema_for::<super::screens::TaskDetail>()))]
     TaskDetail { directory: PathBuf, issue: String },
-    /// `lf session card <id>`: a passive reading of one recorded Session.
+    /// `lf session show <id>`: a passive reading of one recorded Session.
     #[serde(rename = "session.card")]
     #[schemars(extend("x-result" = generator.subschema_for::<super::screens::SessionCard>()))]
     SessionCard { id: String },
@@ -237,7 +237,7 @@ pub enum Read {
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::WorkDetail>()))]
     WorkGet { directory: PathBuf, work: String },
 
-    /// `lf work tree --json`: a scoped, subscribable planning tree.
+    /// Scoped saved planning tree, including ended Work on request.
     #[serde(rename = "work.tree")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::WorkList>()))]
     WorkTree {
@@ -629,7 +629,7 @@ impl Read {
             Self::TaskDetail { directory, issue } => {
                 at(directory, &["task", "detail", issue, "--json"])
             }
-            Self::SessionCard { id } => words(&["session", "card", id, "--json"]),
+            Self::SessionCard { id } => words(&["session", "show", id, "--json"]),
             Self::PlanBoard {
                 directory,
                 wave,
@@ -647,19 +647,7 @@ impl Read {
             }
             Self::TaskGet { directory, issue } => at(directory, &["task", "pane", issue, "--json"]),
             Self::WorkGet { directory, work } => at(directory, &["work", "show", work, "--json"]),
-            Self::WorkTree {
-                root,
-                depth,
-                include_ended,
-            } => {
-                let mut argv = words(&["work", "tree", "--json"]);
-                argv.extend(optional("--root", root.as_ref()));
-                argv.extend(optional("--depth", *depth));
-                if *include_ended {
-                    argv.push("--include-ended".into());
-                }
-                argv
-            }
+            Self::WorkTree { .. } => return None,
             Self::SyncStatus => words(&["work", "sync-status", "--json"]),
             Self::TaskStatus { directory, issue } => {
                 at(directory, &["task", "status", issue, "--json"])

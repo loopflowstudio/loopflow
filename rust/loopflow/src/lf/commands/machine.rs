@@ -333,10 +333,22 @@ async fn run_async(cmd: &MachineCommand, batch: bool, json: bool) -> anyhow::Res
             } else {
                 println!("{}", run.sentence);
                 for step in &run.steps {
-                    println!(
+                    print!(
                         "{:>3}. {} ({:?})",
                         step.execution_ordinal, step.name, step.state
                     );
+                    if let Some(session) = &step.session_id {
+                        print!(" · Session {session}");
+                    }
+                    if let Some(code) = step.exit_code {
+                        print!(" · exit {code}");
+                    }
+                    println!();
+                    if let Some(error) = &step.error {
+                        for line in error.lines() {
+                            println!("     {line}");
+                        }
+                    }
                 }
             }
             return Ok(());

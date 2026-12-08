@@ -274,7 +274,7 @@ async fn historical_sessions_are_not_live_availability() {
         )
         .unwrap();
     for id in ["waiting", "finished", "legacy_finished", "unobserved"] {
-        let output = command(home.path(), home.path(), &["session", "card", id, "--json"])
+        let output = command(home.path(), home.path(), &["session", "show", id, "--json"])
             .output()
             .unwrap();
         assert!(output.status.success(), "{output:?}");

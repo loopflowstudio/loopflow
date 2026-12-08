@@ -69,7 +69,7 @@ pub(super) fn run_with_io(
     let resident_operation = matches!(
         &cli.command,
         Some(crate::lf::Commands::Session {
-            cmd: crate::lf::SessionCommand::Card { .. }
+            cmd: crate::lf::SessionCommand::Show { .. }
                 | crate::lf::SessionCommand::List(_)
                 | crate::lf::SessionCommand::Resume { .. }
                 | crate::lf::SessionCommand::Move { .. }

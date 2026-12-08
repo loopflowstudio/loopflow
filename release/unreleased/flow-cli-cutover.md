@@ -44,14 +44,21 @@ old bare array even if they still invoke `lf wt list --json`.
 
 `lf work show WORK --json` now returns the `work.get` contract. The saved
 Work is in `work`, its parent is in `work.parent_id`, and its thread is in
-`comments`. Use `lf machine state --json` for live execution and
-`lf run status RUN_ID --json` for the Run's steps. `lf work spend WORK`
+`comments`. The nullable `execution` field shows what this Machine observes
+locally. Use `lf machine state --json` for execution across Machines and
+`lf run show RUN_ID --json` for steps, including stored exit codes and errors. `lf work spend WORK`
 prints the same spend breakdown as the `spend` field in `work show`.
 
-Use `lf session attach`, `lf session ls`, and `lf session switch`.
-The previous Session spellings remain hidden aliases through Step 6.
+Use `lf session show ID --json` in place of `lf session card ID --json`.
+Without `--json`, the new command summarizes the Session in plain text.
+Use `lf session attach`, `lf session ls`, and `lf session switch` for the
+other Session commands.
 
-The `lf work ls --json` array keeps planning fields under `task`. The
+Replace `lf work tree --root WORK_ID --json` with
+`lf work ls --all --work WORK_ID --json` for the saved planning tree.
+Clients that include ended nodes use the server's `work.tree` operation.
+Inside Git, the `lf work ls --json` inventory array keeps planning fields
+under `task`. The
 `execution` field now matches the Work entry in `lf machine state --json`.
 Read the last shared publication from `pr`, and a local hold from `held`.
 The previous roadmap-only fields are no longer part of the inventory. A claim on

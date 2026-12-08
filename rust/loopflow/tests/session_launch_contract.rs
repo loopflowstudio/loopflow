@@ -1952,7 +1952,7 @@ fn resume_switches_a_bound_agy_conversation_to_claude_in_its_original_worktree()
     assert!(prompt.contains("## assistant\n\nanswer to:"), "{prompt}");
     let card = fixture
         .command()
-        .args(["session", "card", &id, "--json"])
+        .args(["session", "show", &id, "--json"])
         .output()
         .unwrap();
     success(&card);

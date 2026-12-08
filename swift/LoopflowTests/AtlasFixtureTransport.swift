@@ -138,6 +138,7 @@ actor AtlasFixtureTransport: AtlasTransport {
         studioRunObject["steps"] = [[
             "id": "step_atlas_fixture", "execution_ordinal": 1, "name": "implement",
             "state": "running", "session_id": "session_atlas_fixture", "stop": NSNull(),
+            "exit_code": NSNull(), "error": NSNull(),
         ]]
         studioRunObject["sentence"] = running["sentence"]
         let studioRun: Run = try Self.decode(studioRunObject)
@@ -233,7 +234,7 @@ actor AtlasFixtureTransport: AtlasTransport {
             "lineage": JSONSerialization.jsonObject(with: encoder.encode(Array(lineage))),
             "brief": "",
             "memory": [], "settings": [], "comments": [],
-            "spend": ["machines": []],
+            "spend": ["machines": []], "execution": NSNull(),
         ])
     }
 

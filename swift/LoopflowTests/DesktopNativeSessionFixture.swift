@@ -49,7 +49,7 @@ struct DesktopNativeSessionFixture: Decodable, Sendable {
             record["open_argv"] = isolatedCommand(argv)
             return String(decoding: try JSONSerialization.data(withJSONObject: record), as: UTF8.self)
         }
-        guard ["plan list", "task pane", "task detail", "task changes", "machine self", "session list", "session card", "session history", "task status", "task files", "task file", "task diff", "graph list"].contains(args.prefix(2).joined(separator: " ")) else {
+        guard ["plan list", "task pane", "task detail", "task changes", "machine self", "session list", "session show", "session history", "task status", "task files", "task file", "task diff", "graph list"].contains(args.prefix(2).joined(separator: " ")) else {
             throw RegistryQueryError("Fixture does not execute \(args.prefix(2).joined(separator: " "))")
         }
         return try await Task.detached { try capture([cli] + args) }.value

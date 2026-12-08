@@ -56,7 +56,8 @@ struct SessionChatContainerView: View {
             reviewComments: reviewComments, readPage: readPage, openPage: openPage,
             readTurnDiffs: stream.loadTurnDiffs, readPatch: readPatch, attachImage: stream.saveImage, modelSwitcher: machine.map { machine in
             (machine, { refresh in try await stream.loadHarnessCatalog(machine: machine, refresh: refresh) }, stream.switchAgent)
-        }, checkpointReply: checkpointReply)
+        }, checkpointReply: checkpointReply,
+            forkTurn: { try await stream.forkTurn(afterOID: $0) })
     }
 
     private func message(_ text: String, ink: Color) -> some View {

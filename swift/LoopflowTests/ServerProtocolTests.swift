@@ -136,6 +136,24 @@ struct ServerProtocolTests {
                 == value("session_turn_diffs_answer")["result"])
     }
 
+    @Test func sessionTurnForkRequestAndAnswerMatchTheWire() throws {
+        let write = ServedWrite.sessionTurnFork(
+            directory: "/repo", session: "session_00000000000000000000000000000001",
+            afterOID: "9876543210987654321098765432109876543210")
+        #expect(write.argv == nil)
+        #expect(try encoded(.request(id: "turn-fork-1", operation: .command(write), select: nil, requestID: nil))
+            == value("session_turn_fork"))
+        guard case .response(let id, _, let result, _) = try message("session_turn_forked") else {
+            Issue.record("Missing turn fork response")
+            return
+        }
+        let fork = try result.decode(TurnFork.self)
+        #expect(id == "turn-fork-1")
+        #expect(fork.identifier == "LOO-13")
+        #expect(try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(fork))
+            == value("session_turn_forked")["result"])
+    }
+
     @Test func workProofRequestsAndPartialReceiptsMatchTheWire() throws {
         let read = ServedRead.workProof(work: "LOO-12")
         #expect(try encoded(.request(id: "proof-1", operation: .read(read), select: nil, requestID: nil))

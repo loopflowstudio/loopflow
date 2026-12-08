@@ -5,9 +5,11 @@ import AppKit
 
 struct ChatTurnDiffCard: View {
     typealias ReadPatch = (String, String) async throws -> TaskDiffSnapshot
+    typealias Fork = SessionChatActions.ForkTurn
 
     let interval: SessionTurnDiff
     let read: ReadPatch?
+    let fork: Fork?
     let comments: ReviewComments?
     let model: SessionChatModel
     let canNote: Bool
@@ -17,6 +19,8 @@ struct ChatTurnDiffCard: View {
     @State private var expanded = false
     @State private var patch = Reading<(snapshot: TaskDiffSnapshot, diff: ReviewDiff)>.loading
     @State private var fileLimit = 12
+    @State private var forking = false
+    @State private var forkOutcome: String?
 
     static func summary(_ interval: SessionTurnDiff) -> String {
         if let reason = interval.missedReason { return "Snapshot skipped: \(reason)" }
@@ -84,6 +88,27 @@ struct ChatTurnDiffCard: View {
             Button("Retry patch") { Task { await load() } }.buttonStyle(LoopflowButtonStyle())
         } else {
             ProgressView("Loading patch…").controlSize(.small)
+        }
+        if let fork, let after = interval.afterOID {
+            HStack(spacing: Spacing.sm) {
+                Button("Fork") { Task { await forkTurn(fork, after) } }
+                    .buttonStyle(LoopflowButtonStyle())
+                    .disabled(forking)
+                if let forkOutcome {
+                    Text(verbatim: forkOutcome).font(Typography.meta).foregroundStyle(palette.textSecondary)
+                }
+            }
+        }
+    }
+
+    private func forkTurn(_ fork: Fork, _ after: String) async {
+        forking = true
+        defer { forking = false }
+        do {
+            let child = try await fork(after)
+            forkOutcome = "Forked into \(child.identifier)"
+        } catch {
+            forkOutcome = error.localizedDescription
         }
     }
 

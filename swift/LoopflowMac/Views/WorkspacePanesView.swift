@@ -1269,7 +1269,8 @@ struct SessionPaneView: View {
                 runShell: runShell,
                 shellUnavailable: chatShellUnavailable(checkout, task: task),
                 modelSwitcher: switcher,
-                checkpointReply: checkpointReply
+                checkpointReply: checkpointReply,
+                forkTurn: { afterOID in try await sessions.query.forkTurn(session: key.sessionId, afterOID: afterOID) }
             ), session: hostSession, waitingInTerminal: report?.state == .blocked ? report?.displayText : nil,
                 referencePrefixes: trackerPrefixes, showsComposer: showsComposer, checkpoint: checkpoint,
                 checkpointShortcuts: isFocused)

@@ -20,6 +20,7 @@ public struct SessionChatActions {
     public typealias Complete = @MainActor (ChatCompletionTrigger) async -> ChatCompletions
     public typealias AttachImage = @MainActor (ChatImagePayload) async throws -> ChatAttachment
     public typealias RunShell = @MainActor (String) async throws -> ChatAttachment
+    public typealias ForkTurn = @MainActor (_ afterOID: String) async throws -> TurnFork
     public typealias CheckpointReply = @MainActor (CheckpointReplyRequest, String) async throws -> CheckpointReplyResult
 
     public typealias ModelSwitcher = (machine: String, load: HarnessCatalogStore.Load, switchAgent: SessionChatModel.SwitchModel)
@@ -44,6 +45,7 @@ public struct SessionChatActions {
     let shellUnavailable: String
     let modelSwitcher: ModelSwitcher?
     let checkpointReply: CheckpointReply?
+    let forkTurn: ForkTurn?
 
     public init(
         steer: @escaping SessionChatModel.Steer,
@@ -65,7 +67,8 @@ public struct SessionChatActions {
         runShell: RunShell? = nil,
         shellUnavailable: String = "Local checkout unavailable. Use the Shell tab (⌃`).",
         modelSwitcher: ModelSwitcher? = nil,
-        checkpointReply: CheckpointReply? = nil
+        checkpointReply: CheckpointReply? = nil,
+        forkTurn: ForkTurn? = nil
     ) {
         self.steer = steer
         self.loadEarlier = loadEarlier
@@ -87,6 +90,7 @@ public struct SessionChatActions {
         self.shellUnavailable = shellUnavailable
         self.modelSwitcher = modelSwitcher
         self.checkpointReply = checkpointReply
+        self.forkTurn = forkTurn
     }
 }
 
@@ -368,7 +372,7 @@ public struct SessionChatView: View {
 
     private func diffCards(_ intervals: [SessionTurnDiff]) -> some View {
         ForEach(intervals, id: \.self) { interval in
-            ChatTurnDiffCard(interval: interval, read: actions.readPatch, comments: actions.reviewComments,
+            ChatTurnDiffCard(interval: interval, read: actions.readPatch, fork: actions.forkTurn, comments: actions.reviewComments,
                              model: model, canNote: showsComposer && session?.isEndedHeadless != true,
                              willToggleDisclosure: willToggleDisclosure)
         }

@@ -369,6 +369,8 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
                        sequence: Int, records: ProgramStatusRecords)
     /// With `preview`, the Task a bind would assign, assigning nothing.
     case sessionBind(directory: String, id: String, task: String, preview: Bool)
+    /// Fork the turn ending at capture `afterOID` into a child Work whose checkout holds that turn's tree.
+    case sessionTurnFork(directory: String, session: String, afterOID: String)
     /// Start the Session's provider process as its own `lf` process, assigning nothing.
     /// The repository's conversation when it names no Session, Task or Wave.
     case sessionResume(directory: String, id: String?, task: String?, wave: String?, agent: String?)
@@ -396,7 +398,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     /// The equivalent `lf` command where one exists, without its `--cwd`.
     public var argv: [String]? {
         switch self {
-        case .workOpen, .checkpointReply, .taskSteer, .steerRetract, .checkoutSync:
+        case .workOpen, .checkpointReply, .taskSteer, .steerRetract, .checkoutSync, .sessionTurnFork:
             return nil
         case .memoryAdd(_, let target, _):
             return ["memory", "add", "--json"] + target.flags
@@ -593,6 +595,8 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
                                             "records": records])
         case .sessionBind(let directory, let id, let task, let preview):
             TaggedFields("session.bind", ["directory": directory, "id": id, "task": task, "preview": preview])
+        case .sessionTurnFork(let directory, let session, let afterOID):
+            TaggedFields("session.turn_fork", ["directory": directory, "session": session, "after_oid": afterOID])
         case .sessionResume(let directory, let id, let task, let wave, let agent):
             TaggedFields("session.resume", ["directory": directory, "id": id, "task": task, "wave": wave,
                                             "agent": agent])
@@ -1262,6 +1266,10 @@ public struct RegistryQuery: Sendable {
 
     public func previewSessionBinding(id: String, task: String) async throws -> SessionBindingPreview {
         try Self.decode(SessionBindingPreview.self, from: await write(.sessionBind(directory: "/", id: id, task: task, preview: true)))
+    }
+
+    public func forkTurn(session: String, afterOID: String) async throws -> TurnFork {
+        try Self.decode(TurnFork.self, from: await write(.sessionTurnFork(directory: "/", session: session, afterOID: afterOID)))
     }
 
     public func bindSession(id: String, taskId: String, cwd: String?) async throws -> SessionRecord {

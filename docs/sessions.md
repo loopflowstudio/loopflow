@@ -408,7 +408,8 @@ pending until delivery is recorded.
   show steps in Desktop and `lf run status <run-id>` only. The run settling
   does not wake an idle conversation; it shows at the next prompt.
 - **A Task's first open.** `lf work run` prepares the conversation. Open it
-  with `lf resume LOO-12` or from Desktop. A conversation that has never run
+  with `lf resume LOO-12` or by selecting the Task in Desktop; Desktop's load
+  warming skips a conversation that has never run and warms the ones that have. A conversation that has never run
   reads `not started; \`lf resume --task LOO-12\` opens it`. Its first prompt
   carries current Task context and takes directions and reviews ahead of updates.
   Checkpoint reviews wait for the first open. While the Task's Run is live,

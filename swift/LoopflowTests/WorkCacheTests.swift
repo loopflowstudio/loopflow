@@ -227,6 +227,23 @@ struct WorkCacheTests {
                 [["lf", "session", "resume", "conversation-" + selected.id]])
     }
 
+    @Test("Load prefetch leaves a Task conversation that never ran closed until it is selected")
+    func prefetchSkipsConversationsThatNeverRan() async throws {
+        let source = try Source()
+        await source.leaveConversationsUnopened()
+        let repository = "repo_" + UUID().uuidString
+        defer { UserDefaults.standard.removeObject(forKey: "warm-conversations-home-a-\(repository.lowercased())") }
+        let (registry, model) = try await loadWorkingTasks(from: source, repository: repository)
+        await spin { registry.preparationCount > 0 }
+        let store = registry.sessionStore(repository: repository, repoPath: Self.repo, query: source.query)
+        #expect(store.sessions.filter { $0.state == .prepared }.isEmpty)
+        let before = await source.preparedTasks.count
+        model.openWarmConversations()
+        await spin { registry.preparationCount > 0 }
+        #expect(await source.preparedTasks.count == before)
+        registry.prepareForQuit()
+    }
+
     @Test("A failed load opening shows its failure")
     func failedPrefetchKeepsItsReason() async throws {
         let source = try Source()
@@ -829,6 +846,7 @@ private actor Source {
     private var held: CheckedContinuation<Void, Never>?
     private var arrived: CheckedContinuation<Void, Never>?
     private var preparationsHeld = false
+    private var neverRan = false
     private var preparationWaiters: [CheckedContinuation<Void, Never>] = []
 
     init() throws {
@@ -841,6 +859,9 @@ private actor Source {
     nonisolated var query: RegistryQuery { RegistryQuery { args, _ in try await self.read(args) } }
 
     func holdPreparations() { preparationsHeld = true }
+
+    /// Prepared Task conversations carry no agent process, as one nobody opened.
+    func leaveConversationsUnopened() { neverRan = true }
 
     func releasePreparations() {
         preparationsHeld = false
@@ -988,6 +1009,7 @@ private actor Source {
             record["id"] = "conversation-" + id
             record["task_ids"] = [id]
             record["primary_scope"] = "task"
+            if neverRan { record["agent_process_id"] = NSNull() }
             record["workspace"] = ["machine_id": location.machineId, "worktree": location.worktree, "task_id": id]
             record["state"] = "closed"
             record["action"] = sessionActionFixture(state: "closed")

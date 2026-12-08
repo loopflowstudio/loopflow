@@ -57,12 +57,15 @@ pub(super) fn on_open(
 }
 
 impl ColdThread {
+    fn idle_text(&self) -> String {
+        format!("{}h{}m", self.idle / 3600, self.idle % 3600 / 60)
+    }
+
     pub(super) fn evidence(&self, session: &LfSession) -> String {
         let provider = session.provider.as_deref().unwrap_or("provider");
         format!(
-            "The earlier {provider} thread was idle for {}h{}m and its largest request used {} tokens.",
-            self.idle / 3600,
-            self.idle % 3600 / 60,
+            "The earlier {provider} thread was idle for {} and its largest request used {} tokens.",
+            self.idle_text(),
             self.tokens,
         )
     }
@@ -70,11 +73,10 @@ impl ColdThread {
     /// What a person sees before the client opens on a fresh thread.
     pub(super) fn notice(&self, session: &LfSession) -> String {
         format!(
-            "Earlier {} thread set aside: {}k tokens at its largest, idle {}h{}m.\nStarting a fresh thread from the conversation log.",
+            "Earlier {} thread set aside: {}k tokens at its largest, idle {}.\nStarting a fresh thread from the conversation log.",
             session.provider.as_deref().unwrap_or("provider"),
             self.tokens / 1000,
-            self.idle / 3600,
-            self.idle % 3600 / 60,
+            self.idle_text(),
         )
     }
 

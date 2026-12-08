@@ -1882,7 +1882,7 @@ struct SessionsContentView: View {
                 }.padding(Spacing.sm)
             }
             if terminals, let task, active {
-                missingCheckout
+                missingCheckout(task.task)
                     .task(id: model.linkedTaskPage) {
                         if let request = model.linkedTaskPage,
                            request.taskID == task.task.id, request.repo == store.repoPath.normalizedFilePath {
@@ -1955,35 +1955,22 @@ struct SessionsContentView: View {
     }
 
     @ViewBuilder
-    private var missingCheckout: some View {
-        if let task = fileTask, task.task.reference.workspace?.localExists == false,
-           navigation.preparedTaskWorktrees[task.task.id] == nil {
-            HStack(spacing: Spacing.sm) {
-                if task.task.isCompleted {
-                    Text("Recorded checkout is missing. This Task is \(task.task.lifecycle.label); it cannot be restored.")
-                } else {
-                    Text("Recorded checkout is missing")
-                    Button("Restore checkout") { prepareTaskWorkspace() }.buttonStyle(LoopflowButtonStyle())
+    private func missingCheckout(_ task: RoadmapTask) -> some View {
+        if task.reference.workspace?.localExists == false, navigation.preparedTaskWorktrees[task.id] == nil {
+            if task.isCompleted {
+                Text("Recorded checkout is missing. This Task is \(task.lifecycle.label); it cannot be restored.")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .font(Typography.meta).foregroundStyle(palette.textSecondary)
+                    .padding(.horizontal, Spacing.md).padding(.vertical, Spacing.xs)
+                    .accessibilityIdentifier("work-missing-checkout")
+            } else {
+                Color.clear.frame(height: 0).task(id: task.id) {
+                    let repo = store.repoPath
+                    let issue = task.task.identifier
+                    navigation.prepareMissingCheckout(task.id, title: issue) {
+                        try await LocalWaveAgentLauncher.checkoutTask(repoPath: repo, issue: issue)
+                    }
                 }
-                Spacer()
-            }
-            .font(Typography.meta).foregroundStyle(palette.textSecondary)
-            .padding(.horizontal, Spacing.md).padding(.vertical, Spacing.xs)
-            .accessibilityIdentifier("work-missing-checkout")
-        }
-    }
-
-    private func prepareTaskWorkspace() {
-        guard let task = fileTask else { return }
-        let notices = navigation.notices
-        Task { @MainActor in
-            do {
-                let repo = store.repoPath
-                let issue = task.task.task.identifier
-                let path = try await LocalWaveAgentLauncher.checkoutTask(repoPath: repo, issue: issue)
-                navigation.preparedTaskWorktrees[task.task.id] = path
-            } catch {
-                notices.post(Notice("\(task.task.task.identifier) Could not prepare checkout: \(error.localizedDescription)"))
             }
         }
     }

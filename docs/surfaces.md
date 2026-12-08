@@ -210,12 +210,15 @@ require that Machine become available again when it reports live.
   selected Work on its Machine (`work.open(watching: false)`) and removes it
   from the sidebar without abandoning its branch or PR. Press **⌘Z** to undo
   the most recent **Close** or **Complete** batch when focus is not inside a
-  text field, terminal, or web view.
+  text field, terminal, or web view. Undo Complete reopens the Task's planning
+  state. Loopflow manages its checkout and execution separately.
 - **Drop onto any sidebar row.** Drag a file, image, URL (`file:`, `http:`,
   `https:`), or text onto any Work row in the sidebar to stage it in that
   Work’s composer draft (syncing to its live Session seat when one is running,
   or staging locally in the composer otherwise). A bottom notice confirms
-  `Staged in <short_name> draft · Open`.
+  `Staged in <short_name> draft · Open`. Dropped files and images are staged
+  as references to files on this Mac. HTTP and HTTPS links and pasted text are
+  usable from any Machine.
 - **Work Pages and single pane strip.** Work Pages show the brief, children,
   Runs, Checkpoints, Workspaces, and Sessions where available. Expand
   **Settings & Routing** to see which scope selected a Skill’s Agent and how

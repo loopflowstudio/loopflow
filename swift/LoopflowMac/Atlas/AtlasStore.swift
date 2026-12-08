@@ -3,11 +3,18 @@ import Loopflow
 import Observation
 import OSLog
 
+enum AtlasTriageAction: String, CaseIterable {
+    case close = "Close"
+    case pause = "Pause"
+    case complete = "Complete"
+}
+
 @MainActor @Observable
 final class AtlasStore {
     private let transport: any AtlasTransport
     private let cache: AtlasSnapshotCache
     private let preferencesStore: DesktopPreferencesStore
+    private let imageDirectory: URL
     private let logger = Logger(subsystem: "studio.loopflow", category: "atlas")
 
     private var workList: WorkList?
@@ -22,6 +29,10 @@ final class AtlasStore {
     @ObservationIgnored private var scrollOffsetY: Double
     @ObservationIgnored private var programStatuses: [AtlasTreeProjection.SessionAddress: ProgramStatusState] = [:]
     @ObservationIgnored private var composers: [AtlasSelection: AtlasComposer] = [:]
+    private var selectionAnchor: WorkId?
+    private var selectedWorkIDs: Set<WorkId> = []
+    private var undoBatches: [(action: AtlasTriageAction, works: [WorkId])] = []
+    private(set) var triaging = false
     let notices = NoticeCenter()
 
     private struct OpenChange {
@@ -53,6 +64,7 @@ final class AtlasStore {
         self.transport = transport
         cache = AtlasSnapshotCache(directory: directory)
         preferencesStore = DesktopPreferencesStore(directory: directory)
+        imageDirectory = directory.appending(path: "atlas-drops", directoryHint: .isDirectory)
         let savedPreferences = preferencesStore.load()
         preferences = savedPreferences
         visitFocus = savedPreferences.visits.current.focus
@@ -92,6 +104,111 @@ final class AtlasStore {
 
     var navigationTargets: [AtlasSelection] {
         sidebarEntries.map { .work($0.id) }
+    }
+
+    func selectSidebarWork(_ id: WorkId, ordered: [WorkId], extending: Bool, toggling: Bool) {
+        if triaging {
+            if !extending && !toggling { show(.page(.work(id))) }
+            return
+        }
+        if extending, let anchor = selectionAnchor ?? selectedOpenWork,
+           let first = ordered.firstIndex(of: anchor), let last = ordered.firstIndex(of: id) {
+            selectionAnchor = anchor
+            selectedWorkIDs = Set(ordered[min(first, last)...max(first, last)])
+        } else if extending || toggling {
+            selectionAnchor = id
+            if !toggling || selectedWorkIDs.remove(id) == nil { selectedWorkIDs.insert(id) }
+        } else {
+            clearSidebarSelection()
+            selectionAnchor = id
+            show(.page(.work(id)))
+        }
+    }
+
+    func clearSidebarSelection() {
+        selectedWorkIDs.removeAll()
+        selectionAnchor = nil
+    }
+
+    func isSelectedForTriage(_ id: WorkId) -> Bool { selectedWorkIDs.contains(id) }
+
+    var sidebarSelection: [WorkId] {
+        sidebarEntries.map(\.id).filter(selectedWorkIDs.contains)
+    }
+
+    func canTriage(_ action: AtlasTriageAction, selection: [WorkId]) -> Bool {
+        !triaging && selection.contains { canApply(action, to: $0) }
+    }
+
+    private func canApply(_ action: AtlasTriageAction, to id: WorkId) -> Bool {
+        if action == .close { return isOpen(id) && canSetOpen(id) }
+        guard let work = projection.work(id), work.ended == nil, !work.isRepository,
+              projection.ancestors(of: id).contains(where: \.isRepository) else { return false }
+        if let owner = work.owner?.machineId { return isLive(owner) }
+        let reports = projection.states[id] ?? []
+        return reports.isEmpty ? localMachineId.map(isLive) == true : reports.contains { $0.cachedAt == nil }
+    }
+
+    func triage(_ action: AtlasTriageAction) async {
+        let works = sidebarSelection
+        guard canTriage(action, selection: works) else { return }
+        triaging = true
+        defer { triaging = false }
+        var undoable: [WorkId] = []
+        // The sidebar is in preorder. Resolve selected children before their parent.
+        for id in works.reversed() {
+            guard canApply(action, to: id) else {
+                reportTriageFailure(action.rawValue, work: id, detail: "Work is unavailable for this action.")
+                continue
+            }
+            do {
+                switch action {
+                case .close:
+                    guard let write = changeOpen(id, to: false, failureAction: "Close"), await write.value else { continue }
+                case .pause: try await transport.pauseWork(id)
+                case .complete: try await transport.completeWork(id)
+                }
+                selectedWorkIDs.remove(id)
+                if action != .pause { undoable.append(id) }
+            } catch {
+                reportTriageFailure(action.rawValue, work: id, detail: error.localizedDescription)
+            }
+        }
+        if !undoable.isEmpty {
+            undoBatches.append((action, undoable))
+            if undoBatches.count > 20 { undoBatches.removeFirst() }
+        }
+    }
+
+    var canUndoTriage: Bool { !triaging && !undoBatches.isEmpty }
+
+    func undoTriage() async {
+        guard canUndoTriage, let batch = undoBatches.popLast() else { return }
+        triaging = true
+        defer { triaging = false }
+        var remaining: [WorkId] = []
+        for id in batch.works.reversed() {
+            if batch.action == .close {
+                guard !isOpen(id) else { continue }
+                guard canSetOpen(id), let write = changeOpen(id, to: true, reveal: false, failureAction: "Undo Close") else {
+                    reportTriageFailure("Undo Close", work: id, detail: "Work is unavailable for this action.")
+                    remaining.append(id)
+                    continue
+                }
+                if !(await write.value) { remaining.append(id) }
+            } else {
+                do { try await transport.reopenWork(id) }
+                catch {
+                    reportTriageFailure("Undo Complete", work: id, detail: error.localizedDescription)
+                    remaining.append(id)
+                }
+            }
+        }
+        if !remaining.isEmpty { undoBatches.append((batch.action, Array(remaining.reversed()))) }
+    }
+
+    private func reportTriageFailure(_ action: String, work: WorkId, detail: String) {
+        notices.post(Notice("\(action) \(projection.title(for: .work(work))) · \(detail)"))
     }
 
     func toggleSidebarBranch(_ id: WorkId) {
@@ -197,6 +314,35 @@ final class AtlasStore {
         return composer
     }
 
+    func stageDrop(_ drop: AtlasDrop, onto id: WorkId) async throws {
+        let selection = AtlasSelection.work(id)
+        let title = projection.title(for: selection)
+        let text = try await drop.draftText(imageDirectory: imageDirectory)
+        let write: (@MainActor (String) async -> Void)?
+        if let address = projection.liveSessions(for: selection).first {
+            write = { [transport, logger] text in
+                do {
+                    try await transport.stageSessionDraft(session: address.id, work: id, machine: address.machine,
+                                                          seat: .installation(device: "Desktop sidebar"), text: text)
+                } catch {
+                    logger.error("Could not sync Atlas draft: \(String(describing: type(of: error)))")
+                }
+            }
+        } else {
+            write = nil
+        }
+        let target = AtlasInputTarget.steer(.work(workId: id), title: projection.work(id)?.title ?? title, machine: nil)
+        do {
+            try composer(for: selection).stage(text, to: target, write: write)
+        } catch {
+            if case .image = drop, let saved = URL(string: text) { try? FileManager.default.removeItem(at: saved) }
+            throw error
+        }
+        notices.post(Notice("Staged in \(title) draft", action: .init("Open") { [weak self] in
+            self?.show(.page(selection), focus: .composer)
+        }))
+    }
+
     var selectedOpenWork: WorkId? {
         guard case .page(.work(let id)) = canvas, isOpen(id) else { return nil }
         return id
@@ -233,18 +379,20 @@ final class AtlasStore {
         return projection.openOwners[work] ?? pendingOpen[work]?.owners ?? []
     }
 
-    @discardableResult func open(_ id: WorkId) -> Task<Void, Never>? {
+    @discardableResult func open(_ id: WorkId) -> Task<Bool, Never>? {
         changeOpen(id, to: true)
     }
 
-    @discardableResult func close(_ id: WorkId) -> Task<Void, Never>? {
+    @discardableResult func close(_ id: WorkId) -> Task<Bool, Never>? {
         changeOpen(id, to: false)
     }
 
-    private func changeOpen(_ id: WorkId, to open: Bool) -> Task<Void, Never>? {
+    private func changeOpen(
+        _ id: WorkId, to open: Bool, reveal: Bool = true, failureAction: String? = nil
+    ) -> Task<Bool, Never>? {
         if let change = pendingOpen[id], change.phase != .answered { return nil }
         guard isOpen(id) != open else {
-            if open { show(.page(.work(id))) }
+            if open && reveal { show(.page(.work(id))) }
             return nil
         }
         let previousVisits = capturedVisits
@@ -252,7 +400,7 @@ final class AtlasStore {
         let change = OpenChange(owners: openOwners(for: id), open: open)
         pendingOpen[id] = change
         if open {
-            show(.page(.work(id)))
+            if reveal { show(.page(.work(id))) }
         } else if canvas == .page(.work(id)) {
             if let parent = openAncestor(of: id) { show(.page(.work(parent.id))) }
             else { show(.allWork) }
@@ -262,8 +410,9 @@ final class AtlasStore {
             do {
                 let execution = try await transport.setWorkOpen(id, open: open, requestID: change.requestID)
                 finishOpen(id, requestID: change.requestID, open: execution.watching)
+                return execution.watching == open
             } catch {
-                guard let pending = pendingOpen[id], pending.requestID == change.requestID else { return }
+                guard let pending = pendingOpen[id], pending.requestID == change.requestID else { return false }
                 if (error as? ServerError)?.mayHaveHappened == true {
                     if pending.owners.isEmpty { pendingOpen[id] = nil }
                     else { finishOpen(id, requestID: change.requestID, open: open) }
@@ -274,8 +423,12 @@ final class AtlasStore {
                         restore(previousVisits)
                     }
                 }
-                let action = open ? "Open" : "Close"
-                notices.post(Notice("\(action) · \(error.localizedDescription)"))
+                if let failureAction {
+                    reportTriageFailure(failureAction, work: id, detail: error.localizedDescription)
+                } else {
+                    notices.post(Notice("\(open ? "Open" : "Close") · \(error.localizedDescription)"))
+                }
+                return false
             }
         }
     }
@@ -405,7 +558,13 @@ final class AtlasStore {
 
     func attachment(for address: AtlasTreeProjection.SessionAddress) async throws -> AtlasTerminalAttachment? {
         guard projection.hasLiveSession(address) else { throw AtlasMachineUnavailable() }
-        return try await transport.attachment(for: address.id, on: address.machine)
+        do {
+            return try await transport.attachment(for: address.id, on: address.machine)
+        } catch where ServerLink.lostLink(error) || (error as? ServerError)?.code == .unavailable {
+            try await Task.sleep(for: .milliseconds(250))
+            guard projection.hasLiveSession(address) else { throw AtlasMachineUnavailable() }
+            return try await transport.attachment(for: address.id, on: address.machine)
+        }
     }
 
     func openViewer(_ viewer: AtlasTerminalViewer, for address: AtlasTreeProjection.SessionAddress) async throws {
@@ -474,9 +633,9 @@ final class AtlasStore {
 
     private func reconcileOpen(with next: AtlasTreeProjection) {
         guard !pendingOpen.isEmpty else { return }
-        // A fleet frame can repeat held peer bodies. Before an answer only a
-        // transition of this Work is evidence. Once answered, a new live
-        // report from its known owner replaces the answer regardless of value.
+        // A queued fleet frame can still carry the state before this write.
+        // Watch for the requested transition, or a fresh owner observation
+        // after the answer. A same-time change to other Work is neither.
         let fresh = Set(next.machines.compactMap { id, machine in
             machine.stateReach.isLive && (!isLive(id) || machine.state != machines[id]?.state) ? id : nil
         })
@@ -486,11 +645,16 @@ final class AtlasStore {
             let transitioned = !fresh.intersection(before.symmetricDifference(after)).isEmpty
             // A first Open can learn its owner when a held open report turns
             // live, even though the set of Machines reporting open is unchanged.
-            let ownerReported = !fresh.isDisjoint(with: change.owners.isEmpty ? after : change.owners)
+            let reportingOwners = fresh.intersection(change.owners.isEmpty ? after : change.owners)
+            let confirmed = change.open == !after.isEmpty &&
+                (transitioned || (change.owners.isEmpty && !reportingOwners.isEmpty))
+            let ownerRefreshed = reportingOwners.contains { id in
+                !isLive(id) || next.machines[id]?.state?.observedAt != machines[id]?.state?.observedAt
+            }
             switch change.phase {
-            case .sending where transitioned || (change.owners.isEmpty && ownerReported):
+            case .sending where confirmed:
                 pendingOpen[work]?.phase = .observed
-            case .answered where transitioned || ownerReported:
+            case .answered where confirmed || ownerRefreshed:
                 pendingOpen[work] = nil
             default: break
             }

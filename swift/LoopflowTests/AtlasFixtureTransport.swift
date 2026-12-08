@@ -19,7 +19,11 @@ actor AtlasFixtureTransport: AtlasTransport {
     private var stateReadings: [String: MachineReadingValue<MachineState>] = [:]
     private var feeds: [UUID: AsyncThrowingStream<Reading<[MachineReading<MachineState>]>, any Error>.Continuation] = [:]
     private var openWrite: (@Sendable (WorkId, Bool, String) async throws -> WorkExecution)?
+    private var triageWrite: (@Sendable (String, WorkId) throws -> Void)?
+    private(set) var triageWrites: [(action: String, work: WorkId)] = []
+    private let draftUpdates = AsyncStream.makeStream(of: (session: String, text: String).self)
     private var sessionFeeds: [String: [String: [UUID: AsyncThrowingStream<Session, any Error>.Continuation]]] = [:]
+    private var attachmentFailures: [ServerError] = []
     private var steers: [String: Steer] = [:]
     private var steerFeeds: [String: [UUID: AsyncThrowingStream<Steer, any Error>.Continuation]] = [:]
     private(set) var viewerLaunches: [(viewer: AtlasTerminalViewer, session: String, machine: String)] = []
@@ -181,6 +185,26 @@ actor AtlasFixtureTransport: AtlasTransport {
     func handleOpenWrites(_ write: @escaping @Sendable (WorkId, Bool, String) async throws -> WorkExecution) {
         openWrite = write
     }
+
+    func handleTriageWrites(_ write: @escaping @Sendable (String, WorkId) throws -> Void) {
+        triageWrite = write
+    }
+
+    func pauseWork(_ work: WorkId) throws { try recordTriage("pause", work) }
+    func completeWork(_ work: WorkId) throws { try recordTriage("complete", work) }
+    func reopenWork(_ work: WorkId) throws { try recordTriage("reopen", work) }
+
+    private func recordTriage(_ action: String, _ work: WorkId) throws {
+        try triageWrite?(action, work)
+        triageWrites.append((action, work))
+    }
+
+    func stageSessionDraft(session: String, work: WorkId, machine: String, seat: ContinuitySeat, text: String) throws {
+        guard let target = sessions[machine]?[session], target.workId == work else { throw FixtureError.missingWork }
+        draftUpdates.continuation.yield((session, text))
+    }
+
+    func observeDraftUpdates() -> AsyncStream<(session: String, text: String)> { draftUpdates.stream }
 
     func setWorkOpen(_ work: WorkId, open: Bool, requestID: String) async throws -> WorkExecution {
         callCount += 1
@@ -545,11 +569,14 @@ extension AtlasFixtureTransport {
 
     func attachment(for session: String, on machine: String) throws -> AtlasTerminalAttachment? {
         callCount += 1
+        if !attachmentFailures.isEmpty { throw attachmentFailures.removeFirst() }
         guard isAvailable(machine) else { throw FixtureError.offline }
         guard sessions[machine]?[session] != nil else { return nil }
         return AtlasTerminalAttachment(workingDirectory: FileManager.default.temporaryDirectory.path,
             executable: "/bin/sh", arguments: ["-c", "printf 'Atlas fixture terminal\\r\\n'; exec /bin/cat"])
     }
+
+    func failAttachments(_ failures: [ServerError]) { attachmentFailures = failures }
 
     func openViewer(_ viewer: AtlasTerminalViewer, session: String, on machine: String) throws {
         callCount += 1

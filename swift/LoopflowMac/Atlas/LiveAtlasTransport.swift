@@ -32,6 +32,22 @@ actor LiveAtlasTransport: AtlasTransport {
         try await write(.workOpen(directory: "/", work: work, watching: open), requestID: requestID).decode()
     }
 
+    func pauseWork(_ work: WorkId) async throws {
+        _ = try await write(.taskPause(directory: "/", issue: work.rawValue), requestID: UUID().uuidString)
+    }
+
+    func completeWork(_ work: WorkId) async throws {
+        _ = try await write(.taskComplete(directory: "/", issue: work.rawValue, children: nil), requestID: UUID().uuidString)
+    }
+
+    func reopenWork(_ work: WorkId) async throws {
+        _ = try await write(.taskReopen(directory: "/", issue: work.rawValue), requestID: UUID().uuidString)
+    }
+
+    func stageSessionDraft(session: String, work: WorkId, machine: String, seat: ContinuitySeat, text: String) async throws {
+        _ = try await operation(.sessionDraftSet(session: session, task: work.rawValue, seat: seat, text: text, machine: machine))
+    }
+
     func reply(_ request: CheckpointReplyRequest, work: WorkId, requestID: String) async throws -> CheckpointReplyResult {
         try await write(.checkpointReply(directory: "/", work: work, reply: request), requestID: requestID).decode()
     }
@@ -146,10 +162,16 @@ actor LiveAtlasTransport: AtlasTransport {
             let updates: AsyncThrowingStream<Reading<[MachineReading<MachineState>]>, any Error> = self.readings(.machinesState())
             var last: Session?
             for try await reading in updates where reading.current != nil {
-                let session = try await self.operation(.sessionGet(session: id, machine: machine)).decode(Session?.self)
-                guard let session else { return }
-                if session != last { continuation.yield(session) }
-                last = session
+                do {
+                    let session = try await self.operation(.sessionGet(session: id, machine: machine)).decode(Session?.self)
+                    guard let session else { return }
+                    if session != last { continuation.yield(session) }
+                    last = session
+                } catch where ServerLink.lostLink(error) {
+                    // Keep the Page mounted while the Machine feed reconnects.
+                    // Its next live frame supplies the next read.
+                    continue
+                }
             }
         }
     }

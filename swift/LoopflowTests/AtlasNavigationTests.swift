@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import UniformTypeIdentifiers
 import WebKit
 import Testing
 
@@ -296,6 +297,180 @@ struct AtlasNavigationTests {
             await fixture.disconnect(studio)
             try await awaitAtlasChange { store.projection.attentionOrder == [reply] }
         }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func sidebarBatchCloseAndUndoYieldToTextTerminalAndWebFocus() async throws {
+        bootstrapLoopflowApp()
+        let fixture = try AtlasFixtureTransport()
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try seedAtlasCache(await fixture.snapshot(), in: directory)
+        let store = AtlasStore(transport: fixture, directory: directory)
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 300, height: 200),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let monitor = AtlasKeyMonitor.Coordinator(store: store)
+        let undo = try event(.keyDown, flags: .command, text: "z", code: 6)
+        #expect(!monitor.handle(undo, in: window))
+
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask { await store.observe() }
+            defer { group.cancelAll() }
+            try await awaitAtlasChange { store.localMachineId != nil && store.machines.values.allSatisfy { $0.stateReach.isLive } }
+            let works = try [4, 5, 6].map { index in
+                try #require(store.projection.entries(.all).first { $0.work.shortName == "fixture-\(index)" }?.id)
+            }
+            for work in works { try #require(await store.open(work)?.value == true) }
+            let ordered = store.sidebarEntries.map(\.id)
+            store.selectSidebarWork(works[0], ordered: ordered, extending: false, toggling: false)
+            store.selectSidebarWork(works[2], ordered: ordered, extending: true, toggling: false)
+            #expect(Set(store.sidebarSelection) == Set(works))
+            store.selectSidebarWork(works[1], ordered: ordered, extending: false, toggling: true)
+            #expect(Set(store.sidebarSelection) == [works[0], works[2]])
+            await store.triage(.close)
+            #expect(store.openWork.intersection(works) == [works[1]])
+            #expect(store.sidebarSelection.isEmpty)
+            #expect(store.canUndoTriage)
+
+            let web = NonStealingWKWebView(frame: .zero, configuration: WKWebViewConfiguration())
+            web.allowsProgrammaticFocus = true
+            for responder in [NSTextView(), GhosttyMetalView(terminal: .session("fixture", machineId: "local")), web] as [NSView] {
+                window.contentView?.addSubview(responder)
+                #expect(window.makeFirstResponder(responder))
+                #expect(!monitor.handle(undo, in: window))
+                responder.removeFromSuperview()
+            }
+            #expect(window.makeFirstResponder(nil))
+            let canvas = store.canvas
+            #expect(monitor.handle(undo, in: window))
+            try await awaitAtlasChange { !store.triaging && Set(works).isSubset(of: store.openWork) }
+            #expect(store.canvas == canvas)
+            #expect(!monitor.handle(undo, in: window))
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func batchLifecycleKeepsOnlySuccessfulCompletionsForUndo() async throws {
+        let fixture = try AtlasFixtureTransport()
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = AtlasStore(transport: fixture, directory: directory)
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask { await store.observe() }
+            defer { group.cancelAll() }
+            try await awaitAtlasChange { store.localMachineId != nil && store.projection.entries(.all).count == 250 }
+            let first = try #require(store.projection.entries(.all).first { $0.work.shortName == "fixture-4" }?.id)
+            let second = try #require(store.projection.entries(.all).first { $0.work.shortName == "fixture-5" }?.id)
+            for work in [first, second] { try #require(await store.open(work)?.value == true) }
+            let ordered = store.sidebarEntries.map(\.id)
+            @MainActor func selectBoth() {
+                store.clearSidebarSelection()
+                for work in [first, second] {
+                    store.selectSidebarWork(work, ordered: ordered, extending: false, toggling: true)
+                }
+            }
+            selectBoth()
+            await store.triage(.pause)
+            #expect(Set(await fixture.triageWrites.map(\.work)) == [first, second])
+            #expect(!store.canUndoTriage)
+            await fixture.handleTriageWrites { action, work in
+                if action == "complete" && work == second { throw RegistryQueryError("There are open children.") }
+            }
+            selectBoth()
+            await store.triage(.complete)
+            #expect(store.sidebarSelection == [second])
+            #expect(store.notices.current?.text == "Complete fixture-5 · There are open children.")
+            await store.undoTriage()
+            #expect(await fixture.triageWrites.filter { $0.action == "reopen" }.map(\.work) == [first])
+            #expect(!store.canUndoTriage)
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func sidebarDropsStayOnTheirWorkAndSyncToTheLiveSeat() async throws {
+        let fixture = try AtlasFixtureTransport()
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = AtlasStore(transport: fixture, directory: directory)
+        var saves = await fixture.observeDraftUpdates().makeAsyncIterator()
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask { await store.observe() }
+            defer { group.cancelAll() }
+            let live = AtlasTreeProjection.SessionAddress(machine: "home_00000000000000000000000000000001", id: "session_atlas_fixture")
+            try await awaitAtlasChange { store.projection.hasLiveSession(live) }
+            let work = try #require(store.projection.work(for: live))
+            let local = try #require(store.projection.entries(.all).first { $0.work.shortName == "fixture-5" }?.id)
+            let link = try #require(URL(string: "https://example.com/design"))
+            let file = directory.appending(path: "Screen capture.png")
+            let text = "Take a look at this"
+            let snippet = try #require(AtlasDrop.load(NSItemProvider(object: text as NSString)))
+            try await store.stageDrop(try await snippet.value, onto: work)
+            #expect(store.canvas == .allWork)
+            #expect(store.notices.current?.text == "Staged in fixture-4 draft")
+            let open = try #require(store.notices.current?.action)
+            #expect(open.title == "Open")
+            open.perform()
+            #expect(store.canvas == .page(.work(work)))
+            #expect(store.restoringVisit.focus == .composer)
+            let save = try #require(await saves.next(isolation: MainActor.shared))
+            #expect(save.session == live.id && save.text == text)
+
+            try await store.stageDrop(.url(link), onto: local)
+            try await store.stageDrop(.url(file), onto: local)
+            let draft = store.composer(for: .work(local))
+            #expect(draft.draft == "\(link.absoluteString)\n\n\(file.absoluteString)")
+            let invalid = try #require(URL(string: "javascript:alert(1)"))
+            await #expect(throws: AtlasDrop.Failure.unsupportedURL) { try await store.stageDrop(.url(invalid), onto: local) }
+            await #expect(throws: AtlasDrop.Failure.tooLarge) {
+                try await store.stageDrop(.text(String(repeating: "é", count: 16_385)), onto: local)
+            }
+            let png = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"))
+            let provider = NSItemProvider()
+            provider.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { reply in
+                reply(png, nil)
+                return nil
+            }
+            let image = try #require(AtlasDrop.load(provider))
+            try await store.stageDrop(try await image.value, onto: local)
+            let savedImage = try #require(draft.draft.components(separatedBy: "\n\n").last.flatMap(URL.init(string:)))
+            #expect(savedImage.isFileURL)
+            #expect(try Data(contentsOf: savedImage) == png)
+
+            store.composer(for: .work(work)).clear()
+            let cleared = try #require(await saves.next(isolation: MainActor.shared))
+            #expect(cleared.session == live.id && cleared.text.isEmpty)
+
+            let waitingWork = try #require(store.projection.attentionOrder.first)
+            let waiting = try #require(store.projection.checkpoint(for: waitingWork))
+            let reply = AtlasInputTarget.checkpoint(work: waitingWork, machine: waiting.machine, stop: waiting.value)
+            let answering = store.composer(for: .work(waitingWork))
+            answering.edit("An unsent answer", to: reply)
+            try await store.stageDrop(.text("Steer with this"), onto: waitingWork)
+            #expect(answering.draft == "Steer with this")
+            #expect(answering.draftTarget != reply)
+            answering.clear()
+            #expect(answering.draft == "An unsent answer")
+            #expect(answering.draftTarget == reply)
+        }
+    }
+
+    @Test func missingCheckoutIsPreparedOnceForRepeatedMounts() async throws {
+        let navigation = WorkNavigation()
+        let identity = WorkspaceIdentity(machineId: "test-machine", worktree: "/tmp/checkout")
+        let inFlight = try #require(navigation.prepareMissingCheckout("work", title: "Fixture") { identity })
+        #expect(navigation.prepareMissingCheckout("work", title: "Fixture") {
+            Issue.record("A second mount started a duplicate checkout")
+            return identity
+        } == nil)
+        await inFlight.value
+        #expect(navigation.preparedTaskWorktrees["work"] == identity)
+        #expect(navigation.prepareMissingCheckout("work", title: "Fixture") {
+            Issue.record("An already prepared checkout was prepared again")
+            return identity
+        } == nil)
+        #expect(navigation.notices.current == nil)
     }
 
     private func event(_ type: NSEvent.EventType, flags: NSEvent.ModifierFlags, text: String, code: UInt16) throws -> NSEvent {

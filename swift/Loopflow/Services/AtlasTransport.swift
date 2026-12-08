@@ -4,6 +4,10 @@ public protocol AtlasTransport: Sendable {
     func observeFleet() async -> AsyncThrowingStream<Reading<[MachineReading<MachineState>]>, any Error>
     func localMachine() async throws -> String
     func setWorkOpen(_ work: WorkId, open: Bool, requestID: String) async throws -> WorkExecution
+    func pauseWork(_ work: WorkId) async throws
+    func completeWork(_ work: WorkId) async throws
+    func reopenWork(_ work: WorkId) async throws
+    func stageSessionDraft(session: String, work: WorkId, machine: String, seat: ContinuitySeat, text: String) async throws
     func workDetail(_ work: WorkId) async throws -> WorkDetail
     /// Agent declarations and explanations for Skills available at this Work scope.
     func routing(for work: WorkId) async throws -> [ConfigExplain]

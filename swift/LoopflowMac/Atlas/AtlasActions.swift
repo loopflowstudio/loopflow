@@ -78,8 +78,12 @@ struct AtlasAction: Identifiable {
     static let needsMe = Self(id: "needs-me", title: "Next Work That Needs Me", keys: [.init(.character("u"), [.command, .shift])],
                               enabled: { !$0.projection.attention.isEmpty }) { $0.jumpToAttention() }
     static let close = Self(id: "close", title: "Close Work", keys: [.init(.character("w"), .command)],
-                            enabled: { store in store.selectedOpenWork.map { store.canSetOpen($0) } == true }) {
+                            enabled: { store in !store.triaging && store.selectedOpenWork.map { store.canSetOpen($0) } == true }) {
         if let work = $0.selectedOpenWork { $0.close(work) }
+    }
+    static let undo = Self(id: "undo-triage", title: "Undo Sidebar Triage", keys: [.init(.character("z"), .command)],
+                           enabled: { $0.canUndoTriage }) { store in
+        Task { await store.undoTriage() }
     }
     static let numbered = (1...9).map { number in
         Self(id: "goto-\(number)", title: "Sidebar Target \(number)", keys: [.init(.character(Character(String(number))), .command)],
@@ -89,7 +93,7 @@ struct AtlasAction: Identifiable {
     }
 
     static let go = [search, allWork, sidebar, back, forward, recent, reverse, needsMe]
-    static let all = go + [close] + numbered
+    static let all = go + [close, undo] + numbered
 
     func perform(_ store: AtlasStore) -> Bool {
         guard enabled(store) else { return false }
@@ -180,6 +184,8 @@ struct AtlasKeyMonitor: NSViewRepresentable {
             }
             if let action {
                 if action.id == AtlasAction.allWork.id, Self.acceptsTyping(responder) { return false }
+                if action.id == AtlasAction.undo.id,
+                   window.attachedSheet != nil || store.switcher.mode != nil || Self.acceptsTyping(responder) { return false }
                 if action.perform(store) { return true }
             }
             return store.switcher.mode != nil

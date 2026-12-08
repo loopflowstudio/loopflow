@@ -6,7 +6,7 @@ struct KeyboardShortcutsView: View {
     var body: some View {
         Form {
             Section("Atlas") {
-                ForEach(AtlasAction.go + [AtlasAction.close]) { action in
+                ForEach(AtlasAction.go + [AtlasAction.close, AtlasAction.undo]) { action in
                     LabeledContent(action.title, value: action.hint)
                 }
                 if let first = AtlasAction.numbered.first, let last = AtlasAction.numbered.last {

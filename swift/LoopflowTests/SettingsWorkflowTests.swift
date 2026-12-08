@@ -443,19 +443,20 @@ struct SettingsWorkflowTests {
     @Test func shortcutsShowTheTaskFileCommandsAndBoundDesktopActions() throws {
         let reference = try KeyboardShortcutsView().inspect()
         let text = try reference.findAll(ViewType.Text.self).map { try $0.string() }
-        for label in ["Navigation", "App", "Task Files"] {
+        for label in ["Atlas", "Repository Navigation", "App", "Task Files"] {
             #expect(text.contains(label))
         }
         let rows = try reference.findAll(ViewType.LabeledContent.self).map {
             try ($0.labelView().text().string(), $0.text(0).string())
         }
-        let shortcuts = Dictionary(uniqueKeysWithValues: rows)
-        #expect(shortcuts["Save Task file"] == "⌘S")
-        #expect(shortcuts["Settings"] == "⌘,")
+        let shortcuts = Dictionary(grouping: rows, by: \.0).mapValues { $0.map(\.1) }
+        #expect(shortcuts["Save Task file"] == ["⌘S"])
+        #expect(shortcuts["Settings"] == ["⌘,"])
+        #expect(shortcuts[AtlasAction.undo.title] == [AtlasAction.undo.hint])
         for action in DesktopAction.all where !action.keys.isEmpty {
-            let value = try #require(shortcuts[action.title])
-            #expect(value.contains(action.keys[0].display))
-            #expect(value.contains(action.keys[action.keys.count - 1].display))
+            #expect(shortcuts[action.title]?.contains {
+                $0.contains(action.keys[0].display) && $0.contains(action.keys[action.keys.count - 1].display)
+            } == true)
         }
     }
 }

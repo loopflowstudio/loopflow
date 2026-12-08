@@ -1,3 +1,4 @@
+import AppKit
 import Loopflow
 import SwiftUI
 
@@ -7,6 +8,8 @@ struct AtlasSidebarView: View {
 
     var body: some View {
         @Bindable var store = store
+        let entries = store.sidebarEntries
+        let selection = entries.map(\.id).filter(store.isSelectedForTriage)
         VStack(alignment: .leading, spacing: 0) {
             nav(AtlasAction.search.title, icon: "magnifyingglass", hint: AtlasAction.search.hint) {
                 _ = AtlasAction.search.perform(store)
@@ -65,10 +68,29 @@ struct AtlasSidebarView: View {
 
             ScrollView {
                 LazyVStack(spacing: 0) {
-                    ForEach(store.sidebarEntries) { entry in
-                        AtlasSidebarRow(store: store, entry: entry)
+                    ForEach(entries) { entry in
+                        AtlasSidebarRow(store: store, entry: entry) {
+                            let modifiers = NSApp.currentEvent?.modifierFlags ?? []
+                            store.selectSidebarWork(entry.id, ordered: entries.map(\.id), extending: modifiers.contains(.shift),
+                                                    toggling: modifiers.contains(.command))
+                        }
                     }
                 }
+            }
+            if !selection.isEmpty || store.triaging {
+                Rectangle().fill(palette.stageEdge).frame(height: Mark.hairline)
+                HStack(spacing: Spacing.sm) {
+                    ForEach(AtlasTriageAction.allCases, id: \.self) { action in
+                        Button(action.rawValue) { Task { await store.triage(action) } }
+                            .disabled(!store.canTriage(action, selection: selection))
+                    }
+                    Spacer(minLength: 0)
+                    Button("Clear") { store.clearSidebarSelection() }.disabled(store.triaging)
+                }
+                .font(Typography.meta)
+                .buttonStyle(.borderless)
+                .padding(Spacing.sm)
+                .accessibilityLabel("Batch triage, \(selection.count) selected")
             }
         }
         .padding(.top, Spacing.sm)
@@ -103,19 +125,22 @@ struct AtlasSidebarView: View {
 private struct AtlasSidebarRow: View {
     let store: AtlasStore
     let entry: AtlasTreeProjection.SidebarEntry
+    let select: () -> Void
     @Environment(\.palette) private var palette
     @Environment(\.interfaceDensity) private var density
     @State private var hover = HoverFlag()
+    @State private var dropTargeted = false
 
     private var parent: Work? { store.openAncestor(of: entry.id) }
     private var selected: Bool { store.canvas == .page(.work(entry.id)) }
+    private var marked: Bool { store.isSelectedForTriage(entry.id) }
     private var leadingInset: CGFloat { Spacing.xs + CGFloat(min(entry.depth, 5)) * Spacing.xs }
 
     var body: some View {
         HStack(spacing: Spacing.xs) {
             disclosure
             status.frame(width: Spacing.sm)
-            Button { store.show(.page(.work(entry.id))) } label: {
+            Button(action: select) {
                 HStack(spacing: Spacing.xs) {
                     VStack(alignment: .leading, spacing: Spacing.xxs) {
                         Text(entry.work.shortName ?? entry.work.title).font(Typography.textStrong)
@@ -142,36 +167,61 @@ private struct AtlasSidebarRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityAddTraits(selected ? .isSelected : [])
+            .accessibilityAddTraits(selected || marked ? .isSelected : [])
             .help(entry.work.title)
-            HoverRevealed(flag: hover) {
-                if store.isOpen(entry.id) {
+            if marked {
+                Image(systemName: "checkmark").font(Typography.meta)
+                    .frame(width: HitTarget.minimum, height: HitTarget.minimum)
+                    .accessibilityHidden(true)
+            } else if store.isOpen(entry.id) {
+                HoverRevealed(flag: hover) {
                     Button { store.close(entry.id) } label: {
                         Image(systemName: "xmark").font(Typography.meta)
                             .frame(width: HitTarget.minimum, height: HitTarget.minimum)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .disabled(!store.canSetOpen(entry.id))
+                    .disabled(store.triaging || !store.canSetOpen(entry.id))
                     .accessibilityLabel(parent == nil ? "Close \(entry.work.title)" : "Hand back \(entry.work.title)")
                     .help(parent == nil ? "Close" : "Hand back to \(parent?.title ?? "")")
-                } else {
-                    Color.clear.frame(width: HitTarget.minimum, height: 0)
                 }
+            } else {
+                Color.clear.frame(width: HitTarget.minimum, height: 0)
             }
         }
         .padding(.leading, leadingInset)
         .padding(.trailing, Spacing.xs)
         .background {
-            if selected || entry.hidesActive { palette.selectionFill }
+            if selected || marked || dropTargeted || entry.hidesActive { palette.selectionFill }
             else { HoverRevealed(flag: hover) { palette.hoverFill } }
         }
         .overlay(alignment: .leading) {
-            if selected || entry.hidesActive {
-                Rectangle().fill(palette.selectionEdge.opacity(selected ? 1 : 0.45))
+            if selected || marked || dropTargeted || entry.hidesActive {
+                Rectangle().fill(palette.selectionEdge.opacity(selected || marked || dropTargeted ? 1 : 0.45))
                     .frame(width: Mark.spine)
                     .accessibilityHidden(true)
             }
+        }
+        .contentShape(Rectangle())
+        .onDrop(of: AtlasDrop.types, isTargeted: $dropTargeted) { providers in
+            let drops = providers.compactMap(AtlasDrop.load)
+            guard !drops.isEmpty else { return false }
+            Task {
+                var failure: (any Error)?
+                var confirmation: Notice?
+                for drop in drops {
+                    do {
+                        try await store.stageDrop(try await drop.value, onto: entry.id)
+                        confirmation = store.notices.event
+                    }
+                    catch { failure = error }
+                }
+                if let failure {
+                    let text = [confirmation?.text, failure.localizedDescription].compactMap { $0 }.joined(separator: " · ")
+                    store.notices.post(Notice(text, action: confirmation?.action))
+                }
+            }
+            return true
         }
         .hoverSource(hover)
     }

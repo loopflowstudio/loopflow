@@ -315,8 +315,13 @@ struct AtlasDesktopTests {
             _ = try options.find(text: "Sized by desktop-view-8 · 1 view")
             _ = try options.find(text: "Page + Terminal")
             #expect(throws: (any Error).self) { try strip.inspect().find(text: "Available") }
+            let transient = ServerError(code: "unavailable", message: "Attachment is temporarily unavailable", data: .null)
+            await fixture.failAttachments([transient])
             let attachment = try #require(try await store.attachment(for: address))
             #expect(attachment.argv.first == "/bin/sh")
+            #expect(store.notices.current == nil)
+            await fixture.failAttachments([transient, transient])
+            await #expect(throws: transient) { _ = try await store.attachment(for: address) }
 
             try await store.openViewer(.ghostty, for: address)
             try await store.openViewer(.rex, for: address)

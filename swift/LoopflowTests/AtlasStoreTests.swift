@@ -120,12 +120,17 @@ struct AtlasStoreTests {
             let closed = try #require(initial.works.first)
             await fixture.handleOpenWrites { _, _, _ in closed }
             let closing = try #require(store.close(work))
-            await closing.value
+            #expect(await closing.value)
             #expect(!store.openWork.contains(work))
             let peerState = try #require(seed.machines[peer]?.state)
             let newerPeer = try state(peerState, open: false, at: UnixSeconds(rawValue: peerState.observedAt.rawValue + 1))
             await fixture.publishState(.live(value: newerPeer), to: peer)
             try await awaitAtlasChange { store.machines[peer]?.state == newerPeer }
+            #expect(!store.openWork.contains(work))
+
+            let queued = try state(opened, open: true, at: opened.observedAt, sentence: "Another fleet field changed.")
+            await fixture.publishState(.live(value: queued), to: owner)
+            try await awaitAtlasChange { store.machines[owner]?.state == queued }
             #expect(!store.openWork.contains(work))
 
             // The owner reports Open again before this client ever reads Closed.
@@ -164,7 +169,7 @@ struct AtlasStoreTests {
             #expect(store.canvas.selection == nil)
 
             if navigateToReady { store.show(.ready) }
-            await closing.value
+            #expect(!(await closing.value))
 
             #expect(store.openWork.contains(work))
             #expect(store.canvas == (navigateToReady ? .ready : page))
@@ -195,7 +200,7 @@ struct AtlasStoreTests {
         let opening = try #require(store.open(work))
         #expect(store.openWork.contains(work))
         #expect(store.canvas == .page(.work(work)))
-        await opening.value
+        #expect(!(await opening.value))
 
         #expect(!store.openWork.contains(work))
         #expect(store.canvas == (code == .outcomeUnknown ? .page(.work(work)) : .ready))
@@ -229,7 +234,7 @@ struct AtlasStoreTests {
             store.show(.page(.work(work)))
             let closing = try #require(store.close(work))
             #expect(!store.openWork.contains(work))
-            await closing.value
+            #expect(!(await closing.value))
             #expect(!store.openWork.contains(work))
             #expect(store.canvas == .allWork)
             #expect(store.notices.current?.text == "Close · Owner did not confirm Close. It may have happened; refresh before retrying.")
@@ -276,7 +281,7 @@ struct AtlasStoreTests {
             #expect(store.openWork.contains(work))
             try await awaitAtlasChange { store.machines[owner]?.state == opened }
             acknowledge.yield(try #require(opened.works.first))
-            await opening.value
+            #expect(await opening.value)
             let closed = try state(opened, open: false, at: opened.observedAt)
             await fixture.publishState(.live(value: closed), to: owner)
             try await awaitAtlasChange { store.machines[owner]?.state == closed }
@@ -305,7 +310,7 @@ struct AtlasStoreTests {
             defer { group.cancelAll() }
             try await awaitAtlasChange { store.isLive(owner) }
             let opening = try #require(store.open(work))
-            await opening.value
+            #expect(await opening.value)
             #expect(store.openWork.contains(work))
 
             await fixture.publishState(.cached(at: opened.observedAt, value: opened), to: owner)
@@ -319,11 +324,12 @@ struct AtlasStoreTests {
         }
     }
 
-    private func state(_ state: MachineState, open: Bool, at: UnixSeconds) throws -> MachineState {
+    private func state(_ state: MachineState, open: Bool, at: UnixSeconds, sentence: String? = nil) throws -> MachineState {
         let data = try JSONEncoder().encode(state)
         var fields = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
         var works = try #require(fields["works"] as? [[String: Any]])
         works[0]["watching"] = open
+        if let sentence { works[0]["sentence"] = sentence }
         fields["works"] = works
         fields["observed_at"] = at.rawValue
         return try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: fields))
@@ -381,7 +387,11 @@ struct AtlasStoreTests {
         let store = AtlasStore(transport: fixture, directory: directory)
         #expect(await fixture.callCount == 0)
         #expect(store.projection.entries(.all).isEmpty)
-        #expect(store.preferences == DesktopPreferences())
+        #expect(store.canvas == .allWork)
+        #expect(!store.canStep(.back) && !store.canStep(.forward))
+        #expect(!store.preferences.sidebarCollapsed)
+        #expect(store.preferences.sidebarFilter == .init())
+        #expect(store.preferences.collapsedWork.isEmpty)
         #expect(!FileManager.default.fileExists(atPath: cache.url.path))
         #expect(!FileManager.default.fileExists(atPath: preferences.url.path))
     }

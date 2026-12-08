@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::transcript;
-use crate::{command_program, Harness, HarnessKind, OpenCode};
+use crate::{command_program, Harness, HarnessKind, ModelSwitchCapability, OpenCode};
 use anyhow::Result;
 
 fn is_supported_model_variant(variant: &str) -> bool {
@@ -25,6 +25,9 @@ fn is_supported_model_variant(variant: &str) -> bool {
 impl Harness for OpenCode {
     fn kind(&self) -> HarnessKind {
         HarnessKind::OpenCode
+    }
+    fn model_switch_capability(&self) -> ModelSwitchCapability {
+        ModelSwitchCapability::LiveModelSwitch
     }
     fn recognizes_driver(&self, command: &str) -> bool {
         command_program(command, "opencode") && command.split_whitespace().any(|arg| arg == "run")

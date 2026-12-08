@@ -1,5 +1,6 @@
 //! Target client DTOs. A type may change until its first producer serves it.
 
+mod harness_models;
 mod machine_state;
 mod ready;
 mod run;
@@ -11,6 +12,7 @@ mod usage;
 mod work;
 mod workspace;
 
+pub use harness_models::ModelSwitchCapability;
 pub use machine_state::{MachineState, WorkState};
 pub use ready::{ReadyItem, ReadyItemKind, ReadyList};
 pub use run::{

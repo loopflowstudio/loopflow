@@ -1,5 +1,5 @@
 import { mkdtempSync as makeWakeDirectory, rmSync as removeWakeDirectory, statSync as markerStamp } from "node:fs";
-import { createConnection as connectMachineServer, createServer as listenForWake } from "node:net";
+import { createConnection as connectMachineServer, createServer as listenForControl } from "node:net";
 
 // Every launch reads its own news: its unread steers and what changed on its
 // Tasks. It compares the markers a steer for it touches against its last
@@ -127,7 +127,7 @@ function machineServer(delivery, log, wake = null) {
 function wakeSocket(start, log, post) {
   try {
     const directory = makeWakeDirectory("/tmp/lf-wake-");
-    const listener = listenForWake({ allowHalfOpen: true }, (socket) => {
+    const listener = listenForControl({ allowHalfOpen: true }, (socket) => {
       let wire = "";
       socket.setEncoding("utf8");
       socket.on("error", () => {});
@@ -158,4 +158,37 @@ function wakeSocket(start, log, post) {
     log(`idle wake socket: ${error.message}`);
     return null;
   }
+}
+
+// Older wake listeners take any JSON line as a steer. Model changes use a
+// separate socket in the same private directory and never start a turn.
+function modelSocket(wake, switchModel, log) {
+  if (!wake) return;
+  const listener = listenForControl({ allowHalfOpen: true }, (socket) => {
+    let wire = "";
+    socket.setEncoding("utf8");
+    socket.setTimeout(5000, () => socket.destroy());
+    socket.on("error", () => {});
+    socket.on("data", (chunk) => {
+      wire += chunk;
+      if (wire.length > 4096) socket.destroy();
+    });
+    socket.on("end", async () => {
+      try {
+        const { thread, model } = JSON.parse(wire);
+        const at = typeof model === "string" ? model.indexOf("/") : -1;
+        if (typeof thread !== "string" || at < 1 || at === model.length - 1) {
+          throw new Error("Expected a thread and provider/model");
+        }
+        await switchModel(thread, model.slice(0, at), model.slice(at + 1));
+        socket.end("switched\n");
+      } catch (error) {
+        const message = String(error?.message ?? error).split("\n")[0].slice(0, 512);
+        socket.end(`error:${message || "The provider could not change models"}\n`);
+      }
+    });
+  });
+  listener.on("error", (error) => log(`model socket: ${error.message}`));
+  listener.listen(`${wake.slice(0, -1)}m`);
+  listener.unref();
 }

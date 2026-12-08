@@ -24,6 +24,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
+pub use loopflow_model::contract::ModelSwitchCapability;
 use serde_json::Value;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -106,6 +107,9 @@ fn command_program(command: &str, program: &str) -> bool {
 /// where it keeps transcripts and for how long, its model names and sign-in.
 pub trait Harness: Sync + std::fmt::Debug {
     fn kind(&self) -> HarnessKind;
+    fn model_switch_capability(&self) -> ModelSwitchCapability {
+        ModelSwitchCapability::RestartRequired
+    }
     /// Whether `command` is this client serving a headless conversation.
     fn recognizes_driver(&self, command: &str) -> bool;
     /// Markers a new conversation must clear from a parent provider's shell.
@@ -172,7 +176,24 @@ fn home_from_env(variable: &str, default: &str) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
-    use super::HarnessKind;
+    use super::{HarnessKind, ModelSwitchCapability};
+
+    #[test]
+    fn model_switch_capability_matches_each_native_client() {
+        for kind in HarnessKind::ALL {
+            let expected = match kind {
+                HarnessKind::OpenCode | HarnessKind::Pi => ModelSwitchCapability::LiveModelSwitch,
+                HarnessKind::Claude | HarnessKind::Codex | HarnessKind::Antigravity => {
+                    ModelSwitchCapability::RestartRequired
+                }
+            };
+            assert_eq!(
+                kind.harness().model_switch_capability(),
+                expected,
+                "{kind:?}"
+            );
+        }
+    }
 
     #[test]
     fn parsing_normalizes_case_and_whitespace() {

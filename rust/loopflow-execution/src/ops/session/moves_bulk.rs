@@ -5,7 +5,7 @@
 use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
 
-use super::{is_running, list, new_thread, SessionRecord};
+use super::{is_running, list, new_thread, switch, SessionRecord};
 use crate::session::SessionFilter;
 use crate::store::SharedStore;
 use loopflow_model::id::LfSessionId;
@@ -15,10 +15,7 @@ pub fn parse_target(agent: Option<&str>) -> Result<String> {
     let Some(agent) = agent else {
         bail!("a Session switch needs a target: -a harness[:model]");
     };
-    if crate::config::Agent::parse(agent).is_err() {
-        bail!("unknown agent {agent}: name harness[:model], such as claude:opus or codex");
-    }
-    Ok(agent.to_owned())
+    Ok(switch::parse_agent(agent)?.to_string())
 }
 
 #[derive(Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -128,6 +125,32 @@ async fn move_agent(
     agent: &str,
     report: &mut MoveReport,
 ) {
+    let id = session.id.clone();
+    let sqlite = store.sqlite.clone();
+    let live = async {
+        let target = switch::parse_agent(agent)?;
+        crate::journal::request::spawn_blocking(move || {
+            let _launch = super::lock_session_process(&id)?;
+            switch::switch_live(&sqlite, &id, &target)
+        })
+        .await?
+    }
+    .await;
+    match live {
+        Ok(Some(switch::LiveSwitch::Switched)) => {
+            report.moved(session, "switched live, same process".to_owned());
+            return;
+        }
+        Ok(Some(switch::LiveSwitch::AlreadyActive)) => {
+            report.skip(session, format!("already on {agent}"));
+            return;
+        }
+        Err(error) => {
+            report.skip(session, format!("{error:#}"));
+            return;
+        }
+        Ok(None) => {}
+    }
     let busy = session.availability.is_none() && is_running(session.state);
     if busy {
         match store.sqlite.record_session_move(session.id.as_str(), agent) {

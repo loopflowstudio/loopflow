@@ -31,6 +31,7 @@ pub mod primary;
 pub use primary::ensure_scope_worktree;
 pub mod provider_conversation;
 mod setup;
+mod switch;
 
 /// Launch exclusion is process state beside the Machine, not a Session record.
 const LAUNCH_LOCK_DIRECTORY: &str = "human-sessions";

@@ -23,6 +23,7 @@ actor AtlasFixtureTransport: AtlasTransport {
     private(set) var triageWrites: [(action: String, work: WorkId)] = []
     private let draftUpdates = AsyncStream.makeStream(of: (session: String, text: String).self)
     private var sessionFeeds: [String: [String: [UUID: AsyncThrowingStream<Session, any Error>.Continuation]]] = [:]
+    private(set) var attachmentCalls = 0
     private var attachmentFailures: [ServerError] = []
     private var steers: [String: Steer] = [:]
     private var steerFeeds: [String: [UUID: AsyncThrowingStream<Steer, any Error>.Continuation]] = [:]
@@ -568,6 +569,7 @@ extension AtlasFixtureTransport {
     }
 
     func attachment(for session: String, on machine: String) throws -> AtlasTerminalAttachment? {
+        attachmentCalls += 1
         callCount += 1
         if !attachmentFailures.isEmpty { throw attachmentFailures.removeFirst() }
         guard isAvailable(machine) else { throw FixtureError.offline }

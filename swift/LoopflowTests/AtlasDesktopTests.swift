@@ -313,7 +313,7 @@ struct AtlasDesktopTests {
                 machine: nil, layout: .constant(.both), open: { _ in })
             let options = try strip.inspect().find(ViewType.Menu.self)
             _ = try options.find(text: "Sized by desktop-view-8 · 1 view")
-            _ = try options.find(text: "Page + Terminal")
+            _ = try options.find(text: "Page + Session")
             #expect(throws: (any Error).self) { try strip.inspect().find(text: "Available") }
             let transient = ServerError(code: "unavailable", message: "Attachment is temporarily unavailable", data: .null)
             await fixture.failAttachments([transient])
@@ -337,6 +337,47 @@ struct AtlasDesktopTests {
             #expect(store.projection.liveSessions(for: .work(work)).count == 1)
             #expect(store.projection.liveSessions(for: workspaceSelection).isEmpty)
             await #expect(throws: (any Error).self) { try await store.openViewer(.herdr, for: address) }
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func chatModeLeavesTheTerminalUnattachedAndRetainsItAcrossToggles() async throws {
+        try await withLiveFixture { store, fixture in
+            let work = try #require(store.projection.ready.keys.first)
+            let address = try #require(store.projection.chatSessions(for: .work(work)).first {
+                store.machineName($0.machine) == "Laptop"
+            })
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let transcripts = SessionTranscriptRegistry(directory: directory)
+            let deck = AtlasTerminalDeckStore(transcripts: transcripts)
+            _ = deck.workspace(for: .work(work), title: "Review", sessions: [address])
+            let key = deck.transcriptKey(for: address, in: store.projection)
+            let transcript = await transcripts.open(key, directory: "/", query: deck.query)
+            var readings = await store.observeSession(address).makeAsyncIterator()
+            let reading = try #require(try await readings.next())
+            let initial = try #require(deck.presentation(for: address, reading: reading, in: store.projection))
+
+            #expect(initial.canOpenTerminal)
+            #expect(initial.hasEditableChatComposer)
+            #expect(!initial.showsTerminal)
+            let calls = await fixture.attachmentCalls
+            #expect(try await deck.attachment(for: address, from: store) == nil)
+            #expect(await fixture.attachmentCalls == calls)
+
+            deck.setMode(.tui, for: address, model: transcript.model)
+            let terminal = try #require(deck.presentation(for: address, reading: reading, in: store.projection))
+            #expect(terminal.showsTerminal)
+            #expect(!terminal.hasEditableChatComposer)
+            let attachment = try #require(try await deck.attachment(for: address, from: store))
+            #expect(await fixture.attachmentCalls == calls + 1)
+
+            deck.setMode(.chat, for: address, model: transcript.model)
+            #expect(deck.presentation(for: address, reading: reading, in: store.projection)?.transcript === transcript)
+            #expect(try await deck.attachment(for: address, from: store) == nil)
+            deck.setMode(.tui, for: address, model: transcript.model)
+            #expect(try await deck.attachment(for: address, from: store)?.argv == attachment.argv)
+            #expect(await fixture.attachmentCalls == calls + 1)
         }
     }
 

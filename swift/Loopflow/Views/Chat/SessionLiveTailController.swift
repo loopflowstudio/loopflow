@@ -15,7 +15,8 @@ public final class SessionLiveTailController {
     private weak var model: SessionChatModel?
     private let query: RegistryQuery
     private let session: String
-    private let route: String?
+    private let task: String?
+    private let machine: String?
     private var preferenceChanges: AnyCancellable?
     private var visible = false
     private var anchor: String?
@@ -25,11 +26,12 @@ public final class SessionLiveTailController {
     private var checkpointSequence = 0
     private var pendingCheckpoint: Int?
 
-    public init(model: SessionChatModel, query: RegistryQuery, session: String, task: String?) {
+    public init(model: SessionChatModel, query: RegistryQuery, session: String, task: String?, machine: String? = nil) {
         self.model = model
         self.query = query
         self.session = session
-        self.route = task
+        self.task = task
+        self.machine = machine
         model.liveTailEnabled = UserDefaults.standard.showsChatLiveTail
         model.liveTailController = self
         preferenceChanges = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
@@ -64,7 +66,7 @@ public final class SessionLiveTailController {
             clear()
             return
         }
-        guard reader == nil, let stream = try? query.subscribeSessionLiveTail(session: session, task: route) else { return }
+        guard reader == nil, let stream = try? query.subscribeSessionLiveTail(session: session, task: task, machine: machine) else { return }
         let id = UUID()
         watchID = id
         checkpointSequence = 0

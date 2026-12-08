@@ -939,11 +939,13 @@ public final class SessionChatModel {
 public final class SteerDeliverySubscriptions {
     private let model: SessionChatModel
     private let query: RegistryQuery
+    private let machine: String?
     private var readers: [String: Task<Void, Never>] = [:]
 
-    public init(model: SessionChatModel, query: RegistryQuery) {
+    public init(model: SessionChatModel, query: RegistryQuery, machine: String? = nil) {
         self.model = model
         self.query = query
+        self.machine = machine
         model.delivery = self
         refresh()
     }
@@ -961,7 +963,7 @@ public final class SteerDeliverySubscriptions {
         for receipt in receipts {
             let id = receipt.steerID
             guard readers[id] == nil,
-                  let stream = try? query.subscribeSteer(steerID: id, task: receipt.task) else { continue }
+                  let stream = try? query.subscribeSteer(steerID: id, task: receipt.task, machine: machine) else { continue }
             readers[id] = Task { [weak self] in
                 do {
                     for try await bytes in stream.lines {

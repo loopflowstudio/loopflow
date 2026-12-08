@@ -550,7 +550,8 @@ struct SessionTranscriptStoreTests {
         try await eventually { watched.withLock { $0.isEmpty } }
     }
 
-    @Test func headlessSteerKeepsDeliveryAfterTheTranscriptEndsUnreadable() async throws {
+    @Test(arguments: [nil, "peer"] as [String?])
+    func headlessSteerKeepsDeliveryAfterTheTranscriptEndsUnreadable(machine: String?) async throws {
         let (stream, frames) = AsyncThrowingStream<Data, any Error>.makeStream()
         let (delivery, receipts) = AsyncThrowingStream<Data, any Error>.makeStream()
         let answer = try loadFixtureData("task_steer_receipt.json")
@@ -558,17 +559,18 @@ struct SessionTranscriptStoreTests {
         let reading = try loadSteerReading()
         let delivered = try reading.decode(Steer.self)
         let query = registry(subscribe: { read in
-            if read == .sessionTranscript(id: Self.session, task: Self.task, before: nil) {
+            if read == .sessionTranscript(id: Self.session, task: Self.task, before: nil, machine: machine) {
                 return LineSubscription(lines: stream, checkpoint: { _ in }, cancel: { frames.finish() }, unreadable: { nil })
             }
-            #expect(read == .steerGet(steer: saved.steerID, task: Self.task))
+            #expect(read == .steerGet(steer: saved.steerID, task: Self.task, machine: machine))
             return LineSubscription(lines: delivery, checkpoint: { _ in }, cancel: { receipts.finish() }, unreadable: { nil })
         }, change: { write, _ in
             #expect(write == .sessionSteer(directory: "/checkout", session: Self.session, wave: nil, task: Self.task,
-                                           message: "Check the fixture", delivery: .immediate))
+                                           message: "Check the fixture", delivery: .immediate, machine: machine))
             return ServerAnswer(result: RawJSON(answer), revisions: nil)
         })
-        let store = makeStore(query)
+        let store = SessionTranscriptStore(sessionID: Self.session, task: Self.task, directory: "/checkout",
+                                           query: query, machine: machine)
         let host = UUID()
         store.activate(host)
         defer { store.deactivate(host) }

@@ -142,7 +142,7 @@ struct AtlasTreeProjection: Sendable {
             guard let machine = machines[id], let body = machine.state else { continue }
             let state = Report(machine: id, label: machine.label, cachedAt: machine.stateReach.cachedAt(observedAt: body.observedAt),
                                value: body)
-            for session in body.unboundSessions where Self.isAttachable(session) {
+            for session in body.unboundSessions where session.state != .closed {
                 let address = SessionAddress(machine: id, id: session.id)
                 sessionStatuses[address] = state.withValue(session)
             }
@@ -168,11 +168,11 @@ struct AtlasTreeProjection: Sendable {
                         attention[work.workId, default: []].append(report.withValue(.stopped(sentence: sentence)))
                     }
                 }
-                for session in work.sessions where Self.isAttachable(session) {
+                for session in work.sessions where session.state != .closed {
                     let address = SessionAddress(machine: id, id: session.id)
                     sessionStatuses[address] = state.withValue(session)
                     sessionWork[address] = work.workId
-                    if countsForAttention, let program = programStatuses[address] {
+                    if countsForAttention, Self.isAttachable(session), let program = programStatuses[address] {
                         switch program {
                         case .blocked:
                             attention[work.workId, default: []].append(report.withValue(.prompt(session: address)))
@@ -373,19 +373,32 @@ struct AtlasTreeProjection: Sendable {
     }
 
     func liveSessions(for selection: AtlasSelection) -> [SessionAddress] {
+        sessionAddresses(for: selection, includingCached: false, where: Self.liveSession)
+    }
+
+    func chatSessions(for selection: AtlasSelection) -> [SessionAddress] {
+        sessionAddresses(for: selection, includingCached: true) { $0.value.state != .closed }
+    }
+
+    func sessionStatus(at address: SessionAddress) -> Report<SessionStatus>? {
+        sessionStatuses[address]
+    }
+
+    private func sessionAddresses(for selection: AtlasSelection, includingCached: Bool,
+                                  where includes: (Report<SessionStatus>) -> Bool) -> [SessionAddress] {
         let reports: [Report<SessionStatus>]
         switch selection {
         case .work(let id):
             reports = workSessions(id)
         case .workspace(let machine, _):
-            guard let workspace = workspace(selection), workspace.cachedAt == nil else { return [] }
+            guard let workspace = workspace(selection), includingCached || workspace.cachedAt == nil else { return [] }
             let candidates = workspace.value.workId.map(workSessions) ?? unboundSessions
             reports = candidates.filter { $0.machine == machine }
         case .session:
             reports = session(selection).map { [$0] } ?? []
         }
         var seen: Set<SessionAddress> = []
-        return reports.filter(Self.liveSession).compactMap { report in
+        return reports.filter(includes).compactMap { report in
             let address = SessionAddress(machine: report.machine, id: report.value.id)
             return seen.insert(address).inserted ? address : nil
         }

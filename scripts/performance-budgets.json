@@ -18,6 +18,14 @@
     "host_security_samples": 3,
     "sample_interval_seconds": 5.0
   },
+  "atlas_desktop": {
+    "cached_tree_draw": 100,
+    "work_page_switch_draw": 16,
+    "open_echo_draw": 16,
+    "close_echo_draw": 16,
+    "outliner_scroll_draw": 16.7,
+    "outliner_filter_draw": 16.7
+  },
   "server_idle": {
     "quiet": {
       "max_cpu_percent": 1.0,

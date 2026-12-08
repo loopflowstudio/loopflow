@@ -1,4 +1,4 @@
-"""Measure Atlas server requests against disposable copies of long-lived stores."""
+"""Measure Atlas server requests and native layout against disposable store copies."""
 
 from __future__ import annotations
 
@@ -31,12 +31,20 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from benchmarks.server_idle import (  # noqa: E402
+    BUDGETS_PATH,
     ServerPeer,
     _check_budgets,
     _measure_phase,
     _wait_ready,
 )
-from desktop_performance import REPO, _backup_database, _snapshot, _transport_directory  # noqa: E402
+from desktop_performance import (  # noqa: E402
+    BUILD_COMMAND,
+    REPO,
+    _backup_database,
+    _native_command,
+    _snapshot,
+    _transport_directory,
+)
 
 WORK_TREE = dict(kind="work.tree", root=None, depth=None, include_ended=False)
 MACHINE_STATE = dict(kind="machine.state", status=None)
@@ -46,6 +54,14 @@ WRITE_HZ = 4
 QUIET_SECONDS = 35
 WRITE_SECONDS = 10
 PERSONAL_ROOT = "6a270ff8-8482-5c54-9ba6-23d2786d9769"
+NATIVE_DRAW_METRICS = {
+    "cached_tree_draw": "cache decode through first AppKit layout/draw",
+    "work_page_switch_draw": "All Work to Work Page layout/draw, no PTY load",
+    "open_echo_draw": "optimistic Open action and AppKit layout/draw",
+    "close_echo_draw": "optimistic Close action and AppKit layout/draw",
+    "outliner_scroll_draw": "one viewport scroll and AppKit layout/draw",
+    "outliner_filter_draw": "focused filter edit and AppKit layout/draw",
+}
 
 
 @dataclass(frozen=True)
@@ -79,15 +95,17 @@ class Samples:
     errors: int = 0
     detail: str = ""
 
+    def p95(self) -> float | None:
+        ordered = sorted(self.values)
+        return ordered[math.ceil(len(ordered) * 0.95) - 1] if ordered else None
+
     def columns(self) -> list[str]:
         if not self.values:
             latency = ["unavailable"] * 3
         else:
-            ordered = sorted(self.values)
-            p95 = ordered[math.ceil(len(ordered) * 0.95) - 1]
             latency = [
                 f"{value:.2f} {self.unit}"
-                for value in (statistics.median(ordered), p95, ordered[-1])
+                for value in (statistics.median(self.values), self.p95(), max(self.values))
             ]
         return [*latency, str(len(self.values)), str(self.errors), self.detail]
 
@@ -435,9 +453,125 @@ def _request_samples(
                         row.values.append((time.monotonic() - since) * 1000)
 
 
+def _foundation_temporary_items() -> Path:
+    # Foundation ignores TMPDIR when it stages an atomic replacement.
+    temp = subprocess.check_output(["getconf", "DARWIN_USER_TEMP_DIR"], text=True).strip()
+    items = Path(temp).resolve() / "TemporaryItems"
+    items.mkdir(mode=0o700, exist_ok=True)
+    return items
+
+
+def _measure_native(
+    root: Path,
+    endpoints: dict[str, Path],
+    work: str,
+    tree: dict,
+    fleet: list[dict],
+    runs: int,
+    samples: dict[str, Samples],
+) -> list[str]:
+    temporary_items = _foundation_temporary_items()
+    snapshot = json.dumps(
+        {
+            "work": tree,
+            "machines": {
+                row["machine"]: {"label": row["label"], "state": row["reading"]["value"]}
+                for row in fleet
+                if row["reading"]["kind"] in ("live", "cached")
+            },
+        },
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    limits = json.loads(BUDGETS_PATH.read_text())["atlas_desktop"]
+    rows = {
+        route: {
+            name: Samples("ms", [], detail=detail) for name, detail in NATIVE_DRAW_METRICS.items()
+        }
+        for route in endpoints
+    }
+    for route, metrics in rows.items():
+        samples.update({f"{name}_{route}": row for name, row in metrics.items()})
+
+    failures = []
+    for trial in range(runs):
+        routes = list(endpoints) if trial % 2 == 0 else list(reversed(endpoints))
+        for route in routes:
+            endpoint = endpoints[route]
+            directory = root / "native" / route / str(trial)
+            directory.mkdir(parents=True)
+            process_name = f"lf-atlas-{uuid.uuid4().hex}"
+            atomic_temp_prefix = temporary_items / f"NSIRD_{process_name}_"
+            (directory / "atlas-snapshot.json").write_text(snapshot)
+            (directory / "trial.json").write_text(
+                json.dumps(
+                    {
+                        "socket": str(endpoint),
+                        "work": work,
+                        "cachedWorks": len(tree["works"]),
+                        "processName": process_name,
+                    }
+                )
+            )
+            env = {
+                "PATH": "/usr/bin:/bin",
+                "LF_HOME": str(directory / "app-home"),
+                "LF_BIN": "/bin/false",
+                "LF_ATLAS_MEASUREMENT": str(directory),
+                "LOOPFLOW_NATIVE_TESTS": "1",
+            }
+            try:
+                command = _native_command(
+                    "AtlasLatencyMeasurement",
+                    env,
+                    directory,
+                    transport=endpoint.parent,
+                    atomic_temp_prefix=atomic_temp_prefix,
+                )
+                with (directory / "test.log").open("wb") as log:
+                    process = subprocess.run(
+                        command,
+                        env=env,
+                        cwd=REPO,
+                        stdin=subprocess.DEVNULL,
+                        stdout=log,
+                        stderr=subprocess.STDOUT,
+                        timeout=75,
+                    )
+                output = json.loads((directory / "result.json").read_text())
+                if output["display"] is False and process.returncode == 0:
+                    return ["Native Atlas measurements unavailable on this display host."]
+                values = output["milliseconds"]
+                if process.returncode:
+                    failures.append(f"Native Atlas trial {trial + 1} failed ({route}).")
+            except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+                values = {}
+                failures.append(
+                    f"Native Atlas trial {trial + 1} incomplete ({route}, {type(error).__name__})."
+                )
+            finally:
+                for staging in temporary_items.glob(f"{atomic_temp_prefix.name}*"):
+                    shutil.rmtree(staging)
+            # Only known metric names and finite nonnegative durations reach a report.
+            for name, row in rows[route].items():
+                value = values.get(name)
+                if type(value) in (int, float) and math.isfinite(value) and value >= 0:
+                    row.values.append(value)
+                else:
+                    row.errors += 1
+
+    for route, metrics in rows.items():
+        for name, row in metrics.items():
+            p95 = row.p95()
+            if p95 is not None and p95 >= limits[name]:
+                failures.append(f"{name}_{route} p95 {p95:.2f} ms exceeds <{limits[name]:g} ms.")
+    return failures
+
+
 def _measure(
     machine: Machine,
     server: Server,
+    root: Path,
     relay: Path | None,
     args: argparse.Namespace,
     samples: dict[str, Samples],
@@ -483,40 +617,57 @@ def _measure(
         if relay is not None:
             endpoints[f"rtt_{args.rtt_ms:g}ms"] = relay
 
-        # Idle phase includes one fallback read period. Keep the same feeds
-        # mounted for the concurrent writer phase and count their frames.
-        with (
-            _follow_feed(feed) as reading_count,
-            _connect(server.socket, server.revision) as (diagnostics, _),
-        ):
-            time.sleep(2)
-            quiet = _measure_phase(
-                "quiet",
-                server.pid,
-                diagnostics,
-                QUIET_SECONDS,
-                lambda *_: None,
-                reading_count=reading_count,
-            )
-            samples["server_cpu_quiet"] = _cpu_sample(quiet)
-            with _writers(machine, work, facts) as waits:
-                busy = _measure_phase(
-                    "db_writes",
+        phases = {}
+        violations = []
+        # Keep the feeds mounted across the fallback period and writer load.
+        # A stopped subscription invalidates that phase. Native trials can
+        # still mount independently on fresh connections to the same copy.
+        try:
+            with (
+                _follow_feed(feed) as reading_count,
+                _connect(server.socket, server.revision) as (diagnostics, _),
+            ):
+                time.sleep(2)
+                phases["quiet"] = _measure_phase(
+                    "quiet",
                     server.pid,
                     diagnostics,
-                    WRITE_SECONDS,
+                    QUIET_SECONDS,
                     lambda *_: None,
                     reading_count=reading_count,
                 )
-                samples["server_cpu_db_writes"] = _cpu_sample(busy)
-                _request_samples(endpoints, server.revision, work, detail_work, args.runs, samples)
-        samples["sqlite_write_lock_wait"] = waits
+                with _writers(machine, work, facts) as waits:
+                    samples["sqlite_write_lock_wait"] = waits
+                    phases["db_writes"] = _measure_phase(
+                        "db_writes",
+                        server.pid,
+                        diagnostics,
+                        WRITE_SECONDS,
+                        lambda *_: None,
+                        reading_count=reading_count,
+                    )
+                    _request_samples(
+                        endpoints, server.revision, work, detail_work, args.runs, samples
+                    )
+        except (OSError, RuntimeError) as error:
+            site = traceback.extract_tb(error.__traceback__)[-1].name
+            violations.append(f"Server phases incomplete in {site} ({type(error).__name__}).")
+        for phase, reading in phases.items():
+            samples[f"server_cpu_{phase}"] = _cpu_sample(reading)
         # Count warnings from both stderr and the resident Machine journal when
         # present, using the latter as the source of truth for server logs.
         journal = machine.database.parent / "logs" / "lf.log"
         with (journal if journal.is_file() else machine.log).open(errors="replace") as log:
             facts["slow_write_warnings"] = sum("held the store write lock" in line for line in log)
-        return _check_budgets(dict(quiet=quiet, db_writes=busy), WRITE_SECONDS)
+    violations += _check_budgets(phases, WRITE_SECONDS)
+    if args.native:
+        with _connect(server.socket, server.revision) as (seed, _):
+            native_tree = _subscribe(seed, WORK_TREE, "native-tree")["body"]
+        facts["native_cached_works"] = len(native_tree["works"])
+        violations += _measure_native(
+            root, endpoints, work, native_tree, frame["body"], args.runs, samples
+        )
+    return violations
 
 
 def _cpu_sample(result: dict) -> Samples:
@@ -566,10 +717,12 @@ async def _run(binary: Path, args: argparse.Namespace, samples, facts) -> list[s
 async def _measure_server(binary, machine, root, peer_bin, args, samples, facts) -> list[str]:
     with _server(binary, machine, root, peer_bin) as server:
         if not args.rtt_ms:
-            return await asyncio.to_thread(_measure, machine, server, None, args, samples, facts)
+            return await asyncio.to_thread(
+                _measure, machine, server, root, None, args, samples, facts
+            )
         async with _relay(root / "desktop.sock", server.socket, args.rtt_ms) as endpoint:
             return await asyncio.to_thread(
-                _measure, machine, server, endpoint, args, samples, facts
+                _measure, machine, server, root, endpoint, args, samples, facts
             )
 
 
@@ -616,6 +769,9 @@ def main() -> int:
     parser.add_argument("--rtt-ms", type=float, default=0)
     parser.add_argument("--runs", type=int, default=5)
     parser.add_argument("--min-works", type=int, default=0)
+    parser.add_argument(
+        "--native", action="store_true", help="also build and measure the mounted Atlas window"
+    )
     parser.add_argument("--report", type=Path, default=REPO / ".lf/scratch/measure.html")
     args = parser.parse_args()
     if args.runs < 1 or args.min_works < 0 or not math.isfinite(args.rtt_ms) or args.rtt_ms < 0:
@@ -642,6 +798,8 @@ def main() -> int:
     build = "unavailable"
     try:
         build = subprocess.check_output([binary, "--version"], text=True, timeout=10).strip()
+        if args.native:
+            subprocess.run(BUILD_COMMAND, cwd=REPO, check=True, stdin=subprocess.DEVNULL)
         violations = asyncio.run(_run(binary, args, samples, facts))
     except (
         OSError,
@@ -654,20 +812,31 @@ def main() -> int:
         # Error payloads, the copied DB and the server logs can contain private
         # paths and prompts. The published measurement records counts only.
         site = traceback.extract_tb(error.__traceback__)[-1].name
-        violations = [f"Server measurement incomplete in {site} ({type(error).__name__})."]
+        violations = [f"Atlas measurement incomplete in {site} ({type(error).__name__})."]
     context = (
         f"Atlas latency · {datetime.now(timezone.utc).isoformat(timespec='seconds')} · "
         f"{build} · {args.runs} trials · {args.rtt_ms:g} ms RTT"
     )
     notes = [*violations, *(f"{name}: {value}" for name, value in facts.items())]
-    for metric in (
-        "cold_launch_first_paint",
+    for name in NATIVE_DRAW_METRICS:
+        if not any(metric.startswith(f"{name}_") for metric in samples):
+            detail = (
+                "native trial did not start" if args.native else "use --native on a display host"
+            )
+            samples[name] = Samples("ms", [], detail=detail)
+    for name in (
         "sidebar_jump_work_switch",
-        "optimistic_write_ui_echo",
-        "outliner_scroll_and_search",
+        "steer_ui_echo",
+        "checkpoint_ui_echo",
         "tui_chat_toggle",
     ):
-        samples[metric] = Samples("ms", [], detail="native measurement unavailable")
+        samples[name] = Samples("ms", [], detail="native journey unavailable")
+    samples["first_compositor_frame"] = Samples(
+        "ms", [], detail="compositor observations unavailable"
+    )
+    samples["outliner_dropped_frames"] = Samples(
+        "frames", [], detail="compositor observations unavailable"
+    )
     try:
         _report(args.report.expanduser(), context, samples, notes)
     except (OSError, ValueError) as error:

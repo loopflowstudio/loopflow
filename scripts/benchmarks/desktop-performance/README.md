@@ -186,13 +186,15 @@ not its children.
 
 The macOS server baseline runs headless with a branch-built `lf`.
 It measures live subscriptions, Work detail and Open/Close
-receipts, plus quiet and active-writer server resource use. Atlas UI journey
-rows are currently reported as `unavailable`.
+receipts, plus quiet and active-writer server resource use.
 
 ```sh
 # Copy ~/.lf/loopflow.db (read-only) into a temp LF_HOME and run 5 iterations
 # locally plus over a simulated 50 ms Unix-socket RTT relay.
 uv run python scripts/benchmarks/atlas_latency.py --runs 5 --rtt-ms 50
+
+# Also build and run the mounted Atlas window against each private socket.
+uv run python scripts/benchmarks/atlas_latency.py --native --runs 5 --rtt-ms 50
 
 # Point at an explicit store copy, include a peer store (for example a copied
 # mini-heart DB), pad small stores to 1,000 active Works, or write the HTML
@@ -214,7 +216,7 @@ metric                                 p50          p95          max   ok  err  
 machine_state_first_reading      732.92 ms    732.92 ms    732.92 ms    1    0  3838 SQL statements, 5397 SQL rows
 open_ack_local                    82.33 ms    260.32 ms    260.32 ms    5    0
 open_ack_rtt_50ms                117.96 ms    141.05 ms    141.05 ms    5    0
-cold_launch_first_paint        unavailable  unavailable  unavailable    0    0  native measurement unavailable
+cached_tree_draw               unavailable  unavailable  unavailable    0    0  use --native on a display host
 ```
 
 `atlas_latency.py` uses the Desktop snapshot code and SQLite's online backup
@@ -231,6 +233,19 @@ rows at four writes per second each. SQLite wait covers acquisition of
 Compare matching builds, source populations, and RTT settings. The server
 budget check returns nonzero for budget misses and still writes the report.
 
+`--native` starts a fresh sandboxed Swift test process per trial and route.
+Each process mounts `AtlasView` from the same saved tree and Machine reports,
+then connects its `LiveAtlasTransport` to the chosen socket. The cached tree
+draw measures cache decode, projection, and AppKit layout and draw. The Work
+Page switch runs without PTY output. The Open and Close samples use a disposable
+Work and require committed confirmation on the Machine feed. The trial also
+checks that Atlas persisted its cache and selected Work in the private fixture.
+The Outliner samples move one viewport and edit the filter focused by `⌘K`.
+
+The report keeps AppKit layout and draw separate from the first compositor frame
+and dropped-frame counts. Streaming navigation, Steer and Checkpoint echo,
+and TUI ↔ Chat measurements remain unavailable. Native build mode is debug.
+
 | Flag | Default | Purpose |
 |---|---|---|
 | `--db <path>` | `~/.lf/loopflow.db` | Source SQLite store copied read-only into a disposable `LF_HOME` |
@@ -238,10 +253,12 @@ budget check returns nonzero for budget misses and still writes the report.
 | `--rtt-ms <ms>` | `0` | Simulated round-trip delay added by an in-process local Unix-socket byte relay (loopback only, no network listener) |
 | `--runs <n>` | `5` | Measured iterations per metric (use at least `5` for alternating comparisons) |
 | `--min-works <n>` | none | Pads smaller copied stores up to `<n>` synthetic active Works inside the disposable copy |
+| `--native` | off | Build and run the sandboxed native measurements on a macOS display host |
 | `--report <path>` | `.lf/scratch/measure.html` | Comparison HTML file to write or append |
 
-The server thresholds live in the `server_idle` section of
-`scripts/performance-budgets.json`. The native rows are acceptance targets:
+The `server_idle` and `atlas_desktop` sections in
+`scripts/performance-budgets.json` supply thresholds for measured samples. The
+full acceptance targets are:
 
 | Workload | Budget | Structural guard |
 |---|---|---|
@@ -254,8 +271,8 @@ The server thresholds live in the `server_idle` section of
 
 Stdout and the HTML report record timings, row counts, error counts and
 profiled function or query names only—never task titles, briefs, prompts,
-credentials or raw database rows. Native frame timings require a macOS display
-host. The server baseline reports frame metrics as `unavailable`.
+credentials or raw database rows. The server-only run reports native metrics as
+`unavailable`.
 
 ### Structural CI invariants
 

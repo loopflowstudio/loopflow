@@ -1,9 +1,12 @@
 import asyncio
+import json
 import sqlite3
+import subprocess
 import tempfile
 from contextlib import closing
 from pathlib import Path
 
+from benchmarks import atlas_latency
 from benchmarks.atlas_latency import _relay
 from desktop_performance import _backup_database
 
@@ -55,3 +58,51 @@ def test_atlas_relay_preserves_large_bidirectional_payloads() -> None:
 
     with tempfile.TemporaryDirectory(dir="/tmp", prefix="lf-atlas-test-") as directory:
         asyncio.run(exercise(Path(directory)))
+
+
+def test_native_atlas_trials_keep_route_samples_and_incomplete_observations(tmp_path, monkeypatch):
+    local, relay = tmp_path / "local.sock", tmp_path / "relay.sock"
+    tried = []
+    prefixes = []
+
+    def command(_filter, _env, _output, *, transport, atomic_temp_prefix):
+        assert transport == tmp_path
+        prefixes.append(atomic_temp_prefix)
+        return ["test-helper"]
+
+    def run(command, *, env, **_):
+        directory = Path(env["LF_ATLAS_MEASUREMENT"])
+        trial = json.loads((directory / "trial.json").read_text())
+        snapshot = json.loads((directory / "atlas-snapshot.json").read_text())
+        assert trial["cachedWorks"] == len(snapshot["work"]["works"])
+        assert prefixes[-1].name == f"NSIRD_{trial['processName']}_"
+        staging = tmp_path / f"{prefixes[-1].name}owned"
+        staging.mkdir()
+        tried.append(trial["socket"])
+        durations = dict.fromkeys(atlas_latency.NATIVE_DRAW_METRICS, 1.0)
+        if trial["socket"] == str(relay):
+            del durations["outliner_scroll_draw"]
+        (directory / "result.json").write_text(
+            json.dumps(
+                {
+                    "display": True,
+                    "milliseconds": durations,
+                }
+            )
+        )
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(atlas_latency, "_native_command", command)
+    monkeypatch.setattr(atlas_latency, "_foundation_temporary_items", lambda: tmp_path)
+    monkeypatch.setattr(atlas_latency.subprocess, "run", run)
+    rows = {}
+    atlas_latency._measure_native(
+        tmp_path, {"local": local, "rtt_50ms": relay}, "owned", {"works": [{}]}, [], 2, rows
+    )
+    assert tried == [str(local), str(relay), str(relay), str(local)]
+    assert len(set(prefixes)) == 4
+    assert not list(tmp_path.glob("NSIRD_*"))
+    assert rows["outliner_scroll_draw_local"].values == [1.0, 1.0]
+    missing = rows["outliner_scroll_draw_rtt_50ms"]
+    assert missing.errors == 2
+    assert missing.columns()[:3] == ["unavailable"] * 3

@@ -13,6 +13,7 @@ import json
 import math
 import os
 import platform
+import re
 import selectors
 import shutil
 import signal
@@ -1091,7 +1092,13 @@ def _transport_directory(lf_home: Path) -> Path:
 
 
 def _native_command(
-    test_filter: str, environment: dict[str, str], output: Path, optimized: bool = False
+    test_filter: str,
+    environment: dict[str, str],
+    output: Path,
+    optimized: bool = False,
+    *,
+    transport: Path | None = None,
+    atomic_temp_prefix: Path | None = None,
 ) -> list[str]:
     command = _test_command(test_filter, environment, optimized)
     fixture_path = environment.get("LOOPFLOW_TEST_NATIVE_FIXTURE")
@@ -1109,20 +1116,32 @@ def _native_command(
         "DISPLAY": "deny" if test_filter == "DesktopNativeSessionTests" else "allow",
         "GIT": environment["LOOPFLOW_TEST_GIT"],
         "PROVIDER": str(Path(fixture["home"]) / "bin/claude") if fixture else "/bin/cat",
-        "TRANSPORT": str(_transport_directory(Path(fixture["environment"]["LF_HOME"])))
-        if fixture
-        else str(app_home),
+        "TRANSPORT": str(
+            transport
+            or (
+                _transport_directory(Path(fixture["environment"]["LF_HOME"]))
+                if fixture
+                else app_home
+            )
+        ),
     }
     policy = REPO / "scripts/desktop-performance.sb"
-    if snapshot := environment.get("LF_DESKTOP_TASK_SNAPSHOT"):
-        configs = _repository_configs(Path(snapshot) / "loopflow.db")
+    snapshot = environment.get("LF_DESKTOP_TASK_SNAPSHOT")
+    if snapshot or atomic_temp_prefix:
         policy_text = policy.read_text()
-        if configs:
+        if snapshot:
+            configs = _repository_configs(Path(snapshot) / "loopflow.db")
             rules = "".join(
                 "    (literal " + json.dumps(config["path"]) + ")\n" for config in configs
             )
-            policy_text += "\n(allow file-read-data\n" + rules + ")\n"
-        policy = output / "snapshot-policy.sb"
+            if rules:
+                policy_text += "\n(allow file-read-data\n" + rules + ")\n"
+        if atomic_temp_prefix:
+            prefix = re.escape(str(atomic_temp_prefix))
+            policy_text += (
+                f'\n(allow file-read-data file-write* (regex #"^{prefix}[A-Za-z0-9]+(/|$)"))\n'
+            )
+        policy = output / ("snapshot-policy.sb" if snapshot else "native-policy.sb")
         policy.write_text(policy_text)
     sandbox = ["/usr/bin/sandbox-exec"]
     for name, value in sorted(parameters.items()):

@@ -6,7 +6,10 @@
         "interactive": true,
         "title": "Retained",
         "skill": null,
-        "ended_at": null
+        "ended_at": null,
+        "harness": null,
+        "model": null,
+        "model_switch": null
       },
       "conversation": null
     },
@@ -16,7 +19,10 @@
         "interactive": true,
         "title": "Retained",
         "skill": null,
-        "ended_at": null
+        "ended_at": null,
+        "harness": "claude",
+        "model": "opus",
+        "model_switch": "restart_required"
       },
       "conversation": {
         "harness": "claude",
@@ -191,7 +197,10 @@
         "interactive": true,
         "title": "Retained",
         "skill": null,
-        "ended_at": null
+        "ended_at": null,
+        "harness": "pi",
+        "model": "openai/gpt-6",
+        "model_switch": "live_model_switch"
       },
       "conversation": {
         "harness": "claude",
@@ -230,7 +239,10 @@
         "interactive": true,
         "title": "Retained",
         "skill": null,
-        "ended_at": null
+        "ended_at": null,
+        "harness": "codex",
+        "model": "gpt-6",
+        "model_switch": null
       },
       "conversation": {
         "harness": "claude",
@@ -269,7 +281,10 @@
         "interactive": true,
         "title": "Retained",
         "skill": null,
-        "ended_at": null
+        "ended_at": null,
+        "harness": null,
+        "model": null,
+        "model_switch": null
       },
       "conversation": {
         "harness": null,
@@ -308,7 +323,10 @@
         "interactive": false,
         "title": "LOO-12 implement",
         "skill": "implement",
-        "ended_at": null
+        "ended_at": null,
+        "harness": "claude",
+        "model": "opus",
+        "model_switch": null
       },
       "conversation": null
     },
@@ -318,7 +336,10 @@
         "interactive": false,
         "title": "LOO-12 implement",
         "skill": "implement",
-        "ended_at": 1796508100
+        "ended_at": 1796508100,
+        "harness": "claude",
+        "model": "opus",
+        "model_switch": null
       },
       "conversation": {
         "harness": "claude",

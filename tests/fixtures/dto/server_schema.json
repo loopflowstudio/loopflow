@@ -8249,7 +8249,10 @@
             },
             "session": {
               "ended_at": null,
+              "harness": "claude",
               "interactive": true,
+              "model": "opus",
+              "model_switch": "restart_required",
               "skill": null,
               "title": "Retained"
             },
@@ -20992,8 +20995,31 @@
             "null"
           ]
         },
+        "harness": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "interactive": {
           "type": "boolean"
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model_switch": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ModelSwitchCapability"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What a running interactive agent can do with a same-harness model pick."
         },
         "skill": {
           "type": [
@@ -21009,7 +21035,10 @@
         "interactive",
         "title",
         "skill",
-        "ended_at"
+        "ended_at",
+        "harness",
+        "model",
+        "model_switch"
       ],
       "type": "object"
     },
@@ -25809,8 +25838,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 23,
-  "x-revision": 23,
+  "x-min-revision": 24,
+  "x-revision": 24,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

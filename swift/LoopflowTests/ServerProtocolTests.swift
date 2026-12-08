@@ -90,7 +90,10 @@ struct ServerProtocolTests {
         }
         let transcript = try page.decode(SessionTranscriptPage.self)
         #expect(transcript.sessionId == id)
-        #expect(transcript.session == TranscriptSession(interactive: true, title: "Retained", skill: nil, endedAt: nil))
+        #expect(transcript.session == TranscriptSession(
+            interactive: true, title: "Retained", skill: nil, endedAt: nil,
+            harness: "claude", model: "opus", modelSwitch: .restartRequired
+        ))
         #expect(try chunk.decode(TranscriptItemChunk.self).text == "🦊")
     }
 
@@ -526,7 +529,7 @@ struct ServerProtocolTests {
         #expect(schema["x-min-revision"] as? Int == ServerProtocol.minRevision)
     }
 
-    @Test func revision23CarriesPlanningAndExecutionAnswers() throws {
+    @Test func carriesPlanningAndExecutionAnswers() throws {
         guard case .response("work-tree-1", _, let tree, _) = try message("work_tree_result"),
               case .response("open-1", _, let opened, _) = try message("work_opened"),
               case .response("machines-state-1", _, let machines, _) = try message("machines_stated") else {

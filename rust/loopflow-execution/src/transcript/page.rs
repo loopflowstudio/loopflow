@@ -21,6 +21,11 @@ use loopflow_storage::sqlite::{CurrentConversation, SqliteStore};
 use super::{locate, session::gone, Gap, Located, ThreadFacts, TurnFacts};
 use crate::engine::{Error, ErrorCode};
 use crate::observe::{self, TranscriptProblem};
+use crate::ops::session::{
+    session_not_found,
+    switch::{model_switch_capability, project_pending_agent},
+};
+use crate::store::session_projection::session_summary;
 
 pub fn session_transcript_page(
     store: &SqliteStore,
@@ -122,13 +127,26 @@ impl<'a> Session<'a> {
     }
 
     fn page(&self, conversation: Option<TranscriptConversation>) -> Result<SessionTranscriptPage> {
+        let mut summary = session_summary(
+            self.store,
+            &self.record.id,
+            loopflow_storage::rows::now_unix(),
+        )?
+        .ok_or_else(|| session_not_found(&self.record.id))?;
+        let model_switch = model_switch_capability(self.store, &summary, self.active.is_some());
+        project_pending_agent(self.store, &mut summary)?;
         Ok(SessionTranscriptPage {
             session_id: self.record.id.clone(),
             session: TranscriptSession {
                 interactive: self.record.interactive,
                 title: label(&self.record.title),
                 skill: self.record.skill.as_deref().map(label),
-                ended_at: crate::ops::session::ended_at(self.store, &self.record)?,
+                ended_at: summary
+                    .completed_at
+                    .or_else(|| summary.agent_end.map(|end| end.at)),
+                harness: summary.provider.as_deref().map(label),
+                model: summary.model.as_deref().map(label),
+                model_switch,
             },
             conversation,
         })

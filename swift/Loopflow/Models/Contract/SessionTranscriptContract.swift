@@ -25,6 +25,9 @@ public struct TranscriptSession: Codable, Equatable, Sendable {
     public let title: String
     public let skill: String?
     public let endedAt: Int64?
+    public let harness: String?
+    public let model: String?
+    public let modelSwitch: ModelSwitchCapability?
 
     public var isHeadless: Bool { !interactive }
     public var isEnded: Bool { endedAt != nil }
@@ -36,14 +39,22 @@ public struct TranscriptSession: Codable, Equatable, Sendable {
         return title
     }
 
-    public init(interactive: Bool, title: String, skill: String?, endedAt: Int64?) {
+    public init(
+        interactive: Bool, title: String, skill: String?, endedAt: Int64?,
+        harness: String? = nil, model: String? = nil, modelSwitch: ModelSwitchCapability? = nil
+    ) {
         self.interactive = interactive
         self.title = title
         self.skill = skill
         self.endedAt = endedAt
+        self.harness = harness
+        self.model = model
+        self.modelSwitch = modelSwitch
     }
 
-    private enum CodingKeys: String, CodingKey, CaseIterable { case interactive, title, skill, endedAt = "ended_at" }
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case interactive, title, skill, endedAt = "ended_at", harness, model, modelSwitch = "model_switch"
+    }
 
     public init(from decoder: Decoder) throws {
         let fields = try decoder.contractFields(CodingKeys.self)
@@ -51,6 +62,9 @@ public struct TranscriptSession: Codable, Equatable, Sendable {
         title = try fields.decode(String.self, forKey: .title)
         skill = try fields.decode(String?.self, forKey: .skill)
         endedAt = try fields.decode(Int64?.self, forKey: .endedAt)
+        harness = try fields.decode(String?.self, forKey: .harness)
+        model = try fields.decode(String?.self, forKey: .model)
+        modelSwitch = try fields.decode(ModelSwitchCapability?.self, forKey: .modelSwitch)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -59,6 +73,9 @@ public struct TranscriptSession: Codable, Equatable, Sendable {
         try fields.encode(title, forKey: .title)
         try fields.encode(skill, forKey: .skill)
         try fields.encode(endedAt, forKey: .endedAt)
+        try fields.encode(harness, forKey: .harness)
+        try fields.encode(model, forKey: .model)
+        try fields.encode(modelSwitch, forKey: .modelSwitch)
     }
 }
 

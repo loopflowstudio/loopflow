@@ -1,12 +1,11 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::Shutdown;
-use std::os::unix::fs::FileTypeExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{anyhow, bail, ensure, Context, Result};
-use loopflow_harness::ModelSwitchCapability;
+use loopflow_harness::{HarnessKind, ModelSwitchCapability};
 use loopflow_model::contract::{SessionSwitchOutcome, SessionSwitchResult};
 use loopflow_model::id::{AgentProcessId, LfSessionId};
 use loopflow_storage::session::TurnRoute;
@@ -14,8 +13,7 @@ use loopflow_storage::sqlite::SqliteStore;
 
 use crate::config::Agent;
 use crate::engine::{Error, ErrorCode};
-use crate::session::LfSession;
-use crate::steer;
+use crate::session::{LfSession, SessionSummary};
 use crate::store::SharedStore;
 
 const MODEL_SOCKET_TIMEOUT: Duration = Duration::from_secs(5);
@@ -70,12 +68,12 @@ fn switch_locked(
         bail!("Session {id} is on {owner}");
     }
     let pending = store.sqlite.pending_session_move(id)?;
+    let summary = super::current_summary(store, id)?;
     let outcome = if matches_agent(&session, target) {
         AlreadyActive
-    } else if switch_live(&store.sqlite, &session, target)? {
+    } else if switch_live(&store.sqlite, &summary, target)? {
         SwitchedLive
     } else {
-        let summary = super::current_summary(store, id)?;
         let state = super::session_state(&summary);
         ensure!(
             state != super::SessionState::Unknown || summary.agent_process_id.is_none(),
@@ -158,9 +156,9 @@ fn matches_agent(session: &LfSession, target: &Agent) -> bool {
 }
 
 /// A stopped Session's listing shows the agent its next open will use.
-pub(super) fn project_pending_agent(
+pub(crate) fn project_pending_agent(
     store: &SqliteStore,
-    summary: &mut crate::session::SessionSummary,
+    summary: &mut SessionSummary,
 ) -> Result<()> {
     let stopped = summary.agent_process_id.is_none()
         || summary.agent_process_evidence == crate::store::ProcessIdentityEvidence::Dead;
@@ -244,42 +242,29 @@ pub fn stop_for_switch(store: &SqliteStore, id: &LfSessionId) -> Result<()> {
 
 /// An existing process can change models only when its provider serves the
 /// control socket. Call under the Session launch lock.
-fn switch_live(store: &SqliteStore, session: &LfSession, target: &Agent) -> Result<bool> {
-    let id = session.id.as_str();
+fn switch_live(store: &SqliteStore, summary: &SessionSummary, target: &Agent) -> Result<bool> {
+    let id = summary.id.as_str();
     let harness = target.harness.as_str();
-    if session.provider.as_deref() != Some(harness) {
+    if summary.provider.as_deref() != Some(harness) {
         return Ok(false);
     }
-    let Some(model) = target.model.as_deref().filter(|_| {
-        target.harness.harness().model_switch_capability() == ModelSwitchCapability::LiveModelSwitch
-    }) else {
+    let Some(model) = target.model.as_deref() else {
         return Ok(false);
     };
-    let Some(candidate) = store
-        .open_conversation_candidates()?
-        .into_iter()
-        .find(|candidate| {
-            candidate.adapter.session == id && candidate.provider.as_deref() == Some(harness)
-        })
-    else {
+    let Some(socket) = live_model_socket(store, summary) else {
         return Ok(false);
     };
-    let Some((socket, thread)) = candidate
-        .endpoints
-        .socket
-        .as_deref()
-        .and_then(model_socket)
-        .zip(candidate.thread.as_deref())
-        .filter(|_| steer::is_live(candidate.identity))
-    else {
+    let Some(thread) = store.session_thread(id)? else {
         return Ok(false);
     };
     let attachment = store
         .session_attachment(id)?
-        .filter(|attachment| attachment.agent_process_id == candidate.adapter.agent_process_id)
+        .filter(|attachment| {
+            Some(&attachment.agent_process_id) == summary.agent_process_id.as_ref()
+        })
         .ok_or_else(|| anyhow!("Session {id} changed process before switching models"))?;
     store.with_session_dispatch(id, &attachment, || {
-        if let Err(error) = send_model(&socket, thread, model) {
+        if let Err(error) = send_model(&socket, thread.as_str(), model) {
             return Ok(Err(error));
         }
         store.record_session_agent(
@@ -296,13 +281,37 @@ fn switch_live(store: &SqliteStore, session: &LfSession, target: &Agent) -> Resu
     })?
 }
 
-fn model_socket(wake: &Path) -> Option<PathBuf> {
-    let socket = wake.with_file_name("m");
-    socket
-        .metadata()
-        .ok()?
-        .file_type()
-        .is_socket()
+pub(crate) fn model_switch_capability(
+    store: &SqliteStore,
+    summary: &SessionSummary,
+    has_thread: bool,
+) -> Option<ModelSwitchCapability> {
+    if !summary.interactive
+        || summary.completed_at.is_some()
+        || !super::is_running(super::session_state(summary))
+    {
+        return None;
+    }
+    Some(
+        if has_thread && live_model_socket(store, summary).is_some() {
+            ModelSwitchCapability::LiveModelSwitch
+        } else {
+            ModelSwitchCapability::RestartRequired
+        },
+    )
+}
+
+fn live_model_socket(store: &SqliteStore, summary: &SessionSummary) -> Option<PathBuf> {
+    let harness = HarnessKind::parse(summary.provider.as_deref()?)?;
+    if !super::is_running(super::session_state(summary))
+        || harness.harness().model_switch_capability() != ModelSwitchCapability::LiveModelSwitch
+    {
+        return None;
+    }
+    let process = summary.agent_process_id.as_ref()?;
+    let directory = crate::transport::directory(&store.home_dir().ok()?).ok()?;
+    let socket = directory.join(format!("model-{process}.sock"));
+    (crate::observe::is_private_directory(&directory) && crate::observe::is_socket(&socket))
         .then_some(socket)
 }
 
@@ -334,6 +343,7 @@ mod tests {
     use super::*;
     use crate::process::{attachment, os_process};
     use crate::session::SessionActivity;
+    use crate::steer;
     use std::os::unix::net::UnixListener;
     use std::thread;
 
@@ -391,13 +401,18 @@ mod tests {
         let target = parse_agent("pi:openai/new").unwrap();
         let session = store.session(id).unwrap().unwrap();
         let id = session.id.as_str();
-        assert!(!switch_live(&store, &session, &target).unwrap());
+        let summary = crate::store::session_projection::session_summary(&store, id, started)
+            .unwrap()
+            .unwrap();
+        assert!(!switch_live(&store, &summary, &target).unwrap());
         assert_eq!(
             legacy_wake.accept().unwrap_err().kind(),
             std::io::ErrorKind::WouldBlock
         );
 
-        let listener = UnixListener::bind(home.path().join("m")).unwrap();
+        let directory = crate::transport::private_directory_at(home.path()).unwrap();
+        let socket = directory.join(format!("model-{}.sock", attachment.agent_process_id));
+        let listener = UnixListener::bind(&socket).unwrap();
         let provider = thread::spawn(move || {
             for reply in ["error:model is unavailable\n", "switched\n"] {
                 let (mut client, _) = listener.accept().unwrap();
@@ -411,7 +426,7 @@ mod tests {
             }
         });
         assert_eq!(
-            switch_live(&store, &session, &target)
+            switch_live(&store, &summary, &target)
                 .unwrap_err()
                 .to_string(),
             "model is unavailable"
@@ -420,8 +435,9 @@ mod tests {
             store.session(id).unwrap().unwrap().model.as_deref(),
             Some("openai/old")
         );
-        assert!(switch_live(&store, &session, &target).unwrap());
+        assert!(switch_live(&store, &summary, &target).unwrap());
         provider.join().unwrap();
+        std::fs::remove_file(socket).unwrap();
         let updated = store.session(id).unwrap().unwrap();
         assert_eq!(updated.model.as_deref(), Some("openai/new"));
         assert_eq!(updated.captured, session.captured);

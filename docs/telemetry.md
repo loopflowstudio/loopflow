@@ -164,11 +164,12 @@ required-nullable `subject`, and required-nullable `duration_ms`:
   `"implement"`, or `null` when absent), required-nullable `ended_at` (Unix
   seconds of recorded Session completion, else the agent's recorded end, or
   `null` before either is recorded), and required-nullable `harness`, `model`,
-  and `model_switch` (`"live_model_switch"` when a held process exposes its live
-  model socket, `"restart_required"` when a held process must restart to change
-  models, or `null` when no process is held; for a stopped Session with a
-  pending switch, `harness` and `model` reflect the pending target). Headless
-  Sessions with a recorded end no longer accept direct steers. Without `--json`,
+  and `model_switch` (`"live_model_switch"` when a running interactive process
+  exposes its model socket and has a recorded native thread, `"restart_required"`
+  when the running process must restart to change models, or `null` when the
+  Session is stopped or headless). For a stopped Session with a pending
+  switch, `harness` and `model` reflect the pending target. Headless Sessions
+  with a recorded end no longer accept direct steers. Without `--json`,
   the heading shows the title and any distinct skill, marked **Headless** and,
   once ended, **Ended**.
 - **Earlier pages.** Pass `conversation.window.older` to `--before` until it is

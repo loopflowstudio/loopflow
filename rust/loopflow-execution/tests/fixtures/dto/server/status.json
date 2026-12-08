@@ -1,7 +1,7 @@
 {
   "type": "status",
-  "revision": 23,
-  "min_revision": 23,
+  "revision": 24,
+  "min_revision": 24,
   "instance": "server-1",
   "executable_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
   "clients": [

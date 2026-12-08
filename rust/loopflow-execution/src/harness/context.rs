@@ -550,7 +550,7 @@ const send = (path, request) => new Promise((resolve, reject) => {
   socket.end(JSON.stringify(request) + '\n');
 });
 const wake = (path, thread, text) => send(path, { thread, text });
-const selectModel = (path, thread, model) => send(path.slice(0, -1) + 'm', { thread, model });
+const selectModel = (thread, model) => send(process.env.TEST_MODEL_SOCKET, { thread, model });
 "#;
 
     struct Probe {
@@ -582,8 +582,15 @@ const selectModel = (path, thread, model) => send(path.slice(0, -1) + 'm', { thr
             .env_remove(crate::steer::STEER_SESSION_ENV)
             .env_remove(crate::steer::STEER_TASK_ENV)
             .env(crate::steer::STEER_SEEN_ENV, directory.join("seen"));
-        let capability =
-            r#"{"session":"session","agent_process_id":"process","capability":"capability"}"#;
+        let process = loopflow_model::id::AgentProcessId::new();
+        let capability = serde_json::json!({
+            "session": "session", "agent_process_id": process, "capability": "capability"
+        })
+        .to_string();
+        node.env(
+            "TEST_MODEL_SOCKET",
+            socket.with_file_name(format!("model-{process}.sock")),
+        );
         if turns {
             node.env(crate::steer::PROVIDER_CONTEXT_ENV, capability);
         } else {
@@ -677,9 +684,8 @@ for (const compact of [false, false, true]) {{
   texts.push(request.system.map((part) => part.text));
 }}
 if ({wakes}) {{
-  const inbox = seen.requests[0].inbox.socket;
-  assert.match(await selectModel(inbox, 'another', 'opencode/other'), /^error:/);
-  assert.equal(await selectModel(inbox, 'native', 'opencode/other'), 'switched\n');
+  assert.match(await selectModel('another', 'opencode/other'), /^error:/);
+  assert.equal(await selectModel('native', 'opencode/other'), 'switched\n');
   await hooks.prompt({{ sessionID: 'native' }});
   assert.equal(switched.length, 2);
   assert.deepEqual(switched[1], {{ sessionID: 'native',
@@ -856,11 +862,10 @@ const request = await fire('context_with_system', {{ messages: [{{ role: 'system
 assert.equal(request.messages[0].sections.loopflow, 'BLOCK');
 await fire('agent_start', {{ type: 'agent_start' }});
 if ({wakes}) {{
-  const inbox = seen.requests[0].inbox.socket;
   const thread = '/pi/session.jsonl';
-  assert.match(await selectModel(inbox, thread, 'openai/missing'), /^error:Pi has no model/);
-  assert.match(await selectModel(inbox, thread, 'openai/no-auth'), /^error:Pi cannot authenticate/);
-  assert.equal(await selectModel(inbox, thread, 'openai/other/model'), 'switched\n');
+  assert.match(await selectModel(thread, 'openai/missing'), /^error:Pi has no model/);
+  assert.match(await selectModel(thread, 'openai/no-auth'), /^error:Pi cannot authenticate/);
+  assert.equal(await selectModel(thread, 'openai/other/model'), 'switched\n');
   assert.deepEqual(switched, [{{ provider: 'openai', id: 'other/model' }}]);
 }}
 for (const tool of ['one', 'two']) {{

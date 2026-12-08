@@ -6807,6 +6807,46 @@ printf '%s\n' '{"id":2,"result":{"data":[{"id":"gpt","displayName":"GPT","isDefa
     assert_eq!(catalog(Some(task.to_string()), None, false), by_machine);
 }
 
+#[test]
+fn session_switch_routes_to_the_owning_machine() {
+    use loopflow::lf::commands::read::Read;
+    use loopflow::server::wire::{Operation, ServerOperation};
+    use loopflow_execution::machine::client::Connection;
+
+    let fixture = preview_machines();
+    let (plan, task) = task_on_mini(&fixture);
+    let id = "session_00000000000040008000000000000000";
+    for store in [&plan.local, &plan.remote] {
+        store.test_session(id, &loopflow_storage::session_record::new_artifact_key());
+    }
+    let _mini = served_mini(&fixture);
+    let (_laptop, socket) = served(&fixture);
+    let mut connection = Connection::open_at(Path::new(&socket)).unwrap();
+    let mut phone = PairedPhone::pair(&fixture, &mut connection);
+    let result = phone.request(Operation::Server(ServerOperation::SessionSwitch {
+        session: id.into(),
+        task: Some(task.to_string()),
+        machine: None,
+        agent: "pi:openai/next".into(),
+        confirm_restart: false,
+    }));
+    assert_eq!(result["outcome"], "updated_for_next_start");
+    assert!(plan.local.pending_session_move(id).unwrap().is_none());
+    assert_eq!(
+        plan.remote.pending_session_move(id).unwrap().as_deref(),
+        Some("pi:openai/next"),
+    );
+    let page = phone.request(Operation::Read(Read::SessionTranscript {
+        id: id.into(),
+        task: Some(task.to_string()),
+        before: None,
+    }));
+    assert_eq!(page["session"]["harness"], "pi");
+    assert_eq!(page["session"]["model"], "openai/next");
+    assert!(page["session"]["model_switch"].is_null());
+    assert!(plan.remote.session_attachment(id).unwrap().is_none());
+}
+
 /// Exercise the switch request and its CLI spelling against an actual held
 /// process. The fake harness records exactly what it was asked to resume.
 #[test]

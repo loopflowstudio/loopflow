@@ -624,7 +624,8 @@ private func page(session: String = sessionID, generation: String = "gen", befor
     }
     let page: [String: Any] = [
         "session_id": session,
-        "session": ["interactive": interactive, "title": "Fixture", "skill": NSNull(), "ended_at": endedAt as Any? ?? NSNull()],
+        "session": ["interactive": interactive, "title": "Fixture", "skill": NSNull(), "ended_at": endedAt as Any? ?? NSNull(),
+                    "harness": NSNull(), "model": NSNull(), "model_switch": NSNull()],
         "conversation": [
             "harness": "codex", "agent_session_id": "active",
             "retention": ["path": NSNull(), "policy": ["kind": "kept"], "expires_after": NSNull()],

@@ -1,5 +1,6 @@
 import { mkdtempSync as makeWakeDirectory, rmSync as removeWakeDirectory, statSync as markerStamp } from "node:fs";
 import { createConnection as connectMachineServer, createServer as listenForControl } from "node:net";
+import { dirname as socketDirectory } from "node:path";
 
 // Every launch reads its own news: its unread steers and what changed on its
 // Tasks. It compares the markers a steer for it touches against its last
@@ -161,9 +162,13 @@ function wakeSocket(start, log, post) {
 }
 
 // Older wake listeners take any JSON line as a steer. Model changes use a
-// separate socket in the same private directory and never start a turn.
+// separate socket in the private Machine directory and never start a turn.
+// switch.rs derives the same address from the recorded AgentProcess ID.
 function modelSocket(wake, switchModel, log) {
-  if (!wake) return;
+  if (!wake || !spec.server || !process.env.LF_PROVIDER_CONTEXT) return;
+  const { agent_process_id: processId } = JSON.parse(process.env.LF_PROVIDER_CONTEXT);
+  if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(processId)) return;
+  const path = `${socketDirectory(spec.server.socket)}/model-${processId}.sock`;
   const listener = listenForControl({ allowHalfOpen: true }, (socket) => {
     let wire = "";
     socket.setEncoding("utf8");
@@ -189,6 +194,8 @@ function modelSocket(wake, switchModel, log) {
     });
   });
   listener.on("error", (error) => log(`model socket: ${error.message}`));
-  listener.listen(`${wake.slice(0, -1)}m`);
+  listener.listen(path, () => {
+    process.on("exit", () => removeWakeDirectory(path, { force: true }));
+  });
   listener.unref();
 }

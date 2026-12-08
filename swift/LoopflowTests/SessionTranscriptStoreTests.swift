@@ -540,7 +540,8 @@ struct SessionTranscriptStoreTests {
     }
 
     private var sessionMetadata: [String: Any] {
-        ["interactive": true, "title": "Fixture", "skill": NSNull(), "ended_at": NSNull()]
+        ["interactive": true, "title": "Fixture", "skill": NSNull(), "ended_at": NSNull(),
+         "harness": NSNull(), "model": NSNull(), "model_switch": NSNull()]
     }
 
     private func wireKey(_ index: Int, gen: String) -> [String: Any] {

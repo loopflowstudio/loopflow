@@ -2926,6 +2926,7 @@ fn server_operations_match_their_lf_commands() {
         Read::SessionContinuity { .. } | Read::SessionLiveTail { .. } | Read::SessionTurnDiffs { .. } => {
             unreachable!("ephemeral Session state is exercised over the wire")
         }
+        Read::WorkProof { .. } => unreachable!("proof receipts are read from the checkout over the wire"),
         Read::HarnessCatalog { .. } => unreachable!("the Machine fixture reads the catalog over the wire"),
         Read::WaveList | Read::WavePlan { .. } | Read::WaveGraph { .. } => {
             unreachable!("Desktop-only reads are exercised over the wire below")
@@ -3098,6 +3099,8 @@ fn server_operations_match_their_lf_commands() {
         // Opening answers from work_local; sqlite::work_local pins it.
         | Write::WorkOpen { .. }
         | Write::SessionRename { .. }
+        // Forking a turn files a Work with fresh IDs; turn_fork's own test covers its checkout.
+        | Write::SessionTurnFork { .. }
         | Write::SessionBind { .. }
         // program_status_cli_observes_available_without_completing_work drives its spelling.
         | Write::SessionStatus { .. }
@@ -4186,6 +4189,7 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
         | Write::WavePlanReteam { .. }
         | Write::SteerRetract { .. }
         | Write::CheckpointReply { .. }
+        | Write::SessionTurnFork { .. }
         | Write::WorkOpen { .. } => unreachable!("Desktop-only write"),
         Write::GraphCustomize { directory, name } => (
             path(directory),

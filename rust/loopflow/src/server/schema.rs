@@ -138,6 +138,7 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_continuity.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_live_tail.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_turn_diffs.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_turn_fork.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/task_file_capped.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_proof.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_switch.json"),
@@ -169,6 +170,13 @@ const RESPONSES: &[(&str, &str, &str)] = &[
         "session_switch_answer",
         "session.switch",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_switch_answer.json"),
+    ),
+    (
+        "session_turn_forked",
+        "session.turn_fork",
+        include_str!(
+            "../../../loopflow-execution/tests/fixtures/dto/server/session_turn_forked.json"
+        ),
     ),
     (
         "session_turn_diffs_answer",

@@ -22029,6 +22029,26 @@
       ],
       "type": "string"
     },
+    "TurnFork": {
+      "description": "The child Work a fork filed and where its checkout now holds the turn.",
+      "properties": {
+        "identifier": {
+          "type": "string"
+        },
+        "work": {
+          "type": "string"
+        },
+        "worktree": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "work",
+        "identifier",
+        "worktree"
+      ],
+      "type": "object"
+    },
     "TurnState": {
       "enum": [
         "running",
@@ -25170,6 +25190,48 @@
           "x-result-example": {
             "at": 1796515200,
             "outcome": "retracted"
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "Fork a Session's turn into a child Work whose checkout holds the turn's\ncaptured tree as uncommitted changes (`after_oid` from `session.turn_diffs`).",
+          "examples": [
+            {
+              "after_oid": "9876543210987654321098765432109876543210",
+              "directory": "/repo",
+              "kind": "session.turn_fork",
+              "session": "session_00000000000000000000000000000001"
+            }
+          ],
+          "properties": {
+            "after_oid": {
+              "type": "string"
+            },
+            "directory": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "session.turn_fork",
+              "type": "string"
+            },
+            "session": {
+              "$ref": "#/$defs/LfSessionId"
+            }
+          },
+          "required": [
+            "kind",
+            "directory",
+            "session",
+            "after_oid"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/TurnFork"
+          },
+          "x-result-example": {
+            "identifier": "LOO-13",
+            "work": "task_00000000000000000000000000000002",
+            "worktree": "/Users/maya/src/loopflow.fork-of-loo-12"
           }
         },
         {

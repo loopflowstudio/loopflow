@@ -7,13 +7,20 @@ use super::task::{
 use super::OpsResult;
 use crate::git::turn_snapshots;
 use loopflow_model::id::LfSessionId;
-use loopflow_storage::work::task::Task;
+
+/// The child Work a fork filed and where its checkout now holds the turn.
+#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
+pub struct TurnFork {
+    pub work: String,
+    pub identifier: String,
+    pub worktree: std::path::PathBuf,
+}
 
 /// File a child of the Session's Work, branch it at the HEAD recorded with the
 /// turn's end capture `after_oid`, and restore the captured tree there as
 /// uncommitted changes. The source Session, index, and checkout are untouched,
 /// and no snapshot commit enters the child's history.
-pub fn turn_fork(session: &LfSessionId, after_oid: &str) -> OpsResult<Task> {
+pub fn turn_fork(session: &LfSessionId, after_oid: &str) -> OpsResult<TurnFork> {
     let (source, record_cwd, head) = crate::runtime::block_on(async {
         let store = crate::store::read_existing_registry()
             .map_err(task_error)?
@@ -62,5 +69,9 @@ pub fn turn_fork(session: &LfSessionId, after_oid: &str) -> OpsResult<Task> {
     turn_snapshots::restore(worktree, after_oid)
         .with_context(|| format!("restoring {after_oid} into {}", worktree.display()))
         .map_err(|error| task_error(anyhow!("{error:#}")))?;
-    Ok(child)
+    Ok(TurnFork {
+        work: child.id.to_string(),
+        identifier: child.identifier.clone(),
+        worktree: worktree.clone(),
+    })
 }

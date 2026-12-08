@@ -105,22 +105,17 @@ func atlasFlowName(_ run: Run) -> String {
     }
 }
 
-/// Read full steps only for mounted, live Run summaries. Cached state never
-/// triggers a Run request, and a new position cancels the old request.
+/// Read full steps only for mounted, live Run summaries. The store keeps
+/// the reading across remounts while that Machine still reports the position.
 struct AtlasRunRead<Content: View>: View {
     let store: AtlasStore
     let report: AtlasTreeProjection.Report<WorkExecution>
     @ViewBuilder let content: (Run?) -> Content
-    @State private var run: Run?
-
     var body: some View {
-        if report.cachedAt == nil, let position = report.value.primaryRun {
-            content(run?.status == position ? run : nil)
-                .task(id: position) {
-                    let value = try? await store.run(position.id, on: report.machine)
-                    guard !Task.isCancelled else { return }
-                    run = value
-                }
+        if report.cachedAt == nil, let status = report.value.primaryRun {
+            let position = AtlasTreeProjection.RunPosition(machine: report.machine, status: status)
+            content(store.runReading(at: position)?.value)
+                .task(id: position) { await store.readRun(at: position) }
         } else {
             content(nil)
         }

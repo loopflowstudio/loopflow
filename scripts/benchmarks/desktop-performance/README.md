@@ -314,7 +314,8 @@ swift test --package-path swift --filter "AtlasStoreTests|LiveAtlasTransportTest
 - `read_stream::`: 0 redundant `machine.state` or `machines.state` frames
   emitted when only `observed_at` advances.
 - Swift Atlas and Session pane suites: 0 transport calls before first cached
-  paint, 1 `machines.state` subscription with 6 mounted Session panes, 0 `lf`
+  paint, 1 `machines.state` subscription with 6 mounted Session panes, 1
+  `run.get` across remounts at the same live Run position on a Machine, 0 `lf`
   subprocess spawns across core Atlas clicks, and 0 PTY resizes on `TUI ↔ Chat`
   toggle at steady pane geometry.
 

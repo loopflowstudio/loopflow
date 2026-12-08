@@ -33,11 +33,35 @@ final class AtlasStore {
     @ObservationIgnored private var scrollOffsetY: Double
     @ObservationIgnored private var programStatuses: [AtlasTreeProjection.SessionAddress: ProgramStatusState] = [:]
     @ObservationIgnored private var composers: [AtlasSelection: AtlasComposer] = [:]
+    @ObservationIgnored private var runReads: [AtlasTreeProjection.RunPosition: RunReading] = [:]
     private var selectionAnchor: WorkId?
     private var selectedWorkIDs: Set<WorkId> = []
     private var undoBatches: [(action: AtlasTriageAction, works: [WorkId])] = []
     private(set) var triaging = false
     let notices = NoticeCenter()
+
+    // A request belongs to a live Run position, not to a scrolling row. Each
+    // row observes only its Run, even when several reads finish together.
+    @MainActor @Observable
+    final class RunReading {
+        private(set) var value: Run?
+        @ObservationIgnored private var request: Task<Void, Never>?
+
+        fileprivate func load(_ position: AtlasTreeProjection.RunPosition, using transport: any AtlasTransport) async {
+            guard value == nil, !Task.isCancelled else { return }
+            if request == nil {
+                request = Task { [weak self] in
+                    let run = try? await transport.run(position.status.id, on: position.machine)
+                    guard !Task.isCancelled else { return }
+                    if let run, run.status == position.status { self?.value = run }
+                    self?.request = nil
+                }
+            }
+            await request?.value
+        }
+
+        fileprivate func cancel() { request?.cancel() }
+    }
 
     private struct OpenChange {
         let requestID = UUID().uuidString
@@ -456,8 +480,16 @@ final class AtlasStore {
         projection.ready.count
     }
 
-    func run(_ id: RunId, on machine: String) async throws -> Run {
-        try await transport.run(id, on: machine)
+    func runReading(at position: AtlasTreeProjection.RunPosition) -> RunReading? {
+        if let reading = runReads[position] { return reading }
+        guard projection.liveRunPositions.contains(position) else { return nil }
+        let reading = RunReading()
+        runReads[position] = reading
+        return reading
+    }
+
+    func readRun(at position: AtlasTreeProjection.RunPosition) async {
+        await runReading(at: position)?.load(position, using: transport)
     }
 
     func canBind(_ selection: AtlasSelection) -> Bool {
@@ -681,6 +713,9 @@ final class AtlasStore {
         }.value
         guard generation == projectionGeneration else { return }
         reconcileOpen(with: next)
+        for position in runReads.keys where !next.liveRunPositions.contains(position) {
+            runReads.removeValue(forKey: position)?.cancel()
+        }
         if publishedWorkTree, let attentionNotifications {
             let focused: WorkId? = if NSApp?.isActive == true, window?.isKeyWindow == true {
                 canvas.selection.flatMap(next.workID)

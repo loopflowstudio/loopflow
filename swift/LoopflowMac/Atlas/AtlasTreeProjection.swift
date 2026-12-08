@@ -69,6 +69,11 @@ struct AtlasTreeProjection: Sendable {
         let id: String
     }
 
+    struct RunPosition: Hashable, Sendable {
+        let machine: String
+        let status: RunStatus
+    }
+
     struct Entry: Identifiable {
         let work: Work
         let depth: Int
@@ -165,6 +170,7 @@ struct AtlasTreeProjection: Sendable {
     private let rootIds: [WorkId]
     private let childIds: [WorkId: [WorkId]]
     private(set) var states: [WorkId: [Report<WorkExecution>]] = [:]
+    private(set) var liveRunPositions: Set<RunPosition> = []
     private(set) var openOwners: [WorkId: Set<String>] = [:]
     private(set) var ready: [WorkId: [Report<WorkExecution>]] = [:]
     private(set) var attentionOrder: [WorkId] = []
@@ -209,6 +215,9 @@ struct AtlasTreeProjection: Sendable {
             for work in state.value.works {
                 let report = state.withValue(work)
                 states[work.workId, default: []].append(report)
+                if report.cachedAt == nil, let status = work.primaryRun {
+                    liveRunPositions.insert(RunPosition(machine: id, status: status))
+                }
                 if work.watching { openOwners[work.workId, default: []].insert(id) }
                 let countsForAttention = report.cachedAt == nil && self.works[work.workId].map { $0.ended == nil } == true
                 let countsForStoppedAttention = countsForAttention && work.status != .held

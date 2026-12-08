@@ -28,6 +28,7 @@ actor AtlasFixtureTransport: AtlasTransport {
     private var steerFeeds: [String: [UUID: AsyncThrowingStream<Steer, any Error>.Continuation]] = [:]
     private(set) var viewerLaunches: [(viewer: AtlasTerminalViewer, session: String, machine: String)] = []
     private(set) var callCount = 0
+    private(set) var runReadCount = 0
     private(set) var workTreeScopes: [Bool] = []
 
     init() throws {
@@ -239,6 +240,7 @@ actor AtlasFixtureTransport: AtlasTransport {
 
     func run(_ id: RunId, on machine: String) throws -> Run {
         callCount += 1
+        runReadCount += 1
         guard isAvailable(machine) else { throw FixtureError.offline }
         guard let run = runs[machine]?[id] else { throw FixtureError.invalidFixture }
         return run

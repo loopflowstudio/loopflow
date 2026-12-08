@@ -169,8 +169,10 @@ evicts the oldest unwatched entry or returns `busy` when every entry is watched.
 ## Session live tail
 
 `session.live_tail` reads or subscribes to new screen rows on a held interactive
-terminal. A local read takes `task: null`. Passing a Task routes to its Machine
-and subscriptions follow moves. An offline Machine reports `unavailable`.
+terminal. Send `session`, `work`, and `machine`. An explicit `machine` pins the
+read or subscription to that Machine. With `machine: null`, `work` routes to
+the Work's owner and subscriptions follow moves. Null `work` and `machine`
+read locally. An offline Machine reports `unavailable`.
 An unknown Session returns `not_found`. [Example request](../../../loopflow-execution/tests/fixtures/dto/server/session_live_tail.json)
 and [response](../../../loopflow-execution/tests/fixtures/dto/server/session_live_tail_answer.json).
 

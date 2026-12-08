@@ -859,7 +859,8 @@ while IFS= read -r frame; do printf '\033[2J\033[H%b' "$frame"; done < "$1""#
     let mut phone = connect();
     let query = Read::SessionLiveTail {
         session: session.clone(),
-        task: None,
+        work: None,
+        machine: None,
     };
     let mac_id = mac.subscribe(&query, None).unwrap();
     let phone_id = phone.subscribe(&query, None).unwrap();
@@ -881,7 +882,8 @@ while IFS= read -r frame; do printf '\033[2J\033[H%b' "$frame"; done < "$1""#
     assert!(both(Value::Null).is_null());
     let unbound = Read::SessionLiveTail {
         session: LfSessionId::from("session_unknown_live_tail"),
-        task: None,
+        work: None,
+        machine: None,
     };
     let mut one_shot = connect();
     let missing = one_shot.query(unbound).unwrap_err();

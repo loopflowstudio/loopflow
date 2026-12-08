@@ -8203,11 +8203,13 @@
         },
         {
           "additionalProperties": false,
+          "description": "New screen rows from a held interactive Session.",
           "examples": [
             {
               "kind": "session.live_tail",
+              "machine": "home_00000000000000000000000000000001",
               "session": "session_00000000000000000000000000000001",
-              "task": null
+              "work": "LOO-12"
             }
           ],
           "properties": {
@@ -8215,10 +8217,16 @@
               "const": "session.live_tail",
               "type": "string"
             },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "session": {
               "$ref": "#/$defs/LfSessionId"
             },
-            "task": {
+            "work": {
               "type": [
                 "string",
                 "null"
@@ -8228,7 +8236,8 @@
           "required": [
             "kind",
             "session",
-            "task"
+            "work",
+            "machine"
           ],
           "type": "object",
           "x-result": {

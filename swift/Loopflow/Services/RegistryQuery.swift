@@ -33,7 +33,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case sessionTranscript(id: String, task: String?, before: String?, machine: String? = nil)
     case sessionTranscriptChunk(id: String, task: String?, more: String, machine: String? = nil)
     case sessionContinuity(session: String, task: String?, machine: String? = nil)
-    case sessionLiveTail(session: String, task: String?)
+    case sessionLiveTail(session: String, task: String?, machine: String? = nil)
     case steerGet(steer: String, task: String?, machine: String? = nil)
     case creationGet(requestID: String, task: String?)
     case desktopViewList(directory: String)
@@ -205,8 +205,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             TaggedFields("session.transcript.chunk", ["session": id, "work": task, "machine": machine, "more": more])
         case .sessionContinuity(let session, let task, let machine):
             TaggedFields("session.continuity", ["session": session, "work": task, "machine": machine])
-        case .sessionLiveTail(let session, let task):
-            TaggedFields("session.live_tail", ["session": session, "task": task])
+        case .sessionLiveTail(let session, let task, let machine):
+            TaggedFields("session.live_tail", ["session": session, "work": task, "machine": machine])
         case .steerGet(let steer, let task, let machine):
             TaggedFields("steer.get", ["steer": steer, "work": task, "machine": machine])
         case .creationGet(let requestID, let task): TaggedFields("creation.get", ["request_id": requestID, "work": task])
@@ -928,8 +928,8 @@ public struct RegistryQuery: Sendable {
         try subscribe(.sessionContinuity(session: session, task: task))
     }
 
-    public func subscribeSessionLiveTail(session: String, task: String?) throws -> LineSubscription {
-        try subscribe(.sessionLiveTail(session: session, task: task))
+    public func subscribeSessionLiveTail(session: String, task: String?, machine: String? = nil) throws -> LineSubscription {
+        try subscribe(.sessionLiveTail(session: session, task: task, machine: machine))
     }
 
     public func setSessionDraft(session: String, task: String?, seat: ContinuitySeat, text: String) async throws -> SessionContinuity {

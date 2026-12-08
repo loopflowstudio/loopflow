@@ -132,12 +132,15 @@ pub enum Read {
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<MachineId>,
     },
+    /// New screen rows from a held interactive Session.
     #[serde(rename = "session.live_tail")]
     #[schemars(extend("x-result" = generator.subschema_for::<SessionLiveTail>()))]
     SessionLiveTail {
         session: LfSessionId,
         #[serde(deserialize_with = "Option::deserialize")]
-        task: Option<String>,
+        work: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
     },
     /// A saved steer and its delivery. Null when the answering Machine never saved it.
     #[serde(rename = "steer.get")]
@@ -995,6 +998,7 @@ impl Read {
             | Self::SessionTranscript { machine, .. }
             | Self::SessionTranscriptChunk { machine, .. }
             | Self::SessionContinuity { machine, .. }
+            | Self::SessionLiveTail { machine, .. }
             | Self::SteerGet { machine, .. } => machine.take(),
             _ => None,
         }
@@ -1016,7 +1020,11 @@ impl Read {
                     machine: None,
                     ..
                 }
-                | Self::SessionLiveTail { task: Some(_), .. }
+                | Self::SessionLiveTail {
+                    work: Some(_),
+                    machine: None,
+                    ..
+                }
                 | Self::SessionTranscript {
                     work: Some(_),
                     before: None,
@@ -1041,7 +1049,7 @@ impl Read {
                 work: Some(issue), ..
             }
             | Self::SessionLiveTail {
-                task: Some(issue), ..
+                work: Some(issue), ..
             }
             | Self::SessionTranscript {
                 work: Some(issue), ..

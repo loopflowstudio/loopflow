@@ -12,8 +12,9 @@ ends must report a minimum of 24 for this rollout.
     to `resume`.
   - Standardize target operations on `work`, `session`, `run`, `flow`, and
     optional explicit `machine`: `usage.report` (`work`), `run.get` (`run`,
-    `machine`), `session.transcript` / `session.transcript.chunk` (`session`,
-    `work`, `machine`), `session.continuity` / `session.draft.*` /
+    `machine`), `session.transcript` / `session.transcript.chunk` /
+    `session.live_tail` (`session`, `work`, `machine`),
+    `session.continuity` / `session.draft.*` /
     `session.reading.handoff` (`work`, `machine`), `session.open` /
     `session.attach` (`work`), `session.get` / `session.steers` /
     `steer.preview` / `steer.retract` (`machine`), `steer.get` / `session.steer`

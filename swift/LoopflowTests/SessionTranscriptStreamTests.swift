@@ -836,7 +836,8 @@ private actor TranscriptPeer: ServerCarrier {
         let op = msg["operation"]
         switch (msg["type"], op["kind"]) {
         case (.string("subscribe"), .string("session.live_tail")):
-            #expect(op["task"] == .string(taskID) && op["session"] == .string(sessionID))
+            #expect(op == .object(["kind": .string("session.live_tail"), "session": .string(sessionID),
+                                   "work": .string(taskID), "machine": .null]))
             guard liveTail else {
                 try refusal(id, "invalid", "this server has no operation `session.live_tail`; update the selected installation")
                 return

@@ -6,6 +6,19 @@ import Testing
 
 @Suite("RegistryQuery")
 struct RegistryQueryTests {
+    @Test func sessionLiveTailSubscriptionCarriesAnExplicitMachinePin() throws {
+        let session = "session_00000000000000000000000000000001"
+        let task = "LOO-12"
+        let machine = "home_studio"
+        let query = RegistryQuery(subscribeRead: { read in
+            #expect(read == .sessionLiveTail(session: session, task: task, machine: machine))
+            return LineSubscription(lines: AsyncThrowingStream { $0.finish() }, checkpoint: { _ in },
+                                    cancel: {}, unreadable: { nil })
+        }) { _, _ in throw RegistryQueryError("Unexpected CLI invocation") }
+
+        _ = try query.subscribeSessionLiveTail(session: session, task: task, machine: machine)
+    }
+
     @Test func sessionTranscriptUsesTypedReadsAndSubscribesOnlyToTheTail() async throws {
         let id = "session_00000000000000000000000000000001"
         let task = "task_00000000000000000000000000000001"

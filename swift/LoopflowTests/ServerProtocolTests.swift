@@ -14,7 +14,11 @@ struct ServerProtocolTests {
 
     @Test func sessionLiveTailRequestsAndAnswersMatchTheWire() throws {
         let id = "live-tail-1"
-        let read = ServedRead.sessionLiveTail(session: "session_00000000000000000000000000000001", task: nil)
+        let read = ServedRead.sessionLiveTail(
+            session: "session_00000000000000000000000000000001",
+            task: "LOO-12",
+            machine: "home_00000000000000000000000000000001"
+        )
         let request = try value("session_live_tail")
         #expect(try encoded(.request(id: id, operation: .read(read), select: nil, requestID: nil)) == request)
         #expect(try encoded(.subscribe(id: id, operation: read, select: nil, resume: nil)) == .object([

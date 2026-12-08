@@ -892,6 +892,7 @@ impl Start {
                     | Read::SessionTranscript { .. }
                     | Read::SessionTranscriptChunk { .. }
                     | Read::SessionContinuity { .. }
+                    | Read::SessionLiveTail { .. }
                     | Read::SteerGet { .. }
             )
         };

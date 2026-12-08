@@ -7301,7 +7301,7 @@ fn session_continuity_reads_and_mutations_follow_the_task_to_its_machine() {
 }
 
 #[test]
-fn cross_machine_session_live_tail_reads_and_subscriptions_follow_the_task() {
+fn cross_machine_session_live_tail_follows_work_or_pins_a_machine() {
     use loopflow::lf::commands::read::Read;
     use loopflow_execution::engine::{Error, ErrorCode};
     use loopflow_execution::machine::client::Connection;
@@ -7310,6 +7310,8 @@ fn cross_machine_session_live_tail_reads_and_subscriptions_follow_the_task() {
 
     let fixture = preview_machines();
     let (plan, task) = task_on_mini(&fixture);
+    let mini_id = plan.remote.saved_local_machine().unwrap().id;
+    let laptop_id = plan.local.saved_local_machine().unwrap().id;
     let session = LfSessionId::from("session_00000000000040008000000000000000");
     plan.remote.test_session(
         session.as_str(),
@@ -7331,35 +7333,45 @@ fn cross_machine_session_live_tail_reads_and_subscriptions_follow_the_task() {
     laptop
         .set_read_timeout(Some(std::time::Duration::from_secs(10)))
         .unwrap();
-    let query = |task| Read::SessionLiveTail {
+    let query = |work, machine| Read::SessionLiveTail {
         session: session.clone(),
-        task,
+        work,
+        machine,
     };
-    let routed = query(Some(task.to_string()));
+    let routed = query(Some(task.to_string()), None);
+    let pinned = query(None, Some(mini_id));
     let expected = json!({"session_id":session,"lines":null,"transcript_anchor":null});
     assert_eq!(laptop.query(&routed).unwrap().result, expected);
-    assert_eq!(
-        laptop
-            .query(query(None))
+    assert_eq!(laptop.query(&pinned).unwrap().result, expected);
+    for local in [
+        query(None, None),
+        query(Some(task.to_string()), Some(laptop_id)),
+    ] {
+        let error = laptop
+            .query(local)
             .unwrap_err()
             .downcast::<Error>()
-            .unwrap()
-            .code,
-        ErrorCode::NotFound
-    );
-    let id = laptop.subscribe(routed, None).unwrap();
-    assert_eq!(laptop.reading(&id).unwrap().unwrap()["body"], expected);
+            .unwrap();
+        assert_eq!(error.code, ErrorCode::NotFound);
+    }
+    let followed = laptop.subscribe(routed, None).unwrap();
+    let pinned = laptop.subscribe(pinned, None).unwrap();
+    for id in [&followed, &pinned] {
+        assert_eq!(laptop.reading(id).unwrap().unwrap()["body"], expected);
+    }
     fs::write(flags.join("down"), "").unwrap();
     drop(mini);
-    let unavailable = laptop.reading(&id).unwrap().unwrap();
-    assert!(unavailable["body"].is_null(), "{unavailable}");
-    assert!(
-        unavailable["unavailable"]
-            .as_str()
-            .unwrap()
-            .contains("mini"),
-        "{unavailable}"
-    );
+    for id in [&followed, &pinned] {
+        let unavailable = laptop.reading(id).unwrap().unwrap();
+        assert!(unavailable["body"].is_null(), "{unavailable}");
+        assert!(
+            unavailable["unavailable"]
+                .as_str()
+                .unwrap()
+                .contains("mini"),
+            "{unavailable}"
+        );
+    }
 }
 
 #[test]

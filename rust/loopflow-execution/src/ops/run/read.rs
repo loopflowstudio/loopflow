@@ -124,17 +124,19 @@ fn run_in(store: &SqliteStore, run_id: &RunId) -> anyhow::Result<Option<Run>> {
         .into_iter()
         .enumerate()
         .map(|(index, step)| {
-            let (name, stop) = match &step.stop {
-                Some(RecordedStop::Checkpoint(checkpoint)) => {
-                    let arrival: Option<BreakpointArrival> =
-                        serde_json::from_str(&checkpoint.payload).ok();
+            let (name, stop) = match step.stop {
+                Some(RecordedStop::Checkpoint {
+                    payload,
+                    checkpoint,
+                }) => {
+                    let arrival: Option<BreakpointArrival> = serde_json::from_str(&payload).ok();
                     let name = arrival
                         .and_then(|arrival| captured.as_ref()?.step_name_of(&arrival.cursor))
                         .unwrap_or_else(|| "checkpoint".into());
-                    let checkpoint = checkpoint.checkpoint(
-                        &step.id,
-                        &header.run_id,
-                        work_id.as_ref(),
+                    let checkpoint = checkpoint.into_checkpoint(
+                        step.id.clone(),
+                        header.run_id.clone(),
+                        work_id.clone(),
                         name.clone(),
                     );
                     (name, Some(Stop::Checkpoint(checkpoint)))
@@ -154,15 +156,13 @@ fn run_in(store: &SqliteStore, run_id: &RunId) -> anyhow::Result<Option<Run>> {
                     None,
                 ),
             };
-            let step_state = match (&step.stop, step.ended, step.exit_code) {
+            let step_state = match (&stop, step.ended, step.exit_code) {
                 (Some(_), false, _) if state == RunState::Ended => RunStepState::Interrupted,
                 (Some(_), false, _) => RunStepState::Waiting,
-                (Some(RecordedStop::Checkpoint(checkpoint)), true, _)
-                    if checkpoint.answer.is_some() =>
-                {
+                (Some(Stop::Checkpoint(checkpoint)), true, _) if checkpoint.answer.is_some() => {
                     RunStepState::Succeeded
                 }
-                (None | Some(RecordedStop::ExternalWait), true, Some(0)) => RunStepState::Succeeded,
+                (None | Some(Stop::ExternalWait(_)), true, Some(0)) => RunStepState::Succeeded,
                 (Some(_), true, _) => RunStepState::Interrupted,
                 (None, true, Some(_)) => RunStepState::Failed,
                 (None, true, None) if step.error.is_some() => RunStepState::Failed,

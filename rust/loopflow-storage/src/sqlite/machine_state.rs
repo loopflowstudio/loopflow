@@ -5,7 +5,7 @@ use loopflow_model::durable::TaskId;
 use loopflow_model::id::{RunId, RunStepId};
 use rusqlite::{params, Connection, OptionalExtension};
 
-use super::runs::{PrimaryPosition, WaitingCheckpoint};
+use super::runs::PrimaryPosition;
 use super::workspaces::WorkspaceRecord;
 use super::SqliteStore;
 use crate::pr_landing::PrLanding;
@@ -28,9 +28,10 @@ pub struct WorkFacts {
     pub work: TaskId,
     pub open: bool,
     pub held: bool,
-    pub primary: Option<(RunId, PrimaryPosition)>,
+    pub primary: Option<PrimaryPosition>,
     /// The primary Run's newest unended step, and whether it is a stop.
     pub current_step: Option<(RunStepId, bool)>,
+    pub checkpoints: Vec<Checkpoint>,
     pub workspaces: Vec<WorkspaceFacts>,
 }
 
@@ -39,7 +40,6 @@ pub struct MachineFacts {
     /// Work carried here by a Run, Workspace, Session, open view, or hold.
     pub works: Vec<WorkFacts>,
     pub unbound_workspaces: Vec<WorkspaceFacts>,
-    pub checkpoints: Vec<WaitingCheckpoint>,
     pub provider_waits: Vec<ProviderWait>,
 }
 
@@ -127,26 +127,17 @@ impl SqliteStore {
             .collect()
     }
 
-    pub fn work_execution_facts(&self, work: TaskId) -> StoreResult<(WorkFacts, Vec<Checkpoint>)> {
+    pub fn work_execution_facts(&self, work: TaskId) -> StoreResult<WorkFacts> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.savepoint()?;
-        let facts = work_facts_in(&tx, work)?;
-        let checkpoints = match &facts.primary {
-            Some((run, _)) => super::runs::waiting_checkpoints_in(&tx, Some(run))?
-                .into_iter()
-                .map(|waiting| waiting.checkpoint)
-                .collect(),
-            None => Vec::new(),
-        };
-        Ok((facts, checkpoints))
+        work_facts_in(&tx, work)
     }
 
     /// `also` adds Works known to the caller, such as those with a live Session.
     pub fn machine_facts(&self, also: &[TaskId]) -> StoreResult<MachineFacts> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.savepoint()?;
-        let checkpoints = super::runs::waiting_checkpoints_in(&tx, None)?;
-        let works = tx
+        let mut works = tx
             .prepare_cached(
                 "SELECT task_id FROM runs WHERE ended_at IS NULL AND is_primary=1
                  UNION SELECT work_id FROM workspaces WHERE ended_at IS NULL AND work_id IS NOT NULL
@@ -155,10 +146,8 @@ impl SqliteStore {
             )?
             .query_map([], |row| row.get::<_, String>(0))?
             .collect::<rusqlite::Result<std::collections::BTreeSet<_>>>()?;
+        works.extend(also.iter().map(|work| work.as_str().to_owned()));
         let works = works
-            .into_iter()
-            .chain(also.iter().map(|work| work.as_str().to_owned()))
-            .collect::<std::collections::BTreeSet<_>>()
             .into_iter()
             .map(|work| work_facts_in(&tx, TaskId::from_raw(work)))
             .collect::<StoreResult<_>>()?;
@@ -169,7 +158,6 @@ impl SqliteStore {
         Ok(MachineFacts {
             works,
             unbound_workspaces,
-            checkpoints,
             provider_waits: provider_waits_in(&tx)?,
         })
     }
@@ -183,19 +171,24 @@ fn work_facts_in(conn: &Connection, work: TaskId) -> StoreResult<WorkFacts> {
         .query_row([work.as_str()], |row| Ok((row.get(0)?, row.get(1)?)))
         .optional()?
         .unwrap_or_default();
-    let primary = super::runs::primary_position_in(conn, &work)?
-        .map(|primary| (primary.saved.run_id.clone(), primary));
+    let primary = super::runs::primary_position_in(conn, &work)?;
     let current_step = match &primary {
-        Some((run, _)) => conn
+        Some(primary) => conn
             .prepare_cached(
                 "SELECT id,stop_kind IS NOT NULL FROM run_steps
                  WHERE run_id=?1 AND ended_at IS NULL ORDER BY seq DESC LIMIT 1",
             )?
-            .query_row([run.as_str()], |row| {
+            .query_row([primary.saved.run_id.as_str()], |row| {
                 Ok((RunStepId::from_raw(row.get::<_, String>(0)?), row.get(1)?))
             })
             .optional()?,
         None => None,
+    };
+    let checkpoints = match &primary {
+        Some(run) if run.saved.breakpoint.is_some() => {
+            super::runs::waiting_checkpoints_in(conn, Some(&run.saved.run_id))?
+        }
+        _ => Vec::new(),
     };
     let workspaces = super::workspaces::live_workspaces_in(conn, Some(&work))?
         .into_iter()
@@ -207,6 +200,7 @@ fn work_facts_in(conn: &Connection, work: TaskId) -> StoreResult<WorkFacts> {
         held,
         primary,
         current_step,
+        checkpoints,
         workspaces,
     })
 }
@@ -295,7 +289,10 @@ mod tests {
             .iter()
             .find(|work| work.work == running)
             .unwrap();
-        assert_eq!(carried.primary.as_ref().unwrap().0.as_str(), "run_1");
+        assert_eq!(
+            carried.primary.as_ref().unwrap().saved.run_id.as_str(),
+            "run_1"
+        );
         let (step, stop) = carried.current_step.as_ref().unwrap();
         assert_eq!(
             (step.as_str(), *stop),
@@ -309,7 +306,7 @@ mod tests {
                 .map(|run| run.as_str()),
             Some("run_1")
         );
-        assert_eq!(facts.checkpoints.len(), 1);
+        assert_eq!(carried.checkpoints.len(), 1);
         let [wait] = facts.provider_waits.as_slice() else {
             panic!("only the current provider wait: {:?}", facts.provider_waits);
         };

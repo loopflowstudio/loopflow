@@ -336,25 +336,11 @@ pub(super) fn live_spend_sql() -> String {
     )
 }
 
-fn unsigned(i: usize, count: i64) -> rusqlite::Result<u64> {
-    u64::try_from(count).map_err(|_| rusqlite::Error::IntegralValueOutOfRange(i, count))
-}
-
-fn count(row: &Row<'_>, i: usize) -> rusqlite::Result<u64> {
-    unsigned(i, row.get(i)?)
-}
-
-fn optional_tokens(row: &Row<'_>, i: usize) -> rusqlite::Result<Option<u64>> {
-    row.get::<_, Option<i64>>(i)?
-        .map(|value| unsigned(i, value))
-        .transpose()
-}
-
 fn read_usage(row: &Row<'_>, i: usize) -> rusqlite::Result<TokenUsage> {
     Ok(TokenUsage {
-        input_tokens: optional_tokens(row, i)?,
-        cached_input_tokens: optional_tokens(row, i + 1)?,
-        output_tokens: optional_tokens(row, i + 2)?,
+        input_tokens: row.get(i)?,
+        cached_input_tokens: row.get(i + 1)?,
+        output_tokens: row.get(i + 2)?,
         cost_usd: row.get(i + 3)?,
     })
 }
@@ -568,19 +554,15 @@ fn usage_report_in(
     let mut skills: Vec<SkillUsage> = snapshot
         .prepare_cached(&format!(
             "{window} SELECT skill,SUM(turn_count),
-                SUM(routed_turns),SUM(fallback_turns),{ROLLUP_USAGE}
+                CASE WHEN SUM(routed_turns)>0 THEN SUM(fallback_turns) END,{ROLLUP_USAGE}
              FROM window u GROUP BY skill ORDER BY skill"
         ))?
         .query_map(bind, |row| {
             Ok(SkillUsage {
                 skill: row.get(0)?,
-                turns: count(row, 1)?,
-                fallbacks: if row.get::<_, i64>(2)? == 0 {
-                    None
-                } else {
-                    Some(count(row, 3)?)
-                },
-                usage: read_usage(row, 4)?,
+                turns: row.get(1)?,
+                fallbacks: row.get(2)?,
+                usage: read_usage(row, 3)?,
                 cost_share: None,
             })
         })?
@@ -615,8 +597,8 @@ fn usage_report_in(
         ..UsageReport::empty()
     };
     if let Some(first) = costs.next()? {
-        report.work_count = count(first, 5)?;
-        report.priced_work_count = count(first, 6)?;
+        report.work_count = first.get(5)?;
+        report.priced_work_count = first.get(6)?;
         report.average_work_cost_usd = first.get(7)?;
         let mut next = Some(first);
         while let Some(row) = next {

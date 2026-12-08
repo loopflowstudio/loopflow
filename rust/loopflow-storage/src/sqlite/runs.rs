@@ -107,19 +107,10 @@ impl SqliteStore {
         let conn = self.conn.lock().expect("store mutex poisoned");
         checkpoint_in(&conn, reply, work)
     }
-}
 
-/// A checkpoint waiting on this Machine and who it is for right now.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WaitingCheckpoint {
-    pub work: TaskId,
-    pub checkpoint: Checkpoint,
-}
-
-impl SqliteStore {
     /// Every unanswered checkpoint of a primary Run, oldest first,
     /// each addressed inside this one reading.
-    pub fn waiting_checkpoints(&self) -> StoreResult<Vec<WaitingCheckpoint>> {
+    pub fn waiting_checkpoints(&self) -> StoreResult<Vec<Checkpoint>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.savepoint()?;
         waiting_checkpoints_in(&tx, None)
@@ -141,8 +132,7 @@ impl SqliteStore {
             session_id: session.clone(),
         };
         let mut saved = 0;
-        for waiting in waiting_checkpoints_in(&tx, None)? {
-            let checkpoint = &waiting.checkpoint;
+        for checkpoint in waiting_checkpoints_in(&tx, None)? {
             if checkpoint.addressee != addressed {
                 continue;
             }
@@ -161,7 +151,7 @@ impl SqliteStore {
             }
             let (identifier, title): (String, String) = tx.query_row(
                 "SELECT coalesce(issue_identifier,id),coalesce(issue_title,'') FROM tasks WHERE id=?1",
-                params![waiting.work.as_str()],
+                params![checkpoint.work_id],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )?;
             let text = format!(
@@ -205,52 +195,37 @@ fn require_addressed_in(
 pub(super) fn waiting_checkpoints_in(
     conn: &Connection,
     run: Option<&RunId>,
-) -> StoreResult<Vec<WaitingCheckpoint>> {
+) -> StoreResult<Vec<Checkpoint>> {
     let (scope, args) = match run {
         Some(run) => ("AND s.run_id=?1", Some(run.as_str())),
         None => ("", None),
     };
-    let waiting = conn
-        .prepare_cached(&format!(
-            "SELECT s.id,s.stop_generation,r.task_id,r.step,s.run_id
-             FROM run_steps s INDEXED BY run_steps_open_stops JOIN runs r USING(run_id)
-             WHERE s.stop_kind='checkpoint' AND s.ended_at IS NULL
-               AND r.is_primary=1 AND r.replaced_at IS NULL {scope}
-             ORDER BY s.seq",
-        ))?
-        .query_map(rusqlite::params_from_iter(args), |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, i64>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, String>(3)?,
-                RunId::from_raw(row.get::<_, String>(4)?),
-            ))
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    waiting
-        .into_iter()
-        .map(|(step, generation, work, question, run)| {
-            let work_id =
-                WorkId::parse(&work).map_err(|error| StoreError::InvalidData(error.to_string()))?;
-            let work = TaskId::from_raw(work);
-            let stop = RecordedCheckpoint {
-                payload: String::new(),
-                generation: generation as u64,
-                answer: None,
-                addressee: addressee_in(conn, &work)?,
-            };
-            Ok(WaitingCheckpoint {
-                checkpoint: stop.checkpoint(
-                    &RunStepId::from_raw(step),
-                    &run,
-                    Some(&work_id),
-                    question,
-                ),
-                work,
-            })
-        })
-        .collect()
+    let mut query = conn.prepare_cached(&format!(
+        "SELECT s.id,s.stop_generation,r.task_id,r.step,s.run_id
+         FROM run_steps s INDEXED BY run_steps_open_stops JOIN runs r USING(run_id)
+         WHERE s.stop_kind='checkpoint' AND s.ended_at IS NULL
+           AND r.is_primary=1 AND r.replaced_at IS NULL {scope}
+         ORDER BY s.seq",
+    ))?;
+    let mut rows = query.query(rusqlite::params_from_iter(args))?;
+    let mut waiting = Vec::new();
+    while let Some(row) = rows.next()? {
+        let work: String = row.get(2)?;
+        let work_id =
+            WorkId::parse(&work).map_err(|error| StoreError::InvalidData(error.to_string()))?;
+        let checkpoint = RecordedCheckpoint {
+            generation: row.get(1)?,
+            addressee: addressee_in(conn, &TaskId::from_raw(work))?,
+            answer: None,
+        };
+        waiting.push(checkpoint.into_checkpoint(
+            RunStepId::from_raw(row.get::<_, String>(0)?),
+            RunId::from_raw(row.get::<_, String>(4)?),
+            Some(work_id),
+            row.get(3)?,
+        ));
+    }
+    Ok(waiting)
 }
 
 /// One Run and every step it took or stopped at, in order.
@@ -304,32 +279,34 @@ pub struct RunStepRecord {
 
 #[derive(Debug)]
 pub enum RecordedStop {
-    Checkpoint(RecordedCheckpoint),
+    Checkpoint {
+        payload: String,
+        checkpoint: RecordedCheckpoint,
+    },
     ExternalWait,
 }
 
 /// A checkpoint as its step recorded it. The frozen Flow supplies its question.
 #[derive(Debug)]
 pub struct RecordedCheckpoint {
-    pub payload: String,
-    pub generation: u64,
-    pub answer: Option<CheckpointAnswer>,
-    pub addressee: CheckpointParty,
+    generation: u64,
+    answer: Option<CheckpointAnswer>,
+    addressee: CheckpointParty,
 }
 
 impl RecordedCheckpoint {
-    pub fn checkpoint(
-        &self,
-        step: &RunStepId,
-        run: &RunId,
-        work: Option<&WorkId>,
+    pub fn into_checkpoint(
+        self,
+        run_step_id: RunStepId,
+        run_id: RunId,
+        work_id: Option<WorkId>,
         question: String,
     ) -> Checkpoint {
         Checkpoint {
-            stop_id: stop_id(step.as_str()),
-            run_step_id: step.clone(),
-            run_id: run.clone(),
-            work_id: work.cloned(),
+            stop_id: stop_id(run_step_id.as_str()),
+            run_step_id,
+            run_id,
+            work_id,
             generation: self.generation,
             question,
             options: vec![CheckpointOption {
@@ -337,8 +314,8 @@ impl RecordedCheckpoint {
                 label: "Continue".into(),
             }],
             page_path: None,
-            answer: self.answer.clone(),
-            addressee: self.addressee.clone(),
+            answer: self.answer,
+            addressee: self.addressee,
         }
     }
 }
@@ -520,53 +497,43 @@ fn run_in(conn: &Connection, run_id: &RunId) -> StoreResult<Option<RunRecord>> {
     let Some(header) = run_header_in(conn, run_id)? else {
         return Ok(None);
     };
-    let rows = conn
-        .prepare_cached(
-            "SELECT id,node,session_id,ended_at IS NOT NULL,exit_code,error,
-                    stop_kind,stop_payload,stop_generation,answered_at,answered_value,answered_from,
-                    answered_by_session
-             FROM run_steps WHERE run_id=?1 ORDER BY seq",
-        )?
-        .query_map([run_id.as_str()], |row| {
-            let id = RunStepId::from_raw(row.get::<_, String>(0)?);
-            let stop = match row.get::<_, Option<String>>(6)?.as_deref() {
-                Some("checkpoint") => {
-                    let generation = row.get::<_, i64>(8)? as u64;
-                    Some(RecordedStop::Checkpoint(RecordedCheckpoint {
-                        payload: row.get(7)?,
+    let mut query = conn.prepare_cached(
+        "SELECT id,node,session_id,ended_at IS NOT NULL,exit_code,error,
+                stop_kind,stop_payload,stop_generation,answered_at,answered_value,answered_from,
+                answered_by_session
+         FROM run_steps WHERE run_id=?1 ORDER BY seq",
+    )?;
+    let mut rows = query.query([run_id.as_str()])?;
+    let mut steps = Vec::new();
+    while let Some(row) = rows.next()? {
+        let id = RunStepId::from_raw(row.get::<_, String>(0)?);
+        let ended: bool = row.get(3)?;
+        let stop = match row.get::<_, Option<String>>(6)?.as_deref() {
+            Some("checkpoint") => {
+                let generation = row.get(8)?;
+                let addressee = match &header.work {
+                    Some(work) if !ended => addressee_in(conn, work)?,
+                    _ => CheckpointParty::Person,
+                };
+                Some(RecordedStop::Checkpoint {
+                    payload: row.get(7)?,
+                    checkpoint: RecordedCheckpoint {
                         generation,
                         answer: answer_at(row, 9, (&id, generation))?,
-                        addressee: CheckpointParty::Person,
-                    }))
-                }
-                Some("external_wait") => Some(RecordedStop::ExternalWait),
-                _ => None,
-            };
-            Ok((
-                id,
-                row.get::<_, Option<u32>>(1)?,
-                row.get::<_, Option<String>>(2)?.map(LfSessionId::from),
-                row.get::<_, bool>(3)?,
-                row.get::<_, Option<i64>>(4)?,
-                row.get::<_, Option<String>>(5)?,
-                stop,
-            ))
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    let mut steps = Vec::with_capacity(rows.len());
-    for (id, node, session_id, ended, exit_code, error, mut stop) in rows {
-        if let (Some(RecordedStop::Checkpoint(checkpoint)), Some(work)) =
-            (&mut stop, header.work.as_ref().filter(|_| !ended))
-        {
-            checkpoint.addressee = addressee_in(conn, work)?;
-        }
+                        addressee,
+                    },
+                })
+            }
+            Some("external_wait") => Some(RecordedStop::ExternalWait),
+            _ => None,
+        };
         steps.push(RunStepRecord {
             id,
-            node,
-            session_id,
+            node: row.get(1)?,
+            session_id: row.get(2)?,
             ended,
-            exit_code,
-            error,
+            exit_code: row.get(4)?,
+            error: row.get(5)?,
             stop,
         });
     }
@@ -930,12 +897,12 @@ mod tests {
                     .waiting_checkpoints()
                     .unwrap()
                     .into_iter()
-                    .find(|w| w.work == task)
+                    .find(|checkpoint| checkpoint.work_id.as_ref() == Some(&work))
             };
             let checkpoint = waiting().unwrap();
-            let reply_to = |checkpoint: WaitingCheckpoint| CheckpointReplyRequest {
-                run_step_id: checkpoint.checkpoint.run_step_id,
-                generation: checkpoint.checkpoint.generation,
+            let reply_to = |checkpoint: Checkpoint| CheckpointReplyRequest {
+                run_step_id: checkpoint.run_step_id,
+                generation: checkpoint.generation,
                 value: CONTINUE.into(),
             };
             let stale = |reply: &CheckpointReplyRequest| {
@@ -1247,9 +1214,12 @@ mod tests {
         let addressee = || {
             let waiting = store.waiting_checkpoints().unwrap();
             assert_eq!(waiting.len(), 1);
-            assert_eq!(waiting[0].work, child);
-            assert_eq!(waiting[0].checkpoint.question, "review");
-            waiting[0].checkpoint.addressee.clone()
+            assert_eq!(
+                waiting[0].work_id.as_ref().map(WorkId::as_str),
+                Some(child.as_str())
+            );
+            assert_eq!(waiting[0].question, "review");
+            waiting[0].addressee.clone()
         };
         assert_eq!(
             addressee(),
@@ -1419,9 +1389,13 @@ mod tests {
         assert_eq!(
             waiting
                 .iter()
-                .map(|w| (&w.work, &w.checkpoint.run_step_id, &w.checkpoint.addressee))
+                .map(|w| (
+                    w.work_id.as_ref().map(WorkId::as_str),
+                    &w.run_step_id,
+                    &w.addressee
+                ))
                 .collect::<Vec<_>>(),
-            [(&task, &stop, &CheckpointParty::Person)],
+            [(Some(task.as_str()), &stop, &CheckpointParty::Person)],
             "the migrated parked Task waits for the person"
         );
         assert!(

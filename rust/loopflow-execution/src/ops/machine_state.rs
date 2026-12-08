@@ -52,23 +52,14 @@ pub fn machine_state(store: &SqliteStore) -> anyhow::Result<MachineState> {
         .map(|work| TaskId::from_raw(work.clone()))
         .collect::<Vec<_>>();
     let facts = store.machine_facts(&also)?;
-    let mut checkpoints: BTreeMap<String, Vec<_>> = BTreeMap::new();
-    for waiting in facts.checkpoints {
-        checkpoints
-            .entry(waiting.work.as_str().to_owned())
-            .or_default()
-            .push(waiting.checkpoint);
-    }
     let works = facts
         .works
         .into_iter()
         .map(|work| {
-            let key = work.work.as_str().to_owned();
-            work_execution(
-                work,
-                checkpoints.remove(&key).unwrap_or_default(),
-                sessions.remove(&Some(key)).unwrap_or_default(),
-            )
+            let sessions = sessions
+                .remove(&Some(work.work.to_string()))
+                .unwrap_or_default();
+            work_execution(work, sessions)
         })
         .collect::<anyhow::Result<_>>()?;
     Ok(MachineState {
@@ -102,11 +93,10 @@ pub fn machine_state(store: &SqliteStore) -> anyhow::Result<MachineState> {
 pub(super) fn execution(store: &SqliteStore, work: &WorkId) -> anyhow::Result<WorkExecution> {
     let _snapshot = store.read_snapshot()?;
     let task = TaskId::from_raw(work.as_str());
-    let (facts, checkpoints) = store.work_execution_facts(task)?;
+    let facts = store.work_execution_facts(task)?;
     let mut sessions = sessions(store, Some(work), loopflow_storage::rows::now_unix())?;
     work_execution(
         facts,
-        checkpoints,
         sessions.remove(&Some(work.to_string())).unwrap_or_default(),
     )
 }
@@ -150,14 +140,10 @@ fn sessions(
     Ok(sessions)
 }
 
-fn work_execution(
-    facts: WorkFacts,
-    checkpoints: Vec<loopflow_model::contract::Checkpoint>,
-    sessions: Vec<SessionStatus>,
-) -> anyhow::Result<WorkExecution> {
+fn work_execution(facts: WorkFacts, sessions: Vec<SessionStatus>) -> anyhow::Result<WorkExecution> {
     let primary_run = facts
         .primary
-        .map(|(id, primary)| -> anyhow::Result<_> {
+        .map(|primary| -> anyhow::Result<_> {
             let (state, sentence) = super::run::primary_state(&primary)?;
             let current_step_id = facts
                 .current_step
@@ -165,7 +151,7 @@ fn work_execution(
                 .map(|(step, _)| step);
             Ok((
                 RunStatus {
-                    id,
+                    id: primary.saved.run_id,
                     state,
                     current_step_id,
                 },
@@ -178,7 +164,8 @@ fn work_execution(
         .into_iter()
         .map(super::workspace::project)
         .collect::<anyhow::Result<Vec<_>>>()?;
-    let person_checkpoint = checkpoints
+    let person_checkpoint = facts
+        .checkpoints
         .iter()
         .find(|checkpoint| checkpoint.addressee == CheckpointParty::Person);
     let blocked_landing = workspaces
@@ -238,7 +225,7 @@ fn work_execution(
         watching: facts.open,
         status,
         primary_run: primary_run.map(|(status, _)| status),
-        checkpoints,
+        checkpoints: facts.checkpoints,
         workspaces,
         sessions,
         sentence,

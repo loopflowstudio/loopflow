@@ -108,6 +108,67 @@ pub(crate) fn write_file(path: &Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// Create directories and publish a new file without following symlinks or
+/// replacing an existing file. Keep each directory pinned through the write.
+pub(crate) fn create_file(root: &Path, relative: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut directory = File::open(root)?;
+    let mut components = relative.components().peekable();
+    while let Some(Component::Normal(name)) = components.next() {
+        let name = CString::new(name.as_encoded_bytes())?;
+        if components.peek().is_none() {
+            return publish_file(&directory, &name, bytes);
+        }
+        directory = match open_at(&directory, &name, libc::O_DIRECTORY) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                // SAFETY: the descriptor and the relative name are live.
+                if unsafe { libc::mkdirat(directory.as_raw_fd(), name.as_ptr(), 0o755) } < 0 {
+                    let error = io::Error::last_os_error();
+                    if error.kind() != io::ErrorKind::AlreadyExists {
+                        return Err(error);
+                    }
+                }
+                open_at(&directory, &name, libc::O_DIRECTORY)?
+            }
+            result => result?,
+        };
+    }
+    Err(io::Error::new(
+        io::ErrorKind::InvalidInput,
+        "Expected a checkout-relative file",
+    ))
+}
+
+fn publish_file(parent: &File, name: &CStr, bytes: &[u8]) -> io::Result<()> {
+    let temporary = CString::new(format!(".{}", uuid::Uuid::new_v4().simple()))?;
+    let directory = parent.as_raw_fd();
+    // SAFETY: the descriptor and name are live. The open returns a fresh descriptor.
+    let fd = unsafe {
+        libc::openat(
+            directory,
+            temporary.as_ptr(),
+            libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_CLOEXEC,
+            0o600,
+        )
+    };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: the successful openat returned a fresh descriptor owned by this File.
+    let mut file = unsafe { File::from_raw_fd(fd) };
+    let result = file.write_all(bytes).and_then(|()| {
+        // SAFETY: the descriptor and names are live. linkat publishes only to a vacant name.
+        if unsafe { libc::linkat(directory, temporary.as_ptr(), directory, name.as_ptr(), 0) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    });
+    // SAFETY: the descriptor and name remain live, even on write or publication failure.
+    if unsafe { libc::unlinkat(directory, temporary.as_ptr(), 0) } < 0 {
+        tracing::warn!(error = %io::Error::last_os_error(), "could not remove staged file");
+    }
+    result
+}
+
 /// Regular files relative to the root. Count directories and excluded entries
 /// toward the limit. Open one directory at a time so a deep tree never forces
 /// us to buffer an ancestor's remaining entries before checking the limit.

@@ -919,6 +919,13 @@ public struct RegistryQuery: Sendable {
             .decode(SessionSwitchResult.self)
     }
 
+    public func saveSessionImage(id: String, task: String?, machine: String?, name: String,
+                                 contentBase64: String) async throws -> SessionImageSaved {
+        try await operate(.sessionImageSave(
+            session: id, task: task, machine: machine, name: name, contentBase64: contentBase64))
+            .decode(SessionImageSaved.self)
+    }
+
     /// The live tail, or the earlier page named by an opaque window cursor.
     public func sessionTranscript(id: String, task: String?, before: String? = nil) async throws -> SessionTranscriptPage {
         try await serve(.sessionTranscript(id: id, task: task, before: before)).decode(SessionTranscriptPage.self)

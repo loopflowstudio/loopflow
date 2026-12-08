@@ -201,7 +201,10 @@ to the terminal. Preview text stays in memory.
 
 ## Client contract invariants
 
-- Protocol revision 26 (`MIN_REVISION = 26`): `ClientMessage::Mark { id, mark }`
+- Protocol revision 27 (`MIN_REVISION = 27`) adds `session.image.save`. The
+  owning Machine publishes a PNG or JPEG under the Session checkout's
+  `.lf/scratch/attachments/`. Large requests use the existing upload tickets.
+- Revision 26 introduced `ClientMessage::Mark { id, mark }`, which
   replaces `checkpoint`, and `ServerMessage::Reading.resume` replaces
   `checkpoint`. Marks request a fresh reading whose `frame.answers` echoes
   `mark`. To resume, send the last reading's `resume` token in `subscribe.resume`.

@@ -272,9 +272,7 @@ public actor ServerLink {
     }
 
     private static func rawOperationLine(id: String, operation: JSONValue, requestID: String?) throws -> Data {
-        let line = try JSONEncoder().encode(RawOperationRequest(id: id, operation: operation, requestID: requestID))
-        guard line.count <= ServerProtocol.maxBulk else { throw RegistryQueryError("Server request exceeds its limit") }
-        return line
+        try encodeLine(RawOperationRequest(id: id, operation: operation, requestID: requestID))
     }
 
     private func requestOnce(_ operation: ServerOperation, requestID: String?, progress: Progress? = nil) async throws -> ServerAnswer {
@@ -523,7 +521,14 @@ public actor ServerLink {
     }
 
     static func line(_ message: ServerClientMessage) throws -> Data {
-        let line = try JSONEncoder().encode(message)
+        try encodeLine(message)
+    }
+
+    private static func encodeLine(_ message: some Encodable) throws -> Data {
+        let encoder = JSONEncoder()
+        // Escaping slashes can push even an in-limit base64 image over maxBulk.
+        encoder.outputFormatting = .withoutEscapingSlashes
+        let line = try encoder.encode(message)
         guard line.count <= ServerProtocol.maxBulk else { throw RegistryQueryError("Server request exceeds its limit") }
         return line
     }

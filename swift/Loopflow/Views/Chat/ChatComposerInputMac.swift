@@ -49,6 +49,8 @@ struct ChatComposerControls: View {
     private var feedback: some View {
         if model.isRunningShell {
             Text("Running command…")
+        } else if model.isAttachingImage {
+            Text("Attaching image…")
         } else if let imageError = model.imageError {
             Text(verbatim: imageError).foregroundStyle(palette.failure)
         } else if model.shellCommand != nil {
@@ -134,6 +136,7 @@ struct ChatComposerControls: View {
             return nil
         }
         // The provider must receive its request before the drop handler returns.
+        let suggestedName = provider.suggestedName
         let task = Task.immediate {
             let data: Data = try await withCheckedThrowingContinuation { result in
                 _ = provider.loadDataRepresentation(for: type) { data, error in
@@ -142,7 +145,7 @@ struct ChatComposerControls: View {
                     else { result.resume(throwing: ChatImagePayload.Failure.invalidImage) }
                 }
             }
-            if type != .fileURL { return ChatImagePayload.data(data) }
+            if type != .fileURL { return ChatImagePayload.data(data, suggestedName: suggestedName) }
             guard let url = URL(dataRepresentation: data, relativeTo: nil), url.isFileURL else {
                 throw ChatImagePayload.Failure.invalidImage
             }

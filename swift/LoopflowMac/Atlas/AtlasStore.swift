@@ -3,10 +3,6 @@ import Loopflow
 import Observation
 import OSLog
 
-enum AtlasCanvas: Equatable {
-    case allWork, ready, page(AtlasSelection)
-}
-
 @MainActor @Observable
 final class AtlasStore {
     private let transport: any AtlasTransport
@@ -20,6 +16,11 @@ final class AtlasStore {
     private var pendingOpen: [WorkId: OpenChange] = [:]
     private var projectionGeneration = 0
     private(set) var navigationGeneration = 0
+    private(set) var searchRequest = 0
+    let switcher = MRUSwitcherController()
+    @ObservationIgnored private var visitFocus: AtlasVisit.Focus?
+    @ObservationIgnored private var scrollOffsetY: Double
+    @ObservationIgnored private var programStatuses: [AtlasTreeProjection.SessionAddress: ProgramStatusState] = [:]
     @ObservationIgnored private var composers: [AtlasSelection: AtlasComposer] = [:]
     let notices = NoticeCenter()
 
@@ -38,7 +39,8 @@ final class AtlasStore {
     private(set) var localMachineId: String?
     private(set) var workListError: String?
     private(set) var fleetError: String?
-    private(set) var canvas: AtlasCanvas
+    var canvas: AtlasCanvas { restoringVisit.canvas }
+    var restoringVisit: AtlasVisit { preferences.visits.current }
     var preferences: DesktopPreferences {
         didSet {
             guard preferences != oldValue else { return }
@@ -53,7 +55,8 @@ final class AtlasStore {
         preferencesStore = DesktopPreferencesStore(directory: directory)
         let savedPreferences = preferencesStore.load()
         preferences = savedPreferences
-        canvas = savedPreferences.selection.map(AtlasCanvas.page) ?? .allWork
+        visitFocus = savedPreferences.visits.current.focus
+        scrollOffsetY = savedPreferences.visits.current.scrollOffsetY
 
         let snapshot = cache.load()
         let cachedMachines = snapshot?.machines ?? [:]
@@ -79,7 +82,7 @@ final class AtlasStore {
     var sidebarEntries: [AtlasTreeProjection.SidebarEntry] {
         let active: WorkId? = switch canvas {
         case .page(.work(let id)): id
-        case .page(let selection): projection.workspace(selection)?.value.workId
+        case .page(let selection): projection.workID(for: selection)
         default: nil
         }
         var filter = preferences.sidebarFilter
@@ -115,10 +118,76 @@ final class AtlasStore {
         try await transport.setAgent(agent, for: key, in: work)
     }
 
-    func show(_ canvas: AtlasCanvas) {
+    func show(_ canvas: AtlasCanvas, focus: AtlasVisit.Focus? = nil) {
         navigationGeneration += 1
-        self.canvas = canvas
-        if case .page(let selection) = canvas { preferences.selection = selection }
+        guard canvas != self.canvas || focus != nil else { return }
+        var log = capturedVisits
+        log.record(AtlasVisit(canvas: canvas, focus: focus))
+        restore(log)
+    }
+
+    func search() {
+        show(.allWork)
+        searchRequest += 1
+    }
+
+    func noteFocus(_ focus: AtlasVisit.Focus, on canvas: AtlasCanvas) {
+        if canvas == self.canvas { visitFocus = focus }
+    }
+
+    func noteScroll(_ offset: Double, on canvas: AtlasCanvas) {
+        if canvas == self.canvas { scrollOffsetY = offset }
+    }
+
+    func saveViewport() { preferences.visits = capturedVisits }
+
+    func canStep(_ direction: AtlasHistoryDirection) -> Bool {
+        direction == .back ? preferences.visits.canGoBack : preferences.visits.canGoForward
+    }
+
+    func step(_ direction: AtlasHistoryDirection) {
+        var log = capturedVisits
+        guard log.step(direction) else { return }
+        navigationGeneration += 1
+        restore(log)
+    }
+
+    var recent: [AtlasSelection] { preferences.visits.recent }
+
+    func openRecentPicker() {
+        switcher.open(.picker, recent: recent, current: canvas.selection)
+    }
+
+    func jumpToAttention() {
+        let order = projection.attentionOrder
+        guard let first = order.first else { return }
+        let current = canvas.selection.flatMap(projection.workID)
+        let next = current.flatMap { order.firstIndex(of: $0) }.map { order[($0 + 1) % order.count] } ?? first
+        guard let signal = projection.attention[next]?.min(by: { $0.value < $1.value }) else { return }
+        let focus: AtlasVisit.Focus = switch signal.value {
+        case .reply: projection.checkpoint(for: next).map { $0.cachedAt == nil } == true ? .composer : .page
+        case .prompt(let session), .stopped(_, .some(let session)): .terminal(session)
+        case .stopped: .page
+        }
+        show(.page(.work(next)), focus: focus)
+    }
+
+    func observeProgramStatuses(_ statuses: [AtlasTreeProjection.SessionAddress: ProgramStatusState]) async {
+        guard statuses != programStatuses else { return }
+        programStatuses = statuses
+        await rebuildProjection()
+    }
+
+    private var capturedVisits: AtlasVisitLog {
+        var log = preferences.visits
+        log.updateCurrent(focus: visitFocus, scrollOffsetY: scrollOffsetY)
+        return log
+    }
+
+    private func restore(_ log: AtlasVisitLog) {
+        visitFocus = log.current.focus
+        scrollOffsetY = log.current.scrollOffsetY
+        preferences.visits = log
     }
 
     func composer(for selection: AtlasSelection) -> AtlasComposer {
@@ -178,8 +247,7 @@ final class AtlasStore {
             if open { show(.page(.work(id))) }
             return nil
         }
-        let previousCanvas = canvas
-        let previousSelection = preferences.selection
+        let previousVisits = capturedVisits
         let previousChange = pendingOpen[id]
         let change = OpenChange(owners: openOwners(for: id), open: open)
         pendingOpen[id] = change
@@ -187,10 +255,7 @@ final class AtlasStore {
             show(.page(.work(id)))
         } else if canvas == .page(.work(id)) {
             if let parent = openAncestor(of: id) { show(.page(.work(parent.id))) }
-            else {
-                preferences.selection = nil
-                show(.allWork)
-            }
+            else { show(.allWork) }
         }
         let navigation = navigationGeneration
         return Task {
@@ -204,9 +269,9 @@ final class AtlasStore {
                     else { finishOpen(id, requestID: change.requestID, open: open) }
                 } else {
                     pendingOpen[id] = pending.phase == .observed ? nil : previousChange
-                    if navigationGeneration == navigation && canvas != previousCanvas {
-                        show(previousCanvas)
-                        preferences.selection = previousSelection
+                    if navigationGeneration == navigation && canvas != previousVisits.current.canvas {
+                        navigationGeneration += 1
+                        restore(previousVisits)
                     }
                 }
                 let action = open ? "Open" : "Close"
@@ -238,7 +303,7 @@ final class AtlasStore {
         switch selection {
         case .work: return false
         case .session(let machine, _):
-            return projection.session(selection) != nil && isLive(machine)
+            return projection.session(selection) != nil && projection.workID(for: selection) == nil && isLive(machine)
         case .workspace(let machine, _):
             guard let workspace = projection.workspace(selection) else { return false }
             return workspace.value.workId == nil && isLive(machine)
@@ -437,8 +502,9 @@ final class AtlasStore {
         let generation = projectionGeneration
         let works = workList?.works ?? []
         let machines = fleet
+        let programs = programStatuses
         let next = await Task.detached(priority: .userInitiated) {
-            AtlasTreeProjection(works: works, machines: machines)
+            AtlasTreeProjection(works: works, machines: machines, programStatuses: programs)
         }.value
         guard generation == projectionGeneration else { return }
         reconcileOpen(with: next)

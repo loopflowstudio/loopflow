@@ -5,7 +5,15 @@ import SwiftUI
 struct KeyboardShortcutsView: View {
     var body: some View {
         Form {
-            Section("Navigation") {
+            Section("Atlas") {
+                ForEach(AtlasAction.go + [AtlasAction.close]) { action in
+                    LabeledContent(action.title, value: action.hint)
+                }
+                if let first = AtlasAction.numbered.first, let last = AtlasAction.numbered.last {
+                    LabeledContent("Sidebar targets", value: "\(first.hint)…\(last.hint)")
+                }
+            }
+            Section("Repository Navigation") {
                 LabeledContent("Navigate", value: "⌘K")
                 LabeledContent("Toggle sidebar", value: "⌘\\")
                 LabeledContent("Task actions", value: "⌘/")

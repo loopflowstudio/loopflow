@@ -19,7 +19,7 @@ struct AtlasDesktopTests {
             #expect(store.projection.entries(.ready, search: "Delivery").map(\.id) == matches.map(\.id))
             let area = try #require(store.projection.ancestors(of: task.id).first)
             let row = AtlasWorkRow(store: store, entry: task)
-            let sidebar = AtlasSidebarView(store: store, search: {})
+            let sidebar = AtlasSidebarView(store: store)
             let ready = AtlasOutlinerView(store: store, ready: true, filterFocused: $filterFocused)
             let sentence = "Land the checked head?"
             try row.inspect().find(button: "Page").tap()
@@ -69,7 +69,7 @@ struct AtlasDesktopTests {
     @Test(.timeLimit(.minutes(1)))
     func readyCanvasKeepsWireSentencesAndProviderReports() async throws {
         try await withFixture { store, fixture in
-            let sidebar = AtlasSidebarView(store: store, search: {})
+            let sidebar = AtlasSidebarView(store: store)
             _ = try sidebar.inspect().find(text: "1")
             try sidebar.inspect().find(button: "Ready").tap()
             #expect(store.canvas == .ready)
@@ -138,8 +138,13 @@ struct AtlasDesktopTests {
                 try await awaitAtlasChange { store.canBind(session) }
                 #expect(try !page.inspect().find(button: "Bind to Work…").isDisabled())
                 try await store.bind(session, to: task)
-                try await awaitAtlasChange { store.projection.session(session) == nil }
+                try await awaitAtlasChange { store.projection.workID(for: session) == task }
                 #expect(store.canvas == .page(.work(task)))
+                #expect(!store.canBind(session))
+                store.step(.back)
+                #expect(store.canvas == .page(session))
+                #expect(throws: (any Error).self) { try page.inspect().find(button: "Bind to Work…") }
+                store.step(.forward)
                 let taskPage = AtlasWorkDetailView(store: store, selection: .work(task))
                 _ = try taskPage.inspect().find(text: "Explore the fixture")
 

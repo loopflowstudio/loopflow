@@ -161,14 +161,14 @@ struct AtlasStoreTests {
             let closing = try #require(store.close(work))
             #expect(!store.openWork.contains(work))
             #expect(store.canvas == .allWork)
-            #expect(store.preferences.selection == nil)
+            #expect(store.canvas.selection == nil)
 
             if navigateToReady { store.show(.ready) }
             await closing.value
 
             #expect(store.openWork.contains(work))
             #expect(store.canvas == (navigateToReady ? .ready : page))
-            #expect(store.preferences.selection == (navigateToReady ? nil : .work(work)))
+            #expect(store.canvas.selection == (navigateToReady ? nil : .work(work)))
             #expect(store.canSetOpen(work))
             #expect(store.notices.current?.text == "Close · Owner refused the change")
         }
@@ -190,6 +190,7 @@ struct AtlasStoreTests {
         #expect(store.projection.work(work)?.owner?.machineId == nil)
         store.show(.page(previousPage))
         store.show(.ready)
+        let previousVisits = store.preferences.visits
 
         let opening = try #require(store.open(work))
         #expect(store.openWork.contains(work))
@@ -198,7 +199,8 @@ struct AtlasStoreTests {
 
         #expect(!store.openWork.contains(work))
         #expect(store.canvas == (code == .outcomeUnknown ? .page(.work(work)) : .ready))
-        #expect(store.preferences.selection == (code == .outcomeUnknown ? .work(work) : previousPage))
+        #expect(store.canvas.selection == (code == .outcomeUnknown ? .work(work) : nil))
+        if code != .outcomeUnknown { #expect(store.preferences.visits == previousVisits) }
         #expect(store.notices.current?.text == "Open · \(failure.localizedDescription)")
         #expect(await fixture.callCount == 1)
     }
@@ -347,7 +349,7 @@ struct AtlasStoreTests {
         #expect(store.projection.entries(.all).isEmpty)
         let snapshot = await fixture.snapshot()
         let work = try #require(snapshot.work?.works.first?.id)
-        store.preferences = DesktopPreferences(selection: .work(work))
+        store.show(.page(.work(work)))
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask { await store.observe() }
             defer { group.cancelAll() }

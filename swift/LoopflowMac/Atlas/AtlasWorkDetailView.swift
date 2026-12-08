@@ -5,6 +5,7 @@ struct AtlasWorkDetailView: View {
     let store: AtlasStore
     let selection: AtlasSelection
     var layout: Binding<AtlasPageLayout>? = nil
+    @FocusState private var detailFocused: Bool
     @Environment(\.palette) private var palette
     @Environment(\.interfaceDensity) private var density
     @State private var detail: WorkDetail?
@@ -26,7 +27,7 @@ struct AtlasWorkDetailView: View {
                         Button(ancestor.title) { store.show(.page(.work(ancestor.id))) }
                             .lineLimit(1)
                     }
-                } else if let workId = store.projection.workspace(selection)?.value.workId,
+                } else if let workId = store.projection.workID(for: selection),
                           let owner = store.projection.work(workId) {
                     Text("/")
                     Button(owner.title) { store.show(.page(.work(workId))) }
@@ -72,7 +73,7 @@ struct AtlasWorkDetailView: View {
                     } else if let report = store.projection.session(selection) {
                         heading(report.value.title, atlasEvidence(report))
                         AtlasFacet("Session") { sessionLine(report.value, evidence: atlasEvidence(report)) }
-                        bindFacet
+                        if store.projection.workID(for: selection) == nil { bindFacet }
                     } else {
                         Text("This Page isn’t in the reports available.")
                             .foregroundStyle(palette.textSecondary)
@@ -81,6 +82,18 @@ struct AtlasWorkDetailView: View {
                 .padding(Spacing.xxl)
                 .frame(maxWidth: 1024, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .atlasVisitScroll(store, canvas: .page(selection))
+            .focusable()
+            .focusEffectDisabled()
+            .focused($detailFocused)
+            .onChange(of: store.navigationGeneration, initial: true) { _, _ in
+                if store.canvas.selection == selection, store.restoringVisit.focus == .page {
+                    detailFocused = true
+                }
+            }
+            .onChange(of: detailFocused) { _, focused in
+                if focused { store.noteFocus(.page, on: .page(selection)) }
             }
         }
         .task(id: work?.id) {

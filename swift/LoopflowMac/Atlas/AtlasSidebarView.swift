@@ -3,18 +3,18 @@ import SwiftUI
 
 struct AtlasSidebarView: View {
     let store: AtlasStore
-    let search: () -> Void
     @Environment(\.palette) private var palette
 
     var body: some View {
         @Bindable var store = store
         VStack(alignment: .leading, spacing: 0) {
-            nav("Search", icon: "magnifyingglass", hint: "⌘K", action: search)
-                .keyboardShortcut("k", modifiers: .command)
-            nav("All Work", icon: "list.bullet.indent", hint: "M", selected: store.canvas == .allWork) {
-                store.show(.allWork)
+            nav(AtlasAction.search.title, icon: "magnifyingglass", hint: AtlasAction.search.hint) {
+                _ = AtlasAction.search.perform(store)
             }
-            .keyboardShortcut("m", modifiers: [])
+            nav(AtlasAction.allWork.title, icon: "list.bullet.indent", hint: AtlasAction.allWork.hint,
+                selected: store.canvas == .allWork) {
+                _ = AtlasAction.allWork.perform(store)
+            }
             nav("Ready", icon: "flag", hint: store.readyCount > 0 ? String(store.readyCount) : nil,
                 selected: store.canvas == .ready) {
                 store.show(.ready)
@@ -24,25 +24,40 @@ struct AtlasSidebarView: View {
                     .toggleStyle(.button)
                     .controlSize(.small)
                     .fixedSize()
-                Picker("Run state", selection: $store.preferences.sidebarFilter.run) {
-                    ForEach(AtlasSidebarFilter.Run.allCases, id: \.self) { run in
-                        Text(run.title).tag(run)
-                    }
-                }
-                .pickerStyle(.menu)
-                .labelsHidden()
-                if store.machines.count > 1 {
-                    Picker("Machine", selection: $store.preferences.sidebarFilter.machine) {
-                        Text("Machine").tag(nil as String?)
-                        ForEach(store.machines.keys.sorted(), id: \.self) { machine in
-                            Text(machine == store.localMachineId ? "This Mac" : store.machineName(machine))
-                                .tag(Optional(machine))
+                let run = store.preferences.sidebarFilter.run.title
+                Menu(run) {
+                    Picker("Run state", selection: $store.preferences.sidebarFilter.run) {
+                        ForEach(AtlasSidebarFilter.Run.allCases, id: \.self) { run in
+                            Text(run.title).tag(run)
                         }
                     }
-                    .pickerStyle(.menu)
-                    .labelsHidden()
+                    .pickerStyle(.inline)
+                }
+                .fixedSize()
+                .accessibilityLabel("Run state")
+                .accessibilityValue(run)
+                if store.machines.count > 1 {
+                    let machine = store.preferences.sidebarFilter.machine
+                    let value = machine.map { $0 == store.localMachineId ? "This Mac" : store.machineName($0) } ?? "Machine"
+                    Menu("Machine") {
+                        Picker("Machine", selection: $store.preferences.sidebarFilter.machine) {
+                            Text("All Machines").tag(nil as String?)
+                            ForEach(store.machines.keys.sorted(), id: \.self) { machine in
+                                Text(machine == store.localMachineId ? "This Mac" : store.machineName(machine))
+                                    .tag(Optional(machine))
+                            }
+                        }
+                        .pickerStyle(.inline)
+                    }
+                    .fixedSize()
+                    .background(machine == nil ? .clear : palette.selectionFill,
+                                in: RoundedRectangle(cornerRadius: CornerRadius.control))
+                    .accessibilityValue(value)
+                    .help(value)
                 }
             }
+            .menuStyle(.borderlessButton)
+            .controlSize(.small)
             .font(Typography.meta)
             .padding(.horizontal, Spacing.sm)
             .padding(.vertical, Spacing.sm)

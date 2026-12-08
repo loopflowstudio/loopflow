@@ -43,9 +43,10 @@ struct ConsoleCommands: Commands {
             action("run")
             if let atlas, let work = atlas.selectedOpenWork {
                 let parent = atlas.openAncestor(of: work)
-                Button(parent == nil ? "Close Work" : "Hand back") { atlas.close(work) }
-                    .keyboardShortcut("w")
-                    .disabled(!atlas.canSetOpen(work))
+                let binding = AtlasAction.close.keys[0]
+                Button(parent == nil ? AtlasAction.close.title : "Hand back") { _ = AtlasAction.close.perform(atlas) }
+                    .keyboardShortcut(binding.keyEquivalent, modifiers: binding.eventModifiers)
+                    .disabled(!AtlasAction.close.enabled(atlas))
             } else if atlas == nil, actions != nil {
                 action("close")
             }
@@ -67,8 +68,8 @@ struct ConsoleCommands: Commands {
             action("chat-activity")
             if atlas == nil {
                 Button("Navigator") { actions?.navigate() }.keyboardShortcut("k")
+                Button("Toggle Sidebar") { actions?.toggleSidebar() }.keyboardShortcut("\\")
             }
-            Button("Toggle Sidebar") { actions?.toggleSidebar() }.keyboardShortcut("\\")
             Button("Focus Sidebar") { actions?.focusSidebar() }.disabled(actions == nil)
             Button("Focus Terminal") { actions?.focusTerminal?() }.disabled(actions?.focusTerminal == nil)
             action("zoom")

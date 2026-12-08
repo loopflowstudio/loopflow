@@ -7,11 +7,11 @@ enum AtlasFilter {
 enum AtlasAttention: Hashable, Comparable, Sendable {
     case reply(sentence: String)
     case prompt(session: AtlasTreeProjection.SessionAddress)
-    case stopped(sentence: String)
+    case stopped(sentence: String, session: AtlasTreeProjection.SessionAddress? = nil)
 
     var sentence: String {
         switch self {
-        case .reply(let sentence), .stopped(let sentence): sentence
+        case .reply(let sentence), .stopped(let sentence, _): sentence
         case .prompt: "Terminal is waiting for input."
         }
     }
@@ -64,7 +64,7 @@ struct AtlasTreeProjection: Sendable {
         }
     }
 
-    struct SessionAddress: Hashable, Sendable {
+    struct SessionAddress: Codable, Hashable, Sendable {
         let machine: String
         let id: String
     }
@@ -116,13 +116,15 @@ struct AtlasTreeProjection: Sendable {
     private(set) var states: [WorkId: [Report<WorkExecution>]] = [:]
     private(set) var openOwners: [WorkId: Set<String>] = [:]
     private(set) var ready: [WorkId: [Report<WorkExecution>]] = [:]
+    private(set) var attentionOrder: [WorkId] = []
     private(set) var attention: [WorkId: [Report<AtlasAttention>]] = [:]
     private(set) var providerLimits: [Report<ProviderLimit>] = []
     private(set) var unboundWorkspaces: [Report<Workspace>] = []
     private(set) var unboundSessions: [Report<SessionStatus>] = []
     private var workspaces: [String: [WorkspaceId: Report<Workspace>]] = [:]
 
-    init(works: [Work], machines: [String: MachineReport]) {
+    init(works: [Work], machines: [String: MachineReport],
+         programStatuses: [SessionAddress: ProgramStatusState] = [:]) {
         self.machines = machines
         self.works = Dictionary(works.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var roots: [WorkId] = []
@@ -170,6 +172,16 @@ struct AtlasTreeProjection: Sendable {
                     let address = SessionAddress(machine: id, id: session.id)
                     sessionStatuses[address] = state.withValue(session)
                     sessionWork[address] = work.workId
+                    if countsForAttention, let program = programStatuses[address] {
+                        switch program {
+                        case .blocked:
+                            attention[work.workId, default: []].append(report.withValue(.prompt(session: address)))
+                        case .error:
+                            attention[work.workId, default: []].append(
+                                report.withValue(.stopped(sentence: "Terminal reported an error.", session: address)))
+                        default: break
+                        }
+                    }
                 }
                 for workspace in work.workspaces {
                     workspaces[id, default: [:]][workspace.id] = state.withValue(workspace)
@@ -183,6 +195,10 @@ struct AtlasTreeProjection: Sendable {
             unboundSessions += state.value.unboundSessions.map(state.withValue)
             providerLimits += body.providerLimits.map(state.withValue)
         }
+        // Stable sort preserves tree order for Work with the same best signal.
+        attentionOrder = entries(.all).compactMap { entry in
+            attention[entry.id]?.map(\.value).min().map { (entry.id, $0) }
+        }.sorted { $0.1 < $1.1 }.map(\.0)
     }
 
     func work(_ id: WorkId) -> Work? { works[id] }
@@ -198,7 +214,24 @@ struct AtlasTreeProjection: Sendable {
 
     func session(_ selection: AtlasSelection) -> Report<SessionStatus>? {
         guard case .session(let machine, let id) = selection else { return nil }
-        return unboundSessions.first { $0.machine == machine && $0.value.id == id }
+        return sessionStatuses[SessionAddress(machine: machine, id: id)]
+            ?? unboundSessions.first { $0.machine == machine && $0.value.id == id }
+    }
+
+    func workID(for selection: AtlasSelection) -> WorkId? {
+        switch selection {
+        case .work(let id): id
+        case .workspace: workspace(selection)?.value.workId
+        case .session(let machine, let id): sessionWork[SessionAddress(machine: machine, id: id)]
+        }
+    }
+
+    func title(for selection: AtlasSelection) -> String {
+        switch selection {
+        case .work(let id): work(id).map { $0.shortName ?? $0.title } ?? id.rawValue
+        case .workspace(_, let id): workspace(selection)?.value.branch ?? id.rawValue
+        case .session(_, let id): session(selection)?.value.title ?? id
+        }
     }
 
     /// Nearest parent first.

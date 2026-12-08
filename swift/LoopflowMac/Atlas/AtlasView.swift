@@ -9,38 +9,49 @@ struct AtlasView: View {
     @FocusState private var filterFocused: Bool
 
     var body: some View {
-        HStack(spacing: 0) {
-            AtlasSidebarView(store: store, search: search)
-                .frame(width: density == .compact ? 244 : 268)
-            Rectangle().fill(palette.stageEdge).frame(width: Mark.hairline)
-            VStack(alignment: .leading, spacing: 0) {
-                AtlasFreshnessStrip(store: store)
-                switch store.canvas {
-                case .allWork:
-                    AtlasOutlinerView(store: store, ready: false, filterFocused: $filterFocused)
-                case .ready:
-                    AtlasOutlinerView(store: store, ready: true, filterFocused: $filterFocused)
-                case .page(let selection):
-                    AtlasPage(store: store, selection: selection, deck: deck)
-                        .id(selection)
+        VStack(spacing: 0) {
+            AtlasTopBarView(store: store)
+            HStack(spacing: 0) {
+                if !store.preferences.sidebarCollapsed {
+                    AtlasSidebarView(store: store)
+                        .frame(width: density == .compact ? 244 : 268)
+                    Rectangle().fill(palette.stageEdge).frame(width: Mark.hairline)
                 }
+                VStack(alignment: .leading, spacing: 0) {
+                    AtlasFreshnessStrip(store: store)
+                    switch store.canvas {
+                    case .allWork:
+                        AtlasOutlinerView(store: store, ready: false, filterFocused: $filterFocused)
+                    case .ready:
+                        AtlasOutlinerView(store: store, ready: true, filterFocused: $filterFocused)
+                    case .page(let selection):
+                        AtlasPage(store: store, selection: selection, deck: deck)
+                            .id(selection)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .background(palette.stage)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(palette.stage)
         }
         .font(Typography.text)
         .foregroundStyle(palette.text)
         .frame(minWidth: 840, minHeight: 480)
+        .background { AtlasKeyMonitor(store: store).frame(width: 0, height: 0) }
+        .overlay {
+            if store.switcher.mode != nil {
+                Rectangle().fill(.black.opacity(0.12))
+                    .onTapGesture { store.switcher.cancel() }
+                MRUSwitcherHUD(store: store)
+            }
+        }
         .overlay(alignment: .bottom) { NoticeView(center: store.notices) }
         .focusedSceneValue(\.atlasStore, store)
         .task { await store.observe() }
+        .task(id: deck.programStatuses) { await store.observeProgramStatuses(deck.programStatuses) }
+        .onChange(of: store.searchRequest) { _, _ in filterFocused = true }
         .onChange(of: store.projection.retainedSessions, initial: true) { _, sessions in deck.retain(sessions) }
     }
 
-    private func search() {
-        store.show(.allWork)
-        filterFocused = true
-    }
 }
 
 private struct AtlasStoreKey: FocusedValueKey { typealias Value = AtlasStore }
@@ -114,5 +125,56 @@ struct AtlasRunRead<Content: View>: View {
         } else {
             content(nil)
         }
+    }
+}
+
+private struct AtlasVisitScroll: ViewModifier {
+    private struct Extent: Equatable {
+        let offset: Double
+        let maximum: Double
+    }
+
+    let store: AtlasStore
+    let canvas: AtlasCanvas
+    @State private var position: ScrollPosition
+    @State private var restoringOffset: Double?
+
+    init(store: AtlasStore, canvas: AtlasCanvas) {
+        self.store = store
+        self.canvas = canvas
+        let offset = store.canvas == canvas ? store.restoringVisit.scrollOffsetY : 0
+        _position = State(initialValue: ScrollPosition(y: offset))
+        _restoringOffset = State(initialValue: offset > 0 ? offset : nil)
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .scrollPosition($position)
+            .onScrollGeometryChange(for: Extent.self) { geometry in
+                Extent(offset: max(0, geometry.contentOffset.y + geometry.contentInsets.top),
+                       maximum: geometry.contentSize.height + geometry.contentInsets.top
+                           + geometry.contentInsets.bottom - geometry.containerSize.height)
+            } action: { _, extent in
+                // Detail content can arrive after the Page's first layout.
+                if let offset = restoringOffset, abs(extent.offset - offset) > 0.5 {
+                    if extent.maximum >= offset { position.scrollTo(y: offset) }
+                    return
+                }
+                restoringOffset = nil
+                store.noteScroll(extent.offset, on: canvas)
+            }
+            .onScrollPhaseChange { _, phase, context in
+                if phase == .tracking || phase == .interacting {
+                    restoringOffset = nil
+                    let geometry = context.geometry
+                    store.noteScroll(max(0, geometry.contentOffset.y + geometry.contentInsets.top), on: canvas)
+                }
+            }
+    }
+}
+
+extension View {
+    func atlasVisitScroll(_ store: AtlasStore, canvas: AtlasCanvas) -> some View {
+        modifier(AtlasVisitScroll(store: store, canvas: canvas))
     }
 }

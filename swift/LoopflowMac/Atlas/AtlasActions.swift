@@ -1,0 +1,269 @@
+import AppKit
+import Loopflow
+import Observation
+import SwiftUI
+import WebKit
+
+@MainActor @Observable
+final class MRUSwitcherController {
+    enum Mode: Equatable { case held, picker }
+
+    private(set) var mode: Mode?
+    private(set) var targets: [AtlasSelection] = []
+    private(set) var index = 0
+
+    var highlighted: AtlasSelection? { targets.indices.contains(index) ? targets[index] : nil }
+
+    func open(_ mode: Mode, recent: [AtlasSelection], current: AtlasSelection?) {
+        guard !recent.isEmpty else { return }
+        self.mode = mode
+        targets = recent
+        index = current.flatMap { recent.firstIndex(of: $0) } ?? 0
+    }
+
+    func cycle(_ offset: Int, recent: [AtlasSelection], current: AtlasSelection?) {
+        if mode == nil {
+            open(.held, recent: recent, current: current)
+            if current == nil && offset > 0 { return }
+        }
+        if mode == .picker { mode = .held }
+        move(offset)
+    }
+
+    func move(_ offset: Int) {
+        guard !targets.isEmpty else { return }
+        index = (index + offset + targets.count) % targets.count
+    }
+
+    func commit() -> AtlasSelection? {
+        let selection = highlighted
+        cancel()
+        return selection
+    }
+
+    func cancel() {
+        mode = nil
+        targets = []
+        index = 0
+    }
+}
+
+@MainActor
+struct AtlasAction: Identifiable {
+    let id: String
+    let title: String
+    let keys: [DesktopKeyBinding]
+    var enabled: (AtlasStore) -> Bool = { _ in true }
+    let run: (AtlasStore) -> Void
+
+    var hint: String { keys.map(\.display).joined(separator: " / ") }
+
+    static let search = Self(id: "search", title: "Search", keys: [.init(.character("k"), .command)]) { $0.search() }
+    static let allWork = Self(id: "all-work", title: "All Work", keys: [.init(.character("m"), [])]) { $0.show(.allWork) }
+    static let sidebar = Self(id: "toggle-sidebar", title: "Toggle Sidebar", keys: [.init(.character("\\"), .command)]) {
+        $0.preferences.sidebarCollapsed.toggle()
+    }
+    static let back = Self(id: "back", title: "Back", keys: [.init(.character("["), .command)],
+                           enabled: { $0.canStep(.back) }) { $0.step(.back) }
+    static let forward = Self(id: "forward", title: "Forward", keys: [.init(.character("]"), .command)],
+                              enabled: { $0.canStep(.forward) }) { $0.step(.forward) }
+    static let recent = Self(id: "next", title: "Recent Work and Sessions", keys: [.init(.tab, .control)],
+                             enabled: { !$0.recent.isEmpty }) {
+        $0.switcher.cycle(1, recent: $0.recent, current: $0.canvas.selection)
+    }
+    static let reverse = Self(id: "previous", title: "Recent Work and Sessions in Reverse", keys: [.init(.tab, [.control, .shift])],
+                              enabled: { !$0.recent.isEmpty }) {
+        $0.switcher.cycle(-1, recent: $0.recent, current: $0.canvas.selection)
+    }
+    static let needsMe = Self(id: "needs-me", title: "Next Work That Needs Me", keys: [.init(.character("u"), [.command, .shift])],
+                              enabled: { !$0.projection.attention.isEmpty }) { $0.jumpToAttention() }
+    static let close = Self(id: "close", title: "Close Work", keys: [.init(.character("w"), .command)],
+                            enabled: { store in store.selectedOpenWork.map { store.canSetOpen($0) } == true }) {
+        if let work = $0.selectedOpenWork { $0.close(work) }
+    }
+    static let numbered = (1...9).map { number in
+        Self(id: "goto-\(number)", title: "Sidebar Target \(number)", keys: [.init(.character(Character(String(number))), .command)],
+             enabled: { $0.navigationTargets.count >= number }) {
+            if let target = $0.navigationTargets.dropFirst(number - 1).first { $0.show(.page(target)) }
+        }
+    }
+
+    static let go = [search, allWork, sidebar, back, forward, recent, reverse, needsMe]
+    static let all = go + [close] + numbered
+
+    func perform(_ store: AtlasStore) -> Bool {
+        guard enabled(store) else { return false }
+        run(store)
+        return true
+    }
+}
+
+struct AtlasKeyMonitor: NSViewRepresentable {
+    let store: AtlasStore
+
+    func makeCoordinator() -> Coordinator { Coordinator(store: store) }
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView(frame: .zero)
+        context.coordinator.install(for: view)
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {}
+
+    static func dismantleNSView(_ view: NSView, coordinator: Coordinator) { coordinator.uninstall() }
+
+    @MainActor
+    final class Coordinator: NSObject {
+        let store: AtlasStore
+        private weak var view: NSView?
+        private var monitor: Any?
+
+        init(store: AtlasStore) { self.store = store }
+
+        func install(for view: NSView) {
+            self.view = view
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged, .scrollWheel]) { [weak self] event in
+                guard let self, let window = self.view?.window else { return event }
+                // Modifier transitions sometimes arrive without a window.
+                let eventWindow = event.type == .flagsChanged ? event.window ?? NSApp.keyWindow : event.window
+                guard window.acceptsPaneEvent(from: eventWindow) else { return event }
+                return self.handle(event, in: window) ? nil : event
+            }
+            let center = NotificationCenter.default
+            center.addObserver(self, selector: #selector(interrupt(_:)), name: NSWindow.didResignKeyNotification, object: nil)
+            center.addObserver(self, selector: #selector(interrupt(_:)), name: NSWindow.willBeginSheetNotification, object: nil)
+        }
+
+        func uninstall() {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+            NotificationCenter.default.removeObserver(self)
+            store.switcher.cancel()
+            store.saveViewport()
+        }
+
+        @objc private func interrupt(_ note: Notification) {
+            guard let window = note.object as? NSWindow, window === view?.window else { return }
+            store.switcher.cancel()
+            store.saveViewport()
+        }
+
+        func handle(_ event: NSEvent, in window: NSWindow) -> Bool {
+            switch event.type {
+            case .flagsChanged:
+                if store.switcher.mode == .held, !event.modifierFlags.contains(.control) { commit() }
+                // Ghostty and WebKit still need the modifier-up event.
+                return false
+            case .scrollWheel:
+                return store.switcher.mode == nil && trackSwipe(event, in: window)
+            case .keyDown:
+                break
+            default:
+                return false
+            }
+
+            if store.switcher.mode != nil {
+                switch event.keyCode {
+                case 53: store.switcher.cancel(); return true
+                case 36, 76: commit(); return true
+                case 125: store.switcher.move(1); return true
+                case 126: store.switcher.move(-1); return true
+                default: break
+                }
+            }
+            let responder = window.firstResponder
+            guard (responder as? NSTextInputClient)?.hasMarkedText() != true else { return false }
+            let action = AtlasAction.all.first { action in
+                action.keys.contains { $0.matches(characters: event.charactersIgnoringModifiers, keyCode: event.keyCode,
+                                                  specialKey: event.specialKey, modifiers: event.modifierFlags) }
+            }
+            if let action {
+                if action.id == AtlasAction.allWork.id, Self.acceptsTyping(responder) { return false }
+                if action.perform(store) { return true }
+            }
+            return store.switcher.mode != nil
+        }
+
+        static func acceptsTyping(_ responder: NSResponder?) -> Bool {
+            if let editor = responder as? NSTextView {
+                return ((editor.isFieldEditor ? editor.delegate as? NSTextField : nil)?.isEditable ?? editor.isEditable)
+            }
+            #if GHOSTTY_ENABLED
+            if responder is GhosttyMetalView { return true }
+            #endif
+            if let view = responder as? NSView, insideWebView(view) { return true }
+            return (responder as? NSTextField)?.isEditable == true
+        }
+
+        private func commit() {
+            if let target = store.switcher.commit() { store.show(.page(target)) }
+        }
+
+        private func trackSwipe(_ event: NSEvent, in window: NSWindow) -> Bool {
+            guard NSEvent.isSwipeTrackingFromScrollEventsEnabled, event.hasPreciseScrollingDeltas,
+                  event.phase == .began, abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY),
+                  let content = window.contentView else { return false }
+            let direction: AtlasHistoryDirection = event.scrollingDeltaX > 0 ? .back : .forward
+            let location = content.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow
+            guard store.canStep(direction), !Self.consumesSwipe(content.hitTest(location), direction: direction) else { return false }
+            let generation = store.navigationGeneration
+            event.trackSwipeEvent(options: [.lockDirection, .clampGestureAmount],
+                                  dampenAmountThresholdMin: -1, max: 1) { [weak self, weak window] amount, _, complete, _ in
+                guard complete, abs(amount) >= 1, let self, let window,
+                      window.acceptsPaneEvent(from: window), self.store.navigationGeneration == generation else { return }
+                self.store.step(direction)
+            }
+            return true
+        }
+
+        private static func insideWebView(_ view: NSView?) -> Bool {
+            var current = view
+            while let parent = current {
+                if parent is WKWebView { return true }
+                current = parent.superview
+            }
+            return false
+        }
+
+        private static func consumesSwipe(_ view: NSView?, direction: AtlasHistoryDirection) -> Bool {
+            if insideWebView(view) { return true }
+            var current = view
+            while let parent = current {
+                if let scroll = parent as? NSScrollView, let document = scroll.documentView {
+                    let visible = scroll.documentVisibleRect
+                    if direction == .back ? visible.minX > document.bounds.minX : visible.maxX < document.bounds.maxX {
+                        return true
+                    }
+                }
+                current = parent.superview
+            }
+            return false
+        }
+    }
+}
+
+struct AtlasGoActions: View {
+    @FocusedValue(\.atlasStore) private var store
+    let openAtlas: () -> Void
+
+    var body: some View {
+        if let store {
+            ForEach(AtlasAction.go.filter { $0.id != AtlasAction.reverse.id }) { action in
+                Button(action.title) {
+                    if action.id == AtlasAction.recent.id { store.openRecentPicker() }
+                    else { _ = action.perform(store) }
+                }
+                .disabled(!action.enabled(store))
+            }
+            Menu("Go to Sidebar Target") {
+                ForEach(AtlasAction.numbered) { action in
+                    Button(action.title) { _ = action.perform(store) }
+                        .disabled(!action.enabled(store))
+                }
+            }
+        } else {
+            Button(AtlasAction.allWork.title, action: openAtlas)
+        }
+    }
+}

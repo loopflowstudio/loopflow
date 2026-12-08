@@ -9,11 +9,12 @@ private extension Address {
 }
 
 /// A Page mount is transient. The window owns the Session surfaces and pane layouts.
-@MainActor
+@MainActor @Observable
 final class AtlasTerminalDeckStore {
     let surfaces = GhosttySurfacePool()
     private var workspaces: [AtlasSelection: SessionsWorkspace] = [:]
     private var sessionAddresses: Set<Address> = []
+    private var statusSurfaces: [Address: ProgramStatusSurface] = [:]
     private var attachments: [Address: AtlasTerminalAttachment] = [:]
 
     func workspace(for selection: AtlasSelection, title: String, sessions: [AtlasTreeProjection.SessionAddress]) -> SessionsWorkspace? {
@@ -35,9 +36,21 @@ final class AtlasTerminalDeckStore {
         return attachment
     }
 
+    var programStatuses: [AtlasTreeProjection.SessionAddress: ProgramStatusState] {
+        statusSurfaces.compactMapValues { surface in
+            guard let state = surface.snapshot.summary?.state, state == .blocked || state == .error else { return nil }
+            return state
+        }
+    }
+
+    fileprivate func trackProgramStatus(_ address: Address) {
+        statusSurfaces[address] = surfaces.programStatus(for: address.terminal)
+    }
+
     func retain(_ sessions: Set<AtlasTreeProjection.SessionAddress>) {
         for address in sessionAddresses.subtracting(sessions) {
             attachments.removeValue(forKey: address)
+            statusSurfaces.removeValue(forKey: address)
             surfaces.release(address.terminal)
         }
         sessionAddresses.formIntersection(sessions)
@@ -54,6 +67,8 @@ struct AtlasPage: View {
     @State private var errors: [Address: String] = [:]
     @State private var workspace: SessionsWorkspace?
     @State private var layout: AtlasPageLayout = .both
+    @State private var pendingTerminalFocus: Address?
+    @State private var wantsPageFocus = false
 
     var body: some View {
         let candidates = store.projection.liveSessions(for: selection)
@@ -75,8 +90,9 @@ struct AtlasPage: View {
                         layout: live.isEmpty ? nil : $layout).frame(minWidth: 250)
                 }
                 if !live.isEmpty, layout != .page, let workspace {
-                    AtlasTerminalDeckView(store: store, deck: deck, workspace: workspace, readings: readings,
-                        live: live, layout: $layout)
+                    AtlasTerminalDeckView(store: store, deck: deck, selection: selection, workspace: workspace, readings: readings,
+                        live: live, layout: $layout, wantsPageFocus: wantsPageFocus,
+                        onTerminalFocus: { wantsPageFocus = false })
                         .frame(minWidth: 280)
                 }
             }
@@ -96,16 +112,29 @@ struct AtlasPage: View {
             errors = errors.filter { current.contains($0.key) }
         }
         .onChange(of: live, initial: true) { _, current in
-            workspace = deck.workspace(for: selection, title: workspaceTitle, sessions: current)
+            workspace = deck.workspace(for: selection, title: store.projection.title(for: selection), sessions: current)
+            restoreTerminalFocus(in: current)
+        }
+        .onChange(of: store.navigationGeneration, initial: true) { _, _ in
+            guard store.canvas.selection == selection else { return }
+            let focus = store.restoringVisit.focus
+            wantsPageFocus = focus == .page || focus == .composer
+            if focus == .page, layout == .terminal { layout = .both }
+            if case .terminal(let address) = focus {
+                pendingTerminalFocus = address
+                restoreTerminalFocus(in: live)
+            } else {
+                pendingTerminalFocus = nil
+            }
         }
     }
 
-    private var workspaceTitle: String {
-        switch selection {
-        case .work(let id): store.projection.work(id)?.title ?? id.rawValue
-        case .workspace(_, let id): store.projection.workspace(selection)?.value.branch ?? id.rawValue
-        case .session(_, let id): store.projection.session(selection)?.value.title ?? id
-        }
+    private func restoreTerminalFocus(in live: [Address]) {
+        guard let address = pendingTerminalFocus, live.contains(address), let workspace else { return }
+        pendingTerminalFocus = nil
+        if layout == .page { layout = .both }
+        workspace.multiplexer.setFocusedPane(address.paneId)
+        workspace.surfaces.focus(address.terminal)
     }
 
     private func read(_ address: Address) async {
@@ -145,10 +174,13 @@ struct AtlasPageLayoutPicker: View {
 struct AtlasTerminalDeckView: View {
     let store: AtlasStore
     let deck: AtlasTerminalDeckStore
+    let selection: AtlasSelection
     let workspace: SessionsWorkspace
     let readings: [AtlasTreeProjection.SessionAddress: Session]
     let live: [AtlasTreeProjection.SessionAddress]
     @Binding var layout: AtlasPageLayout
+    let wantsPageFocus: Bool
+    let onTerminalFocus: () -> Void
 
     var body: some View {
         let byPane = Dictionary(uniqueKeysWithValues: live.map { ($0.paneId, $0) })
@@ -169,7 +201,8 @@ struct AtlasTerminalDeckView: View {
                     if let address = byPane[pane.id], let presence = store.projection.liveSession(at: address) {
                         AtlasSessionPane(store: store, deck: deck, workspace: workspace, address: address,
                             presence: presence, viewers: readings[address]?.viewers, layout: $layout,
-                            focused: focused, focus: { focus(address) })
+                            focused: focused, terminalFocused: focused && !wantsPageFocus,
+                            focus: { focus(address) })
                     }
                 } recovery: {
                     EmptyView()
@@ -180,6 +213,8 @@ struct AtlasTerminalDeckView: View {
     private func focus(_ address: Address) {
         workspace.multiplexer.setFocusedPane(address.paneId)
         workspace.surfaces.focus(address.terminal)
+        store.noteFocus(.terminal(address), on: .page(selection))
+        onTerminalFocus()
     }
 }
 
@@ -192,6 +227,7 @@ private struct AtlasSessionPane: View {
     let viewers: Viewers?
     @Binding var layout: AtlasPageLayout
     let focused: Bool
+    let terminalFocused: Bool
     let focus: () -> Void
     @Environment(\.theme) private var theme
     @State private var attachment: AtlasTerminalAttachment?
@@ -225,7 +261,8 @@ private struct AtlasSessionPane: View {
             }
             if let attachment {
                 GhosttyTerminalView(workingDirectory: attachment.workingDirectory, argv: attachment.argv,
-                    terminal: address.terminal, surfacePool: workspace.surfaces, isFocused: focused,
+                    terminal: address.terminal, surfacePool: workspace.surfaces, isFocused: terminalFocused,
+                    onSurfaceCreated: { Task { deck.trackProgramStatus(address) } },
                     onSurfaceFailed: { message = $0 }, onFocus: focus)
                     .padding(PaneGeometry.inset)
             } else if readingAttachment {

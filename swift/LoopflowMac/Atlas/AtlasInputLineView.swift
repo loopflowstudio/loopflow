@@ -89,6 +89,7 @@ struct AtlasInputLineView: View {
     var workspaceSession: (AtlasTreeProjection.SessionAddress, String)? = nil
 
     @Environment(\.palette) private var palette
+    @FocusState private var composerFocused: Bool
     @State private var steerOverride: AtlasInputTarget?
     @State private var preview: SteerReaders?
     @State private var previewedTarget: SteerTarget?
@@ -150,6 +151,14 @@ struct AtlasInputLineView: View {
                 .padding(.vertical, Spacing.sm)
             }
             .background(palette.surface)
+            .onChange(of: store.navigationGeneration, initial: true) { _, _ in
+                if store.canvas.selection == selection, store.restoringVisit.focus == .composer {
+                    composerFocused = true
+                }
+            }
+            .onChange(of: composerFocused) { _, focused in
+                if focused { store.noteFocus(.composer, on: .page(selection)) }
+            }
             .task(id: previewScope) {
                 previewedTarget = nil
                 preview = nil
@@ -250,8 +259,10 @@ struct AtlasInputLineView: View {
                             .foregroundStyle(value.wrappedValue == option.value ? palette.accentInk : palette.text)
                     }
                     .buttonStyle(LoopflowButtonStyle())
-                    if index < 2 {
-                        button.keyboardShortcut(index == 0 ? "1" : "2", modifiers: [])
+                    if index == 0 {
+                        button.keyboardShortcut("1", modifiers: []).focused($composerFocused)
+                    } else if index == 1 {
+                        button.keyboardShortcut("2", modifiers: [])
                     } else {
                         button
                     }
@@ -262,6 +273,7 @@ struct AtlasInputLineView: View {
             let prompt = actionLabel(target) == "Answer" ? "Write an answer…" : "Write a Steer…"
             TextField(actionLabel(target), text: value, prompt: Text(prompt))
                 .textFieldStyle(.roundedBorder)
+                .focused($composerFocused)
                 .onSubmit { if canSend(target) { Task { await composer.submit(to: store) } } }
         }
     }

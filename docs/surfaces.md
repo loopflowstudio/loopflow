@@ -200,10 +200,10 @@ require that Machine become available again when it reports live.
     toward **Needs me**; terminal prompts on another Machine are detected once
     that terminal has been mounted in this window.
   - Press **⌘[** / **⌘]** — or swipe horizontally with two fingers on a
-    trackpad (yielding whenever a web view or subview can scroll horizontally)
-    — to step back and forward across Repos, Machines, panes, and scroll
-    positions. **⌘1–9** jumps down the visible sidebar order even while the
-    sidebar is hidden.
+    trackpad — to step back and forward across Repos, Machines, panes, and scroll
+    positions. Web views and native panes that can still scroll in that
+    direction keep their gestures. **⌘1–9** jumps down the filtered sidebar
+    order even while the sidebar is hidden.
 - **Batch triage and scoped Undo.** **⌘-click** to toggle rows or **⇧-click**
   to select a range in the sidebar. A quiet bottom bar offers **Close**,
   **Pause**, **Complete**, and **Clear**. **Close** stops watching each

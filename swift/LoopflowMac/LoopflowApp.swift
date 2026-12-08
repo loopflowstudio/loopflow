@@ -145,8 +145,8 @@ struct LoopflowApp: App {
             }
 
             CommandMenu("Go") {
-                Button("All Work") {
-                    if !AppTestMode.shouldBypassRegistry { delegate.atlas.show(.allWork) }
+                AtlasGoActions {
+                    if !AppTestMode.shouldBypassRegistry { _ = AtlasAction.allWork.perform(delegate.atlas) }
                     openWindow(id: "workspace")
                 }
                 Button("Portfolio") {

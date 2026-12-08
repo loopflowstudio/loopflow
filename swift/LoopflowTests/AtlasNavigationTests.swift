@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import Foundation
 import UniformTypeIdentifiers
@@ -541,3 +542,4 @@ struct AtlasNavigationTests {
         try JSONDecoder().decode(Value.self, from: JSONSerialization.data(withJSONObject: fields))
     }
 }
+#endif

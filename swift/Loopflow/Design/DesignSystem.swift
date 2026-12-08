@@ -203,13 +203,6 @@ public struct TypographyScale: Equatable, Sendable {
     public var code: Font {
         rampFont(Typography.monoFace, mac: CGFloat(codeSize), iPhone: 14, .subheadline)
     }
-
-    #if os(macOS)
-    public var appKitCodeFont: NSFont {
-        NSFont(name: Typography.monoFace, size: CGFloat(codeSize))
-            ?? .monospacedSystemFont(ofSize: CGFloat(codeSize), weight: .regular)
-    }
-    #endif
 }
 
 public extension EnvironmentValues {

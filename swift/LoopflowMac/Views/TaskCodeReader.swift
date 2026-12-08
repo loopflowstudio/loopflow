@@ -1161,6 +1161,13 @@ private struct InlineSlotView: View {
     }
 }
 
+extension TypographyScale {
+    var appKitCodeFont: NSFont {
+        NSFont(name: Typography.monoFace, size: CGFloat(codeSize))
+            ?? .monospacedSystemFont(ofSize: CGFloat(codeSize), weight: .regular)
+    }
+}
+
 extension TaskGrepHit {
     func range(in text: String, excerptOffset: Int? = nil) -> NSRange? {
         let offset = excerptOffset ?? 0

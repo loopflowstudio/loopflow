@@ -224,6 +224,7 @@ mod tests {
         );
         assert_eq!(turn.receipt.usage["provider"], "agy");
         assert_eq!(turn.receipt.usage["usage"]["input_tokens"], 11931);
+        assert_eq!(turn.receipt.usage["usage"]["peak_input_tokens"], 9892);
         let said = turn.agent().collect::<Vec<_>>();
         assert!(matches!(said[0],
             ConversationItem::Tool { name, status: Lifecycle::Completed, output: Some(output), .. }
@@ -236,6 +237,7 @@ mod tests {
             turns[1].requests().next().unwrap().from,
             RequestSource::Injected
         );
+        assert!(turns[1].receipt.usage["usage"]["peak_input_tokens"].is_null());
 
         // A denied tool failed, and a request sent while it ran cut the turn off.
         rows.truncate(4);
@@ -256,6 +258,20 @@ mod tests {
             }
         ));
         assert_eq!(turns[1].requests().next().unwrap().text, "stop");
+    }
+
+    #[test]
+    fn antigravity_does_not_infer_request_size_from_output_tokens() {
+        let mut rows = conversation();
+        rows.push(row(
+            8,
+            "PLANNER_RESPONSE",
+            "47",
+            serde_json::json!({"source":"MODEL","output_tokens":12,"content":"Done."}),
+        ));
+        let turns = read(&rows);
+        assert_eq!(turns[1].receipt.usage["usage"]["output_tokens"], 12);
+        assert!(turns[1].receipt.usage["usage"]["peak_input_tokens"].is_null());
     }
 
     #[test]

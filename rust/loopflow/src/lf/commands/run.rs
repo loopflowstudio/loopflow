@@ -1012,7 +1012,7 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     #[test]
-    fn context_choices_override_config_and_omission_inherits() {
+    fn prompt_diff_inherits_config_and_browser_can_override() {
         let _lock = loopflow_execution::journal::test_env_lock();
         let _restore = EnvGuard::clear(&["LF_HOME"]);
         let home = tempfile::tempdir().unwrap();
@@ -1025,58 +1025,44 @@ mod tests {
         for configured in [false, true] {
             repo.create_file(
                 ".lf/config.yaml",
-                &format!(
-                "diff: {configured}\ndiff_files: {configured}\nchrome: {configured}\npaste: false\n"
-            ),
+                &format!("diff: {configured}\ndiff_files: {configured}\nchrome: {configured}\npaste: false\n"),
             );
-            for (choice, files, patch) in [
-                (None, configured, configured),
-                (Some("files"), true, false),
-                (Some("patch"), false, true),
-                (Some("both"), true, true),
-                (Some("none"), false, false),
-            ] {
+            for browser in [None, Some("on"), Some("off")] {
                 let mut args = vec!["lf", "--batch", "-a", "claude"];
-                if let Some(choice) = choice {
-                    args.extend(["--diff", choice]);
+                if let Some(browser) = browser {
+                    args.extend(["--browser", browser]);
                 }
-                for browser in [None, Some("on"), Some("off")] {
-                    let mut args = args.clone();
-                    if let Some(browser) = browser {
-                        args.extend(["--chrome", browser]);
-                    }
-                    let cli = Cli::parse_from(args);
-                    let built = build_bound_prompt_at(
-                        Mode::Headless,
-                        None,
-                        "inspect changes",
-                        "",
-                        &cli,
-                        repo.path(),
-                    )
-                    .unwrap();
-                    assert_eq!(
-                        built
-                            .components
-                            .diff_files
-                            .iter()
-                            .any(|file| file.content.contains("changed file body")),
-                        files
-                    );
-                    assert_eq!(
-                        built
-                            .components
-                            .change
-                            .as_ref()
-                            .and_then(|change| change.patch.as_deref())
-                            .is_some_and(|patch| patch.contains("+changed file body")),
-                        patch
-                    );
-                    assert_eq!(
-                        built.agent_config.chrome,
-                        Some(browser.map_or(configured, |value| value == "on"))
-                    );
-                }
+                let cli = Cli::parse_from(args);
+                let built = build_bound_prompt_at(
+                    Mode::Headless,
+                    None,
+                    "inspect changes",
+                    "",
+                    &cli,
+                    repo.path(),
+                )
+                .unwrap();
+                assert_eq!(
+                    built
+                        .components
+                        .diff_files
+                        .iter()
+                        .any(|file| file.content.contains("changed file body")),
+                    configured
+                );
+                assert_eq!(
+                    built
+                        .components
+                        .change
+                        .as_ref()
+                        .and_then(|change| change.patch.as_deref())
+                        .is_some_and(|patch| patch.contains("+changed file body")),
+                    configured
+                );
+                assert_eq!(
+                    built.agent_config.chrome,
+                    Some(browser.map_or(configured, |value| value == "on"))
+                );
             }
         }
     }
@@ -1763,7 +1749,8 @@ for line in sys.stdin:
             "release",
         )
         .unwrap();
-        let cli = Cli::parse_from(["lf", "-i", "-a", "claude", "--wave", "release", "design"]);
+        let mut cli = Cli::parse_from(["lf", "-i", "-a", "claude", "--work", "release", "design"]);
+        super::super::work_route::resolve_navigation(&mut cli, repo.path()).unwrap();
         let built = build_prompt_at(
             Mode::Interactive,
             Some("design"),

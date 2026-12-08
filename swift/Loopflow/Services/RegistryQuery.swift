@@ -153,9 +153,10 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .desktopPortfolio:
             return ["desktop", "portfolio", "--json"]
         case .configScope(let directory, let wave, let target):
-            return ["config", "scope", "--json"] + target.arguments + (directory == nil ? ["--global"] : []) + (wave.map { ["--wave", $0] } ?? [])
+            return argument("--work", wave) + ["config", "scope", "--json"] + target.arguments
+                + (directory == nil ? ["--global"] : [])
         case .configSettings(_, let wave, let skill, let graph, let step):
-            var argv = ["config", "settings", "--json"] + argument("--wave", wave)
+            var argv = argument("--work", wave) + ["config", "settings", "--json"]
             argv += argument("--skill", skill) + argument("--graph", graph)
             return argv + argument("--step", step)
         case .graphList:
@@ -403,7 +404,11 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
         case .memoryRetire(_, let id):
             return ["memory", "retire", id, "--json"]
         case .skillRun(_, let name, let message, let agent):
-            return ["--batch"] + argument("--agent", agent) + ["skill", name] + argument(nil, message)
+            let launch = ["--batch"] + argument("--agent", agent) + ["skill", "run"]
+            if name.hasPrefix("-") {
+                return launch + ["--", name] + argument(nil, message)
+            }
+            return launch + [name] + (message.map { ["--", $0] } ?? [])
         case .taskCreate(_, let requestID, let title, let request, let wave, let parent, let graph, let session, let run):
             var argv = ["task", "create", "--request-id", requestID]
             argv += argument("--title", title)

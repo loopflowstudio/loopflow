@@ -2445,7 +2445,7 @@ fn contextual_resume_uses_scope_and_recovers_unassociated_checkouts() {
         let recovery = error
             .lines()
             .map(str::trim)
-            .find(|line| line.starts_with("lf --repo "))
+            .find(|line| line.starts_with("lf session resume --repository "))
             .unwrap()
             .split("  ")
             .next()

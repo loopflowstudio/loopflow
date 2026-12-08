@@ -1043,7 +1043,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         std::env::set_var("LF_HOME", home.path());
         let path = home.path().join("loopflow.db");
-        let cli = Cli::try_parse_from(["lf", "--task", "UNKNOWN-1"]).unwrap();
+        let cli = Cli::try_parse_from(["lf", "--work", "UNKNOWN-1"]).unwrap();
         let id = RepositoryId::new();
         assert!(resolve(&cli).unwrap().is_none());
         assert!(repository_path(&id).is_err());
@@ -1081,7 +1081,7 @@ mod tests {
     #[test]
     fn presentation_commands_do_not_route_to_the_execution_machine() {
         for argv in [["desktop", "state"].as_slice(), ["open"].as_slice()] {
-            let cli = Cli::try_parse_from(["lf", "--task", "LOO-427"].iter().chain(argv)).unwrap();
+            let cli = Cli::try_parse_from(["lf", "--work", "LOO-427"].iter().chain(argv)).unwrap();
             assert_eq!(launch_task(&cli), None);
         }
     }

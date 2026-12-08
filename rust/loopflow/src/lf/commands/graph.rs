@@ -2195,7 +2195,7 @@ mod tests {
         let mode = |argv: &[&str]| {
             let cli = crate::lf::Cli::try_parse_from(argv).unwrap();
             let args = task_run_args(&cli, "INF-1", &["graph", "run"]);
-            assert!(args.ends_with(&["--task", "INF-1", "graph", "run"].map(String::from)));
+            assert!(args.ends_with(&["--work", "INF-1", "graph", "run"].map(String::from)));
             (
                 args.contains(&"--batch".to_owned()),
                 args.contains(&"--interactive".to_owned()),

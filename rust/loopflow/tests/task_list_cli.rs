@@ -141,17 +141,34 @@ fn open_search_and_done_pages_read_the_same_backlog() {
 fn work_ls_switches_between_inventory_and_saved_plan_without_git() {
     let tasks = TaskList::new();
     let issue = tasks.insert("Visible in both scopes", None);
+    let directory = tasks.repo.path().canonicalize().unwrap();
+    let named = loopflow_execution::work::wave::bootstrap::ensure_wave(
+        &tasks.store,
+        directory.to_str().unwrap(),
+        "planning",
+    )
+    .unwrap();
     let outside = tempfile::tempdir().unwrap();
     let read =
         |dir: &std::path::Path, args: &[&str]| isolated_read(dir, tasks.home.path(), args, None);
     let plain = read(outside.path(), &["work", "ls"]);
     assert!(plain.starts_with("My Work · saved plan\n"), "{plain}");
-    assert!(
-        plain
-            .lines()
-            .any(|line| line.starts_with("    Visible in both scopes")),
-        "{plain}"
+    let id = tasks.read(&["work", "show", &issue, "--json"])["work"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let entry = format!("    {id} · Visible in both scopes");
+    assert!(plain.lines().any(|line| line == entry), "{plain}");
+    let area = format!("    planning ({named}) · planning");
+    assert!(plain.lines().any(|line| line == area), "{plain}");
+    assert_eq!(plain, read(tasks.repo.path(), &["work", "ls", "--all"]));
+    let shown = read(outside.path(), &["work", "show", &id]);
+    assert_eq!(
+        shown.lines().next().unwrap(),
+        format!("{id} · Visible in both scopes")
     );
+    let shown = read(outside.path(), &["work", "show", named.as_str()]);
+    assert_eq!(shown.lines().next().unwrap(), "planning · planning");
     let outside_json = read(outside.path(), &["work", "ls", "--json"]);
     assert_eq!(
         serde_json::from_str::<Value>(&outside_json).unwrap(),

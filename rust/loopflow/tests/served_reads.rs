@@ -1523,6 +1523,57 @@ fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
 }
 
 #[test]
+fn work_scoped_config_reads_match_their_cli_fallbacks() {
+    use loopflow::lf::commands::read::Read;
+    use loopflow_execution::engine::config::ScopeTarget;
+
+    let home = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+    let _env = EnvGuard::with_home(&[], Some(home.path()));
+    std::env::set_var("LF_HOME", home.path());
+    let repo = TestRepo::new();
+    let directory = repo.path().canonicalize().unwrap();
+    repo.create_file(".lf/config.yaml", "agent: claude\n");
+    repo.create_file(".lf/wave/release/config.yaml", "agent: codex\n");
+    let store = loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();
+    let wave = loopflow_execution::work::wave::bootstrap::ensure_wave(
+        &store,
+        directory.to_str().unwrap(),
+        "release",
+    )
+    .unwrap();
+    drop(store);
+
+    for wave in [wave.to_string(), "release".into()] {
+        let settings = Read::ConfigSettings {
+            directory: directory.clone(),
+            wave: Some(wave.clone()),
+            skill: None,
+            flow: None,
+            step: None,
+        };
+        let scope = Read::ConfigScope {
+            target: ScopeTarget::General,
+            directory: Some(directory.clone()),
+            wave: Some(wave),
+        };
+        for query in [settings, scope] {
+            let argv = query.argv().unwrap();
+            let argv = argv.iter().map(String::as_str).collect::<Vec<_>>();
+            let printed: Value =
+                serde_json::from_str(&read(repo.path(), home.path(), &argv, None)).unwrap();
+            let served = query.read().unwrap();
+            let settings = if served.is_array() {
+                &served[0]
+            } else {
+                &served
+            };
+            assert_eq!(settings["settings"]["agent"]["value"], "codex", "{argv:?}");
+            assert_eq!(printed, served, "{argv:?}");
+        }
+    }
+}
+
+#[test]
 fn configuration_edits_use_the_server_without_work_processes() {
     use loopflow::lf::commands::read::Read;
     use loopflow::lf::commands::write::Write;

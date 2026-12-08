@@ -61,10 +61,13 @@ lf on mini session show session_675c                 # inspect a Session residen
 
 `lf on <machine> [--forward-agent] [--repo <name-or-path>] <cmd…>` is the
 unified boundary for running a command on a saved Machine. Work-addressed
-commands (such as `lf work show`, `lf steer`, `lf run answer --work`, and
+commands (such as `lf run`, `lf steer`, `lf run answer --work`, and
 `lf open --work`) still route to their owning Machine automatically without
-`lf on`. Targeting the local Machine executes locally (resolving `--repo` if
-given). `lf on` never silently moves a Session or Task across Machines.
+`lf on`. `lf work show` instead reads the synced plan and local execution on
+the answering Machine. For remote-owned Work the plain output points to
+`lf on <machine> work show <id>`. Targeting the local Machine executes locally
+(resolving `--repo` if given). `lf on` never silently moves a Session or Task
+across Machines.
 
 ## Discovery, Skills, and Flows
 
@@ -106,7 +109,8 @@ Read commands print concise plain text by default and carry the same facts in `-
 
 - `lf work ls` prints the repository Work tree inside Git (honoring `--depth`)
   and prints the saved `My Work` tree with `--all` or outside Git (no `git init`
-  needed; `--json` returns `WorkList`).
+  needed; `--json` returns `WorkList`). Plain trees show Work selectors beside
+  titles.
 - `lf work show <work>` includes active local execution (`execution`) in both
   plain text and `--json`, and distinguishes remote-owned Work from unstarted
   local Work.

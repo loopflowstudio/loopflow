@@ -140,7 +140,7 @@ pub async fn connection_scope(
 ) -> Result<crate::session::PrimaryScope> {
     match checkout_scope(store, cwd, target).await? {
         Some(scope) => Ok(scope),
-        None => Err(unassociated_checkout(cwd)?),
+        None => Err(unassociated_checkout()),
     }
 }
 
@@ -154,10 +154,13 @@ async fn checkout_conversation(store: &SharedStore, cwd: &Path) -> Result<Option
         .map(|session| session.id.into()))
 }
 
-fn unassociated_checkout(cwd: &Path) -> Result<anyhow::Error> {
-    let path = crate::repository::discover(cwd)?.to_string();
-    let command = shlex::try_join(["lf", "--repo", path.as_str(), "resume"])?;
-    Ok(anyhow!("This worktree has no associated work conversation.\n  lf                         Start a new conversation in this worktree\n  {command}  Open the repository's ongoing conversation\n  lf resume SESSION          Continue a particular conversation"))
+fn unassociated_checkout() -> anyhow::Error {
+    anyhow!(
+        "This worktree has no associated work conversation.\n  \
+         lf                              Start a new conversation in this worktree\n  \
+         lf session resume --repository  Open the repository's ongoing conversation\n  \
+         lf session resume SESSION       Continue a particular conversation"
+    )
 }
 
 /// The scope that owns this checkout, or `None` for an unassociated linked one.
@@ -249,7 +252,7 @@ async fn locate(store: &SharedStore, cwd: &Path, target: SessionTarget<'_>) -> R
     }
     match checkout_conversation(store, cwd).await? {
         Some(id) => Ok(Located::Session(id)),
-        None => Err(unassociated_checkout(cwd)?),
+        None => Err(unassociated_checkout()),
     }
 }
 

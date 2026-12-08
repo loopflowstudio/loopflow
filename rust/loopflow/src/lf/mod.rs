@@ -4253,14 +4253,14 @@ mod tests {
         let cli = Cli::try_parse_from([
             "lf",
             "--batch",
-            "--wave",
+            "--work",
             "product",
             ":",
             "Which Task matters?",
         ])
         .expect("parse bound inline prompt");
 
-        assert_eq!(cli.wave.as_deref(), Some("product"));
+        assert_eq!(cli.work.as_deref(), Some("product"));
         assert!(matches!(
             cli.command,
             Some(Commands::Inline { prompt }) if prompt == vec!["Which Task matters?"]
@@ -4313,14 +4313,14 @@ mod tests {
     }
 
     #[test]
-    fn only_compatibility_spellings_and_provider_commands_are_hidden() {
+    fn plumbing_is_hidden_without_hidden_root_flags() {
         let root = Cli::command();
         let hidden = root
             .get_subcommands()
             .filter(|command| command.is_hide_set())
             .map(|command| command.get_name().to_string())
             .collect::<Vec<_>>();
-        assert_eq!(hidden, ["graph", "__context-block"]);
+        assert_eq!(hidden, ["__step", "graph", "holder", "__context-block"]);
         fn internal(command: &clap::Command) -> Vec<String> {
             command
                 .get_subcommands()
@@ -4333,13 +4333,8 @@ mod tests {
                 })
                 .collect()
         }
-        assert_eq!(internal(&root), ["__context-block"]);
-        let hidden_flags = root
-            .get_arguments()
-            .filter(|arg| arg.is_hide_set())
-            .map(|arg| arg.get_id().to_string())
-            .collect::<Vec<_>>();
-        assert_eq!(hidden_flags, ["wave", "task"]);
+        assert_eq!(internal(&root), ["__step", "__context-block"]);
+        assert!(!root.get_arguments().any(|arg| arg.is_hide_set()));
     }
 
     #[test]
@@ -4483,7 +4478,7 @@ mod tests {
             (vec!["lf", "task", "run", "LOO-42"], false),
             (vec!["lf", "task", "run", "LOO-42", "--open"], true),
             (
-                vec!["lf", "--task", "LOO-42", "task", "run", "--open"],
+                vec!["lf", "--work", "LOO-42", "task", "run", "--open"],
                 true,
             ),
             (vec!["lf", "task", "run", "--open"], true),

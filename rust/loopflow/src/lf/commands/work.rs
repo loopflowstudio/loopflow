@@ -8,7 +8,7 @@ use loopflow_execution::ops::{planning_sync, tracker, work};
 use loopflow_execution::repository::{discover, location};
 use loopflow_execution::runtime::block_on;
 use loopflow_execution::store::{read_existing_registry, Store};
-use loopflow_model::contract::{WorkDetail, WorkExecution};
+use loopflow_model::contract::{Work, WorkDetail, WorkExecution};
 use loopflow_model::id::WorkId;
 use loopflow_model::plan::PlanField;
 use loopflow_storage::planning_sync::TrackerKind;
@@ -41,6 +41,13 @@ pub(super) fn detail(directory: &Path, address: &str) -> Result<WorkDetail> {
     read_saved(directory, address, work::detail)
 }
 
+fn work_selector(work: &Work) -> &str {
+    work.short_name
+        .as_deref()
+        .or_else(|| work.tracker.as_ref()?.identifier.as_deref())
+        .unwrap_or(work.id.as_str())
+}
+
 pub fn show(directory: &Path, address: &str, json: bool, subscribe: bool) -> Result<()> {
     if subscribe {
         return subscribe_detail(
@@ -62,15 +69,7 @@ pub fn show(directory: &Path, address: &str, json: bool, subscribe: bool) -> Res
     if personal {
         println!("{}", detail.work.title);
     } else {
-        println!(
-            "{} · {}",
-            detail
-                .work
-                .short_name
-                .as_deref()
-                .unwrap_or(detail.work.id.as_str()),
-            detail.work.title
-        );
+        println!("{} · {}", work_selector(&detail.work), detail.work.title);
     }
     if !detail.brief.is_empty() && detail.brief.trim() != detail.work.title.trim() {
         println!("{}", detail.brief);
@@ -375,7 +374,13 @@ fn list_saved(directory: &Path, args: &crate::lf::TaskListArgs, json: bool) -> R
     }
     while let Some((work, depth)) = stack.pop() {
         let indent = "  ".repeat(depth);
-        println!("{indent}{}", work.title);
+        let selector = work_selector(work);
+        if selector == work.id.as_str() {
+            println!("{indent}{selector} · {}", work.title);
+        } else {
+            // Short names need repository scope. The saved tree spans repositories.
+            println!("{indent}{selector} ({}) · {}", work.id, work.title);
+        }
         if let Some(children) = children.remove(&Some(&work.id)) {
             stack.extend(children.into_iter().rev().map(|child| (child, depth + 1)));
         }

@@ -9937,7 +9937,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf --cwd <directory> [--wave <wave>] config settings [--skill|--graph\n[--step]] --json`: effective settings and their sources.",
+          "description": "`lf --cwd <directory> [--work <work>] config settings [--skill|--graph\n[--step]] --json`: effective settings and their sources.",
           "properties": {
             "directory": {
               "type": "string"

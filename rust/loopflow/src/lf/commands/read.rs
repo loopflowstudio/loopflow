@@ -370,7 +370,7 @@ pub enum Read {
     #[serde(rename = "config.catalog")]
     #[schemars(extend("x-result" = generator.subschema_for::<Vec<loopflow_execution::config::catalog::Definition>>()))]
     ConfigCatalog,
-    /// `lf --cwd <directory> [--wave <wave>] config settings [--skill|--graph
+    /// `lf --cwd <directory> [--work <work>] config settings [--skill|--graph
     /// [--step]] --json`: effective settings and their sources.
     #[serde(rename = "config.settings")]
     #[schemars(extend("x-result" = generator.subschema_for::<Vec<loopflow_execution::engine::config::Inspection>>()))]
@@ -750,11 +750,11 @@ impl Read {
                 wave,
                 target,
             } => {
-                let mut argv = directory.as_ref().map_or_else(
+                let mut argv = optional("--work", wave.as_ref());
+                argv.extend(directory.as_ref().map_or_else(
                     || words(&["config", "scope", "--global", "--json"]),
                     |dir| at(dir, &["config", "scope", "--json"]),
-                );
-                argv.extend(optional("--wave", wave.as_ref()));
+                ));
                 use loopflow_execution::engine::config::ScopeTarget;
                 match target {
                     ScopeTarget::General => {}
@@ -778,8 +778,8 @@ impl Read {
                 flow: graph,
                 step,
             } => {
-                let mut argv = at(directory, &["config", "settings", "--json"]);
-                argv.extend(optional("--wave", wave.as_ref()));
+                let mut argv = optional("--work", wave.as_ref());
+                argv.extend(at(directory, &["config", "settings", "--json"]));
                 argv.extend(optional("--skill", skill.as_ref()));
                 argv.extend(optional("--graph", graph.as_ref()));
                 argv.extend(optional("--step", step.as_ref()));
@@ -1335,8 +1335,8 @@ impl Read {
                 target,
             } => value(&loopflow_execution::engine::config::scope(
                 directory.as_deref(),
-                wave.as_deref(),
                 None,
+                wave.as_deref(),
                 target,
             )?),
             Self::ConfigCatalog => value(&loopflow_execution::engine::config::catalog()),

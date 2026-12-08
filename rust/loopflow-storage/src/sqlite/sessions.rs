@@ -482,29 +482,23 @@ fn inventory_query(
 
 // Preserve the existing filters/order. Materialize only the selected metadata
 // before joining Graph/Work labels; no request or historical payload is selected.
-const SUMMARY_SELECT: &str = concat!(
-    "SELECT s.id,c.receipt_key AS artifact_key,s.title,s.title_source,
-    s.completed_at,s.interactive,s.task_id,s.wave_id,
-    ",
-    session_graph!(),
-    " AS graph_lf_process_id,s.cwd,s.skill,s.provider,s.model,",
-    session_step!("node"),
-    " AS node,",
-    session_step!("iterations"),
-    " AS iterations,s.current_capture,
+const SUMMARY_SELECT: &str = "SELECT s.id,s.title,s.title_source,s.completed_at,s.interactive,
+    s.task_id,s.wave_id,s.cwd,s.skill,s.provider,s.model,s.current_capture,
     s.primary_scope,s.agent_process_id,s.agent_ended_at,s.attachment_token,
     s.attached_lf_process_id,s.attached_terminal_id,s.provider_thread,s.held_terminal_id,
     s.agent_exit_code,s.starts_since_turn,s.last_started_at,s.start_failure,s.agent_pid,
     s.routed_agent,s.fallback_reason,s.moved_to_machine_id
-    FROM agent_sessions s LEFT JOIN session_inputs c ON c.seq=s.current_capture"
-);
+    FROM agent_sessions s";
 
 fn summary_query(page: &str, by_id: bool, now_param: &str) -> String {
     let available = available_sql("a", now_param);
     let order = if by_id { "a.id" } else { "a.title,a.id" };
     // A Graph is the Graph process above the step that captured the current input.
     format!("WITH page AS MATERIALIZED ({page})
-        SELECT a.id,a.artifact_key,a.title,a.title_source,a.completed_at,a.interactive,a.task_id,a.wave_id,a.graph_lf_process_id,a.cwd,a.skill,a.provider,a.model,a.node,a.iterations,a.current_capture,g.lf_process_id,g.graph,g.started_at,g.ended_at,COALESCE(gs.started_at,g.started_at),
+        SELECT a.id,captured.receipt_key,a.title,a.title_source,a.completed_at,a.interactive,
+        a.task_id,a.wave_id,gs.graph_lf_process_id,a.cwd,a.skill,a.provider,a.model,
+        gs.node,gs.iterations,a.current_capture,g.lf_process_id,g.graph,g.started_at,g.ended_at,
+        COALESCE(gs.started_at,g.started_at),
         (gs.seq=(SELECT MAX(later.seq) FROM run_steps later WHERE later.graph_lf_process_id=gs.graph_lf_process_id)),
         w.slug,
         COALESCE(captured.independent=1,0),

@@ -286,11 +286,12 @@ impl SteerDeliveryContext<'_> {
             if !reader.interactive || !reader.idle {
                 return Ok(Delivery::NextToolOrTurn);
             }
-            if reader.chat && (!reader.can_wake || !reader.named()) {
-                return Ok(Delivery::NextChatTurn);
-            }
             if !reader.can_wake {
-                return Ok(Delivery::NextToolOrTurn);
+                return Ok(if reader.chat {
+                    Delivery::NextChatTurn
+                } else {
+                    Delivery::NextToolOrTurn
+                });
             }
             if let Some(idle) = steer::idle_conversations(store, Some(reader.session.as_str()))?
                 .into_iter()
@@ -311,9 +312,9 @@ impl SteerDeliveryContext<'_> {
                 .map_or(Delivery::NeedsReopen, Delivery::StartFailed));
         }
 
-        Ok(if reader.can_start {
+        Ok(if let Some(queued) = reader.queued_start {
             match (self, reader.start_failure.as_deref()) {
-                (Self::Server(Some(_)), _) if reader.queued_start => Delivery::Start,
+                (Self::Server(Some(_)), _) if queued => Delivery::Start,
                 (_, Some(failure)) => Delivery::StartFailed(failure),
                 (Self::Server(Some(_)), None) => Delivery::Start,
                 (Self::Server(None), None) => Delivery::NextOpen,

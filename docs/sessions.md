@@ -417,23 +417,17 @@ pending until delivery is recorded.
   under your own `statusLine` when you have one. Codex, OpenCode and Antigravity
   show steps in Desktop and `lf run status <run-id>` only. The run settling
   does not wake an idle conversation; it shows at the next prompt.
-- **A Task's first open.** `lf run` prepares the conversation without starting a
-  provider process. Selecting a Task whose conversation has never started or is
-  dormant opens **Chat** with its saved transcript or an empty composer. That
-  inspection doesn't start a provider, and loading a board doesn't prepare new
-  Sessions for its unselected Tasks. To start the provider, send a message in Chat, switch to
-  **TUI**, or run `lf resume LOO-12`, `lf session attach --work LOO-12`, or
-  `lf open --work LOO-12`.
+- **A Task's first open.** `lf run` prepares the conversation without starting
+  its provider. Selecting a never-started or dormant Task opens **Chat** with
+  its saved transcript or an empty composer. A board prepares a missing Session
+  only when you visit the Task. To start the provider, send a Chat message,
+  switch to **TUI**, or run `lf resume LOO-12`, `lf session attach --work LOO-12`,
+  or `lf open --work LOO-12`.
   A conversation that has never run reads
   `not started; \`lf resume --task LOO-12\` opens it`. Its first prompt carries
   current Task context and takes directions and reviews ahead of updates.
-  Checkpoint reviews wait for the first open (and route to the watched parent
-  instead when the Task is an unwatched child). While the Task's Run is live,
-  `lf steer LOO-12` reaches the worker and waits for the conversation's first
-  open. With no live Run, `lf steer LOO-12` starts the conversation only when
-  the Task is watched (`lf work open LOO-12`) and `auto` is off; on an unwatched
-  or `auto` Task it saves the steer for the next Run step. Steering the Session
-  by ID (`lf steer <session>`) always opens it.
+  Checkpoint reviews addressed to the Task wait for its first open. An unwatched
+  child's checkpoint can go directly to its watched ancestor's Session.
 - **Stopped interactive Sessions** start in a held terminal when steered by
   Session ID (including a Desktop Chat message). A Task steer (`lf steer <ID>`)
   restarts a stopped primary conversation only when the Task is watched

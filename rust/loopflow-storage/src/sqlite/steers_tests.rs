@@ -1134,8 +1134,11 @@ fn an_unopened_primary_leaves_task_direction_to_a_live_run() {
     let during = direction("While the Run is live");
     let queued = |steer: &Steer| store.steer_recipients(&steer.id).unwrap().readers[0].queued_start;
     let traced = crate::query_plans::statements(&store, || {
-        assert!(!queued(&during));
-        assert!(!store.session_steer_waiter("primary").unwrap().queued_start);
+        assert_eq!(queued(&during), None);
+        assert_eq!(
+            store.session_steer_waiter("primary").unwrap().queued_start,
+            None
+        );
         assert!(woken(&store).is_empty());
     });
     assert_eq!(
@@ -1151,18 +1154,22 @@ fn an_unopened_primary_leaves_task_direction_to_a_live_run() {
             SteerDeliveryMode::Immediate,
         )
         .unwrap();
-    assert!(queued(&direct));
-    assert!(store.session_steer_waiter("primary").unwrap().queued_start);
+    assert_eq!(queued(&direct), Some(true));
+    assert_eq!(
+        store.session_steer_waiter("primary").unwrap().queued_start,
+        Some(true)
+    );
     assert_eq!(woken(&store), [("primary".to_string(), false)]);
 
     exec("UPDATE run_attempts SET ended_at=2 WHERE lf_process_id='fixture-run';");
     assert!(woken(&store).is_empty(), "ending the Run is not a steer");
-    assert!(
-        !queued(&during),
+    assert_eq!(
+        queued(&during),
+        Some(false),
         "the watcher already considered this steer"
     );
     let after = direction("After the Run ended");
-    assert!(queued(&after));
+    assert_eq!(queued(&after), Some(true));
     assert_eq!(woken(&store), [("primary".to_string(), false)]);
     assert_eq!(
         store.take_steers_to_start("primary").unwrap(),
@@ -1202,9 +1209,9 @@ fn unwatched_and_auto_steers_wait_for_a_boundary_or_explicit_open() {
         let traced = crate::query_plans::statements(&store, || {
             let readers = store.steer_recipients(&direction.id).unwrap().readers;
             assert_eq!(readers.len(), 1, "the parent doesn't read child directions");
-            assert!(!readers[0].can_start && !readers[0].can_wake);
+            assert!(readers[0].queued_start.is_none() && !readers[0].can_wake);
             let waiter = store.session_steer_waiter(session).unwrap();
-            assert!(!waiter.can_start && !waiter.can_wake);
+            assert!(waiter.queued_start.is_none() && !waiter.can_wake);
             assert!(store.has_undelivered_steers(session).unwrap());
             assert!(store.has_undelivered_steers("worker").unwrap());
             assert!(!store.has_steers_to_wake(session, false).unwrap());

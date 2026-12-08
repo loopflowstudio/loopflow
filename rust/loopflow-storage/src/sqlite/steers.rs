@@ -623,10 +623,8 @@ fn can_wake() -> String {
     // Directions and the Task's own checkpoint can interrupt an idle
     // conversation only while attended. Parent notices stay actionable.
     format!(
-        "({WAKE_DELIVERABLE} AND NOT ({PASSIVE_UPDATE}) AND CASE
-            WHEN p.task_id IS NOT NULL AND ({SHARED_SOURCE} OR p.source LIKE 'breakpoint:%')
-                THEN {attended}
-            ELSE 1 END)",
+        "({WAKE_DELIVERABLE} AND NOT ({PASSIVE_UPDATE})
+          AND (p.task_id IS NULL OR p.source LIKE 'notice:%' OR {attended}))",
         attended = work_attended_sql("p.task_id"),
     )
 }
@@ -663,26 +661,22 @@ const SHARED_SOURCE: &str = "(p.source NOT LIKE 'update:%' AND p.source NOT LIKE
 // review belongs to it (scopes) and the watched manual Task isn't held.
 fn can_start() -> String {
     format!(
-        "(s.interactive=1 AND {WAKE_DELIVERABLE} AND NOT ({PASSIVE_UPDATE})
+        "(s.interactive=1 AND {can_wake}
           AND (p.session_id=s.id OR
           (p.task_id=(SELECT task_id FROM task_primary_sessions WHERE session_id=s.id)
-           AND {attended}
            AND (({SHARED_SOURCE}
                  AND NOT EXISTS(SELECT 1 FROM primary_runs g
                    WHERE g.task_id=p.task_id AND g.run_pid IS NOT NULL)
                  AND NOT EXISTS(SELECT 1 FROM run_attempts g INDEXED BY run_attempts_unended
                    WHERE g.ended_at IS NULL AND g.task_id=p.task_id AND g.parked IS NULL))
                 OR (p.source LIKE 'breakpoint:%' AND s.agent_process_id IS NOT NULL)))))",
-        attended = work_attended_sql("p.task_id"),
+        can_wake = can_wake(),
     )
 }
 
-// In a pending page an eligible new steer wins over one the watcher has seen.
-fn start_priority() -> String {
-    format!(
-        "CASE WHEN {} THEN 1+({NEW_TO_WATCHER}) ELSE 0 END",
-        can_start()
-    )
+// MAX ignores ineligible steers (NULL) and favors a start still in the queue.
+fn queued_start() -> String {
+    format!("CASE WHEN {} THEN {NEW_TO_WATCHER} END", can_start())
 }
 
 fn recipient_can_wake() -> String {
@@ -721,7 +715,6 @@ fn reader_columns() -> String {
 fn read_recipient(row: &rusqlite::Row<'_>) -> rusqlite::Result<SteerRecipient> {
     let interactive = row.get("interactive")?;
     let graph_step = row.get("graph_step")?;
-    let start = row.get::<_, u32>("start_priority")?;
     Ok(SteerRecipient {
         session: row.get("id")?,
         interactive,
@@ -739,8 +732,7 @@ fn read_recipient(row: &rusqlite::Row<'_>) -> rusqlite::Result<SteerRecipient> {
         task_conversation: row.get("task_conversation")?,
         claimed: row.get("claimed")?,
         delivered: row.get("delivered")?,
-        can_start: start > 0,
-        queued_start: start > 1,
+        queued_start: row.get("queued_start")?,
         can_wake: row.get("can_wake")?,
         starting_step: None,
     })
@@ -1084,14 +1076,14 @@ fn recipients_in(read: &Connection, steer: &SteerId) -> StoreResult<SteerRecipie
                 COALESCE({TASK_CONVERSATION},0) AS task_conversation,
                 COALESCE(d.claimed_at>unixepoch()-{CLAIM_SECS},0) AS claimed,
                 d.delivered_at IS NOT NULL AS delivered,
-                {start_priority} AS start_priority, {can_wake} AS can_wake
+                {queued_start} AS queued_start, {can_wake} AS can_wake
              FROM agent_sessions s JOIN steers p ON p.id=?2
              {READER_ACTIVITY}
              LEFT JOIN steer_delivered d ON d.session_id=s.id AND d.steer_id=p.id
              WHERE s.id=?1 AND (EXISTS(SELECT 1 FROM applicable) OR d.delivered_at IS NOT NULL)",
         scopes("p.id=?2 AND"),
         columns = reader_columns(),
-        start_priority = start_priority(),
+        queued_start = queued_start(),
         can_wake = recipient_can_wake(),
     ))?;
     let mut readers = Vec::new();
@@ -1123,7 +1115,7 @@ impl SqliteStore {
                 SELECT COALESCE(MAX({ADDRESSES_SESSION}),0) AS addressed,
                        COALESCE(MAX({TASK_CONVERSATION}),0) AS task_conversation,
                        COALESCE(MAX(d.claimed_at>unixepoch()-{CLAIM_SECS}),0) AS claimed,
-                       COALESCE(MAX({start_priority}),0) AS start_priority,
+                       MAX({queued_start}) AS queued_start,
                        COALESCE(MAX({can_wake}),0) AS can_wake
                 {PENDING_RECEIPTS} JOIN steers p ON p.id=a.id
                 JOIN agent_sessions s ON s.id=?1 WHERE d.delivered_at IS NULL
@@ -1131,7 +1123,7 @@ impl SqliteStore {
              SELECT {columns}, waiting.*, 0 AS delivered
              FROM agent_sessions s {READER_ACTIVITY} CROSS JOIN waiting WHERE s.id=?1",
             scopes(""),
-            start_priority = start_priority(),
+            queued_start = queued_start(),
             can_wake = recipient_can_wake(),
             columns = reader_columns()
         ))?;
@@ -1517,14 +1509,14 @@ impl SqliteStore {
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-        let mut names = tx.prepare(&format!("SELECT EXISTS({} AND p.id=?2)", waking(true)))?;
+        let mut pending = tx.prepare(&format!("SELECT EXISTS({} AND p.id=?2)", unread()))?;
         let mut wakes = Vec::new();
         for wake in candidates {
-            if names.query_row(params![wake.session, wake.steer], |row| row.get(0))? {
+            if pending.query_row(params![wake.session, wake.steer], |row| row.get(0))? {
                 wakes.push(wake);
             }
         }
-        drop(names);
+        drop(pending);
         tx.execute("UPDATE steer_wake_reading SET seq=?1 WHERE id=1", [newest])?;
         tx.commit()?;
         Ok(wakes)

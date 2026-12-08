@@ -171,8 +171,8 @@ pub struct SteerRecipient {
     pub addressed: bool,
     /// The Session is the primary conversation of the steer's Task.
     pub task_conversation: bool,
-    pub can_start: bool,
-    pub queued_start: bool,
+    /// For an eligible start, whether the watcher has yet to read the steer.
+    pub queued_start: Option<bool>,
     pub can_wake: bool,
     pub claimed: bool,
     pub delivered: bool,

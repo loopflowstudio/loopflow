@@ -17,8 +17,8 @@
 //! busy or idle, and claims, records and starts nothing.
 //!
 //! A steer can start a stopped interactive Session in a held terminal, once
-//! per steer. An unopened Task conversation waits for an explicit open,
-//! a Session-addressed steer, or Task direction with no live Run.
+//! per steer. Task direction starts the primary conversation only for a
+//! watched manual Task with no live Run. An explicit Session steer can start it anytime.
 
 use std::collections::HashMap;
 use std::io::{Read, Write};

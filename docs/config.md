@@ -678,25 +678,10 @@ lf set --global session.max_resident 12              # cap resident managed Sess
 lf unset --global session.max_resident               # return to uncapped
 ```
 
-```yaml
-# ~/.lf/config.yaml
-session:
-  idle_shutdown_seconds: 1800
-  max_resident: 12
-```
-
-Managed interactive work sessions on this Machine shut down their provider
-process once they have no attached terminal viewer and sit idle for
-`session.idle_shutdown_seconds` (default `1800`; `0` disables time-based
-shutdown). Set `session.max_resident` to an integer ceiling to evict the
-oldest-idle eligible Sessions first whenever resident managed Sessions exceed
-the cap (`null` by default, uncapped).
-
-Both keys are Machine-local (`~/.lf/config.yaml`, never synced across Machines)
-and take effect on the next sweep without restarting `lf server`. Active turns,
-attached terminal viewers, open tools or background tasks, unsent terminal
-drafts, bare CLI chats, and headless workers are never shut down. See
-[Idle shutdown and resident cap](sessions.md#idle-shutdown-and-resident-cap).
+Both settings live in `~/.lf/config.yaml` and take effect on the next sweep.
+The timer defaults to 1800 seconds. Set it to `0` to use the cap alone.
+The cap defaults to `null` (uncapped). For eviction order and wake conditions,
+see [Idle shutdown and resident cap](sessions.md#idle-shutdown-and-resident-cap).
 
 ## Workspaces directory
 

@@ -368,7 +368,6 @@ enum Command {
     Settled {
         terminal: TerminalId,
         retry: Option<Unsettled>,
-        idle: bool,
         done: Option<mpsc::Sender<()>>,
     },
     /// The server is going; its terminals stay with their holders. A real
@@ -382,12 +381,74 @@ enum Command {
 pub(super) struct Unsettled {
     terminal: TerminalId,
     place: Place,
-    code: Option<u8>,
-    idle: bool,
+    outcome: TerminalExit,
     retry_at: Instant,
 }
 
+enum TerminalExit {
+    Provider(Option<u8>),
+    Idle,
+}
+
 impl Unsettled {
+    fn new(terminal: TerminalId, place: Place, outcome: TerminalExit) -> Self {
+        Self {
+            terminal,
+            place,
+            outcome,
+            retry_at: Instant::now(),
+        }
+    }
+
+    fn settled(mut self, done: Option<mpsc::Sender<()>>) -> Command {
+        Command::Settled {
+            terminal: self.terminal.clone(),
+            retry: (!self.settle()).then_some(self),
+            done,
+        }
+    }
+
+    /// Record an ended terminal, then drop its ring and its directory. The
+    /// directory is the receipt: it goes only once the store has the exit, so a
+    /// store outage leaves it for the next attempt. Whether it is settled.
+    fn settle(&mut self) -> bool {
+        if let Err(error) = self.record() {
+            tracing::warn!(%error, terminal = %self.terminal, "terminal exit not recorded; keeping its receipt");
+            self.retry_at = Instant::now() + SETTLE_RETRY;
+            return false;
+        }
+        if let Ok(mut client) = Client::connect(&self.place) {
+            let _ = client.forget(self.terminal.as_str());
+        }
+        remove_receipt(&self.place.terminal(self.terminal.as_str()));
+        true
+    }
+
+    fn record(&self) -> Result<()> {
+        use std::os::unix::process::ExitStatusExt;
+        let file = exit_record_file(&self.place, &self.terminal);
+        let receipt = ProviderReceipt::read(&file);
+        match self.outcome {
+            TerminalExit::Idle => {
+                let receipt = receipt.context("idle exit receipt is missing")?;
+                let store = crate::journal::process_ledger()?;
+                crate::harness::exit::settle_idle_exit(&store, &receipt.exit, &self.terminal)
+            }
+            TerminalExit::Provider(code) => {
+                if let Some(receipt) = receipt {
+                    // An end nobody saw reads as killed.
+                    let status = code.map_or(libc::SIGKILL, |code| i32::from(code) << 8);
+                    crate::harness::exit::settle_exit(
+                        &receipt.exit,
+                        std::process::ExitStatus::from_raw(status),
+                    );
+                    super::hosted::remove_kept(&file);
+                }
+                Ok(crate::journal::process_ledger()?.end_terminal(&self.terminal, code)?)
+            }
+        }
+    }
+
     /// A terminal that ended with nobody watching: its holder's record says
     /// how, else the outcome is unknown.
     fn recorded(place: &Place, terminal: TerminalId) -> Self {
@@ -395,13 +456,7 @@ impl Unsettled {
             .ok()
             .flatten()
             .map(|exit| exit.status());
-        Self {
-            terminal,
-            place: place.clone(),
-            code,
-            idle: false,
-            retry_at: Instant::now(),
-        }
+        Self::new(terminal, place.clone(), TerminalExit::Provider(code))
     }
 }
 
@@ -549,7 +604,7 @@ impl Registry {
         // Ends found at startup are recorded before anyone reads the store
         // through this registry: the recovery pass would otherwise reap the
         // dead agent first, and its end would read as a move, not a death.
-        unsettled.retain_mut(|exit| !settle(exit));
+        unsettled.retain_mut(|exit| !exit.settle());
         *registry.pending.lock().expect("registry lock poisoned") = pending.clone();
         for holder in pending {
             let registry = registry.clone();
@@ -718,21 +773,9 @@ impl Registry {
             return ended;
         }
 
-        let mut exit = Unsettled {
-            terminal: terminal.clone(),
-            place: entry.place,
-            code: Some(0),
-            idle: true,
-            retry_at: Instant::now(),
-        };
-        let retry = (!settle(&mut exit)).then_some(exit);
+        let exit = Unsettled::new(terminal.clone(), entry.place, TerminalExit::Idle);
         let (ack, done) = mpsc::channel();
-        self.send(Command::Settled {
-            terminal: terminal.clone(),
-            retry,
-            idle: true,
-            done: Some(ack),
-        })?;
+        self.send(exit.settled(Some(ack)))?;
         done.recv_timeout(REGISTRY_REPLY_TIMEOUT)
             .context("held terminal did not acknowledge the idle stop")?;
         Ok(true)
@@ -1067,13 +1110,11 @@ impl Registry {
                     .and_then(|receipt| receipt.request)
                     .is_none_or(|request| request == held.request)
                     .then(|| exit.status());
-                taken.unsettled.push(Unsettled {
+                taken.unsettled.push(Unsettled::new(
                     terminal,
-                    place: place.clone(),
-                    code,
-                    idle: false,
-                    retry_at: Instant::now(),
-                });
+                    place.clone(),
+                    TerminalExit::Provider(code),
+                ));
                 continue;
             }
             match self.readopt(place, &terminal, &held, holder.revision) {
@@ -1448,17 +1489,7 @@ fn run_store_worker(
                 StoreWork::ReleaseViewerHold { terminal, previous } => {
                     super::release_viewer_hold(&terminal, previous);
                 }
-                StoreWork::Settle(mut exit) => {
-                    let terminal = exit.terminal.clone();
-                    let idle = exit.idle;
-                    let retry = (!settle(&mut exit)).then_some(exit);
-                    notify(Command::Settled {
-                        terminal,
-                        retry,
-                        idle,
-                        done: None,
-                    });
-                }
+                StoreWork::Settle(exit) => notify(exit.settled(None)),
             }
         }
     }
@@ -1627,13 +1658,13 @@ fn run(
                 Command::Settled {
                     terminal,
                     retry,
-                    idle,
                     done,
                 } => {
                     settling.remove(&terminal);
                     if let Some(exit) = retry {
                         unsettled.push(exit);
-                    } else if idle {
+                    } else {
+                        // Idle stops reserve their placement until the exit commits.
                         live.lock()
                             .expect("registry lock poisoned")
                             .remove(&terminal);
@@ -1741,11 +1772,7 @@ fn run(
         for (terminal, pid, reply) in cycle_checks {
             let target = terminals
                 .get(&terminal)
-                .filter(|entry| {
-                    entry.child.supports_end()
-                        && pid.is_none_or(|pid| entry.child.pid() == pid)
-                        && !entry.child.drained()
-                })
+                .filter(|entry| entry.can_end(pid))
                 .map(|entry| CycleTarget {
                     place: entry.place.clone(),
                     pid: entry.child.pid(),
@@ -1773,23 +1800,18 @@ fn run(
                 // The host is gone, not the child; a later server takes it up.
                 continue;
             }
-            unsettled.push(Unsettled {
+            unsettled.push(Unsettled::new(
                 terminal,
-                place: entry.place,
-                code,
-                idle: false,
-                retry_at: Instant::now(),
-            });
+                entry.place,
+                TerminalExit::Provider(code),
+            ));
         }
         // Name and admit viewers and consume their buffered input before
         // handing off a child. Once removed, even a late viewer sees Waiting.
         for (terminal, pid, idle_before, reply) in idle_checks {
-            let eligible = terminals.get(&terminal).is_some_and(|entry| {
-                entry.child.supports_end()
-                    && pid.is_none_or(|pid| entry.child.pid() == pid)
-                    && !entry.child.drained()
-                    && entry.hosted.ready_to_park(idle_before)
-            });
+            let eligible = terminals
+                .get(&terminal)
+                .is_some_and(|entry| entry.can_end(pid) && entry.hosted.ready_to_park(idle_before));
             if !eligible {
                 let _ = reply.send(None);
                 continue;
@@ -1853,6 +1875,12 @@ fn run(
 }
 
 impl Entry {
+    fn can_end(&self, pid: Option<u32>) -> bool {
+        self.child.supports_end()
+            && !self.child.drained()
+            && pid.is_none_or(|pid| self.child.pid() == pid)
+    }
+
     /// Host `terminal`, whose child is `pid`, reading its output from byte `at`.
     fn new(
         registry: &Registry,
@@ -1915,47 +1943,6 @@ fn exit_record_file(place: &Place, terminal: &TerminalId) -> PathBuf {
     place
         .terminal(terminal.as_str())
         .join(super::hosted::EXIT_RECORD)
-}
-
-/// Record an ended terminal, then drop its ring and its directory. The
-/// directory is the receipt: it goes only once the store has the exit, so a
-/// store outage leaves it for the next attempt. Whether it is settled.
-fn settle(exit: &mut Unsettled) -> bool {
-    // An exit no server was hosting for still settles its launcher's record,
-    // once: the record goes before the terminal's end is written.
-    let file = exit_record_file(&exit.place, &exit.terminal);
-    use std::os::unix::process::ExitStatusExt;
-    // An end nobody saw reads as killed.
-    let status = exit.code.map_or(libc::SIGKILL, |code| i32::from(code) << 8);
-    let recorded = if exit.idle {
-        (|| {
-            let receipt = ProviderReceipt::read(&file).context("idle exit receipt is missing")?;
-            let store = crate::journal::process_ledger()?;
-            crate::harness::exit::settle_idle_exit(&store, &receipt.exit, &exit.terminal)
-        })()
-    } else {
-        settle_provider(&file, std::process::ExitStatus::from_raw(status));
-        crate::journal::process_ledger()
-            .and_then(|store| store.end_terminal(&exit.terminal, exit.code))
-            .map_err(anyhow::Error::from)
-    };
-    if let Err(error) = recorded {
-        tracing::warn!(%error, terminal = %exit.terminal, "terminal exit not recorded; keeping its receipt");
-        exit.retry_at = Instant::now() + SETTLE_RETRY;
-        return false;
-    }
-    if let Ok(mut client) = Client::connect(&exit.place) {
-        let _ = client.forget(exit.terminal.as_str());
-    }
-    remove_receipt(&exit.place.terminal(exit.terminal.as_str()));
-    true
-}
-
-fn settle_provider(file: &Path, status: std::process::ExitStatus) {
-    if let Some(record) = ProviderReceipt::read(file) {
-        crate::harness::exit::settle_exit(&record.exit, status);
-        super::hosted::remove_kept(file);
-    }
 }
 
 fn remove_receipt(directory: &Path) {

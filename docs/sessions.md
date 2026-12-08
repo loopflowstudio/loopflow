@@ -170,11 +170,6 @@ run `lf resume`.
 
 ## Idle shutdown and resident cap
 
-```bash
-lf set --global session.idle_shutdown_seconds 1800   # default: 30 minutes (0 disables)
-lf set --global session.max_resident 12              # optional per-Machine LRU cap
-```
-
 ```console
 $ lf session ls
 session_675c…   closed    LOO-472     CI under five          last turn ended 34m ago · 162.4k in (151.0k cached) · 1.3k out
@@ -182,56 +177,33 @@ $ lf steer LOO-472 "also check the macOS timeout"
 Saved 0199a410 · Task conversation "CI under five" is set to reopen
 ```
 
-Managed interactive work sessions (Task, Wave, and repository primaries hosted
-in `lf holder run`) do not keep provider OS processes resident indefinitely.
-Once a held conversation has **no attached terminal viewer** and sits idle for
-`session.idle_shutdown_seconds` (**1800 seconds / 30 minutes** by default), the
-Machine server stops its provider process (including `codex app-server` for
-Codex) and closes the held terminal.
+The Machine server stops a managed Task, Wave, or repository Session’s provider
+and closes its held terminal after 30 idle minutes. For Codex it stops both the
+terminal client and its app-server. The timer runs from the later of the last
+recorded activity and the last terminal viewer’s departure. Time asleep counts.
 
-Idle time runs on wall-clock time from the later of the last recorded turn or
-activity and when the last terminal viewer detached. Mac sleep counts toward the
-30-minute window, while briefly flipping away from a TUI tab or toggling back to
-Chat does not immediately end a long-idle provider.
+Both the timer and the optional resident cap keep a Session running while it has
+an attached viewer, an unsent terminal draft, a pending harness switch, or
+unread direction. A provider must have yielded with no open tools, background
+tasks, crons, pending input, or working Program Status. Bare CLI chats and
+headless workers have separate lifetimes.
 
-A managed Session stays running — and is never shut down by the idle timer or
-`session.max_resident` — while any of these hold:
+Set `session.max_resident` to evict eligible Sessions in order of oldest
+activity whenever this Machine exceeds the cap. A recent viewer departure
+resets the timer but does not change that order. The cap can be exceeded
+while all remaining providers are busy or protected.
+[Configure the timer and cap](config.md#idle-session-shutdown-and-resident-cap).
 
-- A terminal viewer is attached (in a terminal, Rex, tmux, or a visible Desktop
-  **TUI** pane).
-- The provider is still starting, a turn is running, input is pending, or
-  Program Status reports working.
-- A tool call, background task, or session cron is still open (for example,
-  `lf work wait`, Claude background tasks/crons, or an Antigravity turn that is
-  not yet idle).
-- The held terminal has an unsent draft, a harness switch is pending, or unread
-  waking steers are waiting.
+A dormant Session keeps its Work open, its transcript readable in Chat, and
+its composer draft intact. Desktop and `lf session ls` show it as closed.
+Crash recovery leaves it asleep. A Chat message, an explicit steer, a waiting
+checkpoint from a closed child Task, a conductor notice, or a terminal attach
+(`lf resume` or Desktop **TUI**) wakes it. Passive Task progress waits for the
+next turn.
 
-Bare CLI chats (`lf`, `lf <skill>`, `lf -i`) and headless workers are untouched.
-
-An idle-stopped Session is **dormant**, not quit and not completed:
-
-- Its Work stays open, its Session stays uncompleted, Chat reads the saved
-  transcript from disk, and Chat composer drafts stay intact.
-- Desktop and `lf session ls` show no `quit` banner, and crash recovery leaves
-  the Session asleep instead of restarting it. If a wake fails, the Session
-  shows why it could not start and how to reopen it.
-- Sending a message in Chat, running `lf steer`, a waiting checkpoint from a
-  closed child Task, a conductor notice (`notice:*` for Task and Wave
-  primaries), or attaching a terminal (`lf resume` or switching to **TUI** in
-  Desktop) wakes the Session on demand. Passive Task progress (`Task update`)
-  leaves a dormant Session asleep until the next wake or prompt.
-- When a dormant Session wakes and qualifies for cold-cache rollover (or has a
-  queued cross-harness switch), Loopflow starts the fresh thread with its
-  continuation and any waiting steer or notice combined into one opening turn.
-
-Set `session.max_resident` on a Machine to cap how many managed Session
-processes stay resident at once (`null` by default, uncapped). When resident
-managed Sessions exceed the cap, the server stops the oldest-idle eligible
-Sessions first (regardless of how recently a viewer detached), leaving active,
-viewed, open-tool, and draft-holding Sessions running. Set
-`session.idle_shutdown_seconds` to `0` to disable time-based shutdown while
-keeping an optional `session.max_resident` cap.
+When a wake starts a fresh thread for cold-cache rollover or a queued harness
+switch, the continuation and waiting direction arrive in one opening turn.
+If the wake fails, the Session shows the reason and the command to reopen it.
 
 ## Auto-recovery after a kill, crash, or reboot
 
@@ -250,10 +222,7 @@ lf session card <session>
   turns auto on.
 - **Work sessions you quit** (`/exit`, `Ctrl+D`, `Ctrl+C` at the prompt) stay
   quit until you attach them or steer the Session or its Task.
-- **Idle-stopped work sessions** stay dormant until attached, steered, or woken
-  by a checkpoint or conductor notice
-  ([Idle shutdown and resident cap](#idle-shutdown-and-resident-cap)); recovery
-  never restarts them as crashes.
+- **Idle-stopped work sessions** stay [dormant until needed](#idle-shutdown-and-resident-cap).
 - **Paused Tasks** (`lf run pause`) keep an open primary conversation running.
   Conversation recovery and steers work as usual. Runs and worker retries wait
   for [`lf run`](work.md#pause-a-task).
@@ -477,9 +446,6 @@ pending until delivery is recorded.
   Session has claimed or received it, retraction is refused.
 - **Idle work sessions** on Claude, Codex, OpenCode, Pi, and Antigravity wake
   for steers and conductor notices, whether or not a pane or viewer is open.
-  Dormant (idle-stopped) work sessions wake the same way for direct Chat
-  messages, steers, waiting checkpoints from closed child Tasks, and conductor
-  notices (for Task and Wave primaries).
   Task progress (Graph runs that settle, position changes, and Task comments
   that are not direction) waits for the conversation's next prompt or tool
   call and never wakes a dormant Session. Pending updates can also arrive in a

@@ -376,14 +376,10 @@ bottom dock for the harness and model switcher. Returning to **Chat** saves
 detaches Desktop's terminal viewer (cancelling any attach still in progress),
 with keyboard input going to Chat.
 
-Switching away from a Work or leaving an Atlas terminal deck also detaches
-background terminal viewers so hidden panes do not pin a provider process open;
-returning to a Work whose saved mode is **TUI** reattaches its terminal
-automatically. Once no terminal viewer is attached, the Machine server shuts
-down an idle provider process after `session.idle_shutdown_seconds` (30 minutes
-by default), while **Chat** keeps reading the saved transcript and wakes the
-Session on your next message
-([Idle shutdown and resident cap](sessions.md#idle-shutdown-and-resident-cap)).
+Leaving a Work or an Atlas terminal deck detaches its viewers. Returning to
+a Work in **TUI** mode reattaches automatically. Chat can still read the
+saved transcript after the provider goes idle.
+[Idle shutdown and resident cap](sessions.md#idle-shutdown-and-resident-cap).
 
 The strip shows the Work title and the Chat/TUI switch. Hover to reveal
 **Zoom**, **Close**, and **Hide**. Click the title to switch Sessions,

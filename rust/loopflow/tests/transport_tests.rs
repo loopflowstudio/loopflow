@@ -4461,9 +4461,7 @@ exec python3 "$HOME/bin/agy_fixture.py" "$@"
     assert!(released && delivered);
 }
 
-#[test]
-fn idle_shutdown_stops_both_codex_processes_only_after_the_viewer_leaves() {
-    let fixture = Fixture::new();
+fn open_held_codex(fixture: &Fixture, args: &[&str]) -> (MachineServer, Terminal) {
     let script = concat!(
         "#!/bin/sh\nexec python3 '",
         env!("CARGO_MANIFEST_DIR"),
@@ -4471,16 +4469,23 @@ fn idle_shutdown_stops_both_codex_processes_only_after_the_viewer_leaves() {
     );
     let path = fixture.named_provider("codex", script);
     let home = fixture.home.path();
+    std::fs::write(home.join("idle-terminal"), "").unwrap();
+    let server = MachineServer::start_with_path(env!("CARGO_BIN_EXE_lf"), home, &path);
+    let mut command = fixture.command(args);
+    command.env("PATH", path);
+    (server, Terminal::spawn_with_placement(command, Some(true)))
+}
+
+#[test]
+fn idle_shutdown_stops_both_codex_processes_only_after_the_viewer_leaves() {
+    let fixture = Fixture::new();
+    let home = fixture.home.path();
     std::fs::write(
         home.join("config.yaml"),
         "session: {idle_shutdown_seconds: 2}\n",
     )
     .unwrap();
-    std::fs::write(home.join("idle-terminal"), "").unwrap();
-    let _server = MachineServer::start_with_path(env!("CARGO_BIN_EXE_lf"), home, &path);
-    let mut command = fixture.command(&["-a", "codex", "resume"]);
-    command.env("PATH", &path);
-    let view = Terminal::spawn_with_placement(command, Some(true));
+    let (_server, view) = open_held_codex(&fixture, &["-a", "codex", "resume"]);
     let client: libc::pid_t = fixture.wait_file("idling").parse().unwrap();
     let input = fixture.wait_file("launched");
     let sql = fixture.sql();
@@ -4582,14 +4587,6 @@ fn idle_shutdown_wakes_cold_codex_in_one_opening_turn() {
     ] {
         let fixture = Fixture::new();
         let home = fixture.home.path();
-        let path = fixture.named_provider(
-            "codex",
-            concat!(
-                "#!/bin/sh\nexec python3 '",
-                env!("CARGO_MANIFEST_DIR"),
-                "/../loopflow-execution/tests/support/native_codex.py' \"$@\"\n",
-            ),
-        );
         let mut argv = vec!["-a", "codex"];
         let work = matches!(trigger, "checkpoint" | "conductor notice").then(|| {
             support::register_task_without_pr(
@@ -4611,11 +4608,7 @@ fn idle_shutdown_wakes_cold_codex_in_one_opening_turn() {
             "session: {idle_shutdown_seconds: 2}\n",
         )
         .unwrap();
-        std::fs::write(home.join("idle-terminal"), "").unwrap();
-        let _server = MachineServer::start_with_path(env!("CARGO_BIN_EXE_lf"), home, &path);
-        let mut command = fixture.command(&argv);
-        command.env("PATH", &path);
-        let view = Terminal::spawn_with_placement(command, Some(true));
+        let (_server, view) = open_held_codex(&fixture, &argv);
         let old_client = fixture.wait_file("idling").parse().unwrap();
         let sql = fixture.sql();
         let input = fixture.wait_file("launched");
@@ -4786,19 +4779,9 @@ fn idle_shutdown_wakes_cold_codex_in_one_opening_turn() {
 #[test]
 fn held_codex_rolls_over_the_cold_thread_and_keeps_the_terminal() {
     let fixture = Fixture::new();
-    let script = concat!(
-        "#!/bin/sh\nexec python3 '",
-        env!("CARGO_MANIFEST_DIR"),
-        "/../loopflow-execution/tests/support/native_codex.py' \"$@\"\n",
-    );
-    let path = fixture.named_provider("codex", script);
     let home = fixture.home.path();
-    std::fs::write(home.join("idle-terminal"), "").unwrap();
     std::fs::write(home.join("wait-approval"), "").unwrap();
-    let _server = MachineServer::start_with_path(env!("CARGO_BIN_EXE_lf"), home, &path);
-    let mut command = fixture.command(&["-a", "codex", "resume"]);
-    command.env("PATH", &path);
-    let mut view = Terminal::spawn_with_placement(command, Some(true));
+    let (_server, mut view) = open_held_codex(&fixture, &["-a", "codex", "resume"]);
     let old_client: libc::pid_t = fixture.wait_file("idling").parse().unwrap();
     let input = fixture.wait_file("launched");
     let session = session_of(&fixture.sql(), &format!("0:{}:", input.trim()));

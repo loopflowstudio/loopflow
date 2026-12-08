@@ -1309,19 +1309,16 @@ final class SessionsStore {
         record.workspace?.machineId == localMachineId ? checkout : repoPath
     }
 
-    @discardableResult
-    func release(_ id: String) -> Task<Void, Never>? {
-        guard let index = _index(id) else { return nil }
-        var retirement: Task<Void, Never>?
+    func release(_ id: String) {
+        guard let index = _index(id) else { return }
         if let machine = sessions[index].record.workspace?.machineId {
             // Shells retain their own lifetime, including agents launched inside them.
             let terminal = TerminalIdentity.session(id, machineId: machine)
             sessions[index].retainScreen(surfaces.screen(terminal))
-            retirement = surfaces.release(terminal)
+            surfaces.release(terminal)
         }
         sessions[index].state = .pending
         sessions[index].launchId = UUID()
-        return retirement
     }
 
     private let metrics: SessionsLatencyMetrics
@@ -1362,19 +1359,10 @@ final class SessionsStore {
                     continue
                 }
                 next[index].record = record
-                if case .opening = next[index].state { continue }
-                if observedState == .live {
-                    // A retained surface does not repair its failed attachment.
-                    switch next[index].state {
-                    case .failed, .ended: continue
-                    default: break
-                    }
-                }
-                if observedState == .pending {
-                    switch next[index].state {
-                    case .failed, .ended: continue
-                    default: break
-                    }
+                // Only preparation or a deliberate retry clears an attachment failure.
+                switch next[index].state {
+                case .opening, .failed, .ended: continue
+                default: break
                 }
                 next[index].state = observedState
             } else {
@@ -1472,10 +1460,10 @@ final class SessionsStore {
         guard let index = _index(id) else { return }
         // A failed viewer retires before its replacement starts.
         if sessions[index].state != .pending, attachment(id) == .failed {
-            await refresh(id)
-            return
+            release(id)
+            guard !Task.isCancelled else { return }
         }
-        if localTerminal(for: sessions[index].record) != nil {
+        if let terminal = localTerminal(for: sessions[index].record) {
             switch sessions[index].state {
             case .failed, .ended:
                 release(id)
@@ -1483,7 +1471,7 @@ final class SessionsStore {
                 return
             case .pending:
                 // An agent in a retained shell owns its own connection.
-                if case .shell = localTerminal(for: sessions[index].record) {
+                if case .shell = terminal {
                     sessions[index].state = .live
                     return
                 }
@@ -1496,13 +1484,7 @@ final class SessionsStore {
 
     /// Replace this pane's viewer and open the same conversation again.
     func refresh(_ id: String) async {
-        guard let index = _index(id) else { return }
-        let retirement = release(id)
-        let generation = sessions[index].launchId
-        sessions[index].state = .opening
-        await retirement?.value
-        guard let current = _index(id), sessions[current].launchId == generation else { return }
-        sessions[current].state = .pending
+        release(id)
         guard !Task.isCancelled else { return }
         await select(id)
     }

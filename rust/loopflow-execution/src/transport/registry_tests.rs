@@ -1167,6 +1167,46 @@ read next",
 }
 
 #[test]
+fn idle_retirement_waits_for_the_view_and_its_draft() {
+    let _ledger = TestLedgerGuard::new();
+    let place = holder();
+    let store = crate::journal::process_ledger().unwrap();
+    let registry = Registry::open(BUILD, Default::default()).unwrap();
+    let session = LfSessionId::from("session_idle_retirement");
+    let terminal = registry
+        .start(shell(
+            Some(&session),
+            "retire-idle",
+            "stty raw -echo; printf ready; exec cat",
+        ))
+        .unwrap();
+    let pid = crate::terminal_holder::client::Client::connect(&place)
+        .unwrap()
+        .list()
+        .unwrap()[0]
+        .child
+        .pid;
+    let retire = || registry.retire_if_idle(&terminal, pid).unwrap();
+
+    let mut view = View::attach(&terminal);
+    view.wait_for("ready");
+    assert!(!retire(), "an attached viewer keeps its child");
+    view.type_in(b"my draft");
+    view.wait_for("my draft");
+    drop(view);
+    assert!(!retire(), "the draft survives the viewer leaving");
+    registry
+        .reset_draft(&terminal, Some(pid), Instant::now())
+        .unwrap();
+    assert!(!registry.retire_if_idle(&terminal, pid + 1).unwrap());
+    assert!(retire());
+    wait_until("a clean exit in the terminal ledger", || {
+        store.terminal_exit(&terminal).unwrap() == Some((0, None))
+    });
+    registry.close();
+}
+
+#[test]
 fn editing_after_a_turn_blocks_a_cycle_until_the_next_boundary() {
     let _ledger = TestLedgerGuard::new();
     let place = holder();

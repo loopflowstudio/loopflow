@@ -614,7 +614,7 @@ const WAKE_DELIVERABLE: &str = "(p.source NOT LIKE 'breakpoint:%' OR NOT EXISTS(
     SELECT 1 FROM work_local hold WHERE hold.work_id=p.task_id AND hold.paused_at IS NOT NULL))";
 const PASSIVE_UPDATE: &str = "p.source LIKE 'update:%'";
 
-fn waking(named: bool) -> String {
+pub(super) fn waking(named: bool) -> String {
     let pending = if named { naming() } else { unread() };
     format!("{pending} AND {}", can_wake())
 }

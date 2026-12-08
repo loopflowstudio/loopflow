@@ -1,5 +1,5 @@
 import Foundation
-import Loopflow
+@testable import Loopflow
 import SwiftUI
 import UIKit
 import ViewInspector
@@ -37,7 +37,7 @@ final class SessionChatTests: XCTestCase {
         defer { fixture.forget() }
         let page = try fixture.page()
         let receivedAt = Date(timeIntervalSince1970: 1_796_508_000)
-        try fixture.save(page, receivedAt: receivedAt)
+        fixture.save(page, receivedAt: receivedAt)
         let stream = fixture.feed.sessionChats.stream(for: fixture.sessionID, task: fixture.task.id)
         stream.model.draft = "Keep this draft"
         stream.resume()
@@ -62,6 +62,68 @@ final class SessionChatTests: XCTestCase {
         XCTAssertEqual(reads.count, 2)
         let terminalOperations = await fixture.server.terminalOperations
         XCTAssertEqual(terminalOperations, [])
+    }
+
+    func testWakingChatShowsCachedRowsAndHoldsAnUnsentDraft() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.forget() }
+        fixture.save(try fixture.page())
+        let stream = fixture.feed.sessionChats.stream(for: fixture.sessionID, task: fixture.task.id)
+        stream.model.beginWaking(at: .now.addingTimeInterval(-31))
+        stream.model.draft = "Hold until live"
+        let workspace = try fixture.openWorkspace()
+        XCTAssertNoThrow(try workspace.inspect().find(text: "Check the retry"))
+        XCTAssertNoThrow(try workspace.inspect().find(text: "Machine is still waking"))
+        XCTAssertNoThrow(try workspace.inspect().find(button: "Try again"))
+        try workspace.inspect().find(button: "Hold").tap()
+        try await Self.until { stream.model.submissions.first?.state == .held }
+        stream.persistDraft()
+        XCTAssertEqual(try fixture.cache.loadDraft(fixture.sessionID), .init(text: "Hold until live"))
+        try workspace.inspect().find(button: "Cancel").tap()
+        XCTAssertEqual(stream.model.draft, "Hold until live")
+        XCTAssertTrue(stream.model.submissions.isEmpty)
+    }
+
+    func testNativeComposerContinuesMarkdownAndLeavesImagePasteUnavailable() throws {
+        let model = SessionChatModel()
+        var sends = 0
+        let input = ChatComposerInputIOS(
+            text: Binding(get: { model.draft }, set: { model.draft = $0 }),
+            focusRequest: model.composeFocus, canRecall: true, focusChanged: { _, _ in },
+            send: { sends += 1 }, recall: { model.draft = "Recalled prompt"; return true },
+            escape: { $0.resignFirstResponder() }
+        )
+        let controller = UIHostingController(rootView: input)
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        window.rootViewController = controller
+        window.isHidden = false
+        defer { window.isHidden = true }
+        controller.view.layoutIfNeeded()
+        func findEditor(in view: UIView) -> ChatComposerInputIOS.Editor? {
+            (view as? ChatComposerInputIOS.Editor) ?? view.subviews.lazy.compactMap { findEditor(in: $0) }.first
+        }
+        let editor = try XCTUnwrap(findEditor(in: controller.view))
+        let recall = try XCTUnwrap(editor.keyCommands?.first { $0.input == UIKeyCommand.inputUpArrow })
+        editor.perform(recall.action)
+        XCTAssertEqual(model.draft, "Recalled prompt")
+        let send = try XCTUnwrap(editor.keyCommands?.first { $0.modifierFlags == .command && $0.input == "\r" })
+        editor.perform(send.action)
+        XCTAssertEqual(sends, 1)
+
+        editor.insertText("- **turtle**")
+        editor.insertText("\n")
+        XCTAssertEqual(model.draft, "- **turtle**\n- ")
+        XCTAssertEqual(editor.textStorage.attribute(.foregroundColor, at: 2, effectiveRange: nil) as? UIColor, editor.mutedInk)
+        editor.insertText("\n")
+        XCTAssertEqual(model.draft, "- **turtle**\n")
+
+        let clipboard = UIPasteboard.general
+        let previous = clipboard.items
+        defer { clipboard.items = previous }
+        clipboard.image = UIGraphicsImageRenderer(size: CGSize(width: 10, height: 10)).image { _ in }
+        XCTAssertFalse(editor.canPerformAction(#selector(UIResponderStandardEditActions.paste(_:)), withSender: nil))
+        editor.paste(nil)
+        XCTAssertEqual(model.draft, "- **turtle**\n")
     }
 
     func testGestureGateSeesTranscriptSelectionButNotAComposerSelection() {
@@ -231,7 +293,7 @@ final class SessionChatTests: XCTestCase {
         let fixture = try await Fixture(remoteMachine: "mini")
         defer { fixture.forget() }
         let page = try fixture.page()
-        try fixture.save(page)
+        fixture.save(page)
         let pending = try fixture.savePendingSteer(directory: "/original/checkout")
         let stream = fixture.feed.sessionChats.stream(for: fixture.sessionID, task: fixture.task.id)
         let workspace = try fixture.openWorkspace()
@@ -286,7 +348,7 @@ final class SessionChatTests: XCTestCase {
         let stream = fixture.feed.sessionChats.stream(for: fixture.sessionID, task: fixture.task.id)
         stream.model.draft = "An unsent message"
         stream.persistDraft()
-        XCTAssertNotNil(fixture.cache.loadTail(fixture.sessionID))
+        XCTAssertNotNil(fixture.cache.tails.load(fixture.sessionID))
         XCTAssertEqual(try fixture.cache.loadDraft(fixture.sessionID).text, "An unsent message")
         XCTAssertEqual(stream.model.submissions.map(\.id), [pending.id])
 
@@ -294,7 +356,7 @@ final class SessionChatTests: XCTestCase {
         stream.suspend() // Dismissing the old pane must not recreate its draft.
         XCTAssertTrue(stream.model.submissions.isEmpty)
         XCTAssertTrue(stream.model.draft.isEmpty)
-        XCTAssertNil(fixture.cache.loadTail(fixture.sessionID))
+        XCTAssertNil(fixture.cache.tails.load(fixture.sessionID))
         XCTAssertEqual(try fixture.cache.loadDraft(fixture.sessionID), SessionTranscriptCache.Draft())
         XCTAssertNil(fixture.feed.sessionChats.stream(for: fixture.sessionID, task: fixture.task.id).model.reading.value)
     }
@@ -499,9 +561,8 @@ final class SessionChatTests: XCTestCase {
         }
         @MainActor func forget() { try? feed.forget() }
 
-        func save(_ page: SessionTranscriptPage, receivedAt: Date = .now) throws {
-            let tail = SessionTranscriptCache.Tail(receivedAt: receivedAt, page: page)
-            try cache.saveTail(JSONEncoder().encode(tail), sessionID: sessionID)
+        func save(_ page: SessionTranscriptPage, receivedAt: Date = .now) {
+            cache.tails.save(.init(receivedAt: receivedAt, page: page))
         }
 
         func savePendingSteer(directory: String = Fixture.checkout) throws -> PendingSessionSteer {

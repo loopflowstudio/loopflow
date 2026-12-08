@@ -8,6 +8,17 @@ struct SessionTranscriptKey: Hashable {
     let sessionId: String
     let task: String?
 
+    var route: String {
+        if let task { return "task-" + Self.routeComponent(task) }
+        if let machineId { return "machine-" + Self.routeComponent(machineId) }
+        return "local"
+    }
+
+    static func routeComponent(_ value: String) -> String {
+        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")
+        return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
+    }
+
     @MainActor
     init?(pane: PaneState, workspace: SessionsWorkspace) {
         guard let sessionId = pane.sessionId else { return nil }
@@ -24,8 +35,7 @@ struct SessionTranscriptKey: Hashable {
 @Observable
 final class SessionTranscriptRegistry {
     static let shared: SessionTranscriptRegistry = {
-        let directory = WorkCache.homeDirectory.appendingPathComponent("session-chat-state", isDirectory: true)
-        let registry = SessionTranscriptRegistry(directory: directory)
+        let registry = SessionTranscriptRegistry(directory: WorkCache.homeDirectory)
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil,
                                                queue: .main) { [weak registry] _ in
             MainActor.assumeIsolated { registry?.states.values.forEach { $0.flush() } }
@@ -47,7 +57,7 @@ final class SessionTranscriptRegistry {
 
     private func state(for key: SessionTranscriptKey) -> SessionChatStateStore {
         if let state = states[key] { return state }
-        let state = SessionChatStateStore(directory: directory, key: key)
+        let state = SessionChatStateStore(directory: directory.appending(path: "session-chat-state"), key: key)
         states[key] = state
         return state
     }
@@ -55,11 +65,15 @@ final class SessionTranscriptRegistry {
     func store(for key: SessionTranscriptKey) -> SessionTranscriptStore? { stores[key] }
 
     @discardableResult
-    func open(_ key: SessionTranscriptKey, in sessions: SessionsStore) -> SessionTranscriptStore {
+    func open(_ key: SessionTranscriptKey, in sessions: SessionsStore) async -> SessionTranscriptStore {
+        if let existing = store(for: key) { return existing }
+        let cache = ChatTranscriptTailCache(directory: directory.appending(path: "session-chat-tails").appending(component: key.route))
+        let saved = await Task.detached { cache.load(key.sessionId) }.value
+        // Another window may have opened this Session during the disk read.
         if let existing = store(for: key) { return existing }
         let store = SessionTranscriptStore(sessionID: key.sessionId, task: key.task,
                                            directory: sessions.repoPath, query: sessions.query,
-                                           state: state(for: key))
+                                           state: state(for: key), cache: cache, saved: saved)
         stores[key] = store
         return store
     }
@@ -89,7 +103,18 @@ extension SessionsStore {
     func showSessionMode(_ mode: SessionChatStateStore.Mode, in pane: PaneState, workspace: SessionsWorkspace) {
         guard let key = SessionTranscriptKey(pane: pane, workspace: workspace),
               let item = interactiveSession(in: pane) else { return }
-        SessionTranscriptRegistry.shared.setMode(mode, for: key)
+        let registry = SessionTranscriptRegistry.shared
+        if mode != sessionMode(key, in: pane), let model = registry.store(for: key)?.model {
+            switch mode {
+            case .tui:
+                model.saveChatViewport()
+                if let terminal = pane.terminal { surfaces.enterTerminal(terminal, from: model) }
+            case .chat:
+                if let terminal = pane.terminal { surfaces.returnToChat(terminal, model: model) }
+                else { model.returnToChat(offset: nil, atBottom: false) { nil } }
+            }
+        }
+        registry.setMode(mode, for: key)
         guard mode == .tui else { return }
         workspace.visit()
         guard !showsTerminal(in: pane, for: item), item.state != .opening else { return }
@@ -123,6 +148,7 @@ final class SessionTranscriptStore {
     @ObservationIgnored private let continuity: SessionContinuityController
     @ObservationIgnored private let liveTail: SessionLiveTailController
     @ObservationIgnored private let state: SessionChatStateStore?
+    @ObservationIgnored private let cache: ChatTranscriptTailCache?
 
     @ObservationIgnored private var window = SessionTranscriptWindow()
     // SwiftUI can mount a replacement before dismantling the previous host
@@ -145,11 +171,13 @@ final class SessionTranscriptStore {
     @ObservationIgnored private var checkpointSequence = 0
     @ObservationIgnored private var awaitingCheckpoint: Int?
     @ObservationIgnored private var sleeping = false
+    @ObservationIgnored private var remote = false
     @ObservationIgnored private var paging = false
     @ObservationIgnored private var delivery: SteerDeliverySubscriptions?
 
     init(sessionID: String, task: String?, directory: String, query: RegistryQuery,
-         state: SessionChatStateStore? = nil) {
+         state: SessionChatStateStore? = nil, cache: ChatTranscriptTailCache? = nil,
+         saved: ChatTranscriptTailCache.Tail? = nil) {
         let model = SessionChatModel()
         self.model = model
         self.sessionID = sessionID
@@ -157,9 +185,16 @@ final class SessionTranscriptStore {
         self.directory = directory
         self.query = query
         self.state = state
+        self.cache = cache
         self.continuity = SessionContinuityController(model: model, query: query, session: sessionID,
                                                       task: task, device: "Mac")
         self.liveTail = SessionLiveTailController(model: model, query: query, session: sessionID, task: task)
+        if let saved {
+            window.replaceTail(saved.page)
+            model.apply(.unavailable(lastGood: window.transcript, reason: "Waiting for a fresh transcript"),
+                        receivedAt: saved.receivedAt)
+            model.markTranscriptGap(since: saved.receivedAt)
+        }
         if let state {
             model.restoreReadingPlace(state.place, savedAt: state.savedAt) { [weak self] place in
                 guard self?.drawable == true else { return }
@@ -176,10 +211,12 @@ final class SessionTranscriptStore {
     private var drawable: Bool { hosts.values.contains { $0 != .covered } }
     private var showsChat: Bool { hosts.values.contains(.chat) }
 
-    func activate(_ host: UUID, as presentation: Presentation = .chat) {
+    func activate(_ host: UUID, as presentation: Presentation = .chat, remote: Bool = false) {
         let wasMounted = mounted
+        self.remote = remote
         hosts[host] = presentation
         if !wasMounted {
+            if remote { model.beginWaking() }
             continuity.start()
             follow()
             delivery = SteerDeliverySubscriptions(model: model, query: query)
@@ -197,6 +234,7 @@ final class SessionTranscriptStore {
         guard !mounted else { return }
         state?.flush()
         stopReading()
+        model.stopWaitingForMachine()
         sleeping = false
         delivery = nil
         if let last = model.reading.current {
@@ -209,7 +247,8 @@ final class SessionTranscriptStore {
     func retry() {
         guard mounted, !sleeping else { return }
         stopReading()
-        failed("Waiting for a fresh transcript")
+        if remote { model.beginWaking() }
+        failed("Waiting for a fresh transcript", explicit: false)
         continuity.start()
         follow()
         liveTail.setVisible(showsChat)
@@ -220,7 +259,7 @@ final class SessionTranscriptStore {
         guard mounted, !sleeping else { return }
         sleeping = true
         stopReading()
-        failed("Waiting for a fresh transcript")
+        failed("Waiting for a fresh transcript", explicit: false)
     }
 
     func wake() {
@@ -243,7 +282,7 @@ final class SessionTranscriptStore {
 
     private func reconnecting(generation: Int) {
         guard self.generation == generation else { return }
-        failed("Reconnecting for a fresh transcript")
+        failed("Reconnecting for a fresh transcript", explicit: false)
         continuity.stop()
         continuity.start()
         checkpointSequence += 1
@@ -299,8 +338,13 @@ final class SessionTranscriptStore {
     }
 
     private func acceptTail(_ page: SessionTranscriptPage, anchor: String?, readAt: Revisions?) {
+        guard page.sessionId == sessionID else {
+            failed("The Machine did not return this Session's transcript")
+            return
+        }
         tailRevision += 1
         let tail = Tail(page: page, anchor: anchor, readAt: readAt)
+        cache?.save(.init(receivedAt: tail.receivedAt, page: page))
         if drawable {
             project(tail)
         } else {
@@ -308,6 +352,7 @@ final class SessionTranscriptStore {
             // newest reading, not the projections it would have skipped.
             pendingTail = tail
         }
+        model.machineAnswered(page)
     }
 
     private func project(_ tail: Tail) {
@@ -329,8 +374,9 @@ final class SessionTranscriptStore {
         model.apply(failure.map(reading.failed) ?? reading, receivedAt: receivedAt)
     }
 
-    private func failed(_ reason: String) {
+    private func failed(_ reason: String, explicit: Bool = true) {
         tailRevision += 1
+        if explicit { model.stopWaitingForMachine() }
         // A good page received before a broken link is still useful on reveal,
         // but it must arrive as stale rather than clearing the failure.
         pendingTail?.failure = reason

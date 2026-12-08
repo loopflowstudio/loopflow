@@ -10,7 +10,7 @@ struct SessionChatContainerView: View {
     let session: TranscriptSession?
     let machine: String?
     let checkout: String?
-    let directory: String?
+    let directory: () -> String?
     let pullRequest: URL?
     let link: PendingChanges.Link
     let openFile: (String) -> Void
@@ -38,8 +38,9 @@ struct SessionChatContainerView: View {
     }
 
     private var actions: SessionChatActions {
-        SessionChatActions(steer: { body, requestID, delivery in
-            try await stream.steer(body: body, requestID: requestID, delivery: delivery, directory: directory)
+        SessionChatActions(steer: { [weak stream, directory] body, requestID, delivery in
+            guard let stream else { throw SessionChatModel.SteerRejected("The Session closed.") }
+            return try await stream.steer(body: body, requestID: requestID, delivery: delivery, directory: directory())
         }, loadEarlier: {
             Task { await stream.loadEarlier() }
         }, loadMore: { key in

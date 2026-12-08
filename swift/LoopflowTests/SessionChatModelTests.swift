@@ -4,6 +4,50 @@ import Testing
 
 @MainActor
 struct SessionChatModelTests {
+    @Test(arguments: [true, false])
+    func cancellingHoldOrAnExplicitWakeFailureReturnsTheDraftAndAttachments(cancel: Bool) async throws {
+        let model = SessionChatModel()
+        let attachment = ChatAttachment.paste("Attached before the Machine answered")
+        model.composerDraft = ChatDraft(text: "First", attachments: [attachment])
+        model.beginWaking()
+        await model.submit { _, _, _ in
+            Issue.record("A held draft was sent without a live answer")
+            throw CancellationError()
+        }
+        let held = try #require(model.submissions.first)
+        #expect(held.state == .held)
+        model.draft = "Second"
+        model.composerDraft.attachments = [.paste("Attached after Hold")]
+        #expect(!model.canSubmit)
+        if cancel { model.dismiss(held.id) }
+        else { model.stopWaitingForMachine() }
+        #expect(model.submissions.isEmpty)
+        #expect(model.draft == "First\n\nSecond")
+        #expect(model.composerDraft.attachments == [attachment, .paste("Attached after Hold")])
+        #expect(model.canSubmit == cancel)
+    }
+
+    @Test func movingInTerminalRestoresAMatchingChatPassageOrLatest() {
+        let model = SessionChatModel()
+        let original = item(1, .request(from: .person, body: ChatText("Review the detached reading position.")))
+        let second = item(2, .message(body: ChatText("This uniquely identifies the second passage.")))
+        let latest = item(3, .message(body: ChatText("This is the latest message.")))
+        model.apply(.available(ChatTranscript(source: .read, turns: [turn([original, second, latest])])))
+        model.setFollowingLatest(false)
+        model.lastVisibleKey = original.key
+        #expect(model.terminalReadingMatch()?("❯  Review the detached  reading position.") == true)
+        model.enteredTerminal(offset: 30, atBottom: false)
+        model.returnToChat(offset: 90, atBottom: false) { "• This uniquely identifies the second passage.\n" }
+        #expect(model.continuityScrollTarget == .item(second.key))
+        #expect(!model.isFollowingLatest)
+
+        model.enteredTerminal(offset: 90, atBottom: false)
+        model.returnToChat(offset: 120, atBottom: true) { nil }
+        #expect(model.continuityScrollTarget == nil)
+        #expect(model.isFollowingLatest)
+        #expect(model.lastSeenKey == latest.key)
+    }
+
     @Test(arguments: [SessionSwitchOutcome.switchedLive, .restarted, .afterTurn, .updatedForNextStart])
     func acknowledgedSwitchKeepsTheDraftAndProjectsTheEffectiveAgent(outcome: SessionSwitchOutcome) async throws {
         let model = SessionChatModel()
@@ -371,6 +415,50 @@ struct SessionChatModelTests {
         model.draft = ""
         #expect(!model.recallLastPrompt())
         #expect(model.draft.isEmpty)
+    }
+
+    @Test func recallsAJustSentDraftBeforeTheProviderTranscriptFlushes() async {
+        let model = SessionChatModel()
+        let earlier = item(1, .request(from: .person, body: ChatText("Earlier")))
+        model.apply(.available(transcript([turn([earlier])])))
+        let sent = ChatDraft(text: "  Keep the attachment", attachments: [.image(
+            path: ".lf/scratch/attachments/capture.png", byteCount: 12
+        )])
+        model.composerDraft = sent
+        await model.submit { body, _, _ in
+            #expect(body == sent.wire)
+            return ChatSteerReceipt(steerID: "one", sentence: "Saved")
+        }
+        #expect(model.recallLastPrompt())
+        #expect(model.composerDraft == sent)
+        #expect(!model.recallLastPrompt())
+    }
+
+    @Test func imageImportBlocksSendAndDoesNotRestoreAnImageAfterReset() async {
+        let model = SessionChatModel()
+        model.apply(.available(ChatTranscript(source: .read)))
+        model.draft = "With an image"
+        let (received, receive) = AsyncStream<Void>.makeStream()
+        let (results, finish) = AsyncStream<ChatAttachment>.makeStream()
+        let (returned, returnedImage) = AsyncStream<Void>.makeStream()
+        model.attachImages([{ .data(Data()) }], using: { _ in
+            receive.yield(())
+            defer { returnedImage.yield(()) }
+            for await attachment in results { return attachment }
+            throw CancellationError()
+        })
+        var started = received.makeAsyncIterator()
+        _ = await started.next()
+        #expect(!model.canSubmit)
+
+        model.resetComposer()
+        model.draft = "New draft"
+        #expect(model.canSubmit)
+        finish.yield(.image(path: ".lf/scratch/attachments/old.png", byteCount: 10))
+        finish.finish()
+        var completed = returned.makeAsyncIterator()
+        _ = await completed.next()
+        #expect(model.composerDraft == ChatDraft(text: "New draft"))
     }
 
     @Test func oneExplicitSubmitKeepsTheExactBodyAndRefreshesDeliveryBySteerID() async throws {

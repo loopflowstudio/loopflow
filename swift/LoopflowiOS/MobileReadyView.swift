@@ -217,7 +217,7 @@ private struct ReadySessionView: View {
         Group {
             if let stream {
                 SessionChatContainerView(notices: feed.notices, stream: stream, session: nil, machine: nil,
-                                         checkout: nil, directory: nil, pullRequest: nil,
+                                         checkout: nil, directory: { nil }, pullRequest: nil,
                                          link: feed.pendingChanges.link, openFile: { _ in
                     feed.notices.post(Notice("Open the Task in Working to view checkout files."))
                 })

@@ -27,10 +27,8 @@ final class SessionChatStateStore {
     @ObservationIgnored private(set) var savedAt: Date
 
     init(directory: URL, key: SessionTranscriptKey) {
-        let route = key.task.map { "task-" + Self.component($0) }
-            ?? key.machineId.map { "machine-" + Self.component($0) } ?? "local"
-        url = directory.appendingPathComponent(route, isDirectory: true)
-            .appendingPathComponent(Self.component(key.sessionId) + ".json", isDirectory: false)
+        url = directory.appendingPathComponent(key.route, isDirectory: true)
+            .appendingPathComponent(SessionTranscriptKey.routeComponent(key.sessionId) + ".json", isDirectory: false)
         let saved = Self.load(from: url)
         mode = saved?.mode ?? .tui
         place = saved?.place
@@ -77,10 +75,5 @@ final class SessionChatStateStore {
         if let saved = try? JSONDecoder().decode(Saved.self, from: data) { return saved }
         try? FileManager.default.removeItem(at: url)
         return nil
-    }
-
-    private static func component(_ value: String) -> String {
-        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")
-        return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
     }
 }

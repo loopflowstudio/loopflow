@@ -16,13 +16,14 @@ import GhosttyKit
 private let shortcutModifiers: NSEvent.ModifierFlags = [.command, .control, .option, .shift]
 
 enum GhosttyTerminalShortcut {
-    case copy, paste, find, cycleWindows
+    case copy, paste, find, useSelectionForFind, cycleWindows
 
     init?(characters: String?, modifiers: NSEvent.ModifierFlags) {
         switch (modifiers.intersection(shortcutModifiers), characters?.lowercased()) {
         case (.command, "c"): self = .copy
         case (.command, "v"): self = .paste
         case (.command, "f"): self = .find
+        case (.command, "e"): self = .useSelectionForFind
         case (.command, "`"), ([.command, .shift], "~"): self = .cycleWindows
         default: return nil
         }
@@ -417,10 +418,13 @@ final class GhosttySurfacePool {
         views.removeValue(forKey: view.terminal)
     }
 
-    func scrollToBottom(_ id: TerminalIdentity) {
-        guard let surface = views[id]?.surface else { return }
-        let action = "scroll_to_bottom"
-        action.withCString { _ = ghostty_surface_binding_action(surface, $0, UInt(action.utf8.count)) }
+    func enterTerminal(_ id: TerminalIdentity, from model: SessionChatModel) {
+        view(for: id).enterTerminal(from: model)
+    }
+
+    func returnToChat(_ id: TerminalIdentity, model: SessionChatModel) {
+        if let view = views[id] { view.returnToChat(model) }
+        else { model.returnToChat(offset: nil, atBottom: false) { nil } }
     }
 
     func screen(_ id: TerminalIdentity) -> String? {
@@ -590,6 +594,8 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
     }
 
     var pendingInput: String?
+    private(set) var scrollbar: (total: Int, offset: Int, visible: Int)?
+    private weak var pendingChatPlace: SessionChatModel?
     /// Lines `lf desktop run` submitted, and commands the shell reported finished.
     var submitted = 0
     var finished = 0
@@ -689,6 +695,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
         retryConnection.isHidden = !(serverConnection?.canRetry ?? false)
         superview?.needsLayout = true
         if becameUsable {
+            syncChatPlace()
             restoreInputFocus()
         }
     }
@@ -889,6 +896,74 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
         return .available(text: text, truncated: truncated)
     }
 
+    func receiveScrollbar(total: Int, offset: Int, visible: Int) {
+        scrollbar = (total, offset, visible)
+        syncChatPlace()
+    }
+
+    var selectionForFind: String? {
+        guard case let .available(text, _) = try? readText(region: .selection, maxBytes: 4096),
+              !text.isEmpty else { return nil }
+        return text
+    }
+
+    func enterTerminal(from model: SessionChatModel) {
+        pendingChatPlace = model
+        syncChatPlace()
+    }
+
+    func returnToChat(_ model: SessionChatModel) {
+        let bar = pendingChatPlace == nil ? scrollbar : nil
+        pendingChatPlace = nil
+        let atBottom = bar.map { $0.offset + $0.visible >= $0.total } ?? false
+        model.returnToChat(offset: bar?.offset, atBottom: atBottom) {
+            if case .available(let text, _) = try? readText(region: .screen, maxBytes: 16 * 1024) { return text }
+            return nil
+        }
+    }
+
+    private func syncChatPlace() {
+        guard let model = pendingChatPlace, let bar = scrollbar, let surface, connectionAcceptsInput else { return }
+        pendingChatPlace = nil
+        let bottom = max(0, bar.total - bar.visible)
+        let entry = model.terminalReadingMatch().map { match in
+            findReadingRow(surface: surface, from: bar.offset, bottom: bottom, step: max(1, bar.visible / 2), match: match)
+        } ?? bar.offset
+        scrollbar?.offset = entry
+        model.enteredTerminal(offset: entry, atBottom: entry >= bottom)
+    }
+
+    private func findReadingRow(surface: ghostty_surface_t, from original: Int, bottom: Int, step: Int,
+                                match: (String) -> Bool) -> Int {
+        // The text API unwraps lines and clamps exact coordinates to a viewport.
+        // Sample overlapping viewports by physical row, newest first (256 KiB max).
+        var offset = original
+        func scroll(to row: Int) {
+            guard offset != row else { return }
+            let action = "scroll_to_row:\(row)"
+            if action.withCString({ ghostty_surface_binding_action(surface, $0, UInt(action.utf8.count)) }) {
+                offset = row
+            }
+        }
+        var row = bottom
+        for _ in 0..<16 {
+            scroll(to: row)
+            guard offset == row else { break }
+            if case .available(let text, _) = try? readText(region: .screen, maxBytes: 16 * 1024), match(text) {
+                return row
+            }
+            guard row > 0 else { break }
+            row = max(0, row - step)
+        }
+        if original >= bottom, offset != original {
+            // A retained surface may have received output since its last draw.
+            performBinding("scroll_to_bottom")
+        } else {
+            scroll(to: original)
+        }
+        return original
+    }
+
     /// Released by Desktop: the child's exit is our detach, not a closed pane.
     private var detaching = false
 
@@ -901,6 +976,8 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
     }
 
     func destroySurface() {
+        pendingChatPlace = nil
+        scrollbar = nil
         updateFocus(isFocused: false, isEnabled: false)
         serverConnection?.stop()
         serverConnection = nil
@@ -1299,6 +1376,18 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
         case .find:
             searchBar.open(needle: nil)
             return true
+        case .useSelectionForFind:
+            if let selectionForFind {
+                SharedFindPasteboard.shared.publish(selectionForFind)
+                searchBar.refreshFind(using: .shared)
+                return true
+            }
+            // Preserve Ghostty bindings when there is no selection.
+            if connectionAcceptsInput, event.hasGhosttyBinding(in: surface) {
+                keyDown(with: event)
+                return true
+            }
+            return false
         case nil:
             break
         }
@@ -1976,7 +2065,10 @@ final class GhosttySurfacePool {
     func ownsCopyConfirmation(_ notification: Notification, terminal: TerminalIdentity) -> Bool { false }
     func connectionReading(for id: TerminalIdentity) -> ServerConnectionReading? { nil }
     func title(for id: TerminalIdentity) -> String? { nil }
-    func scrollToBottom(_ id: TerminalIdentity) {}
+    func enterTerminal(_ id: TerminalIdentity, from model: SessionChatModel) {}
+    func returnToChat(_ id: TerminalIdentity, model: SessionChatModel) {
+        model.returnToChat(offset: nil, atBottom: false) { nil }
+    }
     func screen(_ id: TerminalIdentity) -> String? { nil }
     @discardableResult
     func release(_ id: TerminalIdentity) -> Task<Void, Never>? { nil }

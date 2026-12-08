@@ -1,4 +1,32 @@
 import Foundation
+import SwiftUI
+
+enum ChatFindCorner: String, CaseIterable {
+    case topLeading, topTrailing, bottomLeading, bottomTrailing
+
+    var alignment: Alignment {
+        switch self {
+        case .topLeading: .topLeading
+        case .topTrailing: .topTrailing
+        case .bottomLeading: .bottomLeading
+        case .bottomTrailing: .bottomTrailing
+        }
+    }
+
+    func center(in viewport: CGSize, pill: CGSize, inset: CGFloat, rightToLeft: Bool) -> CGPoint {
+        let x = min(viewport.width / 2, pill.width / 2 + inset)
+        let y = min(viewport.height / 2, pill.height / 2 + inset)
+        let leading = alignment.horizontal == .leading
+        return CGPoint(x: leading != rightToLeft ? x : viewport.width - x,
+                       y: alignment.vertical == .top ? y : viewport.height - y)
+    }
+
+    static func nearest(to center: CGPoint, in viewport: CGSize, rightToLeft: Bool) -> Self {
+        let leading = (center.x < viewport.width / 2) != rightToLeft
+        if center.y < viewport.height / 2 { return leading ? .topLeading : .topTrailing }
+        return leading ? .bottomLeading : .bottomTrailing
+    }
+}
 
 struct ChatFindState {
     enum Field: Equatable, Sendable {

@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import Testing
+import UniformTypeIdentifiers
 import ViewInspector
 @testable import Loopflow
 
@@ -77,6 +78,43 @@ struct SessionChatViewTests {
                 && model.lastVisibleKey != rows.last?.key && model.lastVisibleKey != nil
         }
         #expect(!model.isFollowingLatest)
+    }
+
+    @Test func terminalRoundTripRestoresTheExactChatOffset() async throws {
+        let model = SessionChatModel()
+        let rows = (1...75).map { item($0, .message(body: ChatText("Reading passage \($0)"))) }
+        model.apply(.available(ChatTranscript(source: .read, turns: rows.map { turn([$0]) })))
+        let first = host(SessionChatView(model: model, actions: actions()))
+        defer { first.contentView = nil }
+        try await settle(first, "transcript at the latest item") { model.lastVisibleKey == rows.last?.key }
+        try #require(model.scrollTranscript(for: .pageUp, in: first))
+        let scroll = try #require(model.transcriptScroll.scrollView(in: first))
+        try await settle(first, "earlier reading place") {
+            model.lastVisibleKey != nil && model.lastVisibleKey != rows.last?.key
+        }
+        model.saveChatViewport()
+        let saved = try #require(model.chatViewport?.offset)
+        let originalClipOrigin = scroll.contentView.bounds.origin.y
+        let place = try #require(model.lastVisibleKey)
+        first.contentView = nil
+
+        // The terminal has no matching text and is still at bottom on return.
+        model.enteredTerminal(offset: 100, atBottom: true)
+        model.returnToChat(offset: 100, atBottom: true) {
+            Issue.record("An unchanged TUI viewport should not need a text read")
+            return nil
+        }
+        let second = host(SessionChatView(model: model, actions: actions()))
+        defer { second.contentView = nil }
+        try await settle(second, "exact detached Chat offset \(saved)", showing: {
+            let restored = model.transcriptScroll.scrollView(in: second)
+            return "Restored origin: \(String(describing: restored?.contentView.bounds.origin.y))."
+        }) {
+            guard let scroll = model.transcriptScroll.scrollView(in: second) else { return false }
+            return abs(scroll.contentView.bounds.origin.y - originalClipOrigin) < 0.5
+        }
+        #expect(!model.isFollowingLatest)
+        #expect(model.lastSeenKey == place)
     }
 
     @Test func loadingEmptyFactsAndReadFailureSayDifferentThings() throws {
@@ -201,6 +239,32 @@ struct SessionChatViewTests {
             text.hasPrefix("As of ") && text.hasSuffix("Nothing here says it stopped")
         })
         #expect(try view.inspect().find(button: "Send").isDisabled())
+    }
+
+    @Test(arguments: [false, true])
+    func wakingChatShowsTheCachedReplyOrEmptyCanvasAndOffersRetryAfterThirtySeconds(cached: Bool) throws {
+        let model = SessionChatModel()
+        if cached {
+            let reply = item(1, .message(body: ChatText("Last good reply")))
+            model.apply(.unavailable(lastGood: ChatTranscript(source: .read, turns: [turn([reply])]),
+                                     reason: "Waiting for a fresh transcript"))
+        }
+        model.draft = "Hold me"
+        let started = Date.now
+        model.beginWaking(at: started)
+        let view = SessionChatView(model: model, actions: actions(retry: { model.beginWaking() }))
+        let waking = try view.inspect()
+        if cached { _ = try waking.find(text: "Last good reply") }
+        #expect(!(try waking.find(button: "Hold").isDisabled()))
+        let notice = try waking.find(ViewType.TimelineView.self)
+        let before = try notice.contentView(.init(date: started.addingTimeInterval(29)))
+        _ = try before.find(text: "Waking Machine…")
+        #expect(throws: InspectionError.self) { try before.find(button: "Try again") }
+        let after = try notice.contentView(.init(date: started.addingTimeInterval(30)))
+        _ = try after.find(text: "Machine is still waking")
+        try after.find(button: "Try again").tap()
+        #expect(try #require(model.awaitingFirstLive) > started)
+        #expect(model.draft == "Hold me")
     }
 
     @Test func waitingAndPagingInvokeTheirOwnHostActions() throws {
@@ -746,6 +810,23 @@ struct SessionChatViewTests {
         #expect(throws: InspectionError.self) { try view.inspect().find(text: "The requested line") }
     }
 
+    @Test func floatingFindLeavesTheTranscriptViewportInPlace() async throws {
+        let model = SessionChatModel()
+        let reply = item(1, .message(body: ChatText("A reading position Find can leave alone")))
+        model.apply(.available(ChatTranscript(source: .read, turns: [turn([reply])])))
+        let window = host(SessionChatView(model: model, actions: actions()))
+        defer { window.contentView = nil }
+        try await settle(window, "transcript scroll view") { model.transcriptScroll.scrollView(in: window) != nil }
+        let scroll = try #require(model.transcriptScroll.scrollView(in: window))
+        let viewport = scroll.convert(scroll.bounds, to: nil)
+        model.openFind()
+        try await settle(window, "floating Find") { element("Close Find", in: window) != nil }
+        #expect(model.transcriptScroll.scrollView(in: window) === scroll)
+        #expect(scroll.convert(scroll.bounds, to: nil) == viewport)
+        try press("Close Find", in: window)
+        #expect(model.find == nil)
+    }
+
     @Test func restoringStashKeepsTheQuoteChipAndItsRemoveAction() throws {
         let model = SessionChatModel()
         let reply = item(1, .message(body: ChatText("An agent reply")))
@@ -1032,6 +1113,88 @@ struct SessionChatViewTests {
         }
     }
 
+    @Test func nativeComposerContinuesMarkdownAndRevealsMarkersWhileEditing() async throws {
+        let model = SessionChatModel()
+        let window = host(SessionChatView(model: model, actions: actions()).environment(\.palette, .light))
+        defer { window.contentView = nil }
+        let editor = try #require(descendants(window.contentView, ChatComposerInputMac.Editor.self).first)
+        try #require(window.makeFirstResponder(editor))
+        editor.insertText("- **turtle**", replacementRange: editor.selectedRange())
+        editor.keyDown(with: try terminalKeyEvent("\r", 36, .shift))
+        #expect(model.draft == "- **turtle**\n- ")
+        let storage = try #require(editor.textStorage)
+        #expect(storage.attribute(.foregroundColor, at: 2, effectiveRange: nil) as? NSColor == editor.mutedInk)
+        editor.setSelectedRange(NSRange(location: 5, length: 0))
+        #expect(storage.attribute(.foregroundColor, at: 2, effectiveRange: nil) as? NSColor == editor.ink)
+        #expect(storage.attribute(.font, at: 5, effectiveRange: nil) as? NSFont != editor.baseFont)
+        editor.setSelectedRange(NSRange(location: storage.length, length: 0))
+        editor.keyDown(with: try terminalKeyEvent("\r", 36, .shift))
+        #expect(model.draft == "- **turtle**\n")
+    }
+
+    @Test func pastedAndDroppedImagesSendCheckoutPathsInOrder() async throws {
+        let model = SessionChatModel()
+        model.apply(.available(ChatTranscript(source: .read)))
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let data = try ChatCraftTests.imageData(.tiff)
+        var sent: String?
+        let chat = SessionChatView(model: model, actions: actions(steer: { body, _, _ in
+            sent = body
+            return ChatSteerReceipt(steerID: "image", sentence: "Saved")
+        }, attachImage: { payload in
+            try await payload.save(in: directory.path)
+        }))
+        let window = host(chat)
+        defer { window.contentView = nil }
+        let editor = try #require(descendants(window.contentView, ChatComposerInputMac.Editor.self).first)
+        try #require(window.makeFirstResponder(editor))
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        board.declareTypes([.tiff], owner: nil)
+        #expect(board.setData(data, forType: .tiff))
+        #expect(editor.paste(from: board, raw: false))
+        let file = directory.appending(path: "Photo.tiff")
+        try data.write(to: file)
+        let composer = try chat.inspect().find(ChatComposerControls.self).actualView()
+        let fileProvider = NSItemProvider(item: file.dataRepresentation as NSData, typeIdentifier: UTType.fileURL.identifier)
+        let imageProvider = NSItemProvider(item: data as NSData, typeIdentifier: UTType.tiff.identifier)
+        #expect(composer.dropImages([fileProvider, imageProvider]))
+        try await settle(window, "ready to send three images") {
+            model.composerDraft.attachments.count == 3 && model.canSubmit
+        }
+        let paths = model.composerDraft.attachments.map(\.wire)
+        #expect(paths.map { URL(filePath: $0).lastPathComponent.split(separator: "-").first } == ["image", "Photo", "image"])
+        for path in paths {
+            #expect(path.hasSuffix(".png"))
+            #expect(FileManager.default.fileExists(atPath: directory.appendingPathComponent(path).path))
+        }
+        editor.keyDown(with: try terminalKeyEvent("\r", 36))
+        try await settle(window, "sent the three paths") { sent == paths.joined(separator: "\n\n") }
+    }
+
+    @Test func nativePasteStripsRichTextBeforeApplyingComposerStyles() throws {
+        let model = SessionChatModel()
+        let window = host(SessionChatView(model: model, actions: actions()))
+        defer { window.contentView = nil }
+        let editor = try #require(descendants(window.contentView, ChatComposerInputMac.Editor.self).first)
+        try #require(window.makeFirstResponder(editor))
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let styled = NSAttributedString(string: "Plain after pasting", attributes: [
+            .foregroundColor: NSColor.red, .font: NSFont.boldSystemFont(ofSize: 30)
+        ])
+        let data = try styled.data(from: NSRange(location: 0, length: styled.length),
+                                   documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf])
+        board.declareTypes([.rtf], owner: nil)
+        #expect(board.setData(data, forType: .rtf))
+        #expect(editor.paste(from: board, raw: false))
+        #expect(model.draft == styled.string)
+        #expect(editor.textStorage?.attribute(.font, at: 0, effectiveRange: nil) as? NSFont == editor.baseFont)
+        #expect(editor.textStorage?.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == editor.ink)
+    }
+
     @Test func nativePasteAttachesLargeTextUnlessRawWasRequested() throws {
         let model = SessionChatModel()
         let window = host(SessionChatView(model: model, actions: actions()))
@@ -1154,8 +1317,9 @@ struct SessionChatViewTests {
         return find(window.contentView)
     }
 
-    private func settle(_ window: NSWindow, _ description: String, until ready: () -> Bool) async throws {
-        try await eventually(description, timeout: .seconds(3)) {
+    private func settle(_ window: NSWindow, _ description: String, showing state: () -> String = { "" },
+                        until ready: () -> Bool) async throws {
+        try await eventually(description, timeout: .seconds(3), showing: state) {
             window.contentView?.layoutSubtreeIfNeeded()
             window.layoutIfNeeded()
             if let content = window.contentView,
@@ -1186,12 +1350,13 @@ struct SessionChatViewTests {
             throw CancellationError()
         },
         completions: SessionChatActions.Complete? = nil,
+        attachImage: SessionChatActions.AttachImage? = nil,
         runShell: SessionChatActions.RunShell? = nil
     ) -> SessionChatActions {
         SessionChatActions(steer: steer,
                            loadEarlier: loadEarlier, loadMore: loadMore, retry: retry,
                            openTerminal: openTerminal, openReference: openReference,
-                           completions: completions, runShell: runShell)
+                           completions: completions, attachImage: attachImage, runShell: runShell)
     }
 }
 

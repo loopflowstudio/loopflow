@@ -298,6 +298,12 @@ final class GhosttyManager: ObservableObject {
                 let target = copyLinkTarget(request.url, count: request.len)
                 MainActor.assumeIsolated { view.showLinkTarget(target) }
                 return true
+            case GHOSTTY_ACTION_SCROLLBAR:
+                let bar = action.action.scrollbar
+                MainActor.assumeIsolated {
+                    view.receiveScrollbar(total: Int(bar.total), offset: Int(bar.offset), visible: Int(bar.len))
+                }
+                return true
             case GHOSTTY_ACTION_START_SEARCH:
                 let needle = action.action.start_search.needle.map { String(cString: $0) }
                 Task { @MainActor [weak view] in

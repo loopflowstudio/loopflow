@@ -171,6 +171,8 @@ struct RatioSplit<First: View, Second: View>: View {
     let axis: SplitAxis
     let ratio: Double
     let update: (Double) -> Void
+    /// A Desk seam draws two register ticks instead of a rule.
+    var showsHairline = true
     @ViewBuilder let first: First
     @ViewBuilder let second: Second
     @Environment(\.palette) private var palette
@@ -188,11 +190,37 @@ struct RatioSplit<First: View, Second: View>: View {
             stack {
                 first.frame(width: vertical ? firstExtent : nil, height: vertical ? nil : firstExtent).clipped()
                 SplitDivider(axis: axis, ratio: shown, sizing: sizing, update: update)
-                    .background(palette.border.frame(width: vertical ? 1 : nil, height: vertical ? nil : 1))
+                    .background {
+                        if showsHairline {
+                            palette.border.frame(width: vertical ? 1 : nil, height: vertical ? nil : 1)
+                        } else {
+                            DeskSeamTicks(vertical: vertical)
+                        }
+                    }
                     .accessibilityIdentifier("wave-divider-\(vertical ? "band" : "strip")")
                 second.frame(width: vertical ? secondExtent : nil, height: vertical ? nil : secondExtent).clipped()
             }
         }
+    }
+}
+
+/// Two `2 × 8 pt` register ticks at the ends of a Desk seam, centered across it.
+struct DeskSeamTicks: View {
+    let vertical: Bool
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        let stack = vertical ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+        stack {
+            tick
+            Spacer(minLength: 0)
+            tick
+        }
+        .allowsHitTesting(false)
+    }
+
+    private var tick: some View {
+        palette.border.frame(width: vertical ? 2 : 8, height: vertical ? 8 : 2)
     }
 }
 

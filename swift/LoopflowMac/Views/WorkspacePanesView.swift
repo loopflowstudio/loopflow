@@ -63,6 +63,8 @@ struct WorkspacePaneLayout<Pane: View, Recovery: View>: View {
     let workspace: SessionsWorkspace
     let isFocused: Bool
     var face: PaneState? = nil
+    /// Desk margin around the panes; Atlas sets none because its stage insets itself.
+    var inset: CGFloat = PaneGeometry.spacing
     let show: (PaneState) -> Void
     @ViewBuilder let paneContent: (PaneState, Bool) -> Pane
     @ViewBuilder let recovery: () -> Recovery
@@ -93,7 +95,7 @@ struct WorkspacePaneLayout<Pane: View, Recovery: View>: View {
             focusedPaneId: isFocused ? workspace.multiplexer.focusedPaneId : "",
             browserAnimation: DesignAnimation.panel(!animateBrowser || reduceMotion || !windowVisible),
             store: workspace.multiplexer, paneContent: paneContent)
-            .padding(PaneGeometry.spacing)
+            .padding(inset)
             .accessibilityIdentifier("sessions-multiplexer")
     }
 

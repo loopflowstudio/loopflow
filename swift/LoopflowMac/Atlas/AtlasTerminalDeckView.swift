@@ -316,7 +316,7 @@ private extension AtlasPage {
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .padding(.trailing, Spacing.sm)
             }
-            WorkspacePaneLayout(workspace: workspace, isFocused: true,
+            WorkspacePaneLayout(workspace: workspace, isFocused: true, inset: 0,
                 show: { workspace.multiplexer.setFocusedPane($0.id) }) { pane, focused in
                     if let presentation = byPane[pane.id] {
                         let address = presentation.address

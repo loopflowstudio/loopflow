@@ -2889,6 +2889,7 @@ fn dispatch_here(
                     directive: directive.clone(),
                     design: design.clone(),
                     recover_from: recover_from.clone(),
+                    start_at: None,
                 },
             )?;
             loopflow_execution::ops::task::prepare_conversation_beside(&task);

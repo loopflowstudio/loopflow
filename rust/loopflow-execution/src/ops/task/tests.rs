@@ -4023,3 +4023,29 @@ async fn task_snapshot_owns_breakpoint_actions_across_pr_phases_and_blocked_auto
             if reason == "Two incompatible schema migrations"
     ));
 }
+
+#[tokio::test]
+async fn task_placement_starts_a_new_branch_at_the_requested_commit() {
+    let repo = loopflow_test_support::TestRepo::new();
+    let fixture = task_fixture_at("FIX-2", repo.path().canonicalize().unwrap()).await;
+    let first = repo.head_sha();
+    repo.create_file("later.txt", "after the requested commit");
+    repo.stage_all();
+    repo.commit("Later work");
+    repo.push();
+    let later = repo.head_sha();
+    assert_ne!(first, later);
+
+    let options = super::TaskProcessOptions {
+        name: Some("forked".into()),
+        start_at: Some(first.clone()),
+        from_last_fetch: true,
+        ..Default::default()
+    };
+    let prepared =
+        super::prepare_task_placement(&fixture.store, repo.path(), &fixture.task, None, &options)
+            .await
+            .unwrap();
+    assert_eq!(prepared.checkout_rev, first);
+    assert_eq!(prepared.plan.base_ref, later);
+}

@@ -120,6 +120,8 @@ pub struct TaskProcessOptions {
     pub from_last_fetch: bool,
     /// `lf task auto on`: the run turns auto on and takes the default at breakpoints.
     pub auto_on: bool,
+    /// A new branch starts at this commit rather than at the base's tip.
+    pub start_at: Option<String>,
 }
 
 impl TaskProcessOptions {
@@ -160,6 +162,7 @@ pub struct TaskCheckoutOptions {
     pub directive: Option<String>,
     pub design: Option<PathBuf>,
     pub recover_from: Option<String>,
+    pub start_at: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1253,6 +1256,7 @@ pub fn task_checkout(repo: &Path, issue: &str, options: TaskCheckoutOptions) -> 
             name: options.name,
             stack_on: options.stack_on,
             directive: options.directive,
+            start_at: options.start_at,
             ..Default::default()
         },
         options.recover_from.as_deref(),

@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Loopflow
 import Observation
@@ -15,6 +16,9 @@ final class AtlasStore {
     private let cache: AtlasSnapshotCache
     private let preferencesStore: DesktopPreferencesStore
     private let imageDirectory: URL
+    private let attentionNotifications: AttentionNotificationService?
+    @ObservationIgnored weak var window: NSWindow?
+    @ObservationIgnored private var publishedWorkTree: Bool
     private let logger = Logger(subsystem: "studio.loopflow", category: "atlas")
 
     private var workList: WorkList?
@@ -60,8 +64,10 @@ final class AtlasStore {
         }
     }
 
-    init(transport: any AtlasTransport, directory: URL = WorkCache.homeDirectory) {
+    init(transport: any AtlasTransport, directory: URL = WorkCache.homeDirectory,
+         attentionNotifications: AttentionNotificationService? = nil) {
         self.transport = transport
+        self.attentionNotifications = attentionNotifications
         cache = AtlasSnapshotCache(directory: directory)
         preferencesStore = DesktopPreferencesStore(directory: directory)
         imageDirectory = directory.appending(path: "atlas-drops", directoryHint: .isDirectory)
@@ -73,6 +79,7 @@ final class AtlasStore {
         let snapshot = cache.load()
         let cachedMachines = snapshot?.machines ?? [:]
         workList = snapshot?.work
+        publishedWorkTree = snapshot?.work != nil
         fleet = cachedMachines
         projection = AtlasTreeProjection(works: snapshot?.work?.works ?? [], machines: cachedMachines)
     }
@@ -672,6 +679,13 @@ final class AtlasStore {
         }.value
         guard generation == projectionGeneration else { return }
         reconcileOpen(with: next)
+        if publishedWorkTree, let attentionNotifications {
+            let focused: WorkId? = if NSApp?.isActive == true, window?.isKeyWindow == true {
+                canvas.selection.flatMap(next.workID)
+            } else { nil }
+            attentionNotifications.publish(from: projection, to: next, focused: focused)
+        }
+        publishedWorkTree = workList != nil
         projection = next
     }
 

@@ -45,7 +45,7 @@ struct ConsoleCommands: Commands {
                 let parent = atlas.openAncestor(of: work)
                 let binding = AtlasAction.close.keys[0]
                 Button(parent == nil ? AtlasAction.close.title : "Hand back") { _ = AtlasAction.close.perform(atlas) }
-                    .keyboardShortcut(binding.keyEquivalent, modifiers: binding.eventModifiers)
+                    .keyboardShortcut(binding)
                     .disabled(!AtlasAction.close.enabled(atlas))
             } else if atlas == nil, actions != nil {
                 action("close")
@@ -67,8 +67,8 @@ struct ConsoleCommands: Commands {
             ChatActivityPicker()
             action("chat-activity")
             if atlas == nil {
-                Button("Navigator") { actions?.navigate() }.keyboardShortcut("k")
-                Button("Toggle Sidebar") { actions?.toggleSidebar() }.keyboardShortcut("\\")
+                Button("Navigator") { actions?.navigate() }.keyboardShortcut(DesktopKeyBinding.repositoryNavigator)
+                Button("Toggle Sidebar") { actions?.toggleSidebar() }.keyboardShortcut(DesktopKeyBinding.repositorySidebar)
             }
             Button("Focus Sidebar") { actions?.focusSidebar() }.disabled(actions == nil)
             Button("Focus Terminal") { actions?.focusTerminal?() }.disabled(actions?.focusTerminal == nil)
@@ -110,7 +110,7 @@ struct ConsoleCommands: Commands {
                 }
                 .disabled(actions.map { action.available($0.context().with(args: args)) } != true)
                 if let binding {
-                    button.keyboardShortcut(binding.keyEquivalent, modifiers: binding.eventModifiers)
+                    button.keyboardShortcut(binding)
                 } else {
                     button
                 }
@@ -1781,7 +1781,7 @@ struct SessionsContentView: View {
             context: { actionContext }, failed: { actionFailed($0) }))
         .background {
             Button("Task actions") { actionTaskID = fileTask?.task.id }
-                .keyboardShortcut("/", modifiers: .command)
+                .keyboardShortcut(DesktopKeyBinding.taskActions)
                 .disabled(fileTask == nil)
                 .hidden().accessibilityHidden(true).frame(width: 0, height: 0)
         }

@@ -10,7 +10,7 @@ struct ChatFindBar: View {
     @Environment(\.layoutDirection) private var layoutDirection
     @FocusState private var focused: Bool
     @Environment(\.palette) private var palette
-    @AppStorage("chatFindCorner") private var corner = ChatFindCorner.topTrailing
+    @AppStorage(ChatFindCorner.defaultsKey) private var corner = ChatFindCorner.topTrailing
     @GestureState private var drag: CGSize? = nil
     @State private var viewport: CGSize = .zero
     @State private var pillSize: CGSize = .zero

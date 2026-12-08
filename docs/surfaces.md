@@ -241,8 +241,9 @@ require that Machine become available again when it reports live.
   with that item’s status sentence. Intermediate headless Flow steps, subagent
   completions, initial cached snapshots, and the Work currently focused in the
   frontmost window never trigger notifications. Clicking a notification brings
-  Desktop forward and opens that Work. Toggle notifications in
-  [Settings → General](#settings).
+  Desktop forward and opens that Work. Enable notifications in
+  [Settings → General](#settings) and allow them when macOS asks. The first
+  live report after launch or reconnection establishes the Machine’s baseline.
 
 | Key | Does |
 |---|---|
@@ -924,9 +925,9 @@ control. A switch in the results edits the destination shown beside it.
 
 **General**, **Appearance**, **Shortcuts**, **Agents**, **Machines**, and
 **Mobile** hold personal preferences. **General** includes Task Files autosave,
-the Chat busy-send default (**Steer** vs **Queue**), Chat **Activity**
-(**Grouped**, **Full**, **Essential**), and macOS **Notifications** for live
-**Needs me** boundaries. Use **Machines** to
+the Chat busy-send default (**Steer** vs **Queue**), **Activity**
+(**Grouped**, **Full**, **Essential**), **Find position**, and **Live tail**.
+Enable macOS **Notifications** for live **Needs me** boundaries. Use **Machines** to
 check connections and set the plan hub. **Open ~/.lf/config.yaml** opens the
 global file for settings such as Machine pools and SSH forwarding.
 
@@ -981,13 +982,14 @@ same text size; also in the **View** menu), adjusts **Content size**
 independently across transcripts, Work pages, Markdown blocks, and code views
 (keeping pane headings larger than content text and chrome sized to density),
 or opens the color editor.
-**Shortcuts** lists all window and pane actions with live key capture and reset
-controls. Custom bindings are saved by action name so they survive default-key
-updates. Assigning a key already used by another action in the same window and
-scope shows an inline conflict badge; intentional pane-over-window sharing
-(such as **⌘[** for window Back and Files’ Previous File Location) shows
-`Also used by <Title>` without treating it as an error. Unmodified and
-Shift-only keys are rejected in typing scopes. **Mobile** shows a green dot and pairing code when
+**Shortcuts** lets you record and reset keys for Atlas and repository actions.
+Built-in app and editor shortcuts appear alongside them. Custom bindings are
+saved by action name so they survive default-key updates. When two actions
+share a key in the same window and scope, both rows show a conflict warning.
+Pane-over-window sharing such as **⌘[** for window Back and Files’ Previous
+File Location displays `Also used by <Title>`. Newly captured shortcuts include
+Command, Control, or Option to keep them clear of typing.
+**Mobile** shows a green dot and pairing code when
 [phone access](server.md#phone-access) is ready. While **Machines** is open,
 it checks up to four registered identities at once and distinguishes
 connection errors from ended rentals.

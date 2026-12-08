@@ -148,7 +148,7 @@ struct AtlasWorkDetailView: View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
             Text(title).serif(.display)
             if let subtitle {
-                Text(subtitle).font(Typography.mono).foregroundStyle(palette.textSecondary)
+                Text(subtitle).codeFont().foregroundStyle(palette.textSecondary)
             }
         }
     }
@@ -159,12 +159,12 @@ struct AtlasWorkDetailView: View {
             AtlasRunRead(store: store, report: report) { run in
                 Text(report.value.sentence)
                 if let run {
-                    Text(atlasFlowName(run)).font(Typography.textStrong)
+                    Text(atlasFlowName(run)).contentStrongFont()
                     ScrollView(.horizontal) {
                         HStack(spacing: Spacing.xs) {
                             ForEach(run.steps, id: \.id) { step in
                                 Text(step.name)
-                                    .font(step.id == run.status.currentStepId ? Typography.textStrong : Typography.text)
+                                    .contentFont().fontWeight(step.id == run.status.currentStepId ? .semibold : .regular)
                                     .padding(.horizontal, Spacing.sm)
                                     .padding(.vertical, Spacing.xs)
                                     .background(step.id == run.status.currentStepId ? palette.selectionFill : palette.surfaceMuted)
@@ -177,7 +177,7 @@ struct AtlasWorkDetailView: View {
             ForEach(report.value.checkpoints, id: \.stopId) { checkpoint in
                 VStack(alignment: .leading, spacing: Spacing.xs) {
                     Text("Checkpoint").font(Typography.meta).foregroundStyle(palette.accentInk)
-                    Text(checkpoint.question).font(Typography.textStrong)
+                    Text(checkpoint.question).contentStrongFont()
                     if !checkpoint.options.isEmpty {
                         Text(checkpoint.options.map(\.label).joined(separator: " · "))
                             .font(Typography.meta).foregroundStyle(palette.textSecondary)
@@ -200,11 +200,11 @@ struct AtlasWorkDetailView: View {
             Text(atlasEvidence(report)).font(Typography.meta).foregroundStyle(palette.textSecondary)
             if case .work = selection {
                 Button(workspace.branch) { store.show(.page(.workspace(machineId: report.machine, id: workspace.id))) }
-                    .buttonStyle(.borderless).font(Typography.textStrong)
+                    .buttonStyle(.borderless).contentStrongFont()
             } else {
-                Text(workspace.branch).font(Typography.textStrong)
+                Text(workspace.branch).contentStrongFont()
             }
-            Text(workspace.path).font(Typography.mono).textSelection(.enabled)
+            Text(workspace.path).codeFont().textSelection(.enabled)
             if let branch = workspace.stackParentBranch { Text("Stacked on \(branch)") }
             if let pr = workspace.pullRequest {
                 let title = pr.number.map { "PR #\($0)" } ?? "Pull request"
@@ -255,8 +255,8 @@ struct AtlasFacet<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             Rectangle().fill(palette.border).frame(height: 1)
-            Text(title).font(Typography.lede)
-            content()
+            Text(title).contentHeadingFont()
+            content().contentFont()
         }
     }
 }

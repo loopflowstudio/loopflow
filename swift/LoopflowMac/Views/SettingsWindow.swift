@@ -120,7 +120,7 @@ struct SettingsWindow: View {
                         checkouts: Array(Set(portfolio.repos.map(\.path) + [checkout, project.work.checkout].compactMap { $0 })).sorted(),
                         waves: waves, notices: notices, highlightedKey: scrollTarget)
                 case .appearance: ThemeChooser(appearance: appearance, notices: notices, highlightedKey: scrollTarget)
-                case .shortcuts: KeyboardShortcutsView()
+                case .shortcuts: KeyboardShortcutsView(highlightedKey: scrollTarget)
                 case .mobile: MobileSettings(setup: mobile, highlightedKey: scrollTarget)
                 }
             }

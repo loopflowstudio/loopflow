@@ -649,8 +649,7 @@ struct SessionPaneView: View {
             paneContentChoices
         } label: {
             Text(stripTitle)
-                .font(Typography.paneTitle)
-                .tracking(Typography.paneTitleTracking)
+                .scaledPaneTitle()
                 .foregroundStyle(theme.palette.text)
                 .lineLimit(1)
         }

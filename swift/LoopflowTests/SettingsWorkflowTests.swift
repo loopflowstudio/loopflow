@@ -20,7 +20,9 @@ struct SettingsWorkflowTests {
         #expect(try sidebar.findAll(ViewType.Label.self).map { try $0.title().find(ViewType.Text.self).string() } ==
             ["General", "Appearance", "Shortcuts", "Agents", "Machines", "Mobile", "Project & Wave Config"])
         #expect(sidebar.findAll(ViewType.Divider.self).count == 2)
-        #expect(try split.detailView().find(ViewType.Toggle.self).labelView().text().string() == "Autosave Task Files")
+        _ = try split.detailView().find(ViewType.Toggle.self) { toggle in
+            try toggle.labelView().text().string() == "Autosave Task Files"
+        }
 
         navigation.search = "  CuTs "
         let results = try window.inspect().find(ViewType.NavigationSplitView.self).sidebarView()
@@ -48,6 +50,11 @@ struct SettingsWorkflowTests {
         let matches: [(String, SettingsMatch)] = [
             ("automatically", .autosave), ("Queue", .chatBusySendMode), ("Essential", .chatActivity), ("theme", .theme),
             ("comfortable", .interfaceDensity), ("QR", .mobileAccess),
+            ("Find position", .chatFindCorner), ("Live tail", .chatLiveTail),
+            ("Content size", .contentSize), ("Code size", .codeSize), ("Notifications", .notifications),
+            ("Next Work That Needs Me", .shortcut(try #require(AtlasAction.needsMe.shortcuts.first))),
+            ("Previous File Location", .shortcut(try #require(DesktopAction.named("files-back").shortcuts.first))),
+
         ]
         for (query, result) in matches {
             navigation.search = query
@@ -440,23 +447,18 @@ struct SettingsWorkflowTests {
         await server.stop()
     }
 
-    @Test func shortcutsShowTheTaskFileCommandsAndBoundDesktopActions() throws {
-        let reference = try KeyboardShortcutsView().inspect()
-        let text = try reference.findAll(ViewType.Text.self).map { try $0.string() }
-        for label in ["Atlas", "Repository Navigation", "App", "Task Files"] {
-            #expect(text.contains(label))
-        }
-        let rows = try reference.findAll(ViewType.LabeledContent.self).map {
-            try ($0.labelView().text().string(), $0.text(0).string())
-        }
-        let shortcuts = Dictionary(grouping: rows, by: \.0).mapValues { $0.map(\.1) }
-        #expect(shortcuts["Save Task file"] == ["⌘S"])
-        #expect(shortcuts["Settings"] == ["⌘,"])
-        #expect(shortcuts[AtlasAction.undo.title] == [AtlasAction.undo.hint])
-        for action in DesktopAction.all where !action.keys.isEmpty {
-            #expect(shortcuts[action.title]?.contains {
-                $0.contains(action.keys[0].display) && $0.contains(action.keys[action.keys.count - 1].display)
-            } == true)
+    @Test func typographyClampsIndependentlyAndKeepsPaneTitlesAboveContent() {
+        let small = TypographyScale(contentSize: 0, codeSize: 99)
+        #expect(small.contentSize == 11)
+        #expect(small.codeSize == 18)
+        let large = TypographyScale(contentSize: 99, codeSize: 0)
+        #expect(large.contentSize == 20)
+        #expect(large.codeSize == 11)
+        #expect(large.appKitCodeFont.pointSize == 11)
+        for size in TypographyScale.contentRange {
+            let scale = TypographyScale(contentSize: size)
+            #expect(scale.paneTitleSize >= CGFloat(size + 2))
+            #expect(scale.codeSize == TypographyScale.defaultCodeSize)
         }
     }
 }

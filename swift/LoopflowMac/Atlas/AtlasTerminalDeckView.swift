@@ -305,8 +305,7 @@ struct AtlasTerminalStrip: View {
 
     var body: some View {
         HStack(spacing: Spacing.sm) {
-            Text(presence.title).font(Typography.paneTitle)
-                .tracking(Typography.paneTitleTracking)
+            Text(presence.title).scaledPaneTitle()
                 .lineLimit(1)
                 .layoutPriority(1)
                 .help(presence.title)

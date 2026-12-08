@@ -15,20 +15,76 @@ extension NSWindow {
 }
 
 /// A default key and the arguments pressing it supplies (⌘2 is `goto index=2`).
-struct DesktopKeyBinding: Equatable {
-    enum Key: Equatable { case character(Character), `return`, tab, left, right, up, down }
-    let key: Key
-    let modifiers: NSEvent.ModifierFlags
-    let args: [String: String]
+struct DesktopKeyBinding: Codable, Equatable {
+    enum Key: RawRepresentable, Codable, Equatable {
+        case character(Character), `return`, tab, left, right, up, down
 
-    init(_ key: Key, _ modifiers: NSEvent.ModifierFlags, args: [String: String] = [:]) {
-        self.key = key; self.modifiers = modifiers; self.args = args
+        init?(rawValue: String) {
+            switch rawValue {
+            case "return": self = .return
+            case "tab": self = .tab
+            case "left": self = .left
+            case "right": self = .right
+            case "up": self = .up
+            case "down": self = .down
+            default:
+                guard rawValue.count == 1, let character = rawValue.first else { return nil }
+                self = .character(character)
+            }
+        }
+
+        var rawValue: String {
+            switch self {
+            case .character(let character): String(character)
+            case .return: "return"
+            case .tab: "tab"
+            case .left: "left"
+            case .right: "right"
+            case .up: "up"
+            case .down: "down"
+            }
+        }
+    }
+    let key: Key
+    private let modifierBits: UInt
+    var modifiers: NSEvent.ModifierFlags { .init(rawValue: modifierBits) }
+    static let supportedModifiers: NSEvent.ModifierFlags = [.command, .shift, .option, .control]
+    let args: [String: String]
+    let alternate: String?
+
+    init(_ key: Key, _ modifiers: NSEvent.ModifierFlags, args: [String: String] = [:], alternate: String? = nil) {
+        self.key = key; self.modifierBits = modifiers.rawValue; self.args = args; self.alternate = alternate
+    }
+
+    init?(event: NSEvent) {
+        let key: Key
+        switch event.specialKey {
+        case .leftArrow: key = .left
+        case .rightArrow: key = .right
+        case .upArrow: key = .up
+        case .downArrow: key = .down
+        default:
+            if event.keyCode == 36 || event.keyCode == 76 { key = .return }
+            else if event.keyCode == 48 { key = .tab }
+            else if let characters = event.charactersIgnoringModifiers?.lowercased(),
+                    characters.count == 1, let character = characters.first,
+                    characters.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }),
+                    event.specialKey == nil {
+                key = .character(character)
+            } else { return nil }
+        }
+        self.init(key, event.modifierFlags.intersection(Self.supportedModifiers))
+    }
+
+    func sharesChord(with other: Self) -> Bool {
+        key == other.key && modifiers == other.modifiers
     }
 
     var display: String {
         let symbols: [(NSEvent.ModifierFlags, String)] = [(.control, "⌃"), (.option, "⌥"), (.shift, "⇧"), (.command, "⌘")]
         let prefix = symbols.filter { modifiers.contains($0.0) }.map(\.1).joined()
         return switch key {
+        case .character(" "): prefix + "Space"
         case .character(let character):
             if modifiers.isEmpty { String(character) }
             else if modifiers == .shift { String(character).uppercased() }
@@ -64,7 +120,7 @@ struct DesktopKeyBinding: Equatable {
     }
 
     func matches(characters: String?, keyCode: UInt16, specialKey: NSEvent.SpecialKey?, modifiers flags: NSEvent.ModifierFlags) -> Bool {
-        guard flags.intersection([.command, .shift, .option, .control]) == modifiers else { return false }
+        guard flags.intersection(Self.supportedModifiers) == modifiers else { return false }
         return switch key {
         case .character(let character): characters?.lowercased() == String(character)
         case .return: keyCode == 36 || keyCode == 76
@@ -75,6 +131,21 @@ struct DesktopKeyBinding: Equatable {
         case .up: specialKey == .upArrow
         case .down: specialKey == .downArrow
         }
+    }
+}
+
+extension DesktopKeyBinding {
+    static let openRepository = Self(.character("o"), [.command, .shift])
+    static let settings = Self(.character(","), .command)
+    static let repositoryNavigator = Self(.character("k"), .command)
+    static let repositorySidebar = Self(.character("\\"), .command)
+    static let taskActions = Self(.character("/"), .command)
+    static let saveTaskFile = Self(.character("s"), .command)
+}
+
+extension View {
+    func keyboardShortcut(_ binding: DesktopKeyBinding) -> some View {
+        keyboardShortcut(binding.keyEquivalent, modifiers: binding.eventModifiers)
     }
 }
 
@@ -267,7 +338,14 @@ struct DesktopAction {
     let title: String
     let scope: DesktopActionScope
     let arguments: [DesktopActionArgument]
-    let keys: [DesktopKeyBinding]
+    let defaultKeys: [DesktopKeyBinding]
+    var shortcuts: [DesktopShortcut] {
+        defaultKeys.map { DesktopShortcut(table: .repository, action: name, title: title, scope: scope, defaultKey: $0) }
+    }
+    var keys: [DesktopKeyBinding] {
+        let store = DesktopShortcutStore.shared
+        return store.hasOverrides ? shortcuts.map { store.key(for: $0) } : defaultKeys
+    }
     /// Keys and menus offer the action only where it can run.
     let available: (DesktopActionContext) -> Bool
     let run: (DesktopActionContext) throws -> DesktopActionOutcome?
@@ -275,7 +353,7 @@ struct DesktopAction {
     init(_ name: String, _ title: String, scope: DesktopActionScope = .window, arguments: [DesktopActionArgument] = [],
          keys: [DesktopKeyBinding] = [], available: ((DesktopActionContext) -> Bool)? = nil,
          run: @escaping (DesktopActionContext) throws -> DesktopActionOutcome?) {
-        self.name = name; self.title = title; self.scope = scope; self.arguments = arguments; self.keys = keys
+        self.name = name; self.title = title; self.scope = scope; self.arguments = arguments; self.defaultKeys = keys
         self.available = available ?? { context in scope == .window || context.pane != nil }
         self.run = run
     }
@@ -382,7 +460,7 @@ struct DesktopAction {
     private static let chat: [DesktopAction] = [
         chatAction("find", "Find in transcript", keys: [.init(.character("f"), .command)]) { $0.openFind(using: .shared) },
         chatAction("stash", "Stash or restore draft", keys: [.init(.character("s"), .command)]) { $0.toggleStash() },
-        chatAction("activity", "Cycle activity", keys: [.init(.character("d"), [.command, .shift]), .init(.character("v"), [])]) { _ in
+        chatAction("activity", "Cycle activity", keys: [.init(.character("d"), [.command, .shift]), .init(.character("v"), [], alternate: "reading")]) { _ in
             UserDefaults.standard.cycleChatActivity()
         },
         chatAction("commands", "Show Chat commands", keys: [.init(.character("?"), .shift)]) { $0.openCommandList() },

@@ -317,9 +317,10 @@ fn session_transcript_cli_and_server_keep_live_keys_and_read_cut_text() {
         .set_read_timeout(Some(Duration::from_secs(10)))
         .unwrap();
     let tail = Read::SessionTranscript {
-        id: id.into(),
-        task: None,
+        session: id.into(),
+        work: None,
         before: None,
+        machine: None,
     };
     let compare = |query: Read| {
         let argv = query.argv().unwrap();
@@ -348,9 +349,10 @@ fn session_transcript_cli_and_server_keep_live_keys_and_read_cut_text() {
     assert!(pending["content"]["output"].is_null());
     let before = initial["conversation"]["window"]["older"].as_str().unwrap();
     let older = Read::SessionTranscript {
-        id: id.into(),
-        task: None,
+        session: id.into(),
+        work: None,
         before: Some(before.into()),
+        machine: None,
     };
     assert_eq!(
         compare(older.clone())["conversation"]["content"]["turns"][0]["items"][0]["content"]
@@ -413,9 +415,10 @@ fn session_transcript_cli_and_server_keep_live_keys_and_read_cut_text() {
     let mut assembled = preview["text"].as_str().unwrap().to_owned();
     let mut token = preview["more"].as_str().unwrap().to_owned();
     let chunk_read = Read::SessionTranscriptChunk {
-        id: id.into(),
-        task: None,
+        session: id.into(),
+        work: None,
         more: token.clone(),
+        machine: None,
     };
     let first_chunk = compare(chunk_read.clone());
     assert_eq!(
@@ -437,9 +440,10 @@ fn session_transcript_cli_and_server_keep_live_keys_and_read_cut_text() {
         };
         token = more.to_owned();
         chunk = compare(Read::SessionTranscriptChunk {
-            id: id.into(),
-            task: None,
+            session: id.into(),
+            work: None,
             more: token.clone(),
+            machine: None,
         });
     }
     assert_eq!(assembled, output);
@@ -467,14 +471,15 @@ fn session_transcript_cli_and_server_keep_live_keys_and_read_cut_text() {
 
     assert_eq!(
         compare(Read::SessionTranscript {
-            id: id.into(),
-            task: None,
+            session: id.into(),
+            work: None,
             before: Some(
                 cutover["conversation"]["window"]["older"]
                     .as_str()
                     .unwrap()
                     .into()
             ),
+            machine: None
         }),
         updated,
         "paging from Pi should take us back to the Claude tail"
@@ -508,9 +513,10 @@ fn session_transcript_cli_and_server_keep_live_keys_and_read_cut_text() {
         assert_eq!(error.code, ErrorCode::Invalid);
     }
     let missing = Read::SessionTranscript {
-        id: "missing".into(),
-        task: None,
+        session: "missing".into(),
+        work: None,
         before: None,
+        machine: None,
     };
     let error = connection
         .request(Operation::Read(missing.clone()))
@@ -527,9 +533,10 @@ fn session_transcript_cli_and_server_keep_live_keys_and_read_cut_text() {
     assert_eq!(error.code, ErrorCode::NotFound);
     let error = connection
         .request(Operation::Read(Read::SessionTranscript {
-            id: id.into(),
-            task: None,
+            session: id.into(),
+            work: None,
             before: Some("bad token".into()),
+            machine: None,
         }))
         .unwrap_err()
         .downcast::<Error>()
@@ -576,9 +583,10 @@ fn headless_session_transcript_and_steering_follow_the_recorded_end() {
     let transcript = connection
         .subscribe(
             Read::SessionTranscript {
-                id: session.into(),
-                task: None,
+                session: session.into(),
+                work: None,
                 before: None,
+                machine: None,
             },
             None,
         )
@@ -593,15 +601,17 @@ fn headless_session_transcript_and_steering_follow_the_recorded_end() {
         directory: repo.path().to_owned(),
         session: Some(session.into()),
         wave: None,
-        task: None,
+        work: None,
         message: message.into(),
         delivery: loopflow_storage::steer::SteerDeliveryMode::Immediate,
+        machine: None,
     };
     let preview = connection
         .query(ServerOperation::SteerPreview {
             target: SteerTarget::Session {
                 session_id: session.into(),
             },
+            machine: None,
         })
         .unwrap()
         .result;
@@ -614,11 +624,13 @@ fn headless_session_transcript_and_steering_follow_the_recorded_end() {
     .unwrap();
     let query = Read::SteerGet {
         steer: receipt.steer_id.clone(),
-        task: None,
+        work: None,
+        machine: None,
     };
     assert!(server_read(Read::SteerGet {
         steer: "11111111-1111-4111-8111-111111111111".parse().unwrap(),
-        task: None,
+        work: None,
+        machine: None
     })
     .is_null());
     let saved = server_read(query.clone());
@@ -671,7 +683,8 @@ fn headless_session_transcript_and_steering_follow_the_recorded_end() {
         .subscribe(
             Read::SteerGet {
                 steer: repository_steer.id.clone(),
-                task: None,
+                work: None,
+                machine: None,
             },
             None,
         )
@@ -683,6 +696,7 @@ fn headless_session_transcript_and_steering_follow_the_recorded_end() {
         .request(Write::SteerRetract {
             directory: repo.path().to_owned(),
             steer: repository_steer.id.clone(),
+            machine: None,
         })
         .unwrap();
     let retracted = connection.reading(&retraction).unwrap().unwrap();
@@ -876,9 +890,10 @@ while IFS= read -r frame; do printf '\033[2J\033[H%b' "$frame"; done < "$1""#
         ErrorCode::NotFound
     );
     let transcript = Read::SessionTranscript {
-        id: session.to_string(),
-        task: None,
+        session: session.to_string(),
+        work: None,
         before: None,
+        machine: None,
     };
     let mut canonical_client = connect();
     let mut canonical = || {
@@ -1206,7 +1221,8 @@ fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
     let mut phone = connect();
     let query = Read::SessionContinuity {
         session: session.clone(),
-        task: None,
+        work: None,
+        machine: None,
     };
     let stream = phone.subscribe(query.clone(), None).unwrap();
     let mac_stream = mac
@@ -1230,14 +1246,16 @@ fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
     };
     let set = |seat: &ContinuitySeat, text: &str| ServerOperation::SessionDraftSet {
         session: session.clone(),
-        task: None,
+        work: None,
         seat: seat.clone(),
         text: DraftText(text.into()),
+        machine: None,
     };
     let claim = |seat: &ContinuitySeat| ServerOperation::SessionDraftClaim {
         session: session.clone(),
-        task: None,
+        work: None,
         seat: seat.clone(),
+        machine: None,
     };
     let error = |result: anyhow::Result<_>| result.unwrap_err().downcast::<Error>().unwrap().code;
     let text = "Open 🦊";
@@ -1269,9 +1287,10 @@ fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
     };
     let handoff = |session: LfSessionId| ServerOperation::SessionReadingHandoff {
         session,
-        task: None,
+        work: None,
         seat: mac_seat.clone(),
         last_read_key: anchor.clone(),
+        machine: None,
     };
     let stamped = mac.request(handoff(session.clone())).unwrap().result;
     assert_eq!(reading(&mut phone, &stream), stamped);
@@ -1311,7 +1330,8 @@ fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
     let unknown = LfSessionId::from("session_00000000000040008000000000000001");
     let missing = Read::SessionContinuity {
         session: unknown.clone(),
-        task: None,
+        work: None,
+        machine: None,
     };
     assert_eq!(error(mac.query(&missing)), ErrorCode::NotFound);
     assert_eq!(
@@ -1895,7 +1915,7 @@ fn a_client_built_from_the_description_alone_speaks_the_protocol() {
                 assert!(message["result"].is_null());
                 subscribed = true;
                 write(
-                    serde_json::json!({"type": "checkpoint", "id": "history", "checkpoint": 1}),
+                    serde_json::json!({"type": "mark", "id": "history", "mark": 1}),
                     true,
                 );
             }
@@ -2599,7 +2619,7 @@ fn server_operations_match_their_lf_commands() {
                     directory: repo.path().to_owned(),
                     wave: None,
                     skill: Some("implement".into()),
-                    graph: None,
+                    flow: None,
                     step: None,
                 },
                 Read::ConfigScope {
@@ -2642,7 +2662,7 @@ fn server_operations_match_their_lf_commands() {
                 },
                 Read::CreationGet {
                     request_id: "absent-creation".into(),
-                    task: None,
+                    work: None,
                 },
                 Read::GraphRunGet { id: graph },
                 Read::SessionUsage {
@@ -3772,6 +3792,8 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
         }
         Write::TaskSync { directory, issue } => (path(directory), words(&["task", "sync", issue])),
         Write::RunAdmit(request) => {
+            use loopflow_model::contract::FlowSelector;
+
             let mut spelled = Vec::new();
             if request.approve {
                 spelled.push("--batch".to_owned());
@@ -3789,8 +3811,13 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             if let Some(from) = &request.from {
                 spelled.extend(words(&["--from", from]));
             }
+            if let Some(FlowSelector::Inline { yaml }) = &request.flow {
+                spelled.extend(words(&["--flow", yaml]));
+            }
             spelled.extend(words(&["--", &request.work]));
-            spelled.extend(request.graph.iter().cloned());
+            if let Some(FlowSelector::Named { name }) = &request.flow {
+                spelled.push(name.clone());
+            }
             (path(&request.directory), spelled)
         }
         Write::TaskRun {
@@ -4428,7 +4455,7 @@ fn served_task_create_survives_a_dropped_connection_and_server_restart() {
     let found = connection
         .request(Operation::Read(Read::CreationGet {
             request_id: "lost-answer".into(),
-            task: None,
+            work: None,
         }))
         .unwrap()
         .result;
@@ -4479,7 +4506,7 @@ fn served_task_create_survives_a_dropped_connection_and_server_restart() {
     let continuation = connection
         .request(Operation::Read(Read::CreationGet {
             request_id: "lost-answer".into(),
-            task: None,
+            work: None,
         }))
         .unwrap()
         .result;
@@ -4492,7 +4519,7 @@ fn served_task_create_survives_a_dropped_connection_and_server_restart() {
     let interrupted = connection
         .request(Operation::Read(Read::CreationGet {
             request_id: "lost-answer".into(),
-            task: None,
+            work: None,
         }))
         .unwrap()
         .result;
@@ -4539,7 +4566,7 @@ fn served_task_create_survives_a_dropped_connection_and_server_restart() {
     let removed = connection
         .request(Operation::Read(Read::CreationGet {
             request_id: "lost-answer".into(),
-            task: None,
+            work: None,
         }))
         .unwrap()
         .result;

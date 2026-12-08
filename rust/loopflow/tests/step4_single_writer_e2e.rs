@@ -227,7 +227,8 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
     let run: Run = serde_json::from_value(
         first
             .request(Operation::Read(Read::RunGet {
-                run_id: RunId::from_raw(run_id.as_str()),
+                run: RunId::from_raw(run_id.as_str()),
+                machine: None,
             }))
             .unwrap()
             .result,
@@ -267,7 +268,8 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
     );
     let missing = first
         .request(Operation::Read(Read::RunGet {
-            run_id: RunId::from_raw("run_ffffffffffffffffffffffffffffffff"),
+            run: RunId::from_raw("run_ffffffffffffffffffffffffffffffff"),
+            machine: None,
         }))
         .unwrap_err();
     assert_eq!(
@@ -641,7 +643,8 @@ fn a_checkpoint_free_ephemeral_flow_runs_to_ended() {
         let run: Run = serde_json::from_value(
             connection
                 .request(Operation::Read(Read::RunGet {
-                    run_id: admitted.run_id.clone(),
+                    run: admitted.run_id.clone(),
+                    machine: None,
                 }))
                 .unwrap()
                 .result,
@@ -1116,6 +1119,7 @@ exec {lf} server connect
         target: loopflow_model::contract::SteerTarget::Work {
             work_id: work_id.clone(),
         },
+        machine: None,
     };
     let sender = Sender {
         selection: Selection::capture(repo, None).unwrap(),

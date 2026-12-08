@@ -27,17 +27,17 @@ use super::answers::{Answer, Remembered};
 use super::outbox::{Outbox, Reservation, MAX_OPEN, MAX_RETAINED, MAX_WRITES};
 use super::peers::PeerPool;
 use super::remote::Control;
-use super::subscriptions::{Member, Subscriptions};
+use super::subscriptions::{Member, SubscriptionOrigin, Subscriptions};
 use super::ticket::{Admission, Purpose, Tickets, UploadedRequest};
 use super::wire::{
-    ClientIdentity, ClientMessage, ConnectedClient, Hello, Limits, Operation, Sender,
-    ServerMessage, ServerOperation, SessionAttached, SessionStarted, Status, Welcome, MAX_BULK,
-    MAX_CONNECTIONS, MAX_MESSAGE, MIN_REVISION, REVISION, TICKET_LIFETIME,
+    ClientIdentity, ClientMessage, ConnectedClient, Limits, Operation, Sender, ServerMessage,
+    ServerOperation, SessionAttached, SessionStarted, Status, Welcome, MAX_BULK, MAX_CONNECTIONS,
+    MAX_MESSAGE, MIN_REVISION, REVISION, TICKET_LIFETIME,
 };
-use crate::lf::commands::read::Read;
+use crate::lf::commands::{read::Read, write::Write};
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::transport::registry::Registry;
-use loopflow_model::durable::RepositoryId;
+use loopflow_model::durable::{MachineId, RepositoryId};
 
 /// How long a connection has to send its first message.
 const FIRST_MESSAGE: Duration = Duration::from_secs(5);
@@ -766,7 +766,8 @@ pub(super) async fn welcome<'a, C: Carrier>(
             return Ok(Greeting::Ended);
         }
     };
-    let Some(revision) = negotiate(&hello) else {
+    let Some(revision) = super::wire::compatible_revision(hello.revision, hello.min_revision)
+    else {
         let side = if hello.min_revision > REVISION {
             "selected installation"
         } else {
@@ -832,12 +833,6 @@ pub(super) async fn welcome<'a, C: Carrier>(
     Ok(Greeting::Session(listed, queue))
 }
 
-/// The newest revision both sides speak.
-fn negotiate(hello: &Hello) -> Option<u32> {
-    let revision = REVISION.min(hello.revision);
-    (revision >= MIN_REVISION && revision >= hello.min_revision).then_some(revision)
-}
-
 /// A revision-1 client sent a four-byte length. Answer in its framing, with the
 /// incarnation its readiness check reports, so installation replaces it.
 /// Delete with revision 1.
@@ -889,10 +884,29 @@ impl Start {
         )
     }
     fn uses_resident_settings(&self) -> bool {
+        let resident_read = |read: &Read| {
+            matches!(
+                read,
+                Read::MachineStateGet { .. }
+                    | Read::RunGet { .. }
+                    | Read::SessionTranscript { .. }
+                    | Read::SessionTranscriptChunk { .. }
+                    | Read::SessionContinuity { .. }
+                    | Read::SteerGet { .. }
+            )
+        };
+        match self {
+            Self::Request(
+                Operation::Read(read)
+                | Operation::Measured(super::wire::MeasuredOperation::Read { query: read }),
+                ..,
+            )
+            | Self::Subscribe(read, ..) => return resident_read(read),
+            _ => {}
+        }
         matches!(
             self,
-            Self::Request(Operation::Read(Read::MachineStateGet { .. }), ..)
-                | Self::Subscribe(Read::MachineStateGet { .. }, ..)
+            Self::Request(Operation::Write(Write::SteerRetract { .. }), ..)
                 | Self::Request(
                     Operation::Server(
                         ServerOperation::PlanApply(_)
@@ -905,6 +919,12 @@ impl Start {
                             | ServerOperation::RentalPlace { .. }
                             | ServerOperation::RentalRoute { .. }
                             | ServerOperation::RentalEnd { .. }
+                            | ServerOperation::SessionDraftSet { .. }
+                            | ServerOperation::SessionDraftClaim { .. }
+                            | ServerOperation::SessionReadingHandoff { .. }
+                            | ServerOperation::SteerPreview { .. }
+                            | ServerOperation::SessionGet { .. }
+                            | ServerOperation::SessionSteers { .. }
                     ),
                     ..,
                 )
@@ -1077,13 +1097,13 @@ pub(super) async fn session<C: Carrier>(
                 resume,
                 sender,
             } => (id, Start::Subscribe(operation, select, resume), sender),
-            ClientMessage::Checkpoint { id, checkpoint } => {
+            ClientMessage::Mark { id, mark } => {
                 match inflight
                     .get(&id)
                     .and_then(|entry| entry.checkpoints.as_ref())
                 {
                     Some(checkpoints) => {
-                        checkpoints.checkpoint(checkpoint);
+                        checkpoints.checkpoint(mark);
                     }
                     None => {
                         send(
@@ -1205,7 +1225,7 @@ pub(super) async fn session<C: Carrier>(
                     request,
                     rows,
                     cols,
-                    task,
+                    work: task,
                     machine,
                     settings,
                     placement,
@@ -1250,7 +1270,7 @@ pub(super) async fn session<C: Carrier>(
                                     request: request.clone(),
                                     rows,
                                     cols,
-                                    task: None,
+                                    work: None,
                                     machine: None,
                                     settings,
                                     placement: None,
@@ -1318,7 +1338,7 @@ pub(super) async fn session<C: Carrier>(
                 Operation::Server(ServerOperation::SessionAttach {
                     session,
                     terminal_id,
-                    task,
+                    work: task,
                     machine,
                 }),
                 None,
@@ -1347,7 +1367,7 @@ pub(super) async fn session<C: Carrier>(
                             let operation = ServerOperation::SessionAttach {
                                 session,
                                 terminal_id,
-                                task: None,
+                                work: None,
                                 machine: None,
                             };
                             attach_there(
@@ -1526,8 +1546,9 @@ pub(super) async fn session<C: Carrier>(
             }
             Start::Subscribe(query, select, resume) => {
                 let peer = match origin.expect("only terminal requests run without an origin") {
-                    Origin::Machine(sender) => Some(sender.repository),
-                    Origin::Local { .. } | Origin::ResidentPeer => None,
+                    Origin::Machine(sender) => SubscriptionOrigin::Repository(sender.repository),
+                    Origin::ResidentPeer => SubscriptionOrigin::ResidentPeer,
+                    Origin::Local { .. } => SubscriptionOrigin::Local,
                 };
                 let scope = serde_json::to_vec(&(instance.as_ref(), &peer, &query, &select))?;
                 let (member, delivery) = match subscriptions.join(&id, query, select, peer) {
@@ -1836,9 +1857,8 @@ async fn ask_there_reporting(
     .map_err(unavailable)
 }
 
-/// The other Machine that runs `session`'s terminal, for a local client: the
-/// Task's owner when the client names one, else the Machine it names, else
-/// where this Machine's records say the Session went. A peer's request runs here.
+/// A terminal request follows the explicit Machine, the Work's owner,
+/// or this Machine's Session records. A peer's request runs here.
 async fn terminal_machine(
     local: bool,
     session: &loopflow_model::id::LfSessionId,
@@ -2339,8 +2359,6 @@ async fn operate(
     local_authority: Option<LocalAuthority>,
     hosted: Arc<super::HostedSessions>,
 ) -> Answer {
-    use crate::lf::commands::write::Write;
-
     if matches!(
         operation.write(),
         Some(Write::CheckpointReply {
@@ -2361,6 +2379,12 @@ async fn operate(
         return Answer::read(Err(Error::new(
             ErrorCode::Invalid,
             "A forwarded Work change requires the Machine connection over SSH",
+        )));
+    }
+    if request_id.is_some() && matches!(operation.write(), Some(Write::RunAdmit(_))) {
+        return Answer::read(Err(Error::new(
+            ErrorCode::Invalid,
+            "run.admit carries its request_id in the operation; send a null envelope request_id",
         )));
     }
     if request_id.is_some()
@@ -2411,9 +2435,7 @@ async fn operate(
                                 peers.save(machine, sender, write, request_id)
                             })?,
                         Origin::Machine(sender) => change.run_here(&sender, steering)?,
-                        Origin::ResidentPeer => {
-                            unreachable!("a resident peer does not send command writes")
-                        }
+                        Origin::ResidentPeer => change.run_resident(steering)?,
                     })?)
                 },
             )
@@ -2434,15 +2456,60 @@ async fn operate(
     )
 }
 
+fn take_server_target_machine(operation: &mut ServerOperation) -> Option<MachineId> {
+    match operation {
+        ServerOperation::SessionDraftSet { machine, .. }
+        | ServerOperation::SessionDraftClaim { machine, .. }
+        | ServerOperation::SessionReadingHandoff { machine, .. }
+        | ServerOperation::SteerPreview { machine, .. }
+        | ServerOperation::SessionGet { machine, .. }
+        | ServerOperation::SessionSteers { machine, .. } => machine.take(),
+        _ => None,
+    }
+}
+
 /// A read or a server operation; writes answer through `effect`.
 async fn served(
-    operation: Operation,
+    mut operation: Operation,
     origin: Origin,
     measured: bool,
     reservation: Arc<Reservation>,
     local_authority: Option<LocalAuthority>,
     hosted: Arc<super::HostedSessions>,
 ) -> Result<serde_json::Value, Error> {
+    let mut explicitly_local = false;
+    if let (Origin::Local { peers, .. }, Operation::Server(server_op)) = (&origin, &mut operation) {
+        if let Some(id) = take_server_target_machine(server_op) {
+            let peer = tokio::task::spawn_blocking(move || {
+                crate::lf::commands::work_route::explicit_peer(&id)
+            })
+            .await
+            .map_err(unavailable)?
+            .map_err(unavailable)?;
+            if let Some(peer) = peer {
+                let peers = peers.clone();
+                let Operation::Server(operation) = operation else {
+                    unreachable!("only server operations carry this target")
+                };
+                return tokio::task::spawn_blocking(move || {
+                    let _held = reservation;
+                    let response = match operation {
+                        ServerOperation::SessionDraftSet { .. }
+                        | ServerOperation::SessionDraftClaim { .. }
+                        | ServerOperation::SessionReadingHandoff { .. } => {
+                            peers.operate(&peer, None, &operation, None, &mut |_| {})
+                        }
+                        _ => peers.query_resident(&peer, &operation, super::peers::READ_TIME),
+                    }?;
+                    anyhow::Ok(response.result)
+                })
+                .await
+                .map_err(unavailable)?
+                .map_err(unavailable);
+            }
+            explicitly_local = true;
+        }
+    }
     match operation {
         Operation::Server(ServerOperation::MobileStatus) => {
             let (reply, result) = tokio::sync::oneshot::channel();
@@ -2495,7 +2562,7 @@ async fn served(
             let requester = Arc::downgrade(&request);
             tokio::task::spawn_blocking(move || {
                 let _held = reservation;
-                let query = match &origin {
+                let mut query = match &origin {
                     Origin::Local { .. } | Origin::ResidentPeer => query,
                     Origin::Machine(sender) => place_peer_read(query, &sender.repository)?,
                 };
@@ -2511,6 +2578,22 @@ async fn served(
                                         subscriptions.held_machines()
                                     })
                                 } else {
+                                    if let Some(id) = query.take_machine() {
+                                        return match crate::lf::commands::work_route::explicit_peer(
+                                            &id,
+                                        )? {
+                                            Some(peer) => Ok(peers
+                                                .query_resident(
+                                                    &peer,
+                                                    &query,
+                                                    super::peers::READ_TIME,
+                                                )?
+                                                .result),
+                                            None => query.read_here_until(Some(&hosted), &|| {
+                                                requester.strong_count() == 0
+                                            }),
+                                        };
+                                    }
                                     query.read_with(
                                         Some(&hosted),
                                         &|| requester.strong_count() == 0,
@@ -2547,17 +2630,17 @@ async fn served(
             | ServerOperation::SessionReadingHandoff { .. }),
         ) => loopflow_execution::journal::request::spawn_blocking(move || {
             let _held = reservation;
-            continuity_operation(operation, origin, &hosted.continuity)
+            continuity_operation(operation, origin, explicitly_local, &hosted.continuity)
         })
         .await
         .map_err(unavailable)?
         .map_err(unavailable),
-        Operation::Server(ServerOperation::SteerPreview { target }) => {
+        Operation::Server(ServerOperation::SteerPreview { target, .. }) => {
             with_machine_store(reservation, move |store| {
                 use loopflow_model::contract::SteerTarget;
                 // A Task's readers are on the Machine that runs it.
-                if let (Origin::Local { peers, .. }, SteerTarget::Work { work_id }) =
-                    (origin, &target)
+                if let (false, Origin::Local { peers, .. }, SteerTarget::Work { work_id }) =
+                    (explicitly_local, origin, &target)
                 {
                     use loopflow_execution::machine::task::remote_task;
                     let route = store
@@ -2567,7 +2650,10 @@ async fn served(
                         .flatten();
                     if let Some(route) = route {
                         let (machine, sender) = crate::lf::commands::read::peer_of(&route)?;
-                        let forwarded = ServerOperation::SteerPreview { target };
+                        let forwarded = ServerOperation::SteerPreview {
+                            target,
+                            machine: None,
+                        };
                         return Ok(peers.query(&machine, sender, &forwarded)?.result);
                     }
                 }
@@ -2576,7 +2662,7 @@ async fn served(
             })
             .await
         }
-        Operation::Server(ServerOperation::SessionGet { session }) => {
+        Operation::Server(ServerOperation::SessionGet { session, .. }) => {
             with_machine_store(reservation, move |store| {
                 Ok(serde_json::to_value(
                     loopflow_execution::ops::session::session_get(
@@ -2592,6 +2678,7 @@ async fn served(
             session,
             after,
             limit,
+            ..
         }) => {
             with_machine_store(reservation, move |store| {
                 let context = hosted.steering();
@@ -2846,15 +2933,18 @@ fn require_plan_peer(authority: &Option<LocalAuthority>, origin: &Origin) -> Res
 fn continuity_operation(
     mut operation: ServerOperation,
     origin: Origin,
+    explicitly_local: bool,
     continuity: &super::continuity::SessionContinuityStore,
 ) -> Result<serde_json::Value> {
     let task = match &mut operation {
-        ServerOperation::SessionDraftSet { task, .. }
-        | ServerOperation::SessionDraftClaim { task, .. }
-        | ServerOperation::SessionReadingHandoff { task, .. } => task,
+        ServerOperation::SessionDraftSet { work: task, .. }
+        | ServerOperation::SessionDraftClaim { work: task, .. }
+        | ServerOperation::SessionReadingHandoff { work: task, .. } => task,
         _ => unreachable!("only Session continuity operations are dispatched here"),
     };
-    if let (Origin::Local { peers, .. }, Some(task)) = (origin, task.take()) {
+    if let (false, Origin::Local { peers, .. }, Some(task)) =
+        (explicitly_local, origin, task.take())
+    {
         use loopflow_execution::machine::task::remote_task;
         if let Some(route) = remote_task(&task, None)? {
             let (machine, sender) = crate::lf::commands::read::peer_of(&route)?;
@@ -3906,7 +3996,8 @@ mod tests {
     async fn no_common_revision_names_the_side_to_update_then_closes() {
         for (revision, min_revision, side) in [
             (REVISION + 1, REVISION + 1, "selected installation"),
-            (18, 18, "client"),
+            (23, 23, "client"),
+            (24, 23, "client"),
         ] {
             let mut client = Client::connect();
             let ServerMessage::Error {
@@ -4021,7 +4112,9 @@ mod tests {
                 ServerMessage::Response { .. }
             ));
             let ServerMessage::Reading {
-                checkpoint, frame, ..
+                resume: checkpoint,
+                frame,
+                ..
             } = first.receive().await.unwrap()
             else {
                 panic!("expected the baseline");
@@ -4051,13 +4144,13 @@ mod tests {
                 "an unchanged watch must not resend its baseline"
             );
             // It is still live and answers an explicit confirmation, unchanged or not.
-            next.send(&ClientMessage::Checkpoint {
+            next.send(&ClientMessage::Mark {
                 id: "new-id".into(),
-                checkpoint: 7,
+                mark: 7,
             })
             .await;
             let ServerMessage::Reading {
-                checkpoint: confirmed,
+                resume: confirmed,
                 frame,
                 ..
             } = next.receive().await.unwrap()
@@ -4192,9 +4285,9 @@ mod tests {
                 ServerMessage::Error { id: Some(id), code: ErrorCode::Conflict, .. } if id == "ps"
             ));
             client
-                .send(&ClientMessage::Checkpoint {
+                .send(&ClientMessage::Mark {
                     id: "ps".into(),
-                    checkpoint: 3,
+                    mark: 3,
                 })
                 .await;
             let ServerMessage::Reading { frame, .. } = client.receive().await.unwrap() else {
@@ -4220,9 +4313,9 @@ mod tests {
             ));
             // A cancelled subscription takes no more checkpoints.
             client
-                .send(&ClientMessage::Checkpoint {
+                .send(&ClientMessage::Mark {
                     id: "ps".into(),
-                    checkpoint: 5,
+                    mark: 5,
                 })
                 .await;
             assert!(matches!(
@@ -4560,9 +4653,9 @@ mod tests {
                 .unwrap();
             for id in ["a", "b"] {
                 client
-                    .send(&ClientMessage::Checkpoint {
+                    .send(&ClientMessage::Mark {
                         id: id.into(),
-                        checkpoint: 1,
+                        mark: 1,
                     })
                     .await;
             }
@@ -4590,9 +4683,9 @@ mod tests {
             assert_eq!(ids, ["a", "b"]);
             client.send(&ClientMessage::Cancel { id: "a".into() }).await;
             client
-                .send(&ClientMessage::Checkpoint {
+                .send(&ClientMessage::Mark {
                     id: "a".into(),
-                    checkpoint: 2,
+                    mark: 2,
                 })
                 .await;
             loop {
@@ -4610,9 +4703,9 @@ mod tests {
                 .save_steer(&work, &Author::User, "after cancellation")
                 .unwrap();
             client
-                .send(&ClientMessage::Checkpoint {
+                .send(&ClientMessage::Mark {
                     id: "b".into(),
-                    checkpoint: 2,
+                    mark: 2,
                 })
                 .await;
             loop {
@@ -4756,9 +4849,9 @@ mod tests {
                     }
                 }
             };
-            let line = serde_json::to_string(&ClientMessage::Checkpoint {
+            let line = serde_json::to_string(&ClientMessage::Mark {
                 id: id.clone(),
-                checkpoint: 42,
+                mark: 42,
             })
             .unwrap()
                 + "\n";
@@ -4832,15 +4925,15 @@ mod tests {
                 .await;
             pause.entered.await.unwrap();
             client
-                .send(&ClientMessage::Checkpoint {
+                .send(&ClientMessage::Mark {
                     id: "terminal".into(),
-                    checkpoint: 9,
+                    mark: 9,
                 })
                 .await;
             client
-                .send(&ClientMessage::Checkpoint {
+                .send(&ClientMessage::Mark {
                     id: "barrier".into(),
-                    checkpoint: 1,
+                    mark: 1,
                 })
                 .await;
             let barrier = client.receive().await.unwrap();
@@ -4861,9 +4954,9 @@ mod tests {
                 matches!(client.receive().await.unwrap(), ServerMessage::Ended { id } if id == "terminal")
             );
             client
-                .send(&ClientMessage::Checkpoint {
+                .send(&ClientMessage::Mark {
                     id: "terminal".into(),
-                    checkpoint: 10,
+                    mark: 10,
                 })
                 .await;
             assert!(
@@ -4971,6 +5064,53 @@ mod tests {
     }
 
     #[test]
+    fn machine_connections_execute_target_reads_here() {
+        use loopflow_execution::machine::wire::MACHINE_CLIENT;
+        use loopflow_model::durable::MachineId;
+        use loopflow_model::id::SteerId;
+
+        with_empty_home(async {
+            let _store = home_store();
+            let read = Read::SteerGet {
+                steer: SteerId::new(),
+                work: None,
+                machine: Some(MachineId::new()),
+            };
+            let request = ClientMessage::Request {
+                id: "steer".into(),
+                operation: Operation::Read(read.clone()),
+                select: None,
+                sender: None,
+                request_id: None,
+            };
+            let mut local = Client::connect();
+            local.hello(REVISION, REVISION).await;
+            local.send(&request).await;
+            assert!(matches!(
+                local.receive().await.unwrap(),
+                ServerMessage::Error {
+                    code: ErrorCode::Unavailable,
+                    ..
+                }
+            ));
+            local.disconnect().await;
+
+            let mut peer = Client::connect();
+            peer.hello_as(MACHINE_CLIENT, REVISION, REVISION).await;
+            peer.send(&request).await;
+            assert!(matches!(
+                peer.receive().await.unwrap(),
+                ServerMessage::Response {
+                    result: serde_json::Value::Null,
+                    ..
+                }
+            ));
+            assert!(subscribe(&mut peer, "watch", read).await["unavailable"].is_null());
+            peer.disconnect().await;
+        });
+    }
+
+    #[test]
     fn cancellation_during_setup_and_pull_preserves_sibling_and_reused_id() {
         for stage in ["setup", "pull"] {
             with_empty_home(async {
@@ -5012,9 +5152,9 @@ mod tests {
                     .send(&ClientMessage::Cancel { id: "slow".into() })
                     .await;
                 client
-                    .send(&ClientMessage::Checkpoint {
+                    .send(&ClientMessage::Mark {
                         id: "peer".into(),
-                        checkpoint: 7,
+                        mark: 7,
                     })
                     .await;
                 let ServerMessage::Reading { id, frame, .. } = client.receive().await.unwrap()
@@ -5038,9 +5178,9 @@ mod tests {
                 pause.release.send(()).unwrap();
                 pause.finished.await.unwrap();
                 client
-                    .send(&ClientMessage::Checkpoint {
+                    .send(&ClientMessage::Mark {
                         id: "peer".into(),
-                        checkpoint: 8,
+                        mark: 8,
                     })
                     .await;
                 let ServerMessage::Reading { id, frame, .. } = client.receive().await.unwrap()
@@ -5096,9 +5236,9 @@ mod tests {
                 .await;
             for client in [&mut first, &mut second] {
                 client
-                    .send(&ClientMessage::Checkpoint {
+                    .send(&ClientMessage::Mark {
                         id: "admission-barrier".into(),
-                        checkpoint: 0,
+                        mark: 0,
                     })
                     .await;
                 assert!(matches!(
@@ -5130,9 +5270,9 @@ mod tests {
             drop(first.writer);
             first.server.await.unwrap().unwrap();
             second
-                .send(&ClientMessage::Checkpoint {
+                .send(&ClientMessage::Mark {
                     id: "shared".into(),
-                    checkpoint: 3,
+                    mark: 3,
                 })
                 .await;
             let ServerMessage::Reading { frame, .. } = second.receive().await.unwrap() else {
@@ -5193,9 +5333,9 @@ mod tests {
                 })
                 .await;
             client
-                .send(&ClientMessage::Checkpoint {
+                .send(&ClientMessage::Mark {
                     id: "queued".into(),
-                    checkpoint: 1,
+                    mark: 1,
                 })
                 .await;
             assert!(matches!(
@@ -5336,9 +5476,9 @@ mod tests {
     /// The reading answering checkpoint `answers`.
     async fn confirmed(client: &mut Client, id: &str, answers: u64) -> serde_json::Value {
         client
-            .send(&ClientMessage::Checkpoint {
+            .send(&ClientMessage::Mark {
                 id: id.into(),
-                checkpoint: answers,
+                mark: answers,
             })
             .await;
         loop {

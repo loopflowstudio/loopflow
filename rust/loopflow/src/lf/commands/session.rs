@@ -211,6 +211,7 @@ fn read_session_steers(
         session: session.clone(),
         after,
         limit,
+        machine: None,
     }) {
         Ok(Some(page)) => return Ok(page),
         Ok(None) => {}

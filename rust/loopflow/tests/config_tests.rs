@@ -697,7 +697,7 @@ fn work_step2_single_writer_acceptance() {
     for (read, expected) in [
         (
             Read::UsageReport {
-                work_id: Some(measured_work_id),
+                work: Some(measured_work_id),
                 from: day.to_string(),
                 before: next_day.to_string(),
             },

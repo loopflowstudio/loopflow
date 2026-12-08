@@ -6966,7 +6966,7 @@ if read -r -t 60 answer < /dev/tty; then printf 'mini fresh received %s\n' "$ans
     let started = client
         .request(loopflow::server::wire::ServerOperation::SessionOpen {
             session: primary.clone(),
-            task: None,
+            work: None,
             machine: None,
             settings: None,
             request: "existing-primary".into(),
@@ -7119,8 +7119,9 @@ echo %local-tab
 
 #[test]
 fn session_continuity_reads_and_mutations_follow_the_task_to_its_machine() {
-    use loopflow::lf::commands::read::Read;
+    use loopflow::lf::commands::{read::Read, write::Write};
     use loopflow::server::wire::ServerOperation;
+    use loopflow_execution::engine::steer::SteerReceipt;
     use loopflow_execution::engine::{Error, ErrorCode};
     use loopflow_execution::machine::client::Connection;
     use loopflow_model::contract::{ContinuitySeat, DraftText, TranscriptItemKey};
@@ -7128,6 +7129,7 @@ fn session_continuity_reads_and_mutations_follow_the_task_to_its_machine() {
 
     let fixture = preview_machines();
     let (plan, task) = task_on_mini(&fixture);
+    let mini_id = plan.remote.saved_local_machine().unwrap().id;
     let session = LfSessionId::from("session_00000000000040008000000000000000");
     plan.remote.test_session(
         session.as_str(),
@@ -7157,14 +7159,32 @@ fn session_continuity_reads_and_mutations_follow_the_task_to_its_machine() {
     }
     let query = |task| Read::SessionContinuity {
         session: session.clone(),
-        task,
+        work: task,
+        machine: None,
     };
     let routed = || query(Some(task.to_string()));
     let local = mini.subscribe(query(None), None).unwrap();
     let followed = laptop.subscribe(routed(), None).unwrap();
+    let pinned_query = Read::SessionContinuity {
+        session: session.clone(),
+        work: None,
+        machine: Some(mini_id.clone()),
+    };
+    let pinned = laptop.subscribe(&pinned_query, None).unwrap();
     let reading =
         |client: &mut Connection, id: &str| client.reading(id).unwrap().unwrap()["body"].clone();
-    assert_eq!(reading(&mut laptop, &followed), reading(&mut mini, &local));
+    let initial = reading(&mut mini, &local);
+    assert_eq!(reading(&mut laptop, &followed), initial);
+    assert_eq!(reading(&mut laptop, &pinned), initial);
+    assert_eq!(laptop.query(&pinned_query).unwrap().result, initial);
+    let found = laptop
+        .query(ServerOperation::SessionGet {
+            session: session.clone(),
+            machine: Some(mini_id.clone()),
+        })
+        .unwrap()
+        .result;
+    assert_eq!(found["status"]["id"], session.as_str());
     assert_eq!(
         laptop
             .query(query(None))
@@ -7182,45 +7202,84 @@ fn session_continuity_reads_and_mutations_follow_the_task_to_its_machine() {
     let saved = laptop
         .request(ServerOperation::SessionDraftSet {
             session: session.clone(),
-            task: Some(task.to_string()),
+            work: None,
             seat: mac.clone(),
             text: DraftText("Keep this on the owning Machine".into()),
+            machine: Some(mini_id.clone()),
         })
         .unwrap()
         .result;
     assert_eq!(reading(&mut mini, &local), saved);
     assert_eq!(reading(&mut laptop, &followed), saved);
+    assert_eq!(reading(&mut laptop, &pinned), saved);
     assert_eq!(laptop.query(routed()).unwrap().result, saved);
 
     let handoff = laptop
         .request(ServerOperation::SessionReadingHandoff {
             session: session.clone(),
-            task: Some(task.to_string()),
+            work: Some(task.to_string()),
             seat: mac,
             last_read_key: TranscriptItemKey {
                 source_gen: "remote".into(),
                 record_locator: "line:1".into(),
                 part_ordinal: 0,
             },
+            machine: None,
         })
         .unwrap()
         .result;
     assert_eq!(reading(&mut mini, &local), handoff);
     assert_eq!(reading(&mut laptop, &followed), handoff);
+    assert_eq!(reading(&mut laptop, &pinned), handoff);
     let claimed = laptop
         .request(ServerOperation::SessionDraftClaim {
-            session,
-            task: Some(task.to_string()),
+            session: session.clone(),
+            work: Some(task.to_string()),
             seat: ContinuitySeat {
                 id: "phone".into(),
                 device: "iPhone".into(),
             },
+            machine: None,
         })
         .unwrap()
         .result;
     assert_eq!(claimed["text"], "Keep this on the owning Machine");
     assert_eq!(reading(&mut mini, &local), claimed["continuity"]);
     assert_eq!(reading(&mut laptop, &followed), claimed["continuity"]);
+    assert_eq!(reading(&mut laptop, &pinned), claimed["continuity"]);
+    let steer: SteerReceipt = serde_json::from_value(
+        laptop
+            .request(Write::SessionSteer {
+                directory: plan.local_path.clone(),
+                session: Some(session.to_string()),
+                wave: None,
+                work: Some(task.to_string()),
+                message: "Pin this steer to mini".into(),
+                delivery: loopflow_storage::steer::SteerDeliveryMode::AfterTurn,
+                machine: Some(mini_id.clone()),
+            })
+            .unwrap()
+            .result,
+    )
+    .unwrap();
+    let read_steer = Read::SteerGet {
+        steer: steer.steer_id.clone(),
+        work: None,
+        machine: Some(mini_id.clone()),
+    };
+    assert_eq!(
+        laptop.query(&read_steer).unwrap().result["body"],
+        "Pin this steer to mini"
+    );
+    laptop
+        .request(Write::SteerRetract {
+            directory: plan.local_path.clone(),
+            steer: steer.steer_id,
+            machine: Some(mini_id),
+        })
+        .unwrap();
+    assert!(laptop.query(&read_steer).unwrap().result["retracted_at"].is_number());
+
     fs::write(flags.join("down"), "").unwrap();
     drop(mini);
     drop(mini_server);
@@ -7232,6 +7291,12 @@ fn session_continuity_reads_and_mutations_follow_the_task_to_its_machine() {
             .contains("mini"),
         "{unavailable}"
     );
+    assert!(unavailable["body"].is_null(), "{unavailable}");
+    let unavailable = laptop.reading(&pinned).unwrap().unwrap();
+    assert!(unavailable["unavailable"]
+        .as_str()
+        .unwrap()
+        .contains("mini"));
     assert!(unavailable["body"].is_null(), "{unavailable}");
 }
 
@@ -7370,9 +7435,10 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
     let mut client = Connection::open_at(Path::new(&socket)).unwrap();
     let mut phone = PairedPhone::pair(&fixture, &mut client);
     let tail = Read::SessionTranscript {
-        id: id.into(),
-        task: Some(task.to_string()),
+        session: id.into(),
+        work: Some(task.to_string()),
         before: None,
+        machine: None,
     };
     let page = phone.request(Operation::Read(tail.clone()));
     assert_eq!(
@@ -7381,9 +7447,10 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
     );
     let before = page["conversation"]["window"]["older"].as_str().unwrap();
     let earlier = phone.request(Operation::Read(Read::SessionTranscript {
-        id: id.into(),
-        task: Some(task.to_string()),
+        session: id.into(),
+        work: Some(task.to_string()),
         before: Some(before.into()),
+        machine: None,
     }));
     assert_eq!(
         earlier["conversation"]["content"]["turns"][0]["items"][0]["content"]["body"]["text"],
@@ -7395,9 +7462,10 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
         .last()
         .unwrap()["content"]["body"];
     let chunk = phone.request(Operation::Read(Read::SessionTranscriptChunk {
-        id: id.into(),
-        task: Some(task.to_string()),
+        session: id.into(),
+        work: Some(task.to_string()),
         more: cut["more"].as_str().unwrap().into(),
+        machine: None,
     }));
     assert_eq!(chunk["text"], &long[cut["text"].as_str().unwrap().len()..]);
 
@@ -7422,9 +7490,10 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
         directory: plan.local_path.clone(),
         session: Some(id.into()),
         wave: None,
-        task,
+        work: task,
         message: message.into(),
         delivery: loopflow_storage::steer::SteerDeliveryMode::Immediate,
+        machine: None,
     };
     let mut steer_there = |message, request_id| {
         phone.request_frame(
@@ -7450,7 +7519,11 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
     assert_eq!(steers[0].steer.text, message);
     assert_eq!(steers[0].steer.author, Author::Named("Phone caller".into()));
 
-    let delivery = |steer: SteerId, task| Read::SteerGet { steer, task };
+    let delivery = |steer: SteerId, task| Read::SteerGet {
+        steer,
+        work: task,
+        machine: None,
+    };
     let delivery_there = || delivery(receipt.steer_id.clone(), Some(task.to_string()));
     // Use a separate connection for delivery so receipt updates don't depend on
     // the phone's transcript subscription or its request/reply traffic.
@@ -7508,9 +7581,10 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
         &mut phone,
         "missing",
         Read::SessionTranscript {
-            id: "missing".into(),
-            task: Some(task.to_string()),
+            session: "missing".into(),
+            work: Some(task.to_string()),
             before: None,
+            machine: None,
         },
     );
     assert_eq!(missing["code"], "not_found", "{missing}");
@@ -7564,18 +7638,20 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
     let local_text = "on laptop ".repeat(800);
     seed_session("local", &plan.local, local_thread, &local_text);
     let local = Read::SessionTranscript {
-        id: id.into(),
-        task: None,
+        session: id.into(),
+        work: None,
         before: None,
+        machine: None,
     };
     let local_page = client.request(local).unwrap().result;
     assert_eq!(local_page["conversation"]["agent_session_id"], local_thread);
     let cut = &local_page["conversation"]["content"]["turns"][0]["items"][0]["content"]["body"];
     let local_chunk = client
         .request(Read::SessionTranscriptChunk {
-            id: id.into(),
-            task: None,
+            session: id.into(),
+            work: None,
             more: cut["more"].as_str().unwrap().into(),
+            machine: None,
         })
         .unwrap()
         .result;
@@ -7897,7 +7973,7 @@ fn server_routed_task_workspace() {
         client
             .request(Read::CreationGet {
                 request_id: "reset-on-mini".into(),
-                task,
+                work: task,
             })
             .unwrap()
             .result
@@ -8189,7 +8265,7 @@ exit 1
     let _ended = EndRecorded(vec![remote.join("store")]);
     let resume = loopflow::server::wire::ServerOperation::SessionOpen {
         session: session.into(),
-        task: Some(task.to_string()),
+        work: Some(task.to_string()),
         machine: None,
         settings: Some("yolo: false\n".into()),
         request: "resume-on-mini".into(),
@@ -8207,7 +8283,7 @@ exit 1
     let attach = |task| loopflow::server::wire::ServerOperation::SessionAttach {
         session: session.into(),
         terminal_id: None,
-        task,
+        work: task,
         machine: None,
     };
     let unrouted = client
@@ -10168,7 +10244,7 @@ read -r answer < /dev/tty
             request: uuid::Uuid::new_v4().to_string(),
             rows: 24,
             cols: 80,
-            task: None,
+            work: None,
             machine: None,
             settings: None,
             placement: None,

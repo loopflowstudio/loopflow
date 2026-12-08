@@ -340,7 +340,7 @@ pub(crate) fn open_session(
                 request: request.map_or_else(|| uuid::Uuid::new_v4().to_string(), str::to_owned),
                 rows,
                 cols,
-                task: None,
+                work: None,
                 machine: None,
                 settings: crate::config::settings::invocation_yaml()?,
                 placement,

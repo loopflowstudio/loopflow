@@ -163,6 +163,9 @@ $ lf run answer step_00000000000000000000000000000009 --generation 1 continue --
 | `steer.retract` | Atomically retracts a steer before any Session claims it (accepts an optional `machine`). |
 | `work.open` | Sets `watching` (`true` or `false`) on the owning Machine and returns the updated `WorkExecution`. When the bit changes, the Machine advances its planning revision. |
 
+An explicit `machine` pins an operation to that Machine. With `machine: null`,
+operations that accept `work` can follow the Work to its owner.
+
 `machines.state` returns this Machine first, followed by registered peers in
 Machine ID order. Ended rentals and peers without a route are excluded. Each
 peer receives unfiltered `machine.state` (`status: null`); the local server

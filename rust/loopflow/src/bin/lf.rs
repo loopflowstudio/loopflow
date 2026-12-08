@@ -2811,7 +2811,7 @@ fn dispatch_here(
         use loopflow::lf::commands::rental::{self, Placement, PlacementOutcome};
 
         let launch = loopflow_execution::machine::wire::RentalLaunch {
-            graph: graph.clone(),
+            flow: graph.clone(),
             from: from.clone(),
             agent: cli.agent.clone(),
         };

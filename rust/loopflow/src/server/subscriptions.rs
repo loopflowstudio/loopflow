@@ -23,16 +23,23 @@ use loopflow_execution::read_stream::Subscription;
 use loopflow_model::contract::{
     MachineReading, MachineReadingValue, MachineState, WorkExecutionStatus,
 };
-use loopflow_model::durable::{Machine, RepositoryId};
+use loopflow_model::durable::{Machine, MachineId, RepositoryId};
 use loopflow_model::id::LfSessionId;
 use loopflow_storage::sqlite::StoreRevisions;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct Key {
-    peer: Option<RepositoryId>,
+    origin: SubscriptionOrigin,
     read: Vec<u8>,
     database: PathBuf,
     directory: PathBuf,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+pub(super) enum SubscriptionOrigin {
+    Local,
+    ResidentPeer,
+    Repository(RepositoryId),
 }
 
 #[derive(Debug, Default)]
@@ -119,7 +126,7 @@ impl Subscriptions {
         id: &str,
         query: Read,
         select: Option<Vec<String>>,
-        peer: Option<RepositoryId>,
+        origin: SubscriptionOrigin,
     ) -> Result<(Member, Delivery)> {
         // Reads are isolated from request attribution. The service's process
         // environment is fixed; paths and all wire arguments distinguish demand.
@@ -130,7 +137,7 @@ impl Subscriptions {
             }
             query => (query, select, None, None),
         };
-        let key = Key::new(&query, &select, peer)?;
+        let key = Key::new(&query, &select, origin)?;
         let mut entries = lock(&self.demands);
         let demand = entries
             .entry(key.clone())
@@ -140,7 +147,7 @@ impl Subscriptions {
                 let cancelled = Arc::new(AtomicBool::new(false));
                 let (latest, receiver) = watch::channel(Latest::default());
                 let (events, _) = broadcast::channel(16);
-                let revisions = (key.peer.is_none()
+                let revisions = (key.origin == SubscriptionOrigin::Local
                     && (query.follows_task() || matches!(query, Read::MachinesState { .. })))
                 .then(|| self.revisions(&key.database));
                 let task = tokio::spawn(
@@ -202,7 +209,11 @@ impl Subscriptions {
 
     /// Last peer bodies in the full reading held for active subscribers.
     pub(super) fn held_machines(&self) -> HashMap<String, MachineState> {
-        let Ok(key) = Key::new(&Read::MachinesState { status: None }, &None, None) else {
+        let Ok(key) = Key::new(
+            &Read::MachinesState { status: None },
+            &None,
+            SubscriptionOrigin::Local,
+        ) else {
             return HashMap::new();
         };
         let reading = lock(&self.demands)
@@ -251,9 +262,9 @@ impl Subscriptions {
 }
 
 impl Key {
-    fn new(read: &Read, select: &Option<Vec<String>>, peer: Option<RepositoryId>) -> Result<Self> {
+    fn new(read: &Read, select: &Option<Vec<String>>, origin: SubscriptionOrigin) -> Result<Self> {
         Ok(Self {
-            peer,
+            origin,
             read: serde_json::to_vec(&(read, select))?,
             database: loopflow_execution::store::database_path_from_env()?,
             directory: std::env::current_dir()?,
@@ -406,7 +417,7 @@ impl Delivery {
                             .deliver(
                                 ServerMessage::Reading {
                                     id: id.into(),
-                                    checkpoint,
+                                    resume: checkpoint,
                                     frame,
                                 },
                                 reservation,
@@ -518,16 +529,21 @@ struct Producer {
 impl Producer {
     async fn run(
         self,
-        query: Read,
+        mut query: Read,
         select: Option<Vec<String>>,
         revisions: Option<Arc<watch::Receiver<Option<StoreRevisions>>>>,
     ) {
-        let result = match revisions {
-            Some(revisions) if matches!(query, Read::MachinesState { .. }) => {
+        let machine = match self.key.origin {
+            SubscriptionOrigin::Local => query.take_machine(),
+            _ => None,
+        };
+        let result = match (machine, revisions) {
+            (Some(machine), _) => self.on_machine(machine, query, select).await,
+            (None, Some(revisions)) if matches!(query, Read::MachinesState { .. }) => {
                 self.machines(revisions.as_ref().clone()).await
             }
-            Some(revisions) => self.follow(query, select, revisions.as_ref().clone()).await,
-            None => self.here(query, select).await,
+            (None, Some(revisions)) => self.follow(query, select, revisions.as_ref().clone()).await,
+            (None, None) => self.here(query, select).await,
         };
         if let Some(registry) = self.registry.upgrade() {
             registry.retire(&self.key, &self.cancelled);
@@ -633,7 +649,7 @@ impl Producer {
     }
 
     async fn place(&self, query: Read) -> Result<Option<Read>> {
-        let Some(repository) = &self.key.peer else {
+        let SubscriptionOrigin::Repository(repository) = &self.key.origin else {
             return Ok(Some(query));
         };
         let repository = repository.clone();
@@ -701,7 +717,7 @@ impl Producer {
                                 anyhow::Ok((placed, machine, sender, route))
                             })
                             .await??;
-                        self.peer(&machine, sender, placed, select.clone(), &route)
+                        self.peer(&machine, placed, select.clone(), Some((sender, &route)))
                             .await
                             .map_err(|error| client::unavailable_on(&machine, error))
                     }
@@ -737,6 +753,36 @@ impl Producer {
         }
     }
 
+    async fn on_machine(
+        &self,
+        id: MachineId,
+        query: Read,
+        select: Option<Vec<String>>,
+    ) -> Result<()> {
+        loop {
+            let generation = lock(&self.requested).generation;
+            let id = id.clone();
+            let peer = tokio::task::spawn_blocking(move || {
+                crate::lf::commands::work_route::explicit_peer(&id)
+            })
+            .await??;
+            let Some(peer) = peer else {
+                return self.here(query, select).await;
+            };
+            match self.peer(&peer, query.clone(), select.clone(), None).await {
+                Err(failure)
+                    if Error::refused(&failure, ErrorCode::Unavailable).code
+                        == ErrorCode::Unavailable =>
+                {
+                    self.peer_unavailable(client::unavailable_on(&peer, failure), generation)
+                        .await?;
+                    tokio::time::sleep(super::machines::RECONNECT).await;
+                }
+                other => return other,
+            }
+        }
+    }
+
     async fn peer_unavailable(&self, failure: anyhow::Error, generation: u64) -> Result<()> {
         let frame = own_frame(Some(failure.to_string()), None)?;
         let room = Materializing::reserve().await?;
@@ -755,16 +801,18 @@ impl Producer {
     async fn peer(
         &self,
         machine: &Machine,
-        sender: Sender,
         query: Read,
         select: Option<Vec<String>>,
-        route: &loopflow_execution::durable::TaskExecutionRoute,
+        placement: Option<(Sender, &loopflow_execution::durable::TaskExecutionRoute)>,
     ) -> Result<()> {
         let mut generation = lock(&self.requested).generation;
         let mut asked = generation;
         let placed = query.clone();
-        let mut peer =
-            super::peers::PeerSubscription::open(machine, Some(sender), query, select).await?;
+        let (sender, route) = match placement {
+            Some((sender, route)) => (Some(sender), Some(route)),
+            None => (None, None),
+        };
+        let mut peer = super::peers::PeerSubscription::open(machine, sender, query, select).await?;
         self.latest.send_modify(|latest| latest.ready = true);
         loop {
             let requested = lock(&self.requested).generation;
@@ -796,7 +844,7 @@ impl Producer {
                     if let Some(answer) = frame["answers"].as_u64() {
                         generation = answer;
                     }
-                    if let Some(body) = frame.get_mut("body") {
+                    if let (Some(body), Some(route)) = (frame.get_mut("body"), route) {
                         placed.localize_peer_reading(body, machine, route)?;
                     }
                     self.publish(Some(frame), Vec::new(), generation, room)?;
@@ -1111,7 +1159,7 @@ mod tests {
     use tokio::sync::mpsc;
     use tokio::task::JoinHandle;
 
-    use super::{Delivery, Member, Subscriptions};
+    use super::{Delivery, Member, SubscriptionOrigin, Subscriptions};
     use crate::lf::commands::read::Read;
     use crate::server::outbox::Outbox;
     use crate::server::service::subscription_measurement::pause;
@@ -1150,7 +1198,9 @@ mod tests {
             read: Read,
             select: Option<Vec<String>>,
         ) -> Self {
-            let (member, delivery) = registry.join(id, read, select, None).unwrap();
+            let (member, delivery) = registry
+                .join(id, read, select, SubscriptionOrigin::Local)
+                .unwrap();
             Self::from_join(member, delivery, id)
         }
         fn from_join(member: Member, delivery: Delivery, id: &str) -> Self {

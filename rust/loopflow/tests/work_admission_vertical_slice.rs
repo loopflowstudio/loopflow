@@ -23,6 +23,7 @@ fn json_cli(repo: &Path, home: &Path, args: &[&str]) -> Value {
     serde_json::from_str(&read(repo, home, args, None)).unwrap()
 }
 
+#[track_caller]
 fn wait_for<T>(mut read: impl FnMut() -> Option<T>) -> T {
     let deadline = Instant::now() + Duration::from_secs(15);
     loop {
@@ -342,15 +343,34 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
         serde_json::from_str::<Value>(&welcome).unwrap()["type"],
         "welcome"
     );
-    writeln!(
-        peer.get_mut(),
-        "{}",
-        json!({
-            "type":"request","id":"lost","select":null,"sender":null,
-            "request_id":"different-envelope-id","operation":original
-        })
-    )
-    .unwrap();
+    // The envelope cannot supply a second durable identity, even when it
+    // matches the operation. The same connection can submit the valid request.
+    let mut message = json!({
+        "type":"request","id":"admit","select":null,"sender":null,
+        "request_id":"req-1","operation":original
+    });
+    writeln!(peer.get_mut(), "{message}").unwrap();
+    let mut refusal = String::new();
+    peer.read_line(&mut refusal).unwrap();
+    let refusal: Value = serde_json::from_str(&refusal).unwrap();
+    assert_eq!(refusal["id"], "admit");
+    assert_eq!(refusal["code"], "invalid");
+    assert!(refusal["message"]
+        .as_str()
+        .unwrap()
+        .contains("null envelope request_id"));
+    let admissions: i64 = db
+        .query_row(
+            "SELECT count(*) FROM creation_receipts WHERE kind='run.admit'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(admissions, 0);
+    assert_eq!(count("runs"), 0);
+    assert_eq!(count_workspaces(), 0);
+    message["request_id"] = Value::Null;
+    writeln!(peer.get_mut(), "{message}").unwrap();
     // Wait for the commit without reading the reply (or any later frame).
     let (workspace_id, run_id, carrier): (String, String, i32) = wait_for(|| {
         db.query_row("SELECT json_extract(r.result,'$.workspace_id'),json_extract(r.result,'$.run_id'),g.run_pid
@@ -403,13 +423,13 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
         .unwrap();
     assert_eq!(legacy, (0, 0, 0));
 
-    // A new server and a different envelope ID still find the same admission.
+    // A new server still finds the same admission via the operation's ID.
     drop(server);
     let _server = Server::start(path, &home);
     let mut peer = Connection::open().unwrap();
     let answer = |peer: &mut Connection| -> RunAdmitResult {
         serde_json::from_value(
-            peer.request_with_id(Operation::Write(original.clone()), "different-envelope-id")
+            peer.request(Operation::Write(original.clone()))
                 .unwrap()
                 .result,
         )
@@ -423,7 +443,7 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
     let receipt = peer
         .request(Operation::Read(Read::CreationGet {
             request_id: "req-1".into(),
-            task: None,
+            work: None,
         }))
         .unwrap()
         .result;
@@ -433,11 +453,7 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
         json!({"workspace_id":workspace_id,"run_id":run_id})
     );
     let remembered: i64 = db
-        .query_row(
-            "SELECT count(*) FROM command_answers WHERE request_id='different-envelope-id'",
-            [],
-            |r| r.get(0),
-        )
+        .query_row("SELECT count(*) FROM command_answers", [], |r| r.get(0))
         .unwrap();
     assert_eq!(remembered, 0);
 
@@ -490,6 +506,56 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
     assert_eq!(advanced.run_id, served.run_id);
     assert!(advanced.sentence.contains("second"));
 
+    let step: String = db
+        .query_row(
+            "SELECT id FROM run_steps WHERE run_id=?1 AND ended_at IS NULL",
+            [&run_id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    read(
+        path,
+        &home,
+        &[
+            "run",
+            "answer",
+            &step,
+            "--generation",
+            "1",
+            "continue",
+            "--work",
+            work,
+        ],
+        None,
+    );
+    wait_for(|| {
+        db.query_row(
+            "SELECT ended_at IS NOT NULL FROM runs WHERE run_id=?1",
+            [&run_id],
+            |r| r.get::<_, bool>(0),
+        )
+        .unwrap()
+        .then_some(())
+    });
+    let next: RunAdmitResult = serde_json::from_value(
+        peer.request(Operation::Write(change(
+            path,
+            work,
+            "replacement",
+            Some("review"),
+        )))
+        .unwrap()
+        .result,
+    )
+    .unwrap();
+    assert_ne!(next.run_id, advanced.run_id);
+    assert_eq!(next.workspace.id, advanced.workspace.id);
+    let replaced = answer(&mut peer);
+    assert_eq!(replaced.run_id, advanced.run_id);
+    assert_eq!(replaced.state, RunState::Ended);
+    assert!(replaced.sentence.contains("replaced"));
+    assert!(replaced.workspace.ended_at.is_none());
+
     let existing = json_cli(
         path,
         &home,
@@ -531,6 +597,26 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
     assert_eq!(settled.workspace, served.workspace);
     assert_eq!(settled.run_id, served.run_id);
     assert_eq!(settled.state, RunState::Waiting);
+    // Record Workspace retirement independently of its Run, then replay the
+    // receipt over the socket. Retirement itself is tested in storage.
+    db.execute("UPDATE workspaces SET ended_at=42 WHERE id=?1", [&reserved])
+        .unwrap();
+    let retired: RunAdmitResult = serde_json::from_value(
+        peer.request(Operation::Write(change(
+            path,
+            existing,
+            "req-2",
+            Some("review"),
+        )))
+        .unwrap()
+        .result,
+    )
+    .unwrap();
+    assert_eq!(retired.run_id, settled.run_id);
+    assert_eq!(retired.workspace.id, settled.workspace.id);
+    assert!(retired.workspace.ended_at.is_some());
+    assert_eq!(retired.state, RunState::Ended);
+    assert!(retired.sentence.contains("retired"));
 }
 
 #[test]

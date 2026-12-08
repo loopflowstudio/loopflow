@@ -85,12 +85,9 @@ pub fn status_at(path: &Path) -> Result<Status> {
             status.revision = Some(answer.revision);
             status.clients = answer.clients;
             status.executable_sha256 = Some(answer.executable_sha256);
-            (answer.min_revision > REVISION || answer.revision < MIN_REVISION).then(|| {
-                format!(
-                    "Loopflow server speaks protocol revisions {}–{}; this build speaks {MIN_REVISION}–{REVISION}; update the selected installation",
-                    answer.min_revision, answer.revision
-                )
-            })
+            super::wire::compatible_revision(answer.revision, answer.min_revision)
+                .is_none()
+                .then(|| incompatible_server(answer.revision, answer.min_revision).message)
         }
         Ok(Some(ServerMessage::Error { code, message, .. })) => Some(format!("{code}: {message}")),
         Ok(Some(_)) => Some("Server did not answer the readiness request".into()),
@@ -98,6 +95,25 @@ pub fn status_at(path: &Path) -> Result<Status> {
     };
     status.ready = status.error.is_none();
     Ok(status)
+}
+
+fn incompatible_server(revision: u32, min_revision: u32) -> Error {
+    Error::new(
+        ErrorCode::Incompatible,
+        format!(
+            "Loopflow server speaks protocol revisions {min_revision}–{revision}; this build speaks {MIN_REVISION}–{REVISION}; update the selected installation"
+        ),
+    )
+}
+
+/// Check a server's advertised range and the revision it selected.
+pub fn require_compatible(welcome: &Welcome) -> Result<()> {
+    if super::wire::compatible_revision(welcome.server_revision, welcome.min_revision)
+        != Some(welcome.revision)
+    {
+        return Err(incompatible_server(welcome.server_revision, welcome.min_revision).into());
+    }
+    Ok(())
 }
 
 pub fn service_is_stopped(error: &anyhow::Error) -> bool {
@@ -222,7 +238,7 @@ impl Connection {
         let answer = self.query(ServerOperation::SessionAttach {
             session: session.clone(),
             terminal_id,
-            task: task.map(str::to_owned),
+            work: task.map(str::to_owned),
             machine: machine.cloned(),
         })?;
         serde_json::from_value(answer.result)
@@ -292,13 +308,16 @@ impl Connection {
             Carrier::Socket(_) => stalled(error, "welcome the connection", within),
         })?;
         match answer.map(accepted).transpose()? {
-            Some(ServerMessage::Welcome(welcome)) => Ok(Self {
-                socket,
-                welcome,
-                pending: VecDeque::new(),
-                carrier,
-                sender: None,
-            }),
+            Some(ServerMessage::Welcome(welcome)) => {
+                require_compatible(&welcome)?;
+                Ok(Self {
+                    socket,
+                    welcome,
+                    pending: VecDeque::new(),
+                    carrier,
+                    sender: None,
+                })
+            }
             Some(other) => anyhow::bail!("Server did not welcome the connection: {other:?}"),
             None => Err(socket.ended(OLDER_PROTOCOL, ErrorCode::Unavailable)),
         }
@@ -714,9 +733,9 @@ impl Connection {
 
     /// Ask subscription `id` for a reading whose `answers` is `checkpoint`.
     pub fn checkpoint(&mut self, id: &str, checkpoint: u64) -> Result<()> {
-        self.socket.send(&ClientMessage::Checkpoint {
+        self.socket.send(&ClientMessage::Mark {
             id: id.into(),
-            checkpoint,
+            mark: checkpoint,
         })
     }
 
@@ -1188,6 +1207,23 @@ mod tests {
         assert!(super::timed_out(&silent.into()));
         drop(writer);
         assert_eq!(super::read_pipe(&mut reader, None, &mut buffer).unwrap(), 0);
+    }
+
+    #[test]
+    fn a_live_tail_build_cannot_negotiate_the_revision_24_wire_cut() {
+        let ServerMessage::Welcome(mut welcome) =
+            serde_json::from_str(include_str!("../../tests/fixtures/dto/server/welcome.json"))
+                .unwrap()
+        else {
+            panic!("expected welcome");
+        };
+        super::require_compatible(&welcome).unwrap();
+        welcome.min_revision = 23;
+        let error = super::require_compatible(&welcome).unwrap_err();
+        assert_eq!(
+            error.downcast_ref::<super::Error>().unwrap().code,
+            super::ErrorCode::Incompatible,
+        );
     }
 
     /// A server that accepts one connection and answers nothing until the

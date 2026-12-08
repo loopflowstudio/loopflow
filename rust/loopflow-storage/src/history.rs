@@ -260,7 +260,14 @@ const BUSY: Duration = Duration::from_millis(50);
 pub struct HistoryFile {
     store: Option<PathBuf>,
     state: Mutex<WriterState>,
+    /// What `history.db` looked like when usage rollups last matched it.
+    rolled_up: Mutex<Option<FileStamp>>,
 }
+
+/// Modification time and length of `history.db` and its WAL: any writer, in
+/// any process, moves one of them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct FileStamp([Option<(std::time::SystemTime, u64)>; 2]);
 
 #[derive(Debug, Default)]
 struct WriterState {
@@ -269,6 +276,31 @@ struct WriterState {
 }
 
 impl HistoryFile {
+    /// The stamp of `history.db` now, or `None` for a store without a file.
+    pub(crate) fn stamp(&self) -> Option<FileStamp> {
+        let store = self.store.as_deref()?;
+        let history = history_path(store);
+        let wal = history.with_extension("db-wal");
+        let read = |path: &Path| {
+            let meta = std::fs::metadata(path).ok()?;
+            Some((meta.modified().ok()?, meta.len()))
+        };
+        Some(FileStamp([read(&history), read(&wal)]))
+    }
+
+    /// Whether usage rollups already matched `stamp`.
+    pub(crate) fn rolled_up_at(&self, stamp: &FileStamp) -> bool {
+        self.rolled_up
+            .lock()
+            .expect("rollup stamp poisoned")
+            .as_ref()
+            == Some(stamp)
+    }
+
+    pub(crate) fn mark_rolled_up(&self, stamp: Option<FileStamp>) {
+        *self.rolled_up.lock().expect("rollup stamp poisoned") = stamp;
+    }
+
     /// This process's writer of the history beside the store at `store`, or a
     /// writer of none for a store without a file.
     pub(crate) fn beside(store: Option<&Path>) -> Arc<Self> {
@@ -277,6 +309,7 @@ impl HistoryFile {
             Arc::new(Self {
                 store: store.map(Path::to_path_buf),
                 state: Mutex::default(),
+                rolled_up: Mutex::default(),
             })
         };
         let Some(store) = store else {

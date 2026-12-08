@@ -183,7 +183,7 @@ def _start_held_terminals(
     conn = sqlite3.connect(db_path, timeout=15.0)
     try:
         task_ids = [
-            row[0] for row in conn.execute("SELECT task_id FROM task_checkouts ORDER BY task_id")
+            row[0] for row in conn.execute("SELECT work_id FROM workspaces WHERE ended_at IS NULL AND work_id IS NOT NULL ORDER BY work_id")
         ]
         for i in range(HELD_TERMINAL_COUNT):
             result = peer.request(
@@ -328,8 +328,9 @@ def _seed_fixture(binary: Path, home: Path, env: dict[str, str]) -> tuple[Path, 
         now = int(time.time())
         for idx, (task_id, repo) in enumerate(created_tasks):
             conn.execute(
-                "INSERT OR IGNORE INTO task_checkouts (task_id, worktree, branch) VALUES (?, ?, ?)",
-                (task_id, str(repo), f"bench-{idx}"),
+                "INSERT OR IGNORE INTO workspaces (work_id, repo_id, path, branch) "
+                "SELECT id, repository_id, ?, ? FROM tasks WHERE id = ?",
+                (str(repo), f"bench-{idx}", task_id),
             )
         for i in range(64):
             repo_path = str(repos[i % len(repos)])

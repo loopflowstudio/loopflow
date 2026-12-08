@@ -53,8 +53,6 @@ pub struct HeldTaskConversation {
 
 const HELD_TASK_JOINS: &str = "
     JOIN task_primary_sessions tp ON tp.session_id=s.id
-    LEFT JOIN work_local l ON l.work_id=tp.task_id
-    LEFT JOIN task_auto auto_mark ON auto_mark.task_id=tp.task_id AND auto_mark.state='on'
     LEFT JOIN session_activity act ON act.session_id=s.id
         AND act.agent_process_id=s.agent_process_id
         AND act.attachment_token=s.attachment_token";
@@ -64,17 +62,20 @@ const HELD_TASK: &str = "s.agent_process_id IS NOT NULL AND s.agent_ended_at IS 
     AND s.attached_os_started_at IS NOT NULL AND s.agent_started_at IS NOT NULL";
 const YIELDED: &str = "act.yielded=1 AND act.open_tools=0";
 
-/// SQL: Session row `s` is the primary conversation of an unfinished Task `t`
-/// checked out here that is neither on auto nor conducted by a watched ancestor.
-pub(super) fn task_conversation_here_sql(s: &str, t: &str) -> String {
+pub(super) fn task_checked_out_here_sql(work: &str) -> String {
+    format!("EXISTS(SELECT 1 FROM workspaces pc WHERE pc.work_id={work} AND pc.ended_at IS NULL)")
+}
+
+/// SQL: Session row `s` is the local primary conversation of an unfinished,
+/// watched manual Task `t`. Recovery also requires the Task's checkout here.
+pub(super) fn attended_task_conversation_sql(s: &str, t: &str) -> String {
     format!(
-        "({open} AND EXISTS(SELECT 1 FROM workspaces pc WHERE pc.work_id={t}.id AND pc.ended_at IS NULL)
+        "({open} AND {attended}
           AND EXISTS(SELECT 1 FROM task_primary_sessions tp WHERE tp.session_id={s}.id AND tp.task_id={t}.id)
           AND {s}.completed_at IS NULL AND {s}.interactive=1
-          AND {s}.moved_to_machine_id IS NULL AND NOT {auto} AND {conductor} IS NULL)",
+          AND {s}.moved_to_machine_id IS NULL)",
         open = super::durable::task_open_sql(t),
-        auto = super::work_local::work_auto_sql(&format!("{t}.id")),
-        conductor = super::runs::checkpoint_session_sql(&format!("{t}.id")),
+        attended = super::work_local::work_attended_sql(&format!("{t}.id")),
     )
 }
 
@@ -87,7 +88,10 @@ impl SqliteStore {
                 s.attached_pid,s.attached_os_started_at,s.agent_started_at,
                 l.open_at IS NOT NULL,auto_mark.set_at,COALESCE({YIELDED},0)
              FROM agent_sessions s INDEXED BY agent_sessions_unended_agent
-             {HELD_TASK_JOINS} WHERE {HELD_TASK}"
+             {HELD_TASK_JOINS}
+             LEFT JOIN work_local l ON l.work_id=tp.task_id
+             LEFT JOIN task_auto auto_mark ON auto_mark.task_id=tp.task_id AND auto_mark.state='on'
+             WHERE {HELD_TASK}"
         ))?;
         let rows = query.query_map([], |row| {
             Ok(HeldTaskConversation {
@@ -115,8 +119,9 @@ impl SqliteStore {
                     WHERE s.id=?1 AND s.agent_process_id=?2 AND s.held_terminal_id=?3
                     AND s.attached_pid=?4 AND s.attached_os_started_at=?5 AND tp.task_id=?6
                     AND {HELD_TASK} AND {YIELDED}
-                    AND (l.open_at IS NULL OR auto_mark.state='on')
+                    AND NOT {attended}
                     AND NOT EXISTS({waking}))",
+                attended = super::work_local::work_attended_sql("tp.task_id"),
                 waking = super::steers::waking(false)
             ),
             params![
@@ -141,9 +146,10 @@ impl SqliteStore {
              FROM task_primary_sessions tp
              JOIN tasks t ON t.id=tp.task_id
              JOIN agent_sessions s ON s.id=tp.session_id
-             WHERE {here} AND s.agent_process_id IS NOT NULL
+             WHERE {here} AND {attended} AND s.agent_process_id IS NOT NULL
              ORDER BY t.updated_at DESC,t.id",
-            here = task_conversation_here_sql("s", "t"),
+            here = task_checked_out_here_sql("t.id"),
+            attended = attended_task_conversation_sql("s", "t"),
         ))?;
         let rows = statement.query_map([], |row| {
             Ok(TaskConversation {
@@ -236,10 +242,15 @@ mod tests {
         let can_retire = || store.can_retire_held_task(&observed).unwrap();
         assert!(observed.open && observed.idle);
         assert!(!can_retire(), "an open manual Work keeps its conversation");
-        exec("UPDATE work_local SET open_at=NULL;");
+        exec(&format!(
+            "UPDATE work_local SET open_at=NULL;
+             INSERT INTO steers(id,task_id,source,revision,author,text,created_at,delivery_mode)
+             VALUES('work-direction','{task}','work-direction','1','{{\"kind\":\"person\"}}',
+                    'Next Run only',13,'immediate');"
+        ));
         let traced = statements(&store, || {
             assert_eq!(store.held_task_conversations().unwrap().len(), 1);
-            assert!(can_retire());
+            assert!(can_retire(), "a Work steer cannot keep a closed Task awake");
         });
         let scans = growing_scans(&store, &traced);
         assert!(scans.is_empty(), "{}", scans.join("\n"));
@@ -312,31 +323,40 @@ mod tests {
                 &crate::session_record::new_artifact_key(),
             )
             .id;
-        let summary_predicate = format!(
-            "SELECT {here}
-             FROM agent_sessions a LEFT JOIN tasks t ON t.id=a.task_id WHERE a.id=?1",
-            here = super::task_conversation_here_sql("a", "t"),
-        );
-        let summary_checked_out_here = |id: &str| -> bool {
+        let summary = |id: &str| {
+            let now = 1_800_000_000;
+            let inputs = store.session_projection_inputs(now, Some(id)).unwrap();
+            let projection = super::super::sessions::SessionProjection {
+                now,
+                live_agents: "[]".into(),
+                evidence: Default::default(),
+                holders: Default::default(),
+                graph_results: Default::default(),
+            };
             store
-                .conn
-                .lock()
+                .projected_session_summary(id, &inputs, &projection)
                 .unwrap()
-                .query_row(&summary_predicate, [id], |row| row.get(0))
+                .unwrap()
                 .unwrap()
         };
-
-        let listed = store.task_conversations_here().unwrap();
-        assert_eq!(listed.len(), 1);
-        assert_eq!(listed[0].session, session);
-        assert_eq!(listed[0].task, task);
-        assert_eq!(listed[0].agent, agent);
-        assert!(summary_checked_out_here(session.as_str()));
-        assert!(!summary_checked_out_here(unbound.as_str()));
+        let is_recoverable = |expected| {
+            let listed = store.task_conversations_here().unwrap();
+            assert_eq!(listed.len(), usize::from(expected));
+            if let Some(conversation) = listed.first() {
+                assert_eq!(conversation.session, session);
+                assert_eq!(conversation.task, task);
+                assert_eq!(conversation.agent, agent);
+            }
+            let summary = summary(session.as_str());
+            assert!(summary.task_checked_out_here);
+            assert_eq!(summary.attended_task_conversation, expected);
+        };
+        is_recoverable(false);
+        assert!(!summary(unbound.as_str()).task_checked_out_here);
 
         // Single-Session summary query plans by index on growing tables.
         let traced = statements(&store, || {
-            assert!(summary_checked_out_here(session.as_str()));
+            assert!(summary(session.as_str()).task_checked_out_here);
         });
         let scans = growing_scans(&store, &traced);
         assert!(scans.is_empty(), "{}", scans.join("\n"));
@@ -352,13 +372,6 @@ mod tests {
              INSERT INTO task_primary_sessions(task_id,session_id) VALUES('parent','{parent}');
              INSERT INTO work_local(work_id,open_at) VALUES('parent',1);"
         ));
-        let is_recoverable = |expected| {
-            assert_eq!(
-                store.task_conversations_here().unwrap().len(),
-                usize::from(expected)
-            );
-            assert_eq!(summary_checked_out_here(session.as_str()), expected);
-        };
         is_recoverable(false);
         exec(&format!(
             "INSERT INTO work_local(work_id,open_at) VALUES('{task}',1);"
@@ -383,6 +396,6 @@ mod tests {
             )
             .unwrap();
         assert!(store.task_conversations_here().unwrap().is_empty());
-        assert!(!summary_checked_out_here(session.as_str()));
+        assert!(!summary(session.as_str()).task_checked_out_here);
     }
 }

@@ -491,28 +491,32 @@ const SUMMARY_SELECT: &str = concat!(
     session_step!("node"),
     " AS node,",
     session_step!("iterations"),
-    " AS iterations,s.current_capture
+    " AS iterations,s.current_capture,
+    s.primary_scope,s.agent_process_id,s.agent_ended_at,s.attachment_token,
+    s.attached_lf_process_id,s.attached_terminal_id,s.provider_thread,s.held_terminal_id,
+    s.agent_exit_code,s.starts_since_turn,s.last_started_at,s.start_failure,s.agent_pid,
+    s.routed_agent,s.fallback_reason,s.moved_to_machine_id
     FROM agent_sessions s LEFT JOIN session_inputs c ON c.seq=s.current_capture"
 );
 
 fn summary_query(page: &str, by_id: bool, now_param: &str) -> String {
     let available = available_sql("a", now_param);
-    let order = if by_id { "s.id" } else { "s.title,s.id" };
+    let order = if by_id { "a.id" } else { "a.title,a.id" };
     // A Graph is the Graph process above the step that captured the current input.
     format!("WITH page AS MATERIALIZED ({page})
-        SELECT s.id,s.artifact_key,s.title,s.title_source,s.completed_at,s.interactive,s.task_id,s.wave_id,s.graph_lf_process_id,s.cwd,s.skill,s.provider,s.model,s.node,s.iterations,s.current_capture,g.lf_process_id,g.graph,g.started_at,g.ended_at,COALESCE(gs.started_at,g.started_at),
+        SELECT a.id,a.artifact_key,a.title,a.title_source,a.completed_at,a.interactive,a.task_id,a.wave_id,a.graph_lf_process_id,a.cwd,a.skill,a.provider,a.model,a.node,a.iterations,a.current_capture,g.lf_process_id,g.graph,g.started_at,g.ended_at,COALESCE(gs.started_at,g.started_at),
         (gs.seq=(SELECT MAX(later.seq) FROM run_steps later WHERE later.graph_lf_process_id=gs.graph_lf_process_id)),
         w.slug,
         COALESCE(captured.independent=1,0),
         {scope},
         {available},
         COALESCE(({task_state}) IN ('done','abandoned'),0),
-        (SELECT act.program_status FROM session_activity act WHERE act.session_id=s.id AND act.agent_process_id IS a.agent_process_id),a.agent_process_id,CASE WHEN a.attached_lf_process_id IS NOT NULL THEN a.attached_terminal_id END,
-        (SELECT act.preview FROM session_activity act WHERE act.session_id=s.id AND act.agent_process_id IS a.agent_process_id
+        (SELECT act.program_status FROM session_activity act WHERE act.session_id=a.id AND act.agent_process_id IS a.agent_process_id),a.agent_process_id,CASE WHEN a.attached_lf_process_id IS NOT NULL THEN a.attached_terminal_id END,
+        (SELECT act.preview FROM session_activity act WHERE act.session_id=a.id AND act.agent_process_id IS a.agent_process_id
          AND json_extract(act.preview,'$.provider_thread')=a.provider_thread
          AND act.attachment_token=a.attachment_token AND a.attached_lf_process_id IS NOT NULL AND a.completed_at IS NULL),
         COALESCE((SELECT t.viewed IS NOT 1 FROM held_terminals t WHERE t.id=a.held_terminal_id AND t.ended_at IS NULL),0),
-        (SELECT pin.account_id FROM provider_session_accounts pin WHERE pin.provider=s.provider AND pin.provider_session_id=a.provider_thread),
+        (SELECT pin.account_id FROM provider_session_accounts pin WHERE pin.provider=a.provider AND pin.provider_session_id=a.provider_thread),
         COALESCE(captured.provider_thread IS NOT NULL,0),
         EXISTS(SELECT 1 FROM held_terminals t WHERE t.id=a.held_terminal_id AND t.ended_at IS NULL),
         g.pid,g.os_started_at,g.exit_code,g.error,a.agent_ended_at IS NOT NULL,
@@ -521,17 +525,19 @@ fn summary_query(page: &str, by_id: bool, now_param: &str) -> String {
         {here},
         a.agent_pid IS NULL AND a.agent_ended_at IS NULL
          AND EXISTS(SELECT 1 FROM held_terminals t WHERE t.id=a.held_terminal_id AND t.ended_at IS NULL),
-        ({WAITING_AT_BREAKPOINT}),g.continued_by,a.routed_agent,a.fallback_reason
-        FROM page s JOIN agent_sessions a ON a.id=s.id
-        LEFT JOIN session_inputs captured ON captured.seq=s.current_capture
+        ({WAITING_AT_BREAKPOINT}),g.continued_by,a.routed_agent,a.fallback_reason,
+        {attended}
+        FROM page a
+        LEFT JOIN session_inputs captured ON captured.seq=a.current_capture
         LEFT JOIN run_steps gs ON gs.lf_process_id=captured.lf_process_id
         LEFT JOIN run_attempts g ON g.lf_process_id=gs.graph_lf_process_id
-        LEFT JOIN wave_addresses w ON w.id=s.wave_id
-        LEFT JOIN tasks t ON t.id=s.task_id
+        LEFT JOIN wave_addresses w ON w.id=a.wave_id
+        LEFT JOIN tasks t ON t.id=a.task_id
         ORDER BY {order}",
         scope = primary_scope_sql("a"),
         task_state = super::durable::task_state_sql("t"),
-        here = super::session_recovery::task_conversation_here_sql("a", "t"))
+        here = super::session_recovery::task_checked_out_here_sql("t.id"),
+        attended = super::session_recovery::attended_task_conversation_sql("a", "t"))
 }
 
 fn read_summary(
@@ -642,6 +648,7 @@ fn read_summary(
             agent_process_id,
             task_terminal: row.get(26)?,
             task_checked_out_here: row.get(45)?,
+            attended_task_conversation: row.get(51)?,
             launching: row.get(46)?,
             captured: row.get(15)?,
             id: row.get(0)?,

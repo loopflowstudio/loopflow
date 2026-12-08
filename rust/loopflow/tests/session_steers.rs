@@ -1089,7 +1089,12 @@ if hold.exists():
 
 #[test]
 fn work_steers_open_only_watched_manual_conversations() {
-    for mode in ["closed child", "auto", "watched manual"] {
+    for mode in [
+        "closed standalone",
+        "closed child",
+        "auto",
+        "watched manual",
+    ] {
         let task = InteractiveTask::new();
         let home = task.home.path();
         fs::write(home.join("bin/claude"), HELD_CLAUDE).unwrap();
@@ -1115,7 +1120,7 @@ fn work_steers_open_only_watched_manual_conversations() {
                  INSERT INTO task_primary_sessions(task_id,session_id) VALUES('{parent}','parent-session');
                  INSERT INTO work_local(work_id,open_at) VALUES('{parent}',1);"
             )).unwrap();
-        } else {
+        } else if matches!(mode, "auto" | "watched manual") {
             run(&["work", "open", "INF-123"]);
         }
         if mode == "auto" {

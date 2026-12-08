@@ -50,13 +50,12 @@ attaches in the current terminal, while an agent tool call opens a sibling tab
 ([Workspaces](workspaces.md#choose-where-it-appears)). If opening fails, the Run
 keeps running: fix the host issue and run `lf open --work LOO-12`.
 
-A manual Task conversation you have opened stays alive while the Run executes
-and comes back automatically after a kill, crash, or reboot
+When you watch a manual Task with `lf work open`, its conversation comes back
+automatically after a kill, crash, or reboot
 ([Sessions](sessions.md#auto-recovery-after-a-kill-crash-or-reboot)).
-If you quit it while work runs on a standalone manual Task, the next checkpoint
-reopens it in a held terminal when the Task is unpaused. For an `auto` Task or
-an unwatched child conducted by a watched parent, checkpoints never start or
-wake the child's own conversation. Closing a Task (`lf work close LOO-12`) or
+If you quit it during a Run, the next checkpoint reopens it in a held terminal
+when the Task is unpaused. On unwatched or `auto` Tasks, checkpoints never
+start or wake their own conversation. Closing a Task (`lf work close LOO-12`) or
 turning on `auto` (`lf work auto on LOO-12`) shuts down an idle, unviewed Task
 conversation cleanly once its turn settles. Attach anytime with
 `lf session attach --work LOO-12`.
@@ -119,10 +118,9 @@ unwatched child or an `auto` Task—address its Session ID (`lf steer <session> 
 or send a message from Desktop **Chat**.
 
 A steer reaches every Session working on the Task before its next Flow step,
-after a tool call or on its next turn. A live idle Task conversation wakes for
-`lf steer <ID>` unless the Task has `auto` on or is an unwatched child
-conducted by a watched parent. While a Run is live, a conversation nobody has
-opened yet stays dormant and reads the steer when opened.
+after a tool call or on its next turn. Only a watched manual Task's idle
+conversation wakes for `lf steer <task>`. While a Run is live, a Task steer
+doesn't start a stopped conversation.
 Comments from teammates in Linear or Asana
 arrive the same way. When the Task runs on another Machine, the steer goes to
 that Machine ([Steer and read a Task another Machine runs](dev/machines.md#steer-and-read-a-task-another-machine-runs)).

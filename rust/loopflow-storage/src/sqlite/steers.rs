@@ -6,7 +6,7 @@ use loopflow_model::id::SteerId;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
 use super::sessions::SESSION_GRAPH;
-use super::work_local::{work_auto_sql, work_watched_sql};
+use super::work_local::work_attended_sql;
 use super::SqliteStore;
 use crate::process::SessionAttachment;
 use crate::steer::{
@@ -620,16 +620,14 @@ pub(super) fn waking(named: bool) -> String {
 }
 
 fn can_wake() -> String {
-    // A checkpoint whose conductor is the parent is already excluded by scopes.
-    // Scope still includes Task directions for the next turn when wake is off.
+    // Directions and the Task's own checkpoint can interrupt an idle
+    // conversation only while attended. Parent notices stay actionable.
     format!(
         "({WAKE_DELIVERABLE} AND NOT ({PASSIVE_UPDATE}) AND CASE
-            WHEN p.task_id IS NOT NULL AND {SHARED_SOURCE}
-                THEN NOT {auto} AND {conductor} IS NULL
-            WHEN p.source LIKE 'breakpoint:%' THEN NOT {auto}
+            WHEN p.task_id IS NOT NULL AND ({SHARED_SOURCE} OR p.source LIKE 'breakpoint:%')
+                THEN {attended}
             ELSE 1 END)",
-        auto = work_auto_sql("p.task_id"),
-        conductor = super::runs::checkpoint_session_sql("p.task_id"),
+        attended = work_attended_sql("p.task_id"),
     )
 }
 
@@ -662,21 +660,20 @@ const SHARED_SOURCE: &str = "(p.source NOT LIKE 'update:%' AND p.source NOT LIKE
 // A Task direction may open a watched manual primary only when no Run is
 // carrying it. The carrier covers startup before a Graph registers.
 // Checkpoint reviews can reopen a conversation that has already run, if the
-// review belongs to it (scopes) and the Task isn't held or on auto.
+// review belongs to it (scopes) and the watched manual Task isn't held.
 fn can_start() -> String {
     format!(
         "(s.interactive=1 AND {WAKE_DELIVERABLE} AND NOT ({PASSIVE_UPDATE})
           AND (p.session_id=s.id OR
           (p.task_id=(SELECT task_id FROM task_primary_sessions WHERE session_id=s.id)
-           AND NOT {auto}
-           AND (({SHARED_SOURCE} AND {watched}
+           AND {attended}
+           AND (({SHARED_SOURCE}
                  AND NOT EXISTS(SELECT 1 FROM primary_runs g
                    WHERE g.task_id=p.task_id AND g.run_pid IS NOT NULL)
                  AND NOT EXISTS(SELECT 1 FROM run_attempts g INDEXED BY run_attempts_unended
                    WHERE g.ended_at IS NULL AND g.task_id=p.task_id AND g.parked IS NULL))
                 OR (p.source LIKE 'breakpoint:%' AND s.agent_process_id IS NOT NULL)))))",
-        auto = work_auto_sql("p.task_id"),
-        watched = work_watched_sql("p.task_id"),
+        attended = work_attended_sql("p.task_id"),
     )
 }
 

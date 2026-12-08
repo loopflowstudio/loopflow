@@ -693,6 +693,12 @@ mod tests {
         let captured = store.session(session).unwrap().unwrap().captured;
         loopflow_execution::store::sessions::bind_session(&store, session, captured, &task)
             .unwrap();
+        store
+            .set_work_open(
+                &loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
+                true,
+            )
+            .unwrap();
         // The conversation's first boundary records what it already knows.
         loopflow_execution::harness::task_updates::write(&store, session).unwrap();
         let repo = home.path().join("repo");
@@ -2200,15 +2206,12 @@ mod tests {
     #[test]
     fn a_closed_childs_run_wakes_its_parent_without_starting_the_child() {
         use loopflow_model::durable::TaskId;
-        use loopflow_model::id::{AgentProcessId, WorkId};
+        use loopflow_model::id::AgentProcessId;
         use loopflow_storage::graph_process::RunOwner;
 
         let parent = fixture("parent");
         let store = &parent.store;
         store.choose_task_primary(&parent.task, "parent").unwrap();
-        store
-            .set_work_open(&WorkId::parse(parent.task.as_str()).unwrap(), true)
-            .unwrap();
         let child = store
             .create_task(&loopflow_storage::work::task::NewTask {
                 id: TaskId::new(),
@@ -2273,6 +2276,34 @@ mod tests {
         parent_hears("failed");
         store.complete_task_now(&child, None, None).unwrap();
         parent_hears("was completed");
+    }
+
+    #[test]
+    fn a_closed_standalone_task_reads_its_breakpoint_on_explicit_open() {
+        let fixture = fixture("closed-review");
+        let store = &fixture.store;
+        let session = &fixture.adapter.session;
+        store.choose_task_primary(&fixture.task, session).unwrap();
+        store
+            .set_work_open(
+                &loopflow_model::id::WorkId::parse(fixture.task.as_str()).unwrap(),
+                false,
+            )
+            .unwrap();
+        let review = park_breakpoint(store, &fixture.task, "review", "Inspect the result");
+        assert!(!store.has_steers_to_wake(session, false).unwrap());
+        store.conn.lock().unwrap().execute(
+            "UPDATE agent_sessions SET agent_ended_at=unixepoch(),agent_pid=NULL,agent_os_started_at=NULL WHERE id=?1",
+            [session],
+        ).unwrap();
+        start_stopped(
+            store,
+            |_| panic!("a closed Task's breakpoint cannot start its conversation"),
+            |_, _| unreachable!(),
+        );
+        let opening = store.take_steers_to_start(session).unwrap();
+        assert_eq!(opening.len(), 1);
+        assert_eq!(opening[0].revision, review.as_str());
     }
 
     #[test]

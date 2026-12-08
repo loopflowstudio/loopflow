@@ -9,9 +9,13 @@ pub(super) fn work_watched_sql(work: &str) -> String {
     format!("EXISTS(SELECT 1 FROM work_local l WHERE l.work_id={work} AND l.open_at IS NOT NULL)")
 }
 
-pub(super) fn work_auto_sql(work: &str) -> String {
+/// Work may start or wake its Task conversation on its own only while watched
+/// on this Machine and not on auto. Explicit Session messages need no watch.
+pub(super) fn work_attended_sql(work: &str) -> String {
     format!(
-        "EXISTS(SELECT 1 FROM task_auto auto_mark WHERE auto_mark.task_id={work} AND auto_mark.state='on')"
+        "({watched} AND NOT EXISTS(
+            SELECT 1 FROM task_auto auto_mark WHERE auto_mark.task_id={work} AND auto_mark.state='on'))",
+        watched = work_watched_sql(work),
     )
 }
 

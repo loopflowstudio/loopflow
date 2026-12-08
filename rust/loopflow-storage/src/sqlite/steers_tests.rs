@@ -1172,7 +1172,7 @@ fn an_unopened_primary_leaves_task_direction_to_a_live_run() {
 }
 
 #[test]
-fn closed_child_and_auto_steers_wait_for_a_boundary_or_explicit_open() {
+fn unwatched_and_auto_steers_wait_for_a_boundary_or_explicit_open() {
     let (_home, store, adapter) = fixture();
     task_with_primary(&store, &adapter.session, "worker");
     store.test_session("parent", &crate::session_record::new_artifact_key());
@@ -1203,7 +1203,8 @@ fn closed_child_and_auto_steers_wait_for_a_boundary_or_explicit_open() {
             let readers = store.steer_recipients(&direction.id).unwrap().readers;
             assert_eq!(readers.len(), 1, "the parent doesn't read child directions");
             assert!(!readers[0].can_start && !readers[0].can_wake);
-            assert!(!store.session_steer_waiter(session).unwrap().can_start);
+            let waiter = store.session_steer_waiter(session).unwrap();
+            assert!(!waiter.can_start && !waiter.can_wake);
             assert!(store.has_undelivered_steers(session).unwrap());
             assert!(store.has_undelivered_steers("worker").unwrap());
             assert!(!store.has_steers_to_wake(session, false).unwrap());
@@ -1213,14 +1214,9 @@ fn closed_child_and_auto_steers_wait_for_a_boundary_or_explicit_open() {
         assert!(scans.is_empty(), "{scans:#?}");
     };
 
-    let closed = direction("Closed standalone");
-    assert!(store.has_steers_to_wake(&adapter.session, false).unwrap());
-    assert!(
-        woken(&store).is_empty(),
-        "a standalone conversation may stay warm but not boot"
-    );
+    check(direction("Closed standalone"));
     exec("INSERT INTO work_local(work_id,open_at) VALUES('parent',1);");
-    check(closed);
+    check(direction("Closed child"));
     exec(
         "UPDATE work_local SET open_at=1 WHERE work_id='task';
          INSERT INTO task_auto(task_id,state,set_at,set_by)

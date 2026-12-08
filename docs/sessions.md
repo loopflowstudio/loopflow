@@ -165,8 +165,8 @@ newest 2 MiB of output per conversation.
 | Event | Running agents | Open views |
 |---|---|---|
 | `lf install` or server crash | Keep running | Pause, then catch up from buffered output |
-| Agent process killed | That agent ends; a Task's work session restarts automatically | Report exit, then reconnect |
-| Holder killed or reboot | End; Task work sessions and runs restart automatically | Close / reconnect |
+| Agent process killed | That agent ends; watched manual Task conversations restart automatically | Report exit, then reconnect |
+| Holder killed or reboot | End; watched manual Task conversations and recoverable Runs restart automatically | Close / reconnect |
 
 To move a long-running conversation onto a newer `lf` build, quit its agent and
 run `lf resume`.
@@ -181,9 +181,9 @@ lf session card <session>
 
 - **Task work sessions** that die without you quitting them (killed, crashed,
   logout, reboot) are restarted automatically by the server from their saved
-  thread on the same provider and login—except on `auto` Tasks and unwatched
-  children conducted by a watched parent, which stay session-free. Cut-off turns
-  are never replayed; pending steers arrive at the first boundary.
+  thread on the same provider and login, only while watched (`lf work open`)
+  and with `auto` off. Otherwise, reopen the conversation explicitly. Cut-off
+  turns are never replayed. Pending steers arrive at the first boundary.
 - **Task runs** (`lf run`, `lf work auto on`, and their workers) are carried
   again from the step they reached. Checkpoints stay parked, and recovery never
   turns auto on.
@@ -192,8 +192,8 @@ lf session card <session>
   until you message them in Chat, attach them, steer the Session by ID, or steer
   a watched manual Task with no live Run.
 - **Paused Tasks** (`lf run pause`) keep an open primary conversation running.
-  Conversation recovery and steers work as usual. Runs and worker retries wait
-  for [`lf run`](work.md#pause-a-task).
+  Watching and auto mode still govern recovery and Work steers. Runs and
+  worker retries wait for [`lf run`](work.md#pause-a-task).
 - **Backoff.** After a reboot, the server brings Tasks back one at a time, most
   recently active first. Repeated deaths back off from 1 minute up to 30
   minutes and stop after 5 attempts without a finished turn or step, printing
@@ -372,10 +372,9 @@ pending until delivery is recorded.
   Session has claimed or received it, retraction is refused.
 - **Idle work sessions** on Claude, Codex, OpenCode, Pi, and Antigravity wake
   for steers and conductor notices, whether or not a pane or viewer is open.
-  On an `auto` Task or an unwatched child conducted by a watched parent, a
-  Task-scoped steer (`lf steer <ID>`) does not wake an idle Task conversation
-  (it waits for the next turn or next Run step; direct `lf steer <session>`
-  still wakes it).
+  A Task steer (`lf steer <task>`) wakes an idle Task conversation only while
+  its Task is watched and manual. Otherwise it waits for the next turn or Run
+  step. A direct `lf steer <session>` still wakes it.
   Task progress (Graph runs that settle, position changes, and Task comments
   that are not direction) waits for the conversation's next prompt or tool
   call. Pending updates can also arrive in a turn opened by a steer or notice.
@@ -391,9 +390,9 @@ pending until delivery is recorded.
   tool call or on the next turn. Quit Antigravity, then run `lf resume` to
   enable idle wake. Attaching another viewer keeps the existing terminal.
 - **Idle chats** wake in the terminal they are open in when steered directly
-  (`lf steer <session>`, or `lf steer <ID>` when the chat is a Task's primary
-  conversation), on every harness, while `lf server` is running. Task updates,
-  Wave steers, and repository steers wait for your next turn. Waking an
+  (`lf steer <session>`, or `lf steer <task>` for the primary conversation
+  of a watched manual Task), on every harness, while `lf server` is running.
+  Task updates, Wave steers, and repository steers wait for your next turn. Waking an
   Antigravity chat restarts `agy` in the same terminal and discards any
   unsent draft. Reopen a chat started before the upgrade to enable idle wake.
 - **Reopened work sessions** (`lf resume --work <ID>`) run steers saved while

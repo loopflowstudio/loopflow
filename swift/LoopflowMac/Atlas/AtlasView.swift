@@ -15,23 +15,12 @@ struct AtlasView: View {
                 if !store.preferences.sidebarCollapsed {
                     AtlasSidebarView(store: store)
                         .frame(width: density == .compact ? 244 : 268)
-                    Rectangle().fill(palette.stageEdge).frame(width: Mark.hairline)
                 }
-                VStack(alignment: .leading, spacing: 0) {
-                    AtlasFreshnessStrip(store: store)
-                    switch store.canvas {
-                    case .allWork:
-                        AtlasOutlinerView(store: store, ready: false, filterFocused: $filterFocused)
-                    case .ready:
-                        AtlasOutlinerView(store: store, ready: true, filterFocused: $filterFocused)
-                    case .page(let selection):
-                        AtlasPage(store: store, selection: selection, deck: deck)
-                            .id(selection)
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .background(palette.stage)
+                canvas
+                    .padding(.leading, store.preferences.sidebarCollapsed ? PaneGeometry.spacing : 0)
+                    .padding([.trailing, .bottom], PaneGeometry.spacing)
             }
+            .background(palette.desk)
         }
         .font(Typography.text)
         .foregroundStyle(palette.text)
@@ -51,6 +40,27 @@ struct AtlasView: View {
         .onChange(of: store.projection.retainedSessions, initial: true) { _, sessions in deck.retain(sessions) }
     }
 
+    @ViewBuilder
+    private var canvas: some View {
+        let content = VStack(alignment: .leading, spacing: 0) {
+            AtlasFreshnessStrip(store: store)
+            switch store.canvas {
+            case .allWork:
+                AtlasOutlinerView(store: store, ready: false, filterFocused: $filterFocused)
+            case .ready:
+                AtlasOutlinerView(store: store, ready: true, filterFocused: $filterFocused)
+            case .page(let selection):
+                AtlasPage(store: store, selection: selection, deck: deck)
+                    .id(selection)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        if case .page = store.canvas {
+            content.background(palette.stage, in: RoundedRectangle(cornerRadius: CornerRadius.pane))
+        } else {
+            content.paneStage(focused: true)
+        }
+    }
 }
 
 private struct AtlasStoreKey: FocusedValueKey { typealias Value = AtlasStore }

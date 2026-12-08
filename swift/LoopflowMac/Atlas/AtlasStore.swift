@@ -18,6 +18,8 @@ final class AtlasStore {
     private let imageDirectory: URL
     private let attentionNotifications: AttentionNotificationService?
     @ObservationIgnored weak var window: NSWindow?
+    /// True once the window's title bar was folded into the Desk bar.
+    var windowTitleBarMerged = false
     @ObservationIgnored private var publishedWorkTree: Bool
     private let logger = Logger(subsystem: "studio.loopflow", category: "atlas")
 

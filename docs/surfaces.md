@@ -259,7 +259,8 @@ Open a repository window for the Task workspace and Dashboards.
   Opening an active Task whose local checkout is missing recreates the checkout
   automatically (posting a Notice only if checkout fails; completed Tasks keep
   a read-only note).
-- **Paused Tasks:** opening a paused Task on Mac or iPhone opens its conversation.
+- **Paused Tasks.** Selecting a paused Task on Mac or iPhone shows its conversation
+  without starting a provider.
   Tap ▶ to resume the interrupted step. At review, at a landing stop with Auto off,
   or at the end, ▶ lifts the hold and keeps the Task there. At **Waiting: land**,
   turn on Auto to land or choose a step from **Start from**.
@@ -340,10 +341,10 @@ Queries support `wave:`, `task:`, `kind:task|wave`, and
 ### Chat and TUI in a Session pane
 
 An interactive Session opens in **Chat** when it has no terminal on this Mac.
-Selecting a never-started or dormant Task renders its brief, PR, Run status, and
-any saved transcript directly in **Chat** without starting a provider process or
-warming unselected Task conversations in the background. The provider boots only
-when you send a message in Chat or switch to **TUI**.
+Selecting a Task whose conversation has never started or is dormant shows its
+brief, PR, Run status, and any saved transcript without starting a provider.
+Boards can show existing Task chats without preparing new Sessions in the
+background. From Chat, send a message or switch to **TUI** to start the provider.
 With a live terminal, the pane restores its saved mode (initially **TUI**).
 Click **Chat** or **TUI** in the pane strip to switch. **⌘⇧G** also works from
 a companion Shell or Browser pane. Choosing **TUI** connects the terminal,

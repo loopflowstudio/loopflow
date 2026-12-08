@@ -40,13 +40,13 @@ detaches it back onto the default branch.
 
 `lf run`, `lf work auto on`, and `lf ws place --work <ID>`
 prepare the Task's primary conversation without starting a provider process.
-Selecting a never-started or dormant Task in Desktop opens it read-only in
-**Chat**—showing its brief, PR, Run status, and any saved transcript with zero
-process startup. The conversation boots only when you start one: send a message
-in Chat, switch to **TUI**, or run `--open`, `lf resume`, `lf session attach`,
-or `lf open`. An in-place `lf -i run` uses your current terminal instead. Pass
-`--open` to attach when launch returns: a direct CLI call attaches in the
-current terminal, while an agent tool call opens a sibling tab
+Selecting a Task whose conversation has never started or is dormant shows its
+brief, PR, Run status, and any saved transcript in **Chat** without starting a
+provider. From Chat, send a message or switch to **TUI** to start the
+conversation. To attach from the CLI, use `lf resume`,
+`lf session attach`, or `lf open`. An in-place `lf -i run` uses your current
+terminal instead. Pass `--open` to attach when launch returns. A direct CLI call
+attaches in the current terminal, while an agent tool call opens a sibling tab
 ([Workspaces](workspaces.md#choose-where-it-appears)). If opening fails, the Run
 keeps running: fix the host issue and run `lf open --work LOO-12`.
 

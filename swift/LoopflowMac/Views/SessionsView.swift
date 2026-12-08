@@ -173,9 +173,6 @@ final class SessionsWorkspace {
     var conversationRequest: UUID?
     var openingConversation: Bool { conversationRequest != nil }
     var conversationError: String?
-    /// Whether Desktop opens this conversation without being asked when it shows
-    /// no Session yet. Repository and Wave primaries always do; a Task does while it works.
-    var opensConversationAutomatically: Bool
     private var didPrepareTaskPanes = false
     private let opensUnvisitedWork: Bool
     private(set) var lastVisit = Date.distantPast
@@ -591,7 +588,6 @@ final class SessionsWorkspace {
         self.location = location
         self.localMachineId = localMachineId
         self.surfaces = surfaces
-        opensConversationAutomatically = key.legacy.map { $0.kind != .task } ?? false
         multiplexer = layout.map(MultiplexerStore.init(layout:)) ?? MultiplexerStore(taskId: key.taskId)
         // The workspace outlives SessionsView, including while a shell exits
         // on the Work screen or while another repository is selected.
@@ -705,7 +701,7 @@ final class SessionsWorkspaceRegistry {
         reconcileWarmth()
     }
 
-    /// A repository or Wave primary opens on load like any working Task and stays
+    /// A repository or Wave primary opens on load and stays
     /// warm beside the Task bound; only Close leaves it unopened. Each load
     /// refreshes its location. Wave preparation uses the Work identity.
     func prefetchPrimary(_ key: WorkWorkspaceKey, title: String, location: WorkspaceIdentity) {
@@ -768,9 +764,14 @@ final class SessionsWorkspaceRegistry {
         return keys.filter { workspaces[$0]?.canOpenTerminals == true }
     }
 
-    /// Task conversations load prefetch found never ran. Prefetch leaves them
-    /// closed; selecting the Task or pressing open starts them.
-    private var unopenedConversations: Set<WorkWorkspaceKey> = []
+    func canResolveConversation(in workspace: SessionsWorkspace) -> Bool {
+        guard let key = workspace.key.legacy else { return false }
+        if key.kind != .task { return workspace.location != nil }
+        // A board gives its first tile focus without visiting it. Only a visit
+        // to a selected Task should resolve a missing Chat address.
+        return key == selectedWork && workspace.lastVisit != .distantPast
+            && (workspace.location != nil || (workspace.owner != nil && !workspace.awaitsStart))
+    }
 
     func openWarmConversations(store: SessionsStore) {
         guard !presentationClosed, !quitting else { return }
@@ -780,16 +781,9 @@ final class SessionsWorkspaceRegistry {
             guard let workspace = workspaces[key], !workspace.conversationClosed, openings[key] == nil,
                   !workspace.isLoadingSavedLayout, !workspace.openingConversation, workspace.conversationError == nil
             else { continue }
-            // A named Session already has a Chat address. Browsing the Work
-            // never prepares a viewer for it.
-            guard workspace.multiplexer.sessionPane?.sessionId == nil else { continue }
-            // A Task conversation that never ran waits to be selected or opened.
-            guard !unopenedConversations.contains(key) || key == selectedWork else { continue }
-            let shown = key == selectedWork || visibleWork.contains(key)
-            guard workspace.location != nil || (shown && workspace.owner != nil && !workspace.awaitsStart),
-                  workspace.opensConversationAutomatically || key == selectedWork || recentTasks.contains(key)
-            else { continue }
-            openings[key] = opening(workspace, key: key, existing: nil, asked: key == selectedWork, store: store)
+            guard workspace.multiplexer.sessionPane?.sessionId == nil,
+                  canResolveConversation(in: workspace) else { continue }
+            openings[key] = opening(workspace, key: key, existing: nil, store: store)
         }
     }
 
@@ -809,8 +803,7 @@ final class SessionsWorkspaceRegistry {
             workspace.conversationClosed = false
             reconcileWarmth()
         }
-        unopenedConversations.remove(key)
-        let opening = opening(workspace, key: key, existing: existing, asked: true, store: store)
+        let opening = opening(workspace, key: key, existing: existing, store: store)
         openings[key] = opening
         await opening.value
     }
@@ -825,7 +818,7 @@ final class SessionsWorkspaceRegistry {
 
     /// One opening in the preparation slots.
     private func opening(_ workspace: SessionsWorkspace, key: WorkWorkspaceKey, existing: SessionItem?,
-                         asked: Bool, store: SessionsStore) -> Task<Void, Never> {
+                         store: SessionsStore) -> Task<Void, Never> {
         let sessionID = workspace.multiplexer.sessionPane?.sessionId
         return Task { [weak self, weak workspace] in
             guard let self, let workspace else { return }
@@ -837,20 +830,21 @@ final class SessionsWorkspaceRegistry {
                 }
             }
             await workspace.openConversation {
-                try await self.openWarmConversation(in: workspace, id: sessionID, existing: existing, asked: asked, store: store)
+                try await self.openWarmConversation(in: workspace, id: sessionID, existing: existing, store: store)
             }
         }
     }
 
-    /// Prepare the conversation through the server, which answers it from
-    /// wherever the Task runs; its record says where that is.
+    /// Resolve the conversation where its Work runs. Tasks need its address
+    /// for Chat, while repository and Wave primaries keep their warm terminals.
     private func openWarmConversation(in workspace: SessionsWorkspace, id: String?, existing: SessionItem?,
-                                      asked: Bool, store: SessionsStore) async throws {
+                                      store: SessionsStore) async throws {
         guard let key = workspace.key.legacy, !workspace.isLoadingSavedLayout,
               workspace.multiplexer.sessionPane?.sessionId == id,
               canPrepareConversation(id, existing: existing, in: key) else { return }
         if let existing {
-            await store.select(existing.id)
+            if key.kind == .task { presentSession(existing.record, in: workspace) }
+            else { await store.select(existing.id) }
             return
         }
         let record: SessionRecord
@@ -865,14 +859,8 @@ final class SessionsWorkspaceRegistry {
         let target = workspace.multiplexer.sessionPane?.sessionId
         guard !workspace.conversationClosed, target == id || target == record.id else { return }
         if key.kind == .task, let place = record.workspace?.identity { workspace.location = place }
-        try Task.checkCancellation()
-        if key.kind == .task, id == nil, record.agentProcessId == nil, !asked {
-            unopenedConversations.insert(key)
-            return
-        }
-        unopenedConversations.remove(key)
         store.reconcile([record])
-        store.adoptPreparation(record)
+        if key.kind != .task { store.adoptPreparation(record) }
         // Its Session frame can arrive first; the person may have moved on since.
         if workspace.multiplexer.pane(forSessionId: record.id) == nil { presentSession(record, in: workspace) }
     }
@@ -1730,7 +1718,7 @@ struct SessionsContentView: View {
     /// person chose them. A finished Task shows its record until its conversation
     /// opens; who owns it says nothing about what there is to show.
     private func showsTerminals(_ key: WorkWorkspaceKey, _ task: RoadmapTask?, _ entry: SessionsWorkspace) -> Bool {
-        key.kind != .task || task?.opensConversationAutomatically == true || entry.presentation.content == .terminals
+        key.kind != .task || task?.lifecycle.isWorking == true || entry.presentation.content == .terminals
             || hasHeadlessPane(entry)
     }
 

@@ -419,11 +419,12 @@ pending until delivery is recorded.
   show steps in Desktop and `lf run status <run-id>` only. The run settling
   does not wake an idle conversation; it shows at the next prompt.
 - **A Task's first open.** `lf run` prepares the conversation without starting a
-  provider process. Selecting a never-started or dormant Task in Desktop opens
-  it read-only in **Chat** (showing its saved transcript or an empty composer,
-  with zero process startup and no background warming of unselected Tasks). The
-  provider starts when you send a message in Chat, switch to **TUI**, or run
-  `lf resume LOO-12` / `lf session attach --work LOO-12` / `lf open --work LOO-12`.
+  provider process. Selecting a Task whose conversation has never started or is
+  dormant opens **Chat** with its saved transcript or an empty composer. That
+  inspection doesn't start a provider, and loading a board doesn't prepare new
+  Sessions for its unselected Tasks. To start the provider, send a message in Chat, switch to
+  **TUI**, or run `lf resume LOO-12`, `lf session attach --work LOO-12`, or
+  `lf open --work LOO-12`.
   A conversation that has never run reads
   `not started; \`lf resume --task LOO-12\` opens it`. Its first prompt carries
   current Task context and takes directions and reviews ahead of updates.

@@ -653,6 +653,12 @@ fn prepare_provider(
 ) -> Result<Prepared> {
     let name = crate::terminal_title::provider_title(&launch.recording.store, session)?;
     let mut client = launch.harness.open(launch, context)?;
+    if let Some(steers) = context.steers.as_ref().filter(|_| client.remote.is_none()) {
+        client.launch.env(
+            crate::steer::LAUNCH_STEERS_ENV,
+            serde_json::to_string(&steers.steers)?,
+        );
+    }
     // Title flags precede subcommands and positional input.
     client
         .launch

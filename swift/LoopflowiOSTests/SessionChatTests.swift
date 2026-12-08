@@ -49,12 +49,15 @@ final class SessionChatTests: XCTestCase {
         XCTAssertNoThrow(try workspace.inspect().find(text: "Check the retry"))
         XCTAssertTrue(try workspace.inspect().find(button: "Send").isDisabled())
 
+        XCTAssertTrue(try workspace.inspect().find(viewWithAccessibilityIdentifier: "harness-model-switcher").isDisabled())
+
         await fixture.server.showTranscript(page)
         try workspace.inspect().find(button: "Retry").tap()
         try await Self.until { stream.isLive }
         XCTAssertThrowsError(try workspace.inspect().find(button: "Retry"))
         XCTAssertFalse(try workspace.inspect().find(button: "Send").isDisabled())
         XCTAssertEqual(stream.model.draft, "Keep this draft")
+        XCTAssertFalse(try workspace.inspect().find(viewWithAccessibilityIdentifier: "harness-model-switcher").isDisabled())
         let reads = await fixture.server.subscriptions.filter { $0 == "session.transcript" }
         XCTAssertEqual(reads.count, 2)
         let terminalOperations = await fixture.server.terminalOperations

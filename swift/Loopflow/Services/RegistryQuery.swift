@@ -1141,14 +1141,13 @@ public struct RegistryQuery: Sendable {
     public func prepareSession(
         id: String,
         work: WorkReference? = nil,
-        agent: String? = nil,
         cwd: String? = nil
     ) async throws -> SessionRecord {
         try Self.decode(SessionRecord.self, from: await write(
             .sessionResume(directory: cwd ?? "/", id: id,
                            task: work?.kind == .task ? work?.id : nil,
                            wave: work?.kind == .wave ? work?.id : nil,
-                           agent: agent)))
+                           agent: nil)))
     }
 
     /// Give one Session a human-assigned name and return the authoritative

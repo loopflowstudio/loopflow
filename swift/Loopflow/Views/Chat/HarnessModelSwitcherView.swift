@@ -42,6 +42,7 @@ public struct HarnessModelSwitcherView: View {
         }
     }
 
+    private var available: Bool { connected && (model.lastReadSucceeded || model.reading.isLoading) }
     private var active: TranscriptSession { model.session ?? session }
     private var catalog: Reading<HarnessCatalog> { store.readings[machine] ?? .loading }
 
@@ -59,7 +60,7 @@ public struct HarnessModelSwitcherView: View {
                 }
                 #endif
                 Text(verbatim: title.model ?? title.harness ?? "Choose harness & model")
-                    .foregroundStyle(connected ? palette.text : palette.textSecondary)
+                    .foregroundStyle(available ? palette.text : palette.textSecondary)
                 Image(systemName: "chevron.down")
                     .foregroundStyle(palette.textSecondary)
                     .accessibilityHidden(true)
@@ -71,13 +72,13 @@ public struct HarnessModelSwitcherView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(!connected || model.switchingAgent)
-        .help(connected ? "Harness & Model" : "Offline")
+        .disabled(!available || model.switchingAgent)
+        .help(available ? "Harness & Model" : "Offline")
         .accessibilityLabel("Harness & Model")
         .accessibilityValue(title.full)
-        .accessibilityHint(connected ? "" : "Offline")
+        .accessibilityHint(available ? "" : "Offline")
         .accessibilityIdentifier("harness-model-switcher")
-        .onChange(of: connected) { _, connected in if !connected { presented = false } }
+        .onChange(of: available) { _, available in if !available { presented = false } }
         .onChange(of: machine) { presented = false }
     }
 
@@ -103,6 +104,30 @@ public struct HarnessModelSwitcherView: View {
                                }
                            })
             .task(id: machine) { await store.load(machine, using: load) }
+    }
+}
+
+public struct HarnessModelSwitchFeedback: View {
+    let model: SessionChatModel
+    @Environment(\.palette) private var palette
+
+    public init(model: SessionChatModel) { self.model = model }
+
+    public var body: some View {
+        if let feedback = model.switchFeedback {
+            HStack(spacing: Spacing.sm) {
+                switch feedback {
+                case .receipt(let sentence):
+                    Text(verbatim: sentence).foregroundStyle(palette.textSecondary)
+                case .failure(let reason):
+                    Text("Switch failed").foregroundStyle(palette.failure)
+                    Text(verbatim: reason).foregroundStyle(palette.textSecondary).help(reason)
+                    Spacer(minLength: 0)
+                    Button("Dismiss", action: model.dismissSwitchFeedback).buttonStyle(LoopflowButtonStyle())
+                }
+            }
+            .font(Typography.meta)
+        }
     }
 }
 

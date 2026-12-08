@@ -64,10 +64,33 @@ struct SessionTranscriptStoreTests {
         #expect(store.model.latestKey == key(2))
         frames.yield(try previewFrame(["Fresh screen output"], after: after))
         try await eventually { store.model.liveTail == ["Fresh screen output"] }
-        store.activate(host, visible: false)
+        store.activate(host, as: .covered)
         #expect(store.model.liveTail == nil)
         try await eventually { cancellations.withLock { $0 } == 1 }
         #expect(store.model.reading.current != nil)
+    }
+
+    @Test func terminalFollowsModelChangesWithoutOpeningTheLiveTail() async throws {
+        let (transcript, pages) = AsyncThrowingStream<Data, any Error>.makeStream()
+        let store = makeStore(registry(subscribe: { _ in
+            LineSubscription(lines: transcript, checkpoint: { _ in }, cancel: {}, unreadable: { nil })
+        }, liveTail: { _ in
+            Issue.record("TUI requested a second terminal stream for live Chat output")
+            return LineSubscription(lines: .init { $0.finish() }, checkpoint: { _ in }, cancel: {}, unreadable: { nil })
+        }))
+        let host = UUID()
+        store.model.draft = "Keep this draft"
+        store.activate(host, as: .terminal)
+        defer { store.deactivate(host); pages.finish() }
+        let before = TranscriptSession(interactive: true, title: "Fixture", skill: nil, endedAt: nil,
+                                       harness: "pi", model: "anthropic/opus", modelSwitch: .liveModelSwitch)
+        let after = TranscriptSession(interactive: true, title: "Fixture", skill: nil, endedAt: nil,
+                                      harness: "pi", model: "anthropic/sonnet", modelSwitch: .liveModelSwitch)
+        pages.yield(try frame(page(items: [message(1, "Ready")], session: before)))
+        try await eventually { store.model.session == before }
+        pages.yield(try frame(page(items: [message(1, "Ready")], session: after)))
+        try await eventually { store.model.session == after }
+        #expect(store.model.draft == "Keep this draft")
     }
 
     @Test func chatModeAndReadingPlaceSurviveReloadAndLastHostDeactivation() async throws {
@@ -197,13 +220,13 @@ struct SessionTranscriptStoreTests {
         }))
         let primary = UUID(), second = UUID()
         store.activate(primary)
-        store.activate(second, visible: false)
+        store.activate(second, as: .covered)
         defer { store.deactivate(primary); store.deactivate(second); frames.finish() }
 
         frames.yield(try frame(page(items: [message(1, "Visible despite the covered second host")])))
         try await eventually { store.model.latestKey == key(1) }
         store.model.setFollowingLatest(false)
-        store.activate(primary, visible: false)
+        store.activate(primary, as: .covered)
         frames.yield(try frame(page(items: [message(1, "Read"), message(2, "Intermediate")])))
         frames.yield(try frame(page(items: [message(1, "Read"), message(3, "Newest")])))
         if linkLost {

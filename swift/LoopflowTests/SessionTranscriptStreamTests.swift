@@ -7,6 +7,35 @@ import ViewInspector
 
 @MainActor
 struct SessionTranscriptStreamTests {
+    @Test func modelSwitchUsesTheTaskRouteAndKeepsTheSavedPhoneDraft() async throws {
+        let peer = TranscriptPeer()
+        let fixture = try Fixture(peers: [peer])
+        let stream = fixture.stream()
+        defer { stream.suspend(); peer.close(); fixture.remove() }
+        stream.model.draft = "Send after changing models"
+        stream.persistDraft()
+
+        await #expect(throws: RegistryQueryError.self) {
+            try await stream.switchAgent("pi:anthropic/sonnet", confirmRestart: false)
+        }
+        stream.resume()
+        try await peer.waitForMessages("subscribe", kind: "session.transcript")
+        try await peer.reading(page(items: [item(1, "Ready")]))
+        try await eventually("live transcript", timeout: .seconds(2)) { stream.isLive }
+
+        let catalog = try await stream.loadHarnessCatalog(machine: "mini", refresh: true)
+        #expect(catalog.harnesses.map(\.harness) == ["pi"])
+        let session = try #require(stream.model.session)
+        await stream.model.switchAgent("pi:anthropic/sonnet", label: "anthropic/sonnet", confirmed: false,
+                                       session: session, using: stream.switchAgent)
+        #expect(stream.model.session?.model == "anthropic/sonnet")
+        #expect(stream.model.switchFeedback == .receipt("Switched to anthropic/sonnet · same process, draft kept"))
+        #expect(stream.model.draft == "Send after changing models")
+        #expect(try fixture.cache.loadDraft(sessionID).text == stream.model.draft)
+        let writes = await peer.messages.filter { $0["operation"]["kind"] == .string("session.switch") }
+        #expect(writes.count == 1)
+    }
+
     @Test(arguments: [false, true])
     func sessionLiveTailHandsOffInEitherOrderAndOnlyCachesCommittedRows(previewFirst: Bool) async throws {
         let peer = TranscriptPeer(liveTail: true)
@@ -897,6 +926,15 @@ private actor TranscriptPeer: ServerCarrier {
             #expect(op["id"] == .string(sessionID))
             #expect(op["more"] == .string("chunk"))
             try response(id, ["offset": 2, "text": "🦊", "total_bytes": 6, "more": NSNull()])
+        case (.string("request"), .string("harness.catalog")):
+            #expect(op["task"] == .null && op["machine"] == .string("mini") && op["refresh"] == .bool(true))
+            try response(id, ["harnesses": [["harness": "pi", "label": "Pi", "installed": true,
+                "model_switch": "live_model_switch", "models_error": NSNull()]]])
+        case (.string("request"), .string("session.switch")):
+            #expect(op["session"] == .string(sessionID) && op["task"] == .string(taskID) && op["machine"] == .null)
+            #expect(op["agent"] == .string("pi:anthropic/sonnet") && op["confirm_restart"] == .bool(false))
+            try response(id, ["session_id": sessionID, "outcome": "switched_live", "harness": "pi",
+                              "model": "anthropic/sonnet", "receipt": NSNull()])
         case (.string("request"), .string("session.steer")):
             switch steerReply {
             case .saved: try response(id, loadFixture("task_steer_receipt.json"))

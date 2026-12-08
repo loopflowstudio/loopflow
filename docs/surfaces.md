@@ -376,8 +376,8 @@ model will do:
 - **Live in place (`live · same process`).** On **OpenCode** and **Pi**,
   selecting another model updates the running process immediately without
   restarting, keeps your composer draft, and shows a quiet receipt above the
-  composer. A pre-upgrade process without the live model socket falls back to
-  restart-required.
+  composer or beside the switcher in the TUI dock. A pre-upgrade process
+  without the live model socket requires a restart.
 - **Same-harness restart (`model change restarts`).** On **Claude**, **Codex**,
   and **Antigravity**, picking another model opens an inline confirmation inside
   the menu (`Restarts process · keeps transcript & draft`, with **Restart** on
@@ -394,9 +394,9 @@ model will do:
 
 Composer drafts survive live switches and restarts. If a live switch fails (for
 example missing provider auth or an unrecognized model), the trigger reverts to
-the active agent and the error appears above the composer while the running
-Session stays untouched. While disconnected from the Machine, the switcher is
-disabled (**Offline**). See also
+the active agent and the error appears above the composer or beside the
+switcher in the TUI dock. The running Session stays untouched. The switcher
+shows **Offline** while disconnected from the Machine. See also
 [Switch agents mid-conversation](sessions.md#switch-agents-mid-conversation).
 
 #### Find and navigate by keyboard

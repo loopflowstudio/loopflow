@@ -338,6 +338,16 @@ public final class SessionTranscriptStream {
         }
     }
 
+    public func loadHarnessCatalog(machine: String, refresh: Bool) async throws -> HarnessCatalog {
+        try await client.query.harnessCatalog(machine: machine, refresh: refresh)
+    }
+
+    public func switchAgent(_ agent: String, confirmRestart: Bool) async throws -> SessionSwitchResult {
+        guard isLive else { throw RegistryQueryError("Wait for a live transcript.") }
+        return try await client.query.switchSession(id: sessionID, task: task, machine: nil, agent: agent,
+                                                    confirmRestart: confirmRestart)
+    }
+
     public func steer(body: String, requestID: String, delivery: SteerDeliveryMode = .immediate,
                       directory: String?) async throws -> ChatSteerReceipt {
         guard isLive else {

@@ -202,11 +202,19 @@ struct SessionPaneChatTests {
         _ = try view.inspect().find(GhosttyTerminalView.self)
         #expect(try view.inspect().findAll(ChatComposerControls.self).isEmpty)
 
+        let agent = TranscriptSession(interactive: true, title: closed.title, skill: nil, endedAt: nil,
+                                      harness: "pi", model: "anthropic/sonnet", modelSwitch: .liveModelSwitch)
+        transcript.model.apply(.available(ChatTranscript(source: .read, session: agent)))
+        let dock = try view.inspect().find(viewWithAccessibilityIdentifier: "terminal-model-dock")
+        #expect(try dock.fixedHeight() == 28)
+        _ = try dock.find(viewWithAccessibilityIdentifier: "harness-model-switcher").find(text: "anthropic/sonnet")
+
         try view.inspect().find(viewWithAccessibilityIdentifier: "session-mode-chat").button().tap()
         let chat = try view.inspect().find(SessionChatView.self).actualView()
         _ = try chat.inspect().find(ChatComposerControls.self)
         #expect(chat.model === transcript.model)
         #expect(chat.model.draft == "An unsent message")
+        #expect(try view.inspect().findAll(HarnessModelSwitcherView.self).count == 1)
     }
 
     @Test func waitingInTerminalOpensTUIAndKeepsConnectionFailureVisible() async throws {

@@ -17,9 +17,7 @@ struct ChatComposerView: View {
         guard let session, session.interactive, let catalog = actions.harnessCatalog,
               let switchModel = actions.switchModel else { return nil }
         return HarnessModelSwitcherView(model: model, session: session, machine: catalog.machine, load: catalog.load,
-                                        switchModel: switchModel,
-                                        connected: canSend && (model.lastReadSucceeded || model.reading.isLoading),
-                                        compact: compactSwitcher)
+                                        switchModel: switchModel, connected: canSend, compact: compactSwitcher)
     }
 
     var body: some View {
@@ -45,7 +43,8 @@ struct ChatComposerView: View {
                 if !model.composerDraft.attachments.isEmpty {
                     attachments
                 }
-                switchFeedback
+                HarnessModelSwitchFeedback(model: model)
+                    .padding(.horizontal, Spacing.sm)
                 ChatComposerControls(model: model, actions: actions, canSend: canSend, modelSwitcher: modelSwitcher)
             }
         }
@@ -53,25 +52,6 @@ struct ChatComposerView: View {
         .padding(.vertical, isReadOnly ? Spacing.md : 0)
         .readingColumn(density)
         .onGeometryChange(for: Bool.self) { $0.size.width < 640 } action: { compactSwitcher = $0 }
-    }
-
-    @ViewBuilder
-    private var switchFeedback: some View {
-        if let feedback = model.switchFeedback {
-            HStack(spacing: Spacing.sm) {
-                switch feedback {
-                case .receipt(let sentence):
-                    Text(verbatim: sentence).foregroundStyle(palette.textSecondary)
-                case .failure(let reason):
-                    Text("Switch failed").foregroundStyle(palette.failure)
-                    Text(verbatim: reason).foregroundStyle(palette.textSecondary)
-                    Spacer(minLength: 0)
-                    Button("Dismiss", action: model.dismissSwitchFeedback).buttonStyle(LoopflowButtonStyle())
-                }
-            }
-            .font(Typography.meta)
-            .padding(.horizontal, Spacing.sm)
-        }
     }
 
     private var attachments: some View {

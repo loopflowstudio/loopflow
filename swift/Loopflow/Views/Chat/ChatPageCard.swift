@@ -54,8 +54,8 @@ struct ChatPageCard: View {
             }
         }
         .font(Typography.text)
-        .padding(Spacing.sm)
-        .background(palette.surface, in: RoundedRectangle(cornerRadius: CornerRadius.container))
+        .padding(.leading, density.textInset)
+        .overlay(alignment: .leading) { Rectangle().fill(palette.borderStrong).frame(width: Mark.spine) }
         .padding(.horizontal, density.textInset)
         .padding(.vertical, Spacing.xs)
         .task(id: path) {

@@ -17,6 +17,7 @@ struct ChatTurnDiffCard: View {
     let willToggleDisclosure: (Bool) -> Void
 
     @Environment(\.palette) private var palette
+    @Environment(\.interfaceDensity) private var density
     @State private var expanded = false
     @State private var patch = Reading<(snapshot: TaskDiffSnapshot, diff: ReviewDiff)>.loading
     @State private var fileLimit = 12
@@ -53,12 +54,8 @@ struct ChatTurnDiffCard: View {
             }
         }
         .padding(Spacing.sm)
-        .background(palette.surface, in: RoundedRectangle(cornerRadius: CornerRadius.container))
-        .overlay {
-            RoundedRectangle(cornerRadius: CornerRadius.container)
-                .strokeBorder(palette.border, lineWidth: Mark.hairline)
-                .allowsHitTesting(false)
-        }
+        .background(palette.codeWell, in: RoundedRectangle(cornerRadius: CornerRadius.row))
+        .padding(.horizontal, density.textInset)
         .padding(.top, Spacing.sm)
         .task(id: expanded) {
             if expanded, patch.isLoading { await load() }

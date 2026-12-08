@@ -430,7 +430,6 @@ public struct SessionChatView: View {
                 if link == .connected, model.reading.current?.turns.last?.state == .running,
                    let lines = model.liveTail {
                     ChatLiveTailRow(lines: lines)
-                        .padding(.horizontal, density.textInset)
                         .padding(.top, Spacing.md)
                 }
             }
@@ -595,8 +594,8 @@ public struct SessionChatView: View {
         .padding(.horizontal, density.textInset)
         .readingColumn(density)
         .frame(minHeight: HitTarget.control)
-        .background(palette.surface)
-        .overlay(alignment: .bottom) { Divider() }
+        .background(palette.stage)
+        .overlay(alignment: .bottom) { Rectangle().fill(palette.stageEdge).frame(height: Mark.hairline) }
         .contentShape(Rectangle())
     }
 
@@ -673,7 +672,7 @@ public struct SessionChatView: View {
         .padding(.horizontal, Spacing.md)
         .padding(.vertical, Spacing.xs)
         .background(palette.surfaceMuted)
-        .overlay(alignment: .bottom) { Divider() }
+        .overlay(alignment: .bottom) { Rectangle().fill(palette.stageEdge).frame(height: Mark.hairline) }
     }
 
     private func bannerText(_ title: String, sentence: String?) -> some View {

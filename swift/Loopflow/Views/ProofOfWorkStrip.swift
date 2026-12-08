@@ -58,12 +58,7 @@ public struct ProofOfWorkStrip<Revision: Equatable>: View {
         .foregroundStyle(palette.textSecondary)
         .padding(Spacing.sm)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.surface, in: RoundedRectangle(cornerRadius: CornerRadius.container))
-        .overlay {
-            RoundedRectangle(cornerRadius: CornerRadius.container)
-                .strokeBorder(palette.border, lineWidth: Mark.hairline)
-                .allowsHitTesting(false)
-        }
+        .background(palette.codeWell, in: RoundedRectangle(cornerRadius: CornerRadius.row))
         .accessibilityIdentifier("proof-of-work")
         .task(id: Refresh(revision: revision, retry: retry)) { await load() }
     }

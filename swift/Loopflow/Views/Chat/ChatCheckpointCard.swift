@@ -14,6 +14,7 @@ struct ChatCheckpointCard: View {
     let reply: SessionChatActions.CheckpointReply
 
     @Environment(\.palette) private var palette
+    @Environment(\.interfaceDensity) private var density
 
     private var holding: Bool { !connected || model.awaitingFirstLive != nil }
 
@@ -40,11 +41,9 @@ struct ChatCheckpointCard: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(Spacing.md)
-        .background(palette.surface)
-        .overlay(alignment: .leading) { Rectangle().fill(palette.accentInk).frame(width: Mark.spine) }
-        .overlay { RoundedRectangle(cornerRadius: CornerRadius.container).strokeBorder(palette.border) }
-        .clipShape(RoundedRectangle(cornerRadius: CornerRadius.container))
+        .padding(.leading, density.textInset)
+        .overlay(alignment: .leading) { Rectangle().fill(palette.warning).frame(width: Mark.spine) }
+        .padding(.horizontal, density.textInset)
         .accessibilityIdentifier("chat-checkpoint")
     }
 

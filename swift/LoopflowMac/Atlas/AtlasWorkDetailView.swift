@@ -215,9 +215,11 @@ struct AtlasWorkDetailView: View {
                             .font(Typography.meta).foregroundStyle(palette.textSecondary)
                     }
                 }
-                .padding(Spacing.sm)
+                .padding(.leading, Spacing.sm)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(palette.surfaceMuted)
+                .overlay(alignment: .leading) {
+                    Rectangle().fill(palette.warning).frame(width: Mark.spine)
+                }
             }
         }
     }

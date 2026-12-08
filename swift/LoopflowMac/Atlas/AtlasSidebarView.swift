@@ -68,7 +68,6 @@ struct AtlasSidebarView: View {
             .font(Typography.meta)
             .padding(.horizontal, Spacing.sm)
             .padding(.vertical, Spacing.sm)
-            Rectangle().fill(palette.stageEdge).frame(height: Mark.hairline)
 
             ScrollView {
                 LazyVStack(spacing: 0) {

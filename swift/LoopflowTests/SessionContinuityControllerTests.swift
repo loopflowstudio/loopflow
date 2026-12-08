@@ -292,7 +292,7 @@ final class ContinuityMachine {
                 throw RegistryQueryError("Reply lost")
             }
             return RawJSON(try JSONSerialization.data(withJSONObject: ["text": draft, "continuity": body()]))
-        case .sessionReadingHandoff(let id, let task, let seat, let key, _):
+        case .sessionReadingHandoff(let id, let task, let seat, let key, _, _, _):
             #expect(id == session && task == route)
             handoffSeat = seat
             handoffKey = key
@@ -318,7 +318,7 @@ final class ContinuityMachine {
             handoff = NSNull()
         }
         return ["session_id": session, "draft": draft, "handoff": handoff,
-                "claimed_draft_revision": claimedDraftRevision as Any? ?? NSNull()]
+                "machine_id": NSNull(), "claimed_draft_revision": claimedDraftRevision as Any? ?? NSNull()]
     }
 
     private func frame() throws -> Data {

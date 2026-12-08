@@ -39,6 +39,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case sessionLiveTail(session: String, task: String?, machine: String? = nil)
     case steerGet(steer: String, task: String?, machine: String? = nil)
     case creationGet(requestID: String, task: String?, machine: String? = nil)
+    case checkpointGet(runStepId: RunStepId, generation: UInt64, work: WorkId?, machine: String?)
     case desktopViewList(directory: String)
     case sessionList(directory: String, headless: Bool, after: String?, limit: Int?, task: String?)
     case taskGet(directory: String, issue: String)
@@ -146,7 +147,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .taskFiles(let issue, let path, let cursor, let showIgnored):
             return ["task", "files", issue, path, "--json"] + argument("--cursor", cursor)
                 + (showIgnored ? ["--show-ignored"] : [])
-        case .waveList, .wavePlan, .waveGraph, .steerGet, .sessionContinuity, .sessionTurnDiffs, .sessionLiveTail, .harnessCatalog, .workProof:
+        case .waveList, .wavePlan, .waveGraph, .steerGet, .sessionContinuity, .sessionTurnDiffs, .sessionLiveTail, .harnessCatalog, .workProof, .checkpointGet:
             return nil
         case .machineSelf:
             return ["machine", "self", "--json"]
@@ -235,6 +236,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .steerGet(let steer, let task, let machine):
             TaggedFields("steer.get", ["steer": steer, "work": task, "machine": machine])
         case .creationGet(let requestID, let task, let machine): TaggedFields("creation.get", ["request_id": requestID, "work": task, "machine": machine])
+        case .checkpointGet(let step, let generation, let work, let machine):
+            TaggedFields("checkpoint.get", ["run_step_id": step, "generation": generation, "work": work, "machine": machine])
         case .desktopViewList(let directory): TaggedFields("desktop.view.list", ["directory": directory])
         case .sessionList(let directory, let headless, let after, let limit, let task):
             TaggedFields("session.list", ["directory": directory, "headless": headless, "after": after, "limit": limit, "task": task])
@@ -344,7 +347,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     case taskUnassign(directory: String, issue: String)
     case runAdmit(RunAdmitRequest)
     case workOpen(directory: String, work: WorkId, watching: Bool)
-    case checkpointReply(directory: String, work: WorkId?, reply: CheckpointReplyRequest)
+    case checkpointReply(directory: String, work: WorkId?, reply: CheckpointReplyRequest, machine: String? = nil)
     case taskSteer(directory: String, issue: String, message: String)
     case steerRetract(directory: String, steer: String, machine: String? = nil)
     case checkoutSync(directory: String)
@@ -528,8 +531,8 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
         switch self {
         case .workOpen(let directory, let work, let watching):
             TaggedFields("work.open", ["directory": directory, "work": work, "watching": watching])
-        case .checkpointReply(let directory, let work, let reply):
-            TaggedFields("checkpoint.reply", ["directory": directory, "work": work, "run_step_id": reply.runStepId,
+        case .checkpointReply(let directory, let work, let reply, let machine):
+            TaggedFields("checkpoint.reply", ["directory": directory, "work": work, "machine": machine, "run_step_id": reply.runStepId,
                 "generation": reply.generation, "value": reply.value, "session": String?.none])
         case .taskSteer(let directory, let issue, let message):
             TaggedFields("task.steer", ["directory": directory, "issue": issue, "message": message])

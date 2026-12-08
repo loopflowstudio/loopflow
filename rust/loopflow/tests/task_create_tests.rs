@@ -159,6 +159,7 @@ fn task_create_answers_and_its_conversation_starts_the_graph_across_a_server_res
             loopflow::lf::commands::read::Read::CreationGet {
                 request_id: id.clone(),
                 work: None,
+                machine: None,
             },
         ))
         .unwrap();
@@ -889,6 +890,7 @@ fn task_create_request_recovers_lost_replies_without_repeating_start() {
             loopflow::lf::commands::read::Read::CreationGet {
                 request_id: id,
                 work: None,
+                machine: None,
             },
         ))
         .unwrap()

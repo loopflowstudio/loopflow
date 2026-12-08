@@ -1,0 +1,24 @@
+[
+  {
+    "kind": "waiting"
+  },
+  {
+    "kind": "answered",
+    "answer": {
+      "run_step_id": "step_00000000000000000000000000000001",
+      "generation": 2,
+      "answered_at": 1796507000,
+      "answered_value": "continue",
+      "answered_from": "home_00000000000000000000000000000002",
+      "answered_by": {
+        "kind": "person"
+      }
+    }
+  },
+  {
+    "kind": "stale"
+  },
+  {
+    "kind": "not_found"
+  }
+]

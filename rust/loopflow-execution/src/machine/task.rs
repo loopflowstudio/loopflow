@@ -175,7 +175,7 @@ fn remote_task_in(
     Ok((route.machine_id != crate::store::machines::local_machine(store)?.id).then_some(route))
 }
 
-fn addressed_task(
+pub fn addressed_task(
     store: &SqliteStore,
     selector: &str,
     directory: Option<&Path>,

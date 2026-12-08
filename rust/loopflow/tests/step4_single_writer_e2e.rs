@@ -126,6 +126,7 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
         Operation::Write(Write::CheckpointReply {
             directory: path.to_owned(),
             work: None,
+            machine: None,
             reply: CheckpointReplyRequest {
                 run_step_id: stop.clone(),
                 generation,
@@ -757,6 +758,7 @@ fn a_closed_childs_checkpoint_is_its_open_parent_sessions_until_opened() {
         request(Operation::Write(Write::CheckpointReply {
             directory: path.to_owned(),
             work: None,
+            machine: None,
             reply: CheckpointReplyRequest {
                 run_step_id: stop.clone(),
                 generation: *generation,
@@ -1113,10 +1115,17 @@ exec {lf} server connect
     let change = |work, session| Write::CheckpointReply {
         directory: repo.to_owned(),
         work,
+        machine: None,
         reply: reply.clone(),
         session,
     };
     let reply_here = || change(Some(work_id.clone()), None);
+    let readback = Read::CheckpointGet {
+        run_step_id: reply.run_step_id.clone(),
+        generation: reply.generation,
+        work: Some(work.to_owned()),
+        machine: Some(mini_id.clone()),
+    };
     let preview = || loopflow_execution::machine::wire::ServerOperation::SteerPreview {
         target: loopflow_model::contract::SteerTarget::Work {
             work_id: work_id.clone(),
@@ -1156,6 +1165,7 @@ exec {lf} server connect
         .set_read_timeout(Some(Duration::from_secs(12)))
         .unwrap();
     let initial = one(&mut viewer, machines_ready());
+    assert_eq!(viewer.query(&readback).unwrap().result["kind"], "waiting");
     assert_eq!(initial.as_array().unwrap().len(), 2, "{initial}");
     assert_eq!(initial[0]["machine"], laptop_id.as_str());
     assert_eq!(initial[1]["label"], "Studio Mini");
@@ -1380,7 +1390,16 @@ exec {lf} server connect
     );
     let answered: CheckpointReplyResult = serde_json::from_value(
         viewer
-            .request_with_id(reply_here(), "cached-reply")
+            .request_with_id(
+                Write::CheckpointReply {
+                    directory: repo.to_owned(),
+                    work: Some(work_id.clone()),
+                    machine: Some(mini_id),
+                    reply: reply.clone(),
+                    session: None,
+                },
+                "cached-reply",
+            )
             .unwrap()
             .result,
     )
@@ -1389,6 +1408,10 @@ exec {lf} server connect
         panic!("{answered:?}");
     };
     assert_eq!(answer.answered_from, laptop_id);
+    assert_eq!(
+        viewer.query(readback).unwrap().result,
+        serde_json::json!({"kind": "answered", "answer": answer})
+    );
     assert_eq!(
         serde_json::from_value::<CheckpointReplyResult>(
             viewer.request(reply_here()).unwrap().result

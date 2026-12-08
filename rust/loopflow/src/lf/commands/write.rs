@@ -89,6 +89,10 @@ macro_rules! writes {
                     }
                     _ => {}
                 }
+                if let Self::CheckpointReply { work: Some(work), machine: Some(expected), .. } = &self {
+                    super::work_route::require_local_machine(expected)?;
+                    super::work_route::pinned_work_route(work.as_str(), None, expected)?;
+                }
                 if let Some(directory) = self.directory_mut() {
                     *directory = super::work_route::repository_path(&sender.repository)?;
                 }
@@ -274,6 +278,8 @@ writes! {
         /// The Work whose checkpoint this is; `null` answers on this Machine.
         #[serde(deserialize_with = "Option::deserialize")]
         work: Option<WorkId>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
         #[serde(flatten)]
         reply: CheckpointReplyRequest,
         /// A Session on the local socket can answer a checkpoint addressed
@@ -1125,6 +1131,33 @@ impl Write {
             Self::RunAdmit(request) => {
                 return self.run_admission(request, steering, save);
             }
+            Self::CheckpointReply {
+                work,
+                directory,
+                machine: Some(expected),
+                session,
+                ..
+            } => {
+                use super::work_route::{
+                    is_local_machine, pinned_work_route, require_local_machine,
+                };
+                let Some(work) = work else {
+                    require_local_machine(expected)?;
+                    return self.execute(None, None, steering);
+                };
+                let route = pinned_work_route(work.as_str(), Some(directory), expected)?;
+                if is_local_machine(expected)? {
+                    return self.execute(None, None, steering);
+                }
+                if session.is_some() {
+                    return Err(Self::checkpoint_session_requires_local().into());
+                }
+                let (peer, sender) = super::read::peer_of(&route)?;
+                let response = save(&peer, Some(sender), self)?;
+                return Ok(WriteResult::CheckpointReply(serde_json::from_value(
+                    response.result,
+                )?));
+            }
             Self::SteerRetract {
                 machine: Some(id), ..
             } => {
@@ -1944,10 +1977,47 @@ mod tests {
                 .machine_id,
             next_owner
         );
+        let checkpoint = super::CheckpointReplyRequest {
+            run_step_id: loopflow_model::id::RunStepId::new(),
+            generation: 1,
+            value: "continue".into(),
+        };
+        let pinned_reply = Write::CheckpointReply {
+            directory: directory.clone(),
+            work: Some(loopflow_model::id::WorkId::parse(work.as_str()).unwrap()),
+            machine: Some(origin.clone()),
+            reply: checkpoint.clone(),
+            session: None,
+        };
+        let Err(error) = pinned_reply.run_with(SteerDeliveryContext::Offline, |_, _, _| {
+            panic!("a moved checkpoint must not be sent to either Machine")
+        }) else {
+            panic!("a pinned reply must refuse after a Work move");
+        };
+        let error = error.downcast::<Error>().unwrap();
+        assert_eq!(error.code, ErrorCode::Conflict);
+        assert_eq!(error.data.unwrap()["reason"], "moved");
         let response = |result| Response {
             trace_id: TraceId::new(),
             result,
         };
+        let readback = Read::CheckpointGet {
+            run_step_id: checkpoint.run_step_id,
+            generation: checkpoint.generation,
+            work: Some(work.to_string()),
+            machine: Some(origin.clone()),
+        };
+        let waiting = json!({"kind": "waiting"});
+        assert_eq!(
+            readback
+                .read_with(None, &|| false, |peer, sender, _| {
+                    assert_eq!(peer.id, origin, "readback stays on the reporting Machine");
+                    assert!(sender.is_none(), "historical reads use the resident store");
+                    Ok(response(waiting.clone()))
+                })
+                .unwrap(),
+            waiting
+        );
         let receipt =
             json!({"kind": "run.admit", "request_id": request.request_id, "milestone": "complete"});
         assert_eq!(
@@ -2128,7 +2198,7 @@ mod tests {
             r#"{"kind":"task.interrupt","directory":"/r","issue":"FIX-1"}"#,
             r#"{"kind":"session.steer","directory":"/r","session":null,"wave":"product","work":null,"machine":null,"message":"ship by Friday","delivery":"after_turn"}"#,
             r#"{"kind":"steer.retract","machine":null,"directory":"/r","steer":"9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f"}"#,
-            r#"{"kind":"checkpoint.reply","directory":"/r","work":null,"run_step_id":"step_00000000000000000000000000000001","generation":1,"value":"continue","session":null}"#,
+            r#"{"kind":"checkpoint.reply","directory":"/r","work":null,"machine":null,"run_step_id":"step_00000000000000000000000000000001","generation":1,"value":"continue","session":null}"#,
             r#"{"kind":"work.open","directory":"/r","work":"task_00000000000040008000000000000001","watching":true}"#,
             r#"{"kind":"wave.plan.connect","directory":"/r","wave":null,"project":null,"all":true,"team_key":null,"team_name":null}"#,
             r#"{"kind":"wave.plan.reteam","directory":"/r","apply":false}"#,

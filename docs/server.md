@@ -262,7 +262,8 @@ Other values return `invalid`.
 
 When a reply loses its connection before a response arrives, check the exact
 step and generation on the origin Machine with `checkpoint.get` instead of
-resending blindly:
+resending blindly. The pinned read still goes to that Machine after the Work
+moves and reports what it recorded, regardless of who submitted the answer.
 
 ```json
 {

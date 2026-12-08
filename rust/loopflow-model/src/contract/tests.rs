@@ -197,6 +197,7 @@ fn usage_report_round_trips_and_requires_null_for_unpriced_usage() {
 fn continuity_timestamps_round_trip_as_unix_milliseconds() {
     assert_contract::<SessionContinuity>(&json!({
         "session_id": "session_00000000000000000000000000000001",
+        "machine_id": null,
         "draft": {
             "holder": {"id": "desktop", "device": "Mac"},
             "char_count": 4,
@@ -210,6 +211,15 @@ fn continuity_timestamps_round_trip_as_unix_milliseconds() {
         },
         "claimed_draft_revision": null
     }));
+}
+
+#[test]
+fn checkpoint_outcomes_round_trip_all_four_states() {
+    let fixture = serde_json::from_str(include_str!(
+        "../../../../tests/fixtures/dto/checkpoint_outcomes.json"
+    ))
+    .unwrap();
+    assert_contract::<Vec<CheckpointOutcome>>(&fixture);
 }
 
 #[test]

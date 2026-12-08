@@ -230,7 +230,8 @@ public enum ServerOperation: Encodable, Sendable {
     case submittedCreation(JSONValue)
     case sessionDraftSet(session: String, task: String?, seat: ContinuitySeat, text: String, machine: String? = nil)
     case sessionDraftClaim(session: String, task: String?, seat: ContinuitySeat, machine: String? = nil)
-    case sessionReadingHandoff(session: String, task: String?, seat: ContinuitySeat, lastReadKey: TranscriptItemKey, machine: String? = nil)
+    case sessionReadingHandoff(session: String, task: String?, seat: ContinuitySeat, lastReadKey: TranscriptItemKey,
+                               machine: String? = nil, draft: String? = nil, expectedDraftRevision: String? = nil)
     case sessionSwitch(session: String, task: String?, machine: String?, agent: String, confirmRestart: Bool)
     case sessionImageSave(session: String, task: String?, machine: String?, name: String, contentBase64: String)
     /// A ticket for the Session's held terminal, answered `{ticket, terminal_id,
@@ -285,8 +286,9 @@ public enum ServerOperation: Encodable, Sendable {
         case .sessionDraftClaim(let session, let task, let seat, let machine):
             try TaggedFields("session.draft.claim", ["session": session, "work": task, "machine": machine, "seat": seat])
                 .encode(to: encoder, tag: "kind")
-        case .sessionReadingHandoff(let session, let task, let seat, let lastReadKey, let machine):
-            try TaggedFields("session.reading.handoff", ["session": session, "work": task, "machine": machine, "seat": seat, "last_read_key": lastReadKey])
+        case .sessionReadingHandoff(let session, let task, let seat, let lastReadKey, let machine, let draft, let expectedRevision):
+            try TaggedFields("session.reading.handoff", ["session": session, "work": task, "machine": machine, "seat": seat,
+                                                        "last_read_key": lastReadKey, "draft": draft, "expected_draft_revision": expectedRevision])
                 .encode(to: encoder, tag: "kind")
         case .sessionSwitch(let session, let task, let machine, let agent, let confirmRestart):
             try TaggedFields("session.switch", [

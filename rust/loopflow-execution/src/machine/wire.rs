@@ -365,7 +365,8 @@ pub enum ServerOperation {
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<loopflow_model::durable::MachineId>,
     },
-    /// Save the source install's bottom-most visible transcript item.
+    /// Save the source install's bottom-most visible transcript item and,
+    /// optionally, its draft at the observed revision in the same update.
     #[serde(rename = "session.reading.handoff")]
     #[schemars(extend("x-result" = generator.subschema_for::<SessionContinuity>()))]
     SessionReadingHandoff {
@@ -374,6 +375,10 @@ pub enum ServerOperation {
         work: Option<String>,
         seat: ContinuitySeat,
         last_read_key: TranscriptItemKey,
+        #[serde(deserialize_with = "Option::deserialize")]
+        draft: Option<DraftText>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        expected_draft_revision: Option<String>,
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<loopflow_model::durable::MachineId>,
     },

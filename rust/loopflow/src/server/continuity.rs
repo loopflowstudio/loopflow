@@ -8,7 +8,9 @@ use loopflow_model::contract::{
     ContinuitySeat, DraftText, SessionContinuity, SessionDraft, SessionDraftClaim,
     SessionReadingHandoff, TranscriptItemKey, UnixMillis,
 };
+use loopflow_model::durable::MachineId;
 use loopflow_model::id::LfSessionId;
+use loopflow_storage::StoreError;
 use tokio::sync::watch;
 use uuid::Uuid;
 
@@ -31,10 +33,10 @@ struct Entry {
 }
 
 impl Entry {
-    fn new(session: LfSessionId, now: SystemTime) -> Self {
+    fn new(session: LfSessionId, machine: Option<MachineId>, now: SystemTime) -> Self {
         Self {
             text: DraftText(String::new()),
-            state: watch::Sender::new(empty(session)),
+            state: watch::Sender::new(empty(session, machine)),
             updated: now,
         }
     }
@@ -52,9 +54,9 @@ impl Entry {
 
 impl SessionContinuityStore {
     pub(crate) fn read(&self, session: &LfSessionId) -> Result<SessionContinuity, Error> {
-        let entries = self.verified(session)?;
+        let (entries, machine) = self.verified(session)?;
         Ok(entries.get(session).map_or_else(
-            || empty(session.clone()),
+            || empty(session.clone(), machine),
             |entry| entry.state.borrow().clone(),
         ))
     }
@@ -63,13 +65,13 @@ impl SessionContinuityStore {
         &self,
         session: LfSessionId,
     ) -> Result<watch::Receiver<SessionContinuity>, Error> {
-        let mut entries = self.verified(&session)?;
+        let (mut entries, machine) = self.verified(&session)?;
         if let Some(entry) = entries.get(&session) {
             return Ok(entry.state.subscribe());
         }
         let now = SystemTime::now();
         prune(&mut entries, now);
-        let entry = Entry::new(session.clone(), now);
+        let entry = Entry::new(session.clone(), machine, now);
         let receiver = entry.state.subscribe();
         admit(&mut entries, session, entry)?;
         Ok(receiver)
@@ -82,28 +84,9 @@ impl SessionContinuityStore {
         text: DraftText,
     ) -> Result<SessionContinuity, Error> {
         validate_seat(&seat)?;
-        if text.0.len() > MAX_DRAFT_BYTES {
-            return Err(invalid("Draft exceeds 64 KiB"));
-        }
+        validate_draft(&text)?;
         self.update(session, |entry, now| {
-            if entry
-                .state
-                .borrow()
-                .draft
-                .as_ref()
-                .is_some_and(|draft| draft.holder.id != seat.id)
-            {
-                return Err(Error::new(
-                    ErrorCode::Conflict,
-                    "Another seat holds the draft",
-                ));
-            }
-            let draft = (!text.0.is_empty()).then(|| SessionDraft {
-                holder: seat,
-                char_count: text.0.chars().count() as u32,
-                updated_at: unix_millis(now),
-                revision: Uuid::new_v4().to_string(),
-            });
+            let draft = draft_metadata(entry.state.borrow().draft.as_ref(), &seat, &text, now)?;
             entry.text = text;
             entry.publish(now, |state| state.draft = draft);
             Ok(entry.state.borrow().clone())
@@ -142,15 +125,39 @@ impl SessionContinuityStore {
         session: LfSessionId,
         seat: ContinuitySeat,
         last_read_key: TranscriptItemKey,
+        draft: Option<DraftText>,
+        expected_draft_revision: Option<&str>,
     ) -> Result<SessionContinuity, Error> {
         validate_seat(&seat)?;
+        if let Some(text) = &draft {
+            validate_draft(text)?;
+        }
         if last_read_key.source_gen.len() > 512 || last_read_key.record_locator.len() > 512 {
             return Err(invalid(
                 "Transcript item key fields may hold up to 512 bytes",
             ));
         }
         self.update(session, |entry, now| {
+            let draft = {
+                let state = entry.state.borrow();
+                let current = state.draft.as_ref();
+                if (draft.is_some() || expected_draft_revision.is_some())
+                    && current.map(|draft| draft.revision.as_str()) != expected_draft_revision
+                {
+                    return Err(Error::new(ErrorCode::Conflict, "Draft revision changed"));
+                }
+                draft
+                    .map(|text| Ok((draft_metadata(current, &seat, &text, now)?, text)))
+                    .transpose()?
+            };
+            let metadata = draft.map(|(metadata, text)| {
+                entry.text = text;
+                metadata
+            });
             entry.publish(now, |state| {
+                if let Some(metadata) = metadata {
+                    state.draft = metadata;
+                }
                 state.handoff = Some(SessionReadingHandoff {
                     from: seat,
                     last_read_key,
@@ -166,7 +173,7 @@ impl SessionContinuityStore {
         session: LfSessionId,
         update: impl FnOnce(&mut Entry, SystemTime) -> Result<T, Error>,
     ) -> Result<T, Error> {
-        let mut entries = self.verified(&session)?;
+        let (mut entries, machine) = self.verified(&session)?;
         let now = SystemTime::now();
         prune(&mut entries, now);
         if let Some(entry) = entries.get_mut(&session) {
@@ -176,7 +183,7 @@ impl SessionContinuityStore {
             }
             return result;
         }
-        let mut entry = Entry::new(session.clone(), now);
+        let mut entry = Entry::new(session.clone(), machine, now);
         let result = update(&mut entry, now)?;
         if !entry.is_empty() {
             admit(&mut entries, session, entry)?;
@@ -189,10 +196,17 @@ impl SessionContinuityStore {
     fn verified(
         &self,
         session: &LfSessionId,
-    ) -> Result<MutexGuard<'_, HashMap<LfSessionId, Entry>>, Error> {
+    ) -> Result<
+        (
+            MutexGuard<'_, HashMap<LfSessionId, Entry>>,
+            Option<MachineId>,
+        ),
+        Error,
+    > {
         let entries = lock(&self.entries);
-        if entries.contains_key(session) {
-            return Ok(entries);
+        if let Some(entry) = entries.get(session) {
+            let machine = entry.state.borrow().machine_id.clone();
+            return Ok((entries, machine));
         }
         drop(entries);
         if let Some(store) =
@@ -204,7 +218,15 @@ impl SessionContinuityStore {
                 .map_err(unavailable)?
                 .is_some()
             {
-                return Ok(lock(&self.entries));
+                let machine = match store.sqlite.saved_local_machine() {
+                    Ok(machine) => Some(machine.id),
+                    Err(
+                        StoreError::NotFound
+                        | StoreError::Sqlite(rusqlite::Error::QueryReturnedNoRows),
+                    ) => None,
+                    Err(error) => return Err(unavailable(error)),
+                };
+                return Ok((lock(&self.entries), machine));
             }
         }
         Err(Error::new(
@@ -214,9 +236,10 @@ impl SessionContinuityStore {
     }
 }
 
-fn empty(session_id: LfSessionId) -> SessionContinuity {
+fn empty(session_id: LfSessionId, machine_id: Option<MachineId>) -> SessionContinuity {
     SessionContinuity {
         session_id,
+        machine_id,
         draft: None,
         handoff: None,
         claimed_draft_revision: None,
@@ -224,7 +247,7 @@ fn empty(session_id: LfSessionId) -> SessionContinuity {
 }
 
 fn prune(entries: &mut HashMap<LfSessionId, Entry>, now: SystemTime) {
-    entries.retain(|session, entry| {
+    entries.retain(|_, entry| {
         let expired = now
             .duration_since(entry.updated)
             .is_ok_and(|age| age >= IDLE_TTL);
@@ -233,10 +256,41 @@ fn prune(entries: &mut HashMap<LfSessionId, Entry>, now: SystemTime) {
         }
         if expired && !entry.is_empty() {
             entry.text.0 = String::new();
-            entry.publish(now, |state| *state = empty(session.clone()));
+            entry.publish(now, |state| {
+                state.draft = None;
+                state.handoff = None;
+                state.claimed_draft_revision = None;
+            });
         }
         true
     });
+}
+
+fn validate_draft(text: &DraftText) -> Result<(), Error> {
+    if text.0.len() > MAX_DRAFT_BYTES {
+        return Err(invalid("Draft exceeds 64 KiB"));
+    }
+    Ok(())
+}
+
+fn draft_metadata(
+    current: Option<&SessionDraft>,
+    seat: &ContinuitySeat,
+    text: &DraftText,
+    now: SystemTime,
+) -> Result<Option<SessionDraft>, Error> {
+    if current.is_some_and(|draft| draft.holder.id != seat.id) {
+        return Err(Error::new(
+            ErrorCode::Conflict,
+            "Another seat holds the draft",
+        ));
+    }
+    Ok((!text.0.is_empty()).then(|| SessionDraft {
+        holder: seat.clone(),
+        char_count: text.0.chars().count() as u32,
+        updated_at: unix_millis(now),
+        revision: Uuid::new_v4().to_string(),
+    }))
 }
 
 fn admit(
@@ -296,7 +350,7 @@ mod tests {
         };
         lock(&store.entries).insert(
             session.clone(),
-            Entry::new(session.clone(), SystemTime::now()),
+            Entry::new(session.clone(), None, SystemTime::now()),
         );
         let saved = store
             .set(session.clone(), mac, DraftText("private".into()))
@@ -327,7 +381,7 @@ mod tests {
         let store = SessionContinuityStore::default();
         let session = LfSessionId::from("session_00000000000000000000000000000001");
         let old = SystemTime::now() - IDLE_TTL;
-        let entry = Entry::new(session.clone(), old);
+        let entry = Entry::new(session.clone(), None, old);
         let mut watch = entry.state.subscribe();
         lock(&store.entries).insert(session.clone(), entry);
         let seat = ContinuitySeat {
@@ -347,7 +401,7 @@ mod tests {
             ErrorCode::NotFound
         );
         assert!(watch.has_changed().unwrap());
-        assert_eq!(*watch.borrow_and_update(), empty(session.clone()));
+        assert_eq!(*watch.borrow_and_update(), empty(session.clone(), None));
         assert!(lock(&store.entries)[&session].text.0.is_empty());
         let reopened = store.set(session.clone(), seat, DraftText(text)).unwrap();
         assert_eq!(*watch.borrow_and_update(), reopened);
@@ -360,13 +414,13 @@ mod tests {
         let mut watches = Vec::new();
         for index in 0..MAX_SESSIONS {
             let id = LfSessionId::from(format!("session_{index:032x}"));
-            let entry = Entry::new(id.clone(), now + Duration::from_secs(index as u64));
+            let entry = Entry::new(id.clone(), None, now + Duration::from_secs(index as u64));
             watches.push(entry.state.subscribe());
             admit(&mut entries, id, entry).unwrap();
         }
         let extra = LfSessionId::from(format!("session_{MAX_SESSIONS:032x}"));
         let admit_extra = |entries: &mut HashMap<_, _>| {
-            admit(entries, extra.clone(), Entry::new(extra.clone(), now))
+            admit(entries, extra.clone(), Entry::new(extra.clone(), None, now))
         };
         assert_eq!(admit_extra(&mut entries).unwrap_err().code, ErrorCode::Busy);
         drop(watches.remove(1));

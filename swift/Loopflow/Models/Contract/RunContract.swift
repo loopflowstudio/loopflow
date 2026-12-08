@@ -522,6 +522,40 @@ public enum CheckpointReplyResult: Codable, Equatable, Sendable {
     }
 }
 
+public enum CheckpointOutcome: Codable, Equatable, Sendable {
+    case waiting
+    case answered(answer: CheckpointAnswer)
+    case stale
+    case notFound
+
+    private enum CodingKeys: String, CodingKey { case kind, answer }
+    private enum Kind: String, Codable { case waiting, answered, stale, notFound = "not_found" }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        let kind = try fields.decode(Kind.self, forKey: .kind)
+        try decoder.rejectUnknownContractFields(except: kind == .answered ? [CodingKeys.kind, .answer] : [.kind])
+        switch kind {
+        case .waiting: self = .waiting
+        case .answered: self = .answered(answer: try fields.decode(CheckpointAnswer.self, forKey: .answer))
+        case .stale: self = .stale
+        case .notFound: self = .notFound
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .waiting: try fields.encode(Kind.waiting, forKey: .kind)
+        case .answered(let answer):
+            try fields.encode(Kind.answered, forKey: .kind)
+            try fields.encode(answer, forKey: .answer)
+        case .stale: try fields.encode(Kind.stale, forKey: .kind)
+        case .notFound: try fields.encode(Kind.notFound, forKey: .kind)
+        }
+    }
+}
+
 /// The winning answer, also returned to a second device that lost the race.
 public struct CheckpointAnswer: Codable, Equatable, Sendable {
     public let runStepId: RunStepId

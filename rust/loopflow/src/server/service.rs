@@ -901,6 +901,7 @@ impl Start {
                     | Read::SessionLiveTail { .. }
                     | Read::SteerGet { .. }
                     | Read::CreationGet { .. }
+                    | Read::CheckpointGet { .. }
             )
         };
         match self {
@@ -2469,7 +2470,6 @@ fn take_server_target_machine(operation: &mut ServerOperation) -> Option<Machine
     match operation {
         ServerOperation::SessionDraftSet { machine, .. }
         | ServerOperation::SessionDraftClaim { machine, .. }
-        | ServerOperation::SessionReadingHandoff { machine, .. }
         | ServerOperation::SteerPreview { machine, .. }
         | ServerOperation::SessionGet { machine, .. }
         | ServerOperation::SessionSteers { machine, .. } => machine.take(),
@@ -2504,8 +2504,7 @@ async fn served(
                     let _held = reservation;
                     let response = match operation {
                         ServerOperation::SessionDraftSet { .. }
-                        | ServerOperation::SessionDraftClaim { .. }
-                        | ServerOperation::SessionReadingHandoff { .. } => {
+                        | ServerOperation::SessionDraftClaim { .. } => {
                             peers.operate(&peer, None, &operation, None, &mut |_| {})
                         }
                         _ => peers.query_resident(&peer, &operation, super::peers::READ_TIME),
@@ -3006,9 +3005,45 @@ fn require_plan_peer(authority: &Option<LocalAuthority>, origin: &Origin) -> Res
 fn continuity_operation(
     mut operation: ServerOperation,
     origin: Origin,
-    explicitly_local: bool,
+    mut explicitly_local: bool,
     continuity: &super::continuity::SessionContinuityStore,
 ) -> Result<serde_json::Value> {
+    use crate::lf::commands::{read::peer_of, work_route};
+
+    if let ServerOperation::SessionReadingHandoff {
+        machine: Some(expected),
+        work,
+        ..
+    } = &mut operation
+    {
+        if let Origin::Machine(sender) = &origin {
+            if let Some(work) = work.as_deref() {
+                work_route::require_peer_task(&sender.repository, work)?;
+            }
+        }
+        let route = work
+            .as_deref()
+            .map(|work| work_route::pinned_work_route(work, None, expected))
+            .transpose()?;
+        if let Origin::Local { peers, .. } = &origin {
+            let peer = match route {
+                Some(route) if !work_route::is_local_machine(expected)? => {
+                    *work = Some(route.task_id.to_string());
+                    let (machine, sender) = peer_of(&route)?;
+                    Some((machine, Some(sender)))
+                }
+                None => work_route::explicit_peer(expected)?.map(|machine| (machine, None)),
+                Some(_) => None,
+            };
+            if let Some((machine, sender)) = peer {
+                return Ok(peers
+                    .operate(&machine, sender, &operation, None, &mut |_| {})?
+                    .result);
+            }
+        }
+        work_route::require_local_machine(expected)?;
+        explicitly_local = true;
+    }
     let task = match &mut operation {
         ServerOperation::SessionDraftSet { work: task, .. }
         | ServerOperation::SessionDraftClaim { work: task, .. }
@@ -3020,7 +3055,7 @@ fn continuity_operation(
     {
         use loopflow_execution::machine::task::remote_task;
         if let Some(route) = remote_task(&task, None)? {
-            let (machine, sender) = crate::lf::commands::read::peer_of(&route)?;
+            let (machine, sender) = peer_of(&route)?;
             return Ok(peers
                 .operate(&machine, Some(sender), &operation, None, &mut |_| {})?
                 .result);
@@ -3040,8 +3075,16 @@ fn continuity_operation(
             session,
             seat,
             last_read_key,
+            draft,
+            expected_draft_revision,
             ..
-        } => serde_json::to_value(continuity.handoff(session, seat, last_read_key)?)?,
+        } => serde_json::to_value(continuity.handoff(
+            session,
+            seat,
+            last_read_key,
+            draft,
+            expected_draft_revision.as_deref(),
+        )?)?,
         _ => unreachable!("only Session continuity operations are dispatched here"),
     })
 }
@@ -5475,6 +5518,112 @@ mod tests {
             &loopflow_execution::store::lf_home_dir().join("loopflow.db"),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn protocol_p1_handoff_saves_draft_and_cursor_or_refuses_both() {
+        use super::{continuity_operation, Origin};
+        use loopflow_execution::store::{machines, ownership};
+        use loopflow_model::contract::{ContinuitySeat, DraftText, TranscriptItemKey};
+        use loopflow_model::durable::MachineId;
+        use loopflow_model::id::LfSessionId;
+
+        with_empty_home(async {
+            let store = home_store();
+            let repo = loopflow_test_support::TestRepo::new();
+            let repository = loopflow_execution::repository::location::ensure_repository(
+                &store,
+                repo.path().canonicalize().unwrap().to_str().unwrap(),
+            )
+            .unwrap();
+            let task = store
+                .create_task(&loopflow_storage::work::task::NewTask {
+                    id: loopflow_model::durable::TaskId::new(),
+                    parent_task_id: None,
+                    repository_id: repository,
+                    project_id: None,
+                    title: "Atomic handoff".into(),
+                    description: String::new(),
+                    due_date: None,
+                })
+                .unwrap();
+            assert!(ownership::claim_task(&store, &task.id).unwrap().is_some());
+            let here = store.saved_local_machine().unwrap().id;
+            let next = MachineId::new();
+            machines::add_machine(&store, &next, "next-ssh", "next").unwrap();
+            let session = LfSessionId::from(format!("session_{}", uuid::Uuid::new_v4().simple()));
+            store.test_session(
+                session.as_str(),
+                &loopflow_storage::session_record::new_artifact_key(),
+            );
+            let hosted = Arc::new(crate::server::HostedSessions::default());
+            let origin = Origin::Local {
+                peers: Arc::default(),
+                subscriptions: Arc::new(crate::server::subscriptions::Subscriptions::new(
+                    hosted.clone(),
+                )),
+            };
+            let continuity = &hosted.continuity;
+            let seat = ContinuitySeat {
+                id: "mac".into(),
+                device: "Mac".into(),
+            };
+            let mut watch = continuity.subscribe(session.clone()).unwrap();
+            assert_eq!(watch.borrow_and_update().machine_id.as_ref(), Some(&here));
+            let handoff = |text: &str, locator: &str, revision: Option<String>| {
+                continuity_operation(
+                    ServerOperation::SessionReadingHandoff {
+                        session: session.clone(),
+                        work: Some(task.id.to_string()),
+                        seat: seat.clone(),
+                        last_read_key: TranscriptItemKey {
+                            source_gen: "source".into(),
+                            record_locator: locator.into(),
+                            part_ordinal: 0,
+                        },
+                        draft: Some(DraftText(text.into())),
+                        expected_draft_revision: revision,
+                        machine: Some(here.clone()),
+                    },
+                    origin.clone(),
+                    false,
+                    continuity,
+                )
+            };
+
+            let saved = handoff("both together", "line:7", None).unwrap();
+            assert!(watch.has_changed().unwrap());
+            let state = watch.borrow_and_update().clone();
+            assert_eq!(saved, serde_json::to_value(&state).unwrap());
+            assert_eq!(saved["draft"]["char_count"], 13);
+            assert_eq!(
+                saved["handoff"]["last_read_key"]["record_locator"],
+                "line:7"
+            );
+            assert_eq!(
+                handoff("replace", "line:9", None)
+                    .unwrap_err()
+                    .downcast::<super::Error>()
+                    .unwrap()
+                    .code,
+                ErrorCode::Conflict
+            );
+            assert_eq!(continuity.read(&session).unwrap(), state);
+            assert!(!watch.has_changed().unwrap());
+
+            ownership::move_claim(&store, &task.id, &next).unwrap();
+            let revision = state.draft.as_ref().unwrap().revision.clone();
+            let moved = handoff("replace", "line:9", Some(revision))
+                .unwrap_err()
+                .downcast::<super::Error>()
+                .unwrap();
+            assert_eq!(moved.code, ErrorCode::Conflict);
+            assert_eq!(moved.data.unwrap()["reason"], "moved");
+            assert_eq!(continuity.read(&session).unwrap(), state);
+            assert!(!watch.has_changed().unwrap());
+            let kept = continuity.claim(session, seat).unwrap();
+            assert_eq!(kept.text.0, "both together");
+        });
     }
 
     /// A started (owned) Task in `repo`, so `state:open` selects it.

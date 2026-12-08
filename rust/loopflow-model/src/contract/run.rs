@@ -203,6 +203,17 @@ pub enum CheckpointReplyResult {
     AlreadyAnswered { answer: CheckpointAnswer },
 }
 
+/// Readback of an exact checkpoint generation, independent of who tried to answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[non_exhaustive]
+pub enum CheckpointOutcome {
+    Waiting,
+    Answered { answer: CheckpointAnswer },
+    Stale,
+    NotFound,
+}
+
 /// The winning answer, also returned to a second device that lost the race.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

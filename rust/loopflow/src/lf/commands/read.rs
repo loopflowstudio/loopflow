@@ -37,11 +37,11 @@ use loopflow_execution::read_stream::{Subscription, Transport};
 use loopflow_execution::session::SessionFilter;
 use loopflow_execution::transport::registry::Registry;
 use loopflow_model::contract::{
-    MachineReading, MachineState, SessionContinuity, SessionLiveTail, SessionTurnDiff,
-    WorkExecutionStatus,
+    CheckpointOutcome, MachineReading, MachineState, SessionContinuity, SessionLiveTail,
+    SessionTurnDiff, WorkExecutionStatus,
 };
 use loopflow_model::durable::{Machine, MachineId, RepositoryId};
-use loopflow_model::id::{LfSessionId, SteerId, WorkId};
+use loopflow_model::id::{LfSessionId, RunStepId, SteerId, WorkId};
 
 fn words(words: &[&str]) -> Vec<String> {
     words.iter().map(|word| word.to_string()).collect()
@@ -173,6 +173,17 @@ pub enum Read {
     SteerGet {
         steer: SteerId,
         /// The Work whose Machine holds the delivery.
+        #[serde(deserialize_with = "Option::deserialize")]
+        work: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
+    },
+    /// Read the exact checkpoint on its origin Machine without answering it.
+    #[serde(rename = "checkpoint.get")]
+    #[schemars(extend("x-result" = generator.subschema_for::<CheckpointOutcome>()))]
+    CheckpointGet {
+        run_step_id: RunStepId,
+        generation: u64,
         #[serde(deserialize_with = "Option::deserialize")]
         work: Option<String>,
         #[serde(deserialize_with = "Option::deserialize")]
@@ -574,7 +585,8 @@ impl Read {
             | Self::SessionContinuity { .. }
             | Self::SessionTurnDiffs { .. }
             | Self::WorkProof { .. }
-            | Self::SessionLiveTail { .. } => return None,
+            | Self::SessionLiveTail { .. }
+            | Self::CheckpointGet { .. } => return None,
             Self::SessionHistoryGet { id } => words(&["session", "history", "show", id]),
             Self::SessionTranscript {
                 session: id,
@@ -1066,7 +1078,8 @@ impl Read {
             | Self::SessionTurnDiffs { machine, .. }
             | Self::SessionLiveTail { machine, .. }
             | Self::SteerGet { machine, .. }
-            | Self::CreationGet { machine, .. } => machine.take(),
+            | Self::CreationGet { machine, .. }
+            | Self::CheckpointGet { machine, .. } => machine.take(),
             _ => None,
         }
     }
@@ -1132,6 +1145,9 @@ impl Read {
                 work: Some(issue), ..
             }
             | Self::CreationGet {
+                work: Some(issue), ..
+            }
+            | Self::CheckpointGet {
                 work: Some(issue), ..
             }
             | Self::TaskChanges { issue, .. }
@@ -1254,6 +1270,33 @@ impl Read {
             }
             Self::CreationGet { request_id, .. } => {
                 value(&loopflow_execution::engine::creation::lookup(request_id)?)
+            }
+            Self::CheckpointGet {
+                run_step_id,
+                generation,
+                work,
+                ..
+            } => {
+                use loopflow_storage::{sqlite::runs::CheckpointReading, StoreError};
+                let work = work.as_deref().map(WorkId::parse).transpose()?;
+                let outcome = match loopflow_execution::store::read_existing_registry()? {
+                    Some(store) => {
+                        match store
+                            .sqlite
+                            .checkpoint(run_step_id, *generation, work.as_ref())
+                        {
+                            Ok(CheckpointReading::Waiting { .. }) => CheckpointOutcome::Waiting,
+                            Ok(CheckpointReading::Answered(answer)) => {
+                                CheckpointOutcome::Answered { answer }
+                            }
+                            Err(StoreError::Stale(_)) => CheckpointOutcome::Stale,
+                            Err(StoreError::NotFound) => CheckpointOutcome::NotFound,
+                            Err(error) => return Err(error.into()),
+                        }
+                    }
+                    None => CheckpointOutcome::NotFound,
+                };
+                value(&outcome)
             }
             Self::PlanBoard {
                 directory,
@@ -1605,6 +1648,7 @@ impl Read {
             | Self::SessionLiveTail { .. }
             | Self::SteerGet { .. }
             | Self::CreationGet { .. }
+            | Self::CheckpointGet { .. }
             | Self::ViewSelect { .. }
             | Self::SessionCard { .. }
             | Self::TaskChanges { .. }
@@ -1864,6 +1908,94 @@ pub(crate) fn peer_of(
 #[cfg(test)]
 mod tests {
     use super::Read;
+
+    #[test]
+    fn protocol_p1_checkpoint_readback_distinguishes_exact_generation_outcomes() {
+        use loopflow_execution::store::opening;
+        use loopflow_model::{durable::MachineId, id::RunStepId};
+        use rusqlite::params;
+        use serde_json::json;
+
+        let _lock = loopflow_execution::journal::test_env_lock();
+        let _restore = crate::test_ambient::EnvGuard::clear(&["LF_HOME"]);
+        let home = tempfile::tempdir().unwrap();
+        std::env::set_var("LF_HOME", home.path());
+        let path = home.path().join("loopflow.db");
+        let store = opening::open_ephemeral(&path).unwrap();
+        let machine = store.saved_local_machine().unwrap().id;
+        let repo = home.path().to_str().unwrap();
+        let work = loopflow_model::durable::TaskId::new();
+        store
+            .create_task(&loopflow_storage::work::task::NewTask {
+                id: work.clone(),
+                title: "Review".into(),
+                description: String::new(),
+                repository_id: loopflow_execution::repository::location::ensure_repository(
+                    &store, repo,
+                )
+                .unwrap(),
+                project_id: None,
+                parent_task_id: None,
+                due_date: None,
+            })
+            .unwrap();
+        let step = RunStepId::new();
+        let conn = rusqlite::Connection::open(path).unwrap();
+        conn.execute(
+            "INSERT INTO runs(run_id,task_id,is_primary,graph,step,updated_at)
+             VALUES('review-run',?1,0,'{}','review',1)",
+            [work.as_str()],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO run_steps(id,run_id,started_at,stop_kind,stop_generation,stop_payload)
+             VALUES(?1,'review-run',1,'checkpoint',2,json_object('id',?2))",
+            params![
+                step.as_str(),
+                loopflow_model::id::LfProcessId::new().as_str()
+            ],
+        )
+        .unwrap();
+        let read = |step: &RunStepId, generation, work: String| {
+            Read::CheckpointGet {
+                run_step_id: step.clone(),
+                generation,
+                work: Some(work),
+                machine: Some(machine.clone()),
+            }
+            .read_with(None, &|| false, |_, _, _| {
+                panic!("a local pin must not forward")
+            })
+            .unwrap()
+        };
+        assert_eq!(read(&step, 2, work.to_string()), json!({"kind": "waiting"}));
+        assert_eq!(read(&step, 1, work.to_string()), json!({"kind": "stale"}));
+        assert_eq!(
+            read(&step, u64::MAX, work.to_string()),
+            json!({"kind": "stale"})
+        );
+        assert_eq!(
+            read(&RunStepId::new(), 2, work.to_string()),
+            json!({"kind": "not_found"})
+        );
+        assert_eq!(
+            read(&step, 2, loopflow_model::id::WorkId::new().to_string()),
+            json!({"kind": "not_found"})
+        );
+
+        let winner = MachineId::new();
+        conn.execute(
+            "UPDATE run_steps SET ended_at=3,answered_at=3,answered_from=?2,answered_value='continue' WHERE id=?1",
+            params![step.as_str(), winner.as_str()],
+        )
+        .unwrap();
+        let recorded = read(&step, 2, work.to_string());
+        assert_eq!(recorded["kind"], "answered");
+        assert_eq!(recorded["answer"]["run_step_id"], step.as_str());
+        assert_eq!(recorded["answer"]["generation"], 2);
+        assert_eq!(recorded["answer"]["answered_from"], winner.as_str());
+        assert_eq!(read(&step, 1, work.to_string()), json!({"kind": "stale"}));
+    }
 
     #[test]
     fn protocol_p1_addresses_a_pathless_peer_read_without_a_gateway_checkout() {

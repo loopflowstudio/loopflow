@@ -688,6 +688,7 @@ mod tests {
                 operation: Operation::Write(crate::lf::commands::write::Write::CheckpointReply {
                     directory: "/repo".into(),
                     work: None,
+                    machine: None,
                     reply: loopflow_model::contract::CheckpointReplyRequest {
                         run_step_id: loopflow_model::id::RunStepId::new(),
                         generation: 1,

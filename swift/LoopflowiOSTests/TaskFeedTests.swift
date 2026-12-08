@@ -200,7 +200,7 @@ actor HeldServer: ServerCarrier {
 
     private func emptyContinuity(for operation: [String: Any]?) throws -> [String: Any] {
         ["session_id": try XCTUnwrap(operation?["session"] as? String),
-         "draft": NSNull(), "handoff": NSNull(), "claimed_draft_revision": NSNull()]
+         "draft": NSNull(), "handoff": NSNull(), "machine_id": NSNull(), "claimed_draft_revision": NSNull()]
     }
 
     private func answer(_ id: String?, result: Any) {

@@ -172,10 +172,10 @@ struct ChatComposerInputIOS: UIViewRepresentable {
         private var input: ChatComposerInputIOS? { (delegate as? Coordinator)?.input }
         var ink = UIColor.label
         var mutedInk = UIColor.secondaryLabel
-        var baseFont: UIFont { scaledFont(Typography.sansFace, fallback: .systemFont(ofSize: 17)) }
+        var baseFont: UIFont { scaledFont(Typography.sansFace, fallback: .systemFont(ofSize: Typography.iPhoneTextSize)) }
 
         private func scaledFont(_ face: String, fallback: UIFont) -> UIFont {
-            UIFontMetrics(forTextStyle: .body).scaledFont(for: UIFont(name: face, size: 17) ?? fallback,
+            UIFontMetrics(forTextStyle: .body).scaledFont(for: UIFont(name: face, size: Typography.iPhoneTextSize) ?? fallback,
                                                          compatibleWith: traitCollection)
         }
 
@@ -197,10 +197,12 @@ struct ChatComposerInputIOS: UIViewRepresentable {
             for span in spans {
                 let (key, value): (NSAttributedString.Key, Any) = switch span.style {
                 case .marker, .quote: (.foregroundColor, mutedInk)
-                case .strong: (.font, scaledFont(Typography.sansStrongFace, fallback: .systemFont(ofSize: 17, weight: .semibold)))
+                case .strong: (.font, scaledFont(Typography.sansStrongFace,
+                    fallback: .systemFont(ofSize: Typography.iPhoneTextSize, weight: .semibold)))
                 case .emphasis: (.font, font.fontDescriptor.withSymbolicTraits(.traitItalic)
                     .map { UIFont(descriptor: $0, size: font.pointSize) } ?? .italicSystemFont(ofSize: font.pointSize))
-                case .code: (.font, scaledFont(Typography.monoFace, fallback: .monospacedSystemFont(ofSize: 17, weight: .regular)))
+                case .code: (.font, scaledFont(Typography.monoFace,
+                    fallback: .monospacedSystemFont(ofSize: Typography.iPhoneTextSize, weight: .regular)))
                 }
                 textStorage.addAttribute(key, value: value, range: span.range)
             }

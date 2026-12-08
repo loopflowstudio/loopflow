@@ -137,9 +137,9 @@ public enum Typography {
     /// A document's first heading; the text typed in New Task.
     public static let lede = step(sansStrongFace, mac: 17, iPhone: 20, .title3)
     /// Everything else.
-    public static let text = step(sansFace, mac: textSize, iPhone: 17, .body)
+    public static let text = step(sansFace, mac: textSize, iPhone: iPhoneTextSize, .body)
     /// The selected row's title.
-    public static let textStrong = step(sansStrongFace, mac: textSize, iPhone: 17, .body)
+    public static let textStrong = step(sansStrongFace, mac: textSize, iPhone: iPhoneTextSize, .body)
     public static let paneTitle = step(sansStrongFace, mac: paneTitleSize, iPhone: 17, .headline)
     public static let paneTitleSize: CGFloat = 15
     public static let paneTitleTracking: CGFloat = -0.01 * paneTitleSize
@@ -151,6 +151,8 @@ public enum Typography {
     public static let mono = step(monoFace, mac: monoSize, iPhone: 14, .subheadline)
     /// The Mac text step in points for AppKit fields.
     public static let textSize: CGFloat = 13
+    /// The iPhone body step before Dynamic Type scaling in UIKit fields.
+    static let iPhoneTextSize: CGFloat = 17
     /// Ghostty's `font-size` default; the person's configuration replaces it on the Mac.
     #if os(iOS)
     public static let terminalSize: CGFloat = 12

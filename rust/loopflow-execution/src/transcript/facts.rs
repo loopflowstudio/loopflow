@@ -42,15 +42,15 @@ pub fn record_session(store: &SqliteStore, session: &str, moment: Moment) {
     }
 }
 
-fn record_current(store: &SqliteStore, session: &str, moment: Moment) -> anyhow::Result<usize> {
+fn record_current(store: &SqliteStore, session: &str, moment: Moment) -> anyhow::Result<()> {
     let (Some(conversation), Some(launched)) = (
         store.current_conversation(session)?,
         store.session(session)?,
     ) else {
-        return Ok(0);
+        return Ok(());
     };
     let Some((harness, source)) = super::live::locate(store, &conversation, &launched.cwd)? else {
-        return Ok(0);
+        return Ok(());
     };
     record(
         store,
@@ -72,13 +72,12 @@ fn record(
     thread: &AgentSessionId,
     source: &Source,
     moment: Moment,
-) -> anyhow::Result<usize> {
+) -> anyhow::Result<()> {
     let turns = match moment {
         Moment::TurnEnd => loopflow_harness::transcript::live::last_turns(harness, source),
         Moment::Exit => loopflow_harness::transcript::read(harness, source)?,
     };
     let recorded = store.session_turn_spans(session, thread)?;
-    let mut written = 0;
     for (position, turn) in turns.iter().enumerate() {
         let started = seconds(&turn.started_at);
         let ended = match moment {
@@ -89,24 +88,24 @@ fn record(
             continue;
         };
         let id = if harness == HarnessKind::Pi {
-            pi_turn_id(&recorded, &turns, own, turn, ended)
+            pi_turn_id(&recorded, &turns, own, started, ended)
         } else {
             own
         };
-        // The live recorder also settles captured inputs when their turns end.
-        let already_covered = recorded.iter().any(|span| {
+        // A dispatched input can cover several queued turns. The live recorder
+        // owns its completion until exit.
+        let covered = recorded.iter().filter(|span| span.dispatched).any(|span| {
             if span.turn == id {
-                return span.ended_at.is_some() || (moment == Moment::TurnEnd && span.dispatched);
-            }
-            span.dispatched
-                && span
-                    .ended_at
+                moment == Moment::TurnEnd || span.ended_at.is_some()
+            } else {
+                span.ended_at
                     .is_some_and(|at| covers(&turns, &span.turn, at, started, ended))
+            }
         });
-        let completion = (!already_covered).then(|| completion(harness, turn, started, ended));
+        let completion = (!covered).then(|| completion(harness, turn, started, ended));
         let message = super::answer::final_answer(&turns[position..]);
         let reading = &turn.receipt.usage;
-        written += usize::from(store.record_transcript_turn(
+        store.record_transcript_turn(
             session,
             thread,
             TranscriptTurn {
@@ -117,9 +116,9 @@ fn record(
                 completion: completion.as_ref(),
                 final_message: message.as_deref(),
             },
-        ));
+        );
     }
-    Ok(written)
+    Ok(())
 }
 
 /// Pi names turns by session-file entry id. Its RPC driver uses the request
@@ -128,13 +127,12 @@ fn pi_turn_id<'a>(
     recorded: &'a [TurnSpan],
     turns: &[Turn],
     own: &'a str,
-    turn: &Turn,
+    started: Option<i64>,
     ended: i64,
 ) -> &'a str {
     if recorded.iter().any(|span| span.turn == own) {
         return own;
     }
-    let started = seconds(&turn.started_at);
     recorded
         .iter()
         .filter(|span| {
@@ -188,7 +186,6 @@ fn completion(harness: HarnessKind, turn: &Turn, started: Option<i64>, ended: i6
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::Path;
 
     use loopflow_harness::transcript::testdata as fixture;
 
@@ -257,7 +254,7 @@ mod tests {
                     std::fs::write(&path, concat!(
                         r#"{"type":"session","version":3,"id":"s","cwd":"/repo"}"#, "\n",
                         r#"{"type":"message","id":"u1","parentId":"s","timestamp":"2026-11-10T16:25:00Z","message":{"role":"user","content":"List files"}}"#, "\n",
-                        r#"{"type":"message","id":"a1","parentId":"u1","timestamp":"2026-11-10T16:25:09Z","message":{"role":"assistant","model":"gemini","stopReason":"stop","usage":{"input":10,"output":5,"cacheRead":0,"cacheWrite":0,"cost":{"total":0.25}},"content":[{"type":"text","text":"Two files."}]}}"#, "\n",
+                        r#"{"type":"message","id":"a1","parentId":"u1","timestamp":"2026-11-10T16:25:09Z","message":{"role":"assistant","model":"gemini-4-argon","stopReason":"stop","usage":{"input":10,"output":5,"cacheRead":90,"cacheWrite":0,"cost":{"total":0.25}},"content":[{"type":"text","text":"Two files."}]}}"#, "\n",
                     )).unwrap();
                     (Source::File(path), 5)
                 }
@@ -280,22 +277,12 @@ mod tests {
                 }
             };
             let scope = store.work_history_scope("/repo", None).unwrap();
-            record(
-                &store,
-                "conversation",
-                harness,
-                &thread,
-                &source,
-                Moment::TurnEnd,
-            )
-            .unwrap();
+            let record =
+                |moment| record(&store, "conversation", harness, &thread, &source, moment).unwrap();
+            record(Moment::TurnEnd);
             let cursor = store.export_cursor().unwrap().history;
             for moment in [Moment::TurnEnd, Moment::Exit] {
-                assert_eq!(
-                    record(&store, "conversation", harness, &thread, &source, moment).unwrap(),
-                    0,
-                    "{harness:?}"
-                );
+                record(moment);
                 assert_eq!(
                     store.export_cursor().unwrap().history,
                     cursor,
@@ -316,7 +303,10 @@ mod tests {
                     "{harness:?}"
                 );
                 for (_, _, turn) in usage(&store) {
-                    assert!(turn.started_at < turn.ended_at, "{harness:?}");
+                    assert!(
+                        turn.started_at.unwrap() < turn.ended_at.unwrap(),
+                        "{harness:?}"
+                    );
                     assert_eq!(turn.status.as_deref(), Some("completed"), "{harness:?}");
                     assert_eq!(turn.repository.as_deref(), Some("/repo"), "{harness:?}");
                     assert_eq!(turn.skill.as_deref(), Some("default"), "{harness:?}");
@@ -344,8 +334,10 @@ mod tests {
                 Moment::Exit,
             )
         };
-        assert_eq!(record().unwrap(), 1);
-        assert_eq!(record().unwrap(), 0);
+        record().unwrap();
+        let cursor = store.export_cursor().unwrap().history;
+        record().unwrap();
+        assert_eq!(store.export_cursor().unwrap().history, cursor);
 
         let usage = usage(&store);
         assert_eq!(usage.len(), 1);
@@ -399,18 +391,15 @@ mod tests {
         // The Stop hook reads through the enforce row, before Claude resumes.
         let provisional = replay.lines().take(3).collect::<Vec<_>>().join("\n");
         std::fs::write(&path, format!("{provisional}\n")).unwrap();
-        assert_eq!(
-            record(
-                &store,
-                "conversation",
-                HarnessKind::Claude,
-                &thread,
-                &source,
-                Moment::TurnEnd,
-            )
-            .unwrap(),
-            1
-        );
+        record(
+            &store,
+            "conversation",
+            HarnessKind::Claude,
+            &thread,
+            &source,
+            Moment::TurnEnd,
+        )
+        .unwrap();
         let early = &usage(&store)[0].2;
         assert_eq!(early.turn, "u1");
         assert_eq!(reading(early).output_tokens, Some(10));
@@ -427,9 +416,9 @@ mod tests {
                 Moment::Exit,
             )
         };
-        assert_eq!(record().unwrap(), 3);
+        record().unwrap();
         let position = store.export_cursor().unwrap().history;
-        assert_eq!(record().unwrap(), 0);
+        record().unwrap();
         assert_eq!(store.export_cursor().unwrap().history, position);
 
         let turns = finished(&store);
@@ -456,56 +445,22 @@ mod tests {
     }
 
     #[test]
-    fn a_turn_end_writes_usage_and_completion_once_while_the_agent_is_open() {
+    fn a_turn_end_skips_a_turn_still_running_in_the_transcript() {
         let (home, store) = store();
-        let thread = AgentSessionId::from("5d1a7f0e-2c41-4f43-9a51-0d3b8f6c9e10");
         let whole = std::fs::read_to_string(fixture("claude_turn.jsonl")).unwrap();
         let path = home.path().join("transcript.jsonl");
-        let ended = |path: &Path| {
-            record(
-                &store,
-                "conversation",
-                HarnessKind::Claude,
-                &thread,
-                &Source::File(path.into()),
-                Moment::TurnEnd,
-            )
-            .unwrap()
-        };
-
-        // Still running: nothing yet.
         let running = whole.lines().take(6).collect::<Vec<_>>().join("\n");
         std::fs::write(&path, format!("{running}\n")).unwrap();
-        assert_eq!(ended(&path), 0);
-
-        std::fs::write(&path, &whole).unwrap();
-        assert_eq!(ended(&path), 1);
-        assert_eq!(ended(&path), 0);
-        let read = usage(&store);
-        assert_eq!(read.len(), 1);
-        assert_eq!(
-            reading(&read[0].2).model.as_deref(),
-            Some("claude-opus-5-5")
-        );
-        assert_eq!(finished(&store)[0].2.status.as_deref(), Some("completed"));
-
-        // Exit reads the same turn without changing history.
-        let before_exit = store.export_cursor().unwrap().history;
-        assert_eq!(
-            record(
-                &store,
-                "conversation",
-                HarnessKind::Claude,
-                &thread,
-                &Source::File(path.clone()),
-                Moment::Exit,
-            )
-            .unwrap(),
-            0
-        );
-        assert_eq!(store.export_cursor().unwrap().history, before_exit);
-        assert_eq!(usage(&store).len(), 1);
-        assert_eq!(finished(&store).len(), 1);
+        record(
+            &store,
+            "conversation",
+            HarnessKind::Claude,
+            &"thread".into(),
+            &Source::File(path),
+            Moment::TurnEnd,
+        )
+        .unwrap();
+        assert!(store.session_turns("conversation").unwrap().is_empty());
     }
 
     #[test]
@@ -528,10 +483,11 @@ mod tests {
             )
             .unwrap()
         };
-        assert_eq!(ended(), 1);
+        ended();
+        assert_eq!(usage(&store).len(), 1);
         assert_eq!(usage(&store)[0].0, "turn-1");
         std::fs::write(&path, &whole).unwrap();
-        assert_eq!(ended(), 1);
+        ended();
         assert_eq!(usage(&store)[1].0, "turn-2");
     }
 
@@ -539,7 +495,7 @@ mod tests {
     fn a_codex_rollout_writes_each_turn_as_its_own_counts() {
         let (_home, store) = store();
         let thread = AgentSessionId::from("0199a213-81c0-7800-8aa1-bbab2a035a53");
-        let written = record(
+        record(
             &store,
             "conversation",
             HarnessKind::Codex,
@@ -548,7 +504,6 @@ mod tests {
             Moment::Exit,
         )
         .unwrap();
-        assert_eq!(written, 2);
         let usage = usage(&store);
         assert_eq!(usage[1].0, "turn-2");
         // The thread's totals less where the second turn began.
@@ -577,7 +532,7 @@ mod tests {
             1_794_327_609,
             &json!({"status":"completed"}),
         );
-        let written = record(
+        record(
             &store,
             "conversation",
             HarnessKind::Codex,
@@ -586,7 +541,6 @@ mod tests {
             Moment::Exit,
         )
         .unwrap();
-        assert_eq!(written, 2);
         let ids = |read: Vec<(String, i64, crate::session::Turn)>| {
             read.into_iter().map(|(turn, ..)| turn).collect::<Vec<_>>()
         };
@@ -641,8 +595,10 @@ mod tests {
                 Moment::Exit,
             )
         };
-        assert_eq!(record().unwrap(), 1);
-        assert_eq!(record().unwrap(), 0);
+        record().unwrap();
+        let cursor = store.export_cursor().unwrap().history;
+        record().unwrap();
+        assert_eq!(store.export_cursor().unwrap().history, cursor);
 
         let read = usage(&store);
         assert_eq!(read.len(), 1);
@@ -665,7 +621,7 @@ mod tests {
             reply("end_turn", json!({"type":"text","text":"Built."})),
         ));
         std::fs::write(&path, lines.join("\n")).unwrap();
-        assert_eq!(record().unwrap(), 1);
+        record().unwrap();
         let completed = finished(&store);
         assert_eq!(
             completed
@@ -703,47 +659,6 @@ mod tests {
         assert!(!covered(&turns[2]));
     }
 
-    #[test]
-    fn a_pi_session_writes_each_turn_with_its_cost_and_completion() {
-        let (home, store) = store();
-        let path = home.path().join("session.jsonl");
-        let thread = AgentSessionId::from(path.display().to_string().as_str());
-        let entries = [
-            json!({"type":"session","version":3,"id":"s","cwd":"/work"}),
-            json!({"type":"message","id":"u1","parentId":"s","timestamp":"2026-11-10T16:25:00Z",
-                "message":{"role":"user","content":"List files"}}),
-            json!({"type":"message","id":"a1","parentId":"u1","timestamp":"2026-11-10T16:25:09Z",
-                "message":{"role":"assistant","model":"gemini-4-argon","stopReason":"stop",
-                    "usage":{"input":10,"output":5,"cacheRead":90,"cacheWrite":0,
-                        "cost":{"total":0.25}},
-                    "content":[{"type":"text","text":"Two files."}]}}),
-        ];
-        let text = entries
-            .iter()
-            .map(|row| format!("{row}\n"))
-            .collect::<String>();
-        std::fs::write(&path, text).unwrap();
-        let source = Source::File(path);
-        let record = || {
-            record(
-                &store,
-                "conversation",
-                HarnessKind::Pi,
-                &thread,
-                &source,
-                Moment::Exit,
-            )
-        };
-        assert_eq!(record().unwrap(), 1);
-        assert_eq!(record().unwrap(), 0);
-        let usage = usage(&store);
-        assert_eq!((usage[0].0.as_str(), usage[0].1), ("u1", 1_794_327_909));
-        assert_eq!(usage[0].2.provider.as_deref(), Some("pi"));
-        assert_eq!(reading(&usage[0].2).cost_usd, Some(0.25));
-        assert_eq!(reading(&usage[0].2).total_input_tokens, Some(100));
-        let completed = finished(&store);
-        assert_eq!(completed[0].2.status.as_deref(), Some("completed"));
-    }
     /// Loopflow names a Pi turn by its request id; the session file by its
     /// entry id. The usage belongs on the turn Loopflow recorded.
     #[test]
@@ -757,7 +672,7 @@ mod tests {
         };
         let answer = |text: &str| {
             json!({"role":"assistant","model":"gemini-4-argon","stopReason":"stop",
-                "usage":{"input":10,"output":5,"cacheRead":0,"cacheWrite":0,"cost":{"total":0.25}},
+                "usage":{"input":10,"output":5,"cacheRead":90,"cacheWrite":0,"cost":{"total":0.25}},
                 "content":[{"type":"text","text":text}]})
         };
         let entries = [
@@ -794,35 +709,32 @@ mod tests {
         );
         // The second is still open when its end is read.
         store.record_turn_start("conversation", &thread, "request-2", 1_794_328_799);
-        assert_eq!(
+        let record = |moment| {
             record(
                 &store,
                 "conversation",
                 HarnessKind::Pi,
                 &thread,
                 &source,
-                Moment::TurnEnd,
+                moment,
             )
-            .unwrap(),
-            2
-        );
-        let record = || {
-            record(
-                &store,
-                "conversation",
-                HarnessKind::Pi,
-                &thread,
-                &source,
-                Moment::Exit,
-            )
+            .unwrap()
         };
-        assert_eq!(record().unwrap(), 0);
+        record(Moment::TurnEnd);
+        let cursor = store.export_cursor().unwrap().history;
+        record(Moment::Exit);
+        assert_eq!(store.export_cursor().unwrap().history, cursor);
 
         let usage = usage(&store);
         assert_eq!(
             usage.iter().map(|read| read.0.as_str()).collect::<Vec<_>>(),
             ["request-1", "request-2"]
         );
+        let (_, observed_at, first) = &usage[0];
+        assert_eq!(*observed_at, 1_794_327_909);
+        assert_eq!(first.provider.as_deref(), Some("pi"));
+        assert_eq!(reading(first).cost_usd, Some(0.25));
+        assert_eq!(reading(first).total_input_tokens, Some(100));
         assert_eq!(reading(&usage[1].2).output_tokens, Some(5));
         // Nothing was written under the session file's names.
         assert_eq!(store.session_turns("conversation").unwrap().len(), 2);

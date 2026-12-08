@@ -164,6 +164,19 @@ fn conflict(what: &str, session: &str, turn: &str) -> StoreError {
     ))
 }
 
+fn write_reading_in(
+    tx: &Transaction<'_>,
+    id: i64,
+    turn: &str,
+    at: i64,
+    reading: &Value,
+) -> StoreResult<bool> {
+    let usage = crate::session_record::resolve_usage(reading, None, at).ok_or_else(|| {
+        StoreError::InvalidData(format!("unreadable usage reading for turn {turn}"))
+    })?;
+    write_usage_in(tx, id, &usage, reading["provider"].as_str())
+}
+
 /// Write changed usage from a later turn end, even if the turn's completion
 /// has not been recorded yet. Returns whether it wrote.
 fn write_usage_in(
@@ -218,23 +231,12 @@ fn write_usage_in(
     Ok(true)
 }
 
-/// Write a completion `detail` observed at `at` onto the turn `id`. A turn
-/// keeps its first end; another with a different status is a conflict.
-fn write_completion_in(tx: &Transaction<'_>, id: i64, at: i64, detail: &Value) -> StoreResult<()> {
-    let status = detail["status"].as_str();
-    let kept: Option<(Option<String>, String, String)> = tx
-        .query_row(
-            "SELECT status,session_id,provider_turn FROM turns WHERE id=?1 AND ended_at IS NOT NULL",
-            [id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )
-        .optional()?;
-    if let Some((kept, session, turn)) = kept {
-        if kept.as_deref() == status {
-            return Ok(());
-        }
-        return Err(conflict("completion", &session, &turn));
-    }
+fn write_first_completion_in(
+    tx: &Transaction<'_>,
+    id: i64,
+    at: i64,
+    detail: &Value,
+) -> StoreResult<()> {
     let context: Option<TurnContext> = match detail.get("context") {
         Some(context) if !context.is_null() => Some(serde_json::from_value(context.clone())?),
         _ => None,
@@ -245,11 +247,11 @@ fn write_completion_in(tx: &Transaction<'_>, id: i64, at: i64, detail: &Value) -
         "UPDATE turns SET ended_at=?2,status=?3,duration_ms=?4,error=?5,first_request_tokens=?6,
             peak_request_tokens=?7,tool_results=?8,tool_output_tokens=?9,compactions=?10,
             compaction_tokens=?11
-         WHERE id=?1",
+         WHERE id=?1 AND ended_at IS NULL",
         params![
             id,
             at,
-            status,
+            detail["status"].as_str(),
             detail["duration_ms"].as_i64(),
             error,
             context.as_ref().and_then(|c| count(c.first_request_tokens)),
@@ -343,13 +345,13 @@ pub(super) fn backfill_transcript_origins(
 
 impl SqliteStore {
     /// Record a transcript turn atomically, keeping any captured origin and
-    /// first completion. Returns whether usage or completion advanced.
+    /// first completion.
     pub fn record_transcript_turn(
         &self,
         session: &str,
         thread: &AgentSessionId,
         turn: TranscriptTurn<'_>,
-    ) -> bool {
+    ) {
         self.write_history("transcript turn", |tx| {
             let id = ensure_turn(tx, session, thread, turn.id)?;
             if let Some(started) = turn.started_at {
@@ -361,31 +363,14 @@ impl SqliteStore {
             if let Some(message) = turn.final_message {
                 write_final_message_in(tx, id, message)?;
             }
-            let mut wrote = false;
             if let Some(reading) = turn.usage {
-                let usage = crate::session_record::resolve_usage(reading, None, turn.observed_at)
-                    .ok_or_else(|| {
-                    StoreError::InvalidData(format!(
-                        "unreadable usage reading for turn {}",
-                        turn.id
-                    ))
-                })?;
-                wrote = write_usage_in(tx, id, &usage, reading["provider"].as_str())?;
+                write_reading_in(tx, id, turn.id, turn.observed_at, reading)?;
             }
             if let Some(completion) = turn.completion {
-                let ended: Option<i64> =
-                    tx.query_row("SELECT ended_at FROM turns WHERE id=?1", [id], |row| {
-                        row.get(0)
-                    })?;
-                if ended.is_none() {
-                    write_completion_in(tx, id, turn.observed_at, completion)?;
-                    wrote = true;
-                }
+                write_first_completion_in(tx, id, turn.observed_at, completion)?;
             }
-            stamp_transcript_origins(tx, id, id)?;
-            Ok(wrote)
-        })
-        .unwrap_or(false)
+            stamp_transcript_origins(tx, id, id)
+        });
     }
 
     /// Record that `turn` of `thread` started at `at`.
@@ -485,13 +470,9 @@ impl SqliteStore {
         at: i64,
         reading: &Value,
     ) -> bool {
-        let usage = crate::session_record::resolve_usage(reading, None, at);
         self.write_history("turn usage", |tx| {
-            let usage = usage.as_ref().ok_or_else(|| {
-                StoreError::InvalidData(format!("unreadable usage reading for turn {turn}"))
-            })?;
             let id = ensure_turn(tx, session, thread, turn)?;
-            write_usage_in(tx, id, usage, reading["provider"].as_str())
+            write_reading_in(tx, id, turn, at, reading)
         })
         .unwrap_or(false)
     }
@@ -508,7 +489,18 @@ impl SqliteStore {
     ) {
         self.write_history("turn completion", |tx| {
             let id = ensure_turn(tx, session, thread, turn)?;
-            write_completion_in(tx, id, at, detail)
+            let kept: Option<Option<String>> = tx
+                .query_row(
+                    "SELECT status FROM turns WHERE id=?1 AND ended_at IS NOT NULL",
+                    [id],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            match kept {
+                None => write_first_completion_in(tx, id, at, detail),
+                Some(status) if status.as_deref() == detail["status"].as_str() => Ok(()),
+                Some(_) => Err(conflict("completion", session, turn)),
+            }
         });
     }
 
@@ -738,7 +730,7 @@ fn convert_thread(
                 write_usage_in(tx, id, usage, provider.as_deref())?;
             }
             if let (false, Some(row)) = (kept.1, completed) {
-                write_completion_in(tx, id, row.observed_at, &row.payload)?;
+                write_first_completion_in(tx, id, row.observed_at, &row.payload)?;
             }
             Ok(())
         });
@@ -867,6 +859,7 @@ mod tests {
     use serde_json::json;
 
     use super::TranscriptTurn;
+    use crate::session::WorkSource::{Bound, Checkout, Declared};
     use crate::sqlite::sessions::HistorySelection;
     use crate::sqlite::SqliteStore;
 
@@ -890,7 +883,7 @@ mod tests {
             .work_history_scope("/repo", Some(task.id.as_str()))
             .unwrap();
         let record = |session: &str, id, started_at| {
-            assert!(store.record_transcript_turn(
+            store.record_transcript_turn(
                 session,
                 &thread,
                 TranscriptTurn {
@@ -900,49 +893,40 @@ mod tests {
                     usage: Some(&reading),
                     completion: Some(&complete),
                     final_message: None,
-                }
-            ));
+                },
+            );
         };
+        let task_wave = task.wave_id.as_ref();
+        let task_owner = Some(&task.id);
         for (source, session_task, wave, bound_at, turns) in [
             (
-                "declared",
-                Some(&task.id),
-                task.wave_id.as_ref(),
+                Some(Declared),
+                task_owner,
+                task_wave,
                 None,
                 &[("declared", 100)][..],
             ),
             (
-                "checkout",
-                Some(&task.id),
-                task.wave_id.as_ref(),
+                Some(Checkout),
+                task_owner,
+                task_wave,
                 None,
                 &[("checkout", 100)][..],
             ),
             (
-                "bound",
-                Some(&task.id),
-                task.wave_id.as_ref(),
+                Some(Bound),
+                task_owner,
+                task_wave,
                 Some(101),
                 &[("before", 100), ("at", 101)][..],
             ),
-            (
-                "wave",
-                None,
-                task.wave_id.as_ref(),
-                None,
-                &[("wave", 100)][..],
-            ),
-            ("repo", None, None, None, &[("repo", 100)][..]),
+            (None, None, task_wave, None, &[("wave", 100)][..]),
+            (None, None, None, None, &[("repo", 100)][..]),
         ] {
             let mut session =
                 crate::test_fixture::conversation(None, session_task.cloned(), wave.cloned());
             session.repo = Some("/repo".into());
-            session.work_source = match source {
-                "declared" | "checkout" | "bound" => {
-                    Some(serde_json::from_value(json!(source)).unwrap())
-                }
-                _ => None,
-            };
+            session.work_source = source;
             session.bound_at = bound_at;
             let session = store.create_session_prepared(session, None).unwrap();
             for &(id, started_at) in turns {
@@ -1027,24 +1011,17 @@ mod tests {
         super::super::retention::prune(&path, &[], 110).unwrap();
         assert_eq!(store.export_cursor().unwrap().history, cursor);
 
-        let read = |task, limit| {
-            store
-                .pending_inputs(
-                    None,
-                    None,
-                    task,
-                    None,
-                    (100, false, limit),
-                    HistorySelection::Local,
-                )
-                .unwrap()
+        let read = |task, window| {
+            let pending = store
+                .pending_inputs(None, None, task, None, window, HistorySelection::Local)
+                .unwrap();
+            pending
+                .inputs
+                .iter()
+                .flat_map(|input| store.read_history_input(&pending, input).unwrap().turns)
+                .collect::<Vec<_>>()
         };
-        let pending = read(Some(task_id.as_str()), None);
-        let turns: Vec<_> = pending
-            .inputs
-            .iter()
-            .flat_map(|input| store.read_history_input(&pending, input).unwrap().turns)
-            .collect();
+        let turns = read(Some(task_id.as_str()), (100, false, None));
         assert_eq!(turns.len(), 2);
         let legacy = turns.iter().find(|turn| turn.turn == "legacy").unwrap();
         assert_eq!(legacy.task_id.as_deref(), Some(task_id.as_str()));
@@ -1053,15 +1030,9 @@ mod tests {
         assert!(turns
             .iter()
             .any(|turn| turn.turn == "captured" && turn.captured_event.is_some()));
-        let only_unfinished = || {
-            let pending = read(None, Some(0));
-            pending
-                .inputs
-                .iter()
-                .flat_map(|input| store.read_history_input(&pending, input).unwrap().turns)
-                .any(|turn| turn.turn == "legacy")
-        };
-        assert!(only_unfinished());
+        let includes_legacy = |window| read(None, window).iter().any(|turn| turn.turn == "legacy");
+        assert!(includes_legacy((0, false, None)));
+        assert!(includes_legacy((100, false, Some(0))));
         store
             .conn
             .lock()
@@ -1071,25 +1042,8 @@ mod tests {
                 params![session.id],
             )
             .unwrap();
-        assert!(!only_unfinished());
-        let ending_in_window = store
-            .pending_inputs(
-                None,
-                None,
-                None,
-                None,
-                (104, true, None),
-                HistorySelection::Local,
-            )
-            .unwrap();
-        assert!(ending_in_window
-            .inputs
-            .iter()
-            .flat_map(|input| store
-                .read_history_input(&ending_in_window, input)
-                .unwrap()
-                .turns)
-            .any(|turn| turn.turn == "legacy"));
+        assert!(!includes_legacy((100, false, Some(0))));
+        assert!(includes_legacy((104, true, None)));
 
         store.refresh_local_usage_rollups().unwrap();
         let output: i64 = store.conn.lock().unwrap().query_row(

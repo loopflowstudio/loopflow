@@ -1428,7 +1428,7 @@ impl SqliteStore {
                 UNION SELECT id FROM history.turns
                     WHERE ?7 IS NULL AND ?3 IS NULL AND ended_at>=?5 AND +captured_event IS NULL
                 UNION SELECT +id FROM history.turns
-                    WHERE ?7 IS NULL AND ?3 IS NULL AND ?5>0 AND usage_at>=?5
+                    WHERE ?7 IS NULL AND ?3 IS NULL AND usage_at>=?5
                       AND captured_event IS NULL AND +started_at IS NULL
                 UNION SELECT +ran.id FROM agent_sessions exited INDEXED BY agent_sessions_agent_ended
                     CROSS JOIN history.turns ran ON ran.lf_process_id=exited.agent_launcher_lf_process_id

@@ -89,28 +89,22 @@ read the transcript directly without needing the server.
 Raw conversations started outside `lf` are shown live without recording usage
 rows.
 
-### Interactive TUI turns
-
-Turns you type into an interactive `claude`, `codex`, `agy`, `pi`, or
-`opencode` TUI that `lf` launched appear in `lf usage` like any other turn, with
-their tokens, while the TUI is still open and after it exits:
-
-```bash
-lf usage --weekly                # includes this afternoon's open Claude TUI
-lf usage --work LOO-12           # includes TUI turns in a Session launched for LOO-12
-```
-
-Each turn belongs to the Work its Session was launched for. A Session bound to
-a Task later keeps earlier turns with the repository and counts later ones
-toward the Task. A Session with no Task or Wave counts toward its repository.
-An open turn stays unfinished while its agent is running. Turns recorded
-before this change get their Work attribution the next time `lf machine prune`
-runs. When a legacy turn has no start time, usage reports and daily rollups
-date it by its saved usage or completion time.
-
 `--context` breaks each step's input into instructions, memory, scratch, goal,
 steers, carried conversation, and tool output. Check or adjust your authoring
 targets with `lf context` ([Context budgets](config.md#context-budgets-and-assembly)).
+
+### Interactive TUI turns
+
+When you launch `claude`, `codex`, `agy`, `pi`, or `opencode` with `lf`, completed turns
+appear in `lf usage` and `lf usage --weekly` while the TUI is still open.
+Use `lf usage --work LOO-12` to see turns from Sessions launched for that Task.
+If you bind a Session later, turns started before the bind count toward the
+repository. Turns started at or after the bind count toward the Task. Sessions
+launched without a Task or Wave count toward their repository.
+
+The server fills in missing Work attribution at startup and hourly. You can
+also run `lf machine prune` to fill it immediately. For older turns with no
+recorded start, reports use the saved usage time, then the completion time.
 
 ## Finished work
 

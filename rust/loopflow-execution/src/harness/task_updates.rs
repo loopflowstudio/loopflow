@@ -194,17 +194,38 @@ pub fn write(store: &SqliteStore, session_id: &str) -> StoreResult<()> {
         }
     }
     for (task, closed) in store.session_conducted_tasks(session_id)? {
-        let quiet = quiet_key(store, &task);
-        if quiet_at(quiet.as_ref()) == Some(revision) {
-            continue;
-        }
-        // A closed child whose reading says so has no more news; a hook has
-        // no quiet cache and would rebuild its history at every boundary.
-        if closed.is_none() || reading(store, &task)?.1.and_then(|old| old.closed) != closed {
-            write_task(store, &task)?;
-        }
-        set_quiet_at(quiet, revision);
+        write_child(store, &task, closed, revision)?;
     }
+    Ok(())
+}
+
+/// Dormant conductors have no hook to discover new direction. Ordinary
+/// progress on their own Work can still wait for the next turn.
+pub fn write_dormant(store: &SqliteStore) -> StoreResult<()> {
+    store.save_dormant_checkpoint_notices()?;
+    let revision = store.task_update_revision()?;
+    for (task, closed) in store.dormant_conducted_tasks()? {
+        write_child(store, &task, closed, revision)?;
+    }
+    Ok(())
+}
+
+fn write_child(
+    store: &SqliteStore,
+    task: &TaskId,
+    closed: Option<String>,
+    revision: i64,
+) -> StoreResult<()> {
+    let quiet = quiet_key(store, task);
+    if quiet_at(quiet.as_ref()) == Some(revision) {
+        return Ok(());
+    }
+    // A closed child whose reading says so has no more news; a hook has
+    // no quiet cache and would rebuild its history at every boundary.
+    if closed.is_none() || reading(store, task)?.1.and_then(|old| old.closed) != closed {
+        write_task(store, task)?;
+    }
+    set_quiet_at(quiet, revision);
     Ok(())
 }
 
@@ -288,18 +309,16 @@ fn write_task(store: &SqliteStore, task: &TaskId) -> StoreResult<()> {
     let key = format!("{:x}", Sha256::digest(reading.as_bytes()));
     let identifier = &row.identifier;
     let mut updates = Vec::new();
-    if row.parent_task_id.is_some() {
-        let news = observation.news(old.as_ref().unwrap_or(&TaskObservation::default()));
-        if !news.is_empty() {
-            updates.push((
-                format!("notice:{task}:{key}"),
-                format!(
-                    "{identifier} {:?}, which this conversation conducts, {}. lf work show {identifier}",
-                    row.title,
-                    news.join(" and ")
-                ),
-            ));
-        }
+    let news = observation.news(old.as_ref().unwrap_or(&TaskObservation::default()));
+    if !news.is_empty() && store.task_has_conductor(task)? {
+        updates.push((
+            format!("notice:{task}:{key}"),
+            format!(
+                "{identifier} {:?}, which this conversation conducts, {}. lf work show {identifier}",
+                row.title,
+                news.join(" and ")
+            ),
+        ));
     }
     if let Some(old) = &old {
         if observation.merged() && !old.merged() {

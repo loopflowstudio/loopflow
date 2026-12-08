@@ -11,7 +11,10 @@ use crate::{StoreError, StoreResult};
 use loopflow_model::durable::TaskId;
 
 use super::{graph_inventory::WAITING_AT_BREAKPOINT, SqliteStore};
-use loopflow_model::id::{LfProcessId, TerminalId};
+use loopflow_model::id::{LfProcessId, LfSessionId, TerminalId};
+
+pub(super) const DORMANT_SESSION: &str = "s.idle_stopped_at IS NOT NULL
+    AND s.completed_at IS NULL AND s.moved_to_machine_id IS NULL AND s.interactive=1";
 
 /// Caller observations acquired before a Session command enters storage.
 #[derive(Debug, Clone)]
@@ -1058,6 +1061,15 @@ impl SqliteStore {
                 |row| row.get(0),
             )
             .optional()?)
+    }
+
+    /// Whether a deliberate idle stop still owns this Session's last exit.
+    pub fn is_session_dormant(&self, session: &LfSessionId) -> StoreResult<bool> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut query = conn.prepare_cached(&format!(
+            "SELECT 1 FROM agent_sessions s WHERE s.id=?1 AND {DORMANT_SESSION}"
+        ))?;
+        Ok(query.exists([session])?)
     }
 
     /// The Session a held terminal runs, for its viewers.

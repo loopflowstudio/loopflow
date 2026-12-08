@@ -4528,6 +4528,245 @@ fn idle_shutdown_stops_both_codex_processes_only_after_the_viewer_leaves() {
     assert!(card["session"]["outlook"].is_null(), "{card}");
 }
 
+fn seed_cold_codex_thread(fixture: &Fixture, session: &str, old_thread: &str) {
+    let home = fixture.home.path();
+    let input_thread: Option<String> = fixture.sql().query_row(
+        "SELECT c.provider_thread FROM session_inputs c JOIN agent_sessions s ON s.current_capture=c.seq WHERE s.id=?1",
+        [session], |row| row.get(0),
+    ).unwrap();
+    assert_eq!(input_thread.as_deref(), Some(old_thread));
+    let rollout = home.join(format!(
+        ".codex/sessions/2026/01/01/rollout-{old_thread}.jsonl"
+    ));
+    writeln!(
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(rollout)
+            .unwrap(),
+        "{}",
+        json!({"type":"response_item","payload":{"type":"message","role":"user","content":[
+            {"type":"input_text","text":"Earlier request in the old thread"}
+        ]}})
+    )
+    .unwrap();
+    let history = rusqlite::Connection::open(home.join("history.db")).unwrap();
+    assert_eq!(
+        history
+            .execute(
+                "INSERT INTO turns(session_id,provider_thread,provider_turn,started_at,ended_at,
+                    usage_at,usage_final,usage_partial,peak_input_tokens,status)
+                 VALUES(?1,?2,'turn-0',unixepoch()-4201,unixepoch()-4200,
+                    unixepoch()-4200,1,0,210000,'completed')
+                 ON CONFLICT(session_id,provider_thread,provider_turn) DO UPDATE SET
+                    started_at=excluded.started_at,ended_at=excluded.ended_at,
+                    usage_at=excluded.usage_at,usage_final=1,usage_partial=0,
+                    peak_input_tokens=excluded.peak_input_tokens,status=excluded.status",
+                rusqlite::params![session, old_thread],
+            )
+            .unwrap(),
+        1
+    );
+}
+
+#[test]
+fn idle_shutdown_wakes_cold_codex_in_one_opening_turn() {
+    use loopflow_model::durable::TaskId;
+    use loopflow_model::id::WorkId;
+
+    for trigger in ["checkpoint", "conductor notice", "Chat", "TUI"] {
+        let fixture = Fixture::new();
+        let home = fixture.home.path();
+        let path = fixture.named_provider(
+            "codex",
+            concat!(
+                "#!/bin/sh\nexec python3 '",
+                env!("CARGO_MANIFEST_DIR"),
+                "/../loopflow-execution/tests/support/native_codex.py' \"$@\"\n",
+            ),
+        );
+        let mut argv = vec!["-a", "codex"];
+        let work = matches!(trigger, "checkpoint" | "conductor notice").then(|| {
+            support::register_task_without_pr(
+                home,
+                &fixture.repo.path().canonicalize().unwrap(),
+                "main",
+                &fixture.repo.head_sha(),
+            )
+        });
+        if trigger == "conductor notice" {
+            argv.extend(["--work", "task-pr-tests"]);
+        }
+        argv.push("resume");
+        if trigger == "checkpoint" {
+            argv.extend(["--task", "INF-123"]);
+        }
+        std::fs::write(
+            home.join("config.yaml"),
+            "session: {idle_shutdown_seconds: 2}\n",
+        )
+        .unwrap();
+        std::fs::write(home.join("idle-terminal"), "").unwrap();
+        let _server = MachineServer::start_with_path(env!("CARGO_BIN_EXE_lf"), home, &path);
+        let mut command = fixture.command(&argv);
+        command.env("PATH", &path);
+        let view = Terminal::spawn_with_placement(command, Some(true));
+        let old_client = fixture.wait_file("idling").parse().unwrap();
+        let sql = fixture.sql();
+        let input = fixture.wait_file("launched");
+        let session = session_of(&sql, &format!("0:{}:", input.trim()));
+        let terminal = fixture.terminal_of(&session);
+        if trigger == "checkpoint" {
+            let work = work.as_ref().unwrap();
+            work.store
+                .sqlite
+                .set_work_open(&WorkId::parse(work.task.id.as_str()).unwrap(), true)
+                .unwrap();
+        }
+        let thread = || {
+            sql.query_row(
+                "SELECT provider_thread FROM agent_sessions WHERE id=?1",
+                [&session],
+                |row| row.get::<_, String>(0),
+            )
+            .unwrap()
+        };
+        let old_thread = thread();
+        seed_cold_codex_thread(&fixture, &session, &old_thread);
+        sql.execute(
+            "UPDATE session_activity SET yielded=1,open_tools=0,pending_input=0 WHERE session_id=?1",
+            [&session],
+        ).unwrap();
+        fixture.wait_held_viewed(&terminal);
+        drop(view);
+        fixture.held_ends(&terminal);
+        assert!(!alive(old_client), "{trigger}");
+        let dormant = || {
+            sql.query_row(
+                "SELECT idle_stopped_at IS NOT NULL AND completed_at IS NULL FROM agent_sessions WHERE id=?1",
+                [&session],
+                |row| row.get::<_, bool>(0),
+            ).unwrap()
+        };
+        assert!(dormant(), "{trigger}");
+        std::fs::remove_file(home.join("native-turns.json")).unwrap();
+        std::fs::write(home.join("wait-approval"), "").unwrap();
+        let mut connection =
+            loopflow_execution::machine::client::Connection::open_at(&fixture.endpoint("machine"))
+                .unwrap();
+        connection
+            .set_read_timeout(Some(Duration::from_secs(15)))
+            .unwrap();
+        let expected = match trigger {
+            "checkpoint" | "conductor notice" => {
+                let work = work.as_ref().unwrap();
+                let owner: String = sql
+                    .query_row(
+                        "SELECT coalesce(task_id,wave_id) FROM agent_sessions WHERE id=?1",
+                        [&session],
+                        |row| row.get(0),
+                    )
+                    .unwrap();
+                let child = TaskId::new();
+                sql.execute(
+                    "INSERT INTO tasks(id,repository_id,parent_task_id,issue_identifier,issue_title,created_at,updated_at)
+                     SELECT ?1,repository_id,id,'INF-124','Child Work',unixepoch(),unixepoch() FROM tasks WHERE id=?2",
+                    rusqlite::params![child.as_str(), owner],
+                ).unwrap();
+                if trigger == "checkpoint" {
+                    let before = work
+                        .store
+                        .sqlite
+                        .task_update_reading(&work.task.id)
+                        .unwrap();
+                    work.store
+                        .sqlite
+                        .save_task_update(
+                            &work.task.id,
+                            before.as_deref(),
+                            before.as_deref().unwrap_or("{}"),
+                            &[("update:-:dormant-proof".into(), "Passive progress".into())],
+                        )
+                        .unwrap();
+                    let deadline = Instant::now() + Duration::from_secs(10);
+                    while !sql
+                        .query_row(
+                            "SELECT (SELECT seq FROM steer_wake_reading WHERE id=1)>=seq
+                         FROM steers WHERE source='update:-:dormant-proof'",
+                            [],
+                            |row| row.get::<_, bool>(0),
+                        )
+                        .unwrap()
+                    {
+                        assert!(
+                            Instant::now() < deadline,
+                            "watcher did not read the passive update"
+                        );
+                        std::thread::sleep(Duration::from_millis(20));
+                    }
+                    assert!(dormant(), "passive progress cannot wake a Session");
+                    sql.execute_batch(&format!(
+                        "BEGIN;
+                         INSERT INTO runs(run_id,task_id,graph,step,updated_at)
+                          VALUES('run_checkpoint','{child}','{{\"name\":\"feature\",\"steps\":[]}}','review',unixepoch());
+                         INSERT INTO run_steps(id,run_id,started_at,stop_kind,stop_generation,stop_payload)
+                          VALUES('step_00000000000000000000000000000001','run_checkpoint',unixepoch(),'checkpoint',1,'{{}}');
+                         COMMIT;"
+                    )).unwrap();
+                    let checkpoints = work.store.sqlite.waiting_checkpoints().unwrap();
+                    assert!(
+                        matches!(
+                            &checkpoints[0].addressee,
+                            loopflow_model::contract::CheckpointParty::Session { session_id }
+                                if session_id.as_str() == session
+                        ),
+                        "{checkpoints:?}"
+                    );
+                    Some("and is closed, so it is yours to answer")
+                } else {
+                    sql.execute(
+                        "UPDATE tasks SET planning_state='completed' WHERE id=?1",
+                        [child.as_str()],
+                    )
+                    .unwrap();
+                    Some("which this conversation conducts, was completed")
+                }
+            }
+            "Chat" => {
+                let operation = serde_json::from_value::<loopflow::server::wire::Operation>(
+                    json!({"kind":"session.steer","directory":fixture.repo.path(),"session":session,
+                        "message":"Use the other table","delivery":"immediate","wave":null,"work":null,"machine":null}),
+                ).unwrap();
+                connection.request(operation).unwrap();
+                Some("Use the other table")
+            }
+            "TUI" => {
+                connection
+                    .request(held_session_open(&session.as_str().into(), "cold-open"))
+                    .unwrap();
+                None
+            }
+            _ => unreachable!(),
+        };
+        let turns: Value = serde_json::from_str(&fixture.wait_file("native-turns.json")).unwrap();
+        assert_eq!(turns.as_array().unwrap().len(), 1, "{trigger}: {turns}");
+        let text = turns[0]["items"][0]["content"][0]["text"].as_str().unwrap();
+        for excerpt in ["210000 tokens", "Earlier request in the old thread"] {
+            assert!(text.contains(excerpt), "{trigger}: {text}");
+        }
+        if let Some(expected) = expected {
+            assert_eq!(text.matches(expected).count(), 1, "{trigger}: {text}");
+        } else {
+            assert!(!text.contains("<lf:steers>"), "{trigger}: {text}");
+        }
+        if trigger == "checkpoint" {
+            assert_eq!(text.matches("Passive progress").count(), 1, "{text}");
+        }
+        assert_ne!(thread(), old_thread, "{trigger}");
+        assert_ne!(fixture.terminal_of(&session), terminal, "{trigger}");
+        assert!(!dormant(), "{trigger}");
+    }
+}
+
 #[test]
 fn held_codex_rolls_over_the_cold_thread_and_keeps_the_terminal() {
     let fixture = Fixture::new();
@@ -4566,42 +4805,7 @@ fn held_codex_rolls_over_the_cold_thread_and_keeps_the_terminal() {
     };
     let (_, old_server, old_thread) = identities();
     assert_ne!(old_client, old_server);
-    let input_thread: Option<String> = fixture.sql().query_row(
-        "SELECT c.provider_thread FROM session_inputs c JOIN agent_sessions s ON s.current_capture=c.seq WHERE s.id=?1",
-        [&session], |row| row.get(0),
-    ).unwrap();
-    assert_eq!(input_thread.as_deref(), Some(old_thread.as_str()));
-    let rollout = home.join(format!(
-        ".codex/sessions/2026/01/01/rollout-{old_thread}.jsonl"
-    ));
-    writeln!(
-        std::fs::OpenOptions::new()
-            .append(true)
-            .open(rollout)
-            .unwrap(),
-        "{}",
-        json!({"type":"response_item","payload":{"type":"message","role":"user","content":[
-            {"type":"input_text","text":"Earlier request in the old thread"}
-        ]}})
-    )
-    .unwrap();
-    let history = rusqlite::Connection::open(home.join("history.db")).unwrap();
-    assert_eq!(
-        history
-            .execute(
-                "INSERT INTO turns(session_id,provider_thread,provider_turn,started_at,ended_at,
-                    usage_at,usage_final,usage_partial,peak_input_tokens,status)
-                 VALUES(?1,?2,'turn-0',unixepoch()-4201,unixepoch()-4200,
-                    unixepoch()-4200,1,0,210000,'completed')
-                 ON CONFLICT(session_id,provider_thread,provider_turn) DO UPDATE SET
-                    started_at=excluded.started_at,ended_at=excluded.ended_at,
-                    usage_at=excluded.usage_at,usage_final=1,usage_partial=0,
-                    peak_input_tokens=excluded.peak_input_tokens,status=excluded.status",
-                rusqlite::params![session, old_thread],
-            )
-            .unwrap(),
-        1
-    );
+    seed_cold_codex_thread(&fixture, &session, &old_thread);
     assert_eq!(
         fixture
             .sql()

@@ -9,9 +9,9 @@ use loopflow_model::durable::{MachineId, TaskId};
 use loopflow_model::id::{LfProcessId, LfSessionId, RunId, RunStepId, StopId, WorkId, WorkspaceId};
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 
-use super::run_admission::InitialRun;
 use super::task_work::{self, TaskGraphClaim, END};
 use super::SqliteStore;
+use super::{run_admission::InitialRun, sessions::DORMANT_SESSION};
 use crate::{StoreError, StoreResult};
 
 pub(super) fn park_in(tx: &Transaction<'_>, task: &TaskId, payload: &str) -> StoreResult<()> {
@@ -126,16 +126,39 @@ impl SqliteStore {
     /// A notice is once per (step, generation, Session): a checkpoint that
     /// moves to another Session tells that one too. Returns how many were new.
     pub fn save_checkpoint_notices(&self, session: &LfSessionId) -> StoreResult<usize> {
+        self.save_checkpoint_notices_for(Some(session))
+    }
+
+    /// Tell dormant addressees in one pass through the waiting checkpoints.
+    pub fn save_dormant_checkpoint_notices(&self) -> StoreResult<usize> {
+        self.save_checkpoint_notices_for(None)
+    }
+
+    fn save_checkpoint_notices_for(&self, only: Option<&LfSessionId>) -> StoreResult<usize> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let dormant = format!("SELECT 1 FROM agent_sessions s WHERE {DORMANT_SESSION}");
+        if only.is_none() && !conn.prepare_cached(&dormant)?.exists([])? {
+            return Ok(0);
+        }
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let addressed = CheckpointParty::Session {
-            session_id: session.clone(),
-        };
         let mut saved = 0;
         for checkpoint in waiting_checkpoints_in(&tx, None)? {
-            if checkpoint.addressee != addressed {
+            let CheckpointParty::Session {
+                session_id: session,
+            } = checkpoint.addressee
+            else {
                 continue;
-            }
+            };
+            match only {
+                Some(only) if only != &session => continue,
+                None if !tx
+                    .prepare_cached(&format!("{dormant} AND s.id=?1"))?
+                    .exists([&session])? =>
+                {
+                    continue
+                }
+                _ => {}
+            };
             let source = format!("checkpoint:{}", checkpoint.run_step_id);
             let revision = format!("{}:{session}", checkpoint.generation);
             if tx
@@ -552,7 +575,7 @@ fn stop_id(step: &str) -> StopId {
 }
 
 /// An open Work's checkpoint is the person's. A closed Work's goes to the
-/// nearest open ancestor's live Session on this Machine, or else the person:
+/// nearest open ancestor's Session on this Machine, even when dormant, or else the person:
 /// an ancestor Session elsewhere is not visible here, so it errs toward asking.
 fn addressee_in(conn: &Connection, work: &TaskId) -> StoreResult<CheckpointParty> {
     let session: Option<Option<String>> = conn
@@ -1251,8 +1274,30 @@ mod tests {
         };
         assert_eq!(addressee(), parent_session);
         store.require_addressed(&child, &session).unwrap();
-        assert_eq!(store.save_checkpoint_notices(&session).unwrap(), 1);
+        assert_eq!(store.save_dormant_checkpoint_notices().unwrap(), 0);
+        crate::test_fixture::start_steer_session(&store, &session);
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE agent_sessions SET agent_pid=NULL,agent_os_started_at=NULL,
+             agent_ended_at=6,idle_stopped_at=6 WHERE id=?1",
+                [&session],
+            )
+            .unwrap();
+        assert_eq!(
+            addressee(),
+            parent_session,
+            "idle shutdown keeps the address"
+        );
+        assert_eq!(store.save_dormant_checkpoint_notices().unwrap(), 1);
+        assert_eq!(store.save_dormant_checkpoint_notices().unwrap(), 0);
         assert_eq!(store.save_checkpoint_notices(&session).unwrap(), 0);
+        let wakes = store.read_steer_wakes().unwrap();
+        assert_eq!(wakes.len(), 1);
+        assert_eq!(wakes[0].session, session.as_str());
+        assert_eq!(wakes[0].identity, None);
         assert_eq!(notices(), 1, "the parent Session is told once");
         set_open(&child, true);
         assert_eq!(

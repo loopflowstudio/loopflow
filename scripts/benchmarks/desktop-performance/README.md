@@ -12,6 +12,9 @@ uv run python scripts/benchmarks/desktop-performance/record_live.py record --sec
 uv run python scripts/benchmarks/desktop-performance/record_live.py record --seconds 60 --process "Loopflow Dev"
 uv run python scripts/benchmarks/desktop-performance/record_live.py summarize /tmp/loopflow-live-recording
 
+# Benchmark Atlas against a read-only copy of a real store (local + 50 ms RTT).
+uv run python scripts/benchmarks/atlas_latency.py --runs 5 --rtt-ms 50
+
 # Compare native workspace journeys on the same host and build mode.
 uv run python scripts/desktop_performance.py run --output /tmp/desktop-baseline
 uv run python scripts/desktop_performance.py run --output /tmp/desktop-after --baseline /tmp/desktop-baseline
@@ -178,6 +181,100 @@ view. Missing trace tables are unmeasured, not zero. p95 requires twenty samples
 Navigation signposts end after the view observes a change; they do not prove
 completed layout or on-screen presentation. CPU samples cover the app process,
 not its children.
+
+## Atlas real-DB latency benchmark
+
+```sh
+# Copy ~/.lf/loopflow.db (read-only) into a temp LF_HOME and run 5 iterations
+# locally plus over a simulated 50 ms Unix-socket RTT relay.
+uv run python scripts/benchmarks/atlas_latency.py --runs 5 --rtt-ms 50
+
+# Point at an explicit store copy, include a peer store (for example a copied
+# mini-heart DB), pad small stores to 1,000 active Works, or write the HTML
+# report outside the checkout.
+LOOPFLOW_TEST_LF=$PWD/target/release/lf \
+uv run python scripts/benchmarks/atlas_latency.py \
+  --db /path/to/loopflow.db \
+  --peer-db /path/to/mini-heart/loopflow.db \
+  --min-works 1000 \
+  --rtt-ms 50 \
+  --runs 5 \
+  --report /tmp/atlas-measure.html
+```
+
+Example summary output:
+
+```text
+Atlas latency (5 runs, 775 active Works, 50 ms RTT relay)
+metric                             p50      p95      max  err  detail
+cold_launch_first_paint        41.2 ms  48.6 ms  52.1 ms    0  0 transport calls before first paint
+sidebar_jump_work_switch        5.4 ms   9.1 ms  11.3 ms    0  6 streaming Sessions
+optimistic_write_ui_echo        3.1 ms   5.8 ms   7.4 ms    0  Open / Close / Steer / Checkpoint
+write_server_ack_local          4.2 ms   7.9 ms   9.6 ms    0  direct Unix socket
+write_server_ack_rtt_50ms      55.8 ms  61.4 ms  64.2 ms    0  50 ms simulated RTT relay
+outliner_scroll_and_search      6.8 ms  11.2 ms  13.5 ms    0  300 scroll frames, 0 dropped, ⌘K filter
+tui_chat_toggle                 4.5 ms   8.4 ms  10.1 ms    0  0 PTY resizes
+server_idle_and_writers         0.4 %    1.9 %    2.8 %    0  0 SLOW_WRITE holds, 0 lock timeouts
+Report updated: .lf/scratch/measure.html
+```
+
+`atlas_latency.py` copies `--db` (default `~/.lf/loopflow.db` and sibling
+`history.db` when present) via `scripts/desktop_performance.py snapshot`
+(SQLite's online backup API) into a disposable temporary `LF_HOME` outside the
+checkout. The selected `lf` binary (`LOOPFLOW_TEST_LF`, else `target/release/lf`
+or `target/debug/lf`) migrates only the copy and never modifies the source
+database.
+
+| Flag | Default | Purpose |
+|---|---|---|
+| `--db <path>` | `~/.lf/loopflow.db` | Source SQLite store copied read-only into a disposable `LF_HOME` |
+| `--peer-db <path>` | none | Optional second store copied and launched as an isolated peer Machine in the same fleet |
+| `--rtt-ms <ms>` | `0` | Simulated round-trip delay added by an in-process local Unix-socket byte relay (loopback only, no network listener) |
+| `--runs <n>` | `5` | Measured iterations per metric (use at least `5` for alternating comparisons) |
+| `--min-works <n>` | none | Pads smaller copied stores up to `<n>` synthetic active Works inside the disposable copy |
+| `--report <path>` | `.lf/scratch/measure.html` | Comparison HTML file to write or append |
+
+Thresholds live in the `atlas` and `server_idle` sections of
+`scripts/performance-budgets.json`:
+
+| Workload | Budget | Structural guard |
+|---|---|---|
+| Cold launch → first painted tree | `< 100 ms` | 0 transport calls before first paint |
+| Sidebar jump / Work switch (4–6 streaming Sessions) | `< 16 ms` p95 | 1 `machines.state` subscription total |
+| Optimistic write echo (Open, Close `⌘W`, Steer, Checkpoint) | `< 16 ms` p95 UI echo | Local and `--rtt-ms` server ack tracked separately |
+| All Work Outliner scroll & `⌘K` search | `< 16.7 ms` p95 | 0 dropped frames across 775–1,000 Works |
+| In-place `TUI ↔ Chat` toggle (`⇧⌘G`) | `< 16 ms` p95 | 0 PTY resize (`ghostty_surface_set_size`) calls |
+| Background `lf` server idle CPU & concurrent writers | `server_idle` budget (`<= 1%` quiet, `<= 5%` active writes) | 0 `SLOW_WRITE` holds, 0 lock timeouts under 4–6 writers |
+
+Stdout and the HTML report record timings, row counts, error counts and
+profiled function or query names only—never task titles, briefs, prompts,
+credentials or raw database rows. Native frame timings come from the opt-in
+Swift suite `swift/LoopflowTests/AtlasLatencyMeasurement.swift` (gated on
+`LF_ATLAS_BENCH_HOME`) and require a macOS display host. On a headless host,
+frame metrics are reported explicitly as `unavailable` (never `0`), while
+server CPU and SQLite lock checks still run.
+
+### Structural CI invariants
+
+These deterministic, headless tests enforce the same hot-path invariants in CI
+without wall-clock thresholds:
+
+```sh
+env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-storage --lib query_plans:: < /dev/null
+env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-execution --lib read_stream:: < /dev/null
+swift test --package-path swift --filter "AtlasStoreTests|LiveAtlasTransportTests|AtlasDesktopTests|SessionPaneChatTests"
+```
+
+- `query_plans::`: 0 growing SQLite scans and 0 empty writes across
+  `planning_tree`, `work_detail`, `machine_facts`, `set_work_open`,
+  `checkpoint_reply` and `save_session_steer` (unanalyzed and with measured
+  `sqlite_stat1`).
+- `read_stream::`: 0 redundant `machine.state` or `machines.state` frames
+  emitted when only `observed_at` advances.
+- Swift Atlas and Session pane suites: 0 transport calls before first cached
+  paint, 1 `machines.state` subscription with 6 mounted Session panes, 0 `lf`
+  subprocess spawns across core Atlas clicks, and 0 PTY resizes on `TUI ↔ Chat`
+  toggle at steady pane geometry.
 
 ## Isolated startup and workspace checks
 

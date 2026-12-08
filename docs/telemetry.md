@@ -103,10 +103,10 @@ lf usage --work LOO-12           # includes TUI turns in a Session launched for 
 Each turn belongs to the Work its Session was launched for. A Session bound to
 a Task later keeps earlier turns with the repository and counts later ones
 toward the Task. A Session with no Task or Wave counts toward its repository.
-A turn whose Session has exited reads as ended, and one whose agent is still
-running reads as unfinished. Turns recorded before this change are attributed
-the same way the next time `lf machine prune` runs, so history and daily rollups
-agree with `lf usage`.
+An open turn stays unfinished while its agent is running. Turns recorded
+before this change get their Work attribution the next time `lf machine prune`
+runs. When a legacy turn has no start time, usage reports and daily rollups
+date it by its saved usage or completion time.
 
 `--context` breaks each step's input into instructions, memory, scratch, goal,
 steers, carried conversation, and tool output. Check or adjust your authoring

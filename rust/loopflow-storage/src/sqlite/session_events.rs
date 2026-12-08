@@ -38,6 +38,7 @@ pub struct TurnSpan {
     pub turn: String,
     pub started_at: Option<i64>,
     pub ended_at: Option<i64>,
+    pub dispatched: bool,
 }
 
 impl SqliteStore {
@@ -573,7 +574,8 @@ impl SqliteStore {
     ) -> StoreResult<Vec<TurnSpan>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut query = conn.prepare_cached(
-            "SELECT provider_turn,started_at,ended_at FROM history.turns
+            "SELECT provider_turn,started_at,ended_at,
+                    lf_process_id IS NOT NULL OR captured_event IS NOT NULL FROM history.turns
              WHERE session_id=?1 AND provider_thread=?2",
         )?;
         let rows = query.query_map(params![session, thread], |row| {
@@ -581,6 +583,7 @@ impl SqliteStore {
                 turn: row.get(0)?,
                 started_at: row.get(1)?,
                 ended_at: row.get(2)?,
+                dispatched: row.get(3)?,
             })
         })?;
         rows.map(|row| row.map_err(StoreError::from)).collect()

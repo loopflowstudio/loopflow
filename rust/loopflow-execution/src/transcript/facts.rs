@@ -18,7 +18,7 @@ use loopflow_harness::transcript::live::TurnState;
 use loopflow_harness::transcript::{seconds, Source, Turn};
 use loopflow_harness::HarnessKind;
 use loopflow_model::id::AgentSessionId;
-use loopflow_storage::sqlite::{SqliteStore, TurnSpan};
+use loopflow_storage::sqlite::{SqliteStore, TranscriptTurn, TurnSpan};
 
 /// How long after a turn's last transcript row its live completion may have
 /// been recorded.
@@ -52,62 +52,40 @@ fn record_current(store: &SqliteStore, session: &str, moment: Moment) -> anyhow:
     let Some((harness, source)) = super::live::locate(store, &conversation, &launched.cwd)? else {
         return Ok(0);
     };
-    let thread = &conversation.thread;
-    match moment {
-        Moment::TurnEnd => record_ended(store, session, harness, thread, &source),
-        Moment::Exit => record(store, session, harness, thread, &source),
-    }
+    record(
+        store,
+        session,
+        harness,
+        &conversation.thread,
+        &source,
+        moment,
+    )
 }
 
-/// Record the usage of each ended turn at the transcript's end; returns how
-/// many were written. A provider can report a turn's end before its
-/// transcript shows it, so the turn before is still due. One that began
-/// before the rows read shows only part of its usage, so it is left to the
-/// exit read, which has it whole.
-fn record_ended(
-    store: &SqliteStore,
-    session: &str,
-    harness: HarnessKind,
-    thread: &AgentSessionId,
-    source: &Source,
-) -> anyhow::Result<usize> {
-    let turns = loopflow_harness::transcript::live::last_turns(harness, source);
-    let recorded = if harness == HarnessKind::Pi {
-        store.session_turn_spans(session, thread)?
-    } else {
-        Vec::new()
-    };
-    let mut written = 0;
-    for (position, turn) in turns.iter().enumerate() {
-        let (Some(own), Some(_), Some(ended)) = (
-            turn.id.as_deref(),
-            &turn.started_at,
-            seconds(&turn.ended_at),
-        ) else {
-            continue;
-        };
-        let id = pi_turn_id(&recorded, &turns, own, turn, ended);
-        written += usize::from(usage(store, session, thread, id, &turns, position, ended));
-    }
-    Ok(written)
-}
-
-/// Record the usage of every turn in `thread`'s transcript, and the
-/// completion of each `session` holds none for; returns how many turns were
-/// written. The provider must be gone.
+/// At turn end, read the bounded transcript tail and skip any turn whose
+/// start or end it does not show. At exit, read the whole conversation and
+/// settle a last turn the provider left open.
 fn record(
     store: &SqliteStore,
     session: &str,
     harness: HarnessKind,
     thread: &AgentSessionId,
     source: &Source,
+    moment: Moment,
 ) -> anyhow::Result<usize> {
-    let turns = loopflow_harness::transcript::read(harness, source)?;
-    let last_row = || source.last_written();
+    let turns = match moment {
+        Moment::TurnEnd => loopflow_harness::transcript::live::last_turns(harness, source),
+        Moment::Exit => loopflow_harness::transcript::read(harness, source)?,
+    };
     let recorded = store.session_turn_spans(session, thread)?;
     let mut written = 0;
     for (position, turn) in turns.iter().enumerate() {
-        let (Some(own), Some(ended)) = (&turn.id, seconds(&turn.ended_at).or_else(last_row)) else {
+        let started = seconds(&turn.started_at);
+        let ended = match moment {
+            Moment::TurnEnd => started.and(seconds(&turn.ended_at)),
+            Moment::Exit => seconds(&turn.ended_at).or_else(|| source.last_written()),
+        };
+        let (Some(own), Some(ended)) = (turn.id.as_deref(), ended) else {
             continue;
         };
         let id = if harness == HarnessKind::Pi {
@@ -115,37 +93,33 @@ fn record(
         } else {
             own
         };
-        let mut wrote = usage(store, session, thread, id, &turns, position, ended);
-        let started = seconds(&turn.started_at);
-        if !recorded.iter().any(|span| {
-            span.ended_at
-                .is_some_and(|at| span.turn == id || covers(&turns, &span.turn, at, started, ended))
-        }) {
-            let completed = completion(harness, turn, started, ended);
-            store.record_turn_completion(session, thread, id, ended, &completed);
-            wrote = true;
-        }
-        written += usize::from(wrote);
+        // The live recorder also settles captured inputs when their turns end.
+        let already_covered = recorded.iter().any(|span| {
+            if span.turn == id {
+                return span.ended_at.is_some() || (moment == Moment::TurnEnd && span.dispatched);
+            }
+            span.dispatched
+                && span
+                    .ended_at
+                    .is_some_and(|at| covers(&turns, &span.turn, at, started, ended))
+        });
+        let completion = (!already_covered).then(|| completion(harness, turn, started, ended));
+        let message = super::answer::final_answer(&turns[position..]);
+        let reading = &turn.receipt.usage;
+        written += usize::from(store.record_transcript_turn(
+            session,
+            thread,
+            TranscriptTurn {
+                id,
+                started_at: started,
+                observed_at: ended,
+                usage: reading.is_object().then_some(reading),
+                completion: completion.as_ref(),
+                final_message: message.as_deref(),
+            },
+        ));
     }
     Ok(written)
-}
-
-fn usage(
-    store: &SqliteStore,
-    session: &str,
-    thread: &AgentSessionId,
-    id: &str,
-    turns: &[Turn],
-    position: usize,
-    ended: i64,
-) -> bool {
-    if let Some(message) = super::answer::final_answer(&turns[position..]) {
-        store.record_turn_final_message(session, thread, id, &message);
-    }
-    match &turns[position].receipt.usage {
-        usage @ Value::Object(_) => store.record_turn_usage(session, thread, id, ended, usage),
-        _ => false,
-    }
 }
 
 /// Pi names turns by session-file entry id. Its RPC driver uses the request
@@ -254,6 +228,108 @@ mod tests {
     }
 
     #[test]
+    fn interactive_transcripts_report_scoped_usage_before_and_after_exit() {
+        for harness in HarnessKind::ALL {
+            let (home, store) = store();
+            let thread = AgentSessionId::from("interactive");
+            store
+                .conn
+                .lock()
+                .unwrap()
+                .execute(
+                    "UPDATE agent_sessions SET repo='/repo', skill='default', provider=?1
+                 WHERE id='conversation'",
+                    [harness.as_str()],
+                )
+                .unwrap();
+            let path = home.path().join("interactive.jsonl");
+            let (source, output) = match harness {
+                HarnessKind::Claude => (Source::File(fixture("claude_turn.jsonl")), 1100),
+                HarnessKind::Codex => (Source::File(fixture("codex_rollout.jsonl")), 900),
+                HarnessKind::Antigravity => {
+                    std::fs::write(&path, concat!(
+                        r#"{"step_index":0,"type":"USER_INPUT","status":"DONE","created_at":"2026-11-20T08:41:18Z","source":"USER_EXPLICIT","content":"List files"}"#, "\n",
+                        r#"{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-20T08:41:22Z","source":"MODEL","model":"gemini","input_tokens":10,"output_tokens":5,"content":"Two files."}"#, "\n",
+                    )).unwrap();
+                    (Source::File(path), 5)
+                }
+                HarnessKind::Pi => {
+                    std::fs::write(&path, concat!(
+                        r#"{"type":"session","version":3,"id":"s","cwd":"/repo"}"#, "\n",
+                        r#"{"type":"message","id":"u1","parentId":"s","timestamp":"2026-11-10T16:25:00Z","message":{"role":"user","content":"List files"}}"#, "\n",
+                        r#"{"type":"message","id":"a1","parentId":"u1","timestamp":"2026-11-10T16:25:09Z","message":{"role":"assistant","model":"gemini","stopReason":"stop","usage":{"input":10,"output":5,"cacheRead":0,"cacheWrite":0,"cost":{"total":0.25}},"content":[{"type":"text","text":"Two files."}]}}"#, "\n",
+                    )).unwrap();
+                    (Source::File(path), 5)
+                }
+                HarnessKind::OpenCode => {
+                    let conn = rusqlite::Connection::open(&path).unwrap();
+                    conn.execute_batch(
+                        "CREATE TABLE session_message(id TEXT, session_id TEXT, type TEXT, seq INTEGER, data TEXT);
+                         INSERT INTO session_message VALUES
+                         ('u1','interactive','user',1,'{\"text\":\"List files\",\"time\":{\"created\":1794327900000}}'),
+                         ('a1','interactive','assistant',2,'{\"time\":{\"created\":1794327901000,\"completed\":1794327909000},
+                            \"finish\":\"stop\",\"model\":{\"id\":\"glm\"},\"tokens\":{\"input\":10,\"output\":5}}');",
+                    ).unwrap();
+                    (
+                        Source::OpenCode {
+                            store: path,
+                            id: thread.to_string(),
+                        },
+                        5,
+                    )
+                }
+            };
+            let scope = store.work_history_scope("/repo", None).unwrap();
+            record(
+                &store,
+                "conversation",
+                harness,
+                &thread,
+                &source,
+                Moment::TurnEnd,
+            )
+            .unwrap();
+            let cursor = store.export_cursor().unwrap().history;
+            for moment in [Moment::TurnEnd, Moment::Exit] {
+                assert_eq!(
+                    record(&store, "conversation", harness, &thread, &source, moment).unwrap(),
+                    0,
+                    "{harness:?}"
+                );
+                assert_eq!(
+                    store.export_cursor().unwrap().history,
+                    cursor,
+                    "{harness:?}"
+                );
+                let histories = crate::store::sessions::work_conversation_history(
+                    &store,
+                    &scope,
+                    1_794_326_400,
+                )
+                .unwrap();
+                assert_eq!(
+                    histories
+                        .iter()
+                        .filter_map(|row| row.usage.output_tokens)
+                        .sum::<i64>(),
+                    output,
+                    "{harness:?}"
+                );
+                for (_, _, turn) in usage(&store) {
+                    assert!(turn.started_at < turn.ended_at, "{harness:?}");
+                    assert_eq!(turn.status.as_deref(), Some("completed"), "{harness:?}");
+                    assert_eq!(turn.repository.as_deref(), Some("/repo"), "{harness:?}");
+                    assert_eq!(turn.skill.as_deref(), Some("default"), "{harness:?}");
+                    assert!(
+                        turn.captured_event.is_none() && turn.lf_process_id.is_none(),
+                        "{harness:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_claude_transcript_writes_each_finished_turn_once() {
         let (_home, store) = store();
         let thread = AgentSessionId::from("5d1a7f0e-2c41-4f43-9a51-0d3b8f6c9e10");
@@ -265,6 +341,7 @@ mod tests {
                 HarnessKind::Claude,
                 &thread,
                 &Source::File(path.clone()),
+                Moment::Exit,
             )
         };
         assert_eq!(record().unwrap(), 1);
@@ -323,12 +400,13 @@ mod tests {
         let provisional = replay.lines().take(3).collect::<Vec<_>>().join("\n");
         std::fs::write(&path, format!("{provisional}\n")).unwrap();
         assert_eq!(
-            record_ended(
+            record(
                 &store,
                 "conversation",
                 HarnessKind::Claude,
                 &thread,
-                &source
+                &source,
+                Moment::TurnEnd,
             )
             .unwrap(),
             1
@@ -346,6 +424,7 @@ mod tests {
                 HarnessKind::Claude,
                 &thread,
                 &source,
+                Moment::Exit,
             )
         };
         assert_eq!(record().unwrap(), 3);
@@ -377,18 +456,19 @@ mod tests {
     }
 
     #[test]
-    fn a_turn_end_writes_ended_turns_once_and_leaves_completions_to_the_stream() {
+    fn a_turn_end_writes_usage_and_completion_once_while_the_agent_is_open() {
         let (home, store) = store();
         let thread = AgentSessionId::from("5d1a7f0e-2c41-4f43-9a51-0d3b8f6c9e10");
         let whole = std::fs::read_to_string(fixture("claude_turn.jsonl")).unwrap();
         let path = home.path().join("transcript.jsonl");
         let ended = |path: &Path| {
-            record_ended(
+            record(
                 &store,
                 "conversation",
                 HarnessKind::Claude,
                 &thread,
                 &Source::File(path.into()),
+                Moment::TurnEnd,
             )
             .unwrap()
         };
@@ -407,20 +487,23 @@ mod tests {
             reading(&read[0].2).model.as_deref(),
             Some("claude-opus-5-5")
         );
-        assert!(finished(&store).is_empty());
+        assert_eq!(finished(&store)[0].2.status.as_deref(), Some("completed"));
 
-        // The exit read finds the row and adds only the completion nothing recorded.
+        // Exit reads the same turn without changing history.
+        let before_exit = store.export_cursor().unwrap().history;
         assert_eq!(
             record(
                 &store,
                 "conversation",
                 HarnessKind::Claude,
                 &thread,
-                &Source::File(path.clone())
+                &Source::File(path.clone()),
+                Moment::Exit,
             )
             .unwrap(),
-            1
+            0
         );
+        assert_eq!(store.export_cursor().unwrap().history, before_exit);
         assert_eq!(usage(&store).len(), 1);
         assert_eq!(finished(&store).len(), 1);
     }
@@ -435,12 +518,13 @@ mod tests {
         let open = whole.lines().take(9).collect::<Vec<_>>().join("\n");
         std::fs::write(&path, format!("{open}\n")).unwrap();
         let ended = || {
-            record_ended(
+            record(
                 &store,
                 "conversation",
                 HarnessKind::Codex,
                 &thread,
                 &Source::File(path.clone()),
+                Moment::TurnEnd,
             )
             .unwrap()
         };
@@ -461,6 +545,7 @@ mod tests {
             HarnessKind::Codex,
             &thread,
             &Source::File(fixture("codex_rollout.jsonl")),
+            Moment::Exit,
         )
         .unwrap();
         assert_eq!(written, 2);
@@ -498,6 +583,7 @@ mod tests {
             HarnessKind::Codex,
             &thread,
             &Source::File(fixture("codex_rollout.jsonl")),
+            Moment::Exit,
         )
         .unwrap();
         assert_eq!(written, 2);
@@ -552,6 +638,7 @@ mod tests {
                 HarnessKind::Claude,
                 &thread,
                 &Source::File(path.clone()),
+                Moment::Exit,
             )
         };
         assert_eq!(record().unwrap(), 1);
@@ -637,7 +724,16 @@ mod tests {
             .collect::<String>();
         std::fs::write(&path, text).unwrap();
         let source = Source::File(path);
-        let record = || record(&store, "conversation", HarnessKind::Pi, &thread, &source);
+        let record = || {
+            record(
+                &store,
+                "conversation",
+                HarnessKind::Pi,
+                &thread,
+                &source,
+                Moment::Exit,
+            )
+        };
         assert_eq!(record().unwrap(), 1);
         assert_eq!(record().unwrap(), 0);
         let usage = usage(&store);
@@ -699,11 +795,27 @@ mod tests {
         // The second is still open when its end is read.
         store.record_turn_start("conversation", &thread, "request-2", 1_794_328_799);
         assert_eq!(
-            record_ended(&store, "conversation", HarnessKind::Pi, &thread, &source).unwrap(),
+            record(
+                &store,
+                "conversation",
+                HarnessKind::Pi,
+                &thread,
+                &source,
+                Moment::TurnEnd,
+            )
+            .unwrap(),
             2
         );
-        let record = || record(&store, "conversation", HarnessKind::Pi, &thread, &source);
-        assert_eq!(record().unwrap(), 1);
+        let record = || {
+            record(
+                &store,
+                "conversation",
+                HarnessKind::Pi,
+                &thread,
+                &source,
+                Moment::Exit,
+            )
+        };
         assert_eq!(record().unwrap(), 0);
 
         let usage = usage(&store);

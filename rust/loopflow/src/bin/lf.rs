@@ -1543,6 +1543,12 @@ fn validate_desktop_platform(cli: &Cli) -> anyhow::Result<()> {
     Ok(())
 }
 
+fn usage_exit(error: clap::Error) -> loopflow_execution::process::CommandExit {
+    let code = u8::try_from(error.exit_code()).expect("Clap exit status fits a byte");
+    let _ = error.print();
+    loopflow_execution::process::CommandExit(code)
+}
+
 fn configuration_directory(cli: &Cli) -> anyhow::Result<std::path::PathBuf> {
     let mut directory = match cli.repo.as_deref() {
         Some(selection) => loopflow_execution::repo::resolve_selection(selection)?,
@@ -1795,30 +1801,52 @@ fn run() -> anyhow::Result<()> {
     }
 
     // Reorder args so flags can appear after the skill name
-    let normalized = loopflow::lf::navigation::normalize_args(raw_args).map_err(|error| {
-        let code = u8::try_from(error.exit_code()).expect("Clap exit status fits a byte");
-        let _ = error.print();
-        loopflow_execution::process::CommandExit(code)
-    })?;
-    let args = reorder_args(normalized);
+    let normalized = loopflow::lf::navigation::normalize_args(raw_args).map_err(usage_exit)?;
+    let mut args = reorder_args(normalized);
 
     let mut cli = match Cli::try_parse_from(args.clone()).and_then(Cli::checked) {
         Ok(cli) => cli,
         // A hook an earlier lf installed may name a value this build removed;
         // it must not fail its turn (Claude reads exit 2 at Stop as "keep working").
-        Err(_) if args.get(1).is_some_and(|arg| arg.starts_with("__")) => {
+        Err(_)
+            if args
+                .get(1)
+                .is_some_and(|arg| arg.starts_with("__") && arg != "__step") =>
+        {
             eprintln!(
                 "lf: ignoring `{}`, a hook from an earlier lf; restart the Session to refresh its hooks",
                 args[1]
             );
             return Ok(());
         }
-        Err(error) => {
-            let code = u8::try_from(error.exit_code()).expect("Clap exit status fits a byte");
-            let _ = error.print();
-            return Err(loopflow_execution::process::CommandExit(code).into());
-        }
+        Err(error) => return Err(usage_exit(error).into()),
     };
+    if let Some(Commands::Step(step)) = &mut cli.command {
+        args = reorder_args(
+            loopflow::lf::navigation::normalize_args(
+                std::iter::once(args[0].clone())
+                    .chain(std::mem::take(&mut step.argv))
+                    .collect(),
+            )
+            .map_err(usage_exit)?,
+        );
+        let mut inner = Cli::try_parse_from(&args)
+            .and_then(Cli::checked)
+            .map_err(usage_exit)?;
+        match &inner.command {
+            Some(Commands::Skill {
+                cmd: SkillCommand::External(_),
+            }) => {}
+            Some(Commands::Steer { .. }) if inner.batch && step.skill_input.is_none() => {}
+            _ => anyhow::bail!(
+                "a Graph step runs a skill or continues a Session with `lf -b steer SESSION TEXT`"
+            ),
+        }
+        inner.verbose |= cli.verbose;
+        inner.skill_input = step.skill_input.take();
+        inner.output_schema = step.output_schema.take();
+        cli = inner;
+    }
     // Read an ephemeral Flow at the caller before --repo/--wt or the Run
     // carrier changes directories. The typed request carries YAML, not a path.
     if let Some(Commands::Task {
@@ -3265,6 +3293,7 @@ fn execute_command(
             harness,
         }) => loopflow::lf::commands::context::emit_block(delivery.as_deref(), *moment, *harness),
         Some(Commands::Holder { .. }) => unreachable!("the holder dispatches before any store"),
+        Some(Commands::Step(_)) => unreachable!("Graph steps are unpacked before dispatch"),
         Some(Commands::Session { .. } | Commands::Steer { .. }) => {
             unreachable!("Session dispatch precedes Work binding")
         }

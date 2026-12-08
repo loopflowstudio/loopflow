@@ -84,11 +84,9 @@ pub struct Cli {
     #[arg(long = "setting", global = true)]
     pub settings: Vec<String>,
 
-    /// Read the skill and its arguments from this captured invocation file, as a Graph step does
-    #[arg(long, value_name = "PATH")]
-    pub skill_input: Option<std::path::PathBuf>,
-    /// Require the final answer to match this JSON schema, as a deciding Graph step does
-    #[arg(long, value_name = "JSON", value_parser = |text: &str| serde_json::from_str::<serde_json::Value>(text))]
+    #[arg(skip)]
+    pub skill_input: Option<PathBuf>,
+    #[arg(skip)]
     pub output_schema: Option<serde_json::Value>,
     #[arg(skip)]
     pub resolved_invocation: Option<loopflow_execution::skills::invocation::SkillInvocation>,
@@ -566,15 +564,6 @@ impl Cli {
         if let Some(agent) = &self.agent {
             args.extend(["--agent".to_owned(), agent.clone()]);
         }
-        if let Some(input) = &self.skill_input {
-            args.extend([
-                "--skill-input".to_string(),
-                input.to_string_lossy().into_owned(),
-            ]);
-        }
-        if let Some(schema) = &self.output_schema {
-            args.extend(["--output-schema".to_string(), schema.to_string()]);
-        }
         args
     }
 
@@ -626,8 +615,22 @@ impl Cli {
     }
 }
 
+#[derive(Args, Debug)]
+pub struct StepArgs {
+    /// Read the skill and its arguments from a captured invocation
+    #[arg(long, value_name = "PATH")]
+    pub skill_input: Option<PathBuf>,
+    /// Require the final answer to match this JSON schema
+    #[arg(long, value_name = "JSON", value_parser = |text: &str| serde_json::from_str::<serde_json::Value>(text))]
+    pub output_schema: Option<serde_json::Value>,
+    #[arg(last = true, required = true, value_name = "COMMAND")]
+    pub argv: Vec<String>,
+}
+
 #[derive(Subcommand, Debug)]
 pub enum Commands {
+    #[command(name = "__step", hide = true)]
+    Step(StepArgs),
     /// Create and inspect Work in the repository tree
     #[command(name = "work", alias = "task")]
     Task {
@@ -1292,6 +1295,7 @@ impl Commands {
     pub fn changes_work(&self) -> bool {
         match self {
             Self::Run(_) => unreachable!("Run syntax is resolved by Cli::checked"),
+            Self::Step(_) => unreachable!("Graph steps are unpacked before dispatch"),
             Self::Task { cmd } => cmd.changes_work(),
             Self::Memory { cmd } => cmd.changes_work(),
             Self::Session { cmd } => cmd.changes_work(),

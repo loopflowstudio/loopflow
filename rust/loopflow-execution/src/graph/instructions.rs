@@ -37,17 +37,13 @@ fn is_builtin_decision(skill: &Skill, name: &str) -> bool {
 }
 
 fn headless_command(skill: &Skill, input: &std::path::Path) -> Result<String, LoadError> {
-    let input = input.to_string_lossy();
-    shlex::try_join([
-        "lf",
-        "-b",
-        "--skill-input",
-        &input,
-        "skill",
-        "--",
-        &skill.name,
-    ])
-    .map_err(|error| LoadError::InvalidGraph(error.to_string()))
+    let argv = super::step_command(
+        Some(input),
+        None,
+        ["-b", "skill", "--", &skill.name].map(str::to_owned),
+    );
+    shlex::try_join(std::iter::once("lf").chain(argv.iter().map(String::as_str)))
+        .map_err(|error| LoadError::InvalidGraph(error.to_string()))
 }
 
 fn render_steps(

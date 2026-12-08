@@ -189,12 +189,14 @@ mod graph_instructions {
         )
         .unwrap();
         let plan = recipe(repo.path(), "chat");
-        assert!(plan.contains("1. Run `lf -b --skill-input /captures/work.json skill -- work`."));
+        assert!(plan
+            .contains("1. Run `lf __step --skill-input /captures/work.json -- -b skill -- work`."));
         assert!(plan.contains("repeat steps 1 through 3"));
         assert!(plan.contains("repeat steps 3[repair].1 through 3[repair].1"));
         assert!(plan.contains("reassess at step 3[repair].2"));
         assert!(plan.contains("rejoin after step 3"));
-        assert!(plan.contains("5. Run `lf -b --skill-input /captures/demo.json skill -- demo`."));
+        assert!(plan
+            .contains("5. Run `lf __step --skill-input /captures/demo.json -- -b skill -- demo`."));
         assert!(plan.contains("6. At after-review, present the completed work and its proposed continuation. Wait for a reply."));
         assert!(plan.contains("Repair the findings"));
         assert!(plan.contains("A deferred check alone is not a blocker"));
@@ -261,14 +263,18 @@ mod graph_instructions {
         )
         .unwrap();
         let plan = recipe(repo.path(), "chat");
-        assert!(plan.contains("Run `lf -b --skill-input /captures/sync.json skill -- sync`"));
-        assert!(plan.contains("Run `lf -b --skill-input /captures/ship.json skill -- ship`"));
         assert!(
-            plan.contains("Run `lf -b --skill-input /captures/implement.json skill -- implement`")
+            plan.contains("Run `lf __step --skill-input /captures/sync.json -- -b skill -- sync`")
         );
         assert!(
-            plan.contains("Run `lf -b --skill-input /captures/defaulted.json skill -- defaulted`")
+            plan.contains("Run `lf __step --skill-input /captures/ship.json -- -b skill -- ship`")
         );
+        assert!(plan.contains(
+            "Run `lf __step --skill-input /captures/implement.json -- -b skill -- implement`"
+        ));
+        assert!(plan.contains(
+            "Run `lf __step --skill-input /captures/defaulted.json -- -b skill -- defaulted`"
+        ));
     }
 
     #[test]
@@ -293,6 +299,11 @@ mod graph_instructions {
                 .unwrap();
             let argv = shlex::split(command).unwrap();
             let cli = Cli::try_parse_from(normalize_args(argv).unwrap()).unwrap();
+            let Some(Commands::Step(step)) = cli.command else {
+                panic!("expected a captured step, got {:?}", cli.command);
+            };
+            let inner = std::iter::once("lf".to_owned()).chain(step.argv).collect();
+            let cli = Cli::try_parse_from(normalize_args(inner).unwrap()).unwrap();
             assert!(cli.batch);
             match cli.command.unwrap() {
                 Commands::Skill {

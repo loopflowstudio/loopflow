@@ -624,13 +624,20 @@ fn headless_launch_and_graph_keep_current_options() {
         .create_file(".lf/graphs/launch-probe.yaml", "- probe\n");
     fixture.repo.stage_all();
     fixture.repo.commit("Define the probe Graph");
-    let flowed = fixture.run(&["--yolo", "--chrome", "on", "graph", "launch-probe"]);
+    let flowed = fixture.run(&[
+        "--verbose",
+        "--yolo",
+        "--chrome",
+        "on",
+        "graph",
+        "launch-probe",
+    ]);
     bypass(&flowed, "claude", true);
     assert!(args(&flowed).contains(&"--chrome"));
 }
 
 #[test]
-fn previews_do_not_start_a_provider_and_terminal_schema_is_explicitly_unsupported() {
+fn previews_do_not_start_a_provider() {
     let fixture = Fixture::new("claude");
     success(
         &fixture
@@ -640,9 +647,88 @@ fn previews_do_not_start_a_provider_and_terminal_schema_is_explicitly_unsupporte
             .unwrap(),
     );
     assert!(!fixture.home.path().join("received.json").exists());
+}
+
+#[test]
+fn captured_step_sends_frozen_input_and_schema_to_the_headless_provider() {
+    let fixture = Fixture::new("claude:sonnet");
+    let source = ".claude/skills/probe/SKILL.md";
+    fixture.repo.create_file(source, "CATALOG_BODY");
+    fixture.repo.stage_all();
+    fixture.repo.commit("Define the current catalog skill");
+    let capture = fixture.home.path().join("skill input.json");
+    fs::write(
+        &capture,
+        serde_json::to_vec(&serde_json::json!({
+            "skill": {
+                "name": "probe",
+                "content": "CAPTURED_BODY",
+                "source": {"dialect": "claude", "path": fixture.repo.path().join(source)},
+            },
+            "arguments": "CAPTURED_ARGUMENTS",
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let received = fixture.run(&[
+        "__step",
+        "--skill-input",
+        capture.to_str().unwrap(),
+        "--output-schema",
+        r#"{"type":"object"}"#,
+        "--",
+        "-b",
+        "skill",
+        "--",
+        "probe",
+    ]);
+    let plugin = args(&received)
+        .windows(2)
+        .find(|pair| pair[0] == "--plugin-dir")
+        .expect("the frozen native skill is materialized as a plugin")[1];
+    let body = fs::read_to_string(Path::new(plugin).join("skills/invoke/SKILL.md")).unwrap();
+    assert!(body.contains("CAPTURED_BODY"), "{body}");
+    assert!(!body.contains("CATALOG_BODY"), "{body}");
+    assert!(received["input"].to_string().contains("CAPTURED_ARGUMENTS"));
+    pair(&received, "--input-format", "stream-json");
+    pair(&received, "--json-schema", r#"{"type":"object"}"#);
+    bypass(&received, "claude", true);
+}
+
+#[test]
+fn invalid_captured_step_does_not_start_a_provider() {
+    let fixture = Fixture::new("claude");
+    fixture.repo.create_file(".lf/skills/probe.md", "probe");
+    let missing = fixture.home.path().join("missing.json");
+    for (flags, error) in [
+        (["--skill-input", missing.to_str().unwrap()], "No such file"),
+        (["--output-schema", "{"], "invalid value"),
+    ] {
+        let output = fixture
+            .command()
+            .arg("__step")
+            .args(flags)
+            .args(["--", "-b", "skill", "probe"])
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(error),
+            "{output:?}"
+        );
+        assert!(!fixture.home.path().join("received.json").exists());
+    }
     let output = fixture
         .command()
-        .args(["-i", "--output-schema", "{}", ":", "hello"])
+        .args([
+            "__step",
+            "--output-schema",
+            "{}",
+            "--",
+            "-i",
+            "skill",
+            "probe",
+        ])
         .output()
         .unwrap();
     assert!(!output.status.success());
@@ -654,7 +740,15 @@ fn previews_do_not_start_a_provider_and_terminal_schema_is_explicitly_unsupporte
     fs::remove_file(fixture.home.path().join("received.json")).unwrap();
     let output = fixture
         .command()
-        .args(["--output-schema", "{}", "session", "resume", &session])
+        .args([
+            "__step",
+            "--output-schema",
+            "{}",
+            "--",
+            "session",
+            "resume",
+            &session,
+        ])
         .output()
         .unwrap();
     assert!(!output.status.success());

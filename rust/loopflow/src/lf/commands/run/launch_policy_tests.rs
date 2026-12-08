@@ -305,30 +305,6 @@ fn unset_chrome_sends_claude_nothing_until_a_choice_is_explicit() {
 }
 
 #[test]
-fn headless_launch_carries_the_schema_and_terminal_launch_refuses_it() {
-    let table = Table::new();
-    table.config(None, "agent: claude:sonnet\nyolo: false\nchrome: true");
-    let headless = table
-        .launch(&["-b", "--output-schema", r#"{"type":"object"}"#])
-        .unwrap();
-    assert_eq!(headless.pair("--input-format"), Some("stream-json"));
-    assert_eq!(headless.pair("--json-schema"), Some(r#"{"type":"object"}"#));
-    assert_eq!(headless.pair("--model"), Some("sonnet"));
-    assert_eq!(headless.chrome(), ["--chrome"]);
-    // Nobody can answer a permission prompt in a headless Run.
-    assert!(headless.bypass());
-
-    let error = table
-        .launch(&["-i", "--output-schema", "{}"])
-        .err()
-        .unwrap();
-    assert!(
-        error.to_string().contains("require a headless Run"),
-        "{error}"
-    );
-}
-
-#[test]
 fn resume_keeps_the_provider_and_takes_a_model_only_from_a_matching_choice() {
     let table = Table::new();
     table.config(None, "");

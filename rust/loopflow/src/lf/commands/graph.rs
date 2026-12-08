@@ -1748,7 +1748,6 @@ impl SkillExecutor for &RunningGraph<'_> {
         let mut step_cli = self.launcher.process_options();
         // spawn carries verbosity for skills, operations, and correction turns.
         step_cli.verbose = false;
-        step_cli.output_schema = output.as_ref().map(GraphOutput::schema);
         step_cli.interactive = false;
         step_cli.batch = true;
         // The child receives this occurrence's captured source, not a later
@@ -1761,17 +1760,21 @@ impl SkillExecutor for &RunningGraph<'_> {
                 arguments: self.message.unwrap_or_default().to_string(),
             },
         )?;
-        step_cli.skill_input = Some(input.path().to_path_buf());
         let mut args = step_cli.step_args();
         // A Task run's step is the Task's own conversation, not a bare `lf`
         // in its checkout, so it names the Task.
         if let Some(task) = self.task.as_ref().filter(|_| self.task_run.is_some()) {
-            args.extend(["--task".to_owned(), task.to_string()]);
+            args.extend(["--work".to_owned(), task.to_string()]);
         }
-        args.extend(["skill".to_owned(), name.clone()]);
+        args.extend(["skill".to_owned(), "--".to_owned(), name.clone()]);
         if !message.trim().is_empty() {
             args.push(message);
         }
+        let mut args = loopflow_execution::graph::step_command(
+            Some(input.path()),
+            output.as_ref().map(GraphOutput::schema).as_ref(),
+            args,
+        );
         // An invalid answer is corrected in the same conversation, twice at most.
         for turn in 1.. {
             let (exit, step) = self.spawn(name, StepKind::Agent(cursor), &args).await?;
@@ -1796,14 +1799,12 @@ impl SkillExecutor for &RunningGraph<'_> {
                 turn < 3,
                 "structured output validation exhausted after {turn} successful turns: {error}"
             );
-            args = vec![
+            args = loopflow_execution::graph::step_command(None, Some(&output.schema()), [
                 "--batch".to_owned(),
-                "--output-schema".to_owned(),
-                output.schema().to_string(),
                 "steer".to_owned(),
                 conversation,
                 format!("The previous final output was invalid: {error}. Return a corrected value using the declared schema; preserve the preceding work.{}", output.instructions()),
-            ];
+            ]);
         }
         unreachable!("the correction loop returns or fails")
     }

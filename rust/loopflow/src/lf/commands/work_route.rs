@@ -518,6 +518,13 @@ pub fn dispatch(cli: &Cli, args: &[String], placed: Option<&PlacedTask>) -> Resu
         let Some(forward) = forward else {
             return Ok(false);
         };
+        // The captured invocation and its worker belong to the Machine that
+        // admitted the step. Forwarding just the inner argv would run live input.
+        anyhow::ensure!(
+            cli.skill_input.is_none() && cli.output_schema.is_none(),
+            "Cannot forward a captured Flow step. Work now routes to {}",
+            forward.machine
+        );
         machine = Some(forward.machine.clone());
         super::ssh::run(
             forward.machine.as_str(),

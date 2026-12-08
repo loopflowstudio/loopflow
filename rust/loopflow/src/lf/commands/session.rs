@@ -1034,7 +1034,7 @@ async fn resume(
 ) -> anyhow::Result<Option<ConversationLaunch>> {
     // Prepared connections have already returned through shared mutation dispatch.
     anyhow::ensure!(
-        !cli.batch && cli.output_schema.is_none(),
+        !cli.batch,
         "`lf resume` connects; `lf -b steer SESSION TEXT` runs one more turn here"
     );
     let progress = loopflow_execution::startup::Startup::new("Finding conversation");

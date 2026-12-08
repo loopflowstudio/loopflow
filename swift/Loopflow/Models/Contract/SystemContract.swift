@@ -94,6 +94,12 @@ public struct ConfigExplain: Codable, Equatable, Sendable {
         case key, value, layers
     }
 
+    public init(key: String, value: JSONValue?, layers: [ConfigLayer]) {
+        self.key = key
+        self.value = value
+        self.layers = layers
+    }
+
     public init(from decoder: Decoder) throws {
         let fields = try decoder.contractFields(CodingKeys.self)
         key = try fields.decode(String.self, forKey: .key)

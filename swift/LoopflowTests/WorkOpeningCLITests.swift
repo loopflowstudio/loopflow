@@ -28,6 +28,7 @@ struct WorkOpeningCLITests {
         let resolved = try await fixture.query.workLink(URL(string: address)!)
         #expect(resolved.url == address)
         #expect(resolved.target.kind == .repository)
+        #expect(try await resolved.target.atlasWorkID(using: fixture.query) == WorkId(chosen.id))
         #expect(LinkedWork(resolved) == nil, "a repository root delivers no Task or Wave")
         var opened: [RepositoryWorkspace] = []
         let workspace = try await router.openRepository(path: resolved.target.repositoryPath, link: LinkedWork(resolved),
@@ -57,6 +58,9 @@ struct WorkOpeningCLITests {
         for address in ["loopflow://beta/task/\(identifier)", "loopflow://beta/wave/proof"] {
             let resolved = try await fixture.query.workLink(URL(string: address)!)
             #expect(resolved.url == address)
+            let work = try await resolved.target.atlasWorkID(using: fixture.query)
+            let saved = try await fixture.query.workDetail(directory: repo.path, work: work.rawValue)
+            #expect(saved.work.title == (resolved.target.kind == .task ? "Arrives through CLI" : "proof"))
             let link = try #require(LinkedWork(resolved))
             let workspace = try await router.openRepository(path: resolved.target.repositoryPath, link: link,
                                                             address: resolved.url, query: fixture.query) { windows.append($0) }

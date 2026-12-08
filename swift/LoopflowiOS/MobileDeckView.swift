@@ -6,11 +6,18 @@ import UIKit
 /// One viewport onto the list, Chat and checkout. Moving the track never
 /// changes a panel's identity or layout.
 struct MobileDeckView: View {
+    private enum HomePage: String, CaseIterable {
+        case working = "Working"
+        case ready = "Ready"
+    }
+
     let client: RemoteMobileClient
     let machineTheme: MachineTheme
     let onForget: () -> Void
     let onChangeAddress: () -> Void
     @State private var feed: TaskFeed
+    @State private var ready = MobileReadyFeed()
+    @State private var homePage = HomePage.working
     @State private var deck = MobilePanelDeck()
     @State private var panelAsOf: String?
     @State private var connectionRetry = 0
@@ -77,6 +84,12 @@ struct MobileDeckView: View {
         .task(id: [feed.filter.rawValue, feed.wave ?? "", String(scenePhase == .active)]) {
             if scenePhase == .active { await feed.start() } else { feed.stop() }
         }
+        .task(id: homePage == .ready && scenePhase == .active ? connectionRetry : nil) {
+            if homePage == .ready && scenePhase == .active { await ready.follow(client) }
+        }
+        .onChange(of: feed.pendingChanges.link) { _, link in
+            if link != .connected { ready.markCached() }
+        }
         .onDisappear {
             terminal.close()
             feed.stop()
@@ -103,8 +116,7 @@ struct MobileDeckView: View {
                 && terminal.link == nil && sheet.top == nil && !ChatTranscriptSelection.isActive(in: view.window)
         }, open: openOverview)
         return ZStack {
-            TaskListView(client: client, feed: feed, onForget: onForget, onChangeAddress: onChangeAddress,
-                         open: open, repository: repository)
+            home
                 .mobilePanel(.list, in: deck, width: width, covered: sheet.top != nil)
             if let task = deck.task {
                 TaskWorkspaceView(client: client, feed: feed, task: task, deck: deck, width: width,
@@ -118,6 +130,28 @@ struct MobileDeckView: View {
         .contentShape(Rectangle())
         .gesture(pan)
         .gesture(pinch)
+    }
+
+    private var home: some View {
+        ZStack {
+            TaskListView(client: client, feed: feed, onForget: onForget, onChangeAddress: onChangeAddress,
+                         open: open, repository: repository)
+                .opacity(homePage == .working ? 1 : 0)
+                .allowsHitTesting(homePage == .working)
+                .accessibilityHidden(homePage != .working)
+            if homePage == .ready {
+                MobileReadyView(client: client, ready: ready, feed: feed, retry: { connectionRetry += 1 })
+            }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            Picker("Home", selection: $homePage) {
+                ForEach(HomePage.allCases, id: \.self) { page in Text(page.rawValue).tag(page) }
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, Spacing.lg)
+            .padding(.vertical, Spacing.sm)
+            .background(theme.palette.background)
+        }
     }
 
     @ViewBuilder private var shortcuts: some View {
@@ -145,7 +179,13 @@ struct MobileDeckView: View {
     }
 
     private var connectionLine: MobileConnectionLine? {
-        let asOf = deck.showingOverview || deck.resting == .list ? MobileConnectionLine.asOf(feed.receivedAt) : panelAsOf
+        let asOf = if deck.showingOverview || (deck.resting == .list && homePage == .working) {
+            MobileConnectionLine.asOf(feed.receivedAt)
+        } else if deck.resting == .list {
+            nil as String?
+        } else {
+            panelAsOf
+        }
         return MobileConnectionLine(link: feed.pendingChanges.link, asOf: asOf)
     }
 

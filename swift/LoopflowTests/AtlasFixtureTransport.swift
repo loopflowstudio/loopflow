@@ -1,38 +1,31 @@
 import Foundation
 import Loopflow
+@testable import LoopflowMac
 
 /// The scenario is made from the strict contract fixtures, with a second
 /// Machine and enough sibling Work to exercise the cached first paint.
 actor AtlasFixtureTransport: AtlasTransport {
-    private var list: WorkList
-    private var works: [WorkId: Work] { Dictionary(uniqueKeysWithValues: list.works.map { ($0.id, $0) }) }
-    private var workFeeds: [UUID: (root: WorkId?, depth: UInt32?, includeEnded: Bool,
-        continuation: AsyncThrowingStream<WorkList, any Error>.Continuation)] = [:]
+    private let list: WorkList
+    private let works: [WorkId: Work]
     private let fixtureDetail: WorkDetail
     private let routingSeed: ConfigExplain
     private let fixtureUsage: UsageReport
     private var routeChanges: [WorkId: [String: ConfigValue]] = [:]
-    private let machineRefs: [MachineRef]
+    private let localMachine: String
     private var runs: [String: [RunId: Run]]
     private var sessions: [String: [String: Session]]
-    private var readings: [String: AtlasSnapshotCache.MachineSnapshot]
-    private var feeds: [String: (UUID, AsyncThrowingStream<MachineReading<MachineState>, any Error>.Continuation)] = [:]
+    private var readings: [String: MachineReport]
+    private var stateReadings: [String: MachineReadingValue<MachineState>] = [:]
+    private var feeds: [UUID: AsyncThrowingStream<Reading<[MachineReading<MachineState>]>, any Error>.Continuation] = [:]
+    private var openWrite: (@Sendable (WorkId, Bool, String) async throws -> WorkExecution)?
     private var sessionFeeds: [String: [String: [UUID: AsyncThrowingStream<Session, any Error>.Continuation]]] = [:]
-    private var steers: [String: [String: Steer]] = [:]
-    private var steerFeeds: [String: [String: [UUID: AsyncStream<Steer>.Continuation]]] = [:]
-    private(set) var viewerLaunches: [(viewer: AtlasTerminalViewer, argv: [String], machine: String)] = []
+    private var steers: [String: Steer] = [:]
+    private var steerFeeds: [String: [UUID: AsyncThrowingStream<Steer, any Error>.Continuation]] = [:]
+    private(set) var viewerLaunches: [(viewer: AtlasTerminalViewer, session: String, machine: String)] = []
     private(set) var callCount = 0
 
     init() throws {
-        let directory = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().appendingPathComponent("tests/fixtures/dto")
-        func object(_ name: String) throws -> [String: Any] {
-            let data = try Data(contentsOf: directory.appendingPathComponent("contract_\(name).json"))
-            return try Self.cast(JSONSerialization.jsonObject(with: data))
-        }
-
-        let work = try object("work")
+        let work = try loadFixture("contract_work.json")
         var listObject: [String: Any] = try Self.cast(work["list"])
         var nodes: [[String: Any]] = try Self.cast(listObject["works"])
         let task: [String: Any] = try Self.cast(nodes.last)
@@ -46,15 +39,16 @@ actor AtlasFixtureTransport: AtlasTransport {
         listObject["works"] = nodes
         let workList: WorkList = try Self.decode(listObject)
         list = workList
+        works = Dictionary(uniqueKeysWithValues: workList.works.map { ($0.id, $0) })
         let detail: [String: Any] = try Self.cast(work["detail"])
         fixtureDetail = try Self.decode(detail)
-        routingSeed = try Self.decode(object("config_explain"))
-        fixtureUsage = try Self.decode(object("usage_report"))
+        routingSeed = try Self.decode(loadFixture("contract_config_explain.json"))
+        fixtureUsage = try Self.decode(loadFixture("contract_usage_report.json"))
 
-        let readingData = try Data(contentsOf: directory.appendingPathComponent("contract_machine_reading.json"))
+        let readingData = try loadFixtureData("contract_machine_reading.json")
         let machineReadings = try JSONDecoder().decode([MachineReading<MachineState>].self, from: readingData)
         let laptopReading = try Self.cast(machineReadings.first) as MachineReading<MachineState>
-        let overlay = try object("machine_state")
+        let overlay = try loadFixture("contract_machine_state.json")
         let laptopSeed: MachineState = try Self.decode(overlay)
         var laptopFields = overlay
         var laptopUnbound: [[String: Any]] = try Self.cast(overlay["unbound_workspaces"])
@@ -120,7 +114,7 @@ actor AtlasFixtureTransport: AtlasTransport {
         ]
         second["unbound_workspaces"] = [workspace]
         let studio: MachineState = try Self.decode(second)
-        let runObjects: [[String: Any]] = try Self.cast(object("run")["runs"])
+        let runObjects: [[String: Any]] = try Self.cast(loadFixture("contract_run.json")["runs"])
         let laptopRun: Run = try Self.decode(Self.cast(runObjects.first))
         var studioRunObject: [String: Any] = try Self.cast(runObjects.first)
         studioRunObject["status"] = running["primary_run"]
@@ -135,7 +129,7 @@ actor AtlasFixtureTransport: AtlasTransport {
         let studioRun: Run = try Self.decode(studioRunObject)
         runs = [laptopId: [laptopRun.status.id: laptopRun], secondId: [studioRun.status.id: studioRun]]
 
-        let sessionObjects: [[String: Any]] = try Self.cast(object("session")["sessions"])
+        let sessionObjects: [[String: Any]] = try Self.cast(loadFixture("contract_session.json")["sessions"])
         let laptopSessions: [Session] = try sessionObjects.map(Self.decode)
         var studioSession = try Self.cast(sessionObjects.first) as [String: Any]
         studioSession["status"] = studioPresence
@@ -154,7 +148,7 @@ actor AtlasFixtureTransport: AtlasTransport {
             laptopId: Dictionary(uniqueKeysWithValues: laptopSessions.map { ($0.status.id, $0) }),
             secondId: ["session_atlas_fixture": try Self.decode(studioSession), companionId: try Self.decode(companion)],
         ]
-        machineRefs = [MachineRef(id: laptopId, label: laptopReading.label), MachineRef(id: secondId, label: secondLabel)]
+        localMachine = laptopId
         readings = [
             laptopId: .init(label: laptopReading.label, state: laptop),
             secondId: .init(label: secondLabel, state: studio),
@@ -166,58 +160,25 @@ actor AtlasFixtureTransport: AtlasTransport {
         .init(work: list, machines: readings)
     }
 
-    func workTree(root: WorkId?, depth: UInt32?, includeEnded: Bool) -> WorkList {
+    func observeWorkTree() -> AsyncThrowingStream<Reading<WorkList>, any Error> {
         callCount += 1
-        return scopedTree(root: root, depth: depth, includeEnded: includeEnded)
+        return AsyncThrowingStream { $0.yield(.available(list)) }
     }
 
-    func observeWorkTree(root: WorkId?, depth: UInt32?, includeEnded: Bool) -> AsyncThrowingStream<WorkList, any Error> {
+    func handleOpenWrites(_ write: @escaping @Sendable (WorkId, Bool, String) async throws -> WorkExecution) {
+        openWrite = write
+    }
+
+    func setWorkOpen(_ work: WorkId, open: Bool, requestID: String) async throws -> WorkExecution {
         callCount += 1
-        let (stream, continuation) = AsyncThrowingStream<WorkList, any Error>.makeStream(bufferingPolicy: .bufferingNewest(1))
-        let token = UUID()
-        workFeeds[token] = (root, depth, includeEnded, continuation)
-        continuation.yield(scopedTree(root: root, depth: depth, includeEnded: includeEnded))
-        continuation.onTermination = { [weak self] _ in
-            Task { await self?.removeWorkFeed(token) }
-        }
-        return stream
-    }
-
-    func publishWorkTree(_ list: WorkList) {
-        self.list = list
-        for (root, depth, includeEnded, continuation) in workFeeds.values {
-            continuation.yield(scopedTree(root: root, depth: depth, includeEnded: includeEnded))
-        }
-    }
-
-    private func removeWorkFeed(_ token: UUID) { workFeeds.removeValue(forKey: token) }
-
-    private func scopedTree(root: WorkId?, depth: UInt32?, includeEnded: Bool) -> WorkList {
-        let scopedRoot = root ?? list.works.first?.id
-        var distance: [WorkId: UInt32] = [:]
-        let visible = list.works.filter { work in
-            if work.id == scopedRoot {
-                guard work.ended == nil || includeEnded || root != nil else { return false }
-                distance[work.id] = 0
-                return true
-            }
-            guard includeEnded || work.ended == nil,
-                  let parent = work.parentId, let level = distance[parent],
-                  level < min(depth ?? 64, 64) else { return false }
-            distance[work.id] = level + 1
-            return true
-        }
-        return WorkList(works: visible, revisions: list.revisions)
-    }
-
-    func setWorkWatching(_ work: WorkId, watching: Bool, on machine: String) throws -> WorkExecution {
-        callCount += 1
-        guard feeds[machine] != nil, let state = readings[machine]?.state else { throw FixtureError.offline }
+        if let openWrite { return try await openWrite(work, open, requestID) }
+        let machine = watchingMachine(for: work) ?? localMachine
+        guard isAvailable(machine), let state = readings[machine]?.state else { throw FixtureError.offline }
         guard works[work] != nil else { throw FixtureError.missingWork }
         var body = try Self.fields(state)
         var rows: [[String: Any]] = try Self.cast(body["works"])
         let index = Self.executionIndex(for: work, in: &rows)
-        rows[index]["watching"] = watching
+        rows[index]["watching"] = open
         body["works"] = rows
         let updated: MachineState = try Self.decode(body)
         publish(updated, on: machine)
@@ -241,12 +202,12 @@ actor AtlasFixtureTransport: AtlasTransport {
 
     func run(_ id: RunId, on machine: String) throws -> Run {
         callCount += 1
-        guard feeds[machine] != nil else { throw FixtureError.offline }
+        guard isAvailable(machine) else { throw FixtureError.offline }
         guard let run = runs[machine]?[id] else { throw FixtureError.invalidFixture }
         return run
     }
 
-    func bindSession(_ id: String, on machine: String, to work: WorkId) throws -> Session {
+    func bindSession(_ id: String, on machine: String, to work: WorkId) throws {
         callCount += 1
         let state = try stateForBinding(on: machine, to: work)
         guard let session = sessions[machine]?[id],
@@ -256,22 +217,19 @@ actor AtlasFixtureTransport: AtlasTransport {
         let bound: Session = try Self.decode(resource)
         try publishBinding(state, collection: "sessions", id: id, bound: Self.fields(bound.status), work: work, on: machine)
         publishSession(bound, on: machine)
-        return bound
     }
 
-    func bindWorkspace(_ id: WorkspaceId, on machine: String, to work: WorkId) throws -> Workspace {
+    func bindWorkspace(_ id: WorkspaceId, on machine: String, to work: WorkId) throws {
         callCount += 1
         let state = try stateForBinding(on: machine, to: work)
         guard let workspace = state.unboundWorkspaces.first(where: { $0.id == id }) else { throw FixtureError.notUnbound }
         var resource = try Self.fields(workspace)
         resource["work_id"] = work.rawValue
-        let bound: Workspace = try Self.decode(resource)
         try publishBinding(state, collection: "workspaces", id: id.rawValue, bound: resource, work: work, on: machine)
-        return bound
     }
 
     private func stateForBinding(on machine: String, to work: WorkId) throws -> MachineState {
-        guard feeds[machine] != nil, let state = readings[machine]?.state else { throw FixtureError.offline }
+        guard isAvailable(machine), let state = readings[machine]?.state else { throw FixtureError.offline }
         guard works[work] != nil else { throw FixtureError.missingWork }
         return state
     }
@@ -306,54 +264,60 @@ actor AtlasFixtureTransport: AtlasTransport {
         return rows.count - 1
     }
 
-    func machines() -> [MachineRef] {
+    func observeFleet() -> AsyncThrowingStream<Reading<[MachineReading<MachineState>]>, any Error> {
         callCount += 1
-        return machineRefs
-    }
-
-    func observeMachine(_ id: String) -> AsyncThrowingStream<MachineReading<MachineState>, any Error> {
-        callCount += 1
-        let (stream, continuation) = AsyncThrowingStream<MachineReading<MachineState>, any Error>.makeStream(
-            bufferingPolicy: .bufferingNewest(1)
-        )
-        guard let reading = readings[id] else {
-            continuation.finish(throwing: FixtureError.offline)
-            return stream
-        }
+        let (stream, continuation) = AsyncThrowingStream<Reading<[MachineReading<MachineState>]>, any Error>
+            .makeStream(bufferingPolicy: .bufferingNewest(1))
         let token = UUID()
-        feeds[id]?.1.finish()
-        feeds[id] = (token, continuation)
+        feeds[token] = continuation
+        continuation.yield(fleetState)
         continuation.onTermination = { [weak self] _ in
-            Task { await self?.removeFeed(id, token: token) }
+            Task { await self?.removeFeed(token) }
         }
-        continuation.yield(.init(machine: id, label: reading.label, reading: .live(value: reading.state)))
         return stream
     }
 
     func disconnect(_ id: String) {
-        feeds.removeValue(forKey: id)?.1.finish(throwing: FixtureError.offline)
-        for continuations in (steerFeeds.removeValue(forKey: id) ?? [:]).values {
-            for continuation in continuations.values { continuation.finish() }
-        }
+        publishState(.unreachable(lastSeenAt: readings[id]?.state?.observedAt,
+                                  reason: FixtureError.offline.localizedDescription), to: id)
         let sessionReaders = sessionFeeds.removeValue(forKey: id) ?? [:]
         for continuations in sessionReaders.values {
             for continuation in continuations.values { continuation.finish(throwing: FixtureError.offline) }
         }
     }
 
-    func publish(_ reading: MachineReading<MachineState>) {
-        if case .live(let state) = reading.reading { readings[reading.machine]?.state = state }
-        feeds[reading.machine]?.1.yield(reading)
+    func publishState(_ reading: MachineReadingValue<MachineState>, to id: String) {
+        if case .live(let state) = reading { readings[id]?.state = state }
+        stateReadings[id] = reading
+        for continuation in feeds.values { continuation.yield(fleetState) }
     }
 
     private func publish(_ state: MachineState, on machine: String) {
-        guard let label = readings[machine]?.label else { return }
-        publish(.init(machine: machine, label: label, reading: .live(value: state)))
+        publishState(.live(value: state), to: machine)
     }
 
-    private func removeFeed(_ id: String, token: UUID) {
-        if feeds[id]?.0 == token { feeds.removeValue(forKey: id) }
+    private var fleetState: Reading<[MachineReading<MachineState>]> {
+        .available(readings.keys.sorted().compactMap { id in
+            guard let snapshot = readings[id], let state = snapshot.state else { return nil }
+            return .init(machine: id, label: snapshot.label, reading: stateReadings[id] ?? .live(value: state))
+        })
     }
+
+    private func isAvailable(_ id: String) -> Bool {
+        guard readings[id] != nil else { return false }
+        switch stateReadings[id] {
+        case .none, .live: return true
+        case .cached, .unreachable: return false
+        }
+    }
+
+    private func watchingMachine(for work: WorkId) -> String? {
+        readings.keys.sorted().first { id in
+            readings[id]?.state?.works.contains { $0.workId == work && $0.watching } == true
+        }
+    }
+
+    private func removeFeed(_ token: UUID) { feeds[token] = nil }
 
     private static func cast<T>(_ value: Any?) throws -> T {
         guard let value = value as? T else { throw FixtureError.invalidFixture }
@@ -391,11 +355,16 @@ actor AtlasFixtureTransport: AtlasTransport {
 }
 
 extension AtlasFixtureTransport {
-    func reply(_ request: CheckpointReplyRequest, on machine: String) throws -> CheckpointReplyResult {
+    func reply(_ request: CheckpointReplyRequest, work: WorkId, requestID: String) throws -> CheckpointReplyResult {
         callCount += 1
-        guard feeds[machine] != nil, let state = readings[machine]?.state else { throw FixtureError.offline }
+        let machine = readings.keys.sorted().first { id in
+            readings[id]?.state?.works.contains { row in
+                row.workId == work && row.checkpoints.contains { $0.runStepId == request.runStepId }
+            } == true
+        } ?? localMachine
+        guard isAvailable(machine), let state = readings[machine]?.state else { throw FixtureError.offline }
         guard let index = state.works.firstIndex(where: { row in
-            row.checkpoints.contains { $0.runStepId == request.runStepId && $0.generation == request.generation }
+            row.workId == work && row.checkpoints.contains { $0.runStepId == request.runStepId && $0.generation == request.generation }
         }), let checkpoint = state.works[index].checkpoints.first(where: {
             $0.runStepId == request.runStepId && $0.generation == request.generation
         }) else { throw FixtureError.checkpointChanged }
@@ -453,20 +422,34 @@ extension AtlasFixtureTransport {
         return .accepted(answer: answer)
     }
 
-    func sendSteer(_ body: String, to target: SteerTarget, on machine: String) throws -> AtlasSteerReceipt {
-        callCount += 1
-        guard feeds[machine] != nil else { throw FixtureError.offline }
-        let reachable = readings.filter { feeds[$0.key] != nil }.map { id, entry in
-            (id, MachineReading(machine: id, label: entry.label, reading: .live(value: entry.state)))
+    private func steerReaders(_ target: SteerTarget, on machine: String?) -> [String] {
+        let reachable = readings.filter { isAvailable($0.key) && (machine == nil || $0.key == machine) }.mapValues { reading in
+            var machine = reading
+            machine.stateReach = .live
+            return machine
         }
-        let projection = AtlasTreeProjection(works: list.works, machines: [], states: Dictionary(uniqueKeysWithValues: reachable))
+        let projection = AtlasTreeProjection(works: list.works,
+            machines: reachable)
         let ids: [String]
         switch target {
         case .work(let work):
             ids = Set(projection.steerReach(for: work).sessions.map(\.value.id)).sorted()
         case .session(let id):
-            ids = projection.hasLiveSession(.init(machine: machine, id: id)) ? [id] : []
+            ids = reachable.keys.contains { projection.hasLiveSession(.init(machine: $0, id: id)) } ? [id] : []
         }
+        return ids
+    }
+
+    func previewSteer(_ target: SteerTarget, on machine: String?) throws -> SteerReaders? {
+        callCount += 1
+        return try Self.decode(["sessions": steerReaders(target, on: machine).map { ["session": $0, "sentence": "Saved for its next turn."] },
+                                "summary": NSNull()])
+    }
+
+    func sendSteer(_ body: String, to target: SteerTarget, task: WorkId?, on machine: String?,
+                   delivery: SteerDeliveryMode, requestID: String) throws -> SteerReceipt {
+        callCount += 1
+        let ids = steerReaders(target, on: machine)
         guard !ids.isEmpty else { throw FixtureError.noRecipients }
         let id = UUID().uuidString
         let steer: Steer = try Self.decode([
@@ -474,52 +457,56 @@ extension AtlasFixtureTransport {
             "retracted_at": NSNull(), "retractable": true, "sentence": "Saved \(id) · Saved for its next turn.",
             "deliveries": ids.map { ["session": $0, "sentence": "Saved for its next turn."] },
         ])
-        publishSteer(steer, on: machine)
-        return AtlasSteerReceipt(machine: machine, steer: steer)
+        publishSteer(steer)
+        return try Self.decode(["identifier": NSNull(), "steer_id": id, "delivery": [
+            "reached": "here", "runs_on": NSNull(), "sentence": steer.sentence,
+            "sessions": try steer.deliveries.map(Self.fields),
+        ]])
     }
 
-    func retractSteer(_ id: String, on machine: String) throws -> Steer {
+    func retractSteer(_ id: String, on machine: String?, requestID: String) throws -> SteerRetraction {
         callCount += 1
-        guard feeds[machine] != nil else { throw FixtureError.offline }
-        guard let steer = steers[machine]?[id] else { throw FixtureError.invalidFixture }
-        guard steer.retractable, steer.retractedAt == nil else { return steer }
+        guard let steer = steers[id] else { throw FixtureError.invalidFixture }
+        if let at = steer.retractedAt { return .alreadyRetracted(at: at.rawValue) }
+        guard steer.retractable else { return .claimed }
+        let at = Int64(Date().timeIntervalSince1970)
         var fields = try Self.fields(steer)
         fields["retractable"] = false
         fields["sentence"] = "Retracted \(id)."
-        fields["retracted_at"] = Int64(Date().timeIntervalSince1970)
+        fields["retracted_at"] = at
         fields["deliveries"] = steer.deliveries.map { ["session": $0.session, "sentence": "Taken back before its next turn."] }
         let updated: Steer = try Self.decode(fields)
-        publishSteer(updated, on: machine)
-        return updated
+        publishSteer(updated)
+        return .retracted(at: at)
     }
 
-    func observeSteer(_ id: String, on machine: String) -> AsyncStream<Steer> {
+    func observeSteer(_ id: String, on machine: String?) -> AsyncThrowingStream<Steer, any Error> {
         callCount += 1
-        let (stream, continuation) = AsyncStream<Steer>.makeStream(bufferingPolicy: .bufferingNewest(1))
-        guard feeds[machine] != nil, let steer = steers[machine]?[id] else { continuation.finish(); return stream }
+        let (stream, continuation) = AsyncThrowingStream<Steer, any Error>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        guard let steer = steers[id] else { continuation.finish(); return stream }
         let token = UUID()
-        steerFeeds[machine, default: [:]][id, default: [:]][token] = continuation
+        steerFeeds[id, default: [:]][token] = continuation
         continuation.yield(steer)
         continuation.onTermination = { [weak self] _ in
-            Task { await self?.removeSteerFeed(id, on: machine, token: token) }
+            Task { await self?.removeSteerFeed(id, token: token) }
         }
         return stream
     }
 
-    private func publishSteer(_ steer: Steer, on machine: String) {
-        steers[machine, default: [:]][steer.id] = steer
-        for continuation in steerFeeds[machine]?[steer.id]?.values ?? [:].values { continuation.yield(steer) }
+    private func publishSteer(_ steer: Steer) {
+        steers[steer.id] = steer
+        for continuation in steerFeeds[steer.id]?.values ?? [:].values { continuation.yield(steer) }
     }
 
-    private func removeSteerFeed(_ id: String, on machine: String, token: UUID) {
-        steerFeeds[machine]?[id]?.removeValue(forKey: token)
-        if steerFeeds[machine]?[id]?.isEmpty == true { steerFeeds[machine]?.removeValue(forKey: id) }
+    private func removeSteerFeed(_ id: String, token: UUID) {
+        steerFeeds[id]?.removeValue(forKey: token)
+        if steerFeeds[id]?.isEmpty == true { steerFeeds.removeValue(forKey: id) }
     }
 
     func observeSession(_ id: String, on machine: String) -> AsyncThrowingStream<Session, any Error> {
         callCount += 1
         let (stream, continuation) = AsyncThrowingStream<Session, any Error>.makeStream(bufferingPolicy: .bufferingNewest(1))
-        guard feeds[machine] != nil, let session = sessions[machine]?[id] else {
+        guard isAvailable(machine), let session = sessions[machine]?[id] else {
             continuation.finish(throwing: FixtureError.offline)
             return stream
         }
@@ -545,19 +532,19 @@ extension AtlasFixtureTransport {
 
     func attachment(for session: String, on machine: String) throws -> AtlasTerminalAttachment? {
         callCount += 1
-        guard feeds[machine] != nil else { throw FixtureError.offline }
+        guard isAvailable(machine) else { throw FixtureError.offline }
         guard sessions[machine]?[session] != nil else { return nil }
         return AtlasTerminalAttachment(workingDirectory: FileManager.default.temporaryDirectory.path,
             executable: "/bin/sh", arguments: ["-c", "printf 'Atlas fixture terminal\\r\\n'; exec /bin/cat"])
     }
 
-    func openViewer(_ viewer: AtlasTerminalViewer, argv: [String], on machine: String) throws {
+    func openViewer(_ viewer: AtlasTerminalViewer, session: String, on machine: String) throws {
         callCount += 1
-        guard feeds[machine] != nil else { throw FixtureError.offline }
-        guard let id = argv.last, let session = sessions[machine]?[id] else { throw FixtureError.invalidFixture }
-        viewerLaunches.append((viewer, argv, machine))
-        if let viewers = session.viewers {
-            try setViewerCount(viewers.viewerCount + 1, for: id, on: machine)
+        guard isAvailable(machine) else { throw FixtureError.offline }
+        guard let reading = sessions[machine]?[session] else { throw FixtureError.invalidFixture }
+        viewerLaunches.append((viewer, session, machine))
+        if let viewers = reading.viewers {
+            try setViewerCount(viewers.viewerCount + 1, for: session, on: machine)
         }
     }
 
@@ -636,7 +623,7 @@ extension AtlasFixtureTransport {
 extension AtlasFixtureTransport {
     func perform(_ action: AtlasWorkspaceAction, workspace id: WorkspaceId, on machine: String) throws -> Workspace {
         callCount += 1
-        guard feeds[machine] != nil, let state = readings[machine]?.state else { throw FixtureError.offline }
+        guard isAvailable(machine), let state = readings[machine]?.state else { throw FixtureError.offline }
         guard let workspace = workspace(id, in: state), workspace.endedAt == nil else {
             throw FixtureError.workspaceUnavailable
         }
@@ -681,7 +668,7 @@ extension AtlasFixtureTransport {
     }
 
     private func moveWorkspace(_ workspace: Workspace, from state: MachineState, on source: String, to destination: String) throws -> Workspace {
-        guard source != destination, feeds[destination] != nil, let target = readings[destination]?.state else {
+        guard source != destination, isAvailable(destination), let target = readings[destination]?.state else {
             throw FixtureError.offline
         }
         guard workspace.primaryRunId == nil, sessions[source]?.values.contains(where: { $0.workspaceId == workspace.id }) != true else {

@@ -88,6 +88,13 @@ Desktop, iPhone, and browser review pages use the same execution reads and
 writes as the CLI. For example, Laptop can show a checkpoint on mini and
 forward the reply.
 
+On iPhone, **Ready** subscribes to `machines.state` with `status: ["ready"]`
+over the paired Machine's existing connection. It keeps the last report from
+each offline Machine and enables answers when that Machine reports live again.
+The phone sends `checkpoint.reply` with the Work ID, the displayed step and
+generation, and `session: null`. Opening a reported Session's transcript pins
+the read to the reporting Machine.
+
 ```text
 $ lf machine ready
 Laptop

@@ -32,12 +32,14 @@ struct AtlasWorkDetailView: View {
                 }
                 Spacer()
                 if let work {
-                    let watching = store.projection.watched.contains(work.id)
-                    let parent = store.projection.openAncestor(of: work.id)
-                    Button(watching ? (parent == nil ? "Close" : "Hand back") : "Open") {
-                        Task { await store.setWatching(work.id, watching: !watching) }
+                    if store.isOpen(work.id) {
+                        let parent = store.openAncestor(of: work.id)
+                        Button(parent == nil ? "Close" : "Hand back") { store.close(work.id) }
+                            .disabled(!store.canSetOpen(work.id))
+                    } else {
+                        Button("Open") { store.open(work.id) }
+                            .disabled(!store.canSetOpen(work.id))
                     }
-                    .disabled(!store.canSetWatching(work.id, watching: !watching))
                 }
             }
             .buttonStyle(.borderless)
@@ -241,7 +243,7 @@ struct AtlasChildrenView: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        let isOpen = store.projection.watched.contains(work)
+        let isOpen = store.isOpen(work)
         AtlasFacet("Children") {
             if isOpen {
                 Picker("Children scope", selection: $showingAll) {
@@ -252,7 +254,7 @@ struct AtlasChildrenView: View {
                 .pickerStyle(.segmented)
                 .fixedSize()
             }
-            let visible = isOpen && !showingAll ? store.projection.reporting(to: work) : children
+            let visible = isOpen && !showingAll ? store.projection.reporting(to: work, open: store.openWork) : children
             if visible.isEmpty {
                 Text("No Work reports here.").foregroundStyle(palette.textSecondary)
             } else {
@@ -294,7 +296,7 @@ struct AtlasPlanningFacets: View {
         if !detail.spend.machines.isEmpty {
             AtlasFacet("Spend by Machine") {
                 ForEach(detail.spend.machines, id: \.machineId) { spend in
-                    let source = [spend.machineId, spend.syncedAt.map(atlasAsOf)]
+                    let source = [spend.machineId, spend.syncedAt.map(MachineReport.asOf)]
                         .compactMap { $0 }.joined(separator: " · ")
                     spendLine(source, spend.usage.costUsd)
                 }

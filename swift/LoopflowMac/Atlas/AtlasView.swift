@@ -3,6 +3,7 @@ import SwiftUI
 
 struct AtlasView: View {
     let store: AtlasStore
+    let deck: AtlasTerminalDeckStore
     @Environment(\.palette) private var palette
     @FocusState private var filterFocused: Bool
 
@@ -19,7 +20,7 @@ struct AtlasView: View {
                 case .ready:
                     AtlasOutlinerView(store: store, ready: true, filterFocused: $filterFocused)
                 case .page(let selection):
-                    AtlasPage(store: store, selection: selection)
+                    AtlasPage(store: store, selection: selection, deck: deck)
                         .id(selection)
                 }
             }
@@ -29,7 +30,10 @@ struct AtlasView: View {
         .font(Typography.text)
         .foregroundStyle(palette.text)
         .frame(minWidth: 840, minHeight: 480)
+        .overlay(alignment: .bottom) { NoticeView(center: store.notices) }
+        .focusedSceneValue(\.atlasStore, store)
         .task { await store.observe() }
+        .onChange(of: store.projection.retainedSessions, initial: true) { _, sessions in deck.retain(sessions) }
     }
 
     private func search() {
@@ -38,29 +42,12 @@ struct AtlasView: View {
     }
 }
 
-struct AtlasFixtureView: View {
-    static var directory: URL {
-        WorkCache.homeDirectory.appendingPathComponent("atlas-fixture", isDirectory: true)
-    }
+private struct AtlasStoreKey: FocusedValueKey { typealias Value = AtlasStore }
 
-    @State private var store: AtlasStore?
-    @State private var error: String?
-
-    var body: some View {
-        Group {
-            if let store { AtlasView(store: store) }
-            else if let error { EmptyState(title: "Could not open Atlas fixtures", machine: error) }
-            else { ProgressView() }
-        }
-        .task {
-            guard store == nil, error == nil else { return }
-            do {
-                let transport = try AtlasFixtureTransport()
-                store = AtlasStore(transport: transport, directory: Self.directory)
-            } catch {
-                self.error = error.localizedDescription
-            }
-        }
+extension FocusedValues {
+    var atlasStore: AtlasStore? {
+        get { self[AtlasStoreKey.self] }
+        set { self[AtlasStoreKey.self] = newValue }
     }
 }
 
@@ -69,43 +56,35 @@ struct AtlasFreshnessStrip: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.xs) {
+        let reports = store.machines.filter { !$0.value.stateReach.isLive }
+        if !reports.isEmpty || store.workListError != nil || store.fleetError != nil {
             ScrollView(.horizontal) {
                 HStack(spacing: Spacing.lg) {
-                    ForEach(store.machineLabels.keys.sorted(), id: \.self) { id in
-                        Text("\(store.machineName(id)) · \(store.machineFreshness(id))")
+                    ForEach(reports.keys.sorted(), id: \.self) { id in
+                        if let machine = reports[id] {
+                            let state = machine.stateReach.freshness(observedAt: machine.state?.observedAt)
+                            Text("\(store.machineName(id)) · \(state)")
+                        }
                     }
+                    if let error = store.workListError { Text("Work list unavailable · \(error)") }
+                    if let error = store.fleetError { Text("Machine reports unavailable · \(error)") }
                 }
             }
             .scrollIndicators(.hidden)
-            if let error = store.workListError { Text("Work tree unavailable · \(error)") }
-            if let error = store.watchingError { Text("Could not update watched Work · \(error)") }
-            if let error = store.discoveryError { Text("Machine discovery unavailable · \(error)") }
+            .font(Typography.meta)
+            .foregroundStyle(palette.textSecondary)
+            .padding(.horizontal, Spacing.xxl)
+            .padding(.vertical, Spacing.sm)
         }
-        .font(Typography.meta)
-        .foregroundStyle(palette.textSecondary)
-        .padding(.horizontal, Spacing.xxl)
-        .padding(.vertical, Spacing.sm)
-    }
-
-}
-
-func atlasFreshness<Value>(_ reading: MachineReading<Value>?) -> String {
-    switch reading?.reading {
-    case .live: "live"
-    case .cached(let at, _): atlasAsOf(at)
-    case .unreachable(let at, let reason):
-        ["unreachable", at.map(atlasAsOf), reason].compactMap { $0 }.joined(separator: " · ")
-    case nil: "awaiting report"
     }
 }
 
-func atlasAsOf(_ at: UnixSeconds) -> String {
-    "as of " + at.date.formatted(.dateTime.hour().minute())
+func atlasMachineName(_ machine: MachineRef) -> String {
+    machine.label ?? machine.id ?? "Unknown Machine"
 }
 
-func atlasEvidence<Value>(_ report: AtlasTreeProjection.Report<Value>) -> String {
-    [report.label, report.cachedAt.map(atlasAsOf)].compactMap { $0 }.joined(separator: " · ")
+func atlasEvidence<Value: Sendable>(_ report: AtlasTreeProjection.Report<Value>) -> String {
+    [report.label, report.cachedAt.map(MachineReport.asOf)].compactMap { $0 }.joined(separator: " · ")
 }
 
 func atlasFlowName(_ run: Run) -> String {

@@ -5,6 +5,7 @@ struct AtlasRoutingMatrixView: View {
     let store: AtlasStore
     @State private var scope: WorkId
     @State private var selectScope = false
+    @State private var expanded = false
 
     init(store: AtlasStore, work: WorkId) {
         self.store = store
@@ -12,11 +13,13 @@ struct AtlasRoutingMatrixView: View {
     }
 
     var body: some View {
-        AtlasFacet("Settings & Routing") {
-            Button("Scope · \(store.projection.work(scope)?.title ?? scope.rawValue)") { selectScope = true }
-                .buttonStyle(LoopflowButtonStyle())
-            AtlasRoutingScopeView(store: store, scope: scope)
-                .id(scope)
+        DisclosureGroup("Settings & Routing", isExpanded: $expanded) {
+            if expanded {
+                Button("Scope · \(store.projection.work(scope)?.title ?? scope.rawValue)") { selectScope = true }
+                    .buttonStyle(LoopflowButtonStyle())
+                AtlasRoutingScopeView(store: store, scope: scope)
+                    .id(scope)
+            }
         }
         .sheet(isPresented: $selectScope) {
             AtlasRoutingScopeSheet(store: store, scope: $scope)

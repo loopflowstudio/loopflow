@@ -1,16 +1,12 @@
 import Foundation
 import Loopflow
 
-/// Keep the last body and label per Machine. Loading them always yields cached evidence.
+/// Only bare contract bodies reach disk. Opening the file can never convey
+/// liveness or restore permission to send a command.
 actor AtlasSnapshotCache {
     struct Snapshot: Codable, Equatable {
         var work: WorkList?
-        var machines: [String: MachineSnapshot] = [:]
-    }
-
-    struct MachineSnapshot: Codable, Equatable {
-        let label: String
-        var state: MachineState
+        var machines: [String: MachineReport] = [:]
     }
 
     static let maxBytes = 8 * 1024 * 1024
@@ -37,8 +33,13 @@ actor AtlasSnapshotCache {
         try update { $0.work = work }
     }
 
-    func saveState(_ state: MachineState, machine id: String, label: String) throws {
-        try update { $0.machines[id] = MachineSnapshot(label: label, state: state) }
+    func saveMachines(_ machines: [String: MachineReport]) throws {
+        try update { snapshot in
+            snapshot.machines = machines.compactMapValues { machine in
+                guard machine.state != nil else { return nil }
+                return MachineReport(label: machine.label, state: machine.state)
+            }
+        }
     }
 
     private func update(_ change: (inout Snapshot) -> Void) throws {

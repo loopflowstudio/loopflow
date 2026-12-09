@@ -53,11 +53,13 @@ pub enum HistoryCommand {
         limit: usize,
     },
     /// Launch a new execution from a captured provider request, while this Machine retains its capture
+    #[command(hide = true)]
     Replay {
         /// Captured input identity or an unambiguous displayed prefix
         run: String,
     },
     /// Export Session history, transcripts, usage and captures as JSON lines
+    #[command(hide = true)]
     Export {
         /// Resume at the checkpoint from an earlier export
         #[arg(long)]

@@ -3355,14 +3355,12 @@ fn work_telemetry_follows_the_subtree_before_limiting_activity() {
     assert_eq!(usage(&["--task", "sync"]), ["leaf", "nested"]);
     assert_eq!(usage(&["--wave", "platform/sync"]), ["leaf", "nested"]);
     assert_eq!(usage(&[]), ["sibling", "leaf", "nested", "area"]);
-    let activity = run(&["activity", "--work", "platform", "--limit", "1", "--json"]);
-    assert_eq!(activity["truncated"], true);
-    assert_eq!(activity["items"][0]["work"], leaf);
-    assert_eq!(activity["items"][0]["subject"], "platform/sync/delivery");
     let limited = run(&[
         "session", "history", "--work", "platform", "--limit", "1", "--json",
     ]);
-    assert_eq!(limited, activity);
+    assert_eq!(limited["truncated"], true);
+    assert_eq!(limited["items"][0]["work"], leaf);
+    assert_eq!(limited["items"][0]["subject"], "platform/sync/delivery");
     assert_eq!(
         run(&["work", "status", "platform", "--json"])["spend_usd"],
         7.0

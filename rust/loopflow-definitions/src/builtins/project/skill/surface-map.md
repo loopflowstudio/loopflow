@@ -25,4 +25,4 @@ Read `lf help page` and the review-page authoring section of `lf help orchestrat
 
 Write `.lf/scratch/surface-inventory.md` with the literal first-line format `> Surface: <surface> @ <head-sha>` (one name or comma-separated names, full SHA, no backticks). Include snapshot totals, counting commands or queries, per-node weight and health keyed to the map, and verified doc or help drift. When using a current batch, record which interfaces it touched and the paths or contracts that establish coverage, including when it touched none.
 
-Build with `lf page build .lf/scratch/surface-map.page.html` without a diff base. Open it with `lf page open .lf/scratch/surface-map.html` and give the inventory path. At a joint map checkpoint, give both compiled map paths or URLs.
+Build with `lf page build .lf/scratch/surface-map.page.html` without a diff base. Open it with `lf page show .lf/scratch/surface-map.html` and give the inventory path. At a joint map checkpoint, give both compiled map paths or URLs.

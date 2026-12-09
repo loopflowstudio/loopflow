@@ -1875,7 +1875,10 @@ fn run() -> anyhow::Result<()> {
         .filter(|_| cli.task.is_none())
         .map(CwdGuard::enter)
         .transpose()?;
-    if let Some(Commands::Context { .. }) = &cli.command {
+    if let Some(Commands::Memory {
+        cmd: loopflow::lf::commands::memory::MemoryCommand::Budget { .. },
+    }) = &cli.command
+    {
         if !cli.explain {
             return loopflow::lf::commands::context::run(cli.json, cli.work.as_deref());
         }
@@ -3281,7 +3284,6 @@ fn execute_command(
             cli.work.as_deref(),
             json,
         ),
-        Some(Commands::Context { .. }) => unreachable!("context uses its selected Work directly"),
         Some(Commands::Help { .. } | Commands::Flow { .. } | Commands::Run(_)) => {
             unreachable!("inspection returned before execution")
         }

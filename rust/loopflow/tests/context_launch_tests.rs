@@ -1879,7 +1879,7 @@ fn work_context_walk_unifies_config_prompt_memory_and_workspace_scratch() {
     let read = |path: &Path, args: &[&str]| -> Value {
         serde_json::from_str(&succeed(&mut native_codex_command(path, home, args))).unwrap()
     };
-    let unregistered = read(&main, &["context", "--json"]);
+    let unregistered = read(&main, &["memory", "budget", "--json"]);
     assert_eq!(
         unregistered["context"]["budgets"]["memory_bytes"]["value"],
         11_000
@@ -2072,7 +2072,7 @@ fn work_context_walk_unifies_config_prompt_memory_and_workspace_scratch() {
     );
     assert_eq!(manifest["memory"][2]["owner"], sync.as_str());
 
-    let inspect = || read(&main, &["context", "--work", "LOO-14", "--json"]);
+    let inspect = || read(&main, &["memory", "budget", "--work", "LOO-14", "--json"]);
     let report = inspect();
     assert!(!checkout.join(".lf/prompts").exists());
     assert_eq!(report["checkout"], json!(checkout));
@@ -2092,7 +2092,7 @@ fn work_context_walk_unifies_config_prompt_memory_and_workspace_scratch() {
             .collect::<Vec<_>>(),
         notes
     );
-    let implicit = read(&checkout, &["context", "--json"]);
+    let implicit = read(&checkout, &["memory", "budget", "--json"]);
     assert_eq!(implicit, report);
     assert_eq!(
         report["context"]["usage"][0]["bytes"].as_u64().unwrap(),
@@ -2107,7 +2107,7 @@ fn work_context_walk_unifies_config_prompt_memory_and_workspace_scratch() {
 
     fs::remove_dir_all(checkout.join(".lf/scratch")).unwrap();
     std::os::unix::fs::symlink(main.join(".lf/scratch"), checkout.join(".lf/scratch")).unwrap();
-    let refused = native_codex_command(&main, home, &["context", "--work", "LOO-14", "--json"])
+    let refused = native_codex_command(&main, home, &["memory", "budget", "--work", "LOO-14", "--json"])
         .output()
         .unwrap();
     assert!(!refused.status.success());

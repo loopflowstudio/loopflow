@@ -29,4 +29,4 @@ Read `lf help page` and the review-page authoring section of `lf help orchestrat
 
 Write `.lf/scratch/arch-diff.md` with the literal first-line format `> Batch: <base-sha>..<head-sha>` (full hashes without backticks). Make the remainder usable in a PR or milestone: changed API seams, data structures and schema, cutovers, and non-obvious design calls with evidence links. Include a doc-drift section with the verified discrepancies or a brief account of what was checked.
 
-Build with `lf page build .lf/scratch/arch-map.page.html --base <base-sha>`. Resolve build errors in the source and inspect both lenses at wide and narrow widths when a browser is available. Open the compiled page with `lf page open .lf/scratch/arch-map.html` and give the path to the Markdown diff. Keep generated files in scratch.
+Build with `lf page build .lf/scratch/arch-map.page.html --base <base-sha>`. Resolve build errors in the source and inspect both lenses at wide and narrow widths when a browser is available. Open the compiled page with `lf page show .lf/scratch/arch-map.html` and give the path to the Markdown diff. Keep generated files in scratch.

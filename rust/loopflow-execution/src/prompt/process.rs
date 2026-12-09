@@ -645,8 +645,8 @@ Test skill body.
                 "{name} must compile its page with lf page build"
             );
             assert!(
-                prompt.contains(&format!("lf page open \".lf/scratch/{name}.html\"")),
-                "{name} must open its page with lf page open"
+                prompt.contains(&format!("lf page show \".lf/scratch/{name}.html\"")),
+                "{name} must open its page with lf page show"
             );
             assert!(!prompt.contains("<scratch>"), "{name}");
         }

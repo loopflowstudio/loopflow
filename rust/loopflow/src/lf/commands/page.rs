@@ -25,7 +25,7 @@ pub fn run(cli: &Cli, cmd: &PageCommand) -> Result<()> {
             println!("{}", output.display());
             Ok(())
         }
-        PageCommand::Open { page, host, print } => open(cli, page, *host, *print),
+        PageCommand::Show { page, host, print } => open(cli, page, *host, *print),
     }
 }
 

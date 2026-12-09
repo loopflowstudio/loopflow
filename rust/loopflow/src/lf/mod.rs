@@ -293,12 +293,20 @@ impl Cli {
                 cmd: SessionCommand::Resume { .. } | SessionCommand::New { .. },
             })
         );
-        let navigation = connects || matches!(&self.command, Some(Commands::Context { .. }));
+        let navigation = connects
+            || matches!(
+                &self.command,
+                Some(Commands::Memory {
+                    cmd: commands::memory::MemoryCommand::Budget { .. }
+                })
+            );
         let local_scope = match &mut self.command {
             Some(Commands::Task {
                 cmd: TaskCommand::List(TaskListArgs { work, .. }),
             }) => Some((work, false)),
-            Some(Commands::Context { work, .. }) => Some((work, false)),
+            Some(Commands::Memory {
+                cmd: commands::memory::MemoryCommand::Budget { work },
+            }) => Some((work, false)),
             Some(Commands::Session { cmd }) => match cmd {
                 SessionCommand::Resume { connection, .. }
                 | SessionCommand::New { connection, .. } => Some((&mut connection.work, false)),
@@ -409,9 +417,9 @@ impl Cli {
                     Commands::Open(_)
                         | Commands::Page { .. }
                         | Commands::Steer { .. }
-                        | Commands::Context { .. }
                         | Commands::Memory {
-                            cmd: commands::memory::MemoryCommand::Add { .. }
+                            cmd: commands::memory::MemoryCommand::Budget { .. }
+                                | commands::memory::MemoryCommand::Add { .. }
                                 | commands::memory::MemoryCommand::List { .. }
                                 | commands::memory::MemoryCommand::Promote { .. }
                                 | commands::memory::MemoryCommand::Search { .. }
@@ -714,7 +722,7 @@ pub enum Commands {
 
   Source files contain body HTML only (no <html>, <head>, <style>, or <script>).
   Compile with `lf page build <source> [--base <rev>]` and present with
-  `lf page open <page>` (opens in Desktop Files or browser; prints URL quietly
+  `lf page show <page>` (opens in Desktop Files or browser; prints URL quietly
   when headless).
 
 Tags and controls:
@@ -870,12 +878,6 @@ Writing rules:
         #[arg(long)]
         docs: bool,
     },
-    /// Show Work memory targets, their sources, and current usage
-    Context {
-        /// Inspect context for this Work
-        #[arg(long, aliases = ["task", "wave"])]
-        work: Option<String>,
-    },
     /// Internal provider turn-boundary hook: context at startup and compaction,
     /// steers at tool and prompt boundaries, Linear fetch at turn end.
     // Running providers retain this older Stop spelling across lf upgrades.
@@ -902,7 +904,6 @@ impl Commands {
 
         match self {
             Self::Help { .. }
-            | Self::Context { .. }
             | Self::Steer { .. }
             | Self::Open(_)
             | Self::Memory { .. }
@@ -1481,7 +1482,7 @@ impl Commands {
             Self::Steer { .. } => true,
             Self::Config { cmd, .. } => cmd.as_ref().is_some_and(ConfigCommand::changes_work),
             Self::Self_ { cmd } => cmd.changes_work(),
-            Self::Help { .. } | Self::Context { .. } | Self::Page { .. } | Self::Eval { .. } => {
+            Self::Help { .. } | Self::Page { .. } | Self::Eval { .. } => {
                 false
             }
             Self::Open(_) | Self::Inline { .. } | Self::ContextBlock { .. } | Self::External(_) => {
@@ -1656,8 +1657,8 @@ pub enum PageCommand {
         #[arg(long, value_name = "REV")]
         base: Option<String>,
     },
-    /// Open a compiled review page in Desktop Files or the browser, or print its loopback URL
-    Open {
+    /// Show a compiled review page in Desktop Files or the browser, or print its loopback URL
+    Show {
         /// Path to the compiled HTML page
         page: PathBuf,
         /// Where to open the page (default: automatic based on caller host)

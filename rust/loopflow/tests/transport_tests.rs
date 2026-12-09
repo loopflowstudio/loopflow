@@ -877,7 +877,7 @@ fn held_desktop_view_routes_commands_to_its_pane_and_bundle() {
         assert_eq!(focus["action"], "focus");
         assert_eq!(focus["pane"]["pane"], "session-pane");
 
-        let mut files = fixture.command(&["page", "open", page.to_str().unwrap()]);
+        let mut files = fixture.command(&["page", "show", page.to_str().unwrap()]);
         files.env("LF_AGENT_CALLER", &caller);
         let files = desktop_action(&listener, files, &inspection, &receipt["receipt"]);
         assert_eq!(files["action"], "files");
@@ -905,7 +905,7 @@ fn held_desktop_view_routes_commands_to_its_pane_and_bundle() {
         "#!/bin/sh\nprintf '%s' \"$1\" > \"$HOME/browser-url\"\n",
     );
     let output = fixture
-        .command(&["page", "open", page.to_str().unwrap()])
+        .command(&["page", "show", page.to_str().unwrap()])
         .env("PATH", browser)
         .env("LF_AGENT_CALLER", &caller)
         .env("LF_DESKTOP", bundle)

@@ -17,7 +17,7 @@ Write `.lf/scratch/ship-review.page.html` (`lf help page`) covering what matters
 - **Trade-offs & security** — explain the alternatives passed over and intentional behavior changes. Suggest `lf security-review` for security-relevant areas, `lf arch-map` or `lf run <parent> arch-review` for core contract or schema changes, `lf surface-map` for a public interface audit, and `lf run <parent> tech-review` when a batch changes both the internal seams and the public interfaces.
 - **Outside findings** — everything left outside the PR as `<lf-component name="decision" id="…" title="…" recommendation="…">` (Fix here, File Task, or Drop), adding a `data-lf` action button only where direct action helps, plus any specific open questions.
 
-Compile with `lf page build ".lf/scratch/ship-review.page.html"` and open it in conversation with `lf page open ".lf/scratch/ship-review.html"`.
+Compile with `lf page build ".lf/scratch/ship-review.page.html"` and open it in conversation with `lf page show ".lf/scratch/ship-review.html"`.
 
 ## Decide & Close
 

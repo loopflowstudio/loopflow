@@ -56,9 +56,9 @@ struct ChatPageCardTests {
     @Test func showsNewestPageReferenceInEssentialActivity() throws {
         let conversation = ChatConversation(harness: "codex", agentSessionID: "agent")
         let a = command(1, "lf page build './.lf/scratch/explore.page.html' --base parent")
-        let b = command(2, "lf page open \(path) --host desktop")
-        let c = command(3, "lf page open .lf/scratch/../other.html")
-        let d = command(4, "lf page open \(path) && echo done")
+        let b = command(2, "lf page show \(path) --host desktop")
+        let c = command(3, "lf page show .lf/scratch/../other.html")
+        let d = command(4, "lf page show \(path) && echo done")
         #expect(ReviewPage.path(in: a) == path)
         #expect(ReviewPage.path(in: b) == path)
         #expect(ReviewPage.path(in: c) == nil)

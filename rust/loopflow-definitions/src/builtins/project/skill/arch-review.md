@@ -23,4 +23,4 @@ Each topic needs the decision in its heading, real `<lf-file>` or `<lf-diff>` ev
 
 Link from each topic to its relevant nodes with `arch-map.html#node:<key>`. In the map source, replace any previous `<ul class="lf-topic-links">` as a unit at the end of each related node panel, using links like `arch-topics.html#topic:1`. Remove that list from nodes with no related topics and preserve the rest of the map.
 
-Build both pages with `lf page build <source> --base <base-sha>`, using the base recorded by the map. Check the links in both directions and open `.lf/scratch/arch-topics.html` with `lf page open`. Keep the pages and reviewer reports in scratch.
+Build both pages with `lf page build <source> --base <base-sha>`, using the base recorded by the map. Check the links in both directions and open `.lf/scratch/arch-topics.html` with `lf page show`. Keep the pages and reviewer reports in scratch.

@@ -35,7 +35,7 @@ struct MemoryContext {
 
 pub fn run(json: bool, work: Option<&str>) -> Result<()> {
     let invoking =
-        loopflow_execution::repo::require_repo_root(&std::env::current_dir()?, "lf context")?;
+        loopflow_execution::repo::require_repo_root(&std::env::current_dir()?, "lf memory budget")?;
     let home = loopflow_execution::store::lf_home_dir();
     let walk = if let Some(work) = work {
         let walk = WorkContextWalk::load(Some(&invoking), &[work], &home)?;

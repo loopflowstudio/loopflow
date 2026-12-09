@@ -76,9 +76,9 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
     let source = scratch.join("ship-review.page.html");
     fs::write(&source, "<h1>Raw source</h1>").unwrap();
 
-    // Passing `.page.html` to `lf page open` exits non-zero naming `lf page build`.
+    // Passing `.page.html` to `lf page show` exits non-zero naming `lf page build`.
     let rejected_source = lf_cmd(repo.path(), home.path())
-        .args(["page", "open", "scratch/ship-review.page.html", "--print"])
+        .args(["page", "show", "scratch/ship-review.page.html", "--print"])
         .output()
         .unwrap();
     assert!(!rejected_source.status.success());
@@ -88,14 +88,14 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
         "expected build hint in stderr, got: {stderr}"
     );
 
-    // `lf page open --print` returns the loopback capability URL.
+    // `lf page show --print` returns the loopback capability URL.
     let printed = lf_cmd(repo.path(), home.path())
-        .args(["page", "open", "scratch/ship-review.html", "--print"])
+        .args(["page", "show", "scratch/ship-review.html", "--print"])
         .output()
         .unwrap();
     assert!(
         printed.status.success(),
-        "lf page open --print failed: {}",
+        "lf page show --print failed: {}",
         String::from_utf8_lossy(&printed.stderr)
     );
     let url = String::from_utf8(printed.stdout).unwrap().trim().to_owned();
@@ -104,7 +104,7 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
         "expected loopback URL, got: {url}"
     );
 
-    // Headless `lf page open` (with LF_AGENT_CALLER and no viewer) prints the URL
+    // Headless `lf page show` (with LF_AGENT_CALLER and no viewer) prints the URL
     // without invoking the OS browser opener.
     let (test_path, opener_marker) = install_fake_browser_opener(home.path());
     let caller = serde_json::to_string(&loopflow_storage::process::AgentCaller {
@@ -117,12 +117,12 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
     let headless = lf_cmd(repo.path(), home.path())
         .env("LF_AGENT_CALLER", caller)
         .env("PATH", &test_path)
-        .args(["page", "open", "scratch/ship-review.html"])
+        .args(["page", "show", "scratch/ship-review.html"])
         .output()
         .unwrap();
     assert!(
         headless.status.success(),
-        "headless lf page open failed: {}",
+        "headless lf page show failed: {}",
         String::from_utf8_lossy(&headless.stderr)
     );
     let headless_url = String::from_utf8(headless.stdout)
@@ -132,7 +132,7 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
     assert_eq!(headless_url, url);
     assert!(
         !opener_marker.exists(),
-        "headless lf page open must never invoke OS browser opener"
+        "headless lf page show must never invoke OS browser opener"
     );
 
     // Parse port and token from `http://127.0.0.1:<port>/<token>/f/...`.
@@ -936,12 +936,12 @@ fn page_open_routes_interactive_plain_terminal_to_browser_and_headless_worker_qu
         .env("LF_AGENT_CALLER", headless_caller)
         .env("LF_DESKTOP", "1")
         .env("PATH", &test_path)
-        .args(["page", "open", "scratch/explore.html"])
+        .args(["page", "show", "scratch/explore.html"])
         .output()
         .unwrap();
     assert!(
         headless.status.success(),
-        "headless worker lf page open failed: {}",
+        "headless worker lf page show failed: {}",
         String::from_utf8_lossy(&headless.stderr)
     );
     let expected_url = String::from_utf8(headless.stdout)
@@ -968,12 +968,12 @@ fn page_open_routes_interactive_plain_terminal_to_browser_and_headless_worker_qu
     let interactive = lf_cmd(repo.path(), home.path())
         .env("LF_AGENT_CALLER", interactive_caller)
         .env("PATH", &test_path)
-        .args(["page", "open", "scratch/explore.html"])
+        .args(["page", "show", "scratch/explore.html"])
         .output()
         .unwrap();
     assert!(
         interactive.status.success(),
-        "interactive plain-terminal lf page open failed: {}",
+        "interactive plain-terminal lf page show failed: {}",
         String::from_utf8_lossy(&interactive.stderr)
     );
     let interactive_url = String::from_utf8(interactive.stdout)

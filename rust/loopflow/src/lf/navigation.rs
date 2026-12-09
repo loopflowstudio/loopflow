@@ -82,9 +82,6 @@ pub fn resolve_child(
     }
     let mut matches = Vec::new();
     if prefix.is_empty() {
-        if name == "activity" {
-            return Ok(Some(vec!["session".into(), "history".into()]));
-        }
         let owner = match name {
             "resume" => Some("session"),
             // Sync also names Task and Wave planning commands.

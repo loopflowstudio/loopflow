@@ -121,11 +121,11 @@ fn global_json_validates_the_selected_command_before_effects() {
     let home = tempfile::tempdir().unwrap();
     for (argv, message) in [
         (
-            &["--json", "page", "open", "missing.html"][..],
+            &["--json", "page", "show", "missing.html"][..],
             "--json is unavailable",
         ),
         (
-            &["page", "open", "missing.html", "--json"][..],
+            &["page", "show", "missing.html", "--json"][..],
             "--json is unavailable",
         ),
         (
@@ -722,14 +722,6 @@ fn history_help_is_passive_and_saved_commands_keep_their_evidence_selectors() {
             success(run(repo.path(), home.path(), &["help", "history", verb]))
         );
     }
-    assert_eq!(
-        success(run(repo.path(), home.path(), &["help", "activity"])),
-        success(run(
-            repo.path(),
-            home.path(),
-            &["help", "session", "history"]
-        )),
-    );
     assert!(!home.path().join(".lf").exists());
 
     for (command, args, expected) in [

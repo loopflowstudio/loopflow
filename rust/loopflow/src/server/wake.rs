@@ -19,7 +19,8 @@
 //!
 //! A steer can start a stopped interactive Session in a held terminal, once
 //! per steer. Task direction starts the primary conversation only for a
-//! watched manual Task with no live Run. An explicit Session steer can start it anytime.
+//! watched manual Task with no live Run. An explicit Session steer or child
+//! conductor notice can wake a dormant conversation anytime.
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -91,30 +92,30 @@ impl Watcher {
         };
         let moved = self.seen != Some(revision);
         let now = SystemTime::now();
-        if !moved
-            && self.last_wake_pass.is_some_and(|last| {
-                now.duration_since(last)
-                    .is_ok_and(|elapsed| elapsed < UNSIGNALLED)
-            })
-        {
+        let periodic = self.last_wake_pass.is_none_or(|last| {
+            !now.duration_since(last)
+                .is_ok_and(|elapsed| elapsed < UNSIGNALLED)
+        });
+        if !moved && !periodic {
             return;
         }
-        if moved {
-            self.seen = Some(revision);
-            if let Some(terminals) = terminals {
-                let mut agents = loopflow_execution::agent::MachineAgents::default();
-                start_stopped(
-                    store,
-                    |session| {
-                        loopflow_execution::ops::recovery::launch_failure(
-                            store,
-                            session,
-                            &mut agents,
-                        )
-                    },
-                    |session, request| hold(terminals, session, request),
-                );
+        let tasks_changed = self.seen.is_none_or(|seen| seen.0 != revision.0);
+        self.seen = Some(revision);
+        if let Some(terminals) = terminals {
+            if tasks_changed || periodic {
+                if let Err(error) = loopflow_execution::harness::task_updates::write_dormant(store)
+                {
+                    tracing::warn!(%error, "dormant Session notices unwritten");
+                }
             }
+            let mut agents = loopflow_execution::agent::MachineAgents::default();
+            start_stopped(
+                store,
+                |session| {
+                    loopflow_execution::ops::recovery::launch_failure(store, session, &mut agents)
+                },
+                |session, request| hold(terminals, session, request),
+            );
         }
         self.last_wake_pass = Some(now);
         post_steps(store, &self.home, &mut self.posted);

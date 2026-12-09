@@ -13,6 +13,9 @@ use loopflow_model::durable::TaskId;
 use super::{graph_inventory::WAITING_AT_BREAKPOINT, SqliteStore};
 use loopflow_model::id::{LfProcessId, TerminalId};
 
+pub(super) const DORMANT_SESSION: &str = "s.idle_stopped_at IS NOT NULL
+    AND s.completed_at IS NULL AND s.moved_to_machine_id IS NULL AND s.interactive=1";
+
 /// Caller observations acquired before a Session command enters storage.
 #[derive(Debug, Clone)]
 pub struct SessionCaller {
@@ -487,7 +490,7 @@ const SUMMARY_SELECT: &str = "SELECT s.id,s.title,s.title_source,s.completed_at,
     s.primary_scope,s.agent_process_id,s.agent_ended_at,s.attachment_token,
     s.attached_lf_process_id,s.attached_terminal_id,s.provider_thread,s.held_terminal_id,
     s.agent_exit_code,s.starts_since_turn,s.last_started_at,s.start_failure,s.agent_pid,
-    s.routed_agent,s.fallback_reason,s.moved_to_machine_id
+    s.routed_agent,s.fallback_reason,s.moved_to_machine_id,s.idle_stopped_at
     FROM agent_sessions s";
 
 fn summary_query(page: &str, by_id: bool, now_param: &str) -> String {
@@ -520,7 +523,7 @@ fn summary_query(page: &str, by_id: bool, now_param: &str) -> String {
         a.agent_pid IS NULL AND a.agent_ended_at IS NULL
          AND EXISTS(SELECT 1 FROM held_terminals t WHERE t.id=a.held_terminal_id AND t.ended_at IS NULL),
         ({WAITING_AT_BREAKPOINT}),g.continued_by,a.routed_agent,a.fallback_reason,
-        {attended}
+        {attended},a.idle_stopped_at
         FROM page a
         LEFT JOIN session_inputs captured ON captured.seq=a.current_capture
         LEFT JOIN run_steps gs ON gs.lf_process_id=captured.lf_process_id
@@ -628,6 +631,7 @@ fn read_summary(
                         .map(|exit_code| crate::session::AgentEnd { at, exit_code })
                 })
                 .transpose()?,
+            idle_stopped_at: row.get(52)?,
             starts_since_turn: row.get(42)?,
             last_started_at: row.get(43)?,
             start_failure: row.get(44)?,

@@ -58,6 +58,7 @@ pub mod runs;
 pub mod scope_defaults;
 pub mod selections;
 mod session_events;
+pub mod session_idle;
 pub mod session_recovery;
 pub mod sessions;
 mod turns;

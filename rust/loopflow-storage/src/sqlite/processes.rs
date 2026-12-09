@@ -238,6 +238,29 @@ impl SessionTransfer<'_> {
         Ok(())
     }
 
+    /// Park the exact attachment after observing its exit. The Work and
+    /// Session remain open, and the retained AgentProcess can receive a wake.
+    pub fn finish_idle(self, terminal: &loopflow_model::id::TerminalId) -> StoreResult<()> {
+        let session = self.session.as_str();
+        let expected = self.expected.as_ref().ok_or_else(attachment_changed)?;
+        let mut conn = self.store.conn.lock().expect("store mutex poisoned");
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        require_attachment_in(&tx, session, expected)?;
+        let now = crate::rows::now_unix();
+        end_agent_in(&tx, session, &expected.agent_process_id, now, true)?;
+        tx.execute(
+            "UPDATE agent_sessions SET idle_stopped_at=?2,agent_exit_code=NULL WHERE id=?1",
+            params![session, now],
+        )?;
+        release_attachment_in(&tx, session, &AttachmentToken::new())?;
+        tx.execute(
+            "UPDATE held_terminals SET ended_at=?2,exit_code=0 WHERE id=?1 AND ended_at IS NULL",
+            params![terminal, now],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
     fn commit<T>(
         &self,
         previous: PreviousAgentDisposition,
@@ -586,7 +609,7 @@ pub(super) fn attach_in(
     tx.execute(
         "UPDATE agent_sessions SET agent_process_id=?2,agent_launcher_lf_process_id=?3,
             agent_started_at=?4,agent_pid=NULL,agent_os_started_at=NULL,agent_ended_at=NULL,
-            agent_exit_code=NULL,agent_spawn_state='reserved',agent_command=NULL,
+            agent_exit_code=NULL,idle_stopped_at=NULL,agent_spawn_state='reserved',agent_command=NULL,
             agent_interactive=interactive,agent_endpoint=NULL,agent_inbox=NULL,agent_socket=NULL,
             attachment_token=?5,attached_lf_process_id=?3,attached_pid=?6,
             attached_os_started_at=?7,attached_terminal_id=?8,

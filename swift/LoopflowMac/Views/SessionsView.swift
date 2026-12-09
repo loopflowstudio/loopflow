@@ -437,9 +437,8 @@ final class SessionsWorkspace {
     }
     var shellScreens: [String: String] = [:]
 
-    /// Whether this Task's terminals are shown. An open LF viewer retains its
-    /// Task checkout, so departure ends this Work's viewers rather than keeping
-    /// them resident; shell and agent execution continue on their Machine.
+    /// Whether this Task keeps its warm workspace. Session viewers follow the
+    /// visible Work instead. Leaving warmth also detaches retained Shell viewers.
     private(set) var presented = false
 
     func present(_ shown: Bool) {
@@ -660,6 +659,7 @@ final class SessionsWorkspaceRegistry {
     private var quitting = false
     private var openings: [WorkWorkspaceKey: Task<Void, Never>] = [:]
     private var sessions: SessionsStore?
+    private var visibleSessions: [String: SessionTranscriptKey] = [:]
     var onWarmthChanged: (() -> Void)?
     var taskSessionInventory: (String) -> [TaskSession]? = { _ in nil }
     var canPrepare: (() -> Bool)?
@@ -671,6 +671,10 @@ final class SessionsWorkspaceRegistry {
     }
 
     func refreshSession(_ id: String, in workspace: SessionsWorkspace) async {
+        if let pane = workspace.multiplexer.pane(forSessionId: id),
+           let key = SessionTranscriptKey(pane: pane, workspace: workspace) {
+            SessionTranscriptRegistry.shared.setMode(.tui, for: key)
+        }
         await store(for: workspace)?.refresh(id)
     }
 
@@ -750,6 +754,7 @@ final class SessionsWorkspaceRegistry {
 
     private func reconcileWarmth() {
         let visible = Set(visibleWork)
+        reconcileSessionViewers(in: visible)
         while recentTasks.count > Self.warmConversationLimit, let index = recentTasks.lastIndex(where: { !visible.contains($0) }) {
             releasedTasks.insert(recentTasks.remove(at: index))
         }
@@ -765,6 +770,31 @@ final class SessionsWorkspaceRegistry {
         }
         saveWarmIntent()
         onWarmthChanged?()
+    }
+
+    private func reconcileSessionViewers(in visible: Set<WorkWorkspaceKey>) {
+        guard let sessions else { return }
+        var next: [String: SessionTranscriptKey] = [:]
+        for key in visible {
+            guard let workspace = workspaces[key], !workspace.conversationClosed else { continue }
+            for pane in workspace.multiplexer.layout.allPanes {
+                if let key = SessionTranscriptKey(pane: pane, workspace: workspace) { next[key.sessionId] = key }
+            }
+        }
+        let transcripts = SessionTranscriptRegistry.shared
+        for item in sessions.sessions where item.record.interactive {
+            if let key = visibleSessions[item.id], next[item.id] == nil {
+                // A prepared terminal may have opened in TUI without an explicit toggle.
+                if transcripts.mode(for: key) == nil {
+                    let attached = if case .session = sessions.localTerminal(for: item.record) { true } else { false }
+                    if item.state == .prepared || attached { transcripts.setMode(.tui, for: key) }
+                }
+                sessions.release(item.id)
+            } else if let key = next[item.id], item.state == .pending, transcripts.mode(for: key) == .tui {
+                sessions.selectTerminal(item)
+            }
+        }
+        visibleSessions = next
     }
 
     private func closeConversation(in key: WorkWorkspaceKey) {
@@ -798,6 +828,7 @@ final class SessionsWorkspaceRegistry {
     func openWarmConversations(store: SessionsStore) {
         guard !presentationClosed, !quitting else { return }
         sessions = store
+        reconcileSessionViewers(in: Set(visibleWork))
         for key in warmWork {
             guard openings.count < Self.preparationLimit, canPrepare?() != false else { break }
             guard let workspace = workspaces[key], !workspace.conversationClosed, openings[key] == nil,
@@ -865,8 +896,15 @@ final class SessionsWorkspaceRegistry {
               workspace.multiplexer.sessionPane?.sessionId == id,
               canPrepareConversation(id, existing: existing, in: key) else { return }
         if let existing {
-            if key.kind == .task { presentSession(existing.record, in: workspace) }
-            else { await store.select(existing.id) }
+            if key.kind == .task {
+                presentSession(existing.record, in: workspace)
+            } else {
+                if let pane = workspace.multiplexer.pane(forSessionId: existing.id),
+                   let paneKey = SessionTranscriptKey(pane: pane, workspace: workspace) {
+                    SessionTranscriptRegistry.shared.setMode(.tui, for: paneKey)
+                }
+                await store.select(existing.id)
+            }
             return
         }
         let record: SessionRecord
@@ -882,9 +920,15 @@ final class SessionsWorkspaceRegistry {
         guard !workspace.conversationClosed, target == id || target == record.id else { return }
         if key.kind == .task, let place = record.workspace?.identity { workspace.location = place }
         store.reconcile([record])
-        if key.kind != .task { store.adoptPreparation(record) }
         // Its Session frame can arrive first; the person may have moved on since.
         if workspace.multiplexer.pane(forSessionId: record.id) == nil { presentSession(record, in: workspace) }
+        if key.kind != .task,
+           visibleWork.contains(key),
+           let pane = workspace.multiplexer.pane(forSessionId: record.id),
+           let paneKey = SessionTranscriptKey(pane: pane, workspace: workspace),
+           SessionTranscriptRegistry.shared.mode(for: paneKey) != .chat {
+            store.adoptPreparation(record)
+        }
     }
 
     func sessionStore(repository: String, repoPath: String, query: RegistryQuery) -> SessionsStore {
@@ -942,6 +986,7 @@ final class SessionsWorkspaceRegistry {
         saveWarmIntent()
         for task in openings.values { task.cancel() }
         openings.removeAll()
+        reconcileSessionViewers(in: [])
         for workspace in workspaces.values { workspace.present(false) }
         surfaces.clearFocus()
         onPreparationFinished?()
@@ -1125,6 +1170,7 @@ final class SessionsWorkspaceRegistry {
             other.multiplexer.removeSessions([record.id])
         }
         workspace.multiplexer.reveal(sessionId: record.id, location: record.workspace?.identity)
+        reconcileSessionViewers(in: Set(visibleWork))
     }
 
     func presentSession(_ record: SessionRecord, in workspace: SessionsWorkspace) {
@@ -1255,19 +1301,16 @@ final class SessionsStore {
         record.workspace?.machineId == localMachineId ? checkout : repoPath
     }
 
-    @discardableResult
-    func release(_ id: String) -> Task<Void, Never>? {
-        guard let index = _index(id) else { return nil }
-        var retirement: Task<Void, Never>?
+    func release(_ id: String) {
+        guard let index = _index(id) else { return }
         if let machine = sessions[index].record.workspace?.machineId {
             // Shells retain their own lifetime, including agents launched inside them.
             let terminal = TerminalIdentity.session(id, machineId: machine)
             sessions[index].retainScreen(surfaces.screen(terminal))
-            retirement = surfaces.release(terminal)
+            surfaces.release(terminal)
         }
         sessions[index].state = .pending
         sessions[index].launchId = UUID()
-        return retirement
     }
 
     private let metrics: SessionsLatencyMetrics
@@ -1308,19 +1351,10 @@ final class SessionsStore {
                     continue
                 }
                 next[index].record = record
-                if case .opening = next[index].state { continue }
-                if observedState == .live {
-                    // A retained surface does not repair its failed attachment.
-                    switch next[index].state {
-                    case .failed, .ended: continue
-                    default: break
-                    }
-                }
-                if observedState == .pending {
-                    switch next[index].state {
-                    case .failed, .ended: continue
-                    default: break
-                    }
+                // Only preparation or a deliberate retry clears an attachment failure.
+                switch next[index].state {
+                case .opening, .failed, .ended: continue
+                default: break
                 }
                 next[index].state = observedState
             } else {
@@ -1350,6 +1384,12 @@ final class SessionsStore {
         // Release and reset invalidate preparation and its surface together.
         let generation = sessions[index].launchId
         do {
+            if let machine = sessions[index].record.workspace?.machineId,
+               let retirement = surfaces.retirement(of: .session(id, machineId: machine)) {
+                await retirement.value
+                try Task.checkCancellation()
+                guard let current = _index(id), sessions[current].launchId == generation else { return }
+            }
             Perf.agentInput("connect_prepare_begin", session: id)
             let surface = try await query.prepareSession(id: id, work: preparationWork(sessions[index].record), cwd: repoPath)
             try Task.checkCancellation()
@@ -1380,8 +1420,7 @@ final class SessionsStore {
         }
     }
 
-    /// A prepared Session's terminal starts at once, shown or not: warm Work runs
-    /// before any pane mounts, and the pane later mounted adopts the running view.
+    /// Start a visible Session's viewer before its pane mounts.
     private func startTerminal(_ id: String) {
         guard let index = _index(id), case .prepared = sessions[index].state else { return }
         let item = sessions[index]
@@ -1398,16 +1437,25 @@ final class SessionsStore {
             })
     }
 
+    /// A mode change or departure can invalidate this request before it starts.
+    func selectTerminal(_ item: SessionItem) {
+        Task {
+            guard let current = _index(item.id), sessions[current].launchId == item.launchId,
+                  sessions[current].state == item.state else { return }
+            await select(item.id)
+        }
+    }
+
     /// Open the Session here: view its held terminal, resume it, or take it over
     /// from a native client, as `lf resume` does.
     func select(_ id: String) async {
         guard let index = _index(id) else { return }
         // A failed viewer retires before its replacement starts.
         if sessions[index].state != .pending, attachment(id) == .failed {
-            await refresh(id)
-            return
+            release(id)
+            guard !Task.isCancelled else { return }
         }
-        if localTerminal(for: sessions[index].record) != nil {
+        if let terminal = localTerminal(for: sessions[index].record) {
             switch sessions[index].state {
             case .failed, .ended:
                 release(id)
@@ -1415,7 +1463,7 @@ final class SessionsStore {
                 return
             case .pending:
                 // An agent in a retained shell owns its own connection.
-                if case .shell = localTerminal(for: sessions[index].record) {
+                if case .shell = terminal {
                     sessions[index].state = .live
                     return
                 }
@@ -1428,13 +1476,7 @@ final class SessionsStore {
 
     /// Replace this pane's viewer and open the same conversation again.
     func refresh(_ id: String) async {
-        guard let index = _index(id) else { return }
-        let retirement = release(id)
-        let generation = sessions[index].launchId
-        sessions[index].state = .opening
-        await retirement?.value
-        guard let current = _index(id), sessions[current].launchId == generation else { return }
-        sessions[current].state = .pending
+        release(id)
         guard !Task.isCancelled else { return }
         await select(id)
     }
@@ -1454,7 +1496,7 @@ final class SessionsStore {
         return result
     }
 
-    func reset(_ id: String) async throws -> SessionRecord {
+    func reset(_ id: String, startViewer: Bool = true) async throws -> SessionRecord {
         guard let index = _index(id) else { throw RegistryQueryError("Session is unavailable.") }
         let previous = sessions[index]
         // The same Session continues on a new thread; its old terminal ends.
@@ -1462,14 +1504,15 @@ final class SessionsStore {
         let restarted = try await query.resetSession(
             previous.record, work: preparationWork(previous.record), agent: previous.record.provider,
             cwd: repoPath, requestID: requestID)
+        CreationRecovery.shared.awaitingPresentation(requestID, of: .session(restarted.id))
         guard let current = _index(id) else { throw RegistryQueryError("Session is unavailable.") }
+        guard sessions[current].launchId == previous.launchId else { return restarted }
         if let terminal = localTerminal(for: previous.record) { surfaces.release(terminal) }
         sessions[current].record = restarted
         onPrepared?(restarted)
-        CreationRecovery.shared.awaitingPresentation(requestID, of: .session(restarted.id))
         sessions[current].launchId = UUID()
-        sessions[current].state = .prepared
-        startTerminal(id)
+        sessions[current].state = startViewer ? .prepared : .pending
+        if startViewer { startTerminal(id) }
         return restarted
     }
 

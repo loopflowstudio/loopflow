@@ -347,8 +347,11 @@ struct WorkCacheTests {
         #expect(await source.preparedPrimaries.sorted() == ["repository", "wave:wave-1"])
         let store = registry.sessionStore(repository: repository, repoPath: Self.repo, query: source.query)
         let primaries = ["primary-repository", "primary-wave:wave-1"]
-        await spin { store.sessions.filter({ primaries.contains($0.id) && $0.state == .prepared }).count < 2 }
-        #expect(store.sessions.filter { primaries.contains($0.id) }.allSatisfy { $0.state == .prepared && $0.record.openArgv == ["lf", "session", "resume", $0.id] })
+        await spin { registry.preparationCount > 0 || store.sessions.filter({ primaries.contains($0.id) }).count < 2 }
+        // Only the visible repository primary attaches its viewer; the offscreen Wave primary stays detached.
+        #expect(store.sessions.first { $0.id == "primary-repository" }?.state == .prepared)
+        #expect(store.sessions.first { $0.id == "primary-wave:wave-1" }?.state == .pending)
+        #expect(store.sessions.filter { primaries.contains($0.id) }.allSatisfy { $0.record.openArgv == ["lf", "session", "resume", $0.id] })
         for key in [repositoryKey, wave] {
             let workspace = try #require(registry.retained(key))
             #expect(workspace.conversationError == nil)

@@ -152,7 +152,7 @@ operations return `not_found` for an unknown Session.
 | `session.continuity` | Read or subscribe to the reporting `machine_id`, draft metadata, the last claimed revision, and the reading handoff. The last three are null for an untouched Session. |
 | `session.draft.set` | Save text under the install’s seat ID, or clear it with `""`. A draft held by another seat returns `conflict`. Each nonempty save gets a new revision. |
 | `session.draft.claim` | Transfer ownership and return the text to the caller. Claiming as the holder returns the same draft and revision. An empty draft returns `not_found`. |
-| `session.reading.handoff` | Record the source seat, its last visible item key, and the time in Unix milliseconds. To save a draft in the same update, send `draft` with `expected_draft_revision` (null means no draft). Send the reporting `machine` to refuse a moved Work. A conflict saves neither change. |
+| `session.reading.handoff` | Record the source seat, its last visible item key, and the time in Unix milliseconds. To save a draft in the same update, send `draft` with `expected_draft_revision` (null means no draft). Send the reporting `machine` to refuse a moved Work (`session.draft.set` and `session.draft.claim` take the same pin). A conflict saves neither change. |
 
 On transfer, the Machine publishes the outgoing revision as
 `claimed_draft_revision` and assigns the new holder a fresh revision. The marker

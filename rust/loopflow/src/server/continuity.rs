@@ -25,6 +25,12 @@ pub(crate) struct SessionContinuityStore {
     entries: Mutex<HashMap<LfSessionId, Entry>>,
 }
 
+/// The locked entries and the Machine that recorded the Session.
+type Verified<'a> = (
+    MutexGuard<'a, HashMap<LfSessionId, Entry>>,
+    Option<MachineId>,
+);
+
 #[derive(Debug)]
 struct Entry {
     text: DraftText,
@@ -214,16 +220,7 @@ impl SessionContinuityStore {
 
     // No disk work under the continuity lock, and no repeat registry reads for
     // tracked Sessions. An untouched Session's read doesn't allocate a slot.
-    fn verified(
-        &self,
-        session: &LfSessionId,
-    ) -> Result<
-        (
-            MutexGuard<'_, HashMap<LfSessionId, Entry>>,
-            Option<MachineId>,
-        ),
-        Error,
-    > {
+    fn verified(&self, session: &LfSessionId) -> Result<Verified<'_>, Error> {
         let entries = lock(&self.entries);
         if let Some(entry) = entries.get(session) {
             let machine = entry.state.borrow().machine_id.clone();

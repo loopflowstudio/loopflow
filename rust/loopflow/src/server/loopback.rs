@@ -78,7 +78,10 @@ impl Handle {
             )
         })?;
         let bytes = read_page(&path).await.map_err(page_error(&path))?;
-        let actions = PageActions::from_html(&bytes);
+        let actions = content_type_for(&path)
+            .starts_with("text/html")
+            .then(|| PageActions::from_html(&bytes))
+            .flatten();
         let grant = Arc::new(PageGrant {
             path,
             digest: Sha256::digest(&bytes).into(),

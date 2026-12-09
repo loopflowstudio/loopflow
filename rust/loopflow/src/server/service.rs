@@ -2150,6 +2150,14 @@ pub(super) async fn ticketed<C: Carrier>(
                         .is_some_and(|data| data["reason"] == "ticket_expired")
                 {
                     refusal = ticket_expired(Some(ticket));
+                } else if refusal.code == ErrorCode::NotFound {
+                    if let Some(data) = refusal
+                        .data
+                        .as_mut()
+                        .filter(|data| data.get("ticket").is_some())
+                    {
+                        data["ticket"] = Value::from(ticket);
+                    }
                 }
                 send(carrier, &ServerMessage::error(None, refusal)).await?;
                 Ok(None)
@@ -2717,7 +2725,7 @@ async fn served(
             | ServerOperation::SessionReadingHandoff { .. }),
         ) => loopflow_execution::journal::request::spawn_blocking(move || {
             let _held = reservation;
-            continuity_operation(operation, origin, explicitly_local, &hosted.continuity)
+            continuity_operation(operation, origin, &hosted.continuity)
         })
         .await
         .map_err(unavailable)?
@@ -3093,11 +3101,11 @@ fn require_plan_peer(authority: &Option<LocalAuthority>, origin: &Origin) -> Res
 fn continuity_operation(
     mut operation: ServerOperation,
     origin: Origin,
-    mut explicitly_local: bool,
     continuity: &super::continuity::SessionContinuityStore,
 ) -> Result<serde_json::Value> {
     use crate::lf::commands::{read::peer_of, work_route};
 
+    let mut explicitly_local = false;
     if let ServerOperation::SessionDraftSet {
         machine: Some(expected),
         work,
@@ -5802,7 +5810,6 @@ mod tests {
                         machine: Some(here.clone()),
                     },
                     origin.clone(),
-                    false,
                     continuity,
                 )
             };
@@ -5852,7 +5859,7 @@ mod tests {
                     machine: Some(here.clone()),
                 },
             ] {
-                let moved = continuity_operation(operation, origin.clone(), false, continuity)
+                let moved = continuity_operation(operation, origin.clone(), continuity)
                     .unwrap_err()
                     .downcast::<super::Error>()
                     .unwrap();

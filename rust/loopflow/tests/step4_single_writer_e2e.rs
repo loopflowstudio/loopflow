@@ -1123,7 +1123,7 @@ exec {lf} server connect
     let readback = Read::CheckpointGet {
         run_step_id: reply.run_step_id.clone(),
         generation: reply.generation,
-        work: Some(work.to_owned()),
+        work: Some(work_id.clone()),
         machine: Some(mini_id.clone()),
     };
     let preview = || loopflow_execution::machine::wire::ServerOperation::SteerPreview {
@@ -1394,7 +1394,7 @@ exec {lf} server connect
                 Write::CheckpointReply {
                     directory: repo.to_owned(),
                     work: Some(work_id.clone()),
-                    machine: Some(mini_id),
+                    machine: Some(mini_id.clone()),
                     reply: reply.clone(),
                     session: None,
                 },

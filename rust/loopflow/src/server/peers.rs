@@ -468,8 +468,8 @@ printf '%s\n' '{}'
             );
             // Direct forwarded controls (including run.admit) use open_on.
             let direct = client::Connection::open_on(&machine, sender(bin.path()), None)
-                .err()
-                .expect("a direct control must not dispatch to this peer");
+                .map(drop)
+                .expect_err("a direct control must not dispatch to this peer");
             assert!(client::wrong_machine(&direct), "{direct:#}");
             let pooled = PeerPool::default()
                 .query_resident(&machine, &read, READ_TIME)

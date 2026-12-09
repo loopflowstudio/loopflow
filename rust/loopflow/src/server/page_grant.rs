@@ -117,9 +117,9 @@ impl PageActions {
     }
 }
 
-/// A review page may file and steer Work and edit memory, nothing else. Native
-/// clients still read the stamped Session operations; the browser carrier never
-/// grants them. Recheck even a hand-written stamp.
+/// A review page may file and steer Work and edit memory, nothing else; the
+/// browser carrier never grants Session operations. Recheck even a hand-written stamp, and refuse one whose
+/// directory is missing or names another repository.
 pub(crate) fn declared(directory: &Path, operation: &Operation) -> Option<Value> {
     let Operation::Write(change) = operation else {
         return None;
@@ -128,26 +128,23 @@ pub(crate) fn declared(directory: &Path, operation: &Operation) -> Option<Value>
         return None;
     }
     let value = serde_json::to_value(operation).ok()?;
-    if value["directory"]
-        .as_str()
-        .is_some_and(|path| Path::new(path) != directory)
-    {
+    if value["directory"].as_str().map(Path::new) != Some(directory) {
         return None;
     }
     Some(value)
 }
 
 fn reviewable(change: &Write) -> bool {
-    match change {
+    matches!(
+        change,
         Write::TaskCreate { run: false, .. }
-        | Write::TaskUpdate { .. }
-        | Write::TaskSteer { .. }
-        | Write::TaskReport { .. }
-        | Write::SessionSteer { .. }
-        | Write::MemoryAdd { .. }
-        | Write::MemoryEdit { .. }
-        | Write::MemoryPromote { .. }
-        | Write::MemoryRetire { .. } => true,
-        _ => false,
-    }
+            | Write::TaskUpdate { .. }
+            | Write::TaskSteer { .. }
+            | Write::TaskReport { .. }
+            | Write::SessionSteer { .. }
+            | Write::MemoryAdd { .. }
+            | Write::MemoryEdit { .. }
+            | Write::MemoryPromote { .. }
+            | Write::MemoryRetire { .. }
+    )
 }

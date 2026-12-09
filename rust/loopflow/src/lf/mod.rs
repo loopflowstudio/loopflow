@@ -4377,6 +4377,20 @@ mod tests {
     }
 
     #[test]
+    fn bare_verbs_parse_as_their_noun_spelling() {
+        for (bare, nested) in [
+            (vec!["lf", "attend", "LOO-42"], vec!["lf", "work", "attend", "LOO-42"]),
+            (vec!["lf", "unattend", "LOO-42"], vec!["lf", "work", "unattend", "LOO-42"]),
+            (vec!["lf", "land"], vec!["lf", "ws", "land"]),
+            (vec!["lf", "answer", "run_1@2", "continue"], vec!["lf", "run", "answer", "run_1@2", "continue"]),
+        ] {
+            let bare = Cli::try_parse_from(bare).unwrap();
+            let nested = Cli::try_parse_from(nested).unwrap();
+            assert_eq!(format!("{:?}", bare.command), format!("{:?}", nested.command));
+        }
+    }
+
+    #[test]
     fn run_resume_accepts_the_same_work_and_flags_as_run() {
         for verb in [vec!["lf", "run"], vec!["lf", "run", "start"]] {
             let cli = Cli::try_parse_from(verb.into_iter().chain(["LOO-42", "--json"]))

@@ -363,3 +363,44 @@ pub fn confirm(checkpoint: &Checkpoint, value: Option<String>) -> Result<Option<
     input.read_line(&mut line)?;
     Ok(matches!(line.trim(), "y" | "Y" | "yes").then_some(value))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn checkpoint(generation: u64) -> Checkpoint {
+        serde_json::from_value(serde_json::json!({
+            "stop_id": "stop_1",
+            "run_step_id": "step_1",
+            "run_id": "run_1",
+            "work_id": null,
+            "generation": generation,
+            "question": "Ship it?",
+            "options": [{"value": "continue", "label": "Continue"}],
+            "page_path": null,
+            "answer": null,
+            "addressee": {"kind": "person"},
+        }))
+        .expect("checkpoint fixture")
+    }
+
+    #[test]
+    fn an_unfenced_answer_off_a_terminal_is_refused_with_the_fence_to_use() {
+        let error = pick(vec![checkpoint(3)], None, false, "run_1").unwrap_err();
+        let clap = error.downcast_ref::<clap::Error>().expect("usage error");
+        assert_eq!(clap.exit_code(), 2);
+        assert!(error.to_string().contains("lf answer run_1@3 continue"));
+    }
+
+    #[test]
+    fn a_fenced_answer_lands_only_on_that_generation() {
+        assert_eq!(
+            pick(vec![checkpoint(3)], Some(3), false, "run_1")
+                .unwrap()
+                .generation,
+            3
+        );
+        let error = pick(vec![checkpoint(3)], Some(2), false, "run_1").unwrap_err();
+        assert!(error.to_string().contains("no waiting checkpoint"));
+    }
+}

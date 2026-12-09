@@ -178,6 +178,7 @@ struct AtlasTreeProjection: Sendable {
     /// Live, unended Work that is running and asks nothing of the person, in tree order.
     private(set) var movingOrder: [WorkId] = []
     private(set) var providerLimits: [Report<ProviderLimit>] = []
+    private(set) var diskNotices: [Report<DiskNotice>] = []
     private(set) var unboundWorkspaces: [Report<Workspace>] = []
     private(set) var unboundSessions: [Report<SessionStatus>] = []
     private var workspaces: [String: [WorkspaceId: Report<Workspace>]] = [:]
@@ -265,6 +266,7 @@ struct AtlasTreeProjection: Sendable {
             }
             unboundSessions += state.value.unboundSessions.map(state.withValue)
             providerLimits += body.providerLimits.map(state.withValue)
+            if let disk = body.disk { diskNotices.append(state.withValue(disk)) }
         }
         // Stable sort preserves tree order for Work with the same best signal.
         attentionOrder = entries(.all).compactMap { entry in

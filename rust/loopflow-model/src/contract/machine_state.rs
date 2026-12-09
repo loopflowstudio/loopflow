@@ -14,6 +14,9 @@ pub struct MachineState {
     pub unbound_workspaces: Vec<Workspace>,
     pub unbound_sessions: Vec<SessionStatus>,
     pub provider_limits: Vec<ProviderLimit>,
+    /// Present only when this Machine's disk has something to say; `null` is health.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub disk: Option<DiskNotice>,
 }
 
 impl MachineState {
@@ -57,4 +60,20 @@ pub struct ProviderLimit {
     pub reason: String,
     pub retry_at: UnixSeconds,
     pub sentence: String,
+}
+
+/// One sentence about a Machine's free space or its disk cleaner.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DiskNotice {
+    pub condition: DiskCondition,
+    pub sentence: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum DiskCondition {
+    Warning,
+    Unknown,
 }

@@ -655,9 +655,12 @@ def test_mechanical_cleanup_checks_need_no_cli_build(monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(gate.platform, "system", lambda: "Darwin")
     commands = gate._python_commands(["python/tests/test_disk_cleanup.py"])
     assert [command.label for command in commands] == ["python-dependencies", "python"]
-    refresh = gate._python_commands(["python/tests/test_checkout_refresh.py"])
-    labels = [command.label for command in refresh]
-    assert labels.index("python-cli") < labels.index("python")
+    for cli_test in (
+        "python/tests/test_checkout_refresh.py",
+        "python/tests/test_disk_cleanup_placement.py",
+    ):
+        labels = [command.label for command in gate._python_commands([cli_test])]
+        assert labels.index("python-cli") < labels.index("python")
 
 
 def test_python_verifier_change_runs_the_full_python_suite():

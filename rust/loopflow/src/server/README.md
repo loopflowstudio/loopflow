@@ -107,10 +107,10 @@ entry puts `machine` and `label` at the top level beside `reading`
 field.
 
 - `status: null` returns full `MachineState` (`observed_at`, `works`,
-  `unbound_workspaces`, `unbound_sessions`, `provider_limits`).
+  `unbound_workspaces`, `unbound_sessions`, `provider_limits`, `disk`).
 - `status: [...]` retains matching `works`, clears `unbound_workspaces` and
-  `unbound_sessions`, and passes `provider_limits` through. `lf machine ready`
-  passes `status: ["ready"]`.
+  `unbound_sessions`, and passes `provider_limits` and `disk` through.
+  `lf machine ready` passes `status: ["ready"]`.
 - Each peer is asked only single-Machine unfiltered
   `machine.state(status: null)`, and `machines.state` from a peer connection is
   refused with `invalid`. Peer connections verify `Welcome.machine.id` against
@@ -201,7 +201,10 @@ to the terminal. Preview text stays in memory.
 
 ## Client contract invariants
 
-- Protocol revision 28 (`MIN_REVISION = 28`) carries turn provenance and
+- Protocol revision 29 (`MIN_REVISION = 29`) adds required-nullable `disk` to
+  `MachineState`: one sentence when a Machine's free space is low or its disk
+  cleaner has stopped, `null` when healthy.
+- Revision 28 carries turn provenance and
   command exit evidence and serves `session.turn_diffs`, `work.proof`, and
   `work.link`. A Work link's target carries nullable `path` and `line` fields.
 - Revision 27 introduced `session.image.save`. The owning Machine publishes a

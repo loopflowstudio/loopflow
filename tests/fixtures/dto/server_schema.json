@@ -2889,6 +2889,30 @@
         }
       ]
     },
+    "DiskCondition": {
+      "enum": [
+        "warning",
+        "unknown"
+      ],
+      "type": "string"
+    },
+    "DiskNotice": {
+      "additionalProperties": false,
+      "description": "One sentence about a Machine's free space or its disk cleaner.",
+      "properties": {
+        "condition": {
+          "$ref": "#/$defs/DiskCondition"
+        },
+        "sentence": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "condition",
+        "sentence"
+      ],
+      "type": "object"
+    },
     "DocBinding": {
       "additionalProperties": false,
       "properties": {
@@ -5144,6 +5168,17 @@
       "additionalProperties": false,
       "description": "One Machine's execution side of the planning and execution join.",
       "properties": {
+        "disk": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DiskNotice"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Present only when this Machine's disk has something to say; `null` is health."
+        },
         "observed_at": {
           "format": "int64",
           "type": "integer"
@@ -5178,7 +5213,8 @@
         "works",
         "unbound_workspaces",
         "unbound_sessions",
-        "provider_limits"
+        "provider_limits",
+        "disk"
       ],
       "type": "object"
     },
@@ -9649,6 +9685,7 @@
             "$ref": "#/$defs/MachineState"
           },
           "x-result-example": {
+            "disk": null,
             "observed_at": 1796507000,
             "provider_limits": [],
             "unbound_sessions": [
@@ -9810,6 +9847,7 @@
               "reading": {
                 "kind": "live",
                 "value": {
+                  "disk": null,
                   "observed_at": 1796507000,
                   "provider_limits": [],
                   "unbound_sessions": [],
@@ -9825,6 +9863,7 @@
                 "at": 1796506979,
                 "kind": "cached",
                 "value": {
+                  "disk": null,
                   "observed_at": 1796506979,
                   "provider_limits": [],
                   "unbound_sessions": [],
@@ -26705,8 +26744,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 28,
-  "x-revision": 28,
+  "x-min-revision": 29,
+  "x-revision": 29,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

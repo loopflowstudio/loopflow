@@ -72,6 +72,10 @@ pub fn report() -> Result<DoctorReport> {
     ));
     checks.push(loopflow_execution::desktop_exits::check());
     checks.push(check_ptys());
+    checks.push(loopflow_execution::disk::doctor_check(
+        &loopflow_execution::store::lf_home_dir(),
+        dirs::home_dir().as_deref(),
+    ));
     Ok(DoctorReport {
         store: store_report,
         checks,

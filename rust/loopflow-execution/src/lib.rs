@@ -12,6 +12,7 @@ pub mod definition;
 pub mod desktop;
 pub mod desktop_exits;
 pub mod diagnostic_log;
+pub mod disk;
 pub mod durable;
 pub mod engine;
 pub mod error;

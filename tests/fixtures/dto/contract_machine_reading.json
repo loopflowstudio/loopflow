@@ -9,7 +9,8 @@
         "works": [],
         "unbound_workspaces": [],
         "unbound_sessions": [],
-        "provider_limits": []
+        "provider_limits": [],
+        "disk": null
       }
     }
   },
@@ -24,7 +25,8 @@
         "works": [],
         "unbound_workspaces": [],
         "unbound_sessions": [],
-        "provider_limits": []
+        "provider_limits": [],
+        "disk": {"condition": "unknown", "sentence": "Disk cleaner's last run cannot be read."}
       }
     }
   },

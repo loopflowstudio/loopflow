@@ -518,7 +518,7 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
             "answer",
             &step,
             "--generation",
-            "1",
+            "2",
             "continue",
             "--work",
             work,

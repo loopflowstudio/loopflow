@@ -365,6 +365,33 @@ impl Cli {
                 *local = selected;
             }
         }
+        // `lf open TARGET`: a positional that is not a Work link is a Session ID
+        // or Work, the same grammar as `lf steer` and `lf usage`.
+        if let Some(Commands::Open(open)) = &mut self.command {
+            if open.selection.url.as_deref().is_some_and(|text| !text.contains("://")) {
+                let target = open.selection.url.take().expect("checked above");
+                match commands::target::classify(&target) {
+                    commands::target::TargetKind::Session => {
+                        if open.selection.session.is_some() {
+                            return Err(clap::Error::raw(
+                                clap::error::ErrorKind::ArgumentConflict,
+                                "name the Session once: positionally or with --session",
+                            ));
+                        }
+                        open.selection.session = Some(target);
+                    }
+                    commands::target::TargetKind::Work => {
+                        if self.work.is_some() || self.task.is_some() || self.wave.is_some() {
+                            return Err(clap::Error::raw(
+                                clap::error::ErrorKind::ArgumentConflict,
+                                "select one Work scope",
+                            ));
+                        }
+                        self.work = Some(target);
+                    }
+                }
+            }
+        }
         let uses_work_scope = matches!(
             &self.command,
             Some(
@@ -4455,6 +4482,22 @@ mod tests {
             "take the smaller approach",
         ])
         .is_err());
+    }
+
+    #[test]
+    fn open_target_is_a_session_or_work() {
+        let session = "session_852fd804b7fb4dd4bd94c74474b01c9f";
+        let cli = Cli::try_parse_from(["lf", "open", session, "--machine", "m1"])
+            .unwrap()
+            .checked()
+            .unwrap();
+        let Some(Commands::Open(open)) = cli.command else {
+            panic!("expected open");
+        };
+        assert_eq!(open.selection.session.as_deref(), Some(session));
+        assert!(open.selection.url.is_none());
+        let cli = Cli::try_parse_from(["lf", "open", "LOO-12"]).unwrap().checked().unwrap();
+        assert_eq!(cli.work.as_deref(), Some("LOO-12"));
     }
 
     #[test]

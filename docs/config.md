@@ -390,7 +390,7 @@ on the repository or a Work inside it.
 | Hide from a Task's Diff in Desktop | — | `diff_hidden: [vendor/]` (path substrings; adds across layers, `[]` clears) |
 | Headings of a Task's Diff in Desktop | — | `diff_groups` (replaces as a unit) |
 | Clipboard | `-c, --clipboard` | `context: {paste: true}` |
-| Claude Chrome tool | — | `chrome: true` / `false` |
+| Claude Chrome tool | — | `chrome: false` (on by default) |
 | Permission prompts | `--yolo` (skip) | `yolo: false` (ask when attended; default skips) |
 | Graph build job cap | — | `machine.jobs: 4` (overrides automatic core sharing across Graph steps) |
 | Workspaces directory | — | `workspaces_dir: /path/to/workspaces` (Machine-local in `~/.lf/config.yaml`; defaults to `~/.lf/workspaces`) |

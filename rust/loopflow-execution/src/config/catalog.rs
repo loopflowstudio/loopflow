@@ -335,7 +335,7 @@ definitions! {
     agents: Vec<String> = "[]", Launch, Replace, Portable, NextLaunch, Agents, "Ordered harness[:model] entries Loopflow may pick; headless work refused by a usage limit moves to the next";
     context: ContextConfig = "{}", Launch, Merge, Portable, NextLaunch, Agents, "Files and other inputs supplied to the agent";
     yolo: bool = "true", Launch, Replace, Portable, NextLaunch, Agents, "Agents act without asking permission; false keeps the vendor's own prompts in conversations you attend. Unattended runs never ask. Pi keeps its own tool policy";
-    chrome: Option<bool> = "true", Launch, Replace, HostLocal, NextLaunch, Agents, "Claude Chrome integration; on by default, false turns it off, null leaves Claude's own setting; Codex, OpenCode, Pi and Antigravity have no equivalent", unset "On";
+    chrome: Option<bool> = "true", Launch, Replace, HostLocal, NextLaunch, Agents, "Claude Chrome integration; on by default, false turns it off; Codex, OpenCode, Pi and Antigravity have no equivalent";
     codex: CodexConfig = "{}", Launch, Merge, Portable, NextLaunch, Agents, "Codex launch preferences; omitted values inherit provider configuration";
     claude: ClaudeConfig = "{}", Launch, Merge, Portable, NextLaunch, Agents, "Claude launch preferences; omitted values inherit provider configuration";
     isolate: bool = "false", Launch, Replace, Portable, Inactive, Agents, "Ignored: every launch runs in the provider's shared home; kept readable for the released lf until Task e1f359";

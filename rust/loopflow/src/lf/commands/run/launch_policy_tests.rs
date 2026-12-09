@@ -287,13 +287,13 @@ fn launch_bypass_and_chrome_take_the_command_line_then_repository_then_personal_
 }
 
 #[test]
-fn unset_chrome_sends_claude_nothing_until_a_choice_is_explicit() {
+fn chrome_is_on_unless_a_layer_turns_it_off() {
     let table = Table::new();
     for (repository, flags, expected) in [
-        ("agent: claude", &["-i"][..], &[][..]),
-        ("agent: claude", &["-b"], &[]),
+        ("agent: claude", &["-i"][..], &["--chrome"][..]),
+        ("agent: claude", &["-b"], &["--chrome"]),
+        ("agent: claude\nchrome: null", &["-i"], &["--chrome"]),
         ("agent: claude\nchrome: false", &["-i"], &["--no-chrome"]),
-        ("agent: claude\nchrome: true", &["-i"], &["--chrome"]),
         ("agent: claude\nchrome: true", &["-b"], &["--chrome"]),
     ] {
         table.config(None, repository);
@@ -302,7 +302,7 @@ fn unset_chrome_sends_claude_nothing_until_a_choice_is_explicit() {
     }
     table.config(None, "agent: claude");
     let session = table.conversation("claude", None);
-    assert!(table.resume(&session, &[]).unwrap().chrome().is_empty());
+    assert_eq!(table.resume(&session, &[]).unwrap().chrome(), ["--chrome"]);
 }
 
 #[test]

@@ -56,19 +56,35 @@ pub fn work_of_run(run_id: &str, stop: bool) -> Result<String> {
             }
             bail!("Run {id} is standalone: it has no Work to pause; `--stop` ends it");
         };
-        return match current_run(&work.to_string())? {
-            Some(current) if current != id => bail!(
-                "Run {id} is not {work}'s current Run; {current} is. Name that Run to {}",
-                if stop { "stop it" } else { "pause the Work" }
-            ),
-            _ => Ok(work.to_string()),
-        };
+        return held_by_current_run(
+            &id,
+            &work.to_string(),
+            current_run(&work.to_string())?,
+            stop,
+        );
     }
     works()?
         .into_iter()
         .find(|work| work.primary_run.as_ref().is_some_and(|run| run.id == id))
         .map(|work| work.work_id.to_string())
         .with_context(|| format!("Run {id} was not found on any Machine"))
+}
+
+/// `work` for a Run id that is its current Run (or whose current Run is unknown);
+/// an older Run is refused naming the live one.
+fn held_by_current_run(
+    id: &RunId,
+    work: &str,
+    current: Option<RunId>,
+    stop: bool,
+) -> Result<String> {
+    match current {
+        Some(current) if &current != id => bail!(
+            "Run {id} is not {work}'s current Run; {current} is. Name that Run to {}",
+            if stop { "stop it" } else { "pause the Work" }
+        ),
+        _ => Ok(work.to_string()),
+    }
 }
 
 /// The Run a Work's pause or stop would reach, as the Machines report it.
@@ -390,6 +406,27 @@ mod tests {
         let clap = error.downcast_ref::<clap::Error>().expect("usage error");
         assert_eq!(clap.exit_code(), 2);
         assert!(error.to_string().contains("lf answer run_1@3 continue"));
+    }
+
+    #[test]
+    fn an_older_run_is_refused_naming_the_live_one() {
+        let old = RunId::parse("run_a1b2c3d4e5f60718293a4b5c6d7e8f90").unwrap();
+        let live = RunId::parse("run_d4e5f60718293a4b5c6d7e8f90a1b2c3").unwrap();
+        let error = held_by_current_run(&old, "work_1", Some(live.clone()), false)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("run_d4e5f60718293a4b5c6d7e8f90a1b2c3")
+                && error.contains("pause the Work")
+        );
+        assert!(held_by_current_run(&old, "work_1", Some(live), true)
+            .unwrap_err()
+            .to_string()
+            .contains("stop it"));
+        assert_eq!(
+            held_by_current_run(&old, "work_1", Some(old.clone()), false).unwrap(),
+            "work_1"
+        );
     }
 
     #[test]

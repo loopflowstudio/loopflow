@@ -1124,10 +1124,8 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
         } => loopflow::lf::commands::work::show(repo, issue, json, *subscribe),
         TaskCommand::Spend { issue } => loopflow::lf::commands::work::spend(repo, issue, json),
         TaskCommand::Links { issue } => loopflow::lf::commands::work::links(repo, issue, json),
-        TaskCommand::Open { .. }
-        | TaskCommand::Close { .. }
-        | TaskCommand::Pin { .. }
-        | TaskCommand::Unpin { .. }
+        TaskCommand::Attend { .. }
+        | TaskCommand::Unattend { .. }
         | TaskCommand::Link { .. }
         | TaskCommand::Unlink { .. }
         | TaskCommand::Retire { .. } => {

@@ -239,7 +239,7 @@ pub fn list(directory: &Path, args: &crate::lf::TaskListArgs, json: bool) -> Res
         project: args.project.clone(),
         state: args.state.clone(),
         named: args.named.then_some(true),
-        pinned: args.pinned.then_some(true),
+        pinned: args.attended.then_some(true),
         depth: args.depth,
     };
     if args.subscribe {
@@ -325,7 +325,7 @@ fn list_saved(directory: &Path, args: &crate::lf::TaskListArgs, json: bool) -> R
     ensure!(
         args.query.is_none()
             && !args.named
-            && !args.pinned
+            && !args.attended
             && args.project.is_none()
             && args.state.is_none()
             && !args.closed,

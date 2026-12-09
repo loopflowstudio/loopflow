@@ -21,10 +21,8 @@ pub fn accepts(cli: &Cli) -> bool {
                 | TaskCommand::Save { .. }
                 | TaskCommand::Abandon { .. }
                 | TaskCommand::Update { .. }
-                | TaskCommand::Open { .. }
-                | TaskCommand::Close { .. }
-                | TaskCommand::Pin { .. }
-                | TaskCommand::Unpin { .. }
+                | TaskCommand::Attend { .. }
+                | TaskCommand::Unattend { .. }
                 | TaskCommand::Link { .. }
                 | TaskCommand::Unlink { .. }
                 | TaskCommand::Retire { .. }
@@ -58,10 +56,7 @@ fn execute(cli: &Cli, args: &[String], directory: &Path, io: &mut CommandIo<'_>)
     let machine_local = matches!(
         cli.command,
         Some(Commands::Task {
-            cmd: TaskCommand::Open { .. }
-                | TaskCommand::Close { .. }
-                | TaskCommand::Pin { .. }
-                | TaskCommand::Unpin { .. },
+            cmd: TaskCommand::Attend { .. } | TaskCommand::Unattend { .. },
         })
     );
     if !machine_local {
@@ -296,12 +291,9 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>, json: bool) 
             json,
             io,
         ),
-        TaskCommand::Pin { issue } | TaskCommand::Unpin { issue } => {
-            super::work::set_open(repo, issue, matches!(command, TaskCommand::Pin { .. })).map(drop)
-        }
-        TaskCommand::Open { issue } | TaskCommand::Close { issue } => {
-            let watching = matches!(command, TaskCommand::Open { .. });
-            let execution = super::work::set_open(repo, issue, watching)?;
+        TaskCommand::Attend { issue } | TaskCommand::Unattend { issue } => {
+            let attended = matches!(command, TaskCommand::Attend { .. });
+            let execution = super::work::set_open(repo, issue, attended)?;
             if json {
                 writeln!(io.output, "{}", serde_json::to_string(&execution)?)?;
             } else if execution.attended {

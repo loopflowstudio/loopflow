@@ -1203,7 +1203,11 @@ fn a_task_run_leaves_its_conversation_prepared_until_steered_and_abandon_stops_i
         .unwrap();
     let worktree = PathBuf::from(path);
     assert_eq!(open_task_conversations(&db, id), 0);
-    succeed(command().current_dir(&worktree).args(["work", "open", id]));
+    succeed(
+        command()
+            .current_dir(&worktree)
+            .args(["work", "attend", id]),
+    );
     succeed(
         command()
             .current_dir(&worktree)
@@ -1349,7 +1353,7 @@ while [ -d "$HOME" ] && [ ! -f "$HOME/quit" ]; do sleep 0.1; done
                 .unwrap();
         let id = created["task"]["id"].as_str().unwrap();
         remote_cli(&["checkout", id, "--json"]);
-        remote_cli(&["work", "open", id]);
+        remote_cli(&["work", "attend", id]);
         remote_cli(&["steer", id, "Open the conversation"]);
         let agent = next_task_conversation_agent(&db, remote.path(), id, None);
         (id.to_owned(), agent)
@@ -1533,7 +1537,7 @@ fn a_killed_task_conversation_comes_back_once_and_a_quit_one_stays_quit() {
     succeed(
         claude_command(home.path())
             .current_dir(repo.path())
-            .args(["work", "open", id]),
+            .args(["work", "attend", id]),
     );
     succeed(claude_command(home.path()).current_dir(repo.path()).args([
         "steer",
@@ -1717,7 +1721,7 @@ fn a_task_conversation_whose_agent_is_not_installed_says_why_it_did_not_start() 
     succeed(
         claude_command(home.path())
             .current_dir(repo.path())
-            .args(["work", "open", id]),
+            .args(["work", "attend", id]),
     );
     succeed(claude_command(home.path()).current_dir(repo.path()).args([
         "steer",

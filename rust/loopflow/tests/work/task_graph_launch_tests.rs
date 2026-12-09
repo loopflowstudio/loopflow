@@ -2843,7 +2843,7 @@ fn pause_stops_the_worker_and_keeps_its_task_conversation_open() {
     support::register_sibling_task(&task.registered, "INF-124", "neighbor", &sibling);
     task.publish(false);
     task.ok(&["task", "claim", "INF-123"]);
-    task.ok(&["work", "open", "INF-123"]);
+    task.ok(&["work", "attend", "INF-123"]);
     let home = task.home.path();
     let pipe = home.join("build-input");
     assert!(Command::new("mkfifo")

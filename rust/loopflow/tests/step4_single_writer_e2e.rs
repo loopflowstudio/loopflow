@@ -1398,7 +1398,7 @@ exec {lf} server connect
         one(&mut peer_connection, machine_state())["works"][0]["attended"],
         true
     );
-    laptop_cli(&["work", "close", work]);
+    laptop_cli(&["work", "unattend", work]);
     assert_eq!(
         one(&mut peer_connection, machine_state())["works"][0]["attended"],
         false

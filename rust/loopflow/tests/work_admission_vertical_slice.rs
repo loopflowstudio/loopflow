@@ -180,7 +180,7 @@ fn work_show_matches_work_get_without_local_history() {
 }
 
 #[test]
-fn work_open_close_and_spend_use_the_saved_machine_facts() {
+fn work_attend_unattend_and_spend_use_the_saved_machine_facts() {
     let home = tempfile::tempdir().unwrap();
     let repo = TestRepo::new();
     let path = repo.path();
@@ -215,7 +215,7 @@ fn work_open_close_and_spend_use_the_saved_machine_facts() {
     assert_eq!(watched["body"], detail);
 
     let state = || json_cli(path, home, &["machine", "state", "--json"]);
-    let open = || json_cli(path, home, &["work", "open", "viewer", "--json"]);
+    let open = || json_cli(path, home, &["work", "attend", "viewer", "--json"]);
     let opened = open();
     assert_eq!(opened["attended"], true);
     assert_eq!(show()["execution"], opened);
@@ -227,7 +227,7 @@ fn work_open_close_and_spend_use_the_saved_machine_facts() {
         .iter()
         .any(|entry| entry["work_id"] == *id && entry["attended"] == true));
     assert_eq!(
-        json_cli(path, home, &["work", "ls", "--pinned", "--json"])[0]["task"]["id"],
+        json_cli(path, home, &["work", "ls", "--attended", "--json"])[0]["task"]["id"],
         *id,
     );
     let rendered = read(path, home, &["work", "show", "viewer"], None);
@@ -236,7 +236,7 @@ fn work_open_close_and_spend_use_the_saved_machine_facts() {
         rendered.contains("Watching here with nothing running."),
         "{rendered}"
     );
-    let closed = json_cli(path, home, &["work", "close", "viewer", "--json"]);
+    let closed = json_cli(path, home, &["work", "unattend", "viewer", "--json"]);
     assert_eq!(closed["attended"], false);
     assert_eq!(show().get("execution"), Some(&Value::Null));
     assert_eq!(closed["status"], "idle");

@@ -993,8 +993,8 @@ impl Commands {
                     | TaskCommand::Show { .. }
                     | TaskCommand::Pane { .. }
                     | TaskCommand::Spend { .. }
-                    | TaskCommand::Open { .. }
-                    | TaskCommand::Close { .. }
+                    | TaskCommand::Attend { .. }
+                    | TaskCommand::Unattend { .. }
                     | TaskCommand::Checkout { .. }
                     | TaskCommand::Admit { .. }
                     | TaskCommand::Complete { .. }
@@ -1526,10 +1526,8 @@ impl TaskCommand {
             | Self::Abandon { .. }
             | Self::Delete { .. }
             | Self::Update { .. }
-            | Self::Open { .. }
-            | Self::Close { .. }
-            | Self::Pin { .. }
-            | Self::Unpin { .. }
+            | Self::Attend { .. }
+            | Self::Unattend { .. }
             | Self::Link { .. }
             | Self::Unlink { .. }
             | Self::Move { .. }
@@ -2591,9 +2589,9 @@ pub struct TaskListArgs {
     /// List named areas
     #[arg(long)]
     pub named: bool,
-    /// List Work pinned on this Machine
+    /// List Work attended on this Machine
     #[arg(long)]
-    pub pinned: bool,
+    pub attended: bool,
     /// Limit to a Work subtree
     #[arg(long, aliases = ["task", "wave"])]
     pub work: Option<String>,
@@ -2673,12 +2671,12 @@ pub enum TaskCommand {
         issue: String,
     },
     /// Address this Work's checkpoints to the person on this Machine
-    Open {
+    Attend {
         #[arg(value_name = "WORK")]
         issue: String,
     },
     /// Stop addressing this Work's checkpoints directly to the person
-    Close {
+    Unattend {
         #[arg(value_name = "WORK")]
         issue: String,
     },
@@ -2945,16 +2943,6 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         #[arg(long, value_name = "WORK")]
         parent: Option<String>,
     },
-    /// Pin Work to this Machine's sidebar
-    Pin {
-        #[arg(value_name = "WORK")]
-        issue: String,
-    },
-    /// Remove a Work pin on this Machine
-    Unpin {
-        #[arg(value_name = "WORK")]
-        issue: String,
-    },
     /// Show tracker links on Work and its ancestors
     Links {
         #[arg(value_name = "WORK")]
@@ -3048,10 +3036,8 @@ impl TaskCommand {
             Self::Admit { issue, .. }
             | Self::Pane { issue, .. }
             | Self::Spend { issue, .. }
-            | Self::Open { issue, .. }
-            | Self::Close { issue, .. }
-            | Self::Pin { issue }
-            | Self::Unpin { issue }
+            | Self::Attend { issue, .. }
+            | Self::Unattend { issue, .. }
             | Self::Links { issue, .. }
             | Self::Link { issue, .. }
             | Self::Unlink { issue, .. }
@@ -3098,10 +3084,8 @@ impl TaskCommand {
             Self::Admit { issue, .. }
             | Self::Pane { issue, .. }
             | Self::Spend { issue, .. }
-            | Self::Open { issue, .. }
-            | Self::Close { issue, .. }
-            | Self::Pin { issue }
-            | Self::Unpin { issue }
+            | Self::Attend { issue, .. }
+            | Self::Unattend { issue, .. }
             | Self::Links { issue, .. }
             | Self::Link { issue, .. }
             | Self::Unlink { issue, .. }

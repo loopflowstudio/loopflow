@@ -1378,7 +1378,7 @@ fn an_unviewed_antigravity_task_conversation_takes_its_steer_in_the_same_termina
     success(
         &fixture
             .command()
-            .args(["work", "open", task.task.id.as_str()])
+            .args(["work", "attend", task.task.id.as_str()])
             .output()
             .unwrap(),
     );

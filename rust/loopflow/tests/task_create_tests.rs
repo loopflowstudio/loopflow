@@ -1317,7 +1317,7 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
         "--description",
         "A saved brief",
     ]);
-    run(&["work", "pin", "work-tree"]);
+    run(&["work", "attend", "work-tree"]);
     let detail = json(&["work", "pane", "work-tree", "--json"]);
     assert_eq!(detail["task"]["description"], "A saved brief");
     assert_eq!(detail["row"]["task"]["area_id"], sync["task"]["id"]);
@@ -1339,7 +1339,7 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     assert!(inventory
         .iter()
         .any(|row| { row["task"]["id"] == parent_id && row["section"] == "working" }));
-    run(&["work", "unpin", "work-tree"]);
+    run(&["work", "unattend", "work-tree"]);
     let inherited = json(&["memory", "list", "--work", child_id, "--json"]);
     assert_eq!(inherited["selected"], child_id);
     let entry = &inherited["entries"][0];
@@ -1445,12 +1445,12 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
         json(&["work", "status", child_id, "--json"])["parent"]["id"],
         parent_id
     );
-    run(&["work", "pin", "platform/sync"]);
+    run(&["work", "attend", "platform/sync"]);
     let pinned = json(&[
         "work",
         "list",
         "--named",
-        "--pinned",
+        "--attended",
         "--state",
         "unstarted",
         "--json",
@@ -1458,9 +1458,9 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     assert_eq!(pinned[0]["task"]["short_name"], "sync");
     assert_eq!(pinned[0]["section"], "area");
     assert_eq!(pinned.as_array().unwrap().len(), 1);
-    run(&["work", "unpin", "platform/sync"]);
+    run(&["work", "unattend", "platform/sync"]);
     assert_eq!(
-        json(&["work", "list", "--pinned", "--json"]),
+        json(&["work", "list", "--attended", "--json"]),
         serde_json::json!([])
     );
     assert!(!fixture.run(&["work", "list", "--tree"]).status.success());

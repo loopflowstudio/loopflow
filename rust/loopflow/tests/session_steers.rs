@@ -1122,7 +1122,7 @@ fn work_steers_open_only_watched_manual_conversations() {
                  INSERT INTO work_local(work_id,open_at) VALUES('{parent}',1);"
             )).unwrap();
         } else if matches!(mode, "auto" | "watched manual") {
-            run(&["work", "open", "INF-123"]);
+            run(&["work", "attend", "INF-123"]);
         }
         if mode == "auto" {
             // The CLI also starts a Run; isolate the auto mark before any admission.
@@ -1233,13 +1233,13 @@ fn close_and_auto_on_retire_idle_task_conversations_without_completing_them() {
             .unwrap();
         };
 
-        ok(&["work", "open", "INF-123"]);
+        ok(&["work", "attend", "INF-123"]);
         ok(&["steer", &session, "FIRST_MESSAGE"]);
         assert!(support::first_inputs(home, 1).contains("FIRST_MESSAGE"));
         let first = state().0;
         yield_turn();
         if mode == "close" {
-            ok(&["work", "close", "INF-123"]);
+            ok(&["work", "unattend", "INF-123"]);
         } else {
             let run = task.run(&[
                 "-b",

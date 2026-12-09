@@ -455,27 +455,35 @@ fn print_tree(rows: &[work::InventoryRow]) {
 
 /// Print a Work subtree's recorded spend, one line per Machine.
 pub fn print_spend(directory: &Path, address: &str) -> Result<()> {
-    let spend = read_saved(directory, address, work::spend)?;
-    if spend.machines.is_empty() {
-        println!("No recorded spend.");
-    }
-    for value in spend.machines {
-        let cost = value
-            .usage
-            .cost_usd
-            .map_or_else(|| "unpriced".to_owned(), |cost| format!("${cost:.2}"));
-        let tokens = |count: Option<u64>| {
-            count.map_or_else(|| "unknown".to_owned(), |count| count.to_string())
-        };
-        println!(
-            "{} · {:?} · {cost} · {} in / {} out",
-            value.machine_id,
-            value.completeness,
-            tokens(value.usage.input_tokens),
-            tokens(value.usage.output_tokens)
-        );
+    for line in spend_lines(&read_saved(directory, address, work::spend)?) {
+        println!("{line}");
     }
     Ok(())
+}
+
+fn spend_lines(spend: &loopflow_model::contract::WorkSpend) -> Vec<String> {
+    if spend.machines.is_empty() {
+        return vec!["No recorded spend.".to_owned()];
+    }
+    let tokens =
+        |count: Option<u64>| count.map_or_else(|| "unknown".to_owned(), |count| count.to_string());
+    spend
+        .machines
+        .iter()
+        .map(|value| {
+            let cost = value
+                .usage
+                .cost_usd
+                .map_or_else(|| "unpriced".to_owned(), |cost| format!("${cost:.2}"));
+            format!(
+                "{} · {:?} · {cost} · {} in / {} out",
+                value.machine_id,
+                value.completeness,
+                tokens(value.usage.input_tokens),
+                tokens(value.usage.output_tokens)
+            )
+        })
+        .collect()
 }
 
 pub fn lookup(directory: &Path, address: &str) -> Result<Option<WorkRow>> {
@@ -725,4 +733,35 @@ pub(crate) fn print(work: &WorkRow, json: bool, io: &mut CommandIo<'_>) -> Resul
         writeln!(io.output, "{} · {}", work.identifier, work.title)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod spend_tests {
+    use super::spend_lines;
+
+    fn spend(machines: serde_json::Value) -> loopflow_model::contract::WorkSpend {
+        serde_json::from_value(serde_json::json!({ "machines": machines })).expect("spend")
+    }
+
+    #[test]
+    fn spend_prints_one_line_per_machine_and_names_what_is_unknown() {
+        let lines = spend_lines(&spend(serde_json::json!([
+            {"machine_id": "mini", "completeness": "complete", "synced_at": null,
+             "usage": {"input_tokens": 120, "cached_input_tokens": null, "output_tokens": 30, "cost_usd": 1.5}},
+            {"machine_id": "air", "completeness": "partial", "synced_at": null,
+             "usage": {"input_tokens": null, "cached_input_tokens": null, "output_tokens": null, "cost_usd": null}},
+        ])));
+        assert_eq!(lines.len(), 2);
+        assert!(lines[0].contains("Complete") && lines[0].contains("$1.50"));
+        assert!(lines[0].contains("120 in / 30 out"));
+        assert!(lines[1].contains("unpriced") && lines[1].contains("unknown in / unknown out"));
+    }
+
+    #[test]
+    fn no_machines_says_so() {
+        assert_eq!(
+            spend_lines(&spend(serde_json::json!([]))),
+            ["No recorded spend."]
+        );
+    }
 }

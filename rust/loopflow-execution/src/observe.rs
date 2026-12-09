@@ -89,6 +89,8 @@ enum Fact {
     Process(u32),
     Deadline(i64),
     Clock,
+    /// Free bytes on the volume holding a path, known only while below the limit.
+    VolumeLowFree(PathBuf, u64),
     /// A conversation's current turn from its transcript's end.
     Turn(HarnessKind, Source),
     TranscriptTail(HarnessKind, Source),
@@ -127,6 +129,7 @@ enum Answer {
     Stamp(StatStamp),
     Bool(bool),
     Time(i64),
+    Low(Result<Option<u64>, Failure>),
     Process(Result<Option<OsProcess>, Failure>),
     Turn(Option<loopflow_harness::transcript::live::CurrentTurn>),
     TranscriptTail(Arc<TranscriptTail>),
@@ -150,6 +153,7 @@ impl PartialEq for Answer {
             (Self::Stamp(a), Self::Stamp(b)) => a == b,
             (Self::Bool(a), Self::Bool(b)) => a == b,
             (Self::Time(a), Self::Time(b)) => a == b,
+            (Self::Low(a), Self::Low(b)) => a == b,
             (Self::Process(a), Self::Process(b)) => a == b,
             (Self::Turn(a), Self::Turn(b)) => a == b,
             (Self::TranscriptTail(a), Self::TranscriptTail(b)) => a == b,
@@ -238,7 +242,7 @@ impl Fact {
     fn interval(&self) -> Duration {
         Duration::from_secs(match self {
             Self::Git(..) | Self::CheckoutFiles(..) => 3,
-            Self::Github(..) | Self::Clock => 60,
+            Self::Github(..) | Self::Clock | Self::VolumeLowFree(..) => 60,
             // Transcript watches say when to look sooner; these bound a missed event.
             Self::Turn(..) => TURN_RECONCILE.as_secs(),
             Self::TranscriptTail(_, Source::OpenCode { .. }) => 5,
@@ -293,6 +297,12 @@ impl Fact {
             Self::FileStamp(path) => Answer::Stamp(stat_stamp(path, false)),
             Self::Process(pid) => Answer::Process(retained(OsProcess::observe(*pid))),
             Self::Clock => Answer::Time(time::OffsetDateTime::now_utc().unix_timestamp()),
+            Self::VolumeLowFree(path, limit) => {
+                Answer::Low(retained(crate::disk::free_bytes(path).map(|free| {
+                    // Coarse so a draining disk does not wake readers on every write.
+                    (free < *limit).then(|| free / LOW_FREE_STEP * LOW_FREE_STEP)
+                })))
+            }
             Self::Deadline(at) => {
                 Answer::Bool(time::OffsetDateTime::now_utc().unix_timestamp() >= *at)
             }
@@ -316,6 +326,9 @@ impl Fact {
         }
     }
 }
+
+/// Free space below its limit is reported in steps of this many bytes.
+const LOW_FREE_STEP: u64 = 100_000_000;
 
 /// How often a watched transcript is read again with no event.
 pub(crate) const TURN_RECONCILE: Duration = Duration::from_secs(30);
@@ -547,6 +560,12 @@ pub enum Derived {
     /// The remote a repository's plan travels by, which changes only with
     /// its Git config.
     GitRemote { repo: PathBuf },
+    /// What this Machine's disk has to say, from the free space under
+    /// `lf_home` and the disk cleaner's plist and receipt under `home`.
+    DiskNotice {
+        lf_home: PathBuf,
+        home: Option<PathBuf>,
+    },
 }
 
 /// The entries and revisions read by one invocation, including bounded workers.
@@ -1565,6 +1584,16 @@ pub fn now() -> time::OffsetDateTime {
         unreachable!("clock returns time")
     };
     time::OffsetDateTime::from_unix_timestamp(at).expect("observed system timestamp")
+}
+
+/// Free bytes on the volume holding `path`, or `None` while at least `limit`.
+/// Below the limit the figure is rounded down to 100 MB, so a healthy volume
+/// never changes the answer.
+pub(crate) fn volume_low_free(path: &Path, limit: u64) -> io::Result<Option<u64>> {
+    let Answer::Low(answer) = read(Fact::VolumeLowFree(absolute(path), limit)) else {
+        unreachable!("volume returns low free space")
+    };
+    restored(answer)
 }
 
 /// Register the next change of a time-dependent result without ticking the read.

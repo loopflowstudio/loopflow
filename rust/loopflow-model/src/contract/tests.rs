@@ -288,3 +288,21 @@ fn session_transcript_round_trips_and_requires_exact_fields() {
         assert!(serde_json::from_value::<TranscriptContent>(content).is_err());
     }
 }
+
+#[test]
+fn disk_notice_says_warning_or_unknown_and_nothing_else() {
+    let wire = fixture("machine_state");
+    let state: MachineState = serde_json::from_value(wire.clone()).unwrap();
+    assert_eq!(state.disk.unwrap().condition, DiskCondition::Warning);
+
+    let mut healthy = wire.clone();
+    healthy["disk"] = Value::Null;
+    assert!(serde_json::from_value::<MachineState>(healthy)
+        .unwrap()
+        .disk
+        .is_none());
+
+    let mut healthy_word = wire;
+    healthy_word["disk"]["condition"] = json!("healthy");
+    assert!(serde_json::from_value::<MachineState>(healthy_word).is_err());
+}

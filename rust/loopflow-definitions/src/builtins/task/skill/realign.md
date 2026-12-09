@@ -11,7 +11,7 @@ Update `.lf/scratch/plan.md` with what the work has taught and what still needs 
 2. **Anchor on the intended outcome.** Recover the outcome and deliberate constraints from the brief, conversation, and code. Correct wrong assumptions, delete obsolete steps, and keep promised behavior that is still missing.
 3. **Triage every finding:**
    - **Next pass (`## Review targets`):** only findings that block the outcome, contradict recorded direction, or prove the model wrong in the area touched. Write each target as a concrete, checkable behavior; replace targets once met.
-   - **`## Deferred findings`:** everything else (hardening for unlikely cases, nicer shapes, separate outcomes) with what each would take — `ship-review` presents these. Park unrelated ideas in `.lf/scratch/questions.md`.
+   - **`## Deferred findings`:** everything else (hardening for unlikely cases, nicer shapes, separate outcomes) with what each would take — `ship-review` settles these. Park unrelated ideas in `.lf/scratch/questions.md`.
    - **Docs mismatches:** note clear user-docs fixes in the plan; never downgrade a newer architecture doc to match a legacy name.
    - **Reversible choices (headless):** pick the recommended option and record the alternative passed over for `ship-review`. Never silently override a deliberate constraint.
 4. **Plan remaining passes.** Group remaining work into end-to-end passes (aim for ≤ 5 total across the Task), naming what the next pass delivers.

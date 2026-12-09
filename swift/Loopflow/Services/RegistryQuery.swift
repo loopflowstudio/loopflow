@@ -468,7 +468,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
             if id == nil && task == nil && wave == nil { argv.append("--repository") }
             return argv + ["--prepare", "--json"]
         case .sessionNew(_, let requestID, let id, _, let agent):
-            return argument("--agent", agent) + ["session", "new", id, "--request-id", requestID, "--prepare", "--json"]
+            return argument("--agent", agent) + ["session", "restart", id, "--request-id", requestID, "--prepare", "--json"]
         case .sessionSteer, .waveRename, .waveRemove, .waveMachine, .waveCreate, .waveSync: return nil
         case .graphCustomize(_, let name): return ["graph", "customize", name, "--json"]
         case .desktopPortfolioSet(let change): return ["desktop", "portfolio"] + change + ["--json"]

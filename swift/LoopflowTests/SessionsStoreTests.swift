@@ -142,7 +142,7 @@ struct SessionsStoreTests {
     func resetRestartsSameSession() async throws {
         let submitted = OSAllocatedUnfairLock<String?>(initialState: nil)
         let store = SessionsStore(repoPath: "/tmp/repo", query: RegistryQuery { args, _ in
-            guard args.count == 7, Array(args.prefix(4)) == ["session", "new", "main", "--request-id"],
+            guard args.count == 7, Array(args.prefix(4)) == ["session", "restart", "main", "--request-id"],
                   Array(args.suffix(2)) == ["--prepare", "--json"] else {
                 throw RegistryQueryError("unexpected argv: \(args)")
             }

@@ -538,7 +538,7 @@ writes! {
     } => loopflow_execution::ops::session::SessionRecord;
     { .. } => self.prepare_session(remote)?,
 
-    /// `lf [--agent <agent>] session new <id> --prepare --json`: the
+    /// `lf [--agent <agent>] session restart <id> --prepare --json`: the
     /// conversation on a fresh provider thread, not yet started.
     #[serde(rename = "session.new")]
     SessionNew {
@@ -1394,7 +1394,7 @@ impl Write {
                 }
                 words.extend([
                     "session",
-                    "new",
+                    "restart",
                     id,
                     "--prepare",
                     "--json",

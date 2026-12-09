@@ -284,7 +284,7 @@ struct RegistryQueryTests {
         let restart = ServedWrite.sessionNew(directory: "/r", requestID: "fixture-thread", id: "session_1", task: "FIX-1", agent: "codex")
         #expect(try object(restart) == object(
             #"{"kind":"session.new","directory":"/r","request_id":"fixture-thread","id":"session_1","task":"FIX-1","agent":"codex"}"#))
-        #expect(restart.argv == ["--agent", "codex", "session", "new", "session_1", "--request-id", "fixture-thread", "--prepare", "--json"])
+        #expect(restart.argv == ["--agent", "codex", "session", "restart", "session_1", "--request-id", "fixture-thread", "--prepare", "--json"])
     }
 
     @Test("Paired task and dashboard actions keep distinct wire kinds")

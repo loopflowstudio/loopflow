@@ -1727,7 +1727,7 @@ printf '%s\n' "$answer" >> "$HOME/answers"
     };
     let mut observer = attach();
     let next = fixture
-        .command(&["session", "new", &session, "--prepare", "--json"])
+        .command(&["session", "restart", &session, "--prepare", "--json"])
         .env("PATH", &path)
         .env("CLAUDE_CONFIG_DIR", fixture.home.path().join("claude"))
         .output()

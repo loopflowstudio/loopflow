@@ -1987,7 +1987,7 @@ pub enum GraphCommand {
     External(Vec<String>),
 }
 
-/// Shared selection and preparation options for `resume` and `session new`.
+/// Shared selection and preparation options for `resume` and `session restart`.
 #[derive(Args, Debug)]
 pub struct SessionConnectionArgs {
     /// Open the repository's own Session even in a Work checkout
@@ -2189,7 +2189,8 @@ pub enum SessionCommand {
     /// Restart this scope's conversation on a fresh provider thread, seeded with
     /// what the last thread knew; `-a` switches harness
     #[command(
-        after_help = "The conversation keeps its name, Work and history; the old thread stays in `lf session history`.\n  lf session new -a claude      continue this scope's conversation on Claude"
+        name = "restart",
+        after_help = "The conversation keeps its name, Work and history; the old thread stays in `lf session history`.\n  lf session restart -a claude      continue this scope's conversation on Claude"
     )]
     New {
         /// Retry a submitted new thread with the same identity and content

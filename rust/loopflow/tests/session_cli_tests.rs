@@ -77,7 +77,7 @@ fn session_cli_uses_one_truthful_resolution_contract() {
             "{help}"
         );
     }
-    assert!(help.contains("new"));
+    assert!(help.contains("restart"));
     assert!(!help.contains("connect"));
     assert!(!help.contains("accept"));
     assert!(!help.contains("decline"));
@@ -2068,7 +2068,7 @@ fn prepared(home: &std::path::Path, args: &[&str]) -> serde_json::Value {
 fn session_new_restarts_the_same_conversation_on_a_seeded_thread() {
     let home = tempfile::tempdir().unwrap();
     let (id, input) = claude_conversation_with_transcript(home.path());
-    let record = prepared(home.path(), &["session", "new", &id, "--prepare", "--json"]);
+    let record = prepared(home.path(), &["session", "restart", &id, "--prepare", "--json"]);
     assert_eq!(record["id"], id.as_str());
     let argv = record["open_argv"].as_array().unwrap();
     assert_eq!(argv[argv.len() - 3..], ["session", "resume", id.as_str()]);

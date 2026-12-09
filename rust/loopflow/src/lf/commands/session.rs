@@ -1208,7 +1208,7 @@ pub(crate) fn prepared(cli: &crate::lf::Cli, directory: &Path) -> anyhow::Result
     })
 }
 
-/// `lf session new`: the scope's conversation continues on a fresh provider
+/// `lf session restart`: the scope's conversation continues on a fresh provider
 /// thread, seeded with what the last thread knew.
 async fn new_thread(
     cli: &crate::lf::Cli,
@@ -1236,7 +1236,7 @@ async fn new_thread(
     }
 }
 
-/// The conversation `lf session new` run from `directory` selects, on a fresh
+/// The conversation `lf session restart` run from `directory` selects, on a fresh
 /// provider thread started unless `launch` is false.
 async fn restarted(
     store: &Arc<Store>,

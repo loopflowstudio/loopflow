@@ -25482,7 +25482,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf [--agent <agent>] session new <id> --prepare --json`: the\nconversation on a fresh provider thread, not yet started.",
+          "description": "`lf [--agent <agent>] session restart <id> --prepare --json`: the\nconversation on a fresh provider thread, not yet started.",
           "properties": {
             "agent": {
               "type": [

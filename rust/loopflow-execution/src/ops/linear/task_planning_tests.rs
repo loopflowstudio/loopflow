@@ -14,7 +14,7 @@ use crate::engine::{Error, ErrorCode};
 use crate::ops::planning_sync::{refresh_wave, WaveInventory};
 use crate::ops::NullProgress;
 use crate::ops::{run, task, wave_lifecycle};
-use loopflow_model::contract::{RunAdmitRequest, RunState};
+use loopflow_model::contract::{FlowSelector, RunAdmitRequest, RunState};
 use loopflow_model::durable::WorkStatus;
 use loopflow_storage::work::task::{
     LinearWritebackState, Observation, PrPhase, Task, TaskPr, TaskPrId,
@@ -31,8 +31,9 @@ fn unknown_work_admission(repo: &Path, provider: &mut PlanningState) -> RunAdmit
         directory: repo.to_owned(),
         request_id: "import-run".into(),
         work: "FIX-2".into(),
-        graph: Some("proof".into()),
-        flow: None,
+        flow: Some(FlowSelector::Named {
+            name: "proof".into(),
+        }),
         from: None,
         agent: None,
         approve: false,
@@ -1498,6 +1499,11 @@ fn owned_tracker_checks_deliver_a_late_comment_to_worker_and_primary_once() {
                 [task.id.as_str()],
             )
             .unwrap();
+            conn.execute(
+                "INSERT INTO work_local(work_id,open_at) VALUES(?1,unixepoch())",
+                [task.id.as_str()],
+            )
+            .unwrap();
             db.read_steer_wakes().unwrap();
             let marker = loopflow_storage::steer_markers::task_marker(
                 fixture.directory.path(),
@@ -1781,6 +1787,11 @@ fn a_work_project_recovers_its_create_and_admits_a_direct_issue_without_a_projec
             let issue_work = sqlite.work_at(path, issue.id.as_str()).unwrap().unwrap();
             assert_eq!(issue_work.parent_id.as_ref(), Some(&id));
             assert!(issue.project_id.is_none());
+            assert!(sqlite
+                .work_links(&issue_work.id)
+                .unwrap()
+                .iter()
+                .any(|link| link.kind == "issue" && link.work_id == issue_work.id));
             crate::ops::tracker::unlink_work_project(&fixture.store, repo, &id, Linear)
                 .await
                 .unwrap();
@@ -1790,7 +1801,7 @@ fn a_work_project_recovers_its_create_and_admits_a_direct_issue_without_a_projec
                 .await
                 .unwrap();
             let links = sqlite.work_links(&issue_work.id).unwrap();
-            assert!(links
+            assert!(!links
                 .iter()
                 .any(|link| link.kind == "issue" && link.work_id == issue_work.id));
             assert!(links

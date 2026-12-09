@@ -7,6 +7,25 @@ import Testing
 /// the Mac app.
 @Suite("DTO Fixtures")
 struct DTOFixtureTests {
+    @Test func sessionImageSavedRoundTripsAndRequiresEveryField() throws {
+        try check(SessionImageSaved.self, [loadFixture("session_image_saved.json")], name: "image saved")
+    }
+
+    @Test func sessionLiveTailRoundTripsAndMatchesCanonicalTurn() throws {
+        let wire = try loadFixture("session_live_tail.json")
+        try check(SessionLiveTail.self, try ["active", "waiting", "inactive"].map { try #require(wire[$0]) },
+                  name: "live tail")
+        let fixture = try loadFixture("session_transcript.json")
+        let pages = try #require(fixture["pages"] as? [Any])
+        let raw = try JSONSerialization.data(withJSONObject: pages[1])
+        let page = try JSONDecoder().decode(SessionTranscriptPage.self, from: raw)
+        let turn = try #require(page.conversation?.readTurns.first)
+        let active = try JSONSerialization.data(withJSONObject: #require(wire["active"]))
+        let tail = try JSONDecoder().decode(SessionLiveTail.self, from: active)
+        #expect(turn.state == .running)
+        #expect(turn.liveTailAnchor == tail.transcriptAnchor)
+    }
+
     @Test func sessionContinuityRoundTripsAndRequiresNullableKeys() throws {
         let held = try loadFixture("session_continuity.json")
         let empty: [String: Any] = ["session_id": try #require(held["session_id"]), "draft": NSNull(),
@@ -220,6 +239,8 @@ struct DTOFixtureTests {
         #expect(links[0].route.host == nil)
         #expect(links[1].target.kind == .wave)
         #expect(links[1].route.host == .terminal)
+        #expect(links[1].target.path == "src/example.rs")
+        #expect(links[1].target.line == 42)
         #expect(try JSONDecoder().decode([WorkLink].self, from: JSONEncoder().encode(links)) == links)
         var wire = try #require(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
         wire[0].removeValue(forKey: "fallback_argv")
@@ -228,6 +249,15 @@ struct DTOFixtureTests {
         }
         #expect(throws: DecodingError.self) {
             try JSONDecoder().decode(WorkLink.Route.self, from: Data(#"{"reason":"missing host"}"#.utf8))
+        }
+        for key in ["path", "line"] {
+            var incomplete = try #require(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+            var target = try #require(incomplete[0]["target"] as? [String: Any])
+            target.removeValue(forKey: key)
+            incomplete[0]["target"] = target
+            #expect(throws: DecodingError.self) {
+                try JSONDecoder().decode([WorkLink].self, from: JSONSerialization.data(withJSONObject: incomplete))
+            }
         }
     }
 

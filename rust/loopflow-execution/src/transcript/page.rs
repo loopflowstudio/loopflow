@@ -10,9 +10,10 @@ use loopflow_harness::transcript::{
 };
 use loopflow_harness::HarnessKind;
 use loopflow_model::contract::{
-    SessionTranscriptPage, TranscriptContent, TranscriptConversation, TranscriptItemChunk,
-    TranscriptItemContent, TranscriptRetention, TranscriptRetentionPolicy, TranscriptSession,
-    TranscriptTurnFact, TranscriptTurnState, TranscriptWindow,
+    ProviderTimestamp, SessionTranscriptPage, TranscriptContent, TranscriptConversation,
+    TranscriptItemChunk, TranscriptItemContent, TranscriptRetention, TranscriptRetentionPolicy,
+    TranscriptSession, TranscriptTurn, TranscriptTurnFact, TranscriptTurnProvenance,
+    TranscriptTurnState, TranscriptWindow, UnixSeconds,
 };
 use loopflow_model::id::AgentSessionId;
 use loopflow_storage::session::LfSession;
@@ -21,6 +22,36 @@ use loopflow_storage::sqlite::{CurrentConversation, SqliteStore};
 use super::{locate, session::gone, Gap, Located, ThreadFacts, TurnFacts};
 use crate::engine::{Error, ErrorCode};
 use crate::observe::{self, TranscriptProblem};
+use crate::ops::session::{
+    recorded_end, session_not_found,
+    switch::{model_switch_capability, project_pending_agent},
+};
+use crate::store::session_projection::session_summary;
+
+/// The live preview uses the same bounded provider tail and recorded end as
+/// the canonical page. It needs neither older threads nor the encoded page.
+pub fn session_running_turn(store: &SqliteStore, id: &str) -> Result<Option<TranscriptTurn>> {
+    let session = Session::read(store, id)?;
+    let Some(active) = &session.active else {
+        return Ok(None);
+    };
+    if !session.record.interactive
+        || crate::ops::session::ended_at(store, &session.record)?.is_some()
+    {
+        return Ok(None);
+    }
+    let conversation = session.conversation(Some(&active.provider), &active.thread)?;
+    let Page::Provider { mut page, epoch } = conversation.read(Cursor::Tail)? else {
+        return Ok(None);
+    };
+    let Some(mut turn) = page.turns.pop() else {
+        return Ok(None);
+    };
+    session.apply_recorded_end(&conversation, &mut turn, page.window.trailing_partial)?;
+    let generation = conversation.source_gen(&page.window.source_gen, epoch);
+    conversation.canonicalize_turn(&mut turn, &generation, epoch);
+    Ok((turn.state == TranscriptTurnState::Running).then_some(turn))
+}
 
 pub fn session_transcript_page(
     store: &SqliteStore,
@@ -122,13 +153,24 @@ impl<'a> Session<'a> {
     }
 
     fn page(&self, conversation: Option<TranscriptConversation>) -> Result<SessionTranscriptPage> {
+        let mut summary = session_summary(
+            self.store,
+            &self.record.id,
+            loopflow_storage::rows::now_unix(),
+        )?
+        .ok_or_else(|| session_not_found(&self.record.id))?;
+        let model_switch = model_switch_capability(self.store, &summary, self.active.is_some());
+        project_pending_agent(self.store, &mut summary)?;
         Ok(SessionTranscriptPage {
             session_id: self.record.id.clone(),
             session: TranscriptSession {
                 interactive: self.record.interactive,
                 title: label(&self.record.title),
                 skill: self.record.skill.as_deref().map(label),
-                ended_at: crate::ops::session::ended_at(self.store, &self.record)?,
+                ended_at: recorded_end(&summary).map(UnixSeconds),
+                harness: summary.provider.as_deref().map(label),
+                model: summary.model.as_deref().map(label),
+                model_switch,
             },
             conversation,
         })
@@ -218,51 +260,26 @@ impl<'a> Session<'a> {
                     mut window,
                     mut turns,
                 } = page;
-                let retention = conversation.retention(window.last_written_at);
-                window.source_gen = format!(
-                    "gen_{:016x}",
-                    digest((conversation.key, &window.source_gen, epoch))
-                );
-                conversation.wrap(&mut window.older, epoch);
-                window.older = window.older.or(previous);
-                for turn in &mut turns {
-                    if let Some(key) = &mut turn.key {
-                        key.source_gen.clone_from(&window.source_gen);
-                    }
-                    for item in &mut turn.items {
-                        item.key.source_gen.clone_from(&window.source_gen);
-                        match &mut item.content {
-                            TranscriptItemContent::Request { body, .. }
-                            | TranscriptItemContent::Message { body, .. }
-                            | TranscriptItemContent::Thought { body } => {
-                                conversation.wrap(&mut body.more, epoch);
+                if !self.record.interactive && window.older.is_none() && previous.is_none() {
+                    if let Some(turn) = turns.first_mut().filter(|turn| turn.key.is_some()) {
+                        match self.retry_provenance() {
+                            Ok(Some(provenance)) => turn.provenance = Some(provenance),
+                            Ok(None) => {}
+                            Err(error) => {
+                                tracing::warn!(%error, session=%self.record.id, "could not read turn retry provenance")
                             }
-                            TranscriptItemContent::Tool { input, output, .. } => {
-                                for body in input.iter_mut().chain(output.iter_mut()) {
-                                    conversation.wrap(&mut body.more, epoch);
-                                }
-                            }
-                            _ => {}
                         }
                     }
                 }
-                // A recorded end can beat the provider's last JSONL write.
-                if let Some(turn) = turns.last_mut().filter(|_| !window.trailing_partial) {
-                    if let (TranscriptTurnState::Running, Some(id)) = (turn.state, &turn.id) {
-                        if let Some((at, status)) = self.store.recorded_turn_end(
-                            self.record.id.as_str(),
-                            &conversation.thread,
-                            id,
-                        )? {
-                            turn.state =
-                                if status.is_some_and(|status| status.contains("interrupt")) {
-                                    TranscriptTurnState::Interrupted
-                                } else {
-                                    TranscriptTurnState::Ended
-                                };
-                            turn.ended_at = rfc3339(at);
-                        }
-                    }
+                let retention = conversation.retention(window.last_written_at.map(|at| at.0));
+                window.source_gen = conversation.source_gen(&window.source_gen, epoch);
+                conversation.wrap(&mut window.older, epoch);
+                window.older = window.older.or(previous);
+                for turn in &mut turns {
+                    conversation.canonicalize_turn(turn, &window.source_gen, epoch);
+                }
+                if let Some(turn) = turns.last_mut() {
+                    self.apply_recorded_end(conversation, turn, window.trailing_partial)?;
                 }
                 assemble(retention, window, TranscriptContent::Read { turns })?
             }
@@ -287,6 +304,7 @@ impl<'a> Session<'a> {
                         (Ok(Located::Gone(gap)), Some(harness)) => {
                             let expired_at = retention
                                 .expires_after
+                                .map(|at| at.0)
                                 .filter(|at| at.checked_add(1).is_some_and(observe::deadline));
                             gone(harness, gap, expired_at)
                         }
@@ -309,6 +327,65 @@ impl<'a> Session<'a> {
             }
         })
     }
+
+    fn apply_recorded_end(
+        &self,
+        conversation: &Conversation,
+        turn: &mut TranscriptTurn,
+        trailing_partial: bool,
+    ) -> Result<()> {
+        // A recorded end can beat the provider's last JSONL write.
+        if let (false, TranscriptTurnState::Running, Some(id)) =
+            (trailing_partial, turn.state, &turn.id)
+        {
+            if let Some((at, status)) =
+                self.store
+                    .recorded_turn_end(self.record.id.as_str(), &conversation.thread, id)?
+            {
+                turn.state = if status.is_some_and(|status| status.contains("interrupt")) {
+                    TranscriptTurnState::Interrupted
+                } else {
+                    TranscriptTurnState::Ended
+                };
+                turn.ended_at = rfc3339(at).map(ProviderTimestamp);
+            }
+        }
+        Ok(())
+    }
+
+    fn retry_provenance(&self) -> Result<Option<TranscriptTurnProvenance>> {
+        let Some((run_id, step_id)) = self.store.session_run_step(&self.record.id)? else {
+            return Ok(None);
+        };
+        let Some(run) = self.store.run(&run_id)? else {
+            return Ok(None);
+        };
+        Ok(run.steps.windows(2).find_map(|pair| {
+            let [previous, current] = pair else {
+                return None;
+            };
+            if current.id != step_id
+                || current.node.is_none()
+                || current.node != previous.node
+                || previous.stop.is_some()
+                || !previous.ended
+            {
+                return None;
+            }
+            let reason = match previous.exit_code {
+                Some(0) => return None,
+                Some(code) => previous
+                    .error
+                    .clone()
+                    .unwrap_or_else(|| format!("Process exited with status {code}")),
+                None => previous.error.clone()?,
+            };
+            Some(TranscriptTurnProvenance::Retried {
+                step: label(self.record.skill.as_deref().unwrap_or("Step")),
+                reason: label(&reason),
+            })
+        }))
+    }
 }
 
 struct Conversation {
@@ -320,6 +397,30 @@ struct Conversation {
 }
 
 impl Conversation {
+    fn canonicalize_turn(&self, turn: &mut TranscriptTurn, generation: &str, epoch: u64) {
+        if let Some(key) = &mut turn.key {
+            generation.clone_into(&mut key.source_gen);
+        }
+        for item in &mut turn.items {
+            generation.clone_into(&mut item.key.source_gen);
+            match &mut item.content {
+                TranscriptItemContent::Request { body, .. }
+                | TranscriptItemContent::Message { body, .. }
+                | TranscriptItemContent::Thought { body } => self.wrap(&mut body.more, epoch),
+                TranscriptItemContent::Tool { input, output, .. } => {
+                    for body in input.iter_mut().chain(output.iter_mut()) {
+                        self.wrap(&mut body.more, epoch);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn source_gen(&self, generation: &str, epoch: u64) -> String {
+        format!("gen_{:016x}", digest((self.key, generation, epoch)))
+    }
+
     fn read(&self, cursor: Cursor<'_>) -> Result<Page> {
         if let Cursor::Provider { epoch, token } = cursor {
             let (harness, source) = self.cursor_source(epoch)?;
@@ -393,7 +494,7 @@ impl Conversation {
                     }
                 }
             },
-            expires_after,
+            expires_after: expires_after.map(UnixSeconds),
         }
     }
 
@@ -447,8 +548,8 @@ fn page_facts(
     for turn in turns[..end].iter().rev().take(PAGE_ITEMS) {
         let fact = TranscriptTurnFact {
             turn: label(&turn.turn),
-            started_at: turn.started_at,
-            settled_at: turn.settled_at,
+            started_at: turn.started_at.map(UnixSeconds),
+            settled_at: turn.settled_at.map(UnixSeconds),
             status: turn.status.as_deref().map(label),
         };
         let bytes = serde_json::to_vec(&fact)?.len() + 1;

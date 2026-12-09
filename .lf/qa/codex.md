@@ -13,9 +13,10 @@ The private store's `agent_sessions.provider_thread` and joined
 rows. Connect a WebSocket over that Unix socket with URI `ws://localhost`, send
 `initialize` with `clientInfo` and `capabilities.experimentalApi: true`, then
 `initialized`. Real Codex supports `thread/resume` with only `threadId` to read
-the tier, and `thread/settings/update` to change `serviceTier`. Reattach through
-`lf --setting codex.service_tier=default resume SESSION`; compare the thread,
-endpoint, provider PID and tier before and after. Stop and reap private children.
+the tier, and `thread/settings/update` to change `serviceTier`. In the disposable
+Loopflow home, save the tier with `lf config set --global codex.service_tier default`,
+then reattach with `lf session resume SESSION`. Compare the thread, endpoint,
+provider PID and tier before and after. Stop and reap private children.
 
 Unauthenticated Codex can create, fork and configure threads through this API,
 but its terminal stops at sign-in. Label these provider API checks; they do not

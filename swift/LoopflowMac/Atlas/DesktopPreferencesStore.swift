@@ -8,8 +8,31 @@ enum AtlasSelection: Codable, Hashable {
 }
 
 struct DesktopPreferences: Codable, Equatable {
-    var openWork: Set<WorkId> = []
-    var selection: AtlasSelection?
+    var visits: AtlasVisitLog
+    var sidebarCollapsed = false
+    var sidebarFilter = AtlasSidebarFilter()
+    var collapsedWork: Set<WorkId> = []
+
+    init(selection: AtlasSelection? = nil) {
+        visits = AtlasVisitLog(canvas: selection.map(AtlasCanvas.page) ?? .allWork)
+    }
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        let legacy = try decoder.container(keyedBy: LegacyKeys.self)
+        let selection = try legacy.decodeIfPresent(AtlasSelection.self, forKey: .selection)
+        visits = try fields.decodeIfPresent(AtlasVisitLog.self, forKey: .visits)
+            ?? AtlasVisitLog(canvas: selection.map(AtlasCanvas.page) ?? .allWork)
+        sidebarCollapsed = try fields.decodeIfPresent(Bool.self, forKey: .sidebarCollapsed) ?? false
+        sidebarFilter = try fields.decodeIfPresent(AtlasSidebarFilter.self, forKey: .sidebarFilter) ?? .init()
+        collapsedWork = try fields.decodeIfPresent(Set<WorkId>.self, forKey: .collapsedWork) ?? []
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case sidebarFilter, collapsedWork, visits, sidebarCollapsed
+    }
+
+    private enum LegacyKeys: String, CodingKey { case selection }
 }
 
 struct DesktopPreferencesStore {

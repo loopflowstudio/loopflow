@@ -6,12 +6,12 @@ use std::fs;
 use std::sync::{Mutex, OnceLock};
 
 use loopflow_definitions::builtins::{
-    builtin_graph_names, builtin_skill_description, builtin_skill_names, BUILTIN_GRAPH_CATEGORIES,
-    BUILTIN_SKILL_CATEGORIES,
+    builtin_graph_names, builtin_skill_description, builtin_skill_names, get_builtin_skill,
+    BUILTIN_GRAPH_CATEGORIES, BUILTIN_SKILL_CATEGORIES,
 };
-use loopflow_execution::definition::{resolve_definition, Target};
-use loopflow_execution::graph::load_graph;
-use loopflow_execution::graph::load_skill;
+use loopflow_definitions::text::split_frontmatter;
+use loopflow_execution::definition::{resolve_definition, DefinitionKind, Target};
+use loopflow_execution::graph::{compile_graph, load_graph, load_skill, ConcreteStep};
 use loopflow_execution::skills::catalog::SkillCatalog;
 use tempfile::TempDir;
 
@@ -297,6 +297,56 @@ fn every_builtin_graph_is_categorized_and_loadable() {
                 "category lists graph {name} but no matching builtin exists"
             );
         }
+    }
+}
+
+#[test]
+fn review_flows_compile_extended_maps_before_the_checkpoint() {
+    let _home = HomeGuard::new();
+    let repo = TempDir::new().expect("repo");
+    let skills = repo.path().join(".lf/skills");
+    fs::create_dir_all(&skills).unwrap();
+    let arch = ("arch-map", include_str!("../../../.lf/skills/arch-map.md"));
+    let surface = (
+        "surface-map",
+        include_str!("../../../.lf/skills/surface-map.md"),
+    );
+    for (name, extension) in [arch, surface] {
+        fs::write(skills.join(format!("{name}.md")), extension).unwrap();
+    }
+
+    for (flow, expected_maps) in [
+        ("arch-review", &[arch][..]),
+        ("surface-review", &[surface][..]),
+        ("tech-review", &[arch, surface][..]),
+    ] {
+        let graph = load_graph(flow, repo.path()).unwrap();
+        let steps = compile_graph(&graph, repo.path()).unwrap();
+        let [maps @ .., ConcreteStep::Breakpoint(_), ConcreteStep::Skill(review), ConcreteStep::Breakpoint(_)] =
+            steps.as_slice()
+        else {
+            panic!("{flow}: expected maps, checkpoint, review, checkpoint; got {steps:?}");
+        };
+        assert_eq!(maps.len(), expected_maps.len(), "{flow}");
+        for (step, &(name, extension)) in maps.iter().zip(expected_maps) {
+            let ConcreteStep::Skill(map) = step else {
+                panic!("{flow}: expected {name}, got {step:?}");
+            };
+            assert_eq!(map.skill.name, name);
+            let content = map.skill.content.as_deref().unwrap();
+            for source in [get_builtin_skill(name).unwrap(), extension] {
+                let (_, body) = split_frontmatter(source).unwrap();
+                assert!(content.contains(body.trim()), "{flow}: incomplete {name}");
+            }
+        }
+
+        assert_eq!(review.skill.name, flow);
+        let Target::Skill(standalone) =
+            resolve_definition(repo.path(), flow, Some(DefinitionKind::Skill)).unwrap()
+        else {
+            panic!("{flow}: explicit skill selection must run only the discussion stage");
+        };
+        assert_eq!(standalone.content, review.skill.content, "{flow}");
     }
 }
 

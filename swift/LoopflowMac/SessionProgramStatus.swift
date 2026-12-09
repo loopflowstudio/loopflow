@@ -123,27 +123,3 @@ extension TaskRow where Trailing == TaskRowSlotHint {
         }
     }
 }
-
-
-/// Existing provider and terminal metadata, with no process-name guessing.
-struct PaneProgramHeading: Equatable {
-    let name: String
-    let context: String
-    let detail: String
-
-    init(provider: String?, title: String, directory: String?, fallback: String) {
-        switch provider?.lowercased() {
-        case "codex": name = "Codex"
-        case "claude": name = "Claude"
-        case "pi": name = "Pi"
-        case "opencode": name = "OpenCode"
-        case "agy": name = "Antigravity"
-        case .some(let value) where !value.isEmpty: name = ProgramStatusReport.displaySafe(value)
-        default: name = fallback
-        }
-        let title = ProgramStatusReport.displaySafe(title)
-        let folder = directory.map { URL(fileURLWithPath: $0).lastPathComponent }
-        context = [title == name ? nil : title, folder].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-        detail = [title, directory].compactMap { $0 }.joined(separator: "\n")
-    }
-}

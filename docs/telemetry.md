@@ -41,23 +41,33 @@ and sends only its own rows through the hub (including turns drained from a
 rental before it returns). Raw repository paths are normalized to canonical
 repository IDs so local paths never leave the Machine.
 Turns without a usable start date are still local evidence, but cannot go in a
-daily bucket. A Work detail uses live local history when it can read it and
-shows synced spend from other Machines as cached.
+daily bucket. Each `~/.lf/history.db` carries a generation ID. If you remove
+the file while Loopflow is stopped, the recreated file starts a new generation.
+Buckets absent from that generation keep their previously synced spend. A Work
+detail combines live local history with any preserved prior-generation local
+rollups and shows synced spend from other Machines as cached. New turns in the
+same daily bucket replace that bucket's previous measurement. A date correction
+within one generation retracts the old bucket when it is empty.
 
 Every spend summary — subtree spend on Work detail (`WorkDetail.spend`),
-Skill × Agent breakdowns, top tasks, and average spend per task — keeps token
-totals and a completeness label beside `cost_usd`:
+Skill × Agent breakdowns (`UsageReport.skills`), top Work (`UsageReport.top_works`),
+and average spend per Work (`UsageReport.average_work_cost_usd`), as well as
+`Session.usage` and `TranscriptTurn.usage` (`cost_usd: null`) — uses the shared
+`TokenUsage` shape (`{ input_tokens, cached_input_tokens, output_tokens, cost_usd }`),
+where `input_tokens` counts all input tokens (uncached, cache reads, and cache
+writes) and `cached_input_tokens` is the cache-read share. Spend summaries keep
+a completeness label beside `usage`:
 
 | `completeness` | Meaning |
 |---|---|
 | `complete` | Every counted turn reported a provider cost |
 | `partial` | Some turns reported a cost and others (for example Codex or Antigravity) reported tokens without a cost |
-| `unavailable` | No counted turn reported a cost (`cost_usd` is `null`, never `$0.00`) |
+| `unavailable` | No counted turn reported a cost (`usage.cost_usd` is `null`, never `$0.00`) |
 
-Averages cover tasks with recorded turns in the selected period. Unpriced
-(`null`-cost) tasks do not contribute to the average, and the measured count
-is shown alongside the total. `lf work spend <selector> --json` reports
-subtree spend with `cost_usd: null` for Machines where no turn recorded a cost.
+Averages cover Work with recorded turns in the selected period. Unpriced
+(`null`-cost) Work does not contribute to the average, and `priced_work_count`
+is shown alongside `work_count`. `lf work spend <selector> --json` reports
+subtree spend with `usage.cost_usd: null` for Machines where no turn recorded a cost.
 
 When a rental disappears, its inputs and provider turns still appear under
 their original Work and date. An input counts the turns recorded for the
@@ -82,6 +92,19 @@ rows.
 `--context` breaks each step's input into instructions, memory, scratch, goal,
 steers, carried conversation, and tool output. Check or adjust your authoring
 targets with `lf context` ([Context budgets](config.md#context-budgets-and-assembly)).
+
+### Interactive TUI turns
+
+When you launch `claude`, `codex`, `agy`, `pi`, or `opencode` with `lf`, completed turns
+appear in `lf usage` and `lf usage --weekly` while the TUI is still open.
+Use `lf usage --work LOO-12` to see turns from Sessions launched for that Task.
+If you bind a Session later, turns started before the bind count toward the
+repository. Turns started at or after the bind count toward the Task. Sessions
+launched without a Task or Wave count toward their repository.
+
+The server fills in missing Work attribution at startup and hourly. You can
+also run `lf machine prune` to fill it immediately. For older turns with no
+recorded start, reports use the saved usage time, then the completion time.
 
 ## Finished work
 
@@ -138,7 +161,7 @@ running headless `implement` step looks like this:
 
 ```json
 {"session_id": "session_21fe…",
- "session": {"interactive": false, "title": "LOO-12 implement", "skill": "implement", "ended_at": null},
+ "session": {"interactive": false, "title": "LOO-12 implement", "skill": "implement", "ended_at": null, "harness": "claude", "model": "opus", "model_switch": null},
  "conversation": {
    "harness": "claude",
    "agent_session_id": "0199a213",
@@ -161,11 +184,17 @@ required-nullable `subject`, and required-nullable `duration_ms`:
 
 - **Session metadata.** `session` carries `interactive` (`false` for headless
   Graph steps and batches), `title`, required-nullable `skill` (for example
-  `"implement"`, or `null` when absent), and required-nullable `ended_at` (Unix
+  `"implement"`, or `null` when absent), required-nullable `ended_at` (Unix
   seconds of recorded Session completion, else the agent's recorded end, or
-  `null` before either is recorded). Headless Sessions with a recorded end no
-  longer accept direct steers. Without `--json`, the heading shows the title
-  and any distinct skill, marked **Headless** and, once ended, **Ended**.
+  `null` before either is recorded), and required-nullable `harness`, `model`,
+  and `model_switch` (`"live_model_switch"` when a running interactive process
+  exposes its model socket and has a recorded native thread, `"restart_required"`
+  when the running process must restart to change models, or `null` when the
+  Session is stopped or headless). For a stopped Session with a pending
+  switch, `harness` and `model` reflect the pending target. Headless Sessions
+  with a recorded end no longer accept direct steers. Without `--json`,
+  the heading shows the title and any distinct skill, marked **Headless** and,
+  once ended, **Ended**.
 - **Earlier pages.** Pass `conversation.window.older` to `--before` until it is
   `null`. At the start of a provider thread, the next page opens the preceding
   conversation.
@@ -202,9 +231,26 @@ required-nullable `subject`, and required-nullable `duration_ms`:
   the paging boundary and can expire a chunk token for the old text. When routed
   with `--work <TASK>`, live subscriptions follow Task moves and emit an
   `unavailable` frame naming the Machine while it is offline.
-- **Partial turns and records.** If the opening of a turn is on an earlier page,
-  its `key`, `started_at`, and `usage` are null. A JSONL record larger than
+- **Partial turns, provenance, and records.** If the opening of a turn is on an
+  earlier page, its `key`, `started_at`, `usage`, and `provenance` are null.
+  Each turn carries
+  required-nullable `provenance` (`{"kind": "retried", "step": "…", "reason": "…"}`
+  for a retry after a step failure, `{"kind": "continued"}` for an automatic
+  continuation, or `null` for an ordinary turn; replaces `continuation`). A
+  headless Session's first turn carries retry provenance when the preceding
+  step failed at the same node in the same Run. A JSONL record larger than
   16 MiB appears as `omitted_record`.
+- **Turn-boundary checkout snapshots.** For interactive and headless Sessions
+  across `claude`, `codex`, `opencode`, `pi`, and `agy`, Loopflow captures
+  non-destructive checkout snapshots at turn start and end under local hidden
+  Git refs (`refs/lf/turns/<session_id>/<seq>`), using a temporary index
+  excluding `.lf/` so `git status` and the working index stay unchanged. Each
+  capture retains the newest 64 refs per Session and prunes turn refs older than
+  14 days. Non-Git directories, missing checkouts, or checkouts exceeding the
+  untracked budget (>500 files, >2 MiB for one file, or >16 MiB total) record a
+  `missed_reason` without capturing checkout files. For a missing or non-Git
+  checkout, Loopflow stores the receipt in the Machine’s local
+  `turn-snapshot-misses.git`.
 - **Conversation and content.** `conversation.harness` is `null` when the
   thread's provider was never recorded. In `conversation.content`, a `read`
   carries provider turns. A missing or expired source yields `facts_only`.
@@ -215,10 +261,11 @@ required-nullable `subject`, and required-nullable `duration_ms`:
 Loopflow stores its own lightweight records separately from active state in
 `~/.lf/history.db`: one row per provider turn (kept permanently) and 90 days of
 Session history (retries, failures, provider switches), pruned hourly by the
-server or on demand with `lf machine prune`. Resumable Session inputs live
-in the main store separately from `history.db`, so deleting or locking
-`history.db` degrades recorded usage to `null` (never `0`) without blocking
-Session resume, Run admission, checkpoints, or steers.
+server or on demand with `lf machine prune`. Resumable Session inputs live in the main store separately from `history.db`, so
+deleting or locking `history.db` degrades missing live usage to `null` (never `0`)
+without blocking Session resume, Run admission, checkpoints, or steers, and
+recreating `history.db` preserves prior synced daily rollups under their earlier
+generation instead of zeroing them out.
 
 Replay any captured request as new work (same prompt, model, and permissions,
 current native login) without touching the original record:
@@ -232,7 +279,7 @@ lf replay <run-id>
 ```bash
 lf session ls            # live Sessions on this Machine (OS-confirmed PIDs)
 lf run ls                # active and recent Runs
-lf run status <RUN_ID>   # step-by-step results for one Run
+lf run show <RUN_ID>     # step-by-step results, session_id, exit_code, and error (`status` also works)
 lf machine doctor        # installation, store, lock contention, PTYs, and stray processes
 lf machine doctor --plan # read-only check of repository planning
 ```

@@ -8,11 +8,19 @@ struct SessionChatContainerView: View {
     let notices: NoticeCenter
     let stream: SessionTranscriptStream
     let session: TranscriptSession?
+    let machine: String?
     let checkout: String?
-    let directory: String?
+    let directory: () -> String?
     let pullRequest: URL?
     let link: PendingChanges.Link
     let openFile: (String) -> Void
+    var openDeepLink: ((URL) -> Void)?
+    var reviewComments: ReviewComments?
+    var readPage: ((String, UInt64) async throws -> TaskFileSnapshot)?
+    var openPage: ((String) -> Void)?
+    var readPatch: ((String, String) async throws -> TaskDiffSnapshot)?
+    var checkpoint: Checkpoint?
+    var checkpointReply: SessionChatActions.CheckpointReply?
 
     @Environment(\.palette) private var palette
     @Environment(\.openURL) private var openURL
@@ -28,7 +36,8 @@ struct SessionChatContainerView: View {
             } else {
                 if let warning = stream.draftWarning { message(warning, ink: palette.warning) }
                 if let notice = stream.notice { message(notice, ink: palette.textSecondary) }
-                SessionChatView(model: stream.model, actions: actions, session: session, link: link)
+                SessionChatView(model: stream.model, actions: actions, session: session, link: link,
+                                showsComposer: stream.showsComposer, checkpoint: checkpoint)
             }
         }
         .onChange(of: stream.model.draft) { _, _ in stream.persistDraft() }
@@ -36,13 +45,19 @@ struct SessionChatContainerView: View {
     }
 
     private var actions: SessionChatActions {
-        SessionChatActions(steer: { body, requestID, delivery in
-            try await stream.steer(body: body, requestID: requestID, delivery: delivery, directory: directory)
+        SessionChatActions(steer: { [weak stream, directory] body, requestID, delivery in
+            guard let stream else { throw SessionChatModel.SteerRejected("The Session closed.") }
+            return try await stream.steer(body: body, requestID: requestID, delivery: delivery, directory: directory())
         }, loadEarlier: {
             Task { await stream.loadEarlier() }
         }, loadMore: { key in
             Task { await stream.loadMore(key) }
-        }, retry: stream.retry, openReference: openReference)
+        }, retry: stream.retry, openReference: openReference, openDeepLink: openDeepLink,
+            reviewComments: reviewComments, readPage: readPage, openPage: openPage,
+            readTurnDiffs: stream.loadTurnDiffs, readPatch: readPatch, attachImage: stream.saveImage, modelSwitcher: machine.map { machine in
+            (machine, { refresh in try await stream.loadHarnessCatalog(machine: machine, refresh: refresh) }, stream.switchAgent)
+        }, checkpointReply: checkpointReply,
+            forkTurn: { try await stream.forkTurn(afterOID: $0) })
     }
 
     private func message(_ text: String, ink: Color) -> some View {

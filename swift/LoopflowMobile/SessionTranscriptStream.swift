@@ -7,9 +7,25 @@ import os
 @MainActor
 @Observable
 public final class SessionTranscriptStream {
+    enum Route: Equatable {
+        case work(String)
+        case machine(String)
+
+        var task: String? {
+            if case .work(let id) = self { return id }
+            return nil
+        }
+
+        var machine: String? {
+            if case .machine(let id) = self { return id }
+            return nil
+        }
+    }
+
     public let model = SessionChatModel()
     public let sessionID: String
-    let task: String
+    let route: Route
+    public var showsComposer: Bool { route.task != nil }
     public private(set) var sessionMissing = false
     public private(set) var isLive = false
     public private(set) var notice: String?
@@ -29,23 +45,31 @@ public final class SessionTranscriptStream {
     @ObservationIgnored private var requiredCheckpoint: Int?
     @ObservationIgnored private var forgotten = false
     @ObservationIgnored private lazy var continuity = SessionContinuityController(
-        model: model, query: client.query, session: sessionID, task: task, device: "iPhone"
+        model: model, query: client.query, session: sessionID, task: route.task, device: "iPhone"
     )
+    @ObservationIgnored private lazy var liveTail = SessionLiveTailController(
+        model: model, query: client.query, session: sessionID, task: route.task
+    )
+    fileprivate var liveTailVisible = true {
+        didSet {
+            if active != nil, liveTailVisible != oldValue { liveTail.setVisible(liveTailVisible) }
+        }
+    }
 
     private static let log = Logger(subsystem: "studio.loopflow", category: "SessionChat")
 
-    init(sessionID: String, task: String, client: RemoteMobileClient, cache: SessionTranscriptCache) {
+    init(sessionID: String, route: Route, client: RemoteMobileClient, cache: SessionTranscriptCache) {
         self.sessionID = sessionID
-        self.task = task
+        self.route = route
         self.client = client
         self.cache = cache
-        if let saved = cache.loadTail(sessionID), saved.page.sessionId == sessionID {
+        if let saved = cache.tails.load(sessionID) {
             window.replaceTail(saved.page)
             model.apply(.unavailable(lastGood: window.transcript, reason: "Waiting for a live transcript."),
                         receivedAt: saved.receivedAt)
             model.markTranscriptGap(since: saved.receivedAt)
         }
-        restoreDraft()
+        if showsComposer { restoreDraft() }
     }
 
     deinit {
@@ -56,17 +80,21 @@ public final class SessionTranscriptStream {
 
     public func resume() {
         guard active == nil, !forgotten else { return }
-        restoreDraft()
-        continuity.start()
+        model.beginWaking()
+        if showsComposer {
+            restoreDraft()
+            continuity.start()
+            liveTail.setVisible(liveTailVisible)
+            delivery = SteerDeliverySubscriptions(model: model, query: client.query)
+        }
         let run = UUID()
         active = run
         sessionMissing = false
         requiredCheckpoint = nil
-        let watch = client.observe(.sessionTranscript(id: sessionID, task: task, before: nil)) { [weak self] in
+        let watch = client.observe(.sessionTranscript(id: sessionID, task: route.task, before: nil, machine: route.machine)) { [weak self] in
             self?.connecting(run)
         }
         self.watch = watch
-        delivery = SteerDeliverySubscriptions(model: model, query: client.query)
         let (updates, continuation) = AsyncThrowingStream<TailUpdate, any Error>.makeStream(bufferingPolicy: .bufferingNewest(1))
         let decoder = Task.detached {
             do {
@@ -100,6 +128,7 @@ public final class SessionTranscriptStream {
 
     public func suspend() {
         if forgotten { return }
+        model.stopWaitingForMachine()
         persistDraft()
         let wasLive = isLive
         stop()
@@ -120,6 +149,7 @@ public final class SessionTranscriptStream {
         stop()
         draft = nil
         model.resetComposer()
+        model.stopWaitingForMachine()
     }
 
     private func stop() {
@@ -133,15 +163,20 @@ public final class SessionTranscriptStream {
         watch = nil
         delivery = nil
         pageRead = nil
-        continuity.stop()
+        if showsComposer {
+            continuity.stop()
+            liveTail.setVisible(false)
+        }
     }
 
     private func connecting(_ run: UUID) {
         guard active == run else { return }
         if let previous = requiredCheckpoint {
             unavailable("Reconnecting for a live transcript.")
-            continuity.stop()
-            continuity.start()
+            if showsComposer {
+                continuity.stop()
+                continuity.start()
+            }
             // An unchanged subscription can resume silently. Require a fresh acknowledgement.
             let next = previous + 1
             requiredCheckpoint = next
@@ -159,6 +194,8 @@ public final class SessionTranscriptStream {
 
     private func ended(_ error: any Error) {
         stop()
+        model.stopWaitingForMachine()
+        persistDraft()
         sessionMissing = (error as? ServerError)?.code == .notFound
         unavailable(error.localizedDescription)
     }
@@ -168,6 +205,8 @@ public final class SessionTranscriptStream {
         deadline?.cancel()
         deadline = nil
         if let reason = update.unavailable {
+            model.stopWaitingForMachine()
+            persistDraft()
             unavailable(reason)
             return
         }
@@ -187,12 +226,11 @@ public final class SessionTranscriptStream {
                 notice = "The live transcript moved past the loaded history. Load earlier to read it again."
             }
             if sourceChanged { pageRead = nil }
-            if let bytes = update.cacheBytes {
-                do { try cache.saveTail(bytes, sessionID: sessionID) }
-                catch { Self.log.error("Couldn't cache a Session transcript") }
-            }
+            cache.tails.save(.init(receivedAt: update.receivedAt, page: page))
             applyWindow(receivedAt: update.receivedAt)
+            if showsComposer { liveTail.setTranscriptAnchor(update.anchor) }
         }
+        model.machineAnswered(page)
     }
 
     private struct TailUpdate: Sendable {
@@ -200,7 +238,7 @@ public final class SessionTranscriptStream {
         let receivedAt: Date
         let unavailable: String?
         let page: SessionTranscriptPage?
-        let cacheBytes: Data?
+        let anchor: String?
 
         init(_ raw: RawJSON) throws {
             receivedAt = .now
@@ -208,13 +246,7 @@ public final class SessionTranscriptStream {
             confirmed = frame.answers ?? 0
             unavailable = frame.unavailable
             page = frame.body
-            if let page, unavailable == nil, case .unreadable = page.conversation?.content {
-                cacheBytes = nil
-            } else if let page, unavailable == nil {
-                cacheBytes = try? JSONEncoder().encode(SessionTranscriptCache.Tail(receivedAt: receivedAt, page: page))
-            } else {
-                cacheBytes = nil
-            }
+            anchor = page?.liveTailAnchor
         }
     }
 
@@ -238,7 +270,7 @@ public final class SessionTranscriptStream {
             return
         }
         await readPage {
-            try await client.query.sessionTranscript(id: sessionID, task: task, before: cursor)
+            try await client.query.sessionTranscript(id: sessionID, task: route.task, before: cursor, machine: route.machine)
         } apply: { page in
             guard window.older == cursor else { return }
             guard page.sessionId == sessionID, window.prepend(page, before: cursor) else {
@@ -251,7 +283,7 @@ public final class SessionTranscriptStream {
     public func loadMore(_ key: ChatItemKey) async {
         guard model.reading.current != nil, let request = window.nextChunk(for: key) else { return }
         await readPage {
-            try await client.query.sessionTranscriptChunk(id: sessionID, task: task, more: request.token)
+            try await client.query.sessionTranscriptChunk(id: sessionID, task: route.task, more: request.token, machine: route.machine)
         } apply: { chunk in
             switch window.append(chunk, for: request) {
             case .applied:
@@ -309,7 +341,7 @@ public final class SessionTranscriptStream {
         guard !forgotten, var saved = draft else { return }
         let visible = Set(model.submissions.map(\.id))
         saved.pending.removeAll { !visible.contains($0.id) }
-        saved.text = model.draft
+        saved.text = model.draftTextForPersistence
         if saved != draft || draftWarning != nil { saveDraft(saved) }
     }
 
@@ -325,12 +357,35 @@ public final class SessionTranscriptStream {
         }
     }
 
+    public func loadTurnDiffs() async throws -> [SessionTurnDiff] {
+        try await client.query.sessionTurnDiffs(session: sessionID, task: route.task, machine: route.machine)
+    }
+
+    public func forkTurn(afterOID: String) async throws -> TurnFork {
+        try await client.query.forkTurn(session: sessionID, afterOID: afterOID)
+    }
+
+    public func loadHarnessCatalog(machine: String, refresh: Bool) async throws -> HarnessCatalog {
+        try await client.query.harnessCatalog(machine: machine, refresh: refresh)
+    }
+
+    public func switchAgent(_ agent: String, confirmRestart: Bool) async throws -> SessionSwitchResult {
+        guard isLive else { throw RegistryQueryError("Wait for a live transcript.") }
+        return try await client.query.switchSession(id: sessionID, task: route.task, machine: route.machine, agent: agent,
+                                                    confirmRestart: confirmRestart)
+    }
+
+    public func saveImage(_ image: ChatImagePayload) async throws -> ChatAttachment {
+        guard isLive else { throw RegistryQueryError("Wait for a live transcript.") }
+        return try await image.upload(session: sessionID, task: route.task, machine: route.machine, using: client.query)
+    }
+
     public func steer(body: String, requestID: String, delivery: SteerDeliveryMode = .immediate,
                       directory: String?) async throws -> ChatSteerReceipt {
         guard isLive else {
             throw SessionChatModel.SteerRejected("Wait for a live transcript.")
         }
-        guard var saved = draft else {
+        guard let task = route.task, var saved = draft else {
             throw SessionChatModel.SteerRejected("Couldn't read saved steers. Nothing was sent.")
         }
         if let pending = saved.pending.first(where: { $0.id == requestID }) {
@@ -392,14 +447,20 @@ public final class SessionChats {
     }
 
     public func stream(for sessionID: String, task: String) -> SessionTranscriptStream {
-        if let stream = streams[sessionID], stream.task == task { return stream }
-        let stream = SessionTranscriptStream(sessionID: sessionID, task: task, client: client, cache: cache)
+        let route = SessionTranscriptStream.Route.work(task)
+        if let stream = streams[sessionID], stream.route == route { return stream }
+        let stream = SessionTranscriptStream(sessionID: sessionID, route: route, client: client, cache: cache)
         streams[sessionID] = stream
         return stream
     }
 
-    public func show(deck: SessionTranscriptStream?, sheet: SessionTranscriptStream?) {
+    public func preview(for sessionID: String, on machine: String) -> SessionTranscriptStream {
+        SessionTranscriptStream(sessionID: sessionID, route: .machine(machine), client: client, cache: cache)
+    }
+
+    public func show(deck: SessionTranscriptStream?, sheet: SessionTranscriptStream?, previewSessionID: String? = nil) {
         let next = [deck, sheet === deck ? nil : sheet].compactMap { $0 }
+        for stream in next { stream.liveTailVisible = stream.sessionID == previewSessionID }
         if foreground {
             for stream in shown where !next.contains(where: { $0 === stream }) { stream.suspend() }
             for stream in next where !shown.contains(where: { $0 === stream }) { stream.resume() }
@@ -429,7 +490,7 @@ public final class SessionChats {
     public func cachedSnippet(for sessionID: String) async -> SessionOverviewCard.Snippet {
         let cache = self.cache
         return await Task.detached(priority: .utility) {
-            guard let saved = cache.loadTail(sessionID), saved.page.sessionId == sessionID else { return .none }
+            guard let saved = cache.tails.load(sessionID) else { return .none }
             var window = SessionTranscriptWindow(earlierLimit: 0, expansionBytes: 0)
             window.replaceTail(saved.page)
             guard let text = window.transcript?.overviewSnippet else { return .none }

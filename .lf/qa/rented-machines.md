@@ -60,7 +60,7 @@ To see a start fail for want of a login, use the rental: it has `codex`
 installed and no Codex login. In a fresh repository there, run
 `lf session resume --prepare --json -a codex` (it prints "--agent has no
 effect", which is wrong: the Session records `codex`), then from the caller
-`lf --machine modal-1 steer <id> '<text>'`. The rental's `lf session list`
+`lf --machine modal-1 steer <id> '<text>'`. The rental's `lf session ls`
 then says `could not start: codex has no usable login…`, and its
 `lf.log` has `stopped Session not started`. A local private Machine is a poor stand-in: lf
 finds `opencode` under `~/.opencode/bin` whatever `PATH` says, and an

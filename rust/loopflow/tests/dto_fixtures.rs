@@ -4,6 +4,132 @@ const WAVE_DETAIL: &str = include_str!("../../../tests/fixtures/dto/wave_detail.
 const ROADMAP: &str = include_str!("../../../tests/fixtures/dto/roadmap_snapshot.json");
 
 #[test]
+fn harness_catalog_requires_fields_and_keeps_the_discovery_error_nullable() {
+    use loopflow::lf::commands::read::Read;
+    use loopflow_model::contract::{HarnessCatalog, HarnessDetail};
+    use serde_json::{from_str, from_value, to_value, Value};
+
+    let catalog: Value = from_str(include_str!(
+        "../../../tests/fixtures/dto/harness_models.json"
+    ))
+    .unwrap();
+    let answer: Value = from_str(include_str!(
+        "../../loopflow-execution/tests/fixtures/dto/server/harness_catalog_answer.json"
+    ))
+    .unwrap();
+    assert_eq!(answer["result"], catalog);
+    assert_eq!(
+        to_value(from_value::<HarnessCatalog>(catalog.clone()).unwrap()).unwrap(),
+        catalog
+    );
+    for field in ["model_switch", "models_error"] {
+        let mut missing = catalog["harnesses"][0].clone();
+        missing.as_object_mut().unwrap().remove(field);
+        assert!(from_value::<HarnessDetail>(missing).is_err(), "{field}");
+    }
+    let request: Value = from_str(include_str!(
+        "../../loopflow-execution/tests/fixtures/dto/server/harness_catalog.json"
+    ))
+    .unwrap();
+    let mut read = request["operation"].clone();
+    assert!(from_value::<Read>(read.clone()).is_ok());
+    read.as_object_mut().unwrap().remove("refresh");
+    assert!(from_value::<Read>(read).is_err());
+}
+
+#[test]
+fn session_switch_requires_outcome_and_keeps_nullable_fields() {
+    use loopflow_model::contract::SessionSwitchResult;
+    use serde_json::{from_str, from_value, to_value, Value};
+
+    let answer: Value = from_str(include_str!(
+        "../../loopflow-execution/tests/fixtures/dto/server/session_switch_answer.json"
+    ))
+    .unwrap();
+    let wire = &answer["result"];
+    assert_eq!(
+        to_value(from_value::<SessionSwitchResult>(wire.clone()).unwrap()).unwrap(),
+        *wire
+    );
+    let mut missing = wire.clone();
+    missing.as_object_mut().unwrap().remove("outcome");
+    assert!(from_value::<SessionSwitchResult>(missing).is_err());
+    for field in ["model", "receipt"] {
+        let mut nullable = wire.clone();
+        nullable[field] = Value::Null;
+        assert!(from_value::<SessionSwitchResult>(nullable.clone()).is_ok());
+        nullable.as_object_mut().unwrap().remove(field);
+        assert!(from_value::<SessionSwitchResult>(nullable).is_err());
+    }
+}
+
+#[test]
+fn session_image_save_uses_nullable_selectors_and_redacts_bytes() {
+    use loopflow::server::wire::ClientMessage;
+    use loopflow_model::contract::SessionImageSaved;
+    use serde_json::{from_str, from_value, to_value, Value};
+
+    let request: Value = from_str(include_str!(
+        "../../loopflow-execution/tests/fixtures/dto/server/session_image_save.json"
+    ))
+    .unwrap();
+    let decoded = from_value::<ClientMessage>(request.clone()).unwrap();
+    let payload = request["operation"]["content_base64"].as_str().unwrap();
+    assert!(!format!("{decoded:?}").contains(payload));
+    assert_eq!(to_value(decoded).unwrap(), request);
+    for field in ["machine", "work"] {
+        let mut incomplete = request.clone();
+        incomplete["operation"]
+            .as_object_mut()
+            .unwrap()
+            .remove(field);
+        assert!(from_value::<ClientMessage>(incomplete).is_err());
+    }
+    let answer: Value = from_str(include_str!(
+        "../../loopflow-execution/tests/fixtures/dto/server/session_image_save_answer.json"
+    ))
+    .unwrap();
+    let wire: Value = from_str(include_str!(
+        "../../../tests/fixtures/dto/session_image_saved.json"
+    ))
+    .unwrap();
+    assert_eq!(answer["result"], wire);
+    assert_eq!(
+        to_value(from_value::<SessionImageSaved>(wire.clone()).unwrap()).unwrap(),
+        wire
+    );
+}
+
+#[test]
+fn session_live_tail_requires_nullable_lines() {
+    use loopflow_model::contract::SessionLiveTail;
+    use serde_json::{from_str, from_value, to_value, Value};
+
+    let wire: Value = from_str(include_str!(
+        "../../../tests/fixtures/dto/session_live_tail.json"
+    ))
+    .unwrap();
+    let response: Value = from_str(include_str!(
+        "../../loopflow-execution/tests/fixtures/dto/server/session_live_tail_answer.json"
+    ))
+    .unwrap();
+    assert_eq!(response["result"], wire["active"]);
+    for name in ["active", "waiting", "inactive"] {
+        let value = &wire[name];
+        let tail = from_value::<SessionLiveTail>(value.clone()).unwrap();
+        assert_eq!(to_value(tail).unwrap(), *value);
+        for field in ["session_id", "lines", "transcript_anchor"] {
+            let mut missing = value.clone();
+            missing.as_object_mut().unwrap().remove(field);
+            assert!(from_value::<SessionLiveTail>(missing).is_err());
+        }
+        let mut unknown = value.clone();
+        unknown["revision"] = 1.into();
+        assert!(from_value::<SessionLiveTail>(unknown).is_err());
+    }
+}
+
+#[test]
 fn session_continuity_keeps_nullable_metadata_and_private_claim_text_distinct() {
     use loopflow_model::contract::{SessionContinuity, SessionDraftClaim};
     use serde_json::{from_str, from_value, to_value, Value};
@@ -1061,6 +1187,8 @@ fn work_links_carry_readable_labels_routes_and_conversation_relation() {
     assert!(links[0].route.host.is_none());
     assert_eq!(links[1].conversation, ConversationRelation::Unknown);
     assert!(links[1].url.contains("?repository="));
+    assert_eq!(links[1].target.path.as_deref(), Some("src/example.rs"));
+    assert_eq!(links[1].target.line, Some(42));
     assert_eq!(
         serde_json::to_value(links).unwrap(),
         serde_json::from_str::<serde_json::Value>(json).unwrap()
@@ -1071,6 +1199,11 @@ fn work_links_carry_readable_labels_routes_and_conversation_relation() {
     let mut missing: serde_json::Value = serde_json::from_str(json).unwrap();
     missing[0]["route"].as_object_mut().unwrap().remove("host");
     assert!(serde_json::from_value::<Vec<WorkLink>>(missing).is_err());
+    for key in ["path", "line"] {
+        let mut missing: serde_json::Value = serde_json::from_str(json).unwrap();
+        missing[0]["target"].as_object_mut().unwrap().remove(key);
+        assert!(serde_json::from_value::<Vec<WorkLink>>(missing).is_err());
+    }
 }
 
 #[test]

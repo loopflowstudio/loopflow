@@ -10,18 +10,7 @@ pub fn resolve_session_config(
 ) -> Result<AgentConfig> {
     let _selection = crate::config::settings::select_invocation(settings);
     let store = crate::store::open_sqlite(&crate::store::database_path_from_env()?)?;
-    let wave = session
-        .wave_id
-        .as_ref()
-        .map(|id| store.get_wave(id))
-        .transpose()?
-        .flatten();
-    let work = session
-        .task_id
-        .as_ref()
-        .map(|id| id.as_str())
-        .or_else(|| wave.as_ref().map(|wave| wave.slug()));
-    let current = crate::config::load_wave_config(Some(&session.cwd), work)?.unwrap_or_default();
+    let current = crate::config::for_session(&store, session)?;
     let saved = if let Some(key) = session.artifact_key.as_deref() {
         match crate::session_record::resolve_manifest(&crate::store::lf_home_dir(), key) {
             Ok((_, saved)) => Some(saved),
@@ -47,31 +36,29 @@ pub fn resolve_session_config(
         .provider
         .as_deref()
         .ok_or_else(|| anyhow::anyhow!("Session has no provider"))?;
-    let resolved = crate::config::settings::resolve(&current, skill.as_ref())?;
+    let resolved = crate::config::settings::resolve(&current.config, skill.as_ref())?;
     let current = &resolved.config;
     let candidate = resolved.settings["agent"].selected();
+    let invocation = candidate.is_some_and(|candidate| {
+        matches!(
+            candidate.source,
+            crate::config::ConfigSource::CommandLine | crate::config::ConfigSource::Environment
+        )
+    });
     let selected = candidate
-        .filter(|candidate| {
-            candidate.key == "agent"
-                && matches!(
-                    candidate.source,
-                    crate::config::ConfigSource::CommandLine
-                        | crate::config::ConfigSource::Environment
-                )
-        })
+        .filter(|candidate| invocation && candidate.key == "agent")
         .map(|candidate| candidate.value.as_str().expect("agent is a string"));
-    let configured_agent = candidate
+    let configured_model = candidate
         .filter(|candidate| candidate.source != crate::config::ConfigSource::Builtin)
-        .and_then(|_| resolved.settings["agent"].value.as_str());
-    let model = if let Some(agent) = configured_agent {
-        let (harness, model) = crate::config::parse_agent(agent);
-        if harness == provider {
-            model.or_else(|| session.model.clone())
-        } else {
-            session.model.clone()
-        }
+        .and_then(|_| resolved.settings["agent"].value.as_str())
+        .and_then(|agent| {
+            let (harness, model) = crate::config::parse_agent(agent);
+            (harness == provider).then_some(model).flatten()
+        });
+    let model = if invocation {
+        configured_model.or_else(|| session.model.clone())
     } else {
-        session.model.clone()
+        session.model.clone().or(configured_model)
     };
     let (agent, importing) =
         match crate::config::resume_choice(provider, model.as_deref(), selected) {

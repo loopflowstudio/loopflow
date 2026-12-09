@@ -34,6 +34,14 @@ struct MarkdownReferenceTests {
         #expect(String(try #require(blocks.last).text.characters) == "echo src/guide.md LOO-1 #2")
     }
 
+    @Test func linksBareAndAuthoredWorkAddressesThroughTheSameURL() throws {
+        let address = "loopflow://loopflow/task/LOO-42?path=a%20b.swift&line=42"
+        let url = try #require(URL(string: address))
+        let blocks = MarkdownBlocks.blocks("See \(address). Or [open line 42](\(address)).", referencePrefixes: ["LOO"])
+        let links = blocks.flatMap { $0.text.runs.compactMap(\.link) }
+        #expect(links == [url, url])
+    }
+
     @Test func referencesAreOptInForExistingReaders() throws {
         let source = "README.md LOO-1251 #2101"
         let block = try #require(MarkdownBlocks.blocks(source).first)

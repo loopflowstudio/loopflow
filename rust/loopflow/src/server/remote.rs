@@ -992,7 +992,7 @@ mod tests {
                     operation: Operation::Server(ServerOperation::SessionAttach {
                         session: loopflow_model::id::LfSessionId::from("session_missing"),
                         terminal_id: None,
-                        task: None,
+                        work: None,
                         machine: None,
                     }),
                     sender: None,

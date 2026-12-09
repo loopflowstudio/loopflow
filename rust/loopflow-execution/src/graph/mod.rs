@@ -16,6 +16,24 @@ use crate::error::LoadError;
 use crate::skills::catalog::{SkillCatalog, SkillOrigin};
 use loopflow_definitions::name::resolve_name;
 
+/// Wrap a launch in the private CLI grammar for captured input and structured output.
+pub fn step_command(
+    skill_input: Option<&Path>,
+    output_schema: Option<&serde_json::Value>,
+    command: impl IntoIterator<Item = String>,
+) -> Vec<String> {
+    let mut argv = vec!["__step".to_owned()];
+    if let Some(path) = skill_input {
+        argv.extend(["--skill-input".into(), path.to_string_lossy().into_owned()]);
+    }
+    if let Some(schema) = output_schema {
+        argv.extend(["--output-schema".into(), schema.to_string()]);
+    }
+    argv.push("--".into());
+    argv.extend(command);
+    argv
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Skill {
     pub name: String,

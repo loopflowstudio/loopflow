@@ -3,28 +3,33 @@
 //! row per provider turn (`turns`, kept). It has its own write lock, WAL and
 //! revision row. A write never takes the store's write lock, and one that
 //! fails is a [`RecordingGap`] in `logs/lf.log`, never a failed turn. Nothing
-//! the product acts on lives here: deleting the file loses history and usage,
-//! not state.
+//! the product acts on lives here. Deleting the file loses raw history and
+//! starts a new generation. Previously saved usage buckets survive.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior};
 
 use crate::{RecordingGap, StoreResult};
 
 const FILE: &str = "history.db";
 /// The schema store connections attach the file as.
 const ALIAS: &str = "history";
-const VERSION: i64 = 5;
+const VERSION: i64 = 7;
 
 /// The file's schema. A new version creates what it lacks without rewriting
 /// recorded rows. `{p}` names the schema the objects go in: empty
 /// for the file itself, `history.` for the empty stand-in a store attaches
 /// when it cannot reach the file.
 const SCHEMA: &str = "
+CREATE TABLE IF NOT EXISTS {p}history_meta (
+    singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
+    generation TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS {p}session_history (
     seq INTEGER PRIMARY KEY,
     session_id TEXT NOT NULL,
@@ -112,6 +117,8 @@ CREATE INDEX IF NOT EXISTS {p}turns_input ON turns(captured_event)
     WHERE captured_event IS NOT NULL;
 CREATE INDEX IF NOT EXISTS {p}turns_started ON turns(started_at);
 CREATE INDEX IF NOT EXISTS {p}turns_ended ON turns(ended_at) WHERE ended_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS {p}turns_usage ON turns(usage_at)
+    WHERE captured_event IS NULL AND +started_at IS NULL;
 CREATE INDEX IF NOT EXISTS {p}turns_process ON turns(lf_process_id, session_id)
     WHERE lf_process_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS {p}turns_task ON turns(task_id) WHERE task_id IS NOT NULL;
@@ -387,10 +394,25 @@ pub(crate) fn attach_existing(conn: &Connection, store: &Path) -> StoreResult<()
     Ok(())
 }
 
-/// An upgraded writer adds both columns in the same transaction.
-pub(crate) fn has_turn_routes(conn: &Connection) -> StoreResult<bool> {
+/// The generation of the attached file, absent on pre-v6 history.
+pub(crate) fn generation(conn: &Connection) -> StoreResult<Option<String>> {
     let version: i64 = conn.query_row("PRAGMA history.user_version", [], |row| row.get(0))?;
-    Ok(version >= 5)
+    if version < 6 {
+        return Ok(None);
+    }
+    Ok(Some(conn.query_row(
+        "SELECT generation FROM history.history_meta WHERE singleton=1",
+        [],
+        |row| row.get(0),
+    )?))
+}
+
+/// Rollup refresh can be the first read after an upgrade. Give an existing
+/// history file an identity without creating a file or waiting for a writer.
+pub(crate) fn upgrade_existing(store: &Path) -> StoreResult<()> {
+    let conn = Connection::open_with_flags(history_path(store), OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    conn.busy_timeout(Duration::ZERO)?;
+    upgrade(&conn)
 }
 
 /// An empty in-memory history, for a store without a file beside which to
@@ -429,29 +451,42 @@ pub(crate) fn open_writer(store: &Path) -> StoreResult<Connection> {
         )));
     }
     conn.pragma_update(None, "synchronous", "NORMAL")?;
+    upgrade(&conn)?;
+    conn.execute("ATTACH ?1 AS store", [read_only_uri(store)])?;
+    Ok(conn)
+}
+
+fn upgrade(conn: &Connection) -> StoreResult<()> {
     let version = |conn: &Connection| {
         conn.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))
     };
-    if version(&conn)? < VERSION {
-        let tx = Transaction::new_unchecked(&conn, TransactionBehavior::Immediate)?;
-        if version(&tx)? < VERSION {
+    if version(conn)? < VERSION {
+        let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+        let previous = version(&tx)?;
+        if previous < VERSION {
             tx.execute_batch(&schema(""))?;
-            let columns: Vec<String> = tx
-                .prepare("SELECT name FROM pragma_table_info('turns')")?
-                .query_map([], |row| row.get(0))?
-                .collect::<rusqlite::Result<_>>()?;
-            for column in ["routed_agent", "fallback_reason"] {
-                if !columns.iter().any(|name| name == column) {
-                    tx.execute_batch(&format!("ALTER TABLE turns ADD COLUMN {column} TEXT"))?;
+            if previous < 5 {
+                let columns: Vec<String> = tx
+                    .prepare("SELECT name FROM pragma_table_info('turns')")?
+                    .query_map([], |row| row.get(0))?
+                    .collect::<rusqlite::Result<_>>()?;
+                for column in ["routed_agent", "fallback_reason"] {
+                    if !columns.iter().any(|name| name == column) {
+                        tx.execute_batch(&format!("ALTER TABLE turns ADD COLUMN {column} TEXT"))?;
+                    }
                 }
+                tx.execute_batch("DROP INDEX IF EXISTS turns_work_cost")?;
             }
-            tx.execute_batch("DROP INDEX IF EXISTS turns_work_cost")?;
+            tx.execute(
+                "INSERT OR IGNORE INTO history_meta(singleton,generation)
+                 VALUES(1,'hist_' || lower(hex(randomblob(16))))",
+                [],
+            )?;
             tx.pragma_update(None, "user_version", VERSION)?;
         }
         tx.commit()?;
     }
-    conn.execute("ATTACH ?1 AS store", [read_only_uri(store)])?;
-    Ok(conn)
+    Ok(())
 }
 
 /// A `file:` URI opening `path` read-only.

@@ -6,7 +6,7 @@ edition.workspace = true
 license.workspace = true
 
 [features]
-test-support = ["dep:loopflow-test-support", "dep:ctor", "dep:axum", "loopflow-storage/test-support", "loopflow-harness/test-support", "loopflow-terminal/test-support"]
+test-support = ["dep:loopflow-test-support", "dep:ctor", "dep:axum", "loopflow-storage/test-support", "loopflow-harness/test-support"]
 
 [dependencies]
 loopflow-terminal = { path = "../loopflow-terminal" }
@@ -29,6 +29,7 @@ serde_yaml_ng = "0.10"
 yaml-edit = "0.3.2"
 tracing = "0.1"
 thiserror = "2.0"
+vt100 = "0.16.2"
 tiktoken-rs = "0.12"
 fancy-regex = "0.19"
 uuid = { version = "1", features = ["v4", "v5"] }
@@ -51,6 +52,7 @@ bytes = "1"
 futures-util = "0.3"
 gethostname = "1.1"
 libc = "0.2"
+rustix = { version = "1", features = ["fs"] }
 reqwest = { version = "0.13", features = ["blocking", "json", "stream"] }
 rustls = { version = "0.23", default-features = false, features = ["prefer-post-quantum"] }
 rusqlite = { version = "0.40", features = ["backup", "bundled", "hooks", "trace"] }
@@ -75,7 +77,6 @@ sha2 = { version = "0.10", features = ["asm"] }
 ctrlc = { version = "3", features = ["termination"] }
 loopflow-storage = { path = "../loopflow-storage", features = ["test-support"] }
 loopflow-harness = { path = "../loopflow-harness", features = ["test-support"] }
-loopflow-terminal = { path = "../loopflow-terminal", features = ["test-support"] }
 rcgen = "0.14"
 axum = "0.8"
 ctor = "1.0.13"

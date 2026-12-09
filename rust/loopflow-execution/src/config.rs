@@ -615,6 +615,25 @@ pub fn load_config(repo_root: Option<&Path>) -> Result<Option<Config>, LoadError
     load_wave_config(repo_root, None)
 }
 
+/// Current policy for a recorded Session, including its Work's settings.
+pub(crate) fn for_session(
+    store: &loopflow_storage::sqlite::SqliteStore,
+    session: &crate::session::LfSession,
+) -> anyhow::Result<Arc<settings::ResolvedSettings>> {
+    let wave = session
+        .wave_id
+        .as_ref()
+        .map(|id| store.get_wave(id))
+        .transpose()?
+        .flatten();
+    let work = session
+        .task_id
+        .as_ref()
+        .map(|id| id.as_str())
+        .or_else(|| wave.as_ref().map(|wave| wave.slug()));
+    Ok(resolved(Some(&session.cwd), work)?)
+}
+
 /// Load config for work in a Wave, including each ancestor's settings.
 /// With no Wave this is [`load_config`].
 pub fn load_wave_config(
@@ -933,7 +952,9 @@ fn private_repository_layers(
     let mut layers = vec![ConfigDeclarations {
         source: ConfigSource::Personal,
         scope: SettingScope::Repository,
-        position: Position::Work(0, repository.cloned()),
+        position: repository.map_or(Position::Work(0, None), |id| {
+            Position::LocalWork(0, id.clone())
+        }),
         path: path.to_owned(),
         value: document,
     }];
@@ -945,7 +966,9 @@ fn private_repository_layers(
             layers.push(ConfigDeclarations {
                 source: ConfigSource::Personal,
                 scope: SettingScope::Work,
-                position: Position::Work(depth, id.parse().ok()),
+                position: id.parse().map_or(Position::Work(depth, None), |id| {
+                    Position::LocalWork(depth, id)
+                }),
                 path: format!("{}#waves.{id}", path.display()).into(),
                 value: value.clone(),
             });
@@ -1028,7 +1051,7 @@ fn personal_file_layers(
             } else {
                 settings::SettingScope::Work
             },
-            position: Position::Work(depth, Some(item.id.clone())),
+            position: Position::LocalWork(depth, item.id.clone()),
             path: PathBuf::from("local_work_settings").join(item.id.as_str()),
             value,
         });
@@ -1150,6 +1173,56 @@ pub fn load_config_or_default(repo_root: Option<&Path>) -> Config {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn config_explain_preserves_local_work_source_after_export() {
+        use super::settings::resolve_layers;
+        use loopflow_model::contract::{ConfigLayer, ConfigLayerSource, ConfigValue};
+        use loopflow_model::durable::RepositoryId;
+        use loopflow_model::id::WorkId;
+
+        let home = tempfile::tempdir().unwrap();
+        let repo = loopflow_test_support::TestRepo::new();
+        let repository = RepositoryId::new();
+        let repo_id = WorkId::parse(repository.as_str()).unwrap();
+        let mut item = super::WorkSettings {
+            id: repo_id.clone(),
+            repository_id: Some(repository),
+            short_name: None,
+            values: Default::default(),
+            cleared: Vec::new(),
+            local: [("chrome".to_owned(), serde_json::json!(false))].into(),
+            legacy_imported: false,
+        };
+        let read = |work: &super::WorkSettings| {
+            let layers = super::personal_file_layers(
+                Some(repo.path()),
+                super::PrivateWaves::Lineage(&[]),
+                home.path(),
+                None,
+                &[work],
+            )
+            .unwrap();
+            resolve_layers(&layers, None)
+                .unwrap()
+                .explain("chrome", None)
+                .unwrap()
+        };
+        let source = ConfigLayerSource::LocalWorkSetting { work_id: repo_id };
+        let declared = ConfigLayer {
+            source,
+            value: ConfigValue::Set {
+                value: serde_json::json!(false),
+            },
+        };
+        let staged = read(&item);
+        assert_eq!(staged.value, Some(serde_json::json!(false)));
+        assert!(staged.layers.contains(&declared));
+
+        repo.create_file(super::files::PRIVATE_FILE, "chrome: false\n");
+        item.local.clear();
+        assert_eq!(read(&item), staged);
+    }
+
     #[test]
     fn nested_wave_settings_inherit_and_use_depth_across_keys() {
         use super::settings::{resolve_layers, SettingScope};
@@ -1437,7 +1510,7 @@ mod tests {
         assert!(config.context.docs.is_empty());
         assert!(!config.context.diff_files);
         assert!(!config.context.diff);
-        assert_eq!(config.chrome, None);
+        assert_eq!(config.chrome, Some(true));
         assert!(!config.pr);
         assert_eq!(config.land, crate::config::catalog::LandMethod::Gh);
         assert!(config.context.exclude.is_empty());

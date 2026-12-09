@@ -1,6 +1,6 @@
 //! Native provider launch and continuation of a recorded conversation.
 
-use crate::harness::LaunchKind;
+use crate::harness::{LaunchKind, Mode};
 use anyhow::{anyhow, bail, Result};
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -121,11 +121,22 @@ pub fn resume_session(
         "Session {} changed its input before resume",
         session.id,
     );
-    let mut config = resume_config(&store, &session, thread, kind)?;
+    resume_recorded_session(&store, &session, thread, launch_lock, kind)
+}
+
+pub(crate) fn resume_recorded_session(
+    store: &SqliteStore,
+    session: &crate::session::LfSession,
+    thread: Option<&AgentSessionId>,
+    launch_lock: Option<File>,
+    kind: LaunchKind,
+) -> Result<()> {
+    let artifact_key = session.input_key()?;
+    let mut config = resume_config(store, session, thread, kind)?;
     let harness = config.agent.harness;
     config.env.insert(
         crate::session_record::CAPTURE_KEY_ENV.into(),
-        artifact_key.to_owned(),
+        artifact_key.clone(),
     );
     config.env.insert(
         crate::config::USER_NAME_ENV.into(),
@@ -177,7 +188,7 @@ pub fn resume_config(
                 if steers.is_empty() {
                     String::new()
                 } else {
-                    crate::steer::render_complete(&steers)
+                    crate::steer::render_complete(&steers, 0)
                 }
             }
             LaunchKind::Batch | LaunchKind::Worker => String::new(),
@@ -371,7 +382,7 @@ pub(crate) fn departure_notice(
             // A Task that went with its conversation is resumed by its name.
             match task.map(|task| store.task(&task)).transpose()?.flatten() {
                 Some(task) => format!(
-                    "This conversation moved to {label}: lf resume --task {}",
+                    "This conversation moved to {label}: lf resume --work {}",
                     task.identifier
                 ),
                 None => format!("This conversation moved to {label}: lf resume {session}"),
@@ -642,6 +653,12 @@ fn prepare_provider(
 ) -> Result<Prepared> {
     let name = crate::terminal_title::provider_title(&launch.recording.store, session)?;
     let mut client = launch.harness.open(launch, context)?;
+    if let Some(steers) = context.steers.as_ref().filter(|_| client.remote.is_none()) {
+        client.launch.env(
+            crate::steer::LAUNCH_STEERS_ENV,
+            serde_json::to_string(&steers.steers)?,
+        );
+    }
     // Title flags precede subcommands and positional input.
     client
         .launch
@@ -862,6 +879,9 @@ fn run_provider(
         foreground.lead(child.id());
     }
     // The process record now owns the launch identity.
+    if launch_lock.is_some() && launch.kind.mode() == Mode::Interactive {
+        crate::ops::session::switch::finish_pending_move(&attachment.store, &attachment.session);
+    }
     drop(launch_lock);
     let pid = child.id();
     let wake = wake.and_then(|wake| match wake.publish(attachment) {
@@ -1035,7 +1055,7 @@ mod tests {
         assert_eq!(
             notice(Some(task.id.clone())),
             format!(
-                "This conversation moved to {machine}: lf resume --task {}",
+                "This conversation moved to {machine}: lf resume --work {}",
                 task.identifier
             )
         );

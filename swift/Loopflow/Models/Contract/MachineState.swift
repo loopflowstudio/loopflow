@@ -1,14 +1,14 @@
-/// One Machine's execution side of the planning/execution join. Subscription
-/// frames own revisions. Readers wrap this body in Remote when needed.
+/// One Machine's execution side of the planning and execution join.
 public struct MachineState: Codable, Equatable, Sendable {
-    public let machine: MachineRef
-    public let observedAt: Int64
-    public let works: [WorkState]
+    public let observedAt: UnixSeconds
+    public let works: [WorkExecution]
     public let unboundWorkspaces: [Workspace]
     public let unboundSessions: [SessionStatus]
+    public let providerLimits: [ProviderLimit]
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case machine, works
+        case works
+        case providerLimits = "provider_limits"
         case observedAt = "observed_at"
         case unboundWorkspaces = "unbound_workspaces"
         case unboundSessions = "unbound_sessions"
@@ -16,26 +16,18 @@ public struct MachineState: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let fields = try decoder.contractFields(CodingKeys.self)
-        machine = try MachineRef.decodeContract(from: fields.superDecoder(forKey: .machine))
-        observedAt = try fields.decode(Int64.self, forKey: .observedAt)
-        works = try fields.decode([WorkState].self, forKey: .works)
+        observedAt = try fields.decode(UnixSeconds.self, forKey: .observedAt)
+        works = try fields.decode([WorkExecution].self, forKey: .works)
         unboundWorkspaces = try fields.decode([Workspace].self, forKey: .unboundWorkspaces)
         unboundSessions = try fields.decode([SessionStatus].self, forKey: .unboundSessions)
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var fields = encoder.container(keyedBy: CodingKeys.self)
-        try machine.encodeContract(to: fields.superEncoder(forKey: .machine))
-        try fields.encode(observedAt, forKey: .observedAt)
-        try fields.encode(works, forKey: .works)
-        try fields.encode(unboundWorkspaces, forKey: .unboundWorkspaces)
-        try fields.encode(unboundSessions, forKey: .unboundSessions)
+        providerLimits = try fields.decode([ProviderLimit].self, forKey: .providerLimits)
     }
 }
 
-public struct WorkState: Codable, Equatable, Sendable {
+public struct WorkExecution: Codable, Equatable, Sendable {
     public let workId: WorkId
-    public let open: Bool
+    public let watching: Bool
+    public let status: WorkExecutionStatus
     public let primaryRun: RunStatus?
     public let checkpoints: [Checkpoint]
     public let workspaces: [Workspace]
@@ -43,7 +35,7 @@ public struct WorkState: Codable, Equatable, Sendable {
     public let sentence: String
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case workspaces, sessions, sentence, open
+        case workspaces, sessions, sentence, watching, status
         case workId = "work_id"
         case primaryRun = "primary_run"
         case checkpoints = "checkpoints"
@@ -52,7 +44,8 @@ public struct WorkState: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let fields = try decoder.contractFields(CodingKeys.self)
         workId = try fields.decode(WorkId.self, forKey: .workId)
-        open = try fields.decode(Bool.self, forKey: .open)
+        watching = try fields.decode(Bool.self, forKey: .watching)
+        status = try fields.decode(WorkExecutionStatus.self, forKey: .status)
         primaryRun = try fields.decode(RunStatus?.self, forKey: .primaryRun)
         checkpoints = try fields.decode([Checkpoint].self, forKey: .checkpoints)
         workspaces = try fields.decode([Workspace].self, forKey: .workspaces)
@@ -63,11 +56,36 @@ public struct WorkState: Codable, Equatable, Sendable {
     public func encode(to encoder: Encoder) throws {
         var fields = encoder.container(keyedBy: CodingKeys.self)
         try fields.encode(workId, forKey: .workId)
-        try fields.encode(open, forKey: .open)
+        try fields.encode(watching, forKey: .watching)
+        try fields.encode(status, forKey: .status)
         try fields.encode(primaryRun, forKey: .primaryRun)
         try fields.encode(checkpoints, forKey: .checkpoints)
         try fields.encode(workspaces, forKey: .workspaces)
         try fields.encode(sessions, forKey: .sessions)
         try fields.encode(sentence, forKey: .sentence)
+    }
+}
+
+public enum WorkExecutionStatus: String, Codable, Equatable, Sendable {
+    case running, ready, waiting, held, idle
+}
+
+public struct ProviderLimit: Codable, Equatable, Sendable {
+    public let provider: String
+    public let reason: String
+    public let retryAt: UnixSeconds
+    public let sentence: String
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case provider, reason, sentence
+        case retryAt = "retry_at"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        provider = try fields.decode(String.self, forKey: .provider)
+        reason = try fields.decode(String.self, forKey: .reason)
+        retryAt = try fields.decode(UnixSeconds.self, forKey: .retryAt)
+        sentence = try fields.decode(String.self, forKey: .sentence)
     }
 }

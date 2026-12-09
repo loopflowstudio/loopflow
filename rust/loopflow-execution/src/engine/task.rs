@@ -116,23 +116,18 @@ pub fn admit(
     request: &loopflow_model::contract::RunAdmitRequest,
     environment: &[(String, String)],
 ) -> Result<loopflow_model::contract::RunAdmitResult> {
+    use loopflow_model::contract::FlowSelector;
+
     let loopflow_model::contract::RunAdmitRequest {
         directory,
         request_id,
         work,
-        graph,
         flow,
         from,
         agent,
         approve,
     } = request;
     super::creation::validate_id(request_id)?;
-    if graph.is_some() && flow.is_some() {
-        return Err(Error::new(
-            ErrorCode::Invalid,
-            "admit a named Graph or an ephemeral Flow, not both",
-        ));
-    }
     let mut args = Vec::new();
     if *approve {
         args.push("-b".into());
@@ -148,11 +143,15 @@ pub fn admit(
     if let Some(from) = from {
         args.push(format!("--from={from}"));
     }
-    if let Some(flow) = flow {
-        args.push(format!("--flow={flow}"));
+    if let Some(FlowSelector::Inline { yaml }) = flow {
+        args.push(format!("--flow={yaml}"));
     }
     args.extend(["--".into(), work.clone()]);
-    args.extend(graph.iter().cloned());
+    match flow {
+        Some(FlowSelector::Named { name }) => args.push(name.clone()),
+        Some(FlowSelector::Inline { .. }) | None => {}
+        Some(_) => return Err(Error::new(ErrorCode::Invalid, "Unsupported Flow selector")),
+    }
     launch::start_with(directory, &args, environment)
 }
 
@@ -390,7 +389,7 @@ fn run_flags(agent: Option<&str>, approve: bool) -> Vec<String> {
 }
 
 pub fn spell_auto_on(issue: &str) -> Vec<String> {
-    ["--task", issue, "task", "auto", "on", "--json"]
+    ["--work", issue, "task", "auto", "on", "--json"]
         .map(str::to_owned)
         .to_vec()
 }

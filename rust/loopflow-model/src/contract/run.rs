@@ -2,7 +2,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::Workspace;
+use super::{UnixSeconds, Workspace};
 use crate::durable::MachineId;
 use crate::id::{LfSessionId, RunId, RunStepId, StopId, WorkId, WorkspaceId};
 
@@ -11,19 +11,29 @@ use crate::id::{LfSessionId, RunId, RunStepId, StopId, WorkId, WorkspaceId};
 #[serde(deny_unknown_fields)]
 pub struct RunAdmitRequest {
     pub directory: std::path::PathBuf,
+    /// Durable admission identity. A socket request leaves its envelope request_id null.
     pub request_id: String,
     pub work: String,
     #[serde(deserialize_with = "Option::deserialize")]
-    pub graph: Option<String>,
-    /// An ephemeral Flow: Graph YAML frozen into this Run alone. Admission
-    /// refuses it beside `graph`.
-    #[serde(deserialize_with = "Option::deserialize")]
-    pub flow: Option<String>,
+    pub flow: Option<FlowSelector>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub from: Option<String>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub agent: Option<String>,
     pub approve: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[non_exhaustive]
+pub enum FlowSelector {
+    Named {
+        name: String,
+    },
+    /// YAML frozen into this Run alone.
+    Inline {
+        yaml: String,
+    },
 }
 
 /// Admission identity with the current reading of its Run, not a replayed snapshot.
@@ -41,7 +51,7 @@ pub struct RunAdmitResult {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Run {
-    pub position: RunStatus,
+    pub status: RunStatus,
     #[serde(deserialize_with = "Option::deserialize")]
     pub work_id: Option<WorkId>,
     #[serde(deserialize_with = "Option::deserialize")]
@@ -107,7 +117,28 @@ pub struct RunStep {
     #[serde(deserialize_with = "Option::deserialize")]
     pub session_id: Option<LfSessionId>,
     #[serde(deserialize_with = "Option::deserialize")]
-    pub stop: Option<Checkpoint>,
+    pub exit_code: Option<i32>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub error: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub stop: Option<Stop>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[non_exhaustive]
+pub enum Stop {
+    Checkpoint(Box<Checkpoint>),
+    ExternalWait(ExternalWait),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ExternalWait {
+    pub run_step_id: RunStepId,
+    pub run_id: RunId,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub work_id: Option<WorkId>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -126,19 +157,16 @@ pub enum RunStepState {
 pub struct Checkpoint {
     pub stop_id: StopId,
     pub run_step_id: RunStepId,
+    pub run_id: RunId,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub work_id: Option<WorkId>,
     pub generation: u64,
     pub question: String,
     pub options: Vec<CheckpointOption>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub page_path: Option<String>,
     #[serde(deserialize_with = "Option::deserialize")]
-    pub answered_at: Option<i64>,
-    #[serde(deserialize_with = "Option::deserialize")]
-    pub answered_value: Option<String>,
-    #[serde(deserialize_with = "Option::deserialize")]
-    pub answered_from: Option<MachineId>,
-    #[serde(deserialize_with = "Option::deserialize")]
-    pub answered_by: Option<CheckpointParty>,
+    pub answer: Option<CheckpointAnswer>,
     pub addressee: CheckpointParty,
 }
 
@@ -183,7 +211,7 @@ pub enum CheckpointReplyResult {
 pub struct CheckpointAnswer {
     pub run_step_id: RunStepId,
     pub generation: u64,
-    pub answered_at: i64,
+    pub answered_at: UnixSeconds,
     pub answered_value: String,
     pub answered_from: MachineId,
     pub answered_by: CheckpointParty,

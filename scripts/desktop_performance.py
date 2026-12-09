@@ -690,7 +690,7 @@ def _prepare_native_fixture(output: Path, cli: Path) -> Path:
         session = json.loads(
             _fixture_cli(
                 cli,
-                ["session", "resume", "--task", task["id"], "--prepare", "--json"],
+                ["session", "resume", "--work", task["id"], "--prepare", "--json"],
                 repo,
                 environment,
             )

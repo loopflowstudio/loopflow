@@ -20,7 +20,9 @@ struct SettingsWorkflowTests {
         #expect(try sidebar.findAll(ViewType.Label.self).map { try $0.title().find(ViewType.Text.self).string() } ==
             ["General", "Appearance", "Shortcuts", "Agents", "Machines", "Mobile", "Project & Wave Config"])
         #expect(sidebar.findAll(ViewType.Divider.self).count == 2)
-        #expect(try split.detailView().find(ViewType.Toggle.self).labelView().text().string() == "Autosave Task Files")
+        _ = try split.detailView().find(ViewType.Toggle.self) { toggle in
+            try toggle.labelView().text().string() == "Autosave Task Files"
+        }
 
         navigation.search = "  CuTs "
         let results = try window.inspect().find(ViewType.NavigationSplitView.self).sidebarView()
@@ -46,7 +48,13 @@ struct SettingsWorkflowTests {
                                     appearance: AppearanceStore(paths: .temporary(), systemDark: false),
                                     checkout: nil, portfolio: PortfolioService())
         let matches: [(String, SettingsMatch)] = [
-            ("automatically", .autosave), ("Queue", .chatBusySendMode), ("theme", .theme), ("QR", .mobileAccess),
+            ("automatically", .autosave), ("Queue", .chatBusySendMode), ("Essential", .chatActivity), ("theme", .theme),
+            ("comfortable", .interfaceDensity), ("QR", .mobileAccess),
+            ("Find position", .chatFindCorner), ("Live tail", .chatLiveTail),
+            ("Content size", .contentSize), ("Code size", .codeSize), ("Notifications", .notifications),
+            ("Next Work That Needs Me", .shortcut(AtlasAction.needsMe.shortcut)),
+            ("Previous File Location", .shortcut(try #require(DesktopAction.named("files-back").shortcuts.first))),
+
         ]
         for (query, result) in matches {
             navigation.search = query
@@ -62,6 +70,18 @@ struct SettingsWorkflowTests {
         try sidebar.find(ViewType.TextField.self).callOnSubmit()
         #expect(navigation.highlightedKey == SettingsMatch.appearanceMode.id)
 
+    }
+
+    @Test func interfaceDensityChangesGeometryWithoutChangingTheTypeRamp() {
+        #expect(EnvironmentValues().interfaceDensity == .compact)
+        #expect(InterfaceDensity.allCases.map(\.stripHeight) == [32, 38])
+        #expect(InterfaceDensity.allCases.map(\.controlHeight) == [24, 28])
+        #expect(InterfaceDensity.allCases.map(\.columnInset) == [16, 20])
+        #expect(InterfaceDensity.allCases.map(\.textInset) == [12, 14])
+        #expect(InterfaceDensity.allCases.map(\.turnGap) == [8, 12])
+        #expect(InterfaceDensity.allCases.map(\.requestPadV) == [4, 7])
+        #expect(Typography.paneTitleSize > Typography.textSize)
+        #expect(Typography.textSize > Typography.metaSize)
     }
 
     @Test(arguments: [true, false])
@@ -311,8 +331,7 @@ struct SettingsWorkflowTests {
             #expect(model.file?.slots["chrome"]?.declared == .absent)
 
             // An unset control shows the value in effect and where it comes from.
-            // A null default names what decides instead, from the catalogue.
-            _ = try pane(.project).inspect().find(viewWithId: "chrome").find(text: "Claude's own setting (Default)")
+                        _ = try pane(.project).inspect().find(viewWithId: "chrome").find(text: "On (Default)")
             #expect(try pane(.general).inspect().find(viewWithId: "repo_root").find(ScopedSettingRow.self).actualView().unsetText == "~/src (Default)")
             let agentsPane = try pane(.agents)
             #expect(try agentsPane.inspect().find(viewWithId: "default_agent").find(ScopedSettingRow.self).actualView().unsetText == "First in fallback order (Default)")
@@ -427,22 +446,18 @@ struct SettingsWorkflowTests {
         await server.stop()
     }
 
-    @Test func shortcutsShowTheTaskFileCommandsAndBoundDesktopActions() throws {
-        let reference = try KeyboardShortcutsView().inspect()
-        let text = try reference.findAll(ViewType.Text.self).map { try $0.string() }
-        for label in ["Navigation", "App", "Task Files"] {
-            #expect(text.contains(label))
-        }
-        let rows = try reference.findAll(ViewType.LabeledContent.self).map {
-            try ($0.labelView().text().string(), $0.text(0).string())
-        }
-        let shortcuts = Dictionary(uniqueKeysWithValues: rows)
-        #expect(shortcuts["Save Task file"] == "⌘S")
-        #expect(shortcuts["Settings"] == "⌘,")
-        for action in DesktopAction.all where !action.keys.isEmpty {
-            let value = try #require(shortcuts[action.title])
-            #expect(value.contains(action.keys[0].display))
-            #expect(value.contains(action.keys[action.keys.count - 1].display))
+    @Test func typographyClampsIndependentlyAndKeepsPaneTitlesAboveContent() {
+        let small = TypographyScale(contentSize: 0, codeSize: 99)
+        #expect(small.contentSize == 11)
+        #expect(small.codeSize == 18)
+        let large = TypographyScale(contentSize: 99, codeSize: 0)
+        #expect(large.contentSize == 20)
+        #expect(large.codeSize == 11)
+        #expect(large.appKitCodeFont.pointSize == 11)
+        for size in TypographyScale.contentRange {
+            let scale = TypographyScale(contentSize: size)
+            #expect(scale.paneTitleSize >= CGFloat(size + 2))
+            #expect(scale.codeSize == TypographyScale.defaultCodeSize)
         }
     }
 }

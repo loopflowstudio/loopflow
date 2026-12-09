@@ -14,38 +14,27 @@ struct AtlasStoreTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let snapshot = await fixture.snapshot()
         try seedAtlasCache(snapshot, in: directory)
-        let laptop = try #require(snapshot.machines.first { $0.value.machine?.label == "Laptop" }?.key)
-        let studio = try #require(snapshot.machines.first { $0.value.machine?.label == "Studio Mac" }?.key)
+        let laptop = try #require(snapshot.machines.first { $0.value.label == "Laptop" }?.key)
+        let studio = try #require(snapshot.machines.first { $0.value.label == "Studio Mac" }?.key)
         let task = try #require(snapshot.machines[laptop]?.state?.works.first?.workId)
         let studioState = try #require(snapshot.machines[studio]?.state)
 
-        let store = AtlasStore(transport: fixture, directory: directory)
+        let store = AtlasStore(transport: fixture, directory: directory, localMachineId: laptop)
         #expect(await fixture.callCount == 0)
+        #expect(store.localMachineId == laptop)
         #expect(store.projection.entries(.all).count == 250)
         #expect(store.projection.entries(.all).first?.work.title == "My Work")
         #expect(store.projection.ancestors(of: task).map(\.title) == ["Delivery", "Studio", "My Work"])
-        for (id, reading) in store.machineStates {
-            guard case .cached(let at, let state) = reading else {
-                Issue.record("First paint must be cached for \(id).")
-                continue
-            }
-            #expect(at == state.observedAt)
-        }
-        #expect(store.machineStates.count == 2)
+        #expect(store.machines.values.allSatisfy { $0.stateReach == .cached(at: nil) })
+        #expect(store.machines.count == 2)
         let runningWork = try #require(studioState.works.first?.workId)
-        #expect(store.projection.entries(.running).map(\.id) == store.projection.ancestors(of: runningWork).reversed().map(\.id) + [runningWork])
         #expect(store.projection.states[runningWork]?.first?.cachedAt == studioState.observedAt)
-        #expect(store.projection.states[task]?.first { $0.machine.id == laptop }?.value.sentence == "Waiting for review.")
-        #expect(store.projection.ready[task]?.count == 2)
-        #expect(store.projection.worklessReady.count == 2)
-        let quota = try #require(store.projection.worklessReady.first { $0.id == .quota("quota:codex-personal:five_hour") })
-        #expect(Set(quota.reports.map(\.machine.label)) == ["Studio Mac", "Laptop"])
-        let unbound = try #require(store.projection.unboundWorkspaces.first { $0.machine.id == studio })
-        #expect(store.projection.worklessReady.contains {
-            $0.id == .item(machine: studio, key: "landing:landing_atlas_fixture:3")
-        })
+        #expect(store.projection.states[task]?.first { $0.machine == laptop }?.value.sentence == "Waiting for review.")
+        #expect(store.projection.ready[task]?.count == 1)
+        #expect(store.projection.providerLimits.map(\.label).sorted() == ["Laptop", "Studio Mac"])
+        let unbound = try #require(store.projection.unboundWorkspaces.first { $0.machine == studio })
         #expect(unbound.value.landing?.state == .blocked)
-        #expect(store.projection.unboundSessions.first?.machine.id == laptop)
+        #expect(store.projection.unboundSessions.first?.machine == laptop)
         let readyIDs = store.projection.entries(.ready).map(\.id)
         #expect(readyIDs == store.projection.ancestors(of: task).reversed().map(\.id) + [task])
         let cachedReach = store.projection.steerReach(for: try #require(readyIDs.first))
@@ -56,46 +45,35 @@ struct AtlasStoreTests {
             group.addTask { await store.observe() }
             defer { group.cancelAll() }
             try await awaitAtlasChange {
-                if case .live = store.readyLists[laptop], case .live = store.readyLists[studio] { return true }
-                return false
+                store.machines.values.allSatisfy { $0.stateReach.isLive }
             }
             let root = try #require(readyIDs.first)
             let liveReach = store.projection.steerReach(for: root)
-            #expect(Set(liveReach.sessions.compactMap(\.machine.id)) == [laptop, studio])
+            #expect(Set(liveReach.sessions.compactMap(\.machine)) == [laptop, studio])
             #expect(liveReach.unconfirmedMachines.isEmpty)
 
-            await fixture.publish(.state(.cached(at: studioState.observedAt, value: studioState)), to: studio)
+            await fixture.publishState(.cached(at: studioState.observedAt, value: studioState), to: studio)
             try await awaitAtlasChange {
                 store.projection.states[runningWork]?.first?.cachedAt == studioState.observedAt
             }
-            #expect(!store.projection.entries(.running).isEmpty)
-            #expect(store.projection.steerReach(for: root).sessions.compactMap(\.machine.id) == [laptop])
+            #expect(store.projection.steerReach(for: root).sessions.compactMap(\.machine) == [laptop])
 
             await fixture.disconnect(studio)
             try await awaitAtlasChange {
-                if case .unreachable = store.machineStates[studio] { return true }
+                if case .unreachable = store.machines[studio]?.stateReach { return true }
                 return false
             }
-            guard case .unreachable(let machine, let lastSeenAt, let reason) = store.machineStates[studio],
-                  case .live = store.machineStates[laptop] else {
-                Issue.record("Only the disconnected Machine should be unreachable.")
-                return
-            }
-            #expect(machine.id == studio)
-            #expect(lastSeenAt == studioState.observedAt)
-            #expect(reason == "Fixture Machine is offline.")
-            #expect(store.projection.entries(.running).isEmpty)
-            #expect(store.projection.worklessReady.first?.reports.map(\.machine.id) == [laptop])
+            #expect(store.isLive(laptop))
+            #expect(store.machines[studio]?.stateReach == .unreachable(
+                lastSeenAt: studioState.observedAt, reason: "Fixture Machine is offline."))
+            #expect(store.projection.states[runningWork]?.first?.value.status == .running)
+            #expect(store.projection.providerLimits.count == 2)
             let disconnectedReach = store.projection.steerReach(for: root)
             #expect(disconnectedReach.unconfirmedMachines.compactMap(\.id) == [studio])
 
             let detail = try await store.detail(for: task)
-            guard case .cached(_, let unpriced) = detail.spend.machines[1],
-                  case .unreachable = detail.spend.machines.last else {
-                Issue.record("Spend freshness should survive the detail read.")
-                return
-            }
-            #expect(unpriced.costUsd == nil)
+            let unpriced = try #require(detail.spend.machines.first { $0.syncedAt != nil })
+            #expect(unpriced.usage.costUsd == nil)
             let area = try #require(detail.lineage.dropLast().last)
             let areaDetail = try await store.detail(for: area.id)
             #expect(areaDetail.work == area)
@@ -103,74 +81,306 @@ struct AtlasStoreTests {
         }
 
         // Closing the observer cannot leave a live value in memory or on disk.
-        guard case .cached = store.machineStates[laptop] else {
-            Issue.record("Closing observation must downgrade live data to cached.")
-            return
-        }
+        #expect(store.machines[laptop]?.stateReach == .cached(at: nil))
         let relaunched = AtlasStore(transport: fixture, directory: directory)
-        guard case .cached = relaunched.machineStates[laptop],
-              case .cached = relaunched.machineStates[studio] else {
-            Issue.record("Disk keeps the evidence, never its reader freshness.")
-            return
+        #expect(relaunched.machines[laptop]?.stateReach == .cached(at: nil))
+        #expect(relaunched.machines[studio]?.stateReach == .cached(at: nil))
+
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func cachedAndPreparedSessionsAreReadableWithoutCountingAsLive() async throws {
+        let fixture = try AtlasFixtureTransport()
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let snapshot = await fixture.snapshot()
+        let laptop = try #require(snapshot.machines.first { $0.value.label == "Laptop" }?.key)
+        let state = try #require(snapshot.machines[laptop]?.state)
+        let execution = try #require(state.works.first)
+        let address = AtlasTreeProjection.SessionAddress(machine: laptop, id: try #require(execution.sessions.first?.id))
+        try seedAtlasCache(snapshot, in: directory)
+        let store = AtlasStore(transport: fixture, directory: directory)
+        let selection = AtlasSelection.work(execution.workId)
+        #expect(store.projection.chatSessions(for: selection).contains(address))
+        #expect(store.projection.sessionStatus(at: address)?.cachedAt != nil)
+        #expect(!store.projection.hasLiveSession(address))
+
+        var fields = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) as? [String: Any])
+        var works = try #require(fields["works"] as? [[String: Any]])
+        var sessions = try #require(works[0]["sessions"] as? [[String: Any]])
+        sessions[0]["state"] = "unknown"
+        works[0]["sessions"] = sessions
+        fields["works"] = works
+        let prepared = try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: fields))
+        await fixture.publishState(.live(value: prepared), to: laptop)
+
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask { await store.observe() }
+            defer { group.cancelAll() }
+            try await awaitAtlasChange { store.isLive(laptop) }
+            #expect(store.projection.chatSessions(for: selection).contains(address))
+            #expect(store.projection.sessionStatus(at: address)?.value.state == .unknown)
+            #expect(store.projection.work(for: address) == execution.workId)
+            #expect(!store.projection.hasLiveSession(address))
+            #expect(!store.projection.steerReach(for: execution.workId).sessions.contains { $0.value.id == address.id })
         }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func openWorkSurvivesAnUnreachableFirstFrameAndCloseYieldsToTheOwner() async throws {
+        let fixture = try AtlasFixtureTransport()
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let seed = await fixture.snapshot()
+        let owner = try #require(seed.machines.first { $0.value.label == "Laptop" }?.key)
+        let peer = try #require(seed.machines.first { $0.key != owner }?.key)
+        let initial = try #require(seed.machines[owner]?.state)
+        let work = try #require(initial.works.first?.workId)
+        let opened = try state(initial, open: true, at: initial.observedAt)
+        await fixture.publishState(.live(value: opened), to: owner)
+        try seedAtlasCache(await fixture.snapshot(), in: directory)
+        await fixture.disconnect(owner)
+        let store = AtlasStore(transport: fixture, directory: directory)
+        #expect(store.openWork.contains(work))
+
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask { await store.observe() }
+            defer { group.cancelAll() }
+            try await awaitAtlasChange { store.machineFreshness(owner).contains("unreachable:") }
+            #expect(store.openWork.contains(work))
+            #expect(!store.canSetOpen(work))
+
+            await fixture.publishState(.live(value: opened), to: owner)
+            try await awaitAtlasChange { store.canSetOpen(work) }
+            store.show(.page(.work(work)))
+
+            let closed = try #require(initial.works.first)
+            await fixture.handleOpenWrites { _, _, _ in closed }
+            let closing = try #require(store.close(work))
+            #expect(await closing.value)
+            #expect(!store.openWork.contains(work))
+            let peerState = try #require(seed.machines[peer]?.state)
+            let newerPeer = try state(peerState, open: false, at: UnixSeconds(rawValue: peerState.observedAt.rawValue + 1))
+            await fixture.publishState(.live(value: newerPeer), to: peer)
+            try await awaitAtlasChange { store.machines[peer]?.state == newerPeer }
+            #expect(!store.openWork.contains(work))
+
+            let queued = try state(opened, open: true, at: opened.observedAt, sentence: "Another fleet field changed.")
+            await fixture.publishState(.live(value: queued), to: owner)
+            try await awaitAtlasChange { store.machines[owner]?.state == queued }
+            #expect(!store.openWork.contains(work))
+
+            // The owner reports Open again before this client ever reads Closed.
+            let reopened = try state(opened, open: true, at: UnixSeconds(rawValue: opened.observedAt.rawValue + 1))
+            await fixture.publishState(.live(value: reopened), to: owner)
+            try await awaitAtlasChange { store.machines[owner]?.state == reopened }
+            #expect(store.openWork.contains(work))
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    func refusedCloseRestoresTheOpenRow(navigateToReady: Bool) async throws {
+        let fixture = try AtlasFixtureTransport()
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let seed = await fixture.snapshot()
+        let owner = try #require(seed.machines.first { $0.value.label == "Laptop" }?.key)
+        let initial = try #require(seed.machines[owner]?.state)
+        let work = try #require(initial.works.first?.workId)
+        let opened = try state(initial, open: true, at: initial.observedAt)
+        await fixture.publishState(.live(value: opened), to: owner)
+        await fixture.handleOpenWrites { _, _, _ in
+            throw ServerError(code: "unavailable", message: "Owner refused the change", data: .null)
+        }
+        let store = AtlasStore(transport: fixture, directory: directory)
+        let page = AtlasCanvas.page(.work(work))
+
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask { await store.observe() }
+            defer { group.cancelAll() }
+            try await awaitAtlasChange { store.openWork.contains(work) && store.canSetOpen(work) }
+            store.show(page)
+            let closing = try #require(store.close(work))
+            #expect(!store.openWork.contains(work))
+            #expect(store.canvas == .allWork)
+            #expect(store.canvas.selection == nil)
+
+            if navigateToReady { store.show(.ready) }
+            #expect(!(await closing.value))
+
+            #expect(store.openWork.contains(work))
+            #expect(store.canvas == (navigateToReady ? .ready : page))
+            #expect(store.canvas.selection == (navigateToReady ? nil : .work(work)))
+            #expect(store.canSetOpen(work))
+            #expect(store.notices.current?.text == "Close · Owner refused the change")
+        }
+    }
+
+    @Test(arguments: [ServerErrorCode.unavailable, .outcomeUnknown])
+    func failedFirstOpenDropsTheGuessWithoutAKnownOwner(code: ServerErrorCode) async throws {
+        let fixture = try AtlasFixtureTransport()
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let seed = await fixture.snapshot()
+        try seedAtlasCache(seed, in: directory)
+        let work = try #require(seed.machines.values.first { $0.label == "Laptop" }?.state?.works.first?.workId)
+        let previousPage = AtlasSelection.work(try #require(seed.work?.works.first?.id))
+        let failure = ServerError(code: code.rawValue, message: "Owner did not confirm Open", data: .null)
+        await fixture.handleOpenWrites { _, _, _ in throw failure }
+        let store = AtlasStore(transport: fixture, directory: directory)
+        #expect(!store.openWork.contains(work))
+        #expect(store.projection.work(work)?.owner?.machineId == nil)
+        store.show(.page(previousPage))
+        store.show(.ready)
+        let previousVisits = store.preferences.visits
+
+        let opening = try #require(store.open(work))
+        #expect(store.openWork.contains(work))
+        #expect(store.canvas == .page(.work(work)))
+        #expect(!(await opening.value))
+
+        #expect(!store.openWork.contains(work))
+        #expect(store.canvas == (code == .outcomeUnknown ? .page(.work(work)) : .ready))
+        #expect(store.canvas.selection == (code == .outcomeUnknown ? .work(work) : nil))
+        if code != .outcomeUnknown { #expect(store.preferences.visits == previousVisits) }
+        #expect(store.notices.current?.text == "Open · \(failure.localizedDescription)")
+        #expect(await fixture.callCount == 1)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func unconfirmedCloseKeepsTheGuessUntilTheOwnerReports() async throws {
+        let fixture = try AtlasFixtureTransport()
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let seed = await fixture.snapshot()
+        let owner = try #require(seed.machines.first { $0.value.label == "Laptop" }?.key)
+        let initial = try #require(seed.machines[owner]?.state)
+        let work = try #require(initial.works.first?.workId)
+        let opened = try state(initial, open: true, at: initial.observedAt)
+        let fresh = try state(opened, open: true, at: UnixSeconds(rawValue: opened.observedAt.rawValue + 1))
+        await fixture.publishState(.live(value: opened), to: owner)
+        await fixture.handleOpenWrites { _, _, _ in
+            throw ServerError(code: "outcome_unknown", message: "Owner did not confirm Close", data: .null)
+        }
+        let store = AtlasStore(transport: fixture, directory: directory)
+
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask { await store.observe() }
+            defer { group.cancelAll() }
+            try await awaitAtlasChange { store.openWork.contains(work) && store.canSetOpen(work) }
+            store.show(.page(.work(work)))
+            let closing = try #require(store.close(work))
+            #expect(!store.openWork.contains(work))
+            #expect(!(await closing.value))
+            #expect(!store.openWork.contains(work))
+            #expect(store.canvas == .allWork)
+            #expect(store.notices.current?.text == "Close · Owner did not confirm Close. It may have happened; refresh before retrying.")
+
+            await fixture.publishState(.cached(at: fresh.observedAt, value: fresh), to: owner)
+            try await awaitAtlasChange { store.machines[owner]?.state == fresh }
+            #expect(!store.openWork.contains(work))
+
+            await fixture.publishState(.live(value: fresh), to: owner)
+            try await awaitAtlasChange { store.isLive(owner) }
+            #expect(store.openWork.contains(work))
+            #expect(store.canSetOpen(work))
+            #expect(store.canvas == .allWork)
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func openReportCanArriveBeforeTheAcknowledgement() async throws {
+        let fixture = try AtlasFixtureTransport()
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let seed = await fixture.snapshot()
+        try seedAtlasCache(seed, in: directory)
+        let owner = try #require(seed.machines.first { $0.value.label == "Laptop" }?.key)
+        let initial = try #require(seed.machines[owner]?.state)
+        let work = try #require(initial.works.first?.workId)
+        let opened = try state(initial, open: true, at: UnixSeconds(rawValue: initial.observedAt.rawValue + 1))
+        let (acknowledgements, acknowledge) = AsyncStream<WorkExecution>.makeStream()
+        defer { acknowledge.finish() }
+        await fixture.handleOpenWrites { [weak fixture] _, _, _ in
+            await fixture?.publishState(.live(value: opened), to: owner)
+            var answers = acknowledgements.makeAsyncIterator()
+            guard let answer = await answers.next() else { throw CancellationError() }
+            return answer
+        }
+        let store = AtlasStore(transport: fixture, directory: directory)
+
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask { await store.observe() }
+            defer { group.cancelAll() }
+            try await awaitAtlasChange { store.isLive(owner) }
+            let opening = try #require(store.open(work))
+            defer { opening.cancel() }
+            #expect(store.openWork.contains(work))
+            try await awaitAtlasChange { store.machines[owner]?.state == opened }
+            acknowledge.yield(try #require(opened.works.first))
+            #expect(await opening.value)
+            let closed = try state(opened, open: false, at: opened.observedAt)
+            await fixture.publishState(.live(value: closed), to: owner)
+            try await awaitAtlasChange { store.machines[owner]?.state == closed }
+            #expect(!store.openWork.contains(work))
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func firstOpenLearnsItsOwnerWhenACachedOpenReportTurnsLive() async throws {
+        let fixture = try AtlasFixtureTransport()
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let seed = await fixture.snapshot()
+        try seedAtlasCache(seed, in: directory)
+        let owner = try #require(seed.machines.first { $0.value.label == "Laptop" }?.key)
+        let initial = try #require(seed.machines[owner]?.state)
+        let work = try #require(initial.works.first?.workId)
+        let opened = try state(initial, open: true, at: UnixSeconds(rawValue: initial.observedAt.rawValue + 1))
+        let closed = try state(initial, open: false, at: UnixSeconds(rawValue: initial.observedAt.rawValue + 2))
+        let execution = try #require(opened.works.first)
+        await fixture.handleOpenWrites { _, _, _ in execution }
+        let store = AtlasStore(transport: fixture, directory: directory)
+
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask { await store.observe() }
+            defer { group.cancelAll() }
+            try await awaitAtlasChange { store.isLive(owner) }
+            let opening = try #require(store.open(work))
+            #expect(await opening.value)
+            #expect(store.openWork.contains(work))
+
+            await fixture.publishState(.cached(at: opened.observedAt, value: opened), to: owner)
+            try await awaitAtlasChange { !store.isLive(owner) && store.machines[owner]?.state == opened }
+            await fixture.publishState(.live(value: opened), to: owner)
+            try await awaitAtlasChange { store.isLive(owner) }
+
+            await fixture.publishState(.cached(at: closed.observedAt, value: closed), to: owner)
+            try await awaitAtlasChange { store.machines[owner]?.state == closed }
+            #expect(!store.openWork.contains(work))
+        }
+    }
+
+    private func state(_ state: MachineState, open: Bool, at: UnixSeconds, sentence: String? = nil) throws -> MachineState {
+        let data = try JSONEncoder().encode(state)
+        var fields = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        var works = try #require(fields["works"] as? [[String: Any]])
+        works[0]["watching"] = open
+        if let sentence { works[0]["sentence"] = sentence }
+        fields["works"] = works
+        fields["observed_at"] = at.rawValue
+        return try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: fields))
     }
 
     @Test func sessionHandingBackItsTurnDoesNotMakeWorkReady() async throws {
         let fixture = try AtlasFixtureTransport()
         let snapshot = await fixture.snapshot()
-        let states = snapshot.machines.compactMapValues(\.state)
-        let ready = try snapshot.machines.compactMapValues(\.ready).mapValues { list in
-            let data = try JSONEncoder().encode(list)
-            var fields = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-            fields["items"] = []
-            return try JSONDecoder().decode(ReadyList.self, from: JSONSerialization.data(withJSONObject: fields))
-        }
-        let projection = AtlasTreeProjection(works: try #require(snapshot.work).works, machines: states.mapValues(\.machine),
-            states: states.mapValues { .live(value: $0) }, ready: ready.mapValues { .live(value: $0) })
-        #expect(projection.states.values.joined().contains {
-            $0.value.sessions.contains { $0.availability == .available }
-        })
-        #expect(projection.entries(.ready).isEmpty)
-        #expect(projection.worklessReady.isEmpty)
-    }
-
-    @Test func cachedReadyFollowsTheTasksOwnOpenMembershipWithoutMachineState() async throws {
-        let fixture = try AtlasFixtureTransport()
-        let directory = try temporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: directory) }
-        var snapshot = await fixture.snapshot()
-        let laptop = try #require(snapshot.machines.first { $0.value.machine?.label == "Laptop" }?.key)
-        let list = try #require(snapshot.machines[laptop]?.ready)
-        let item = try #require(list.items.first {
-            if case .checkpoint = $0.kind { return true }
-            return false
-        })
-        let task = try #require(item.workId)
-        snapshot.machines[laptop]?.state = nil
-        try seedAtlasCache(snapshot, in: directory)
-        let store = AtlasStore(transport: fixture, directory: directory)
-        let area = try #require(store.projection.ancestors(of: task).first)
-
-        store.open(area.id)
-        store.open(task)
-        #expect(store.machineStates[laptop] == nil)
-        #expect(store.readyCount == 3)
-        #expect(store.projection.readyReports(for: task, open: store.preferences.openWork).map(\.value) == list.items.filter {
-            $0.workId == task && $0 != item
-        })
-        let parked = try #require(store.projection.reportedCheckpoints(for: task).first)
-        #expect(item.kind == .checkpoint(checkpoint: parked.value))
-        #expect(parked.cachedAt == list.observedAt)
-        #expect(parked.machine.id == laptop)
-
-        store.close(task)
-        #expect(store.canvas == .page(.work(area.id)))
-        #expect(store.readyCount == 4)
-        let report = try #require(store.projection.readyReports(for: task, open: store.preferences.openWork)
-            .first { $0.value == item })
-        #expect(report.cachedAt == parked.cachedAt)
-        #expect(report.machine == parked.machine)
-        #expect(await fixture.callCount == 0)
+        let projection = AtlasTreeProjection(works: try #require(snapshot.work).works, machines: snapshot.machines)
+        let task = try #require(projection.ready.keys.first)
+        let peer = try #require(projection.states[task]?.first { $0.label == "Studio Mac" })
+        #expect(peer.value.sessions.contains { $0.availability == .available })
+        #expect(peer.value.status == .idle)
+        #expect(projection.ready[task]?.map(\.label) == ["Laptop"])
     }
 
     @Test(.timeLimit(.minutes(1)))
@@ -182,18 +392,17 @@ struct AtlasStoreTests {
         #expect(store.projection.entries(.all).isEmpty)
         let snapshot = await fixture.snapshot()
         let work = try #require(snapshot.work?.works.first?.id)
-        store.preferences = DesktopPreferences(openWork: [work], selection: .work(work))
+        store.show(.page(.work(work)))
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask { await store.observe() }
             defer { group.cancelAll() }
             try await awaitAtlasChange {
-                snapshot.machines.keys.allSatisfy { id in
-                    if case .live = store.readyLists[id] { return true }
-                    return false
+                store.projection.work(work) != nil && snapshot.machines.keys.allSatisfy { id in
+                    store.isLive(id)
                 }
             }
             for id in snapshot.machines.keys { await fixture.disconnect(id) }
-            try await group.waitForAll()
+            group.cancelAll()
         }
         #expect(AtlasSnapshotCache(directory: directory).load() == snapshot)
         let callCount = await fixture.callCount
@@ -215,7 +424,11 @@ struct AtlasStoreTests {
         let store = AtlasStore(transport: fixture, directory: directory)
         #expect(await fixture.callCount == 0)
         #expect(store.projection.entries(.all).isEmpty)
-        #expect(store.preferences == DesktopPreferences())
+        #expect(store.canvas == .allWork)
+        #expect(!store.canStep(.back) && !store.canStep(.forward))
+        #expect(!store.preferences.sidebarCollapsed)
+        #expect(store.preferences.sidebarFilter == .init())
+        #expect(store.preferences.collapsedWork.isEmpty)
         #expect(!FileManager.default.fileExists(atPath: cache.url.path))
         #expect(!FileManager.default.fileExists(atPath: preferences.url.path))
     }

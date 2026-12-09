@@ -6,6 +6,7 @@ use loopflow_model::id::SteerId;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
 use super::sessions::SESSION_GRAPH;
+use super::work_local::work_attended_sql;
 use super::SqliteStore;
 use crate::process::SessionAttachment;
 use crate::steer::{
@@ -322,7 +323,7 @@ impl SqliteStore {
         let mut statement = conn.prepare_cached(&format!(
             "SELECT s.id,s.agent_process_id,a.capability,s.provider_thread,s.cwd,
                 s.provider,s.agent_endpoint,s.agent_inbox,s.agent_socket,t.id,
-                s.agent_pid,s.agent_os_started_at
+                s.agent_pid,s.agent_os_started_at,s.attached_pid
              FROM agent_sessions s {index}
              JOIN steer_adapters a ON a.agent_process_id=s.agent_process_id
              JOIN session_activity act ON act.session_id=s.id AND act.agent_process_id=s.agent_process_id
@@ -354,6 +355,7 @@ impl SqliteStore {
                     held_terminal: row.get(9)?,
                 },
                 identity: row.get::<_, Option<u32>>(10)?.zip(row.get(11)?),
+                attached_pid: row.get(12)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -568,20 +570,21 @@ fn scopes(filter: &str) -> String {
         AND ({SHARED_SOURCE}
          OR ((SELECT interactive FROM agent_sessions WHERE id=?1)
              AND p.source NOT LIKE 'update:'||?1||':%'))
-        AND (p.source NOT LIKE 'breakpoint:%' OR p.revision=(
-            SELECT json_extract(g.breakpoint,'$.id') FROM task_primary_sessions tp
-            JOIN standing_runs g ON g.task_id=tp.task_id
+        AND (p.source NOT LIKE 'breakpoint:%' OR ({conductor} IS NULL AND p.revision=(
+            SELECT json_extract(g.checkpoint,'$.id') FROM task_primary_sessions tp
+            JOIN primary_runs g ON g.task_id=tp.task_id
             JOIN tasks t ON t.id=tp.task_id
             JOIN agent_sessions s ON s.id=tp.session_id
             WHERE tp.task_id=p.task_id AND tp.session_id=?1 AND s.interactive=1
-            AND s.completed_at IS NULL AND s.moved_to_machine_id IS NULL AND {open}))
+            AND s.completed_at IS NULL AND s.moved_to_machine_id IS NULL AND {open})))
         -- A steer saved before this Session started and already read by
         -- another Session of its kind was read there (`read_by_kind!`).
         AND (p.session_id=?1 OR p.created_at>=(SELECT created_at FROM agent_sessions WHERE id=?1)
          OR NOT {READ_BY_ITS_KIND})
         )",
         super::task_work::counts_for_task("s"),
-        open = super::durable::task_open_sql("t")
+        open = super::durable::task_open_sql("t"),
+        conductor = super::runs::checkpoint_session_sql("p.task_id"),
     )
 }
 
@@ -601,19 +604,30 @@ fn unread() -> String {
 }
 
 /// The unread steers that name Session `?1`: its own, or its Task's when it
-/// is the Task's primary conversation. The server starts a stopped Session
-/// for these, and its start takes its unread steers when one exists.
+/// is the Task's primary conversation. An opening takes its unread steers
+/// when one names it.
 fn naming() -> String {
     format!("{} AND {}", unread(), names_session())
 }
 
 // A held Task keeps its review unread until its primary's next turn.
-const WAKE_ALLOWED: &str = "(p.source NOT LIKE 'breakpoint:%' OR NOT EXISTS(
+const WAKE_DELIVERABLE: &str = "(p.source NOT LIKE 'breakpoint:%' OR NOT EXISTS(
     SELECT 1 FROM work_local hold WHERE hold.work_id=p.task_id AND hold.paused_at IS NOT NULL))";
+const PASSIVE_UPDATE: &str = "p.source LIKE 'update:%'";
 
-fn waking(named: bool) -> String {
+pub(super) fn waking(named: bool) -> String {
     let pending = if named { naming() } else { unread() };
-    format!("{pending} AND {WAKE_ALLOWED}")
+    format!("{pending} AND {}", can_wake())
+}
+
+fn can_wake() -> String {
+    // Directions and the Task's own checkpoint can interrupt an idle
+    // conversation only while attended. Parent notices stay actionable.
+    format!(
+        "({WAKE_DELIVERABLE} AND NOT ({PASSIVE_UPDATE})
+          AND (p.task_id IS NULL OR p.source LIKE 'notice:%' OR {attended}))",
+        attended = work_attended_sql("p.task_id"),
+    )
 }
 
 const ADDRESSES_SESSION: &str = "p.session_id=?1";
@@ -642,6 +656,38 @@ macro_rules! read_by_kind {
 /// The steer is shared with workers as well as interactive conversations.
 const SHARED_SOURCE: &str = "(p.source NOT LIKE 'update:%' AND p.source NOT LIKE 'notice:%'
     AND p.source NOT LIKE 'breakpoint:%')";
+// A Task direction may open a watched manual primary only when no Run is
+// carrying it. The carrier covers startup before a Graph registers.
+// Checkpoint reviews can reopen a conversation that has already run, if the
+// review belongs to it (scopes) and the watched manual Task isn't held.
+fn can_start() -> String {
+    format!(
+        "(s.interactive=1 AND {can_wake}
+          AND (p.session_id=s.id OR
+          (p.task_id=(SELECT task_id FROM task_primary_sessions WHERE session_id=s.id)
+           AND (({SHARED_SOURCE}
+                 AND NOT EXISTS(SELECT 1 FROM primary_runs g
+                   WHERE g.task_id=p.task_id AND g.run_pid IS NOT NULL)
+                 AND NOT EXISTS(SELECT 1 FROM run_attempts g INDEXED BY run_attempts_unended
+                   WHERE g.ended_at IS NULL AND g.task_id=p.task_id AND g.parked IS NULL))
+                OR (p.source LIKE 'breakpoint:%' AND s.agent_process_id IS NOT NULL)))))",
+        can_wake = can_wake(),
+    )
+}
+
+// MAX ignores ineligible steers (NULL) and favors a start still in the queue.
+fn queued_start() -> String {
+    format!("CASE WHEN {} THEN {NEW_TO_WATCHER} END", can_start())
+}
+
+fn recipient_can_wake() -> String {
+    format!(
+        "({} AND (s.held_terminal_id IS NOT NULL OR COALESCE({},0)))",
+        can_wake(),
+        names_session(),
+    )
+}
+
 /// Another Session of `?1`'s kind has read the steer.
 const READ_BY_ITS_KIND: &str = read_by_kind!(
     "(SELECT interactive FROM agent_sessions WHERE id=?1)",
@@ -688,6 +734,7 @@ fn read_recipient(row: &rusqlite::Row<'_>) -> rusqlite::Result<SteerRecipient> {
         claimed: row.get("claimed")?,
         delivered: row.get("delivered")?,
         queued_start: row.get("queued_start")?,
+        can_wake: row.get("can_wake")?,
         starting_step: None,
     })
 }
@@ -699,7 +746,7 @@ fn steer_task(conn: &Connection, steer: &SteerId) -> StoreResult<Option<SteerTas
             "SELECT p.task_id, CASE WHEN {SHARED_SOURCE} AND g.step!='end'
                AND NOT {READ_BY_A_WORKER}
                THEN json_extract(g.graph,'$.name') END
-             FROM steers p LEFT JOIN standing_runs g ON g.task_id=p.task_id
+             FROM steers p LEFT JOIN primary_runs g ON g.task_id=p.task_id
              WHERE p.id=?1 AND p.task_id IS NOT NULL"
         ))?
         .query_row([steer], |row| {
@@ -897,7 +944,8 @@ impl SqliteStore {
     }
 
     /// Whether an idle conversation has a steer that can open a turn.
-    /// Only direction naming a chat can open a turn there.
+    /// Task updates wait for a turn opened for another reason. A chat wakes
+    /// only for steers naming it.
     pub fn has_steers_to_wake(&self, session: &str, chat: bool) -> StoreResult<bool> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         Ok(conn.query_row(
@@ -1029,14 +1077,15 @@ fn recipients_in(read: &Connection, steer: &SteerId) -> StoreResult<SteerRecipie
                 COALESCE({TASK_CONVERSATION},0) AS task_conversation,
                 COALESCE(d.claimed_at>unixepoch()-{CLAIM_SECS},0) AS claimed,
                 d.delivered_at IS NOT NULL AS delivered,
-                COALESCE({named} AND {NEW_TO_WATCHER} AND {WAKE_ALLOWED},0) AS queued_start
+                {queued_start} AS queued_start, {can_wake} AS can_wake
              FROM agent_sessions s JOIN steers p ON p.id=?2
              {READER_ACTIVITY}
              LEFT JOIN steer_delivered d ON d.session_id=s.id AND d.steer_id=p.id
              WHERE s.id=?1 AND (EXISTS(SELECT 1 FROM applicable) OR d.delivered_at IS NOT NULL)",
         scopes("p.id=?2 AND"),
         columns = reader_columns(),
-        named = names_session()
+        queued_start = queued_start(),
+        can_wake = recipient_can_wake(),
     ))?;
     let mut readers = Vec::new();
     for (session, starting_step) in sessions {
@@ -1052,6 +1101,12 @@ fn recipients_in(read: &Connection, steer: &SteerId) -> StoreResult<SteerRecipie
     Ok(SteerRecipients { readers, task })
 }
 
+enum SteerClaim {
+    Boundary,
+    Launch,
+    Wake { named: bool },
+}
+
 impl SqliteStore {
     /// The recipient of a Session's pending steers, including active claims.
     pub fn session_steer_waiter(&self, session: &str) -> StoreResult<SteerRecipient> {
@@ -1061,13 +1116,16 @@ impl SqliteStore {
                 SELECT COALESCE(MAX({ADDRESSES_SESSION}),0) AS addressed,
                        COALESCE(MAX({TASK_CONVERSATION}),0) AS task_conversation,
                        COALESCE(MAX(d.claimed_at>unixepoch()-{CLAIM_SECS}),0) AS claimed,
-                       COALESCE(MAX({named} AND {NEW_TO_WATCHER} AND {WAKE_ALLOWED}),0) AS queued_start
-                {PENDING_RECEIPTS} JOIN steers p ON p.id=a.id WHERE d.delivered_at IS NULL
+                       MAX({queued_start}) AS queued_start,
+                       COALESCE(MAX({can_wake}),0) AS can_wake
+                {PENDING_RECEIPTS} JOIN steers p ON p.id=a.id
+                JOIN agent_sessions s ON s.id=?1 WHERE d.delivered_at IS NULL
              )
              SELECT {columns}, waiting.*, 0 AS delivered
              FROM agent_sessions s {READER_ACTIVITY} CROSS JOIN waiting WHERE s.id=?1",
             scopes(""),
-            named = names_session(),
+            queued_start = queued_start(),
+            can_wake = recipient_can_wake(),
             columns = reader_columns()
         ))?;
         Ok(stmt.query_row([session], read_recipient)?)
@@ -1227,7 +1285,8 @@ impl SqliteStore {
     }
 
     /// Claim up to eight of the Session's unread steers for the caller to
-    /// print, oldest first, with how many more wait behind them. A hook fires
+    /// print, with directions and reviews ahead of passive updates and how
+    /// many more wait behind them. A hook fires
     /// mid-turn, so after-turn steers wait for the idle wake. A second hook
     /// at the same moment finds them claimed. The caller stamps them with
     /// [`Self::deliver_session_steers`] once printed; an unstamped claim
@@ -1237,8 +1296,7 @@ impl SqliteStore {
         adapter: &SteerAdapter,
         provider_thread: &str,
     ) -> StoreResult<(Vec<Steer>, usize)> {
-        let pending = format!("{} AND p.delivery_mode='immediate'", unread());
-        self.claim_steers(adapter, Some(provider_thread), false, pending)
+        self.claim_steers(adapter, Some(provider_thread), SteerClaim::Boundary)
             .map(|(steers, remaining, _)| (steers, remaining))
     }
 
@@ -1249,12 +1307,12 @@ impl SqliteStore {
         adapter: &SteerAdapter,
         require_idle: bool,
     ) -> StoreResult<(Vec<Steer>, usize, i64)> {
-        let pending = if require_idle {
-            waking(false)
+        let claim = if require_idle {
+            SteerClaim::Wake { named: false }
         } else {
-            unread()
+            SteerClaim::Launch
         };
-        self.claim_steers(adapter, None, require_idle, pending)
+        self.claim_steers(adapter, None, claim)
     }
 
     /// Put a skipped launch's own claims back so the next hook can take them.
@@ -1277,7 +1335,8 @@ impl SqliteStore {
         Ok(())
     }
 
-    /// Claim only the direction that can wake the agent while it is idle.
+    /// Claim steers opening an idle turn. Held work sessions can take passive
+    /// updates with the steers that wake them.
     /// A provider that starts with no conversation yet supplies no thread.
     pub fn claim_wake_steers(
         &self,
@@ -1285,7 +1344,7 @@ impl SqliteStore {
         provider_thread: Option<&str>,
         chat: bool,
     ) -> StoreResult<(Vec<Steer>, usize)> {
-        self.claim_steers(adapter, provider_thread, true, waking(chat))
+        self.claim_steers(adapter, provider_thread, SteerClaim::Wake { named: chat })
             .map(|(steers, remaining, _)| (steers, remaining))
     }
 
@@ -1293,8 +1352,7 @@ impl SqliteStore {
         &self,
         adapter: &SteerAdapter,
         provider_thread: Option<&str>,
-        require_idle: bool,
-        pending: String,
+        claim: SteerClaim,
     ) -> StoreResult<(Vec<Steer>, usize, i64)> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -1314,7 +1372,7 @@ impl SqliteStore {
                     adapter.agent_process_id,
                     adapter.capability,
                     provider_thread,
-                    require_idle,
+                    matches!(claim, SteerClaim::Wake { .. }),
                 ],
                 |row| row.get(0),
             )
@@ -1328,8 +1386,30 @@ impl SqliteStore {
                 ))
             }
         }
+        let pending = match claim {
+            SteerClaim::Boundary => format!("{} AND p.delivery_mode='immediate'", unread()),
+            SteerClaim::Launch => unread(),
+            SteerClaim::Wake { named: true } => waking(true),
+            SteerClaim::Wake { named: false } => {
+                // Recheck inside the claim: a hook or retraction may have
+                // removed the trigger since the server decided to wake.
+                let has_trigger: bool = tx.query_row(
+                    &format!("SELECT EXISTS({})", waking(false)),
+                    [&adapter.session],
+                    |row| row.get(0),
+                )?;
+                if !has_trigger {
+                    return Ok((Vec::new(), 0, 0));
+                }
+                format!("{} AND {WAKE_DELIVERABLE}", unread())
+            }
+        };
+        // A backlog of updates cannot crowd out the steers opening a turn.
+        // Keep each group in its original order.
         let steers = tx
-            .prepare(&format!("{pending} ORDER BY p.seq LIMIT 8"))?
+            .prepare(&format!(
+                "{pending} ORDER BY {PASSIVE_UPDATE}, p.seq LIMIT 8"
+            ))?
             .query_map([&adapter.session], read_steer)?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         let claimed_at = time::OffsetDateTime::now_utc().unix_timestamp();
@@ -1394,10 +1474,9 @@ impl SqliteStore {
         Ok(steers)
     }
 
-    /// The steers saved since the server last read, each read once: those
-    /// that name an interactive Session which has not read them, by the rule
-    /// its start takes them with (`take_steers_to_start`), with that
-    /// Session's unfinished AgentProcess identity.
+    /// New steers that can start the interactive Session they name, with
+    /// its AgentProcess identity. Advancing the cursor leaves delivery
+    /// pending until the Session itself reads the steer.
     pub fn read_steer_wakes(&self) -> StoreResult<Vec<SteerWake>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let (after, newest): (i64, i64) = conn.query_row(
@@ -1410,16 +1489,17 @@ impl SqliteStore {
             return Ok(Vec::new());
         }
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        // Candidates: the one Session each new steer could name. `naming`
-        // decides, so a start never finds nothing to take.
+        // Check eligibility for the one Session each new steer could name,
+        // then check its unread steers before returning it as a candidate.
         let candidates = tx
-            .prepare_cached(
+            .prepare_cached(&format!(
                 "SELECT p.id,s.id,s.agent_pid,s.agent_os_started_at FROM steers p
                  LEFT JOIN task_primary_sessions t ON t.task_id=p.task_id
                  JOIN agent_sessions s ON s.id=COALESCE(p.session_id,t.session_id)
-                 WHERE p.seq>?1 AND p.seq<=?2 AND s.interactive=1
+                 WHERE p.seq>?1 AND p.seq<=?2 AND {}
                  ORDER BY p.seq",
-            )?
+                can_start()
+            ))?
             .query_map(params![after, newest], |row| {
                 Ok(SteerWake {
                     steer: row.get(0)?,
@@ -1430,14 +1510,14 @@ impl SqliteStore {
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-        let mut names = tx.prepare(&format!("SELECT EXISTS({} AND p.id=?2)", waking(true)))?;
+        let mut pending = tx.prepare(&format!("SELECT EXISTS({} AND p.id=?2)", unread()))?;
         let mut wakes = Vec::new();
         for wake in candidates {
-            if names.query_row(params![wake.session, wake.steer], |row| row.get(0))? {
+            if pending.query_row(params![wake.session, wake.steer], |row| row.get(0))? {
                 wakes.push(wake);
             }
         }
-        drop(names);
+        drop(pending);
         tx.execute("UPDATE steer_wake_reading SET seq=?1 WHERE id=1", [newest])?;
         tx.commit()?;
         Ok(wakes)

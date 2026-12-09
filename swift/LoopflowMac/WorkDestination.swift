@@ -25,19 +25,24 @@ struct TaskLink: Equatable, Sendable {
     let session: String?
     let machine: String?
     let repository: String?
+    let file: String?
+    let line: Int?
     /// Opening its conversation, rather than the Task's details.
     let conversation: Bool
     /// The public address Rust resolved, when this link arrived as one.
     private let workAddress: String?
 
     init(issue: String, repo: String?, session: String? = nil, machine: String? = nil,
-         repository: String? = nil, conversation: Bool = false, address: String? = nil) {
+         repository: String? = nil, conversation: Bool = false, address: String? = nil,
+         file: String? = nil, line: Int? = nil) {
         self.issue = issue
         self.repo = repo
         self.session = session
         self.machine = machine
         self.repository = repository
         self.conversation = conversation
+        self.file = file
+        self.line = line
         workAddress = address
     }
 
@@ -52,12 +57,13 @@ struct TaskLink: Equatable, Sendable {
         self.init(issue: issue, repo: link.target.repositoryPath, session: link.target.session,
                   machine: link.target.executionMachine,
                   repository: link.target.executionMachine == nil ? nil : link.target.repositoryId,
-                  conversation: true, address: link.url)
+                  conversation: link.target.path == nil, address: link.url,
+                  file: link.target.path, line: link.target.line.map(Int.init))
     }
 
     func with(repo: String) -> TaskLink {
         TaskLink(issue: issue, repo: repo, session: session, machine: machine,
-                 repository: repository, conversation: conversation, address: workAddress)
+                 repository: repository, conversation: conversation, address: workAddress, file: file, line: line)
     }
 
     private static func address(repository: String, task: String) -> String {
@@ -114,7 +120,7 @@ struct WorkLinkReceiver: NSViewRepresentable {
     let repository: String
     let openingRequests: Set<UUID>
     let inspect: (String, UUID) -> DesktopWindowInspection
-    let perform: (DesktopActionRequest) throws -> DesktopActionOutcome
+    let perform: (DesktopActionRequest, NSWindow) throws -> DesktopActionOutcome
     let readText: (DesktopTextRequest) throws -> DesktopTextReading
     var closed: () -> Void = {}
     let receive: (LinkedWork) async -> Void
@@ -139,7 +145,7 @@ struct WorkLinkReceiver: NSViewRepresentable {
         let repository: String
         let openingRequests: Set<UUID>
         var inspect: (String, UUID) -> DesktopWindowInspection
-        var perform: (DesktopActionRequest) throws -> DesktopActionOutcome
+        var perform: (DesktopActionRequest, NSWindow) throws -> DesktopActionOutcome
         var readText: (DesktopTextRequest) throws -> DesktopTextReading
         var receive: (LinkedWork) async -> Void
         var closed: () -> Void
@@ -153,7 +159,7 @@ struct WorkLinkReceiver: NSViewRepresentable {
 
 
         init(router: WorkLinkRouter, repository: String, openingRequests: Set<UUID>, inspect: @escaping (String, UUID) -> DesktopWindowInspection,
-             perform: @escaping (DesktopActionRequest) throws -> DesktopActionOutcome,
+             perform: @escaping (DesktopActionRequest, NSWindow) throws -> DesktopActionOutcome,
              readText: @escaping (DesktopTextRequest) throws -> DesktopTextReading,
              closed: @escaping () -> Void,
              receive: @escaping (LinkedWork) async -> Void) {
@@ -179,8 +185,8 @@ struct WorkLinkReceiver: NSViewRepresentable {
                 router.register(id, repository: repository, openingRequests: openingRequests, focus: { [weak window] in
                     window?.makeKeyAndOrderFront(nil)
                 }, inspect: inspect, perform: { [weak self] request in
-                    guard let self else { throw DesktopTargetError("The repository window is unavailable.") }
-                    return try self.perform(request)
+                    guard let self, let window = self.window else { throw DesktopTargetError("The repository window is unavailable.") }
+                    return try self.perform(request, window)
                 }, readText: { [weak self] request in
                     guard let self else { throw DesktopTargetError("The repository window is unavailable.") }
                     return try self.readText(request)

@@ -105,7 +105,9 @@ struct RepoView: View {
             if let taskLinks, let repository {
                 WorkLinkReceiver(router: taskLinks, repository: repository, openingRequests: openingRequests, inspect: { repository, incarnation in
                     model.inspectDesktop(repository: repository, window: incarnation, workspaces: sessionWorkspaces)
-                }, perform: { try DesktopAction.perform($0, model: model, workspaces: sessionWorkspaces) },
+                }, perform: { request, window in
+                    try DesktopAction.perform(request, model: model, workspaces: sessionWorkspaces, window: window)
+                },
                    readText: { try sessionWorkspaces.readText($0) }, closed: { sessionWorkspaces.closePresentation() }) { link in
                     if sessionWorkspaces.localMachineId == nil { await sessionWorkspaces.refreshMachine(query: query) }
                     if let machine = sessionWorkspaces.localMachineId {
@@ -146,5 +148,6 @@ struct RepoView: View {
             if let path { model.relocateRepository(to: path) }
         }
         .onChange(of: model.workScope) { _, _ in model.syncWorkScope() }
+        .persistedInterfaceDensity()
     }
 }

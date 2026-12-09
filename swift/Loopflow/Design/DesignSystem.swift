@@ -34,13 +34,83 @@ public enum ZIndex {
 
 public enum CornerRadius {
     /// Buttons, fields, chips.
-    public static let control: CGFloat = 4
+    public static let control: CGFloat = 3
     /// Rows and their selection.
-    public static let row: CGFloat = 8
-    /// Panes and cards.
-    public static let pane: CGFloat = 12
+    public static let row: CGFloat = 2
+    public static let container: CGFloat = 4
+    public static let pane: CGFloat = 6
     /// Popovers, palettes, sheets.
-    public static let floating: CGFloat = 16
+    public static let floating: CGFloat = 8
+}
+
+public enum Mark {
+    public static let hairline: CGFloat = 1
+    public static let spine: CGFloat = 2
+    /// The bottom edge of a keycap.
+    public static let keycapBase: CGFloat = 2
+    public static let tick = CGSize(width: 2, height: 8)
+}
+
+public enum InterfaceDensity: String, CaseIterable, Sendable {
+    case compact, comfortable
+
+    public static let columnMax: CGFloat = 720
+    static let composerWritingHeight: CGFloat = 40
+    public var title: String { rawValue.capitalized }
+    public var stripHeight: CGFloat { self == .compact ? 32 : 38 }
+    public var columnInset: CGFloat { self == .compact ? Spacing.lg : Spacing.xl }
+    public var textInset: CGFloat { self == .compact ? Spacing.md : 14 }
+    public var turnGap: CGFloat { self == .compact ? Spacing.sm : Spacing.md }
+    public var requestPadV: CGFloat { self == .compact ? Spacing.xs : 7 }
+    public var controlHeight: CGFloat { self == .compact ? HitTarget.minimum : 28 }
+    public var rowHeight: CGFloat { self == .compact ? 24 : 32 }
+    public var slipHeight: CGFloat { self == .compact ? 20 : 26 }
+}
+
+public extension EnvironmentValues {
+    @Entry var interfaceDensity: InterfaceDensity = .compact
+}
+
+public extension UserDefaults {
+    static let interfaceDensityKey = "interfaceDensity"
+}
+
+public extension View {
+    /// A keycap's bottom edge.
+    func keycapBase(_ color: Color) -> some View {
+        overlay(alignment: .bottom) {
+            Rectangle().fill(color).frame(height: Mark.keycapBase).allowsHitTesting(false)
+        }
+    }
+
+    func tabSelection(_ selected: Bool, palette: LoopflowPalette) -> some View {
+        let shape = RoundedRectangle(cornerRadius: CornerRadius.control)
+        return foregroundStyle(selected ? palette.text : palette.textSecondary)
+            .background(selected ? palette.selectionFill : .clear)
+            .overlay(alignment: .bottom) {
+                if selected { Rectangle().fill(palette.selectionEdge).frame(height: Mark.spine) }
+            }
+            .clipShape(shape)
+            .contentShape(shape)
+    }
+
+    func readingColumn(_ density: InterfaceDensity) -> some View {
+        padding(.horizontal, density.columnInset)
+            .frame(maxWidth: InterfaceDensity.columnMax)
+            .frame(maxWidth: .infinity)
+    }
+
+    func persistedInterfaceDensity() -> some View {
+        modifier(PersistedInterfaceDensity())
+    }
+}
+
+private struct PersistedInterfaceDensity: ViewModifier {
+    @AppStorage(UserDefaults.interfaceDensityKey) private var density = InterfaceDensity.compact
+
+    func body(content: Content) -> some View {
+        content.environment(\.interfaceDensity, density)
+    }
 }
 
 /// Bundled faces (see `AppFontRegistration`): Old Standard TT Regular, Atkinson
@@ -56,6 +126,7 @@ public enum CornerRadius {
 /// | display     | Old Standard        | 34  | 34     |
 /// | title       | Old Standard        | 26  | 26     |
 /// | lede        | Atkinson 600        | 17  | 20     |
+/// | paneTitle   | Atkinson 600        | 15  | 17     |
 /// | text        | Atkinson 400        | 13  | 17     |
 /// | textStrong  | Atkinson 600        | 13  | 17     |
 /// | meta        | Atkinson 400        | 11  | 13     |
@@ -75,35 +146,113 @@ public enum Typography {
     public static let monoFace = "SplineSansMono-Regular"
 
     /// A document's first heading; the text typed in New Task.
-    public static let lede = step(sansStrongFace, mac: 17, iPhone: 20, .title3)
+    public static let lede = rampFont(sansStrongFace, mac: 17, iPhone: 20, .title3)
     /// Everything else.
-    public static let text = step(sansFace, mac: textSize, iPhone: 17, .body)
-    /// The selected row's title, a pane's name.
-    public static let textStrong = step(sansStrongFace, mac: textSize, iPhone: 17, .body)
+    public static let text = rampFont(sansFace, mac: textSize, iPhone: iPhoneTextSize, .body)
+    /// The selected row's title.
+    public static let textStrong = rampFont(sansStrongFace, mac: textSize, iPhone: iPhoneTextSize, .body)
+    public static let paneTitleSize: CGFloat = 15
     /// Counts, times, secondary facts.
-    public static let meta = step(sansFace, mac: 11, iPhone: 13, .footnote)
+    public static let meta = rampFont(sansFace, mac: metaSize, iPhone: 13, .footnote)
+    public static let metaSize: CGFloat = 11
+    /// Keycaps and telemetry numerals.
+    public static let metaMono = rampFont(monoFace, mac: metaSize, iPhone: 13, .footnote)
     /// Inline IDs, paths, commands.
     public static let monoSize: CGFloat = 12
-    public static let mono = step(monoFace, mac: monoSize, iPhone: 14, .subheadline)
+    public static let mono = rampFont(monoFace, mac: monoSize, iPhone: 14, .subheadline)
     /// The Mac text step in points for AppKit fields.
     public static let textSize: CGFloat = 13
+    /// The iPhone body step before Dynamic Type scaling in UIKit fields.
+    static let iPhoneTextSize: CGFloat = 17
     /// Ghostty's `font-size` default; the person's configuration replaces it on the Mac.
     #if os(iOS)
     public static let terminalSize: CGFloat = 12
     #else
     public static let terminalSize: CGFloat = 13
     #endif
+}
 
-    /// A sans or mono step: fixed on the Mac, following Dynamic Type's `style` on iPhone.
-    private static func step(_ face: String, mac: CGFloat, iPhone: CGFloat, _ style: Font.TextStyle) -> Font {
-        #if os(iOS)
-        .custom(face, size: iPhone, relativeTo: style)
-        #else
-        if let font = AppFontRegistration.font(face, size: mac) { return Font(font) }
-        return .system(size: mac, weight: face == sansStrongFace ? .semibold : .regular,
-                       design: face == monoFace ? .monospaced : .default)
-        #endif
+/// A sans or mono step: fixed on the Mac, following Dynamic Type's `style` on iPhone.
+private func rampFont(_ face: String, mac: CGFloat, iPhone: CGFloat, _ style: Font.TextStyle) -> Font {
+    #if os(iOS)
+    .custom(face, size: iPhone, relativeTo: style)
+    #else
+    if let font = AppFontRegistration.font(face, size: mac) { return Font(font) }
+    return .system(size: mac, weight: face == Typography.sansStrongFace ? .semibold : .regular,
+                   design: face == Typography.monoFace ? .monospaced : .default)
+    #endif
+}
+
+public struct TypographyScale: Equatable, Sendable {
+    public static let contentSizeKey = "contentSize"
+    public static let codeSizeKey = "codeSize"
+    public static let contentRange = 11...20
+    public static let codeRange = 11...18
+    public static let defaultContentSize = 13
+    public static let defaultCodeSize = 12
+
+    public let contentSize: Int
+    public let codeSize: Int
+
+    public init(contentSize: Int = Self.defaultContentSize, codeSize: Int = Self.defaultCodeSize) {
+        self.contentSize = min(max(contentSize, Self.contentRange.lowerBound), Self.contentRange.upperBound)
+        self.codeSize = min(max(codeSize, Self.codeRange.lowerBound), Self.codeRange.upperBound)
     }
+
+    public var paneTitleSize: CGFloat { max(Typography.paneTitleSize, CGFloat(contentSize + 2)) }
+    public var paneTitle: Font {
+        rampFont(Typography.sansStrongFace, mac: paneTitleSize, iPhone: 17, .headline)
+    }
+    public var paneTitleTracking: CGFloat { -0.01 * paneTitleSize }
+    public var content: Font {
+        rampFont(Typography.sansFace, mac: CGFloat(contentSize), iPhone: Typography.iPhoneTextSize, .body)
+    }
+    public var contentStrong: Font {
+        rampFont(Typography.sansStrongFace, mac: CGFloat(contentSize), iPhone: Typography.iPhoneTextSize, .body)
+    }
+    public var heading: Font {
+        rampFont(Typography.sansStrongFace, mac: max(17, paneTitleSize), iPhone: 20, .title3)
+    }
+    public var code: Font {
+        rampFont(Typography.monoFace, mac: CGFloat(codeSize), iPhone: 14, .subheadline)
+    }
+}
+
+public extension EnvironmentValues {
+    @Entry var typographyScale = TypographyScale()
+}
+
+private struct PersistedTypographyScale: ViewModifier {
+    @AppStorage(TypographyScale.contentSizeKey) private var contentSize = TypographyScale.defaultContentSize
+    @AppStorage(TypographyScale.codeSizeKey) private var codeSize = TypographyScale.defaultCodeSize
+
+    func body(content: Content) -> some View {
+        content.environment(\.typographyScale, TypographyScale(contentSize: contentSize, codeSize: codeSize))
+    }
+}
+
+private struct ScaledDesktopFont: ViewModifier {
+    @Environment(\.typographyScale) private var scale
+    let key: KeyPath<TypographyScale, Font>
+
+    func body(content: Content) -> some View { content.font(scale[keyPath: key]) }
+}
+
+private struct ScaledPaneTitle: ViewModifier {
+    @Environment(\.typographyScale) private var scale
+
+    func body(content: Content) -> some View {
+        content.font(scale.paneTitle).tracking(scale.paneTitleTracking)
+    }
+}
+
+public extension View {
+    func scaledPaneTitle() -> some View { modifier(ScaledPaneTitle()) }
+    func persistedTypographyScale() -> some View { modifier(PersistedTypographyScale()) }
+    func contentFont() -> some View { modifier(ScaledDesktopFont(key: \.content)) }
+    func contentStrongFont() -> some View { modifier(ScaledDesktopFont(key: \.contentStrong)) }
+    func contentHeadingFont() -> some View { modifier(ScaledDesktopFont(key: \.heading)) }
+    func codeFont() -> some View { modifier(ScaledDesktopFont(key: \.code)) }
 }
 
 /// The two serif steps. They are not `Font` values: serif is set only through

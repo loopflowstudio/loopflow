@@ -6,7 +6,7 @@ use loopflow_execution::config::catalog::{definition, Category};
 use loopflow_execution::output::{column_width, truncate, Colors};
 
 use super::setting::{self, DestinationArgs};
-use crate::lf::ConfigCommand;
+use crate::lf::{Cli, ConfigCommand};
 use loopflow_execution::engine::config::{self, SettingEdit};
 
 mod matrix;
@@ -17,32 +17,19 @@ pub fn declaration(
     repo: &Path,
     wave: Option<&str>,
     work: Option<&str>,
+    json: bool,
 ) -> anyhow::Result<()> {
-    let (key, options, edit, json): (&str, DestinationArgs, Option<SettingEdit<'_>>, bool) =
-        match command {
-            ConfigCommand::Get {
-                key,
-                destination,
-                json,
-            } => (key, *destination, Some(SettingEdit::Get), *json),
-            ConfigCommand::Set {
-                key,
-                value,
-                destination,
-                json,
-            } => (key, *destination, Some(SettingEdit::Set(value)), *json),
-            ConfigCommand::Unset {
-                key,
-                destination,
-                json,
-            } => (key, *destination, Some(SettingEdit::Unset), *json),
-            ConfigCommand::Explain {
-                key,
-                destination,
-                json,
-            } => (key, *destination, None, *json),
-            _ => unreachable!("config declaration command"),
-        };
+    let (key, options, edit): (&str, DestinationArgs, Option<SettingEdit<'_>>) = match command {
+        ConfigCommand::Get { key, destination } => (key, *destination, Some(SettingEdit::Get)),
+        ConfigCommand::Set {
+            key,
+            value,
+            destination,
+        } => (key, *destination, Some(SettingEdit::Set(value))),
+        ConfigCommand::Unset { key, destination } => (key, *destination, Some(SettingEdit::Unset)),
+        ConfigCommand::Explain { key, destination } => (key, *destination, None),
+        _ => unreachable!("config declaration command"),
+    };
     let address = work.or(wave);
     anyhow::ensure!(
         address.is_none_or(|address| !address.trim().is_empty()),
@@ -123,9 +110,12 @@ fn render_explanation(explained: &loopflow_model::contract::ConfigExplain) -> St
         let source = match &layer.source {
             ConfigLayerSource::Invocation => "Invocation".into(),
             ConfigLayerSource::WorkSetting { work_id } => config::work_label(work_id),
-            ConfigLayerSource::RepoGitConfig { .. } => ".lf/config.yaml".into(),
-            ConfigLayerSource::PersonalGlobal { .. } if host_local => "~/.lf/config.yaml".into(),
-            ConfigLayerSource::PersonalGlobal { work_id } => config::work_label(work_id),
+            ConfigLayerSource::LocalWorkSetting { work_id } => {
+                format!("{} (local)", config::work_label(work_id))
+            }
+            ConfigLayerSource::RepoFile { .. } => ".lf/config.yaml".into(),
+            ConfigLayerSource::PersonalRoot if host_local => "~/.lf/config.yaml".into(),
+            ConfigLayerSource::PersonalRoot => "My Work".into(),
             ConfigLayerSource::Builtin => "Built-in".into(),
             _ => continue,
         };
@@ -148,9 +138,6 @@ pub struct ShowOptions {
     /// Show every candidate, its source, and how it applies
     #[arg(long)]
     pub explain: bool,
-    /// Emit complete structured output, including defaults and candidates
-    #[arg(long, conflicts_with_all = ["all", "explain"])]
-    pub json: bool,
 }
 
 pub fn retained(replace: bool, keep: bool) -> anyhow::Result<()> {
@@ -173,19 +160,20 @@ pub fn print_user(json: bool) -> anyhow::Result<()> {
 
 pub fn show(
     repo: &std::path::Path,
-    wave: Option<&str>,
-    work: Option<&str>,
+    cli: &Cli,
     skill: Option<&str>,
     graph: Option<&str>,
     step: Option<&str>,
     options: &ShowOptions,
 ) -> anyhow::Result<()> {
-    let work = work
+    let work = cli
+        .work
+        .as_deref()
         .map(|address| config::select_checkout_work(repo, address))
         .transpose()?;
-    let wave = work.as_ref().map(|id| id.as_str()).or(wave);
+    let wave = work.as_ref().map(|id| id.as_str()).or(cli.wave.as_deref());
     let output = loopflow_execution::engine::config::inspect(repo, wave, skill, graph, step)?;
-    if options.json {
+    if cli.json {
         println!("{}", serde_json::to_string_pretty(&output)?);
     } else {
         let output: Vec<Value> = output

@@ -25,6 +25,17 @@ public struct ChatSteerReceipt: Equatable, Sendable {
 @Observable
 public final class SessionChatModel {
     public typealias Steer = @MainActor (_ body: String, _ requestID: String, _ delivery: SteerDeliveryMode) async throws -> ChatSteerReceipt
+    public typealias SwitchModel = @MainActor (_ agent: String, _ confirmRestart: Bool) async throws -> SessionSwitchResult
+
+    enum SwitchFeedback: Equatable {
+        case receipt(String)
+        case failure(String)
+    }
+
+    struct HeldCheckpointAnswer {
+        let request: CheckpointReplyRequest
+        let label: String
+    }
 
     /// The host throws this only when it knows the write did not take effect.
     /// A lost or undecodable reply is not a rejection.
@@ -35,6 +46,7 @@ public final class SessionChatModel {
 
     public struct Submission: Identifiable, Equatable, Sendable {
         public enum State: Equatable, Sendable {
+            case held
             case submitting
             case saved(ChatSteerReceipt)
             case unconfirmed(reason: String)
@@ -42,10 +54,12 @@ public final class SessionChatModel {
         }
 
         public let id: String
-        let delivery: SteerDeliveryMode
+        fileprivate(set) var delivery: SteerDeliveryMode
         let draft: ChatDraft
         public var body: String { draft.wire }
         public fileprivate(set) var state: State
+        fileprivate var lineNotes: [ReviewComment] = []
+        fileprivate var savedAt: Date?
 
         fileprivate var receipt: ChatSteerReceipt? {
             guard case .saved(let receipt) = state else { return nil }
@@ -57,18 +71,34 @@ public final class SessionChatModel {
     public private(set) var reading: Reading<ChatTranscript> = .loading
     /// A live answer can update Session metadata even when its provider rows are unreadable.
     public private(set) var session: TranscriptSession?
+    private(set) var switchingAgent = false
+    private(set) var switchFeedback: SwitchFeedback?
+    @ObservationIgnored private var switchReceiptExpiry: Task<Void, Never>?
     private(set) var lastReadSucceeded = false
     public private(set) var receivedAt: Date?
-    public var density: ChatDensity = .compact {
-        didSet { if density != oldValue { projectTimeline() } }
+    public private(set) var awaitingFirstLive: Date?
+    @ObservationIgnored private var heldSteer: Steer?
+    let checkpointNotices = NoticeCenter()
+    private(set) var checkpointSending = false
+    private var checkpointAttempt: CheckpointReplyRequest?
+    private var steerInsteadOf: Checkpoint?
+    private var pendingCheckpoint: (answer: HeldCheckpointAnswer, reply: SessionChatActions.CheckpointReply)?
+    var heldCheckpoint: HeldCheckpointAnswer? { pendingCheckpoint?.answer }
+    private(set) var confirmedSubmissionID: String?
+    var activity: ChatActivity = .grouped {
+        didSet { if activity != oldValue { projectTimeline() } }
     }
     var composerDraft = ChatDraft() {
         didSet {
-            if !applyingContinuityDraft, !composerDraft.text.utf8.elementsEqual(oldValue.text.utf8) {
-                continuityController?.composerChanged()
+            if !composerDraft.text.utf8.elementsEqual(oldValue.text.utf8) {
+                imageError = nil
+                if !applyingContinuityDraft { continuityController?.composerChanged() }
             }
         }
     }
+    private(set) var imageError: String?
+    private var imageImports: [Task<Void, Never>] = []
+    var isAttachingImage: Bool { !imageImports.isEmpty }
     private(set) var shellError: String?
     private var shellTask: Task<Void, Never>?
 
@@ -85,8 +115,28 @@ public final class SessionChatModel {
     }
     private(set) var stash: ChatDraft?
     public private(set) var submissions: [Submission] = []
+    private var heldSubmission: Submission? { submissions.first { $0.state == .held } }
+
+    /// A held message remains an unsent draft on disk until its write begins.
+    public var draftTextForPersistence: String {
+        guard let heldSubmission else { return draft }
+        return ChatDraft.join(heldSubmission.body, draft)
+    }
     @ObservationIgnored fileprivate weak var delivery: SteerDeliverySubscriptions?
     weak var continuityController: SessionContinuityController?
+    @ObservationIgnored weak var liveTailController: SessionLiveTailController?
+    var liveTailEnabled = UserDefaults.standard.showsChatLiveTail {
+        didSet {
+            guard oldValue != liveTailEnabled else { return }
+            let defaults = UserDefaults.standard
+            if defaults.showsChatLiveTail != liveTailEnabled {
+                defaults.set(liveTailEnabled, forKey: UserDefaults.chatLiveTailKey)
+            }
+            if !liveTailEnabled { liveTail = nil }
+            liveTailController?.refresh()
+        }
+    }
+    var liveTail: [String]?
     @ObservationIgnored private var applyingContinuityDraft = false
 
     private(set) var readingHandoff: SessionReadingHandoff?
@@ -96,7 +146,9 @@ public final class SessionChatModel {
     var lastVisibleKey: ChatItemKey? {
         didSet { if oldValue != lastVisibleKey { reportReadingPlace() } }
     }
-    private var restoringPlace: ChatItemKey?
+    var restoringPlace: ChatItemKey?
+    @ObservationIgnored var chatViewport: (offset: CGFloat, contentSize: CGSize)?
+    @ObservationIgnored var tuiEntry: (offset: Int, atBottom: Bool)?
     @ObservationIgnored private var localReadingSavedAt: Date?
     @ObservationIgnored private var readingPlaceChanged: ((ChatItemKey?) -> Void)?
     private var followHandoff = false
@@ -111,18 +163,190 @@ public final class SessionChatModel {
 
     private(set) var find: ChatFindState?
     private(set) var findFocus = UUID()
+    @ObservationIgnored var findPasteboardChange: Int?
     private(set) var composeFocus = UUID()
     private(set) var commandListOpen = false
     private(set) var focusedTurn: ChatItemKey?
     private(set) var flashedQuote: ChatItemKey?
     var citation: ChatCitationSelection?
     public var hasReadingOverlay: Bool { commandListOpen || find != nil }
+    public var acceptsFindShortcuts: Bool { !commandListOpen }
     @ObservationIgnored let transcriptScroll = TranscriptScroll()
     public private(set) var isFollowingLatest = true
     private(set) var latestJump = UUID()
     private(set) var lastSeenKey: ChatItemKey?
 
     public init() {}
+
+    public func beginWaking(at date: Date = .now) {
+        awaitingFirstLive = date
+    }
+
+    public func stopWaitingForMachine() {
+        awaitingFirstLive = nil
+        if let heldSubmission { dismiss(heldSubmission.id) }
+    }
+
+    /// Called only for a fresh answer from the Session's route, including an
+    /// answer whose provider history is unreadable.
+    public func machineAnswered(_ page: SessionTranscriptPage) {
+        if let pending = pendingCheckpoint {
+            cancelHeldCheckpoint()
+            if page.session.isEndedHeadless {
+                checkpointNotices.post(Notice("The Session ended before your held answer was sent."))
+            } else {
+                checkpointAttempt = pending.answer.request
+                checkpointSending = true
+                Task { await sendCheckpoint(pending.answer, held: true, using: pending.reply) }
+            }
+        }
+        guard awaitingFirstLive != nil else { return }
+        awaitingFirstLive = nil
+        guard heldSteer != nil, let heldSubmission else { return }
+        if page.session.isEndedHeadless {
+            dismiss(heldSubmission.id)
+            return
+        }
+        let busy = page.session.isHeadless || page.conversation?.readTurns.last?.state == .running
+        let id = heldSubmission.id
+        Task { [weak self] in await self?.sendHeld(id, busy: busy) }
+    }
+
+    func openCheckpoint(_ checkpoint: Checkpoint?) -> Checkpoint? {
+        guard acceptsSubmission, let checkpoint, checkpoint.addressee == .person,
+              checkpoint.answer == nil else { return nil }
+        if checkpointAttempt?.runStepId == checkpoint.runStepId,
+           checkpointAttempt?.generation == checkpoint.generation, !checkpointSending {
+            return nil
+        }
+        return checkpoint
+    }
+
+    func isSteeringInstead(of checkpoint: Checkpoint) -> Bool {
+        steerInsteadOf?.runStepId == checkpoint.runStepId && steerInsteadOf?.generation == checkpoint.generation
+    }
+
+    func steerInstead(of checkpoint: Checkpoint?) {
+        steerInsteadOf = checkpoint
+    }
+
+    public func stageDraft(_ text: String, beside checkpoint: Checkpoint?) {
+        if draft != text { draft = ChatDraft.join(draft, text) }
+        if let checkpoint, checkpoint.addressee == .person, checkpoint.answer == nil {
+            steerInstead(of: checkpoint)
+        }
+    }
+
+    func cancelHeldCheckpoint() {
+        pendingCheckpoint = nil
+    }
+
+    func answerCheckpoint(_ checkpoint: Checkpoint, option: CheckpointOption, connected: Bool,
+                          using reply: @escaping SessionChatActions.CheckpointReply) async {
+        guard openCheckpoint(checkpoint) != nil, pendingCheckpoint == nil, !checkpointSending,
+              checkpoint.options.contains(option) else { return }
+        checkpointNotices.dismiss()
+        let request = CheckpointReplyRequest(runStepId: checkpoint.runStepId, generation: checkpoint.generation,
+                                             value: option.value)
+        let answer = HeldCheckpointAnswer(request: request, label: option.label)
+        if !connected || awaitingFirstLive != nil {
+            pendingCheckpoint = (answer, reply)
+        } else {
+            checkpointAttempt = request
+            checkpointSending = true
+            await sendCheckpoint(answer, held: false, using: reply)
+        }
+    }
+
+    private func sendCheckpoint(_ answer: HeldCheckpointAnswer, held: Bool,
+                                using reply: SessionChatActions.CheckpointReply) async {
+        defer { checkpointSending = false }
+        let sender = ReplySend()
+        var stale = false
+        let refused = await sender.send(answer.label, notices: checkpointNotices) { requestID in
+            do {
+                return .checkpoint(try await reply(answer.request, requestID))
+            } catch let error as ServerError where held && (error.code == .conflict || error.code == .notFound) {
+                // A live Ready report can omit the Work once a checkpoint is
+                // settled. Only the CAS reading can name a winner.
+                stale = true
+                throw RegistryQueryError("Your held answer was not applied. Generation \(answer.request.generation) is no longer waiting.")
+            }
+        }
+        if case .checkpoint(.alreadyAnswered(let winner)) = sender.receipt,
+           winner.runStepId == answer.request.runStepId, winner.generation == answer.request.generation {
+            let lead = held ? "Your held answer was not applied. " : ""
+            let answerer = switch winner.answeredBy {
+            case .person: "A person"
+            case .session(let id): "Session \(id)"
+            }
+            checkpointNotices.post(Notice("\(lead)\(answerer) settled generation \(winner.generation) from \(winner.answeredFrom)."))
+        } else if case .unconfirmed = sender.receipt {
+            checkpointNotices.post(Notice("Reply unconfirmed · \(answer.label)"))
+        } else if refused && !stale {
+            checkpointAttempt = nil
+        }
+    }
+
+    private func sendHeld(_ id: String, busy: Bool) async {
+        guard awaitingFirstLive == nil, let steer = heldSteer,
+              let index = submissions.firstIndex(where: { $0.id == id && $0.state == .held }) else { return }
+        heldSteer = nil
+        if !busy { submissions[index].delivery = .immediate }
+        let held = submissions[index]
+        submissions[index].state = .submitting
+        await send(held, using: steer)
+    }
+
+    func switchAgent(_ agent: String, label: String, confirmed: Bool, session shown: TranscriptSession,
+                     using write: SwitchModel) async {
+        guard !switchingAgent else { return }
+        switchingAgent = true
+        dismissSwitchFeedback()
+        defer { switchingAgent = false }
+        do {
+            let result = try await write(agent, confirmed)
+            let current = session ?? shown
+            let capability: ModelSwitchCapability?
+            switch result.outcome {
+            case .alreadyActive, .afterTurn: capability = current.modelSwitch
+            case .switchedLive: capability = .liveModelSwitch
+            case .restarted:
+                let matches = current.harness == result.harness && current.model == result.model
+                capability = (matches ? current.modelSwitch : nil) ?? .restartRequired
+            case .updatedForNextStart: capability = nil
+            }
+            if result.outcome != .afterTurn {
+                session = TranscriptSession(interactive: current.interactive, title: current.title,
+                                            skill: current.skill, endedAt: current.endedAt, harness: result.harness,
+                                            model: result.model, modelSwitch: capability)
+            }
+            let sentence: String?
+            switch result.outcome {
+            case .switchedLive:
+                sentence = "Switched to \(label) · same process, draft kept"
+            case .restarted:
+                sentence = "Restarted with \(label) · transcript & draft kept"
+            case .afterTurn, .updatedForNextStart:
+                sentence = result.receipt.map { $0.prefix(1).uppercased() + $0.dropFirst() }
+            case .alreadyActive: sentence = nil
+            }
+            if let sentence {
+                switchFeedback = .receipt(sentence)
+                switchReceiptExpiry = Task { [weak self] in
+                    do { try await Task.sleep(for: .milliseconds(3_600)) } catch { return }
+                    self?.switchFeedback = nil
+                }
+            }
+        } catch {
+            switchFeedback = .failure(error.localizedDescription)
+        }
+    }
+
+    func dismissSwitchFeedback() {
+        switchReceiptExpiry?.cancel()
+        switchFeedback = nil
+    }
 
     /// Seed a gap from a cached tail when Chat opens without a live reading.
     public func markTranscriptGap(since: Date) {
@@ -135,6 +359,7 @@ public final class SessionChatModel {
         if next.isLoading { return }
         let wasAvailable = reading.current != nil
         defer {
+            liveTailController?.refresh()
             if wasAvailable, reading.current == nil { markTranscriptGap(since: .now) }
             if wasAvailable != (reading.current != nil) { continuityController?.resumePendingWork() }
         }
@@ -257,16 +482,16 @@ public final class SessionChatModel {
     }
 
     var continuityScrollTarget: ChatTimelineProjection.Row.ID? {
-        // A watch can report a handoff before the live tail returns. Wait for
-        // that tail so the gap digest and handoff resolve against the same rows.
-        guard reading.current != nil else { return nil }
-        if followHandoff, let key = readingHandoff?.lastReadKey, timeline.indexByID[.handoffRule(key)] != nil {
+        // Handoffs and gap digests resolve against the fresh tail. A saved
+        // reading place can already point into the cached rows.
+        let live = reading.current != nil
+        if live, followHandoff, let key = readingHandoff?.lastReadKey, timeline.indexByID[.handoffRule(key)] != nil {
             return .handoffRule(key)
         }
         if let restoringPlace {
             return timeline.rowContaining(restoringPlace)?.id
         }
-        if followDigest, let key = catchUpDigest?.anchor, timeline.indexByID[.catchUpDigest(key)] != nil {
+        if live, followDigest, let key = catchUpDigest?.anchor, timeline.indexByID[.catchUpDigest(key)] != nil {
             return .catchUpDigest(key)
         }
         return nil
@@ -294,7 +519,7 @@ public final class SessionChatModel {
     }
 
     private func projectTimeline() {
-        timeline = ChatTimelineProjection(turns: reading.value?.turns ?? [], density: density,
+        timeline = ChatTimelineProjection(turns: reading.value?.turns ?? [], activity: activity,
                                           handoff: readingHandoff, digest: catchUpDigest)
         timelineRevision = UUID()
         if let focusedTurn, timeline.anchor(for: focusedTurn) == nil { self.focusedTurn = nil }
@@ -353,6 +578,36 @@ public final class SessionChatModel {
         composerDraft.attachments.remove(at: index)
     }
 
+    /// Keep pending imports with the draft when its editor unmounts.
+    func attachImages(_ images: @autoclosure () -> [ChatImagePayload.Load], using attach: SessionChatActions.AttachImage?) {
+        guard let attach else {
+            imageError = "Image paste needs a Session checkout."
+            return
+        }
+        let loads = images()
+        guard !loads.isEmpty else { return }
+        let earlier = imageImports.last
+        let task = Task { [weak self] in
+            await earlier?.value
+            guard self != nil, !Task.isCancelled else { return }
+            self?.imageError = nil
+            for load in loads {
+                do {
+                    let payload = try await load()
+                    guard self != nil, !Task.isCancelled else { return }
+                    let attachment = try await attach(payload)
+                    guard !Task.isCancelled else { return }
+                    self?.composerDraft.attachments.append(attachment)
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    self?.imageError = error.localizedDescription
+                }
+            }
+            self?.imageImports.removeFirst()
+        }
+        imageImports.append(task)
+    }
+
     func runShell(using run: @escaping SessionChatActions.RunShell) {
         guard shellTask == nil, let command = shellCommand, !command.isEmpty else { return }
         let original = draft
@@ -373,14 +628,6 @@ public final class SessionChatModel {
     }
 
     func cancelShell() { shellTask?.cancel() }
-
-    public func cycleDensity() {
-        switch density {
-        case .all: density = .compact
-        case .compact: density = .zen
-        case .zen: density = .all
-        }
-    }
 
     public func openFind() {
         if find == nil { find = ChatFindState() }
@@ -431,12 +678,10 @@ public final class SessionChatModel {
         var bursts: [ChatTimelineProjection.WorkBurst] = []
         func collect(_ item: ChatItem, inBurst: Bool = false) {
             switch item.content {
-            case .thought where !inBurst && density != .all: items.insert(item.key)
-            case .tool(let name, let effect, let status, let subject, let input, let output, let duration)
-                where status != .failed:
-                let tool = ChatToolPresentation(name: name, effect: effect, status: status, subject: subject,
-                                                duration: duration)
-                if tool.hasDetails(input: input, output: output) { items.insert(item.key) }
+            case .thought where !inBurst && activity != .full: items.insert(item.key)
+            case .tool(_, _, let status, _, let input, let output, _)
+                where status != .failed && (input != nil || output != nil):
+                items.insert(item.key)
             default: break
             }
         }
@@ -521,6 +766,7 @@ public final class SessionChatModel {
 
     public func setFollowingLatest(_ following: Bool) {
         restoringPlace = nil
+        chatViewport = nil
         isFollowingLatest = following
         if following { lastSeenKey = latestKey }
         reportReadingPlace()
@@ -545,21 +791,33 @@ public final class SessionChatModel {
     }
 
     func submitLabel(busyMode: SteerDeliveryMode = .immediate) -> String {
-        isBusy ? busyMode.label : "Send"
+        if awaitingFirstLive != nil { return "Hold" }
+        return isBusy ? busyMode.label : "Send"
     }
 
-    private var canWrite: Bool {
-        lastReadSucceeded && session?.isEndedHeadless != true && !submissions.contains { $0.state == .submitting }
+    private var acceptsSubmission: Bool {
+        session?.isEndedHeadless != true && !submissions.contains { $0.state == .submitting || $0.state == .held }
     }
 
-    var canSubmit: Bool {
-        canWrite && composerDraft.hasContent
+    var canSubmit: Bool { canSubmit(including: nil) }
+
+    func canSubmit(including comments: ReviewComments?) -> Bool {
+        acceptsSubmission && (awaitingFirstLive != nil || lastReadSucceeded)
+            && (composerDraft.hasContent || comments?.items.isEmpty == false) && !isAttachingImage
     }
 
     /// Do not recall an injected request or turn a bounded preview into a draft.
     @discardableResult
     func recallLastPrompt() -> Bool {
         guard composerDraft.isEmpty else { return false }
+        for submission in submissions.reversed() where submission.draft.hasContent {
+            switch submission.state {
+            case .held, .failed: continue
+            case .submitting, .saved, .unconfirmed:
+                composerDraft = submission.draft
+                return true
+            }
+        }
         for item in newestItemsFirst {
             if case .request(.person, let body) = item.content {
                 guard !body.hasMore else { return false }
@@ -570,13 +828,30 @@ public final class SessionChatModel {
         return false
     }
 
-    public func submit(delivery: SteerDeliveryMode = .immediate, using steer: Steer) async {
-        guard canSubmit else { return }
-        let submission = Submission(id: UUID().uuidString, delivery: isBusy ? delivery : .immediate,
-                                    draft: composerDraft, state: .submitting)
+    public func submit(delivery: SteerDeliveryMode = .immediate, including comments: ReviewComments? = nil,
+                       using steer: @escaping Steer) async {
+        guard canSubmit(including: comments) else { return }
+        var draft = composerDraft
+        let lineNotes = comments?.items.filter { $0.original != nil } ?? []
+        comments?.insert { note in
+            draft.text = ChatDraft.join(draft.text, note)
+            return true
+        }
+        imageError = nil
+        let hold = awaitingFirstLive != nil
+        let submission = Submission(id: UUID().uuidString, delivery: hold || isBusy ? delivery : .immediate,
+                                    draft: draft, state: hold ? .held : .submitting, lineNotes: lineNotes)
         composerDraft = ChatDraft()
         submissions.append(submission)
-        await send(submission, using: steer)
+        if hold { heldSteer = steer }
+        else { await send(submission, using: steer) }
+    }
+
+    var sentLineNotes: [(ReviewComment, Date)] {
+        submissions.flatMap { submission in
+            guard let date = submission.savedAt else { return [(ReviewComment, Date)]() }
+            return submission.lineNotes.map { ($0, date) }
+        }
     }
 
     public func restoreUnconfirmed(id: String, body: String, reason: String, delivery: SteerDeliveryMode = .immediate) {
@@ -588,14 +863,18 @@ public final class SessionChatModel {
     public func resetComposer() {
         cancelShell()
         shellError = nil
+        imageImports.forEach { $0.cancel() }
+        imageImports.removeAll()
+        imageError = nil
         composerDraft = ChatDraft()
         stash = nil
+        heldSteer = nil
         submissions.removeAll()
         delivery?.refresh()
     }
 
     func canResend(_ submission: Submission) -> Bool {
-        if case .unconfirmed = submission.state { return canWrite }
+        if case .unconfirmed = submission.state { return acceptsSubmission && awaitingFirstLive == nil && lastReadSucceeded }
         return false
     }
 
@@ -610,6 +889,10 @@ public final class SessionChatModel {
     }
 
     public func dismiss(_ id: String) {
+        if let heldSubmission, heldSubmission.id == id {
+            heldSteer = nil
+            composerDraft.prepend(heldSubmission.draft)
+        }
         submissions.removeAll { $0.id == id && $0.state != .submitting }
         delivery?.refresh()
     }
@@ -619,6 +902,7 @@ public final class SessionChatModel {
         guard let index = submissions.firstIndex(where: { $0.id == requestID }),
               case .unconfirmed = submissions[index].state else { return }
         submissions[index].state = .saved(receipt)
+        submissions[index].savedAt = .now
         delivery?.refresh()
     }
 
@@ -645,9 +929,15 @@ public final class SessionChatModel {
             state = .unconfirmed(reason: error.localizedDescription)
         }
         guard let index = submissions.firstIndex(where: { $0.id == submission.id }) else { return }
-        if case .failed = state, composerDraft.isEmpty { composerDraft = submission.draft }
+        if case .failed = state, submission.state == .held || composerDraft.isEmpty {
+            composerDraft.prepend(submission.draft)
+        }
         submissions[index].state = state
-        if case .saved = state { delivery?.refresh() }
+        if case .saved = state {
+            submissions[index].savedAt = .now
+            confirmedSubmissionID = submission.id
+            delivery?.refresh()
+        }
     }
 }
 
@@ -656,11 +946,13 @@ public final class SessionChatModel {
 public final class SteerDeliverySubscriptions {
     private let model: SessionChatModel
     private let query: RegistryQuery
+    private let machine: String?
     private var readers: [String: Task<Void, Never>] = [:]
 
-    public init(model: SessionChatModel, query: RegistryQuery) {
+    public init(model: SessionChatModel, query: RegistryQuery, machine: String? = nil) {
         self.model = model
         self.query = query
+        self.machine = machine
         model.delivery = self
         refresh()
     }
@@ -678,7 +970,7 @@ public final class SteerDeliverySubscriptions {
         for receipt in receipts {
             let id = receipt.steerID
             guard readers[id] == nil,
-                  let stream = try? query.subscribeSteer(steerID: id, task: receipt.task) else { continue }
+                  let stream = try? query.subscribeSteer(steerID: id, task: receipt.task, machine: machine) else { continue }
             readers[id] = Task { [weak self] in
                 do {
                     for try await bytes in stream.lines {

@@ -606,13 +606,15 @@ pub fn seconds(at: &Option<String>) -> Option<i64> {
     unix_seconds(&Value::String(at.clone()?))
 }
 
-/// One turn's model calls as Pi and OpenCode report each: input apart from
-/// cache, cache reads, cache writes, output and reasoning tokens, and cost.
+/// One turn's model calls: input apart from cache, cache reads, cache writes,
+/// output and reasoning tokens, and cost.
 #[derive(Debug, Default)]
 struct Calls {
     /// Which turn the calls belong to, by its position.
     turn: usize,
     counts: [u64; 5],
+    peak_input_tokens: Option<u64>,
+    metered: bool,
     /// Absent once a call reports none.
     cost: Option<f64>,
     calls: usize,
@@ -626,7 +628,7 @@ impl Calls {
         &mut self,
         turns: &'a mut Turns,
         provider: &str,
-        counts: [u64; 5],
+        counts: [Option<u64>; 5],
         cost: Option<f64>,
         model: Option<&str>,
     ) -> &'a mut Turn<LocatedItem> {
@@ -638,7 +640,14 @@ impl Calls {
                 ..Self::default()
             };
         }
-        self.counts = [0, 1, 2, 3, 4].map(|i| self.counts[i] + counts[i]);
+        self.counts = [0, 1, 2, 3, 4].map(|i| self.counts[i] + counts[i].unwrap_or(0));
+        let input = counts[..3]
+            .iter()
+            .flatten()
+            .copied()
+            .reduce(u64::saturating_add);
+        self.peak_input_tokens = self.peak_input_tokens.max(input);
+        self.metered |= counts.iter().any(Option::is_some);
         self.cost = match self.calls {
             0 => cost,
             _ => self.cost.zip(cost).map(|(sum, cost)| sum + cost),
@@ -652,18 +661,19 @@ impl Calls {
         let [input, cache_read, cache_write, output, reasoning] = self.counts;
         let total = input + cache_read + cache_write;
         turn.model = self.model.clone();
-        turn.usage = Some(live::TurnUsage {
+        turn.usage = self.metered.then_some(live::TurnUsage {
             input_tokens: total,
             cached_input_tokens: cache_read,
             output_tokens: output,
         });
         let usage = loopflow_model::chat::types::TurnUsage {
-            input_tokens: Some(input),
-            output_tokens: Some(output),
-            total_input_tokens: Some(total),
-            reasoning_tokens: Some(reasoning),
-            cache_read_tokens: Some(cache_read),
-            cache_write_tokens: Some(cache_write),
+            input_tokens: self.metered.then_some(input),
+            output_tokens: self.metered.then_some(output),
+            total_input_tokens: self.metered.then_some(total),
+            peak_input_tokens: self.peak_input_tokens,
+            reasoning_tokens: self.metered.then_some(reasoning),
+            cache_read_tokens: self.metered.then_some(cache_read),
+            cache_write_tokens: self.metered.then_some(cache_write),
             model: self.model.clone(),
             cost_usd: self.cost,
             ..Default::default()
@@ -719,6 +729,7 @@ struct LocatedItem {
     subject: Option<TranscriptToolSubject>,
     /// Set when a tool's result settles it with a usable measurement.
     duration_ms: Option<u64>,
+    exit_code: Option<i64>,
     /// None represents one oversized record, not an absent item.
     item: Option<TurnItem>,
 }
@@ -1038,6 +1049,7 @@ impl Turns {
             effect: TranscriptToolEffect::Other,
             subject: None,
             duration_ms: None,
+            exit_code: None,
             item,
         }
     }
@@ -1114,7 +1126,14 @@ impl Turns {
         self.item(located);
     }
 
-    fn resolve(&mut self, call: Option<&str>, failed: bool, text: String, timing: ToolTiming) {
+    fn resolve(
+        &mut self,
+        call: Option<&str>,
+        failed: bool,
+        text: String,
+        timing: ToolTiming,
+        exit_code: Option<i64>,
+    ) {
         let position = Position {
             record: self.record,
             part: self.output_part,
@@ -1146,6 +1165,7 @@ impl Turns {
                 };
                 *output = Some(text);
                 item.output = Some(position);
+                item.exit_code = exit_code.filter(|_| item.effect == TranscriptToolEffect::Runs);
                 item.duration_ms = match timing {
                     ToolTiming::Rows => elapsed_ms(&item.at, &self.at),
                     ToolTiming::Measured(ms) => ms,

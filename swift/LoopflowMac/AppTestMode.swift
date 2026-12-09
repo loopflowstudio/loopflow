@@ -43,7 +43,6 @@ enum CaptureTarget {
 enum AppTestMode: String {
     case emptyWorkspaces = "empty-workspaces"
     case mockWaves = "mock-waves"
-    case atlas
     /// Renders through the REAL `lf` registry — the same read path production
     /// uses — while keeping the snapshot/width test knobs armed. Every other
     /// mode bypasses the registry with fixture data; `live` is the honest
@@ -65,7 +64,7 @@ enum AppTestMode: String {
     var bypassesRegistry: Bool { self != .live }
 
     /// True only for deterministic fixture modes. `live` keeps the screenshot
-    /// controls but must execute the same repo discovery and registry reads as
+    /// controls but must execute the same Atlas subscriptions as
     /// production; testing `current() != nil` would silently turn it into an
     /// empty fixture surface.
     static var shouldBypassRegistry: Bool {
@@ -106,7 +105,7 @@ enum AppTestMode: String {
 
     /// Seconds the surface settles before the snapshot fires, from
     /// `LOOPFLOW_UI_TEST_DELAY`. The fixture legs render fast; the `live` leg
-    /// shells out to `lf wave list`/`lf wave status`, so a real-data capture gives it more
+    /// waits for live Atlas subscriptions, so a real-data capture gives it more
     /// room. Defaults to 2.5s — the value the fixture distinctness proof tuned.
     static var snapshotDelay: TimeInterval {
         guard let raw = ProcessInfo.processInfo.environment["LOOPFLOW_UI_TEST_DELAY"],
@@ -116,9 +115,7 @@ enum AppTestMode: String {
 
     /// A Wave name to auto-select once the list resolves, from
     /// `LOOPFLOW_UI_TEST_SELECT_BRANCH`. The `mock-waves` fixture reads it to
-    /// target a list state; `live` reads it to drive a real Wave into its full
-    /// detail hierarchy headlessly — so a screenshot run captures the real
-    /// objective/Project/Task rows, not just the list.
+    /// target a legacy Wave list state.
     static var selectBranch: String? {
         let env = ProcessInfo.processInfo.environment["LOOPFLOW_UI_TEST_SELECT_BRANCH"]
         return (env?.isEmpty == false ? env : nil)

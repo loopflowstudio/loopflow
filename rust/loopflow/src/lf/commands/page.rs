@@ -11,9 +11,12 @@ use crate::server::wire::{Operation, PageUrl, ServerOperation};
 
 mod build;
 mod components;
+mod controls;
 mod diff;
 mod html;
+mod map;
 mod operations;
+mod panels;
 
 pub fn run(cli: &Cli, cmd: &PageCommand) -> Result<()> {
     match cmd {

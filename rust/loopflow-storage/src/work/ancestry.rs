@@ -668,7 +668,6 @@ mod tests {
                 ),
                 test_fixture::unpublished_conversation(None, Some(runtime.wave_id.clone()), 2),
                 None,
-                None,
             )
             .unwrap();
         let sessions = |wave| {

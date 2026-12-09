@@ -1,12 +1,15 @@
 //! Steers and Task updates for idle conversations, pushed by the
 //! Machine server. The store records which conversations are idle. Each
 //! launcher selects its endpoint in `loopflow_execution::steer::idle_conversations`.
-//! When a steer is saved or the `task_updates` revision moves, one watcher wakes
-//! each one it has news for. A server restart forgets nothing. No process or
+//! When a steer is saved or the `task_updates` revision moves, one watcher checks
+//! for direction, breakpoint reviews and conductor notices that can wake a
+//! conversation. Passive updates ride along or wait for the next boundary.
+//! A server restart forgets nothing. No process or
 //! clock per Session: Claude takes the message in its cross-session inbox,
 //! Codex as a turn its app-server starts, OpenCode and Pi as a turn their
 //! plugin or extension starts, and Antigravity as the opening turn of a
-//! replacement child in the same terminal.
+//! replacement child in the same terminal. A cold, large held thread can
+//! take its next turn in a replacement child on any harness.
 //! A conversation the server cannot reach hears it at its next boundary.
 //!
 //! Step lines are no wake: on the same readings the watcher sends each open
@@ -14,9 +17,9 @@
 //! the newest line to the step file of each whose harness shows it live,
 //! busy or idle, and claims, records and starts nothing.
 //!
-//! A steer naming a stopped interactive Session starts it, once per steer,
-//! in a held terminal as `session.open` does; the resumed conversation
-//! reads its steers as its first input.
+//! A steer can start a stopped interactive Session in a held terminal, once
+//! per steer. Task direction starts the primary conversation only for a
+//! watched manual Task with no live Run. An explicit Session steer can start it anytime.
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -239,9 +242,9 @@ fn post(socket: &Path, thread: &str, lines: &[step_lines::StepLine]) -> Result<(
     Ok(())
 }
 
-/// Start each stopped Session the steers saved since the last reading name,
-/// once, with `start(session, request)`: the request is the first steer that
-/// named it. A Session whose harness cannot start here is not spawned; that,
+/// Start each stopped Session eligible for a steer since the last reading.
+/// The start request is the first qualifying steer. A Session whose harness
+/// cannot start here is not spawned; that,
 /// or a start that fails, is recorded as its `start_failure`, and its steers
 /// wait, unread, for its next start. A later steer tries again.
 fn start_stopped(
@@ -301,9 +304,7 @@ fn wake_idle(store: &SqliteStore, session: Option<&str>, terminals: Option<&Regi
     }
 }
 
-/// Deliver pending steers. A provider inbox takes them directly, while an
-/// Antigravity replacement takes them as its opening input and confirms them
-/// from its first PreInvocation.
+/// Deliver pending steers in place or as a held replacement's opening turn.
 fn wake(
     store: &SqliteStore,
     conversation: &IdleConversation,
@@ -314,8 +315,9 @@ fn wake(
         thread,
         reach,
         cwd,
-        pid,
+        held_terminal,
         chat,
+        ..
     } = conversation;
     let session = &adapter.session;
     if !chat {
@@ -325,15 +327,19 @@ fn wake(
         return Ok(());
     }
 
-    // Connect before claiming, so an unreachable conversation keeps its
-    // news for its next boundary. Held Antigravity claims under the launch lock.
-    let (thread, reach) = match (reach, thread.as_deref()) {
-        (Reach::Terminal(terminal), _) => {
-            if let Some(terminals) = terminals {
-                super::session_runtime::wake(store, adapter, cwd, terminals, terminal, *pid)?;
-            }
+    let _launch = loopflow_execution::ops::session::lock_session_process(session)?;
+    if store.pending_session_move(session)?.is_some() {
+        return Ok(());
+    }
+    if let (Some(terminals), Some(terminal)) = (terminals, held_terminal) {
+        if super::session_runtime::wake(store, conversation, terminals, terminal)? {
             return Ok(());
         }
+    }
+    // Connect before claiming, so an unreachable conversation keeps its
+    // news for its next boundary.
+    let (thread, reach) = match (reach, thread.as_deref()) {
+        (Reach::Terminal(_), _) => return Ok(()),
         (Reach::AntigravityChat(socket), _) => {
             let mut stream = open_socket(socket)?;
             stream.shutdown(std::net::Shutdown::Write)?;
@@ -680,6 +686,12 @@ mod tests {
         }
         let captured = store.session(session).unwrap().unwrap().captured;
         loopflow_execution::store::sessions::bind_session(&store, session, captured, &task)
+            .unwrap();
+        store
+            .set_work_open(
+                &loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
+                true,
+            )
             .unwrap();
         // The conversation's first boundary records what it already knows.
         loopflow_execution::harness::task_updates::write(&store, session).unwrap();
@@ -1054,6 +1066,15 @@ mod tests {
             )
             .unwrap();
         store.record_first_boundary(&fixture.adapter).unwrap();
+        fixture.comment(store, 1, "PR: https://example.test/pr/1");
+        after_turn(store, session, Some(&registry));
+        assert_eq!(
+            Client::connect(&place).unwrap().list().unwrap()[0]
+                .child
+                .pid,
+            pid
+        );
+        assert_eq!(store.session_steers(session, 0, 8).unwrap().pending, 1);
         let steer = store
             .save_session_steer(
                 session,
@@ -1113,8 +1134,8 @@ mod tests {
         let page = SteerDeliveryContext::Server(Some(&registry))
             .page(store, &session.as_str().into(), 0, 8)
             .unwrap();
-        assert_eq!(page.pending, 1);
-        assert_eq!(page.items[0].delivered_at, None);
+        assert_eq!(page.pending, 2);
+        assert!(page.items.iter().all(|item| item.delivered_at.is_none()));
         assert!(
             store.has_undelivered_steers(session).unwrap(),
             "the next hook can claim it"
@@ -1181,8 +1202,9 @@ mod tests {
         if chat {
             fixture.use_chat();
         }
-        let _home = (harness == HarnessKind::Pi && wake_at == WakeAt::Reopen)
-            .then(|| pin_lf_home(fixture.home.path()));
+        // Every wake takes the Session's launch lock, even when it only
+        // writes to an inbox. Keep these "waiting" fixtures off a shared lock.
+        let _home = pin_lf_home(fixture.home.path());
         let store = &fixture.store;
         let socket = fixture.home.path().join("s");
         let thread = if harness == HarnessKind::Pi {
@@ -1314,6 +1336,17 @@ mod tests {
                 stop["fullyIdle"] = true.into();
             }
             report(BoundaryMoment::Stop, stop, inbox);
+            if !chat {
+                fixture.comment(store, 1, "PR: https://example.test/pr/1");
+                after_turn(store, session, None);
+                assert_eq!(store.session_steers(session, 0, 8).unwrap().pending, 1);
+                assert_eq!(
+                    steer::idle_conversations(store, Some(session))
+                        .unwrap()
+                        .len(),
+                    1
+                );
+            }
             let saved = steer();
             let receipt = SteerDeliveryContext::Server(None)
                 .read(store, &saved.id)
@@ -1349,9 +1382,15 @@ mod tests {
             "{harness:?} {wake_at:?}: {text}"
         );
         let page = store.session_steers(session, 0, 8).unwrap();
-        assert_eq!(page.items.len(), 1, "{harness:?} {wake_at:?}");
+        let work_wake = wake_at == WakeAt::TurnEnd;
+        assert_eq!(text.contains("pr/1"), work_wake, "{harness:?} {wake_at:?}");
+        assert_eq!(
+            page.items.len(),
+            if work_wake { 2 } else { 1 },
+            "{harness:?} {wake_at:?}"
+        );
         assert!(
-            page.items[0].delivered_at.is_some(),
+            page.items.iter().all(|item| item.delivered_at.is_some()),
             "{harness:?} {wake_at:?}"
         );
         assert_eq!(page.pending, 0, "{harness:?} {wake_at:?}");
@@ -1387,12 +1426,35 @@ mod tests {
     }
 
     #[test]
-    fn an_idle_claude_conversation_takes_direction_and_updates_in_its_inbox_once() {
-        let fixture = fixture("wake-claude");
+    fn an_idle_work_session_takes_updates_only_with_direction_and_leaves_any_overflow() {
+        let session = "wake-claude";
+        let fixture = fixture(session);
+        let store = &fixture.store;
         let (listener, inbox) = fixture.idle_claude();
-        fixture.comment(&fixture.store, 1, "use the staging bucket");
-        fixture.comment(&fixture.store, 2, "PR: https://example.test/pr/1");
-        after_turn(&fixture.store, "wake-claude", None);
+        listener.set_nonblocking(true).unwrap();
+        for number in 1..=10 {
+            fixture.comment(
+                store,
+                number,
+                &format!("PR: https://example.test/pr/{number}"),
+            );
+        }
+        after_turn(store, session, None);
+        wake_idle(store, None, None);
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+        assert_eq!(store.session_steers(session, 0, 20).unwrap().pending, 10);
+        assert_eq!(
+            steer::idle_conversations(store, Some(session))
+                .unwrap()
+                .len(),
+            1
+        );
+
+        fixture.comment(store, 11, "use the staging bucket");
+        after_turn(store, session, None);
         let frames = received(&listener);
         assert_eq!(
             frames[0],
@@ -1402,35 +1464,36 @@ mod tests {
         assert_eq!(frames[1]["priority"], "next");
         let content = frames[1]["message"]["content"].as_str().unwrap();
         assert!(content.starts_with("<cross-session-message from=\"loopflow\""));
-        assert!(content.contains("use the staging bucket"), "a steer wakes");
-        assert!(content.contains("Task update "), "{content}");
-        assert!(
-            content.contains("new comment from jack: PR: https://example.test/pr/1"),
-            "{content}"
-        );
+        assert!(content.contains("use the staging bucket"), "{content}");
+        assert_eq!(content.matches("Task update ").count(), 7, "{content}");
+        assert!(content.contains("3 pending."), "{content}");
+        assert_eq!(store.session_steers(session, 0, 20).unwrap().pending, 3);
+        assert!(steer::idle_conversations(store, Some(session))
+            .unwrap()
+            .is_empty());
+
+        fixture.stop(store, &inbox);
+        after_turn(store, session, None);
         assert_eq!(
-            fixture
-                .store
-                .session_steers("wake-claude", 0, 8)
-                .unwrap()
-                .pending,
-            0
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
         );
-        // Woken, it is in a turn: nothing more goes out until its Stop.
-        fixture.comment(&fixture.store, 3, "and the eu region");
-        wake_idle(&fixture.store, None, None);
-        fixture.stop(&fixture.store, &inbox);
-        after_turn(&fixture.store, "wake-claude", None);
-        let wire = received(&listener)[1]["message"]["content"].to_string();
-        assert!(wire.contains("and the eu region"));
-        assert!(
-            !wire.contains("staging bucket") && !wire.contains("pr/1"),
-            "delivered news is not repeated"
-        );
+        let overflow = steer::claim(
+            store,
+            fixture.home.path(),
+            &fixture.adapter,
+            "native",
+            steer::NativeBoundary::Turn,
+        )
+        .unwrap()
+        .expect("the next prompt takes the remaining updates");
+        assert_eq!(overflow.steers.len(), 3);
+        steer::delivered(store, session, &overflow);
+        assert_eq!(store.session_steers(session, 0, 20).unwrap().pending, 0);
     }
 
     #[test]
-    fn paused_task_delivers_steers_and_child_updates_to_its_idle_conversation() {
+    fn a_child_notice_wakes_its_paused_tasks_conversation_with_pending_updates() {
         let session = "paused-inbox";
         let fixture = fixture(session);
         let store = &fixture.store;
@@ -1458,18 +1521,23 @@ mod tests {
                 due_date: None,
             })
             .unwrap();
+        fixture.comment(store, 1, "PR: https://example.test/pr/1");
+        after_turn(store, session, None);
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
         store
             .abandon(
                 &loopflow_model::durable::WorkRef::Task(child.id),
                 "superseded",
             )
             .unwrap();
-        fixture.comment(store, 1, "Review the staged changes");
-        loopflow_execution::harness::task_updates::write(store, session).unwrap();
         after_turn(store, session, None);
         let frames = received(&listener);
         let content = frames[1]["message"]["content"].as_str().unwrap();
-        assert!(content.contains("Review the staged changes"), "{content}");
+        assert!(content.contains("pr/1"), "{content}");
+        assert!(content.contains("Task notice "), "{content}");
         assert!(content.contains("was abandoned"), "{content}");
         assert_eq!(store.session_steers(session, 0, 8).unwrap().pending, 0);
     }
@@ -1480,17 +1548,19 @@ mod tests {
         let (listener, inbox) = fixture.idle_claude();
         // News lands while no server runs; a new server process carries over
         // nothing but the store, and its first reading delivers it.
-        fixture.comment(&fixture.store, 1, "PR: https://example.test/pr/1");
+        fixture.comment(&fixture.store, 1, "use the staging bucket");
         let restarted = loopflow_execution::store::open_sqlite(&fixture.store_path()).unwrap();
         fixture.watcher().read(&restarted, None);
         let content = received(&listener)[1]["message"]["content"].to_string();
-        assert!(content.contains("pr/1"));
-        // News after the restart wakes it too.
+        assert!(content.contains("use the staging bucket"));
+        // Direction after the restart wakes it too.
         fixture.stop(&restarted, &inbox);
-        fixture.comment(&restarted, 2, "PR: https://example.test/pr/2");
+        fixture.comment(&restarted, 2, "and the eu region");
         wake_idle(&restarted, None, None);
         let content = received(&listener)[1]["message"]["content"].to_string();
-        assert!(content.contains("pr/2") && !content.contains("pr/1"));
+        assert!(
+            content.contains("and the eu region") && !content.contains("use the staging bucket")
+        );
     }
 
     #[test]
@@ -1520,11 +1590,11 @@ mod tests {
     }
 
     #[test]
-    fn an_idle_task_conversation_wakes_only_when_its_graph_settles() {
+    fn a_graph_settling_waits_for_its_idle_task_conversations_next_prompt() {
         use loopflow_storage::graph_process::RunOwner;
 
         let fixture = fixture("wake-graph");
-        let (listener, inbox) = fixture.idle_claude();
+        let (listener, _) = fixture.idle_claude();
         listener.set_nonblocking(true).unwrap();
         let store = &fixture.store;
         fixture.check_out();
@@ -1545,20 +1615,27 @@ mod tests {
             .finish_run(RunOwner::GraphRun, &run, 20, Some(1), Some("lint failed"))
             .unwrap();
         watcher.read(&fixture.store, None);
-        let content = received(&listener)[1]["message"]["content"].to_string();
-        assert!(content.contains(&format!("Run feature ({run}) · failed")));
-        assert!(content.contains("lint failed"));
-
-        fixture.stop(store, &inbox);
-        after_turn(store, "wake-graph", None);
         assert_eq!(
             listener.accept().unwrap_err().kind(),
             std::io::ErrorKind::WouldBlock
         );
+        let update = steer::claim(
+            store,
+            fixture.home.path(),
+            &fixture.adapter,
+            "native",
+            steer::NativeBoundary::Turn,
+        )
+        .unwrap()
+        .expect("run outcome on the next prompt");
+        assert!(update
+            .text
+            .contains(&format!("Run feature ({run}) · failed")));
+        assert!(update.text.contains("lint failed"));
     }
 
     #[test]
-    fn a_pi_work_session_logs_each_step_and_wakes_once_when_the_run_settles() {
+    fn a_pi_work_session_logs_every_step_and_the_outcome_without_waking() {
         use loopflow_storage::graph_process::RunOwner;
 
         let fixture = fixture("steps-pi");
@@ -1587,7 +1664,7 @@ mod tests {
         // pass, with no revision moving in between.
         let mut watcher = fixture.watcher();
         watcher.read(store, None);
-        let messages = extension(&socket, "started\n", 7);
+        let messages = extension(&socket, "started\n", 4);
         watcher.last_wake_pass = None;
         watcher.read(store, None);
         let first = messages.recv_timeout(wait).unwrap();
@@ -1633,8 +1710,7 @@ mod tests {
         let resent = messages.recv_timeout(wait).unwrap();
         assert_eq!(resent["steps"], second["steps"]);
 
-        // The run settles: one more line naming its outcome, then one wake.
-        // It ends while the conversation is open.
+        // The run settles while the conversation is open, adding its outcome.
         store
             .finish_run(
                 RunOwner::GraphRun,
@@ -1648,18 +1724,14 @@ mod tests {
         let settled = messages.recv_timeout(wait).unwrap();
         assert_eq!(texts(&settled)[..4], texts(&second)[..]);
         assert!(texts(&settled)[4].starts_with(&format!("{prefix} · succeeded · ")));
-        let woken = messages.recv_timeout(wait).unwrap();
-        assert!(woken.get("steps").is_none());
-        assert!(woken["text"]
-            .as_str()
-            .unwrap()
-            .contains(&format!("Run feature ({run}) · succeeded")));
-        assert!(messages
-            .recv_timeout(std::time::Duration::from_millis(200))
-            .is_err());
+        assert!(messages.try_recv().is_err());
+        assert!(store.has_undelivered_steers(session).unwrap());
 
         // A run that ended before this conversation's provider started is
-        // not its log: its settle update may still wake it, but no steps.
+        // absent from its log. Listen again to check the next watcher pass.
+        std::fs::remove_file(&socket).unwrap();
+        let later_listener = UnixListener::bind(&socket).unwrap();
+        later_listener.set_nonblocking(true).unwrap();
         let ended_before_open =
             store.test_graph("feature", "/wake", &[("implement", Some("failed"))], None);
         store
@@ -1667,9 +1739,10 @@ mod tests {
             .unwrap();
         watcher.last_wake_pass = None;
         watcher.read(store, None);
-        while let Ok(message) = messages.recv_timeout(std::time::Duration::from_millis(500)) {
-            assert!(message.get("steps").is_none(), "{message}");
-        }
+        assert_eq!(
+            later_listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
     }
 
     /// A Claude work session's step file holds the run's newest line as the
@@ -1721,8 +1794,8 @@ mod tests {
             "mid-run quiet"
         );
 
-        // The run settles: the bar rests on its outcome; one update, one wake.
-        // It ends while the conversation is open.
+        // The run settles while the conversation is open. The bar rests on
+        // its outcome and the update waits for the next prompt.
         store
             .finish_run(
                 RunOwner::GraphRun,
@@ -1736,10 +1809,7 @@ mod tests {
         assert!(std::fs::read_to_string(&file)
             .unwrap()
             .starts_with(&format!("{prefix} · succeeded · ")));
-        let frames = received(&listener);
-        assert!(frames[1]["message"]["content"]
-            .to_string()
-            .contains(&format!("Run feature ({run}) · succeeded")));
+        assert!(store.has_undelivered_steers(session).unwrap());
         listener.set_nonblocking(true).unwrap();
         assert_eq!(
             listener.accept().unwrap_err().kind(),
@@ -2097,13 +2167,13 @@ mod tests {
     }
 
     fn park_breakpoint(
-        fixture: &Fixture,
+        store: &SqliteStore,
+        task: &loopflow_model::durable::TaskId,
         step: &str,
         text: &str,
     ) -> loopflow_model::id::LfProcessId {
-        let store = &fixture.store;
         store
-            .take_up_task_graph(&fixture.task, r#"{"name":"feature","steps":[]}"#)
+            .take_up_task_graph(task, r#"{"name":"feature","steps":[]}"#)
             .unwrap();
         let carrier = loopflow_model::id::LfProcessId::new();
         {
@@ -2115,16 +2185,150 @@ mod tests {
             .unwrap();
             conn.execute(
                 "UPDATE runs SET lf_process_id=?2,run_start='{\"index\":0}' WHERE task_id=?1",
-                rusqlite::params![fixture.task.as_str(), carrier.as_str()],
+                rusqlite::params![task.as_str(), carrier.as_str()],
             )
             .unwrap();
         }
         let record =
             serde_json::json!({"id": carrier.as_str(), "cursor": {"index": 1}}).to_string();
         store
-            .arrive_task_graph(&fixture.task, &carrier, step, Some((&record, text)))
+            .arrive_task_graph(task, &carrier, step, Some((&record, text)))
             .unwrap();
         carrier
+    }
+
+    #[test]
+    fn a_closed_childs_run_wakes_its_parent_without_starting_the_child() {
+        use loopflow_model::durable::TaskId;
+        use loopflow_model::id::AgentProcessId;
+        use loopflow_storage::graph_process::RunOwner;
+
+        let parent = fixture("parent");
+        let store = &parent.store;
+        store.choose_task_primary(&parent.task, "parent").unwrap();
+        let child = store
+            .create_task(&loopflow_storage::work::task::NewTask {
+                id: TaskId::new(),
+                parent_task_id: Some(parent.task.clone()),
+                repository_id: store.task(&parent.task).unwrap().unwrap().repository_id,
+                project_id: None,
+                title: "Closed child".into(),
+                description: String::new(),
+                due_date: None,
+            })
+            .unwrap();
+        let session = "child-primary";
+        store.test_session(
+            session,
+            &loopflow_execution::session_record::new_artifact_key(),
+        );
+        {
+            let conn = store.conn.lock().unwrap();
+            conn.execute(
+                "INSERT INTO workspaces(work_id,path,repo_id)
+                 SELECT id,'/child',repository_id FROM tasks WHERE id=?1",
+                [child.id.as_str()],
+            )
+            .unwrap();
+            conn.execute(
+                "UPDATE agent_sessions SET task_id=?1,interactive=1,agent_process_id=?2,agent_ended_at=2
+                 WHERE id=?3",
+                rusqlite::params![child.id.as_str(), AgentProcessId::new(), session],
+            )
+            .unwrap();
+        }
+        store.choose_task_primary(&child.id, session).unwrap();
+        let (listener, inbox) = parent.idle_claude();
+        listener.set_nonblocking(true).unwrap();
+        let parent_hears = |expected: &str| {
+            parent.stop(store, &inbox);
+            wake_idle(store, None, None);
+            let content = received(&listener)[1]["message"]["content"].to_string();
+            assert!(content.contains(expected), "{content}");
+            start_stopped(
+                store,
+                |_| panic!("the child must stay stopped"),
+                |_, _| unreachable!(),
+            );
+            assert!(!store.has_steers_to_wake(session, false).unwrap());
+        };
+
+        park_breakpoint(store, &child.id, "review", "Check the plan");
+        assert_eq!(store.session_steers(session, 0, 10).unwrap().pending, 0);
+        parent_hears("waits at checkpoint");
+        assert!(store.set_task_graph_step(&child.id, "start").unwrap());
+        let run = store.test_graph("feature", "/child", &[("verify", Some("failed"))], None);
+        store
+            .finish_run(
+                RunOwner::GraphRun,
+                &run,
+                time::OffsetDateTime::now_utc().unix_timestamp(),
+                Some(1),
+                Some("child failed"),
+            )
+            .unwrap();
+        parent_hears("failed");
+        store.complete_task_now(&child, None, None).unwrap();
+        parent_hears("was completed");
+    }
+
+    #[test]
+    fn a_closed_standalone_task_reads_its_breakpoint_on_explicit_open() {
+        let fixture = fixture("closed-review");
+        let store = &fixture.store;
+        let session = &fixture.adapter.session;
+        store.choose_task_primary(&fixture.task, session).unwrap();
+        store
+            .set_work_open(
+                &loopflow_model::id::WorkId::parse(fixture.task.as_str()).unwrap(),
+                false,
+            )
+            .unwrap();
+        let review = park_breakpoint(store, &fixture.task, "review", "Inspect the result");
+        assert!(!store.has_steers_to_wake(session, false).unwrap());
+        store.conn.lock().unwrap().execute(
+            "UPDATE agent_sessions SET agent_ended_at=unixepoch(),agent_pid=NULL,agent_os_started_at=NULL WHERE id=?1",
+            [session],
+        ).unwrap();
+        start_stopped(
+            store,
+            |_| panic!("a closed Task's breakpoint cannot start its conversation"),
+            |_, _| unreachable!(),
+        );
+        let opening = store.take_steers_to_start(session).unwrap();
+        assert_eq!(opening.len(), 1);
+        assert_eq!(opening[0].revision, review.as_str());
+    }
+
+    #[test]
+    fn a_breakpoint_waits_for_the_unopened_primarys_first_start() {
+        let fixture = fixture("worker");
+        fixture.check_out();
+        let store = &fixture.store;
+        let primary = "prepared";
+        store.test_session(
+            primary,
+            &loopflow_execution::session_record::new_artifact_key(),
+        );
+        let captured = store.session(primary).unwrap().unwrap().captured;
+        loopflow_execution::store::sessions::bind_session(store, primary, captured, &fixture.task)
+            .unwrap();
+        store.choose_task_primary(&fixture.task, primary).unwrap();
+        let review = park_breakpoint(
+            store,
+            &fixture.task,
+            "after-explore",
+            "Read scratch/explore.html",
+        );
+        start_stopped(
+            store,
+            |_| panic!("a checkpoint does not try to start an unopened Session"),
+            |_, _| unreachable!(),
+        );
+        assert_eq!(store.session_steers(primary, 0, 8).unwrap().pending, 1);
+        let opening = store.take_steers_to_start(primary).unwrap();
+        assert_eq!(opening.len(), 1);
+        assert_eq!(opening[0].revision, review.as_str());
     }
 
     #[test]
@@ -2145,7 +2349,12 @@ mod tests {
             )
             .unwrap();
         store.settle_task_pause(&held.task, true).unwrap();
-        park_breakpoint(&held, "after-explore", "Read scratch/explore.html");
+        park_breakpoint(
+            store,
+            &held.task,
+            "after-explore",
+            "Read scratch/explore.html",
+        );
 
         wake_idle(store, None, None);
         assert_eq!(
@@ -2189,7 +2398,12 @@ mod tests {
             .store
             .record_native_turn(&claude.adapter, "native", false, None)
             .unwrap();
-        park_breakpoint(&claude, "after-explore", "Compare scratch/explore.html");
+        park_breakpoint(
+            &claude.store,
+            &claude.task,
+            "after-explore",
+            "Compare scratch/explore.html",
+        );
         wake_idle(&claude.store, None, None);
         assert_eq!(
             listener.accept().unwrap_err().kind(),
@@ -2225,7 +2439,12 @@ mod tests {
             .store
             .record_native_turn(&codex.adapter, "native", true, Some(0))
             .unwrap();
-        park_breakpoint(&codex, "after-explore", "Codex review artifact");
+        park_breakpoint(
+            &codex.store,
+            &codex.task,
+            "after-explore",
+            "Codex review artifact",
+        );
         let server = codex_app_server(&endpoint);
         wake_idle(&codex.store, Some("brk-codex"), None);
         let start = server.join().unwrap();
@@ -2240,7 +2459,12 @@ mod tests {
             let socket = fx.home.path().join("ext.sock");
             let messages = extension(&socket, "started\n", 1);
             fx.settle(provider, &socket);
-            park_breakpoint(&fx, "after-explore", &format!("{provider} review"));
+            park_breakpoint(
+                &fx.store,
+                &fx.task,
+                "after-explore",
+                &format!("{provider} review"),
+            );
             wake_idle(&fx.store, Some(&session), None);
             let text = messages.try_recv().expect(provider)["text"].to_string();
             assert!(text.contains(&format!("{provider} review")), "{text}");
@@ -2258,7 +2482,12 @@ mod tests {
             )
             .unwrap();
         }
-        park_breakpoint(&agy, "after-explore", "Agy next-turn review");
+        park_breakpoint(
+            &agy.store,
+            &agy.task,
+            "after-explore",
+            "Agy next-turn review",
+        );
         let claimed = loopflow_execution::steer::claim(
             &agy.store,
             agy.home.path(),
@@ -2284,7 +2513,12 @@ mod tests {
             )
             .unwrap();
         }
-        let second = park_breakpoint(&agy, "after-ship-review", "Agy held-start review");
+        let second = park_breakpoint(
+            &agy.store,
+            &agy.task,
+            "after-ship-review",
+            "Agy held-start review",
+        );
         let restarted = loopflow_execution::store::open_sqlite(&agy.store_path()).unwrap();
         let mut starts = Vec::new();
         start_stopped(

@@ -1,23 +1,69 @@
 import Loopflow
 
 enum AtlasFilter {
-    case all, ready, running, active, notStarted
+    case all, ready, active, notStarted
 }
 
-struct AtlasTreeProjection {
-    /// A payload remains attributable to the reporting Machine even when its
-    /// Work appears on another Machine too. nil cachedAt means a live report.
-    struct Report<Value> {
-        let machine: MachineRef
-        let cachedAt: Int64?
-        let value: Value
+enum AtlasAttention: Hashable, Sendable {
+    case reply(sentence: String)
+    case prompt(session: AtlasTreeProjection.SessionAddress)
+    case stopped(sentence: String, session: AtlasTreeProjection.SessionAddress? = nil)
 
-        func withValue<Other>(_ value: Other) -> Report<Other> {
-            Report<Other>(machine: machine, cachedAt: cachedAt, value: value)
+    var sentence: String {
+        switch self {
+        case .reply(let sentence), .stopped(let sentence, _): sentence
+        case .prompt: "Terminal is waiting for input."
         }
     }
 
-    struct SessionAddress: Hashable, Sendable {
+    // Jump to the lowest rank first. A collapsed row shows the highest rank.
+    var rank: Int {
+        switch self {
+        case .reply: 0
+        case .prompt: 1
+        case .stopped: 2
+        }
+    }
+}
+
+struct AtlasSidebarFilter: Codable, Equatable, Sendable {
+    enum Run: String, CaseIterable, Codable, Sendable {
+        case any, running, waiting, stopped, idle, done
+
+        var title: String { rawValue.capitalized }
+
+        func matches(_ state: RunState?) -> Bool {
+            switch self {
+            case .any: true
+            case .running: state == .running
+            case .waiting: state == .waiting
+            case .stopped: state == .failed || state == .interrupted
+            case .idle: state == nil || state == .ended
+            case .done: false // Done comes from planning, not a Run.
+            }
+        }
+    }
+
+    var run = Run.any
+    var needsMe = false
+    var machine: String?
+}
+
+struct AtlasTreeProjection: Sendable {
+    /// A payload remains attributable to the reporting Machine even when its
+    /// Work appears on another Machine too. nil cachedAt means a live report.
+    struct Report<Value: Sendable>: Sendable {
+        let machine: String
+        let label: String
+        let cachedAt: UnixSeconds?
+        let value: Value
+
+        func withValue<Other: Sendable>(_ value: Other) -> Report<Other> {
+            Report<Other>(machine: machine, label: label, cachedAt: cachedAt, value: value)
+        }
+    }
+
+    struct SessionAddress: Codable, Hashable, Sendable {
         let machine: String
         let id: String
     }
@@ -28,14 +74,30 @@ struct AtlasTreeProjection {
         var id: WorkId { work.id }
     }
 
-    struct ReadyLine: Identifiable {
-        enum ID: Hashable {
-            case quota(String)
-            case item(machine: String, key: String)
-        }
+    struct SidebarEntry: Identifiable {
+        let work: Work
+        let depth: Int
+        let hasChildren: Bool
+        let collapsed: Bool
+        let hidesActive: Bool
+        let attention: Report<AtlasAttention>?
+        let running: Report<WorkExecution>?
+        let machine: String?
+        var id: WorkId { work.id }
+    }
 
-        let id: ID
-        var reports: [Report<ReadyItem>]
+    private struct SidebarBranch {
+        var attention: Report<AtlasAttention>? = nil
+        var running: Report<WorkExecution>? = nil
+        var containsActive = false
+
+        mutating func include(_ child: Self) {
+            if let candidate = child.attention, attention.map({ $0.value.rank < candidate.value.rank }) ?? true {
+                attention = candidate
+            }
+            running = running ?? child.running
+            containsActive = containsActive || child.containsActive
+        }
     }
 
     struct SteerReach {
@@ -43,23 +105,28 @@ struct AtlasTreeProjection {
         let unconfirmedMachines: [MachineRef]
     }
 
-    private let machines: [String: MachineRef]
-    private let machineStates: [String: Remote<MachineState>]
+    let machines: [String: MachineReport]
+    private var sessionStatuses: [SessionAddress: Report<SessionStatus>] = [:]
+    var retainedSessions: Set<SessionAddress> { Set(sessionStatuses.keys) }
+    private var sessionWork: [SessionAddress: WorkId] = [:]
     private let works: [WorkId: Work]
     private let rootIds: [WorkId]
     private let childIds: [WorkId: [WorkId]]
-    private(set) var states: [WorkId: [Report<WorkState>]] = [:]
-    private(set) var ready: [WorkId: [Report<ReadyItem>]] = [:]
-    private(set) var worklessReady: [ReadyLine] = []
+    private(set) var states: [WorkId: [Report<WorkExecution>]] = [:]
+    private(set) var openOwners: [WorkId: Set<String>] = [:]
+    private(set) var ready: [WorkId: [Report<WorkExecution>]] = [:]
+    private(set) var attentionOrder: [WorkId] = []
+    private(set) var attention: [WorkId: [Report<AtlasAttention>]] = [:]
+    /// Live, unended Work that is running and asks nothing of the person, in tree order.
+    private(set) var movingOrder: [WorkId] = []
+    private(set) var providerLimits: [Report<ProviderLimit>] = []
     private(set) var unboundWorkspaces: [Report<Workspace>] = []
     private(set) var unboundSessions: [Report<SessionStatus>] = []
     private var workspaces: [String: [WorkspaceId: Report<Workspace>]] = [:]
 
-    init(works: [Work], machines: [String: MachineRef],
-         states machineStates: [String: Remote<MachineState>],
-         ready readyLists: [String: Remote<ReadyList>]) {
+    init(works: [Work], machines: [String: MachineReport],
+         programStatuses: [SessionAddress: ProgramStatusState] = [:]) {
         self.machines = machines
-        self.machineStates = machineStates
         self.works = Dictionary(works.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var roots: [WorkId] = []
         var children: [WorkId: [WorkId]] = [:]
@@ -73,41 +140,70 @@ struct AtlasTreeProjection {
         rootIds = roots
         childIds = children
 
-        var quotaLines: [String: Int] = [:]
         for id in machines.keys.sorted() {
-            if let state = Self.report(machineStates[id], machine: machines[id]) {
-                for work in state.value.works {
-                    states[work.workId, default: []].append(state.withValue(work))
-                    for workspace in work.workspaces {
-                        workspaces[id, default: [:]][workspace.id] = state.withValue(workspace)
-                    }
-                }
-                for workspace in state.value.unboundWorkspaces {
-                    let report = state.withValue(workspace)
-                    unboundWorkspaces.append(report)
-                    workspaces[id, default: [:]][workspace.id] = report
-                }
-                unboundSessions += state.value.unboundSessions.map(state.withValue)
+            guard let machine = machines[id], let body = machine.state else { continue }
+            let state = Report(machine: id, label: machine.label, cachedAt: machine.stateReach.cachedAt(observedAt: body.observedAt),
+                               value: body)
+            for session in body.unboundSessions where session.state != .closed {
+                let address = SessionAddress(machine: id, id: session.id)
+                sessionStatuses[address] = state.withValue(session)
             }
-            guard let list = Self.report(readyLists[id], machine: machines[id]) else { continue }
-            for item in list.value.items {
-                let report = list.withValue(item)
-                switch item.kind {
-                case .checkpoint, .landingBlocked:
-                    if let work = item.workId, self.works[work] != nil {
-                        ready[work, default: []].append(report)
-                    } else {
-                        worklessReady.append(ReadyLine(id: .item(machine: id, key: item.key), reports: [report]))
-                    }
-                case .quotaLimit:
-                    if let line = quotaLines[item.key] {
-                        worklessReady[line].reports.append(report)
-                    } else {
-                        quotaLines[item.key] = worklessReady.count
-                        worklessReady.append(ReadyLine(id: .quota(item.key), reports: [report]))
+            for work in state.value.works {
+                let report = state.withValue(work)
+                states[work.workId, default: []].append(report)
+                if work.watching { openOwners[work.workId, default: []].insert(id) }
+                let countsForAttention = report.cachedAt == nil && self.works[work.workId].map { $0.ended == nil } == true
+                let countsForStoppedAttention = countsForAttention && work.status != .held
+                if work.status == .ready {
+                    ready[work.workId, default: []].append(report)
+                    if countsForAttention {
+                        attention[work.workId, default: []].append(report.withValue(.reply(sentence: work.sentence)))
                     }
                 }
+                if countsForStoppedAttention {
+                    if work.primaryRun?.state == .failed || work.primaryRun?.state == .interrupted {
+                        attention[work.workId, default: []].append(report.withValue(.stopped(sentence: work.sentence)))
+                    }
+                    for incident in work.workspaces.filter({ $0.endedAt == nil }).compactMap(\.ciIncident) {
+                        let checks = incident.failingChecks.joined(separator: ", ")
+                        let sentence = checks.isEmpty ? "CI checks failed." : "Failing checks · \(checks)"
+                        attention[work.workId, default: []].append(report.withValue(.stopped(sentence: sentence)))
+                    }
+                }
+                for session in work.sessions where session.state != .closed {
+                    let address = SessionAddress(machine: id, id: session.id)
+                    sessionStatuses[address] = state.withValue(session)
+                    sessionWork[address] = work.workId
+                    if countsForAttention, Self.isAttachable(session), let program = programStatuses[address] {
+                        switch program {
+                        case .blocked:
+                            attention[work.workId, default: []].append(report.withValue(.prompt(session: address)))
+                        case .error where countsForStoppedAttention:
+                            attention[work.workId, default: []].append(
+                                report.withValue(.stopped(sentence: "Terminal reported an error.", session: address)))
+                        default: break
+                        }
+                    }
+                }
+                for workspace in work.workspaces {
+                    workspaces[id, default: [:]][workspace.id] = state.withValue(workspace)
+                }
             }
+            for workspace in state.value.unboundWorkspaces {
+                let report = state.withValue(workspace)
+                unboundWorkspaces.append(report)
+                workspaces[id, default: [:]][workspace.id] = report
+            }
+            unboundSessions += state.value.unboundSessions.map(state.withValue)
+            providerLimits += body.providerLimits.map(state.withValue)
+        }
+        // Stable sort preserves tree order for Work with the same best signal.
+        attentionOrder = entries(.all).compactMap { entry in
+            attention[entry.id]?.map(\.value.rank).min().map { (entry.id, $0) }
+        }.sorted { $0.1 < $1.1 }.map(\.0)
+        movingOrder = entries(.all).map(\.id).filter { id in
+            attention[id] == nil && self.works[id]?.ended == nil
+                && (states[id] ?? []).contains { $0.cachedAt == nil && ($0.value.status == .running || $0.value.primaryRun?.state == .running) }
         }
     }
 
@@ -124,7 +220,24 @@ struct AtlasTreeProjection {
 
     func session(_ selection: AtlasSelection) -> Report<SessionStatus>? {
         guard case .session(let machine, let id) = selection else { return nil }
-        return unboundSessions.first { $0.machine.id == machine && $0.value.id == id }
+        return sessionStatuses[SessionAddress(machine: machine, id: id)]
+            ?? unboundSessions.first { $0.machine == machine && $0.value.id == id }
+    }
+
+    func workID(for selection: AtlasSelection) -> WorkId? {
+        switch selection {
+        case .work(let id): id
+        case .workspace: workspace(selection)?.value.workId
+        case .session(let machine, let id): sessionWork[SessionAddress(machine: machine, id: id)]
+        }
+    }
+
+    func title(for selection: AtlasSelection) -> String {
+        switch selection {
+        case .work(let id): work(id).map { $0.shortName ?? $0.title } ?? id.rawValue
+        case .workspace(_, let id): workspace(selection)?.value.branch ?? id.rawValue
+        case .session(_, let id): session(selection)?.value.title ?? id
+        }
     }
 
     /// Nearest parent first.
@@ -139,10 +252,6 @@ struct AtlasTreeProjection {
         return chain
     }
 
-    func openAncestor(of id: WorkId, in open: Set<WorkId>) -> Work? {
-        ancestors(of: id).first { open.contains($0.id) }
-    }
-
     func reporting(to id: WorkId, open: Set<WorkId>) -> [Work] {
         // Do not cross into another open Work's reporting scope.
         var pending = Array((childIds[id] ?? []).reversed())
@@ -155,32 +264,12 @@ struct AtlasTreeProjection {
         return result
     }
 
-    func readyReports(for id: WorkId, open: Set<WorkId>) -> [Report<ReadyItem>] {
-        let reports = ready[id] ?? []
-        guard open.contains(id) else { return reports }
-        return reports.filter { $0.value.checkpoint == nil }
-    }
-
-    func reportedCheckpoints(for id: WorkId) -> [Report<Checkpoint>] {
-        (ready[id] ?? []).compactMap { report in
-            report.value.checkpoint.map(report.withValue)
-        }
-    }
-
-    func readyCount(open: Set<WorkId>) -> Int {
-        worklessReady.count + ready.keys.reduce(0) { $0 + readyReports(for: $1, open: open).count }
-    }
-
     func entries(_ filter: AtlasFilter, open: Set<WorkId> = [], search: String = "") -> [Entry] {
         let matches: [WorkId]
         switch filter {
         case .notStarted: return []
         case .all: matches = []
-        case .ready: matches = ready.keys.filter { !readyReports(for: $0, open: open).isEmpty }
-        case .running:
-            matches = states.compactMap { id, reports in
-                reports.contains { $0.value.primaryRun?.state == .running } ? id : nil
-            }
+        case .ready: matches = Array(ready.keys)
         case .active:
             matches = Array(open) + states.compactMap { id, reports in
                 reports.contains { report in
@@ -215,56 +304,131 @@ struct AtlasTreeProjection {
         return result
     }
 
-    func openEntries(_ open: Set<WorkId>) -> [Entry] {
-        guard !open.isEmpty else { return [] }
-        var result: [Entry] = []
-        // Only open Work gets a row. Closed ancestors don't add indentation.
-        func collect(_ id: WorkId, at depth: Int) {
-            guard let work = works[id] else { return }
-            let isOpen = open.contains(id)
-            if isOpen { result.append(Entry(work: work, depth: depth)) }
-            for child in childIds[id] ?? [] { collect(child, at: depth + (isOpen ? 1 : 0)) }
+    func sidebarTree(
+        open: Set<WorkId>, filter: AtlasSidebarFilter, collapsed: Set<WorkId>, active: WorkId?
+    ) -> [SidebarEntry] {
+        var result: [SidebarEntry] = []
+        let machinesMatch: (String) -> Bool = { filter.machine == nil || $0 == filter.machine }
+
+        func collect(_ id: WorkId, depth: Int, hidden: Bool) -> SidebarBranch? {
+            guard let work = works[id] else { return nil }
+            let reports = (states[id] ?? []).filter { machinesMatch($0.machine) }
+            let signals = (attention[id] ?? []).filter { machinesMatch($0.machine) }
+            let runReports = reports.filter { $0.cachedAt == nil && filter.run.matches($0.value.primaryRun?.state) }
+            let machineMatches = filter.machine == nil || !reports.isEmpty
+                || work.owner?.machineId.map(machinesMatch) == true
+            let runMachines = Set(runReports.map(\.machine))
+            let matchingSignals = filter.run == .any ? signals : signals.filter { runMachines.contains($0.machine) }
+            let matches: Bool
+            if filter.run == .done {
+                matches = machineMatches && work.ended != nil && !filter.needsMe
+            } else {
+                let inScope = filter.needsMe ? !matchingSignals.isEmpty : open.contains(id)
+                matches = machineMatches && work.ended == nil && inScope && (filter.run == .any || !runReports.isEmpty)
+            }
+            let direct = SidebarBranch(
+                attention: matches ? matchingSignals.max { $0.value.rank < $1.value.rank } : nil,
+                running: matches ? runReports.first { $0.value.primaryRun?.state == .running } : nil,
+                containsActive: id == active
+            )
+            let isCollapsed = collapsed.contains(id)
+            let index = result.count
+            // Reserve the row before its descendants. A branch without any
+            // match removes its own slot after its children remove theirs.
+            if !hidden {
+                result.append(SidebarEntry(work: work, depth: depth, hasChildren: false, collapsed: false,
+                                           hidesActive: false, attention: nil, running: nil, machine: nil))
+            }
+            var hasChildren = false
+            var descendants = SidebarBranch()
+            for child in childIds[id] ?? [] {
+                if let branch = collect(child, depth: depth + 1, hidden: hidden || isCollapsed) {
+                    hasChildren = true
+                    descendants.include(branch)
+                }
+            }
+            guard matches || hasChildren else {
+                if !hidden { result.removeLast() }
+                return nil
+            }
+            var branch = direct
+            branch.include(descendants)
+            let visible = isCollapsed ? branch : direct
+            if !hidden {
+                let machine = work.owner?.machineId.flatMap { machinesMatch($0) ? $0 : nil }
+                    ?? openOwners[id]?.sorted().first(where: machinesMatch)
+                    ?? direct.attention?.machine
+                    ?? direct.running?.machine
+                result[index] = SidebarEntry(work: work, depth: depth, hasChildren: hasChildren, collapsed: isCollapsed,
+                    hidesActive: isCollapsed && descendants.containsActive, attention: visible.attention,
+                    running: visible.running, machine: matches ? machine : nil)
+            }
+            return branch
         }
-        for root in rootIds { collect(root, at: 0) }
+        for root in rootIds { _ = collect(root, depth: 0, hidden: false) }
         return result
     }
 
     func steerReach(for id: WorkId) -> SteerReach {
         let sessions = subtree(id).flatMap(workSessions).filter(Self.liveSession)
         let unconfirmed = machines.keys.sorted().compactMap { id -> MachineRef? in
-            if case .live = machineStates[id] { return nil }
-            return machines[id]
+            guard let machine = machines[id], !machine.stateReach.isLive else { return nil }
+            return MachineRef(id: id, label: machine.label)
         }
         return SteerReach(sessions: sessions, unconfirmedMachines: unconfirmed)
     }
 
     func liveSessions(for selection: AtlasSelection) -> [SessionAddress] {
+        sessionAddresses(for: selection, includingCached: false, where: Self.liveSession)
+    }
+
+    func chatSessions(for selection: AtlasSelection) -> [SessionAddress] {
+        sessionAddresses(for: selection, includingCached: true) { $0.value.state != .closed }
+    }
+
+    func sessionStatus(at address: SessionAddress) -> Report<SessionStatus>? {
+        sessionStatuses[address]
+    }
+
+    private func sessionAddresses(for selection: AtlasSelection, includingCached: Bool,
+                                  where includes: (Report<SessionStatus>) -> Bool) -> [SessionAddress] {
         let reports: [Report<SessionStatus>]
         switch selection {
         case .work(let id):
             reports = workSessions(id)
         case .workspace(let machine, _):
-            guard let workspace = workspace(selection), workspace.cachedAt == nil else { return [] }
+            guard let workspace = workspace(selection), includingCached || workspace.cachedAt == nil else { return [] }
             let candidates = workspace.value.workId.map(workSessions) ?? unboundSessions
-            reports = candidates.filter { $0.machine.id == machine }
+            reports = candidates.filter { $0.machine == machine }
         case .session:
             reports = session(selection).map { [$0] } ?? []
         }
         var seen: Set<SessionAddress> = []
-        return reports.filter(Self.liveSession).compactMap { report in
-            guard let machine = report.machine.id else { return nil }
-            let address = SessionAddress(machine: machine, id: report.value.id)
+        return reports.filter(includes).compactMap { report in
+            let address = SessionAddress(machine: report.machine, id: report.value.id)
             return seen.insert(address).inserted ? address : nil
         }
     }
 
+    func liveSession(at address: SessionAddress) -> SessionStatus? {
+        guard let report = sessionStatuses[address], Self.liveSession(report) else { return nil }
+        return report.value
+    }
+
     func hasLiveSession(_ address: SessionAddress) -> Bool {
-        guard case .live(let state) = machineStates[address.machine] else { return false }
-        func matches(_ session: SessionStatus) -> Bool {
-            session.id == address.id && Self.isAttachable(session)
+        liveSession(at: address) != nil
+    }
+
+    /// The Machine a selection lives on: its own, or the first Machine reporting the Work.
+    func machine(for selection: AtlasSelection) -> String? {
+        switch selection {
+        case .workspace(let machine, _), .session(let machine, _): machine
+        case .work(let id): states[id]?.first?.machine
         }
-        return state.unboundSessions.contains(where: matches)
-            || state.works.contains { $0.sessions.contains(where: matches) }
+    }
+
+    func work(for address: SessionAddress) -> WorkId? {
+        sessionWork[address]
     }
 
     func checkpoint(for work: WorkId) -> Report<Checkpoint>? {
@@ -275,7 +439,7 @@ struct AtlasTreeProjection {
             for report in reports where (report.cachedAt != nil) == cached {
                 guard let step = report.value.primaryRun?.currentStepId,
                       let checkpoint = report.value.checkpoints.first(where: {
-                          $0.runStepId == step && $0.answeredAt == nil
+                          $0.runStepId == step && $0.answer == nil
                       }) else { continue }
                 return report.withValue(checkpoint)
             }
@@ -307,23 +471,5 @@ struct AtlasTreeProjection {
             pending.append(contentsOf: (childIds[id] ?? []).reversed())
         }
         return result
-    }
-
-    private static func report<Value: Codable>(
-        _ reading: Remote<Value>?, machine: MachineRef?
-    ) -> Report<Value>? {
-        guard let machine else { return nil }
-        switch reading {
-        case .live(let value): return Report(machine: machine, cachedAt: nil, value: value)
-        case .cached(let at, let value): return Report(machine: machine, cachedAt: at, value: value)
-        case .unreachable, nil: return nil
-        }
-    }
-}
-
-private extension ReadyItem {
-    var checkpoint: Checkpoint? {
-        guard case .checkpoint(let checkpoint) = kind else { return nil }
-        return checkpoint
     }
 }

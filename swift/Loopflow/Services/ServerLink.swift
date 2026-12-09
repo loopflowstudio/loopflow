@@ -169,7 +169,7 @@ public actor ServerLink {
     public func sendRawOperation(_ operation: JSONValue, requestID: String? = nil) async throws -> RawJSON {
         try await admitted {
             let id = UUID().uuidString
-            let message = try Self.rawOperationLine(id: id, operation: operation, requestID: requestID)
+            let message = try Self.encodeLine(RawOperationRequest(id: id, operation: operation, requestID: requestID))
             return try await self.sendRequest(id: id, message: message)
         }.result
     }
@@ -269,12 +269,6 @@ public actor ServerLink {
             try box.encodeNil(forKey: .sender)
             try box.encode(requestID, forKey: .requestID)
         }
-    }
-
-    private static func rawOperationLine(id: String, operation: JSONValue, requestID: String?) throws -> Data {
-        let line = try JSONEncoder().encode(RawOperationRequest(id: id, operation: operation, requestID: requestID))
-        guard line.count <= ServerProtocol.maxBulk else { throw RegistryQueryError("Server request exceeds its limit") }
-        return line
     }
 
     private func requestOnce(_ operation: ServerOperation, requestID: String?, progress: Progress? = nil) async throws -> ServerAnswer {
@@ -381,7 +375,7 @@ public actor ServerLink {
 
     fileprivate func checkpoint(_ id: String, _ checkpoint: UInt64) async throws {
         if let failure { throw failure }
-        try await send(Self.line(.checkpoint(id: id, checkpoint: checkpoint)))
+        try await send(Self.line(.mark(id: id, mark: checkpoint)))
     }
 
     fileprivate func unsubscribe(_ id: String) async {
@@ -429,8 +423,8 @@ public actor ServerLink {
             // a late answer to a forgotten request.
         case .progress(let id, let step):
             progressByRequest[id]?(step)
-        case .reading(let id, let checkpoint, let frame):
-            subscriptions[id]?.receive(frame, checkpoint: checkpoint)
+        case .reading(let id, let resume, let frame):
+            subscriptions[id]?.receive(frame, resume: resume)
         case .bulk(let id, let ticket, _):
             // Fetched off the reader, so other answers never wait behind it.
             Task {
@@ -523,7 +517,14 @@ public actor ServerLink {
     }
 
     static func line(_ message: ServerClientMessage) throws -> Data {
-        let line = try JSONEncoder().encode(message)
+        try encodeLine(message)
+    }
+
+    private static func encodeLine(_ message: some Encodable) throws -> Data {
+        let encoder = JSONEncoder()
+        // Escaping slashes can push even an in-limit base64 image over maxBulk.
+        encoder.outputFormatting = .withoutEscapingSlashes
+        let line = try encoder.encode(message)
         guard line.count <= ServerProtocol.maxBulk else { throw RegistryQueryError("Server request exceeds its limit") }
         return line
     }
@@ -693,11 +694,11 @@ final class ServerSubscription: @unchecked Sendable {
     }
 
     /// From the link's reader: one complete reading, ordered before its events.
-    func receive(_ frame: RawJSON, checkpoint: String) {
+    func receive(_ frame: RawJSON, resume: String) {
         do {
             let delivered = try lock.withLock {
                 guard !stopped else { return true }
-                if checkpoint != resumeToken, let work {
+                if resume != resumeToken, let work {
                     struct Receipt: Decodable { let id: String; let statements: UInt64; let rows: UInt64 }
                     if let receipt = try? frame.fields()["work"]?.decode(Receipt.self) {
                         work.sql(statements: receipt.statements, rows: receipt.rows, receipt: receipt.id)
@@ -705,7 +706,7 @@ final class ServerSubscription: @unchecked Sendable {
                     if initialReceipt { work.requestFinished(); initialReceipt = false }
                 }
                 guard try deliver(.reading(frame)) else { return false }
-                resumeToken = checkpoint
+                resumeToken = resume
                 eventBaseline = true
                 if let pending, try frame.fields()["answers"]?.decode(UInt64?.self) == pending {
                     self.pending = nil

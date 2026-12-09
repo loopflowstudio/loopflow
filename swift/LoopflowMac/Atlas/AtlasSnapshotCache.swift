@@ -6,14 +6,7 @@ import Loopflow
 actor AtlasSnapshotCache {
     struct Snapshot: Codable, Equatable {
         var work: WorkList?
-        var machines: [String: MachineSnapshot] = [:]
-    }
-
-    struct MachineSnapshot: Codable, Equatable {
-        var state: MachineState?
-        var ready: ReadyList?
-
-        var machine: MachineRef? { state?.machine ?? ready?.machine }
+        var machines: [String: MachineReport] = [:]
     }
 
     static let maxBytes = 8 * 1024 * 1024
@@ -40,12 +33,13 @@ actor AtlasSnapshotCache {
         try update { $0.work = work }
     }
 
-    func saveState(_ state: MachineState, machine id: String) throws {
-        try update { $0.machines[id, default: .init()].state = state }
-    }
-
-    func saveReady(_ ready: ReadyList, machine id: String) throws {
-        try update { $0.machines[id, default: .init()].ready = ready }
+    func saveMachines(_ machines: [String: MachineReport]) throws {
+        try update { snapshot in
+            snapshot.machines = machines.compactMapValues { machine in
+                guard machine.state != nil else { return nil }
+                return MachineReport(label: machine.label, state: machine.state)
+            }
+        }
     }
 
     private func update(_ change: (inout Snapshot) -> Void) throws {

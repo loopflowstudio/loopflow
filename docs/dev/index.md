@@ -141,7 +141,7 @@ and exits:
 
 | Process | One per | Holds | Restarts |
 | --- | --- | --- | --- |
-| **Machine server** (`lf server run`) | Machine | Client sockets (terminal, Desktop, paired phone), `libghostty-vt` screens, active sizing view, hook boundaries, steer delivery | On every `lf install`; OS supervisor keeps it up |
+| **Machine server** (`lf server run`) | Machine | Client sockets (terminal, Desktop, paired phone), terminal state & replay, active sizing view, hook boundaries, steer delivery | On every `lf install`; OS supervisor keeps it up |
 | **Terminal holder** (`lf holder run`) | `lf` build with live terminals | Held PTYs, child agents, 2 MiB output ring per PTY, crash receipts. Zero database, zero async runtime | Never; exits 60 s after its last terminal ends |
 | **Graph runner** (`lf … graph run`) | Active Graph | Compiled graph, in-memory cursor, step child commands | Never; a stopped Graph is history and `lf run` launches a fresh one |
 
@@ -199,7 +199,7 @@ launch inputs into execution.
   one workspace; sync locks serialize merge, push, and PR writes only.
 - **Machines:** One Machine is one OS user plus one data directory (`LF_HOME`;
   `~/.lf` is main). Reads are local by default; cross Machines explicitly with
-  `lf --machine <name>`. Owned Machines are never deleted; rented Machines rely
+  `lf --machine <name> <command>`. Owned Machines are never deleted; rented Machines rely
   on provider TTL or an on-host guardian.
 
 [Execution](execution.md) · [Delivery](delivery.md) · [Machines and processes](machines.md)
@@ -241,7 +241,7 @@ to the next area. Transitional SQLite table names (`tasks`, `task_checkouts`,
 | `Work` tree, Connections, Hub v2, tracker sync, Graphs, Steer | [Planning](planning.md) |
 | Skill discovery, prompts, provider routing, harnesses, `Session` recording | [Execution](execution.md) |
 | `Session`, `Command`, `Provider`, `GraphRun`, binding, and liveness | [Core models and APIs](reference-models.md#core-models-and-apis) |
-| Held PTYs, `lf holder run`, `libghostty-vt` screens, view protocol | [Transport](../../rust/loopflow-execution/src/transport/README.md) |
+| Held PTYs, `lf holder run`, terminal state & replay, view protocol | [Transport](../../rust/loopflow-execution/src/transport/README.md) |
 | Client admission, Desktop/phone subscriptions, hook boundaries | [Server](../../rust/loopflow/src/server/README.md) and [Client API server](server.md) |
 | Workspaces, commits, sole PR, checks, stacking, and landing | [Delivery](delivery.md) |
 | Machine routing, SSH, ownership, installation, and promotion | [Machines and processes](machines.md) |

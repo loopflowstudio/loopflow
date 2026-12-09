@@ -167,7 +167,7 @@ fn diff_files_preserves_comparison_identity_and_draft_editing() {
         .as_str()
         .unwrap()
         .contains("rename from original.txt"));
-    let file = query(&["file", "INF-123", "edit.txt", "--json"], None);
+    let file = query(&["work", "file", "INF-123", "edit.txt", "--json"], None);
     let draft = query(
         &["diff", "INF-123", "edit.txt", "--draft", "--json"],
         Some("draft\n"),
@@ -180,10 +180,11 @@ fn diff_files_preserves_comparison_identity_and_draft_editing() {
     );
     assert_eq!(
         file,
-        query(&["file", "INF-123", "edit.txt", "--json"], None)
+        query(&["work", "file", "INF-123", "edit.txt", "--json"], None)
     );
     let saved = query(
         &[
+            "work",
             "save",
             "INF-123",
             "edit.txt",

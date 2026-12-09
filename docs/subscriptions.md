@@ -33,7 +33,9 @@ credentials, and reports missing history instead of starting a blank chat.
 
 ```bash
 lf set --global agents claude,codex
-lf -b implement
+lf run LOO-12
+lf work show LOO-12
+#   implement is waiting to retry claude until 8:14 AM: provider_credential_invalidated: token_invalidated. It goes on by itself.
 ```
 
 When headless work moves to the next agent, it prints the provider's error.
@@ -43,12 +45,13 @@ far. See [Keep going when a provider runs out](config.md#keep-going-when-a-provi
 | Situation | What Loopflow does |
 |---|---|
 | Graph step, with or without a Task | Follows configured model/harness fallbacks |
-| Other headless work (`lf -b <skill>`, commit/PR copy, sync conflicts) | Follows fallbacks and stops when the order runs out |
+| Other headless work (`lf -b <skill>`, commit/PR copy, sync conflicts) | Follows fallbacks immediately and stops when the order runs out |
 | Interactive, with or without a Task | Keeps the thread and refusal visible; wait for your retry or `lf -a <harness> resume` |
 | Explicit agent (`-a` or `agent:`) | Keeps the harness (bare Claude still tries its other models; `claude:opus` pins the model) |
 | Transient failure handled by Loopflow (rate limit, overload, 5xx, disconnect, startup timeout) | Retries the same agent 4 times (2 s, 5 s, 15 s, 30 s), then follows fallbacks without entering the usage-limit wait |
-| Graph step's order exhausted on a usage limit | Wait 5, 15, 30, then 60 minutes, retrying from the first entry after each; then stop with the error |
-| Revoked or missing login | Skips that provider's remaining models and tries the next provider, or stops with sign-in instructions |
+| Graph step refused on a usage limit or revoked login | Waits 1, then 5 minutes and retries the same agent in a fresh process with the Machine's current login (resuming the thread if started), once per provider; then follows fallbacks |
+| Graph step's order exhausted on a usage limit | Waits 5, 15, 30, then 60 minutes, retrying from the first entry after each; then stops with the error |
+| Revoked or missing login (once retries are spent, or when signed out before launch) | Skips that provider's remaining models and tries the next provider, or stops with sign-in instructions; a missing login never waits |
 | Configured harness missing or unsigned-in on this Machine | Falls back to the first usable configured fallback, then a usable installed native harness; explicit `-a` and established threads keep their harness |
 | No usable harness or login on this Machine | Reports which executables or logins are missing and stops recovery until inputs change (no backoff retry loop) |
 
@@ -56,9 +59,11 @@ Before selecting a new conversation or worker, Loopflow checks each candidate's
 executable. For Claude and Codex it also asks the native client for its login
 status. Other clients handle model-specific authentication when they start.
 
-Each retry after a wait restarts at the first entry of `agents` using whatever
-native login is active on the Machine, so renewing usage or signing in picks up
-automatically. `lf work show <ID>` shows the wait on the Machine running the Work.
+Every retry after a wait starts a fresh provider process using whatever native
+login is active on the Machine, so switching accounts, signing in, or renewing
+usage picks up automatically: the 1- and 5-minute refusal waits retry the same
+agent, and each 5–60 minute wait restarts at the first entry of `agents`.
+`lf work show <ID>` shows the wait on the Machine running the Work.
 
 ## Sign in on any Machine
 
@@ -120,7 +125,8 @@ needing the encryption key.
 
 Every launch, local or remote, asks the same clients first, with the launch's
 environment, so a forwarded token counts as signed in. A Machine with no
-login for a provider skips that provider, like a [revoked login](#when-a-provider-refuses-work),
+login for a provider skips that provider immediately without waiting
+([When a provider refuses work](#when-a-provider-refuses-work)),
 and with none left stops before an agent starts:
 
 ```

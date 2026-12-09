@@ -10,6 +10,60 @@ import Testing
 
 @Suite("Terminal feedback", .serialized)
 struct TerminalFeedbackTests {
+    @Test @MainActor
+    func terminalReadingSyncFindsWrappedPassagesAndKeepsTheViewportOnAMiss() async throws {
+        let manager = GhosttyManager.shared
+        manager.initialize()
+        let terminal = TerminalIdentity.shell("reading-sync-\(UUID())", machineId: fixtureMachineId)
+        let pool = GhosttySurfacePool(runtime: manager)
+        pool.lastMountedSize = CGSize(width: 320, height: 360)
+        let passage = "A distinctive reading passage long enough to wrap across several terminal rows"
+        let below = "The newest terminal output"
+        let script = """
+            printf '%s\\n' '\(passage)'
+            for n in $(seq 1 65); do printf 'Output row %s\\n' "$n"; done
+            printf '%s\\n' '\(below)'
+            exec /bin/cat
+            """
+        let view = pool.view(for: terminal)
+        defer { pool.release(terminal) }
+        try #require(pool.start(terminal, workingDirectory: NSTemporaryDirectory(),
+            argv: ["/bin/sh", "-c", script], onSurfaceCreated: {},
+            onSurfaceFailed: { Issue.record("Could not start terminal: \($0)") }))
+        // Offscreen surfaces do not get display callbacks. Draw them here so
+        // the native renderer publishes its scrollbar through the app callback.
+        let surface = try #require(view.surface)
+        ghostty_surface_set_occlusion(surface, true)
+        try await waitForTerminal(view, timeout: .seconds(5)) {
+            ghostty_surface_draw(surface)
+            return view.scrollbar.map { $0.offset > 0 } == true && terminalViewport(view).contains(below)
+        }
+        let bottom = try #require(view.scrollbar?.offset)
+
+        func chat(reading text: String) -> SessionChatModel {
+            let model = SessionChatModel()
+            let key = ChatItemKey(sourceGen: "fixture", recordLocator: "0", partOrdinal: 0)
+            let item = ChatItem(key: key, content: .message(body: .init(text)))
+            let turn = ChatTurn(key: key, conversation: .init(harness: nil, agentSessionID: "fixture"),
+                                state: .ended, items: [item])
+            model.apply(.available(ChatTranscript(source: .read, turns: [turn])))
+            model.restoreReadingPlace(key, savedAt: .now) { _ in }
+            return model
+        }
+        let found = chat(reading: passage)
+        pool.enterTerminal(terminal, from: found)
+        try await waitForTerminal(view, timeout: .seconds(5)) {
+            ghostty_surface_draw(surface)
+            return view.scrollbar.map { $0.offset < bottom } == true && terminalViewport(view).contains(passage)
+        }
+        let detached = try #require(view.scrollbar?.offset)
+
+        let missing = chat(reading: "This passage does not exist in the terminal.")
+        pool.enterTerminal(terminal, from: missing)
+        #expect(view.scrollbar?.offset == detached)
+        #expect(terminalViewport(view).contains(passage))
+    }
+
     @Test("Link hover classifies the target or refusal and changes the cursor")
     @MainActor
     func hyperlinkHover() {

@@ -305,6 +305,240 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
 }
 
 #[test]
+fn page_build_compiles_map_with_live_file_panels() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    let source = r#"<h1>Architecture</h1>
+<lf-map>
+  <lf-node key="work" title="Work">Contract</lf-node>
+  <lf-node key="session" title="Session">Continuity</lf-node>
+  <lf-node key="run" title="Run">Execution</lf-node>
+  <lf-node key="config" title="Config">Settings</lf-node>
+  <lf-lens key="core" label="Core → Out">
+    <lf-tier>work session</lf-tier>
+    <lf-tier>run config</lf-tier>
+  </lf-lens>
+  <lf-lens key="ux" label="Experience → In">
+    <lf-tier>run config</lf-tier>
+    <lf-tier>work session</lf-tier>
+  </lf-lens>
+  <lf-edge from="work" to="config"/>
+</lf-map>
+<button data-show="lens:ux node:work">Open contract in experience lens</button>
+<section data-panel="node:work"><lf-file path="work.rs" lines="1-1"/></section>
+<section data-panel="node:session">Session</section>
+<section data-panel="node:run">Run</section>
+<section data-panel="node:config">Config</section>"#;
+    fs::write(repo.path().join("work.rs"), "pub struct Work;\n").unwrap();
+    let build = |source: &str| {
+        let path = "architecture.page.html";
+        fs::write(repo.path().join(path), source).unwrap();
+        lf_cmd(repo.path(), home.path())
+            .args(["page", "build", path, "--base", "HEAD"])
+            .output()
+            .unwrap()
+    };
+
+    let result = build(source);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let html = fs::read_to_string(repo.path().join("architecture.html")).unwrap();
+    for expected in [
+        "data-panel=\"lens:core\"",
+        "data-panel=\"lens:ux\"",
+        "data-show=\"node:work\"",
+        "data-lf-edges=",
+        "pub struct Work;",
+    ] {
+        assert!(html.contains(expected), "compiled page omitted {expected}");
+    }
+
+    let crossed = source.replace(
+        "</lf-map>",
+        "  <lf-edge from=\"session\" to=\"run\"/>\n</lf-map>",
+    );
+    let result = build(&crossed);
+    assert!(!result.status.success());
+    let error = String::from_utf8_lossy(&result.stderr);
+    assert!(error.contains("work → config (line 15) crosses session → run (line 16) in lens \"core\". Reorder tier 2"), "{error}");
+
+    let dangling = source.replace("data-panel=\"node:run\"", "id=\"run\"");
+    let result = build(&dangling);
+    assert!(!result.status.success());
+    let error = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        error.contains("line 5: <lf-node> data-show targets missing data-panel=\"node:run\""),
+        "{error}"
+    );
+}
+
+#[test]
+fn page_build_compiles_surface_map_topics_and_tech_review_cross_links() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    let base = repo.head_sha();
+    repo.create_file("cli.rs", "pub fn status() {}\n");
+    repo.create_file("api.rs", "pub fn read_status() {}\n");
+    repo.stage_all();
+    repo.commit("Expose status through the CLI and API");
+    let head = repo.head_sha();
+    let build = |name: &str, source: &str, base: Option<&str>| {
+        let path = format!(".lf/scratch/{name}.page.html");
+        repo.create_file(&path, source);
+        let mut cmd = lf_cmd(repo.path(), home.path());
+        cmd.args(["page", "build", &path]);
+        if let Some(base) = base {
+            cmd.args(["--base", base]);
+        }
+        let result = cmd.output().unwrap();
+        assert!(
+            result.status.success(),
+            "{path}: {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        fs::read_to_string(repo.path().join(format!(".lf/scratch/{name}.html"))).unwrap()
+    };
+    let surface_map = |topics: &str, navigation: &str| {
+        format!(
+            r#"<h1>Public interface at <code>{head}</code></h1>
+{navigation}
+<button data-show="delta:on">Show surface badges</button>
+<button data-show="delta:off">Hide badges</button>
+<div data-panel="delta:on">One CLI command and one API operation</div>
+<div data-panel="delta:off">Badges hidden</div>
+<lf-map>
+  <lf-node key="cli" title="CLI" delta="1 command">Status command</lf-node>
+  <lf-node key="api" title="API" delta="1 operation">Status operation</lf-node>
+  <lf-lens key="structure" label="Surface Structure"><lf-tier>cli</lf-tier><lf-tier>api</lf-tier></lf-lens>
+  <lf-lens key="callers" label="Who Calls It"><lf-tier>api</lf-tier><lf-tier>cli</lf-tier></lf-lens>
+  <lf-edge from="cli" to="api"/>
+</lf-map>
+<section data-panel="node:cli">
+  <lf-file path="cli.rs" lines="1-1"/>
+  <ul class="lf-topic-links"><li><a href="{topics}.html#topic:1">Status naming</a></li></ul>
+</section>
+<section data-panel="node:api">API</section>"#
+        )
+    };
+    let topics = |arch_evidence: &str| {
+        format!(
+            r#"<div class="lf-rail-layout">
+  <nav class="lf-rail-list"><button data-show="topic:1">1. Status naming</button></nav>
+  <section class="lf-pane" data-panel="topic:1">
+    <a href="surface-map.html#node:cli">CLI</a>
+    <lf-file path="cli.rs" lines="1-1"/>
+    {arch_evidence}
+    <div class="lf-perspectives">Grammarian: both names describe one concept.</div>
+    <div data-choice="status"><button data-value="align">Align the verbs</button></div>
+    <div data-question="compatibility"><textarea></textarea></div>
+  </section>
+</div>"#
+        )
+    };
+    let assert_link = |from: &str, to: &str, file: &str, panel: &str| {
+        assert!(from.contains(&format!(r#"href="{file}#{panel}""#)));
+        assert!(to.contains(&format!(r#"data-panel="{panel}""#)));
+    };
+    let surface = build("surface-map", &surface_map("surface-topics", ""), None);
+    let surface_topics = build("surface-topics", &topics(""), None);
+    for expected in [
+        r#"data-panel="lens:structure""#,
+        r#"data-panel="lens:callers""#,
+        r#"<span class="lf-delta">1 command</span>"#,
+        "pub fn status() {}",
+    ] {
+        assert!(surface.contains(expected), "surface map omitted {expected}");
+    }
+    assert_link(&surface, &surface_topics, "surface-topics.html", "topic:1");
+    assert_link(&surface_topics, &surface, "surface-map.html", "node:cli");
+
+    let arch_map = r#"<h1>Architecture map</h1>
+<lf-map>
+  <lf-node key="contract" title="Status contract">Read boundary</lf-node>
+  <lf-lens key="core" label="Core"><lf-tier>contract</lf-tier></lf-lens>
+</lf-map>
+<section data-panel="node:contract">
+  <h2>Status contract</h2>
+  <lf-diff path="api.rs" lines="1-1"/>
+  <ul class="lf-topic-links"><li><a href="tech-topics.html#topic:1">Status naming</a></li></ul>
+</section>"#;
+    let arch = build("arch-map", arch_map, Some(&base));
+    let surface = build(
+        "surface-map",
+        &surface_map(
+            "tech-topics",
+            r#"<a href="arch-map.html">Architecture map</a>"#,
+        ),
+        None,
+    );
+    let tech_topics = build(
+        "tech-topics",
+        &topics(
+            r#"<a href="arch-map.html#node:contract">Status contract</a><lf-diff path="api.rs"/>"#,
+        ),
+        Some(&base),
+    );
+    assert!(tech_topics.contains("pub fn read_status() {}"));
+    assert!(surface.contains(r#"href="arch-map.html""#));
+    assert!(!surface.contains("surface-topics.html#"));
+    assert_link(&surface, &tech_topics, "tech-topics.html", "topic:1");
+    assert_link(&arch, &tech_topics, "tech-topics.html", "topic:1");
+    assert_link(&tech_topics, &surface, "surface-map.html", "node:cli");
+    assert_link(&tech_topics, &arch, "arch-map.html", "node:contract");
+}
+
+#[test]
+fn page_build_checks_component_focus_bindings_at_original_source_lines() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    let component = repo.path().join(".lf/components/pane");
+    fs::create_dir_all(&component).unwrap();
+    let template = component.join("template.html");
+    let source = r#"<h1>Architecture</h1>
+<lf-component name="pane" key="node:work">
+  <slot name="unused"><button data-show="node:discarded">Discarded</button></slot>
+  <button data-show="node:work">Show contract</button>
+</lf-component>"#;
+    fs::write(repo.path().join("architecture.page.html"), source).unwrap();
+    let build = |template_text| {
+        fs::write(&template, template_text).unwrap();
+        lf_cmd(repo.path(), home.path())
+            .args(["page", "build", "architecture.page.html", "--base", "HEAD"])
+            .output()
+            .unwrap()
+    };
+
+    let result = build("<section data-panel=\"{{key}}\"><slot></slot></section>");
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let html = fs::read_to_string(repo.path().join("architecture.html")).unwrap();
+    assert!(html.contains(r#"<section data-panel="node:work">"#));
+    assert!(!html.contains("node:discarded"));
+
+    let result = build("<article>\n<div>\n<slot></slot>\n</div>\n</article>");
+    assert!(!result.status.success());
+    let error = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        error.contains(r#"line 4: <button> data-show targets missing data-panel="node:work""#),
+        "{error}"
+    );
+
+    let result = build("<section data-panel=\"{{key}}\">\n<section data-panel=\"node:orphan\">\n<slot></slot></section>\n</section>");
+    assert!(!result.status.success());
+    let error = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        error.contains(r#"line 2: <section> unreachable data-panel="node:orphan""#),
+        "{error}"
+    );
+}
+
+#[test]
 fn page_build_expands_diffs_components_data_lf_and_rejects_broken_references() {
     let repo = TestRepo::new();
     let home = tempfile::tempdir_in("/tmp").unwrap();
@@ -409,6 +643,15 @@ fn page_build_expands_diffs_components_data_lf_and_rejects_broken_references() {
   <p>Rows grow unbounded on long Tasks.</p>
 </lf-component>
 
+<!-- <div data-choice="comment"><button>Ignore</button></div> -->
+<template><div data-choice="inactive"><button>Ignore</button></div></template>
+<div DATA-MULTISELECT=checks data-label="Checks &amp; receipts">
+  <button data-value="Unit&#10;tests"><b>Unit</b> tests &gt; 0</button>
+  <button>  Smoke &nbsp; test  </button>
+  <button data-value="&lt;!--&lt;script test">HTML markers</button>
+</div>
+<div data-question="q1"><textarea></textarea></div>
+
 <button data-lf='{{"kind":"task.create","title":"Prune retry log"}}'>File Task now</button>
 "#
         ),
@@ -423,7 +666,7 @@ fn page_build_expands_diffs_components_data_lf_and_rejects_broken_references() {
 
     let built = lf_cmd(repo.path(), home.path())
         .args([
-            "--task",
+            "--work",
             &issue,
             "page",
             "build",
@@ -515,14 +758,49 @@ fn page_build_expands_diffs_components_data_lf_and_rejects_broken_references() {
         .expect("missing stamp script");
     let stamp_json_start = stamp_start + r#"<script type="application/json" id="lf-page">"#.len();
     let stamp_json_end = html[stamp_json_start..].find("</script>").unwrap() + stamp_json_start;
-    let stamp: serde_json::Value =
-        serde_json::from_str(&html[stamp_json_start..stamp_json_end]).unwrap();
+    let stamp_text = &html[stamp_json_start..stamp_json_end];
+    assert!(!stamp_text.contains('<'));
+    let stamp: serde_json::Value = serde_json::from_str(stamp_text).unwrap();
     assert_eq!(stamp["work"]["kind"], "task");
     assert_eq!(stamp["work"]["issue"], issue);
     assert_eq!(stamp["path"], ".lf/scratch/ship-review.html");
     assert_eq!(stamp["build_id"].as_str().unwrap().len(), 16);
     assert_eq!(stamp["protocol"]["revision"], REVISION);
     assert_eq!(stamp["protocol"]["min_revision"], MIN_REVISION);
+    assert_eq!(
+        stamp["controls"],
+        serde_json::json!([
+            {
+                "kind": "choice",
+                "id": "f1",
+                "label": "Prune retry log",
+                "reference": "`.lf/scratch/ship-review.html` § Prune retry log: ",
+                "options": [
+                    {"value": "Fix here", "label": "Fix here", "reply": "Fix here"},
+                    {"value": "File Task", "label": "File Task", "reply": "File Task"},
+                    {"value": "Drop", "label": "Drop", "reply": "Drop"}
+                ]
+            },
+            {
+                "kind": "multiselect",
+                "id": "checks",
+                "label": "Checks & receipts",
+                "reference": "`.lf/scratch/ship-review.html` § Checks & receipts: ",
+                "options": [
+                    {"value": "Unit\ntests", "label": "Unit tests > 0", "reply": "Unit tests"},
+                    {"value": "Smoke test", "label": "Smoke test", "reply": "Smoke test"},
+                    {"value": "<!--<script test", "label": "HTML markers", "reply": "<!--<script test"}
+                ]
+            },
+            {
+                "kind": "question",
+                "id": "q1",
+                "label": "q1",
+                "reference": "`.lf/scratch/ship-review.html` § q1: ",
+                "options": []
+            }
+        ])
+    );
     assert!(
         html.contains("window.__lfDesktopApplyState"),
         "missing runtime JS"

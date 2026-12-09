@@ -11,8 +11,8 @@ A crash, a reboot or a closed terminal loses less than it looks like.
 |---|---|---|
 | Conversations (interactive & headless) | `~/.lf/loopflow.db`, `~/.lf/history.db`, and native provider transcripts | `lf resume --work <ID>` or `lf resume <SESSION>` |
 | Task worktree, branch, PR, and thread | Under `~/.lf/workspaces/` (or `workspaces_dir`, and existing paths) and on GitHub/tracker | `lf run <ID>` |
-| Task work sessions and runs | The server restarts conversations after crashes. Interrupted or paused runs stay stopped. | `lf work show <ID>` |
-| Stopped Runs | Recorded as history with per-step outcomes | `lf run ls <ID>` · `lf run status <RUN_ID>` |
+| Task work sessions and runs | The server restarts conversations of watched manual Tasks after crashes. Interrupted or paused runs stay stopped. | `lf work show <ID>` |
+| Stopped Runs | Recorded as history with per-step outcomes, exit codes, and errors | `lf run ls <ID>` · `lf run show <RUN_ID>` |
 | Uncommitted files | In the worktree (`lf ws prune` saves unpushed work to `refs/lf/pruned/…` first) | `lf ws ls` |
 | Working notes (`.lf/scratch/`) | In the worktree and, with backup enabled, in `refs/lf/scratch/<branch>` on `origin` after an `lf` branch push | `lf ws place --work <ID>` or `lf ws place <name>` |
 
@@ -22,7 +22,7 @@ A crash, a reboot or a closed terminal loses less than it looks like.
 lf doctor                                    # installation, store, lock contention, PTYs, stray processes
 lf server diagnostics --json                 # server threads, SQLite opens, spawns, and held facts
 lf work show <ID>                            # saved plan and local execution
-lf run status <RUN_ID>                       # per-step outcomes
+lf run show <RUN_ID>                         # per-step outcomes, session_id, exit_code, and error (`status` also works)
 lf session history show <SESSION_ID> --final # agent's final output
 lf session ls                                # live conversations
 lf machine state --json                      # primary Runs and Workspaces across registered Machines
@@ -75,7 +75,7 @@ Machine. The Work brief and comments are still available when nothing is live.
 ```bash
 lf work show WORK
 lf machine state --json
-lf run status RUN_ID --json
+lf run show RUN_ID --json
 ```
 
 Resolve the named fact: open the conversation, inspect the child, repair CI,
@@ -140,17 +140,23 @@ after 2, 5, 15, and 30 seconds, then move to the next configured agent. Pi,
 OpenCode, and Antigravity handle their own upstream retries. If the last agent
 exhausts its transient retries, the step stops.
 
+In a Graph step, a usage limit or revoked login on any harness waits 1 minute,
+then 5 minutes, retrying the same agent in a fresh process with the Machine's
+current login (once per provider) before moving on.
+
 Loopflow classifies a Codex failure as a usage limit when Codex reports an
 explicit usage or spend error, or when the turn fails without a typed cause
 and an observed usage window is at 100%. A usage-window update alone leaves
 the turn running.
 
 For each retry, fallback, wait, or stop, `~/.lf/logs/lf.log` records the
-classification and the provider's sanitized error. A fallback also prints the
-evidence in the step log.
+classification and the provider's sanitized error. Waits and fallbacks also
+print the evidence in the step log.
 
 ```text
-codex:gpt-6.2-astra: provider usage limit (provider_usage_limit: You’ve hit your usage limit. Try again at Dec 12th, 2026 5:29 AM.); continuing on claude:fable
+codex: provider_usage_limit: You’ve hit your usage limit. Try again at Dec 12th, 2026 5:29 AM.
+Waiting until 8:14 AM before trying again
+codex:gpt-6.2-astra: provider usage limit after 2 retries (provider_usage_limit: You’ve hit your usage limit. Try again at Dec 12th, 2026 5:29 AM.); continuing on claude:fable
 codex:gpt-6.2-astra: provider transport after 4 retries (provider_transport: stream disconnected before completion); continuing on claude:fable
 ```
 
@@ -159,15 +165,15 @@ transient retries appear in the Graph log and `~/.lf/logs/lf.log` without markin
 
 | Error prefix | Meaning | Graph step behavior |
 |---|---|---|
-| `provider_usage_limit:` | Account usage or spend limit reached (replaces `provider_rate_limited:`, which may still appear in earlier records) | Moves to the next agent, then waits 5, 15, 30, and 60 minutes if all are spent |
+| `provider_usage_limit:` | Account usage or spend limit reached (replaces `provider_rate_limited:`, which may still appear in earlier records) | Waits 1, then 5 minutes and retries the same agent in a fresh process (once per provider), then moves to the next agent; if all entries are spent, waits 5, 15, 30, and 60 minutes retrying from the first entry |
 | `provider_model_unavailable:` | Model unsupported or misspelled | Moves to next `agents` entry |
-| `provider_credential_invalidated:` | Login revoked or unrefreshable | Skips to the next provider |
+| `provider_credential_invalidated:` | Login revoked or unrefreshable | Waits 1, then 5 minutes and retries the same agent in a fresh process (once per provider), then skips to the next provider (or stops with sign-in advice); a provider already signed out before launch skips immediately without waiting |
 | `provider_rate_limit:` | Transient request rate limit (e.g. HTTP 429) | Retries, then moves on |
 | `provider_capacity:` | Provider overloaded or capacity unavailable | Retries, then moves on |
 | `provider_unavailable:` | Temporary server error (5xx) | Retries, then moves on |
 | `provider_transport:`, `codex_disconnected:` | Connection dropped. Codex socket, initialize, and thread start or resume timeouts also count as transport failures and show their own diagnostic. | Retries, then moves on |
 | `codex_typed_error:` | Codex named a cause that does not route to another attempt (for example a bad request or HTTP 401) | Stops with Codex's error |
-| `codex_error:`, `opencode_error:`, `agy_error:` | Untyped provider error | Codex prose can identify a disconnect or another known failure, but never a usage limit. OpenCode's "Insufficient balance" or Antigravity's "exhausted your quota" moves to the next entry; an unrecognized error stops the step |
+| `codex_error:`, `opencode_error:`, `agy_error:` | Untyped provider error | Codex prose can identify a disconnect or another known failure, but never a usage limit. OpenCode's "Insufficient balance" or Antigravity's "exhausted your quota" counts as a usage limit (waits 1, then 5 minutes before moving on); an unrecognized error stops the step |
 
 An explicit Codex startup rejection stops with the error from the rejected
 request.
@@ -177,7 +183,9 @@ lf set --global agents claude,codex
 lf config show --skill qa --explain
 ```
 
-Sign in again natively on the execution Machine if credentials expired, then
+If credentials expired or an account hit its limit, signing in again or
+switching the native login on the execution Machine picks up automatically on
+the next retry while a step is waiting; if the step has already stopped,
 continue with `lf run <ID>`. See [Native authentication](subscriptions.md).
 
 ## Agent not found
@@ -212,7 +220,7 @@ managed settings. lf asks Claude to skip prompts by default, and Claude refuses
 as root or under a managed `disableBypassPermissionsMode`.
 
 ```bash
-lf --setting yolo=false            # this conversation keeps Claude's prompts
+LF_SETTINGS='{yolo: false}' lf     # this conversation keeps Claude's prompts
 lf set --global yolo false         # every conversation you attend
 ```
 
@@ -250,7 +258,8 @@ lf run ls <ID>
 ## Context too large
 
 ```bash
-lf --context qa --docs src/small/            # preview input without launching
+lf --explain qa --docs src/small/            # preview resolved scope and settings without launching
+lf context                                   # memory and scratch budgets
 lf session usage --context --work <ID>       # breakdown by source against budgets
 ```
 

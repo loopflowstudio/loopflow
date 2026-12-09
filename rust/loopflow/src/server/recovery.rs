@@ -1,19 +1,22 @@
-//! The recovery pass: this Machine's work settles, and Task conversations that died, or were prepared and never
-//! started, come back. One watcher reads
+//! The recovery pass settles this Machine's work, retires idle Task
+//! conversations after close or auto-on, and restarts conversations whose
+//! agents died. One watcher reads
 //! the store when its planning, Session or process revisions move, and at
 //! least every minute for backoffs and deaths nothing recorded. Each due
 //! conversation is started the way `session.open` starts one, in a held
 //! terminal, one at a time. The store counts each start, so a server restart
 //! forgets nothing and one death never starts two providers.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use anyhow::Result;
 
 use loopflow_execution::transport::registry::Registry;
-use loopflow_model::id::LfSessionId;
-use loopflow_storage::sqlite::session_recovery::TaskConversation;
+use loopflow_model::durable::TaskId;
+use loopflow_model::id::{AgentProcessId, LfSessionId};
+use loopflow_storage::sqlite::session_recovery::{HeldTaskConversation, TaskConversation};
 use loopflow_storage::sqlite::{SqliteStore, StoreRevisions};
 
 /// How long the watcher goes without reading when nothing it reads moved:
@@ -85,6 +88,33 @@ struct Watcher {
     agents_checked_at: Option<SystemTime>,
     conversations_due: Option<SystemTime>,
     runs_due: Option<SystemTime>,
+    held: HashMap<TaskId, HeldConversation>,
+}
+
+/// A close or auto-on applies to the child that was running then, not the
+/// next generation opened explicitly in Chat or TUI.
+struct HeldConversation {
+    agent: AgentProcessId,
+    open: bool,
+    auto_on: bool,
+    retire: bool,
+}
+
+impl HeldConversation {
+    fn observe(held: &HeldTaskConversation, previous: Option<&Self>) -> Self {
+        let auto_on = held.auto_on_at.is_some();
+        let retire = (!held.open || auto_on)
+            && (previous.is_some_and(|old| {
+                old.agent == held.agent
+                    && (old.retire || (old.open && !held.open) || (!old.auto_on && auto_on))
+            }) || held.auto_on_at.is_some_and(|at| held.started_at < at));
+        Self {
+            agent: held.agent.clone(),
+            open: held.open,
+            auto_on,
+            retire,
+        }
+    }
 }
 
 impl Watcher {
@@ -128,6 +158,9 @@ impl Watcher {
         });
         if unchanged && self.wake().is_none_or(|at| now < at) {
             return;
+        }
+        if let Err(error) = self.retire_idle(store, terminals) {
+            tracing::warn!(%error, "idle Task conversations unread");
         }
         if self.settles(now) {
             self.settled = Some(now);
@@ -185,6 +218,24 @@ impl Watcher {
             }
         }
     }
+
+    fn retire_idle(&mut self, store: &SqliteStore, terminals: &Registry) -> Result<()> {
+        let held = store.held_task_conversations()?;
+        let mut previous = std::mem::take(&mut self.held);
+        for conversation in held {
+            let task = &conversation.task;
+            let observed = HeldConversation::observe(&conversation, previous.remove(task).as_ref());
+            if observed.retire && conversation.idle {
+                if let Err(error) =
+                    super::session_runtime::retire_if_idle(store, terminals, &conversation)
+                {
+                    tracing::warn!(session = %conversation.session, %error, "idle Task conversation not retired");
+                }
+            }
+            self.held.insert(conversation.task, observed);
+        }
+        Ok(())
+    }
 }
 
 /// Whether `every` has passed since `last`, or it never ran.
@@ -236,33 +287,19 @@ fn recover_conversations(
             }
             continue;
         }
-        // A start after a death is counted before it is made. A first start
-        // is counted only when it fails: its terminal holds the next pass off,
-        // and the first death after it comes back at once.
-        let attempt = match agent {
-            Some(agent) => match store.record_conversation_start(session, Some(agent), now)? {
-                Some(attempt) => attempt,
-                None => continue,
-            },
-            None => conversation.starts_since_turn + 1,
+        let Some(attempt) = store.record_conversation_start(session, agent, now)? else {
+            continue;
         };
-        let generation = agent.as_ref().map_or("new", |agent| agent.as_str());
         let request = format!(
-            "{}{session}:{generation}:{attempt}",
+            "{}{session}:{agent}:{attempt}",
             loopflow_execution::ops::recovery::RECOVER_REQUEST
         );
         match start(&conversation, request) {
             Ok(()) => {
-                match agent {
-                    Some(_) => store.record_start_failure(session, None)?,
-                    None => store.record_first_start(session)?,
-                }
+                store.record_start_failure(session, None)?;
                 tracing::info!(%session, task = %conversation.task, exit = ?conversation.exit_code, attempt, "Task conversation started")
             }
             Err(error) => {
-                if agent.is_none() {
-                    store.record_conversation_start(session, None, now)?;
-                }
                 let failure = format!("{error:#}");
                 store.record_start_failure(session, Some(&failure))?;
                 tracing::warn!(%session, task = %conversation.task, attempt, error = %failure, "Task conversation did not start")
@@ -278,15 +315,52 @@ mod tests {
 
     use std::time::{Duration, SystemTime};
 
-    use super::{recover_conversations, Watcher};
+    use super::{recover_conversations, HeldConversation, Watcher};
     use loopflow_execution::process::attachment;
     use loopflow_model::durable::TaskId;
-    use loopflow_model::id::{AgentProcessId, LfSessionId};
+    use loopflow_model::id::{AgentProcessId, LfSessionId, TerminalId};
+    use loopflow_storage::sqlite::session_recovery::HeldTaskConversation;
     use loopflow_storage::sqlite::SqliteStore;
     use loopflow_test_support::TestRepo;
     use rusqlite::params;
 
     const NOW: i64 = 1_800_000_000;
+
+    #[test]
+    fn retirement_marks_the_resident_agent_not_a_same_second_chat_start() {
+        let mut held = HeldTaskConversation {
+            session: LfSessionId::from("session_held"),
+            task: TaskId::new(),
+            terminal: TerminalId::new(),
+            agent: AgentProcessId::new(),
+            child: (42, NOW),
+            started_at: NOW,
+            open: true,
+            auto_on_at: None,
+            idle: false,
+        };
+        let manual = HeldConversation::observe(&held, None);
+        held.open = false;
+        let closed = HeldConversation::observe(&held, Some(&manual));
+        assert!(closed.retire);
+        held.idle = true;
+        assert!(HeldConversation::observe(&held, Some(&closed)).retire);
+        held.open = true;
+        assert!(!HeldConversation::observe(&held, Some(&closed)).retire);
+
+        held.auto_on_at = Some(NOW);
+        let automatic = HeldConversation::observe(&held, Some(&manual));
+        assert!(
+            automatic.retire,
+            "an observed transition can be same-second"
+        );
+        held.agent = AgentProcessId::new();
+        assert!(!HeldConversation::observe(&held, Some(&automatic)).retire);
+        assert!(!HeldConversation::observe(&held, Some(&manual)).retire);
+        assert!(!HeldConversation::observe(&held, None).retire);
+        held.started_at = NOW - 1;
+        assert!(HeldConversation::observe(&held, None).retire);
+    }
 
     /// A Task claimed here with a checkout and its conversation, whose agent
     /// is running as this test process.
@@ -322,6 +396,12 @@ mod tests {
             })
             .unwrap();
         loopflow_execution::store::ownership::claim_task(&store, &task).unwrap();
+        store
+            .set_work_open(
+                &loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
+                true,
+            )
+            .unwrap();
         let session = store
             .test_session(
                 "session_recovered",
@@ -549,35 +629,22 @@ mod tests {
     }
 
     #[test]
-    fn a_prepared_task_conversation_that_never_ran_is_started() {
+    fn recovery_leaves_a_prepared_task_conversation_unopened() {
         let fixture = fixture();
         fixture.execute(
-            "UPDATE agent_sessions SET agent_process_id=NULL WHERE id=?1",
+            "UPDATE agent_sessions SET agent_process_id=NULL,agent_pid=NULL,agent_os_started_at=NULL
+             WHERE id=?1",
             [fixture.session.as_str()],
         );
-        assert_eq!(
-            fixture.pass(NOW, false),
-            [format!("recover:{}:new:1", fixture.session)]
-        );
-        assert_eq!(
-            fixture.attempts(),
-            (0, None),
-            "a first start is not a death"
-        );
-        assert!(fixture.pass(NOW, true).is_empty(), "its terminal holds it");
-        // A first start that fails counts, and waits its backoff.
-        recover_conversations(
+        let wake = recover_conversations(
             &fixture.store,
             NOW,
             |_| false,
-            |_| Ok(None),
-            |_, _| Err(anyhow::anyhow!("no PTY left")),
+            |_| panic!("opening a prepared conversation is up to its caller"),
+            |_, _| panic!("recovery must not start a provider"),
         )
         .unwrap();
-        assert_eq!(fixture.attempts(), (1, Some(NOW)));
-        assert!(fixture.pass(NOW + 30, false).is_empty());
-        // The start that succeeds is its first: nothing started "again".
-        assert_eq!(fixture.pass(NOW + 60, false).len(), 1);
+        assert_eq!(wake, None);
         assert_eq!((fixture.attempts(), fixture.failure()), ((0, None), None));
     }
 

@@ -249,12 +249,12 @@ struct ServerClientTests {
         peer.serve { message, respond in
             guard message["type"] as? String == "subscribe" else {
                 // Lose the socket with a burst of confirmations still unanswered.
-                return message["checkpoint"] as? Int != 100
+                return message["mark"] as? Int != 100
             }
             #expect(message["resume"] is NSNull)
             let id = message["id"]!
             respond(["type": "response", "revisions": NSNull(), "id": id, "trace_id": "trace", "result": NSNull()])
-            respond(["type": "reading", "id": id, "checkpoint": "received-baseline",
+            respond(["type": "reading", "id": id, "resume": "received-baseline",
                      "frame": ["answers": NSNull(), "unavailable": NSNull(), "body": "baseline"]])
             return true
         }
@@ -271,11 +271,11 @@ struct ServerClientTests {
                 resumed.set(true)
                 respond(["type": "response", "revisions": NSNull(), "id": message["id"]!, "trace_id": "trace", "result": NSNull()])
                 // An unchanged reading sends no payload.
-            case "checkpoint":
+            case "mark":
                 #expect(resumed.get())
-                #expect(message["checkpoint"] as? Int == 100)
-                respond(["type": "reading", "id": message["id"]!, "checkpoint": "confirmed-baseline",
-                         "frame": ["answers": message["checkpoint"]!, "unavailable": NSNull(), "body": "confirmed"]])
+                #expect(message["mark"] as? Int == 100)
+                respond(["type": "reading", "id": message["id"]!, "resume": "confirmed-baseline",
+                         "frame": ["answers": message["mark"]!, "unavailable": NSNull(), "body": "confirmed"]])
             case "cancel": return false
             default: break
             }
@@ -296,7 +296,7 @@ struct ServerClientTests {
             guard message["type"] as? String == "subscribe" else { return true }
             let id = message["id"]!
             respond(["type": "response", "revisions": NSNull(), "id": id, "trace_id": "trace", "result": NSNull()])
-            respond(["type": "reading", "id": id, "checkpoint": "queued-baseline",
+            respond(["type": "reading", "id": id, "resume": "queued-baseline",
                      "frame": ["answers": NSNull(), "unavailable": NSNull(), "body": "baseline"]])
             return false
         }
@@ -310,9 +310,9 @@ struct ServerClientTests {
                 #expect(message["resume"] as? String == "queued-baseline")
                 respond(["type": "response", "revisions": NSNull(), "id": message["id"]!, "trace_id": "trace", "result": NSNull()])
                 resumed.set(true) // The unchanged baseline is omitted on this connection.
-            case "checkpoint":
-                respond(["type": "reading", "id": message["id"]!, "checkpoint": "queued-baseline",
-                         "frame": ["answers": message["checkpoint"]!, "unavailable": NSNull(), "body": "baseline"]])
+            case "mark":
+                respond(["type": "reading", "id": message["id"]!, "resume": "queued-baseline",
+                         "frame": ["answers": message["mark"]!, "unavailable": NSNull(), "body": "baseline"]])
             case "cancel": return false
             default: break
             }
@@ -369,11 +369,11 @@ struct ServerClientTests {
                 Thread.detachNewThread {
                     try? peer.admit("baseline") { connection in
                         guard release.wait(timeout: .now() + 10) == .success else { return }
-                        try connection.write(["type": "reading", "id": id, "checkpoint": "first",
+                        try connection.write(["type": "reading", "id": id, "resume": "first",
                                               "frame": "first"])
                     }
                 }
-                respond(["type": "reading", "id": id, "checkpoint": "second", "frame": "second"])
+                respond(["type": "reading", "id": id, "resume": "second", "frame": "second"])
                 respond(["type": "ended", "id": id])
             case "request":
                 respond(["type": "response", "revisions": NSNull(), "id": id, "trace_id": "trace", "result": "independent"])
@@ -437,10 +437,10 @@ struct ServerClientTests {
     @Test func eventWatchReconnectsWithAFreshBaseline() async throws {
         let peer = try ServerPeer()
         peer.serve { message, respond in
-            if message["type"] as? String == "checkpoint" { return false }
+            if message["type"] as? String == "mark" { return false }
             if message["type"] as? String == "subscribe" {
                 respond(["type": "response", "revisions": NSNull(), "id": message["id"]!, "trace_id": "trace", "result": NSNull()])
-                respond(["type": "reading", "id": message["id"]!, "checkpoint": "old", "frame": ["answers": NSNull(), "unavailable": NSNull(), "body": "old"]])
+                respond(["type": "reading", "id": message["id"]!, "resume": "old", "frame": ["answers": NSNull(), "unavailable": NSNull(), "body": "old"]])
             }
             return true
         }
@@ -452,7 +452,7 @@ struct ServerClientTests {
             case "subscribe":
                 #expect(message["resume"] is NSNull)
                 respond(["type": "response", "revisions": NSNull(), "id": message["id"]!, "trace_id": "trace", "result": NSNull()])
-                respond(["type": "reading", "id": message["id"]!, "checkpoint": "fresh", "frame": ["answers": NSNull(), "unavailable": NSNull(), "body": "fresh"]])
+                respond(["type": "reading", "id": message["id"]!, "resume": "fresh", "frame": ["answers": NSNull(), "unavailable": NSNull(), "body": "fresh"]])
             case "cancel": return false
             default: break
             }
@@ -473,8 +473,8 @@ struct ServerClientTests {
                 #expect(message["resume"] is NSNull)
                 let id = message["id"]!
                 respond(["type": "response", "revisions": NSNull(), "id": id, "trace_id": "trace", "result": NSNull()])
-                respond(["type": "reading", "id": id, "checkpoint": "baseline", "frame": ["answers": NSNull(), "unavailable": NSNull(), "body": [:]]])
-            case "checkpoint":
+                respond(["type": "reading", "id": id, "resume": "baseline", "frame": ["answers": NSNull(), "unavailable": NSNull(), "body": [:]]])
+            case "mark":
                 let id = message["id"]!
                 // Another ID's event occupies seq=1. Routing must follow sequence checking.
                 respond(["type": "event", "id": "elsewhere", "seq": 1, "event": ["kind": "future.event"]])
@@ -559,7 +559,7 @@ struct ServerClientTests {
             let id = message["id"]!
             respond(["type": "response", "revisions": NSNull(), "id": id, "trace_id": "trace", "result": NSNull()])
             // A plan without the fields this build requires, as another build sends it.
-            respond(["type": "reading", "id": id, "checkpoint": "fixture-checkpoint",
+            respond(["type": "reading", "id": id, "resume": "fixture-checkpoint",
                      "frame": ["answers": NSNull(), "unavailable": NSNull(), "body": ["tasks": []], "read_at": NSNull()]])
             return true
         }
@@ -589,11 +589,11 @@ struct ServerClientTests {
                 let id = message["id"] as! String
                 subscriptionID.set(id)
                 respond(["type": "response", "revisions": NSNull(), "id": id, "trace_id": "trace", "result": NSNull()])
-                respond(["type": "reading", "id": id, "checkpoint": "fixture-checkpoint", "frame": ["answers": 1, "unavailable": NSNull(), "body": NSNull()]])
-            case ("checkpoint", _):
-                #expect(message["checkpoint"] as? Int == 4)
+                respond(["type": "reading", "id": id, "resume": "fixture-checkpoint", "frame": ["answers": 1, "unavailable": NSNull(), "body": NSNull()]])
+            case ("mark", _):
+                #expect(message["mark"] as? Int == 4)
                 let id = subscriptionID.get()!
-                respond(["type": "reading", "id": id, "checkpoint": "fixture-checkpoint", "frame": ["answers": 4, "unavailable": "gone", "body": NSNull()]])
+                respond(["type": "reading", "id": id, "resume": "fixture-checkpoint", "frame": ["answers": 4, "unavailable": "gone", "body": NSNull()]])
                 respond(["type": "error", "revisions": NSNull(), "id": id, "code": "unavailable", "message": "gone", "data": NSNull()])
             case ("request", _):
                 respond(["type": "response", "revisions": NSNull(), "id": message["id"]!, "trace_id": "trace", "result": "still here"])

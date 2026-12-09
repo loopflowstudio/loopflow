@@ -610,7 +610,7 @@ fn reselecting_an_assigned_session_in_another_tasks_checkout_keeps_both_checkout
         Some(research_root.as_path())
     );
 
-    // A conversation started with `lf --task Delivery` inside Research's checkout
+    // A conversation started with `lf --work Delivery` inside Research's checkout
     // can also become Delivery's primary, while refusing reassignment to Research.
     let declared = table.conversation(&research_root, "tui", Some(&delivery));
     table.bind(declared.id.as_str(), &delivery).unwrap();
@@ -820,5 +820,5 @@ fn checkout_adoption_records_its_open_pull_request() {
         .unwrap();
     assert_eq!(publication, "https://github.com/test/repo/pull/42");
     assert_eq!(table.count("agent_sessions"), 0);
-    assert_eq!(table.count("standing_runs"), 0);
+    assert_eq!(table.count("primary_runs"), 0);
 }

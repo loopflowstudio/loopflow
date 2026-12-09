@@ -6,7 +6,10 @@
         "interactive": true,
         "title": "Retained",
         "skill": null,
-        "ended_at": null
+        "ended_at": null,
+        "harness": null,
+        "model": null,
+        "model_switch": null
       },
       "conversation": null
     },
@@ -16,7 +19,10 @@
         "interactive": true,
         "title": "Retained",
         "skill": null,
-        "ended_at": null
+        "ended_at": null,
+        "harness": "claude",
+        "model": "opus",
+        "model_switch": "restart_required"
       },
       "conversation": {
         "harness": "claude",
@@ -48,7 +54,7 @@
               "ended_at": null,
               "model": null,
               "usage": null,
-              "continuation": false,
+              "provenance": null,
               "items": [
                 {
                   "key": {
@@ -80,6 +86,37 @@
                     "reason": "record exceeds the transcript parse limit",
                     "source_bytes": 20000000
                   }
+                },
+                {
+                  "key": {
+                    "source_gen": "gen_a91c",
+                    "record_locator": "142900:215",
+                    "part_ordinal": 0
+                  },
+                  "native_id": "tool_01",
+                  "at": null,
+                  "content": {
+                    "kind": "tool",
+                    "name": "shell",
+                    "status": "running",
+                    "subject": {
+                      "kind": "command",
+                      "text": "printf \"ok\""
+                    },
+                    "input": {
+                      "text": "{\"command\":\"printf \\\"ok\\\"\"}",
+                      "total_bytes": 27,
+                      "more": null
+                    },
+                    "output": {
+                      "text": "\u001b[32m\"ok\" /tmp/tea\u001b[0m\n🍵\u2028next\u2029",
+                      "total_bytes": 37,
+                      "more": null
+                    },
+                    "effect": "runs",
+                    "duration_ms": null,
+                    "exit_code": null
+                  }
                 }
               ]
             },
@@ -97,9 +134,10 @@
               "usage": {
                 "input_tokens": 41200,
                 "cached_input_tokens": 38000,
-                "output_tokens": 1100
+                "output_tokens": 1100,
+                "cost_usd": null
               },
-              "continuation": false,
+              "provenance": {"kind": "retried", "step": "implement", "reason": "Process exited with status 1"},
               "items": [
                 {
                   "key": {
@@ -157,7 +195,8 @@
                       "more": "v1:chunk"
                     },
                     "effect": "runs",
-                    "duration_ms": 420
+                    "duration_ms": 420,
+                    "exit_code": null
                   }
                 },
                 {
@@ -176,7 +215,8 @@
                     "input": {"text": "{\"url\":\"https://example.com/retry\"}", "total_bytes": 35, "more": null},
                     "output": null,
                     "effect": "reads",
-                    "duration_ms": null
+                    "duration_ms": null,
+                    "exit_code": null
                   }
                 }
               ]
@@ -191,7 +231,10 @@
         "interactive": true,
         "title": "Retained",
         "skill": null,
-        "ended_at": null
+        "ended_at": null,
+        "harness": "pi",
+        "model": "openai/gpt-6",
+        "model_switch": "live_model_switch"
       },
       "conversation": {
         "harness": "claude",
@@ -230,7 +273,10 @@
         "interactive": true,
         "title": "Retained",
         "skill": null,
-        "ended_at": null
+        "ended_at": null,
+        "harness": "codex",
+        "model": "gpt-6",
+        "model_switch": null
       },
       "conversation": {
         "harness": "claude",
@@ -269,7 +315,10 @@
         "interactive": true,
         "title": "Retained",
         "skill": null,
-        "ended_at": null
+        "ended_at": null,
+        "harness": null,
+        "model": null,
+        "model_switch": null
       },
       "conversation": {
         "harness": null,
@@ -308,7 +357,10 @@
         "interactive": false,
         "title": "LOO-12 implement",
         "skill": "implement",
-        "ended_at": null
+        "ended_at": null,
+        "harness": "claude",
+        "model": "opus",
+        "model_switch": null
       },
       "conversation": null
     },
@@ -318,7 +370,10 @@
         "interactive": false,
         "title": "LOO-12 implement",
         "skill": "implement",
-        "ended_at": 1796508100
+        "ended_at": 1796508100,
+        "harness": "claude",
+        "model": "opus",
+        "model_switch": null
       },
       "conversation": {
         "harness": "claude",

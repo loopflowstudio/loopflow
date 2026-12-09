@@ -233,6 +233,7 @@ fn summary_fixture() -> crate::session::SessionSummary {
         held: false,
         task_terminal: false,
         task_checked_out_here: false,
+        attended_task_conversation: false,
         launching: false,
         captured: Some(1),
         id: "metadata".into(),
@@ -306,6 +307,7 @@ fn a_task_conversation_says_how_it_ended_and_what_happens_next() {
     let mut summary = summary_fixture();
     summary.primary_scope = Some("task".into());
     summary.task_checked_out_here = true;
+    summary.attended_task_conversation = true;
     summary.agent_process_evidence = crate::store::ProcessIdentityEvidence::Dead;
     summary.agent_end = died(1_000);
 
@@ -374,14 +376,14 @@ fn a_task_conversation_says_how_it_ended_and_what_happens_next() {
     assert!(
         line(&no_server).ends_with(
             " (exit 137) · no server runs here to start it; last start failed: no PTY left: \
-             511 in use (kern.tty.ptmx_max); `lf resume --task INF-123` opens it"
+             511 in use (kern.tty.ptmx_max); `lf resume --work INF-123` opens it"
         ),
         "{}",
         line(&no_server)
     );
     let left = no_server.outlook.unwrap();
     assert_eq!((left.kind, left.at), (WaitingForYou, None));
-    assert_eq!(left.command.as_deref(), Some("lf resume --task INF-123"));
+    assert_eq!(left.command.as_deref(), Some("lf resume --work INF-123"));
     summary.start_failure = None;
     let unclaimed = super::summary_surface(
         &summary,
@@ -398,11 +400,16 @@ fn a_task_conversation_says_how_it_ended_and_what_happens_next() {
         (WaitingForYou, Some("its Task is not checked out here"))
     );
     summary.task_checked_out_here = true;
+    summary.attended_task_conversation = false;
+    let local = outlook(&summary).unwrap();
+    assert_eq!((local.kind, local.reason), (WaitingForYou, None));
+    assert_eq!(local.command.as_deref(), Some("lf resume --work INF-123"));
+    summary.attended_task_conversation = true;
 
     summary.starts_since_turn = loopflow_storage::sqlite::session_recovery::CONVERSATION_STARTS;
     let row = surfaced(&summary);
     assert!(
-        line(&row).ends_with(" (exit 137) · started 5 times; `lf resume --task INF-123` opens it"),
+        line(&row).ends_with(" (exit 137) · started 5 times; `lf resume --work INF-123` opens it"),
         "{}",
         line(&row)
     );
@@ -412,7 +419,7 @@ fn a_task_conversation_says_how_it_ended_and_what_happens_next() {
         (gave_up.kind, gave_up.at, gave_up.reason.as_deref()),
         (WaitingForYou, None, Some("started 5 times"))
     );
-    assert_eq!(gave_up.command.as_deref(), Some("lf resume --task INF-123"));
+    assert_eq!(gave_up.command.as_deref(), Some("lf resume --work INF-123"));
 
     summary.agent_end = Some(crate::session::AgentEnd {
         at: 3_000,
@@ -421,14 +428,14 @@ fn a_task_conversation_says_how_it_ended_and_what_happens_next() {
     let row = surfaced(&summary);
     assert!(
         line(&row).starts_with("quit ")
-            && line(&row).ends_with("; `lf resume --task INF-123` opens it"),
+            && line(&row).ends_with("; `lf resume --work INF-123` opens it"),
         "{}",
         line(&row)
     );
     assert_eq!(row.start, None, "a quit conversation stays quit");
     let quit = row.outlook.unwrap();
     assert_eq!((quit.kind, quit.at), (Quit, None));
-    assert_eq!(quit.command.as_deref(), Some("lf resume --task INF-123"));
+    assert_eq!(quit.command.as_deref(), Some("lf resume --work INF-123"));
 
     // Running again: the starts stay visible until a turn ends.
     summary.agent_end = None;
@@ -456,31 +463,21 @@ fn a_task_conversation_says_how_it_ended_and_what_happens_next() {
     summary.starts_since_turn = 0;
     summary.launching = false;
 
-    // Prepared, and no agent has run yet: the server is starting it. With no
-    // agent its state is unknown, not closed.
+    // A prepared conversation waits for its first open.
     summary.last_started_at = None;
     let prepared = surfaced(&summary);
     assert_eq!(prepared.state, SessionState::Unknown);
-    assert_eq!(line(&prepared), "starting");
-    let starting = prepared.outlook.unwrap();
-    assert_eq!(
-        (
-            starting.kind,
-            starting.at,
-            starting.reason,
-            starting.command
-        ),
-        (Starting, None, None, None)
-    );
-    // With no server here nothing is starting it.
     let unstarted = super::summary_surface(
         &summary,
         super::session_ending(&summary, 5_000, || true, || false),
     );
-    assert_eq!(
-        line(&unstarted),
-        "not started · no server runs here to start it; `lf resume --task INF-123` opens it"
-    );
+    for row in [prepared, unstarted] {
+        assert_eq!(
+            line(&row),
+            "not started; `lf resume --work INF-123` opens it"
+        );
+        assert!(row.outlook.is_none());
+    }
     // A recorded agent this Machine cannot check still reads unknown.
     summary.agent_process_id = Some(loopflow_model::id::AgentProcessId::new());
     let unchecked = surfaced(&summary);
@@ -495,30 +492,27 @@ fn a_task_conversation_says_how_it_ended_and_what_happens_next() {
     summary.last_started_at = Some(5_000);
     summary.start_failure = Some("claude is not installed on this Machine's PATH".into());
     let row = row_at(&summary, 5_001);
-    assert!(
-        line(&row).starts_with(
-            "could not start: claude is not installed on this Machine's PATH · tries again "
-        ),
-        "{}",
-        line(&row)
-    );
+    assert_eq!(line(&row), "could not start: claude is not installed on this Machine's PATH; `lf resume --work INF-123` opens it");
     assert_eq!(row.ended, None);
     let failed = row.outlook.unwrap();
     assert_eq!(
-        (failed.kind, failed.reason.as_deref(), failed.command),
+        (
+            failed.kind,
+            failed.reason.as_deref(),
+            failed.at,
+            failed.command.as_deref()
+        ),
         (
             CouldNotStart,
             Some("claude is not installed on this Machine's PATH"),
-            None
+            None,
+            Some("lf resume --work INF-123")
         )
-    );
-    assert_eq!(
-        failed.at,
-        loopflow_harness::transcript::rfc3339(5_000 + crate::ops::pr_landing::repair_backoff(1))
     );
     summary.start_failure = None;
 
     summary.primary_scope = None;
+    summary.attended_task_conversation = false;
     summary.agent_process_evidence = crate::store::ProcessIdentityEvidence::Dead;
     summary.agent_end = Some(crate::session::AgentEnd {
         at: 4_000,
@@ -553,7 +547,7 @@ fn a_task_conversation_says_how_it_ended_and_what_happens_next() {
 /// `ops::recovery::server_start`.
 #[test]
 fn the_pass_starts_what_the_outlook_says_the_server_starts() {
-    use super::SessionOutlookKind::{ComingBack, CouldNotStart, Quit, Starting, WaitingForYou};
+    use super::SessionOutlookKind::{ComingBack, CouldNotStart, Quit, WaitingForYou};
     use rusqlite::params;
     const NOW: i64 = 1_800_000_000;
     let home = tempfile::tempdir_in("/tmp").unwrap();
@@ -603,6 +597,8 @@ fn the_pass_starts_what_the_outlook_says_the_server_starts() {
         "INSERT OR REPLACE INTO task_primary_sessions(task_id,session_id) VALUES(?1,?2)",
         params![task.as_str(), session.as_str()],
     );
+    let work = loopflow_model::id::WorkId::parse(task.as_str()).unwrap();
+    store.set_work_open(&work, true).unwrap();
     // What the Session's outlook says, and whether the pass lists it.
     let read = || {
         let summary = super::session_projection::session_summary(&store, session.as_str(), NOW)
@@ -641,6 +637,18 @@ fn the_pass_starts_what_the_outlook_says_the_server_starts() {
     );
     crate::store::ownership::claim_task(&store, &task).unwrap();
     assert_eq!(read(), (Some((ComingBack, true)), true), "killed");
+    store.set_work_open(&work, false).unwrap();
+    assert_eq!(read(), (Some((WaitingForYou, false)), false), "unwatched");
+    store.set_work_open(&work, true).unwrap();
+    execute(
+        "INSERT INTO task_auto(task_id,state,set_at,set_by) VALUES(?1,'on',?2,'{\"kind\":\"person\"}')",
+        params![task.as_str(), NOW],
+    );
+    assert_eq!(read(), (Some((WaitingForYou, false)), false), "on auto");
+    execute(
+        "DELETE FROM task_auto WHERE task_id=?1",
+        params![task.as_str()],
+    );
     set(&format!("starts_since_turn=2,last_started_at={NOW}"));
     assert_eq!(
         read(),
@@ -682,17 +690,13 @@ fn the_pass_starts_what_the_outlook_says_the_server_starts() {
     );
 
     set("agent_process_id=NULL,agent_ended_at=NULL,agent_exit_code=NULL");
-    assert_eq!(
-        read(),
-        (Some((Starting, false)), true),
-        "prepared, never started"
-    );
+    assert_eq!(read(), (None, false), "prepared, never started");
     set(&format!(
         "starts_since_turn=1,last_started_at={NOW},start_failure='no PTY left'"
     ));
     assert_eq!(
         read(),
-        (Some((CouldNotStart, true)), true),
+        (Some((CouldNotStart, false)), false),
         "its first start failed"
     );
     execute(
@@ -1234,7 +1238,11 @@ fn opening_reads_as_what_resume_does_there() {
         Some("Start conversation")
     );
     assert_eq!(label(View, &summary).as_deref(), Some("Open here"));
-    assert_eq!(label(NewThread, &summary), None);
+    let fresh = super::opening(NewThread, &summary).expect("fresh thread can open here");
+    assert_eq!(fresh.label, "Open here");
+    assert!(fresh
+        .help
+        .contains("fresh thread seeded from its conversation log"));
     summary.unviewed = true;
     assert_eq!(label(View, &summary).as_deref(), Some("Reconnect"));
     // A captured launch whose marker the launcher consumed.
@@ -1423,6 +1431,7 @@ fn resuming_an_ended_conversation_launches_its_provider_as_the_session() {
                 super::invocation_intent(
                     &session,
                     &super::current_summary(&store, &session.id).unwrap(),
+                    false,
                     false,
                     false,
                 ),
@@ -2411,8 +2420,8 @@ async fn session_get_names_the_current_thread_and_reported_usage_and_no_guessed_
             .expect("recorded Session")
     };
     let got = read();
-    assert_eq!(got.presence.id, session.id);
-    assert_eq!(got.presence.title, "Retained");
+    assert_eq!(got.status.id, session.id);
+    assert_eq!(got.status.title, "Retained");
     assert_eq!(
         got.agent_session_id.as_ref().map(ToString::to_string),
         Some("thread-got".to_owned())
@@ -2423,6 +2432,36 @@ async fn session_get_names_the_current_thread_and_reported_usage_and_no_guessed_
     assert_eq!(
         (got.work_id, got.workspace_id, got.viewers),
         (None, None, None)
+    );
+    assert_eq!(
+        (got.run_id, got.run_step_id, got.ended_at),
+        (None, None, None)
+    );
+    let run = loopflow_model::id::RunId::new();
+    let step = loopflow_model::id::RunStepId::new();
+    let db = rusqlite::Connection::open(fixture.store.sqlite.path().unwrap()).unwrap();
+    db.execute(
+        "INSERT INTO runs(run_id,is_primary,graph,step,updated_at) VALUES(?1,0,'{}','end',2)",
+        [run.as_str()],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO run_steps(id,run_id,session_id,started_at,ended_at,
+                               stop_kind,stop_generation,stop_payload)
+         VALUES(?1,?2,?3,1,2,'external_wait',1,'{}')",
+        [step.as_str(), run.as_str(), session.id.as_str()],
+    )
+    .unwrap();
+    db.execute(
+        "UPDATE agent_sessions SET completed_at=2 WHERE id=?1",
+        [session.id.as_str()],
+    )
+    .unwrap();
+    let linked = read();
+    assert_eq!((linked.run_id, linked.run_step_id), (Some(run), Some(step)));
+    assert_eq!(
+        linked.ended_at,
+        Some(loopflow_model::contract::UnixSeconds(2))
     );
     assert_eq!(got.usage.input_tokens, None);
     fixture

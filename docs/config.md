@@ -18,7 +18,7 @@ lf config --global --window 7d # My Work across repositories, last seven UTC day
 
 ```text
 Scope: Repository (loopflow)   Window: 30d
-Total: $142.80   Avg/task: $4.46   Priced tasks: 32/34
+Total: $142.80   Avg/Work: $4.46   Priced Work: 32/34
 Skill             Agent          Source        Turns   Tokens    Spend   Share  Fallbacks
 commit-message    claude:haiku   Synced Work     190   400000    $0.85    0.6%          0
 concept-review    claude:opus    Shared project   61  2700000   $24.90   17.4%          1
@@ -28,26 +28,32 @@ implement         codex          Shared project  312 14200000   $64.10   44.9%  
 
 Bare `lf config` pairs each Skill's effective agent and winning layer with its
 usage from `usage_daily_rollups` — per-Skill turns, tokens, spend, share, and
-fallback counts, plus total spend, average spend per Task, and the top-10 Tasks
+fallback counts, plus total spend, average spend per Work, and the ten highest-spend Works
 in the selected window (`7d`, `30d`, or `all`).
 
 - **Interactive edits in place:** use the arrow keys to select a Skill, then
   press `Enter` to set its agent at the current scope, `u` to clear it, or `x`
   to explain its route. Clearing records a tombstone so the Skill inherits
-  from the next layer. Press `t` for the top Tasks by spend, `w` to cycle the
+  from the next layer. Press `t` for the top Work by spend, `w` to cycle the
   window, and `s` to enter a Work selector (`*` for My Work, blank for the
   repository). Press `q` to quit.
 - **Deterministic non-TTY and JSON output:** when stdout/stdin is not a TTY,
   or the terminal is smaller than 80×24, `lf config` prints a plain table.
-  `lf config --json` returns `routes` keyed by Skill and a `usage` report.
-  A removed Skill can still appear in usage without a current route.
+  `lf config --json` returns `routes` keyed by Skill and a `usage` report
+  (`skills`, `total_cost_usd`, `top_works`, `average_work_cost_usd`,
+  `priced_work_count`, `work_count`). Each entry in `skills` and `top_works`
+  carries a shared `usage` object (`{ input_tokens, cached_input_tokens,
+  output_tokens, cost_usd }`). A removed Skill can still appear in usage
+  without a current route.
 - **Rollup-backed and honest about missing data:** `lf config` reads
   `usage_daily_rollups` alone, so a missing or locked `history.db` cannot stall
   it and spend + fallbacks cover every synced Machine. Unpriced turns report
   `null` cost/share/average (never `$0.00`), and a window where no turn
   recorded its routed agent reports `fallbacks: null` (never `0`).
 
-  Token totals include cached input and output without counting cached input
+  In `TokenUsage`, `input_tokens` counts all input tokens (uncached, cache
+  reads, and cache writes) and `cached_input_tokens` is the cache-read share,
+  so table totals include cached input and output without counting cached input
   twice. A fallback counts when the alternate agent starts a recorded turn. A
   refusal that never starts a turn does not count. Older and imported turns
   without launch evidence still contribute any usage they reported.
@@ -98,22 +104,27 @@ skill:
     default_agent: codex               # tries Codex first, falls back to Claude
 ```
 
-Headless work follows the configured `agents` order. When the provider reports a usage
-limit or an unavailable model, the run moves to the next entry immediately. A revoked login
-skips the remaining models on that provider. For transient failures Loopflow
-handles, it retries the same agent after 2, 5, 15, and 30 seconds before moving
-on. Each move prints the provider's error and the next agent. See
+Headless work follows the configured `agents` order. When a provider reports an
+unavailable model or a missing login, the run moves on immediately. For transient
+failures Loopflow handles, it retries the same agent after 2, 5, 15, and 30
+seconds before moving on. A revoked or missing login skips the remaining models
+on that provider. Each move prints the provider's error and the next agent. See
 [Rate limits and usage refusals](troubleshooting.md#rate-limits-and-usage-refusals).
 
 - A new Session or worker walks the Skill’s model order on its execution Machine.
   It checks the launcher and, for Claude and Codex, the native login. The first
   usable entry keeps its configured model. If the whole list is unavailable,
   Loopflow checks the other installed harnesses.
-- **Flow steps** that exhaust the order on a usage limit wait 5, 15, 30, then 60
-  minutes, retrying from the first entry after each wait before stopping.
-  If the last agent exhausts its transient retries, the step stops.
-- **Other headless commands** stop once the list is exhausted (commit message
-  generation falls back to a default title).
+- **Flow steps** refused on a usage limit or a revoked login wait 1 minute, then
+  5 minutes, retrying the same agent in a fresh process with the Machine's
+  current login (resuming the thread if started), once per provider per step,
+  before moving to the next entry. If the whole order is exhausted on a usage
+  limit, the step then waits 5, 15, 30, then 60 minutes, retrying from the first
+  entry after each wait before stopping. If the last agent exhausts its
+  transient retries, the step stops.
+- **Other headless commands** move immediately on usage limits and revoked
+  logins and stop once the list is exhausted (commit message generation falls
+  back to a default title).
 - **Interactive Sessions** keep refusals visible and wait for you to retry or
   switch with `lf session switch <session> -a codex`.
 - **Single-entry bare `claude`** (`agents: [claude]` or `default_agent: claude`)
@@ -197,7 +208,6 @@ lf config set graphs.release.steps.fix-review.agent claude
 ```bash
 lf -a claude design                                  # one conversation
 lf -a codex run LOO-12 release                       # every step in this Run
-lf --setting 'skill.implement.yolo=false' implement  # any typed setting
 LF_SETTINGS='{skill: {design: {agent: claude}}}' lf design
 ```
 
@@ -272,12 +282,15 @@ global layer. Pass `--json` for the structured record:
   "layers": [
     { "source": { "kind": "invocation" }, "value": { "kind": "inherited" } },
     { "source": { "kind": "work_setting", "work_id": "a1b2c3..." }, "value": { "kind": "cleared" } },
-    { "source": { "kind": "repo_git_config", "repository_id": "repo_..." }, "value": { "kind": "set", "value": "claude" } },
-    { "source": { "kind": "personal_global", "work_id": "6a270ff8-8482-5c54-9ba6-23d2786d9769" }, "value": { "kind": "set", "value": "codex" } },
+    { "source": { "kind": "repo_file", "work_id": "repo_00000000000000000000000000000002" }, "value": { "kind": "set", "value": "claude" } },
+    { "source": { "kind": "personal_root" }, "value": { "kind": "set", "value": "codex" } },
     { "source": { "kind": "builtin" }, "value": { "kind": "inherited" } }
   ]
 }
 ```
+
+Host-local Work settings appear in `layers` with
+`{ "kind": "local_work_setting", "work_id": "<work-id>" }`.
 
 From inside a repository, `--work sync` selects a top-level `sync` or a unique
 nested match, and `--work platform/sync` selects the nested Work explicitly
@@ -329,7 +342,7 @@ picker to remove its saved choice and see the inherited value. A picker shows
 Each setting resolves strictly by position in the Work tree, from highest to
 lowest:
 
-1. Command-line flags (`-a`, `--setting`)
+1. Command-line flags (`-a`, `--yolo`, `--docs`, `-c`)
 2. Environment (`LF_SETTINGS`, `LF_AGENT_OVERRIDE`, `LF_YOLO_OVERRIDE`, `LF_CHROME_OVERRIDE`, `LF_USER_NAME`)
 3. Work settings from the selected Work up through its parents to the repository root (plus `.lf/config.local.yaml` at the same depth)
 4. Repository config (`.lf/config.yaml`, Skill frontmatter, Graph step, and legacy Wave declarations before import)
@@ -371,16 +384,17 @@ on the repository or a Work inside it.
 | Tracker | — | `tracker: {linear: {team: "<id>"}}` or `{asana: {team: "<gid>"}}`; the [hub](work.md#share-the-plan-with-your-team) exchanges the plan with it; without one, the plan travels only between your Machines |
 | Run mode | `-i` (interactive) / `-b` (headless) | Interactive on direct TTY; headless in Graphs |
 | Include docs | `--docs README.md,docs/` | `context: {docs: [README.md, docs/]}` |
-| Changed file paths | `--diff files` | `context: {diff_files: true}` |
-| Changed paths, line counts and patch when it fits | `--diff patch` | `context: {diff: true}` |
+| Changed file paths | — | `context: {diff_files: true}` |
+| Changed paths, line counts and patch when it fits | — | `context: {diff: true}` |
 | Exclude from LF context | — | `context: {exclude: ["*.test.ts", dist]}` |
 | Hide from a Task's Diff in Desktop | — | `diff_hidden: [vendor/]` (path substrings; adds across layers, `[]` clears) |
 | Headings of a Task's Diff in Desktop | — | `diff_groups` (replaces as a unit) |
 | Clipboard | `-c, --clipboard` | `context: {paste: true}` |
-| Claude Chrome tool | `--chrome on` / `--chrome off` | `chrome: true` / `false` |
-| Permission prompts | `--yolo` (skip) · `--setting yolo=false` (ask) | `yolo: false` (ask when attended; default skips) |
+| Claude Chrome tool | — | `chrome: false` (on by default) |
+| Permission prompts | `--yolo` (skip) | `yolo: false` (ask when attended; default skips) |
 | Graph build job cap | — | `machine.jobs: 4` (overrides automatic core sharing across Graph steps) |
 | Workspaces directory | — | `workspaces_dir: /path/to/workspaces` (Machine-local in `~/.lf/config.yaml`; defaults to `~/.lf/workspaces`) |
+| Roll over long Sessions | `lf resume --explain` | `rollover_tokens: 150000` (`0` disables) · `rollover_idle_seconds: 1800`; see [Sessions](sessions.md#long-conversations-start-a-fresh-thread-when-the-cache-is-cold) |
 | Merge method | — | `merge_method: squash` (`merge`, `squash`, `rebase`) |
 | Display name | — | `user.name` (defaults to Git `user.name`) |
 
@@ -400,7 +414,7 @@ recorded model until resumed with `-a claude`.
 
 ```bash
 lf set --global codex.service_tier default     # default (standard) or priority (fast)
-lf --setting codex.service_tier=priority -a codex implement
+LF_SETTINGS='{codex: {service_tier: priority}}' lf -a codex implement
 ```
 
 Leaves `~/.codex/config.toml` untouched. With no preference set, Codex's own
@@ -497,7 +511,7 @@ keeps its own tool policy.
 
 ```bash
 lf implement                              # no prompts
-lf --setting yolo=false implement         # this conversation asks, as the vendor configures
+LF_SETTINGS='{yolo: false}' lf implement  # this conversation asks, as the vendor configures
 lf set yolo false                         # every conversation you attend in this repository asks
 lf --yolo implement                       # no prompts for one launch, over a configured `yolo: false`
 ```
@@ -559,13 +573,12 @@ What enters a launch:
   pending.
 - `--docs` / `context.docs` enter as complete UTF-8 bodies. `-c` appends the clipboard.
   Documents selected with `lf -b --docs PATH steer SESSION TEXT` enter that turn.
-- `--diff files` lists changed paths in a reference file. `--diff patch`
+- `context.diff_files: true` lists changed paths in a reference file. `context.diff: true`
   puts every changed path, its line counts (or a binary marker), and a Git
   command to read its patch in the first turn. For a rename, the command
   takes both paths. The whole patch follows when it fits under 15,000 tokens.
-  For larger changes, the agent chooses which files to read. `--diff both`
-  includes the reference file and the first-turn block.
-- On a branch with no commits beyond its base, `--diff patch` shows
+  For larger changes (and by default), agents read diffs and files on demand.
+- On a branch with no commits beyond its base, `context.diff: true` shows
   uncommitted changes and lists untracked files for the agent to read directly.
 - Each checkout keeps working notes in `.lf/scratch/`. Loopflow adds
   `/.lf/scratch/` to the clone's `info/exclude`, which covers every linked
@@ -582,9 +595,10 @@ What enters a launch:
 ## Skill and Flow discovery
 
 ```bash
-lf list skill                 # resolved source for every runnable skill
-lf flow list                  # repository and builtin Flows
+lf skill ls                   # resolved source for every runnable skill
+lf flow ls                    # repository and builtin Flows
 lf help qa                    # resolved source and instructions for qa
+lf help --docs                # list embedded documentation guides
 lf self sync-skills --yes     # export Loopflow skills and Flows to harness menus
 # synced skills (3 written, 0 pruned, 0 skipped)
 agy -p "/skills" | cut -f1    # implement, kickoff, code, … beside Antigravity's own
@@ -673,7 +687,7 @@ lf set machine.tasks '<machine-id>'   # default Machine for new Tasks
 Work launched from your laptop onto a remote Machine carries your laptop's
 personal preferences; work started directly on the remote uses the remote's
 saved preferences. Credentials never forward automatically; opt in per
-variable or home file with `forward.env` and `forward.files`
+variable or home file with `forward.env` and `forward.files`; `forward.agent` lists the Machines `lf --machine` reaches with this Machine's SSH agent forwarded
 ([Per-run secrets](subscriptions.md#per-run-secrets)). Sign a Machine in with
 `lf machine login <provider> <machine>`.
 

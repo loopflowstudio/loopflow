@@ -16,6 +16,17 @@ struct ChatDraft: Equatable, Sendable {
         return sections.joined(separator: "\n\n")
     }
 
+    mutating func prepend(_ earlier: ChatDraft) {
+        text = Self.join(earlier.text, text)
+        attachments.insert(contentsOf: earlier.attachments, at: 0)
+    }
+
+    static func join(_ earlier: String, _ later: String) -> String {
+        if earlier.isEmpty { return later }
+        if later.isEmpty { return earlier }
+        return earlier + "\n\n" + later
+    }
+
     mutating func attachPaste(_ text: String) -> Bool {
         guard text.utf8.count > 32_768 else { return false }
         attachments.append(.paste(text))
@@ -27,6 +38,7 @@ public enum ChatAttachment: Equatable, Sendable {
     case shell(command: String, output: String, exitCode: Int32, truncated: Bool)
     case quote(text: String, source: ChatItemKey)
     case paste(String)
+    case image(path: String, byteCount: Int)
 
     var wire: String {
         switch self {
@@ -40,6 +52,8 @@ public enum ChatAttachment: Equatable, Sendable {
             return normalized.components(separatedBy: "\n").map { "> " + $0 }.joined(separator: "\n")
         case .paste(let text):
             return Self.fenced(text)
+        case .image(let path, _):
+            return path
         }
     }
 

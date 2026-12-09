@@ -66,7 +66,7 @@ struct MobileSheetContainerView<Content: View>: View {
 private extension MobileSheetStack.Page {
     var title: String {
         switch self {
-        case .fileReference(let path), .file(let path), .diff(let path), .directory(let path):
+        case .fileReference(let path), .file(let path, _), .reviewPage(let path), .diff(let path), .directory(let path):
             (path as NSString).lastPathComponent
         case .headlessSessions: "Headless Sessions"
         case .headlessSession(let session): session.title

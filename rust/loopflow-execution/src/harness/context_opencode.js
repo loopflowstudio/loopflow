@@ -40,13 +40,20 @@ export default {
     // configuration says: the launch's model is set before its first turn,
     // typed or woken, and a model picked in the TUI after that holds.
     let model = spec.model;
+    let switching = Promise.resolve();
+    const setModel = (providerID, id) => {
+      const change = switching.then(() =>
+        session.switchModel({ sessionID: owner, model: { providerID, id } }));
+      switching = change.catch(() => {});
+      return change;
+    };
     const takeModel = async () => {
       if (!model) return;
       const at = model.indexOf("/");
       const ref = { providerID: model.slice(0, at), id: model.slice(at + 1) };
       model = undefined;
       try {
-        await session.switchModel({ sessionID: owner, model: ref });
+        await setModel(ref.providerID, ref.id);
       } catch (error) {
         log(`model ${ref.providerID}/${ref.id} not set: ${String(error?.message ?? error).split("\n")[0]}`);
       }
@@ -56,6 +63,11 @@ export default {
       await takeModel();
       await session.synthetic({ sessionID: owner, text });
     }, log) : null;
+    modelSocket(wake, async (thread, providerID, id) => {
+      if (thread !== owner) throw new Error(`this OpenCode runs ${owner}, not ${thread}`);
+      await takeModel();
+      await setModel(providerID, id);
+    }, log);
     // A launch that reports no turns opens no connection and reports no turn end.
     const server = spec.turns ? machineServer(delivery, log, wake) : undefined;
     // A reopened work session runs no turn until someone types: it names its
@@ -64,7 +76,7 @@ export default {
       server.boundary("tool", { session_id: owner, hook_event_name: "OpenCodeMessagesTransform",
         adapter_invocation_id: randomUUID() });
     }
-    // A work session's turn is recorded from its first request to its end, so
+    // An interactive Session records its first request and turn end, so
     // the server knows when it is idle.
     let turn = false;
     const lf = { env: { ...process.env, LF_HOME: spec.delivery.home }, cwd: spec.delivery.repo };
@@ -87,7 +99,7 @@ export default {
       const callback = { session_id: input.sessionID, hook_event_name: "OpenCodeMessagesTransform",
         adapter_invocation_id: randomUUID() };
       await server?.boundary(refresh ?? "tool", callback);
-      if (wake && !turn) {
+      if (server && spec.wake && !turn) {
         turn = true;
         await server.boundary("tool", { session_id: owner, hook_event_name: "UserPromptSubmit" },
           { skippable: true });
@@ -113,7 +125,7 @@ export default {
         // An unanswered turn end leaves planning pending until a later boundary.
         // A work session names its conversation, which records it as idle.
         turn = false;
-        await server.boundary("stop", wake ? { session_id: owner, hook_event_name: "Stop" } : {});
+        await server.boundary("stop", spec.wake ? { session_id: owner, hook_event_name: "Stop" } : {});
       }
     })().catch((error) => { if (!controller.signal.aborted) throw error; });
     return async () => { controller.abort(); await watching; };

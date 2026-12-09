@@ -65,7 +65,7 @@ def test_docs_security_page_states_resident_login_guarantees(page: Page, base_ur
     assert "Existing destination files are retained" in text
     assert "Only variables and home files named in personal" in text
     assert "SSH agent forwarding remains opt-in" in text
-    assert "--forward-agent" in text
+    assert "forward.agent" in text
 
 
 def test_docs_subscriptions_page_owns_native_auth_and_retry_policy(page: Page, base_url: str):
@@ -77,7 +77,8 @@ def test_docs_subscriptions_page_owns_native_auth_and_retry_policy(page: Page, b
     assert "Graph step, with or without a Task" in text
     assert "Other headless work" in text
     assert "Interactive, with or without a Task" in text
-    assert "Wait 5, 15, 30, then 60 minutes" in text
+    assert "Waits 1, then 5 minutes" in text
+    assert "Waits 5, 15, 30, then 60 minutes" in text
     assert "already has a named file keeps its own" in text
 
 

@@ -72,7 +72,7 @@ struct MobileRemoteTaskWorkspaceTests {
             // A clean quit leaves a saved Session for the phone to continue.
             // Mini's recovery pass starts a prepared Session on its own.
             let conversation = try world.mini.startTerminal(
-                [world.mini.binary, "session", "resume", "--task", task.id, "-a", "claude"], cwd: checkout)
+                [world.mini.binary, "session", "resume", "--work", task.id, "-a", "claude"], cwd: checkout)
             try await conversation.waitFor("provider on mini")
             conversation.send("quit\r")
             try await conversation.waitFor("mini received quit")

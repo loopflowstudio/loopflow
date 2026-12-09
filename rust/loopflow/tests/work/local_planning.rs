@@ -1195,7 +1195,7 @@ fn public_local_task_places_and_runs_without_a_planning_provider() {
     lf(
         repo.path(),
         home.path(),
-        &["--wave", "inbox", "set", "graph", "proof"],
+        &["--work", "inbox", "set", "graph", "proof"],
     );
     let catalog = lf(repo.path(), home.path(), &["graph", "list", "--json"]);
     let committed = catalog
@@ -1235,7 +1235,7 @@ fn public_local_task_places_and_runs_without_a_planning_provider() {
             .query_row(
                 "SELECT run_pid IS NULL AND EXISTS(
                     SELECT 1 FROM run_attempts WHERE task_id=?1 AND ended_at IS NOT NULL
-                 ) FROM standing_runs WHERE task_id=?1",
+                 ) FROM primary_runs WHERE task_id=?1",
                 [id],
                 |row| row.get(0),
             )
@@ -1261,7 +1261,7 @@ fn public_local_task_places_and_runs_without_a_planning_provider() {
     assert_eq!(status["execution"]["status"], "active");
     assert_eq!(status["execution"]["task_id"], id);
     assert!(status["plan_error"].is_null());
-    let landing = command(Path::new(worktree), home.path(), &["--task", id, "land"])
+    let landing = command(Path::new(worktree), home.path(), &["--work", id, "land"])
         .output()
         .unwrap();
     assert!(!landing.status.success());
@@ -1778,7 +1778,7 @@ fn task_creation_and_edits_save_offline_in_both_connection_modes() {
             .all(|task| task.worktree.is_none()));
         let (sessions, graphs): (i64, i64) = conn
             .query_row(
-                "SELECT (SELECT count(*) FROM agent_sessions),(SELECT count(*) FROM standing_runs)",
+                "SELECT (SELECT count(*) FROM agent_sessions),(SELECT count(*) FROM primary_runs)",
                 [],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
@@ -2069,7 +2069,7 @@ fn saved_wave_brief_survives_legacy_files_and_graphs_still_follow_definitions() 
         lf(
             repo.path(),
             home.path(),
-            &["--wave", "tools/parser", "set", "graph", "finish"],
+            &["--work", "tools/parser", "set", "graph", "finish"],
         );
         let parent_note = lf(
             repo.path(),
@@ -2295,11 +2295,12 @@ fn task_selectors_use_repository_scope_and_preserve_exact_identity_through_alias
             assert_eq!(status["task"]["identifier"], "DUP-1");
         }
     }
-    let ambiguous = command(home.path(), home.path(), &["--task", "dup-1", "--explain"])
+    let ambiguous = command(home.path(), home.path(), &["--work", "dup-1", "--explain"])
         .output()
         .unwrap();
-    assert!(ambiguous.status.success());
-    let error = String::from_utf8_lossy(&ambiguous.stdout);
+    assert!(!ambiguous.status.success());
+    assert!(ambiguous.stdout.is_empty());
+    let error = String::from_utf8_lossy(&ambiguous.stderr);
     for task in &tasks {
         assert!(error.contains(task["id"].as_str().unwrap()), "{error}");
     }
@@ -2567,11 +2568,9 @@ fn work_reads_distinguish_missing_registry_from_unreadable() {
         assert!(!db.exists());
     }
     repo.create_file(".lf/wave/legacy/config.yaml", "agent: codex\n");
-    let legacy = run(&["--wave", "legacy", "config", "scope", "--json"]);
-    assert_eq!(legacy["settings"]["agent"]["value"], "codex");
-    assert!(!db.exists());
     let read = |args: &[&str]| command(repo.path(), home.path(), args).output().unwrap();
-    let scoped = &["--work", "missing", "config", "scope", "--json"];
+    // A scoped read doesn't import legacy Wave files into the saved Work tree.
+    let scoped = &["--work", "legacy", "config", "scope", "--json"];
     let absent = read(scoped);
     assert!(!absent.status.success());
     assert!(String::from_utf8_lossy(&absent.stderr).contains("is not registered"));
@@ -3124,7 +3123,7 @@ fn graph_defaults_follow_task_wave_and_repository() {
     lf(
         repo.path(),
         home.path(),
-        &["--wave", "product", "set", "graph", "wave"],
+        &["--work", "product", "set", "graph", "wave"],
     );
     let task = lf(
         repo.path(),
@@ -3147,7 +3146,7 @@ fn graph_defaults_follow_task_wave_and_repository() {
     lf(
         repo.path(),
         home.path(),
-        &["--wave", "product", "set", "graph", "explicit"],
+        &["--work", "product", "set", "graph", "explicit"],
     );
     lf(
         repo.path(),

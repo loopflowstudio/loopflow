@@ -78,7 +78,7 @@ struct TaskConceptTests {
         #expect(changes.apply(to: [row], readAt: nil).first?.runControl.held == true)
     }
 
-    @Test func heldTaskKeepsItsConversationWarm() throws {
+    @Test func heldTaskKeepsItsWorkspaceInWorkingTasks() throws {
         let wire = try heldTaskWire()
         let row = try JSONDecoder().decode(RoadmapTask.self, from: JSONSerialization.data(withJSONObject: wire))
         let model = WorkModel(query: RegistryQuery { _, _ in throw RegistryQueryError("Passive rendering") }, repoPath: "/repo")
@@ -96,7 +96,7 @@ struct TaskConceptTests {
         let board = BacklogList(tasks: [row], truncated: false, wave: nil, waveNames: [:], state: BacklogState())
         #expect(board.all.isEmpty)
         #expect(model.startedTaskCount(.repository) == 1)
-        #expect(row.opensConversationAutomatically)
+        #expect(row.lifecycle.isWorking)
         let registry = SessionsWorkspaceRegistry(localMachineId: "local")
         model.bindWorkspaces(registry, repository: key.repository)
         registry.open(key, title: row.task.title, location: .init(machineId: "local", worktree: "/tmp/task"))
@@ -145,7 +145,7 @@ struct TaskConceptTests {
                     #expect(!task.awaitsStart)
                     #expect(!task.isCompleted)
                     #expect(TaskHistoryFilter().includes(task, now: .now))
-                    #expect(task.opensConversationAutomatically)
+                    #expect(task.lifecycle.isWorking)
                     #expect(task.isUnassigned == (phase.name == "unassigned_working"))
                     #expect(throws: (any Error).self) {
                         try TaskActionItems(model: model, task: task, wave: nil, work: nil).inspect().find(button: "Reopen Task")
@@ -154,7 +154,7 @@ struct TaskConceptTests {
                     #expect(label == (task.lifecycle == .done ? "Done, date unavailable" : "Abandoned"))
                     _ = try TaskActionItems(model: model, task: task, wave: nil, work: nil).inspect().find(button: "Reopen Task")
                     #expect(!task.awaitsStart)
-                    #expect(!task.opensConversationAutomatically)
+                    #expect(!task.lifecycle.isWorking)
                 } else if task.lifecycle == .unstarted {
                     #expect(task.awaitsStart)
                 }

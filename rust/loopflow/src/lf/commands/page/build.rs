@@ -22,7 +22,7 @@ use super::html::{
     enclosing_tag_name, escape_html, extract_title, line_at, unescape_html_attr,
     validate_repo_relative,
 };
-use super::{components, diff, is_page_source, operations};
+use super::{components, controls, diff, is_page_source, map, operations};
 
 static FORBIDDEN_TAG_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)<\s*(html|head|style|script)\b").expect("static tag regex"));
@@ -58,6 +58,9 @@ pub(super) fn build(cli: &Cli, source: &Path, base_override: Option<&str>) -> Re
     }
 
     check_forbidden_tags(&source_text)?;
+    let mut component_styles = BTreeMap::new();
+    let expanded = components::expand(&repo_root, &source_text, &mut component_styles)?;
+    let body = map::expand_and_check_panels(&expanded)?;
 
     let base = resolve_diff_base(&repo_root, base_override)?;
     let head = git_head_short(&repo_root);
@@ -66,8 +69,6 @@ pub(super) fn build(cli: &Cli, source: &Path, base_override: Option<&str>) -> Re
     // Run `data-lf`, `data-path`, and `<code>` SHA checks before diff/file
     // expansion so error line numbers stay close to the source and deleted-file
     // `<lf-diff>` blocks are not rejected as missing on disk.
-    let mut component_styles = BTreeMap::new();
-    let body = components::expand(&repo_root, &source_text, &mut component_styles)?;
     let body = operations::expand(&repo_root, &body)?;
     check_data_paths(&repo_root, &body)?;
     check_code_shas(&repo_root, &body)?;
@@ -77,19 +78,22 @@ pub(super) fn build(cli: &Cli, source: &Path, base_override: Option<&str>) -> Re
 
     let output_abs = cwd.join(&output_path);
     let rel_output = repo_relative_path(&output_abs, &repo_root, &output_path);
+    let path = rel_output.to_string_lossy().replace('\\', "/");
+    let controls = controls::extract(&body_html, &path);
     let stamp = PageStamp {
         work,
         directory: repo_root.to_string_lossy().into_owned(),
         base,
         head,
-        path: rel_output.to_string_lossy().replace('\\', "/"),
+        path,
         build_id: short_sha256(&body_html),
+        controls,
         protocol: ProtocolStamp {
             revision: crate::server::wire::REVISION,
             min_revision: crate::server::wire::MIN_REVISION,
         },
     };
-    let stamp_json = serde_json::to_string(&stamp)?.replace("</", "<\\/");
+    let stamp_json = serde_json::to_string(&stamp)?.replace('<', "\\u003c");
 
     let title = extract_title(&body_html).unwrap_or_else(|| {
         output_path
@@ -140,6 +144,7 @@ struct PageStamp {
     head: String,
     path: String,
     build_id: String,
+    controls: Vec<controls::Control>,
     protocol: ProtocolStamp,
 }
 
@@ -229,7 +234,7 @@ fn resolve_work_stamp(cli: &Cli, repo_root: &Path) -> WorkStamp {
     if let Ok(explained) = crate::lf::commands::context::explain_in(
         repo_root,
         cli.wave.as_deref(),
-        cli.task.as_deref(),
+        cli.task.as_deref().or(cli.work.as_deref()),
         None,
     ) {
         if let ContextFact::Bound { value, .. } = explained.task {

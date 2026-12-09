@@ -193,8 +193,8 @@ fn item(turns: &mut Turns, row: &Value) {
         Some("custom_tool_call") => {
             let input = item["input"].as_str().unwrap_or_default();
             let name = item["name"].as_str();
-            // Code mode routes every call through `exec`; a script that applies a
-            // patch changes files, so Zen must not hide it.
+            // Code mode routes every call through `exec`. A script that applies a
+            // patch changes files and stays visible in Essential activity.
             let effect = if name == Some("exec") && input.contains("tools.apply_patch") {
                 TranscriptToolEffect::Edits
             } else {
@@ -210,11 +210,13 @@ fn item(turns: &mut Turns, row: &Value) {
         }
         Some("function_call_output" | "custom_tool_call_output") => {
             let output = text_of(&item["output"]);
+            let exit_code = command_exit(&output);
             turns.resolve(
                 Some(item["call_id"].as_str().unwrap_or_default()),
-                exited_nonzero(&output),
+                exit_code.is_some_and(|code| code != 0),
                 output,
                 ToolTiming::Rows,
+                exit_code,
             );
         }
         _ => {}
@@ -231,20 +233,27 @@ fn injected(text: &str) -> bool {
         || trimmed.contains("<lf:")
 }
 
-/// Whether a Codex tool output reports a nonzero exit, in any of the shapes
-/// Codex has written: `"exit_code":N`, `Exit code: N`, `exited with code N`.
-fn exited_nonzero(output: &str) -> bool {
-    ["\"exit_code\":", "Exit code: ", "exited with code "]
-        .iter()
-        .any(|marker| {
-            output.match_indices(marker).any(|(at, _)| {
-                let rest = output[at + marker.len()..].trim_start();
-                let digits = rest
-                    .char_indices()
-                    .take_while(|(index, c)| c.is_ascii_digit() || (*index == 0 && *c == '-'))
-                    .map(|(_, c)| c)
-                    .collect::<String>();
-                digits.parse::<i64>().is_ok_and(|code| code != 0)
-            })
-        })
+/// Only the runner envelope supplies exit evidence. Stdout can contain
+/// arbitrary exit-like strings, including the output of a nested command.
+fn command_exit(output: &str) -> Option<i64> {
+    if output.starts_with('{') {
+        let result: Value = serde_json::from_str(output).ok()?;
+        return result["metadata"]["exit_code"].as_i64();
+    }
+    let mut lines = output.lines();
+    let header = lines.next()?;
+    if let Some(code) = header.strip_prefix("Exit code: ") {
+        return lines
+            .next()?
+            .starts_with("Output:")
+            .then(|| code.parse().ok())
+            .flatten();
+    }
+    header.strip_prefix("Chunk ID: ")?;
+    lines.next()?.strip_prefix("Wall time: ")?;
+    lines
+        .next()?
+        .strip_prefix("Process exited with code ")?
+        .parse()
+        .ok()
 }

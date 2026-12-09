@@ -286,6 +286,15 @@
       "keys": []
     },
     {
+      "name": "use-selection-for-find",
+      "title": "Use Selection for Find",
+      "scope": "window",
+      "arguments": [],
+      "keys": [
+        "⌘E"
+      ]
+    },
+    {
       "name": "run",
       "title": "New Terminal",
       "scope": "pane",
@@ -517,8 +526,8 @@
       ]
     },
     {
-      "name": "chat-density",
-      "title": "Cycle transcript detail",
+      "name": "chat-activity",
+      "title": "Cycle activity",
       "scope": "pane",
       "arguments": [],
       "keys": [

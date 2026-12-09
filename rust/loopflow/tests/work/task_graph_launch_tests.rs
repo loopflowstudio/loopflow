@@ -28,12 +28,12 @@ fn command(repo: &Path, home: &Path, args: &[&str]) -> Command {
     command
 }
 
-/// The three ways to name a Task for a Graph: the Task entry, `--task`, and its
+/// The three ways to name a Task for a Graph: the Task entry, `--work`, and its
 /// worktree. All block in the foreground; only the Task entry requires
 /// admission to start Task work.
 const LAUNCHES: [&[&str]; 3] = [
     &["-b", "task", "run", "INF-123", "proof"],
-    &["-b", "--task", "INF-123", "graph", "proof"],
+    &["-b", "--work", "INF-123", "graph", "proof"],
     &["-b", "graph", "proof"],
 ];
 
@@ -258,7 +258,7 @@ fn task_run_checks_admission_while_standalone_graphs_run_with_task_context() {
         );
         // The worker's entry points are gone; nothing restarts a Graph.
         for removed in [
-            vec!["--task", "INF-123", "graph", "start", "proof"],
+            vec!["--work", "INF-123", "graph", "start", "proof"],
             vec!["task", "__worker", registered.task.id.as_str()],
         ] {
             assert!(
@@ -284,7 +284,7 @@ fn failed_placement_is_observed_without_starting_a_task() {
         .adopt(&mut command(
             task.repo.path(),
             task.home.path(),
-            &["--task", "missing-task", "graph", "proof"],
+            &["--work", "missing-task", "graph", "proof"],
         ))
         .output()
         .unwrap();
@@ -340,10 +340,10 @@ fn holding_task() -> GraphTask {
 
 #[test]
 fn running_graphs_belong_to_the_target_checkout_and_retain_their_caller() {
-    for launch in ["task", "direct", "checkout", "alias", "wt"] {
+    for launch in ["task", "direct", "checkout", "alias", "ws"] {
         let task = holding_task();
         // A real sibling checkout, managed through the public placement command.
-        task.ok(&["wt", "create", "caller"]);
+        task.ok(&["ws", "create", "caller"]);
         // Worktree discovery is read-only and does not select an ambient Home.
         let caller = {
             loopflow_execution::git::worktrees::list_porcelain(task.repo.path())
@@ -373,7 +373,7 @@ fn running_graphs_belong_to_the_target_checkout_and_retain_their_caller() {
         let read = command(
             &caller,
             task.home.path(),
-            &["--task", "INF-123", "desktop", "task", "INF-123", "--json"],
+            &["desktop", "task", "INF-123", "--json"],
         )
         .output()
         .unwrap();
@@ -389,8 +389,8 @@ fn running_graphs_belong_to_the_target_checkout_and_retain_their_caller() {
         let trace = loopflow_model::id::TraceId::new();
         let (cwd, args): (&Path, &[&str]) = match launch {
             "task" => (&caller, &["-b", "task", "run", "INF-123", "proof"]),
-            "direct" => (&caller, &["-b", "--task", "INF-123", "graph", "proof"]),
-            "wt" => (&caller, &["-b", "--wt", "launch-proof", "graph", "proof"]),
+            "direct" => (&caller, &["-b", "--work", "INF-123", "graph", "proof"]),
+            "ws" => (&caller, &["-b", "--ws", "launch-proof", "graph", "proof"]),
             "alias" => (&alias, &["-b", "graph", "proof"]),
             _ => (task.repo.path(), &["-b", "graph", "proof"]),
         };
@@ -694,8 +694,6 @@ fn task_run_open_leaves_failed_launches_and_reads_alone() {
             vec!["task", "run", "INF-123", "--open", "--from", "missing-step"],
             false,
         ),
-        // Task runs have no assembled prompt for --context to print.
-        (vec!["task", "run", "INF-123", "--open", "--context"], false),
         (vec!["task", "run", "INF-123", "--open", "--explain"], true),
         // A quote without --pool or --rent is refused before launch.
         (vec!["task", "run", "INF-123", "--open", "--quote"], false),
@@ -736,13 +734,13 @@ fn task_run_open_opens_the_selected_waiting_task() {
     let task = GraphTask::new();
     let lf = task.open_fixture();
     let opened = task.home.path().join("opened");
-    // Omitted and root Task selectors retain the same primary, including --repo.
+    // Omitted and root Task selectors retain the same primary, including an explicit --cwd.
     for args in [
         vec!["task", "run", "--from", "review", "--open"],
         vec!["task", "run", "--from", "review", "--open", "--json"],
         vec!["task", "run", "--from", "review", "--open", "--", "INF-123"],
         vec![
-            "--repo",
+            "--cwd",
             task.repo.path().to_str().unwrap(),
             "task",
             "run",
@@ -751,7 +749,7 @@ fn task_run_open_opens_the_selected_waiting_task() {
             "--open",
         ],
         vec![
-            "--task", "INF-123", "task", "run", "--from", "review", "--open",
+            "--work", "INF-123", "task", "run", "--from", "review", "--open",
         ],
     ] {
         let previous = task.graph()["position"]["arrival"].clone();
@@ -842,8 +840,8 @@ fn task_run_returns_while_its_graph_keeps_running() {
     let detail = task.run(&["run", "status", run_id, "--json"]);
     assert!(detail.status.success(), "{detail:?}");
     let detail: serde_json::Value = serde_json::from_slice(&detail.stdout).unwrap();
-    assert_eq!(detail["position"]["id"], run_id);
-    assert_eq!(detail["position"]["state"], "running");
+    assert_eq!(detail["status"]["id"], run_id);
+    assert_eq!(detail["status"]["state"], "running");
     let graph = printed
         .lines()
         .find_map(|line| line.trim_start().strip_prefix("log:    "))
@@ -1004,11 +1002,29 @@ fn a_task_run_takes_its_waves_agent_without_flags() {
             String::from_utf8_lossy(&output.stderr)
         );
     }
-    wait_for("the Task conversation and Graph launches", || {
-        fs::read_to_string(home.path().join("launches.jsonl"))
-            .is_ok_and(|launches| launches.lines().count() == 2)
+    wait_for("the Graph to park at its review", || {
+        registered
+            .store
+            .sqlite
+            .task_graph_row(&registered.task.id)
+            .unwrap()
+            .is_some_and(|row| row.breakpoint.is_some())
     });
-    let launches = fs::read_to_string(home.path().join("launches.jsonl")).unwrap();
+    let log = home.path().join("launches.jsonl");
+    assert_eq!(fs::read_to_string(&log).unwrap().lines().count(), 1);
+
+    // Opening the Task starts its conversation with the same Wave settings.
+    let output = command(repo.path(), home.path(), &["resume", "--task", "INF-123"])
+        .env("CLAUDE_CONFIG_DIR", home.path().join(".claude"))
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let launches = fs::read_to_string(log).unwrap();
     let launches: Vec<serde_json::Value> = launches
         .lines()
         .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
@@ -1016,7 +1032,7 @@ fn a_task_run_takes_its_waves_agent_without_flags() {
     assert_eq!(
         launches.len(),
         2,
-        "the Task conversation and Graph both launch"
+        "only the Graph worker and the explicitly opened conversation launch"
     );
     // Task workers and the managed conversation both report turn boundaries.
     for launch in launches {
@@ -1365,7 +1381,7 @@ os.execv({binary}, [{binary}, *sys.argv[1:]])
         loop {
             let (pid, graphs): (Option<u32>, bool) = db
                 .query_row(
-                    "SELECT (SELECT run_pid FROM standing_runs WHERE task_id=?1),
+                    "SELECT (SELECT run_pid FROM primary_runs WHERE task_id=?1),
                         EXISTS(SELECT 1 FROM run_attempts WHERE task_id=?1 AND ended_at IS NULL)",
                     [&task],
                     |row| Ok((row.get(0)?, row.get(1)?)),
@@ -1756,7 +1772,7 @@ fn lf_graph_in_the_worktree_does_not_move_the_task() {
     task.task_run_ok(&["task", "run", "INF-123", "gated"]);
     let before = task.graph();
     task.ok(&["-b", "graph", "land-proof"]);
-    task.ok(&["-b", "--task", "INF-123", "graph", "land-proof"]);
+    task.ok(&["-b", "--work", "INF-123", "graph", "land-proof"]);
     assert_eq!(support::recorded_graphs(task.home.path()).len(), 3);
     assert_eq!(task.graph(), before);
 }
@@ -1846,9 +1862,7 @@ fn a_run_that_ended_waiting_on_a_limit_starts_again_at_that_step_without_replayi
     )
     .output()
     .unwrap();
-    assert!(
-        String::from_utf8_lossy(&read.stdout).contains("ended while waiting for claude capacity")
-    );
+    assert!(String::from_utf8_lossy(&read.stdout).contains("ended while waiting to retry claude"));
 
     let again = task.task_run(&["task", "run", "INF-123"]);
     assert!(!again.success(), "{}", again.text);
@@ -2684,7 +2698,7 @@ fn auto_off_while_held_at_a_landing_cursor_waits_when_run() {
         before_off["sentence"],
         "Paused at land. `lf run` continues it."
     );
-    task.ok(&["--task", "INF-123", "task", "auto", "off"]);
+    task.ok(&["--work", "INF-123", "task", "auto", "off"]);
     let after_off = task.graph();
     assert_eq!(
         after_off["control"],
@@ -2792,6 +2806,7 @@ fn pause_leaves_a_previously_quit_primary_quit() {
         .unwrap()
         .unwrap()
     };
+    task.ok(&["resume", "INF-123", "--json"]);
     wait_for("primary provider quit", || {
         summary()
             .agent_end
@@ -2828,6 +2843,7 @@ fn pause_stops_the_worker_and_keeps_its_task_conversation_open() {
     support::register_sibling_task(&task.registered, "INF-124", "neighbor", &sibling);
     task.publish(false);
     task.ok(&["task", "claim", "INF-123"]);
+    task.ok(&["work", "open", "INF-123"]);
     let home = task.home.path();
     let pipe = home.join("build-input");
     assert!(Command::new("mkfifo")
@@ -2891,6 +2907,34 @@ if (home / 'hold-turn').exists():
     let scope = PrimaryScope::Task(id.clone());
     let primary = || sqlite.primary_session(&scope).unwrap().unwrap();
     let before = primary();
+    assert_eq!(
+        loopflow_execution::store::session_projection::session_summary(
+            sqlite,
+            &before.id,
+            loopflow_storage::rows::now_unix(),
+        )
+        .unwrap()
+        .unwrap()
+        .agent_process_id,
+        None,
+        "starting the Task Run leaves the primary conversation unopened"
+    );
+    let socket = loopflow_execution::machine::socket_path_at(home).unwrap();
+    loopflow_execution::machine::client::Connection::open_at(&socket)
+        .unwrap()
+        .request(
+            loopflow_execution::machine::wire::ServerOperation::SessionOpen {
+                session: before.id.clone(),
+                request: uuid::Uuid::new_v4().to_string(),
+                rows: 24,
+                cols: 80,
+                work: None,
+                machine: None,
+                settings: None,
+                placement: None,
+            },
+        )
+        .unwrap();
     wait_for("the primary provider", || {
         sqlite
             .agent_process_identity(before.id.as_str())
@@ -3521,7 +3565,7 @@ fn end_is_retained_while_the_tasks_pr_blocks_completion() {
     // Nothing runs while completion waits on the PR, so the Task reads idle.
     assert_eq!(task.state(), "idle");
     // Nothing turned auto on; a stop stands at `end` all the same.
-    let stop = task.run(&["--task", "INF-123", "task", "auto", "off"]);
+    let stop = task.run(&["--work", "INF-123", "task", "auto", "off"]);
     let stop = String::from_utf8_lossy(&stop.stdout);
     assert!(stop.contains("INF-123: auto off"), "{stop}");
     let error = refusal(task.run(&["task", "complete", "INF-123"]));
@@ -3964,6 +4008,24 @@ fn a_batch_task_run_runs_through_breakpoints_to_the_end() {
     assert_eq!(task.graph()["position"], at("end"));
     // One Graph process ran proof and the demo worker.
     assert_eq!(support::recorded_graphs(task.home.path()).len(), 1);
+    let has_conversation: bool = task
+        .registered
+        .store
+        .sqlite
+        .conn
+        .lock()
+        .unwrap()
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM agent_sessions
+                           WHERE task_id=?1 AND interactive=1 AND agent_process_id IS NOT NULL)",
+            [task.registered.task.id.as_str()],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(
+        !has_conversation,
+        "the batch Run opened its Task conversation"
+    );
     let turns = stand_ins(&task);
     assert_eq!(turns.len(), 1);
     assert!(turns[0].contains("lf:skill:demo"), "{}", turns[0]);
@@ -3977,7 +4039,7 @@ fn auto_on_runs_workers_through_their_breakpoints() {
     let task = stand_in_task();
     let output = task.run(&[
         "-b",
-        "--task",
+        "--work",
         "INF-123",
         "task",
         "auto",
@@ -4000,7 +4062,7 @@ fn auto_on_runs_workers_through_their_breakpoints() {
     assert!(turns[0].contains("lf:skill:demo"), "{}", turns[0]);
     // Reaching the end completed the Task; nothing remains to run.
     assert_eq!(task.state(), "done");
-    let error = refusal(task.run(&["-b", "--task", "INF-123", "task", "auto", "on"]));
+    let error = refusal(task.run(&["-b", "--work", "INF-123", "task", "auto", "on"]));
     assert!(error.contains("INF-123 is done"), "{error}");
 }
 
@@ -4009,7 +4071,7 @@ fn a_waited_auto_on_accepts_the_last_review_without_replaying_its_worker() {
     let task = stand_in_task();
     task.task_run_ok(&["task", "run", "INF-123"]);
     assert!(at_breakpoint(&task.graph()["position"], "review"));
-    let output = task.run(&["-b", "--task", "INF-123", "task", "auto", "on"]);
+    let output = task.run(&["-b", "--work", "INF-123", "task", "auto", "on"]);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{stderr}");
     assert_eq!(task.graph()["position"], at("end"));
@@ -4150,13 +4212,13 @@ fn auto_on_a_running_task_reports_its_run_and_starts_nothing() {
     .unwrap();
     wait_for("the stand-in", || !stand_ins(&task).is_empty());
     // Off first, so the `on` below is the run's.
-    task.run(&["--task", "INF-123", "task", "auto", "off"]);
+    task.run(&["--work", "INF-123", "task", "auto", "off"]);
     assert!(
         task.text_status().contains("auto: off by "),
         "{}",
         task.text_status()
     );
-    let shipped = task.run(&["--task", "INF-123", "task", "auto", "on"]);
+    let shipped = task.run(&["--work", "INF-123", "task", "auto", "on"]);
     let text = String::from_utf8_lossy(&shipped.stdout);
     assert!(
         shipped.status.success(),
@@ -4233,7 +4295,7 @@ fn merges_warning_follows_reachable_landing_steps() {
         );
         stand_ins(&task).len() > turns
     });
-    let live = task.run(&["--task", "INF-123", "task", "auto", "on"]);
+    let live = task.run(&["--work", "INF-123", "task", "auto", "on"]);
     let text = String::from_utf8_lossy(&live.stdout);
     assert!(
         live.status.success(),
@@ -4243,7 +4305,7 @@ fn merges_warning_follows_reachable_landing_steps() {
     assert!(text.contains("at demo running as Run"), "{text}");
     assert!(text.contains("merges:"), "{text}");
     // Turn auto off so the live run stops cleanly at `land`.
-    task.run(&["--task", "INF-123", "task", "auto", "off"]);
+    task.run(&["--work", "INF-123", "task", "auto", "off"]);
     fs::remove_file(task.home.path().join("hold")).unwrap();
     assert!(first.wait().unwrap().success());
     assert_eq!(task.graph()["position"], at("land"));
@@ -4256,7 +4318,7 @@ fn auto_off_kills_nothing_and_its_run_carries_on() {
     let mut first = command(
         task.repo.path(),
         task.home.path(),
-        &["-b", "--task", "INF-123", "task", "auto", "on"],
+        &["-b", "--work", "INF-123", "task", "auto", "on"],
     )
     .stdin(std::process::Stdio::null())
     .stdout(std::process::Stdio::null())
@@ -4271,14 +4333,14 @@ fn auto_off_kills_nothing_and_its_run_carries_on() {
         "{}",
         task.text_status()
     );
-    let stopped = task.run(&["--task", "INF-123", "task", "auto", "off"]);
+    let stopped = task.run(&["--work", "INF-123", "task", "auto", "off"]);
     let stopped = String::from_utf8_lossy(&stopped.stdout);
     assert!(stopped.contains("INF-123: auto off"), "{stopped}");
     // Auto is off; the step already standing in finishes.
     assert_eq!(task.state(), "moving");
     fs::remove_file(task.home.path().join("hold")).unwrap();
     assert!(first.wait().unwrap().success());
-    let again = task.run(&["--task", "INF-123", "task", "auto", "off"]);
+    let again = task.run(&["--work", "INF-123", "task", "auto", "off"]);
     let again = String::from_utf8_lossy(&again.stdout);
     assert!(again.contains("INF-123: auto off"), "{again}");
     assert!(
@@ -4298,7 +4360,7 @@ fn auto_off_sticks_through_a_headless_relaunch() {
         .create_file(".lf/graphs/landing.yaml", "- graph: proof\n- cmd: land\n");
     // A person turns auto off; it stands though auto was never on.
     task.task_run_ok(&["task", "run", "INF-123"]);
-    let stopped = task.run(&["--task", "INF-123", "task", "auto", "off"]);
+    let stopped = task.run(&["--work", "INF-123", "task", "auto", "off"]);
     assert!(stopped.status.success());
     // A run with nothing interactive ahead would merge; under the stop it
     // waits at the landing step instead.
@@ -4363,7 +4425,7 @@ fn a_run_that_fails_the_same_way_stops_and_keeps_auto_on() {
     let mark = last_graph(task.home.path());
     // `gate` refuses identically until the repository defines `late`.
     let output = task.run(&[
-        "-b", "--task", "INF-123", "task", "auto", "on", "--graph", "gate",
+        "-b", "--work", "INF-123", "task", "auto", "on", "--graph", "gate",
     ]);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success());
@@ -4378,7 +4440,7 @@ fn a_run_that_fails_the_same_way_stops_and_keeps_auto_on() {
     );
     assert_eq!(task.state(), "idle");
     assert_eq!(task.status()["auto"]["state"], "on");
-    let stopped = task.run(&["--task", "INF-123", "task", "auto", "off"]);
+    let stopped = task.run(&["--work", "INF-123", "task", "auto", "off"]);
     let stopped = String::from_utf8_lossy(&stopped.stdout);
     assert!(stopped.contains("INF-123: auto off"), "{stopped}");
 }
@@ -4390,7 +4452,7 @@ fn an_auto_run_completes_when_its_pr_merges_mid_run() {
     let first = command(
         task.repo.path(),
         task.home.path(),
-        &["-b", "--task", "INF-123", "task", "auto", "on"],
+        &["-b", "--work", "INF-123", "task", "auto", "on"],
     )
     .stdin(std::process::Stdio::null())
     .stdout(std::process::Stdio::piped())
@@ -4416,7 +4478,7 @@ fn an_auto_run_meets_a_hand_merged_pr_at_its_landing_step() {
     assert!(at_breakpoint(&task.graph()["position"], "review"));
     // Someone merged the PR by hand while the Task waited at review.
     task.publish(true);
-    let output = task.run(&["-b", "--task", "INF-123", "task", "auto", "on"]);
+    let output = task.run(&["-b", "--work", "INF-123", "task", "auto", "on"]);
     assert!(
         output.status.success(),
         "{}{}",
@@ -4438,7 +4500,7 @@ fn an_auto_run_whose_carrier_dies_still_reaches_its_end() {
     let mut first = command(
         task.repo.path(),
         task.home.path(),
-        &["-b", "--task", "INF-123", "task", "auto", "on"],
+        &["-b", "--work", "INF-123", "task", "auto", "on"],
     )
     .stdin(std::process::Stdio::null())
     .stdout(std::process::Stdio::null())
@@ -4461,9 +4523,9 @@ fn debug_run(task: &GraphTask) -> String {
     let db = rusqlite::Connection::open(task.home.path().join("loopflow.db")).unwrap();
     let mut out = String::new();
     for sql in [
-        "SELECT json_array(step,run_start,lf_process_id,run_pid,restarts,restarted_at) FROM standing_runs",
+        "SELECT json_array(step,run_start,lf_process_id,run_pid,restarts,restarted_at) FROM primary_runs",
         "SELECT json_array(lf_process_id,graph,started_at,ended_at,pid,exit_code) FROM run_attempts",
-        "SELECT json_array(task_id,auto) FROM standing_runs",
+        "SELECT json_array(task_id,auto) FROM primary_runs",
     ] {
         let mut query = db.prepare(sql).unwrap();
         for row in query.query_map([], |row| row.get::<_, String>(0)).unwrap() {
@@ -4500,7 +4562,7 @@ fn kill_a_carried_run(task: &GraphTask, args: &[&str], carrier: bool, before: im
     let db = rusqlite::Connection::open(task.home.path().join("loopflow.db")).unwrap();
     let pids: Vec<i32> = db
         .prepare(
-            "SELECT run_pid FROM standing_runs WHERE run_pid IS NOT NULL AND ?1
+            "SELECT run_pid FROM primary_runs WHERE run_pid IS NOT NULL AND ?1
              UNION ALL SELECT pid FROM run_attempts WHERE ended_at IS NULL AND pid IS NOT NULL
              UNION ALL SELECT pid FROM run_steps WHERE ended_at IS NULL AND pid IS NOT NULL",
         )
@@ -4603,7 +4665,7 @@ fn an_auto_run_unassigned_mid_run_waits_and_lets_its_running_step_finish() {
     let mut first = command(
         task.repo.path(),
         task.home.path(),
-        &["-b", "--task", "INF-123", "task", "auto", "on"],
+        &["-b", "--work", "INF-123", "task", "auto", "on"],
     )
     .stdin(std::process::Stdio::null())
     .stdout(std::process::Stdio::null())
@@ -4632,7 +4694,7 @@ fn auto_on_runs_new_work_on_a_reopened_task_despite_its_old_merged_pr() {
     task.ok(&["task", "reopen", "INF-123", "--reason", "new repair"]);
     assert_ne!(task.state(), "done");
     let output = task.run(&[
-        "-b", "--task", "INF-123", "task", "auto", "on", "--graph", "feature",
+        "-b", "--work", "INF-123", "task", "auto", "on", "--graph", "feature",
     ]);
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
@@ -4687,7 +4749,7 @@ fn an_auto_run_blocked_at_verification_waits_there_without_building_again() {
     let held = Some(i32::from(loopflow_execution::process::GraphHeld::EXIT));
     let first = task.run(&[
         "-b",
-        "--task",
+        "--work",
         "INF-123",
         "task",
         "auto",

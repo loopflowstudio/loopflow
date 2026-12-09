@@ -6,6 +6,30 @@ import Testing
 
 @Suite("RegistryQuery")
 struct RegistryQueryTests {
+    @Test func repositoryPathPreservesCheckoutWhitespace() async throws {
+        let path = "/src/checkout "
+        let cli = RegistryQuery { _, _ in path + "\n" }
+        let server = RegistryQuery(serve: { _ in
+            ReadOutput(RawJSON(try JSONEncoder().encode(path)))
+        }) { _, _ in throw RegistryQueryError("Unexpected CLI invocation") }
+
+        #expect(try await cli.repositoryPath(id: "repo") == path)
+        #expect(try await server.repositoryPath(id: "repo") == path)
+    }
+
+    @Test func sessionLiveTailSubscriptionCarriesAnExplicitMachinePin() throws {
+        let session = "session_00000000000000000000000000000001"
+        let task = "LOO-12"
+        let machine = "home_studio"
+        let query = RegistryQuery(subscribeRead: { read in
+            #expect(read == .sessionLiveTail(session: session, task: task, machine: machine))
+            return LineSubscription(lines: AsyncThrowingStream { $0.finish() }, checkpoint: { _ in },
+                                    cancel: {}, unreadable: { nil })
+        }) { _, _ in throw RegistryQueryError("Unexpected CLI invocation") }
+
+        _ = try query.subscribeSessionLiveTail(session: session, task: task, machine: machine)
+    }
+
     @Test func sessionTranscriptUsesTypedReadsAndSubscribesOnlyToTheTail() async throws {
         let id = "session_00000000000000000000000000000001"
         let task = "task_00000000000000000000000000000001"
@@ -13,6 +37,11 @@ struct RegistryQueryTests {
         let pageData = try JSONSerialization.data(withJSONObject: #require((fixture["pages"] as? [Any])?[1]))
         let chunkData = try JSONSerialization.data(withJSONObject: #require((fixture["chunks"] as? [Any])?.last))
         let tail = ServedRead.sessionTranscript(id: id, task: task, before: nil)
+        let pinned = ServedRead.sessionTranscript(id: id, task: task, before: nil, machine: "home_studio")
+        let wire = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(pinned))
+        #expect(wire == .object(["kind": .string("session.transcript"), "session": .string(id),
+                                 "work": .string(task), "before": .null, "machine": .string("home_studio")]))
+        #expect(pinned.argv == ["--machine", "home_studio", "--work", task, "session", "transcript", id, "--json"])
         let earlier = ServedRead.sessionTranscript(id: id, task: task, before: "v1:older")
         let more = ServedRead.sessionTranscriptChunk(id: id, task: task, more: "v1:next")
         #expect(tail.argv == ["--work", task, "session", "transcript", id, "--json"])
@@ -130,13 +159,24 @@ struct RegistryQueryTests {
 
     @Test("Settings inspection retains skill and authored occurrence selectors")
     func settingsInspection() throws {
-        let read = ServedRead.configSettings(directory: "/r", wave: nil, skill: nil, graph: "release", step: "write-code")
-        #expect(read.argv == ["config", "settings", "--json", "--graph", "release", "--step", "write-code"])
+        let read = ServedRead.configSettings(directory: "/r", wave: "product", skill: nil, graph: "release", step: "write-code")
+        #expect(read.argv == ["--work", "product", "config", "settings", "--json", "--graph", "release", "--step", "write-code"])
+        let scope = ServedRead.configScope(directory: "/r", wave: "product", target: .skill("review"))
+        #expect(scope.argv == ["--work", "product", "config", "scope", "--json", "--skill", "review"])
         let data = try JSONEncoder().encode(read)
         let value = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
         #expect(value["kind"] as? String == "config.settings")
-        #expect(value["graph"] as? String == "release")
+        #expect(value["wave"] as? String == "product")
+        #expect(value["flow"] as? String == "release")
         #expect(value["step"] as? String == "write-code")
+    }
+
+    @Test("Skill fallbacks use the explicit run verb and preserve literal input")
+    func skillRunFallback() {
+        let run = ServedWrite.skillRun(directory: "/r", name: "review", message: "--json", agent: "codex")
+        #expect(run.argv == ["--batch", "--agent", "codex", "skill", "run", "review", "--", "--json"])
+        let named = ServedWrite.skillRun(directory: "/r", name: "-review", message: nil, agent: nil)
+        #expect(named.argv == ["--batch", "skill", "run", "--", "-review"])
     }
 
     @Test("A Graph log subscribes to the Task alone; the server reads it wherever the Task runs")
@@ -190,11 +230,19 @@ struct RegistryQueryTests {
         #expect(ServedRead.waveList.cwd == nil)
         #expect(try object(ServedRead.taskFilesWatch(issue: "FIX-1"))
             == object(#"{"kind":"task.files.watch","issue":"FIX-1"}"#))
+        let pagePath = ".lf/scratch/explore.html"
+        let file = ServedRead.taskFile(issue: "FIX-1", path: pagePath, at: nil)
+        #expect(try object(file)
+            == object(#"{"kind":"task.file","issue":"FIX-1","path":".lf/scratch/explore.html","at":null,"max_bytes":null}"#))
+        let inlinePage = ServedRead.taskFile(issue: "FIX-1", path: pagePath, at: nil, maxBytes: 262_144)
+        #expect(try object(inlinePage)
+            == object(#"{"kind":"task.file","issue":"FIX-1","path":".lf/scratch/explore.html","at":null,"max_bytes":262144}"#))
+        #expect(inlinePage.argv == ["task", "file", "FIX-1", pagePath, "--json", "--max-bytes", "262144"])
         let receipt = ServedRead.creationGet(requestID: "reset", task: "LOO-1")
-        #expect(try object(receipt) == object(#"{"kind":"creation.get","request_id":"reset","task":"LOO-1"}"#))
+        #expect(try object(receipt) == object(#"{"kind":"creation.get","request_id":"reset","work":"LOO-1"}"#))
         #expect(receipt.argv == ["server", "receipt", "reset", "--task", "LOO-1", "--json"])
         #expect(try object(ServedRead.creationGet(requestID: "new", task: nil))
-            == object(#"{"kind":"creation.get","request_id":"new","task":null}"#))
+            == object(#"{"kind":"creation.get","request_id":"new","work":null}"#))
     }
 
     /// The JSON `write::tests::desktop_encodings_name_their_writes` decodes in Rust.
@@ -228,11 +276,11 @@ struct RegistryQueryTests {
         let primary = ServedWrite.sessionResume(directory: "/r", id: nil, task: nil, wave: nil, agent: nil)
         #expect(try object(primary) == object(
             #"{"kind":"session.resume","directory":"/r","id":null,"task":null,"wave":null,"agent":null}"#))
-        #expect(primary.argv == ["--repo", "/r", "session", "resume", "--prepare", "--json"])
+        #expect(primary.argv == ["session", "resume", "--repository", "--prepare", "--json"])
         let task = ServedWrite.sessionResume(directory: "/r", id: nil, task: "FIX-1", wave: nil, agent: nil)
         #expect(try object(task) == object(
             #"{"kind":"session.resume","directory":"/r","id":null,"task":"FIX-1","wave":null,"agent":null}"#))
-        #expect(task.argv == ["session", "resume", "--task", "FIX-1", "--prepare", "--json"])
+        #expect(task.argv == ["session", "resume", "--work", "FIX-1", "--prepare", "--json"])
         let restart = ServedWrite.sessionNew(directory: "/r", requestID: "fixture-thread", id: "session_1", task: "FIX-1", agent: "codex")
         #expect(try object(restart) == object(
             #"{"kind":"session.new","directory":"/r","request_id":"fixture-thread","id":"session_1","task":"FIX-1","agent":"codex"}"#))
@@ -653,7 +701,7 @@ struct RegistryQueryTests {
             case ["session", "list", "--json", "--page", "--limit", "100"]:
                 return #"{"entries":\#(sessionsJSON),"next":null}"#
             case ["session", "resume", session.id, "--prepare", "--json"],
-                 ["session", "resume", "--task", "INF-123", "--prepare", "--json"]:
+                 ["session", "resume", "--work", "INF-123", "--prepare", "--json"]:
                 return sessionJSON
             default:
                 throw RegistryQueryError("unexpected argv: \(args)")

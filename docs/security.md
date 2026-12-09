@@ -17,7 +17,7 @@ Put unattended or untrusted work behind an OS boundary you control:
 lf --machine build-vm implement
 ```
 
-`lf --machine` runs inside an existing remote environment (SSH host, container,
+`lf --machine <machine>` runs inside an existing remote environment (SSH host, container,
 or VM). That OS user, filesystem, network, and credential boundary determines
 what the agent can reach.
 
@@ -84,7 +84,7 @@ lf --machine mini -a codex implement
   path is set. If encrypted credentials remain and the key file is missing,
   Loopflow reads the item and saves the recovered key to the file.
 - **SSH agent forwarding:** SSH agent forwarding remains opt-in with
-  `lf --machine <machine> --forward-agent`.
+  `forward.agent`, which lists the saved Machines `lf --machine` reaches with this Machine's agent forwarded.
 
 ## Local client server
 
@@ -104,8 +104,10 @@ authority.
   The server blocks framing and form submissions and sends
   `Referrer-Policy: no-referrer` and `Cache-Control: no-store`. Open trusted
   content using `lf page open`. Scripts on a served page have its Machine
-  capability. Desktop keeps its file renderer offline and asks for approval in
-  a native sheet before a page's operation reaches the Machine server.
+  capability. Inline `lf page` cards in Chat render only the `#lf-page` stamp's
+  `controls` JSON as plain text without executing or interpreting HTML, while
+  full pages in Desktop and iPhone stay offline and ask for approval in a native
+  sheet before a page's `data-lf` operation reaches the Machine server.
 - **URL minting:** asking the server for a page URL (`page.url`) is permitted
   only over the local Unix socket and refused on Tailscale or loopback
   connections. Treat a printed loopback URL like a local session credential
@@ -126,6 +128,12 @@ authority.
   to GitHub, Linear, Asana, or MCP servers when invoked).
 - Local captures under `$LF_HOME/runs/` are owner-only (`0700` directories,
   `0600` files) and never uploaded to Linear, GitHub, or other Machines.
+- Turn-boundary checkout snapshots stay local under
+  `refs/lf/turns/<session_id>/<seq>` (never pushed), exclude `.lf/`, leave the
+  working tree and Git index untouched, and prune beyond 64 captures per Session
+  or 14 days. `loopflow://` file links (`?path=<repo-relative>&line=<n>`) are
+  validated in Rust (rejecting `..`, absolute paths, control characters, and
+  `line=0`) and resolved inside the target checkout on the owning Machine.
 - Recursive Markdown under `.lf/scratch/` enters descendant agent prompts
   automatically. Task moves, Session transfers, and rentals carry untracked notes
   directly. The personal `scratch.backup` setting lets `lf` branch pushes

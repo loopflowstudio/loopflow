@@ -1,6 +1,5 @@
 //! Inspect Wave memory size targets without restricting launch input.
 
-pub mod preview;
 pub use loopflow_execution::ops::session::{
     SessionResumeAction, SessionResumeExplanation, SessionResumeIntent,
 };
@@ -414,26 +413,36 @@ fn read_news(
     if unrecorded && matches!(boundary, NativeBoundary::Select { .. }) {
         store.with_provider_context(adapter, thread, boundary, || Ok(()))?;
     }
-    let opening = prompt
-        .then(|| std::env::var(loopflow_execution::steer::LAUNCH_STEERS_ENV).ok())
-        .flatten();
+    // The prompt hook or the extension's first in-turn read confirms the
+    // provider took its launch input. A SessionStart alone cannot do so.
+    let opening = (prompt
+        || matches!(
+            event,
+            "UserPromptSubmit" | "PiSteer" | "OpenCodeMessagesTransform"
+        ))
+    .then(|| std::env::var(loopflow_execution::steer::LAUNCH_STEERS_ENV).ok())
+    .flatten();
     let started =
         opening.is_none() && matches!(boundary, NativeBoundary::Select { source: "startup" });
+    let task_start = started
+        && matches!(
+            store.primary_scope(&adapter.session)?,
+            Some(loopflow_storage::session::PrimaryScope::Task(_))
+        );
     if let Err(error) = loopflow_execution::harness::task_updates::write(&store, &adapter.session)
-        .and_then(|()| match started {
+        .and_then(|()| match started && !task_start {
             true => store.baseline_task_updates(&adapter.session),
             false => Ok(()),
         })
     {
         tracing::warn!(session = adapter.session, %error, "Task updates unwritten at this boundary");
     }
-    // A start the server recorded on a conversation it can wake leaves the
-    // waiting steers to that wake, which runs them as a turn. A start that is
-    // already the opening prompt (`prompt == true`, e.g. Antigravity's
-    // PreInvocation), or one with no wake reach reads them here; the next boundary
-    // claims what the wake could not deliver.
+    // A Task opening with a fresh prompt can take its saved steers here.
+    // A resume without an opening prompt leaves them to the idle wake, or
+    // to the next boundary if the server cannot reach it.
     if !unrecorded
         && !prompt
+        && !task_start
         && matches!(boundary, NativeBoundary::Select { .. })
         && loopflow_execution::steer::is_idle_reachable(&store, adapter)?
     {
@@ -443,7 +452,10 @@ fn read_news(
         let ids: Vec<loopflow_model::id::SteerId> = serde_json::from_str(&ids)?;
         store.with_provider_context(adapter, thread, boundary, || {
             store.deliver_session_steers(&adapter.session, &ids)?;
-            store.record_woken(adapter)
+            if prompt {
+                store.record_woken(adapter)?;
+            }
+            Ok(())
         })?;
     }
     let steers =

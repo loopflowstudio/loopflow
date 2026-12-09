@@ -440,6 +440,12 @@ fn inventory_query(
             ) {sql} AND s.id IN work_sessions"
         );
     }
+    if let Some(work) = &filter.bound_work {
+        let id = bind(Value::Text(work.to_string()));
+        sql.push_str(&format!(
+            " AND (s.task_id={id} OR (s.task_id IS NULL AND s.wave_id={id}))"
+        ));
+    }
     if let Some(primary) = filter.primary {
         use crate::session::SessionPrimary;
         let scope = primary_scope_sql("s");
@@ -476,37 +482,35 @@ fn inventory_query(
 
 // Preserve the existing filters/order. Materialize only the selected metadata
 // before joining Graph/Work labels; no request or historical payload is selected.
-const SUMMARY_SELECT: &str = concat!(
-    "SELECT s.id,c.receipt_key AS artifact_key,s.title,s.title_source,
-    s.completed_at,s.interactive,s.task_id,s.wave_id,
-    ",
-    session_graph!(),
-    " AS graph_lf_process_id,s.cwd,s.skill,s.provider,s.model,",
-    session_step!("node"),
-    " AS node,",
-    session_step!("iterations"),
-    " AS iterations,s.current_capture
-    FROM agent_sessions s LEFT JOIN session_inputs c ON c.seq=s.current_capture"
-);
+const SUMMARY_SELECT: &str = "SELECT s.id,s.title,s.title_source,s.completed_at,s.interactive,
+    s.task_id,s.wave_id,s.cwd,s.skill,s.provider,s.model,s.current_capture,
+    s.primary_scope,s.agent_process_id,s.agent_ended_at,s.attachment_token,
+    s.attached_lf_process_id,s.attached_terminal_id,s.provider_thread,s.held_terminal_id,
+    s.agent_exit_code,s.starts_since_turn,s.last_started_at,s.start_failure,s.agent_pid,
+    s.routed_agent,s.fallback_reason,s.moved_to_machine_id
+    FROM agent_sessions s";
 
 fn summary_query(page: &str, by_id: bool, now_param: &str) -> String {
     let available = available_sql("a", now_param);
-    let order = if by_id { "s.id" } else { "s.title,s.id" };
+    let order = if by_id { "a.id" } else { "a.title,a.id" };
     // A Graph is the Graph process above the step that captured the current input.
     format!("WITH page AS MATERIALIZED ({page})
-        SELECT s.id,s.artifact_key,s.title,s.title_source,s.completed_at,s.interactive,s.task_id,s.wave_id,s.graph_lf_process_id,s.cwd,s.skill,s.provider,s.model,s.node,s.iterations,s.current_capture,g.lf_process_id,g.graph,g.started_at,g.ended_at,COALESCE(gs.started_at,g.started_at),
+        SELECT a.id,captured.receipt_key,a.title,a.title_source,a.completed_at,a.interactive,
+        a.task_id,a.wave_id,gs.graph_lf_process_id,a.cwd,a.skill,a.provider,a.model,
+        gs.node,gs.iterations,a.current_capture,g.lf_process_id,g.graph,g.started_at,g.ended_at,
+        COALESCE(gs.started_at,g.started_at),
         (gs.seq=(SELECT MAX(later.seq) FROM run_steps later WHERE later.graph_lf_process_id=gs.graph_lf_process_id)),
         w.slug,
         COALESCE(captured.independent=1,0),
         {scope},
         {available},
         COALESCE(({task_state}) IN ('done','abandoned'),0),
-        (SELECT act.program_status FROM session_activity act WHERE act.session_id=s.id AND act.agent_process_id IS a.agent_process_id),a.agent_process_id,CASE WHEN a.attached_lf_process_id IS NOT NULL THEN a.attached_terminal_id END,
-        (SELECT act.preview FROM session_activity act WHERE act.session_id=s.id AND act.agent_process_id IS a.agent_process_id
+        (SELECT act.program_status FROM session_activity act WHERE act.session_id=a.id AND act.agent_process_id IS a.agent_process_id),a.agent_process_id,CASE WHEN a.attached_lf_process_id IS NOT NULL THEN a.attached_terminal_id END,
+        (SELECT act.preview FROM session_activity act WHERE act.session_id=a.id AND act.agent_process_id IS a.agent_process_id
          AND json_extract(act.preview,'$.provider_thread')=a.provider_thread
          AND act.attachment_token=a.attachment_token AND a.attached_lf_process_id IS NOT NULL AND a.completed_at IS NULL),
         COALESCE((SELECT t.viewed IS NOT 1 FROM held_terminals t WHERE t.id=a.held_terminal_id AND t.ended_at IS NULL),0),
-        (SELECT pin.account_id FROM provider_session_accounts pin WHERE pin.provider=s.provider AND pin.provider_session_id=a.provider_thread),
+        (SELECT pin.account_id FROM provider_session_accounts pin WHERE pin.provider=a.provider AND pin.provider_session_id=a.provider_thread),
         COALESCE(captured.provider_thread IS NOT NULL,0),
         EXISTS(SELECT 1 FROM held_terminals t WHERE t.id=a.held_terminal_id AND t.ended_at IS NULL),
         g.pid,g.os_started_at,g.exit_code,g.error,a.agent_ended_at IS NOT NULL,
@@ -515,17 +519,19 @@ fn summary_query(page: &str, by_id: bool, now_param: &str) -> String {
         {here},
         a.agent_pid IS NULL AND a.agent_ended_at IS NULL
          AND EXISTS(SELECT 1 FROM held_terminals t WHERE t.id=a.held_terminal_id AND t.ended_at IS NULL),
-        ({WAITING_AT_BREAKPOINT}),g.continued_by,a.routed_agent,a.fallback_reason
-        FROM page s JOIN agent_sessions a ON a.id=s.id
-        LEFT JOIN session_inputs captured ON captured.seq=s.current_capture
+        ({WAITING_AT_BREAKPOINT}),g.continued_by,a.routed_agent,a.fallback_reason,
+        {attended}
+        FROM page a
+        LEFT JOIN session_inputs captured ON captured.seq=a.current_capture
         LEFT JOIN run_steps gs ON gs.lf_process_id=captured.lf_process_id
         LEFT JOIN run_attempts g ON g.lf_process_id=gs.graph_lf_process_id
-        LEFT JOIN wave_addresses w ON w.id=s.wave_id
-        LEFT JOIN tasks t ON t.id=s.task_id
+        LEFT JOIN wave_addresses w ON w.id=a.wave_id
+        LEFT JOIN tasks t ON t.id=a.task_id
         ORDER BY {order}",
         scope = primary_scope_sql("a"),
         task_state = super::durable::task_state_sql("t"),
-        here = super::session_recovery::task_conversation_here_sql("a", "t"))
+        here = super::session_recovery::task_checked_out_here_sql("t.id"),
+        attended = super::session_recovery::attended_task_conversation_sql("a", "t"))
 }
 
 fn read_summary(
@@ -636,6 +642,7 @@ fn read_summary(
             agent_process_id,
             task_terminal: row.get(26)?,
             task_checked_out_here: row.get(45)?,
+            attended_task_conversation: row.get(51)?,
             launching: row.get(46)?,
             captured: row.get(15)?,
             id: row.get(0)?,
@@ -807,7 +814,7 @@ pub(super) fn admit_task_primary_in(
             choose_task_primary_in(conn, task, session.id.as_str())?;
         }
     }
-    ensure_primary_session_in(conn, &scope, session.clone(), caller_process, None)
+    ensure_primary_session_in(conn, &scope, session.clone(), caller_process)
 }
 
 fn ensure_primary_session_in(
@@ -815,7 +822,6 @@ fn ensure_primary_session_in(
     scope: &PrimaryScope,
     session: LfSession,
     caller_process: Option<&loopflow_model::id::LfProcessId>,
-    person_start_at: Option<i64>,
 ) -> StoreResult<LfSession> {
     if let Some(current) = primary_session_in(conn, scope)? {
         return Ok(current);
@@ -836,12 +842,6 @@ fn ensure_primary_session_in(
         insert_session_in(conn, &mut session, caller_process, Some("wave"))?;
     } else {
         session = reserve_session_in(conn, session, caller_process)?;
-    }
-    if let Some(at) = person_start_at {
-        conn.execute(
-            "UPDATE agent_sessions SET last_started_at=?2 WHERE id=?1",
-            params![&session.id, at],
-        )?;
     }
     let marked = match scope {
         PrimaryScope::Named(_) => return Ok(session),
@@ -1294,11 +1294,8 @@ impl SqliteStore {
     /// Sessions that recorded `thread` as their provider's own conversation id.
     pub fn sessions_for_agent_session(&self, thread: &AgentSessionId) -> StoreResult<Vec<String>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        // An input's captured row names the conversation that resumes it.
         let mut query = conn.prepare_cached(
-            "SELECT id FROM agent_sessions WHERE provider_thread=?1
-             UNION SELECT session_id FROM session_inputs WHERE provider_thread=?1
-             ORDER BY 1",
+            "SELECT session_id FROM session_threads WHERE provider_thread=?1 ORDER BY session_id",
         )?;
         let ids = query
             .query_map([thread], |row| row.get(0))?
@@ -1324,17 +1321,11 @@ impl SqliteStore {
             };
         };
         let subtree = crate::work::ancestry::subtree("?1");
-        let mut query =
-            conn.prepare_cached(&format!("{subtree} SELECT id,depth,parent FROM subtree"))?;
-        let mut rows = query.query([root])?;
-        let mut members = HashSet::new();
-        let mut root_repository = None;
-        while let Some(row) = rows.next()? {
-            members.insert(row.get(0)?);
-            if row.get::<_, i64>(1)? == 0 && row.get::<_, Option<String>>(2)?.is_none() {
-                root_repository = Some(repo.to_owned());
-            }
-        }
+        let root_repository = root.to_repository_id().map(|_| repo.to_owned());
+        let mut query = conn.prepare_cached(&format!("{subtree} SELECT id FROM subtree"))?;
+        let members = query
+            .query_map([root], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
         Ok(WorkHistoryScope {
             members,
             root_repository,
@@ -1423,16 +1414,23 @@ impl SqliteStore {
                 UNION SELECT +ran.captured_event FROM agent_sessions exited INDEXED BY agent_sessions_agent_ended
                     CROSS JOIN history.turns ran ON ran.lf_process_id=exited.agent_launcher_lf_process_id
                     WHERE ?7 IS NULL AND ?3 IS NULL AND ?5>0 AND ?6 AND exited.agent_ended_at>=?5),
-            -- Turns no input started: one that started or ended in the window,
-            -- or whose launcher's agent ended in it, though it started earlier.
+            -- Turns no input started. The usage arm uses turns_usage instead
+            -- of walking every NULL start in turns_started.
             turns(id) AS (
                 SELECT id FROM history.turns
                     WHERE ?7 IS NULL AND ?3 IS NULL AND started_at>=?5 AND +captured_event IS NULL
                 UNION SELECT id FROM history.turns
                     WHERE ?7 IS NULL AND ?3 IS NULL AND ended_at>=?5 AND +captured_event IS NULL
+                UNION SELECT +id FROM history.turns
+                    WHERE ?7 IS NULL AND ?3 IS NULL AND usage_at>=?5
+                      AND captured_event IS NULL AND +started_at IS NULL
                 UNION SELECT +ran.id FROM agent_sessions exited INDEXED BY agent_sessions_agent_ended
                     CROSS JOIN history.turns ran ON ran.lf_process_id=exited.agent_launcher_lf_process_id
                     WHERE ?7 IS NULL AND ?3 IS NULL AND ?5>0 AND ?6 AND exited.agent_ended_at>=?5 AND ran.captured_event IS NULL
+                UNION SELECT +ran.id FROM agent_sessions exited INDEXED BY agent_sessions_agent_ended
+                    CROSS JOIN history.turns ran ON ran.session_id=exited.id
+                    WHERE ?7 IS NULL AND ?3 IS NULL AND ?5>0 AND ?6 AND exited.agent_ended_at>=?5
+                      AND ran.captured_event IS NULL AND ran.lf_process_id IS NULL AND ran.ended_at IS NULL
                 UNION SELECT id FROM history.turns
                     WHERE ?7 IS NULL AND task_id=?3 AND captured_event IS NULL),
             copies AS NOT MATERIALIZED ({}),
@@ -1550,7 +1548,10 @@ impl SqliteStore {
                         AND origin.captured_event=i.seq))
                 UNION ALL
                 SELECT NULL,NULL,t.session_id,NULL,COALESCE(t.started_at,t.usage_at,t.ended_at),t.task_id,t.wave_id,
-                    COALESCE(CASE WHEN t.lf_process_id IS NULL THEN NULL
+                    COALESCE(CASE WHEN t.lf_process_id IS NULL THEN
+                        COALESCE(t.ended_at,
+                            CASE WHEN ts.agent_started_at>COALESCE(t.started_at,t.usage_at)
+                                 THEN ts.agent_started_at ELSE ts.agent_ended_at END)
                         WHEN ts.agent_launcher_lf_process_id IS t.lf_process_id THEN ts.agent_ended_at
                         ELSE ts.agent_started_at END,t.ended_at),t.provider_thread,t.provider_turn,
                     MAX(COALESCE(t.started_at,0),COALESCE(t.usage_at,0),COALESCE(t.ended_at,0)),t.repository
@@ -1909,7 +1910,6 @@ impl SqliteStore {
         scope: &PrimaryScope,
         session: LfSession,
         caller_process: Option<&loopflow_model::id::LfProcessId>,
-        person_start_at: Option<i64>,
     ) -> StoreResult<LfSession> {
         // Nearly every call finds the primary it asks for; that takes no write lock.
         if let Some(current) = self.primary_session(scope)? {
@@ -1917,8 +1917,7 @@ impl SqliteStore {
         }
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let session =
-            ensure_primary_session_in(&tx, scope, session, caller_process, person_start_at)?;
+        let session = ensure_primary_session_in(&tx, scope, session, caller_process)?;
         tx.commit()?;
         Ok(session)
     }
@@ -2027,6 +2026,12 @@ impl SqliteStore {
         replace_input_in(&tx, &mut session, caller)?;
         let session = session_in(&tx, &session.id)?.ok_or(StoreError::NotFound)?;
         if let Some(id) = creation {
+            // An explicit new thread starts with no native selection, even
+            // when it uses the same provider. The old input keeps its link.
+            tx.execute(
+                "UPDATE agent_sessions SET provider_thread=NULL WHERE id=?1",
+                [&session.id],
+            )?;
             let changed = tx.execute("UPDATE creation_receipts SET milestone='admitted',updated_at=?3 WHERE request_id=?1 AND artifact_key=?2 AND milestone='stopping'",
                 params![id,session.artifact_key,crate::rows::now_unix()])?;
             if changed != 1 {

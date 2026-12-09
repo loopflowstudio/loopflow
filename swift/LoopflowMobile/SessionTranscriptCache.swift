@@ -12,44 +12,25 @@ struct PendingSessionSteer: Codable, Equatable, Sendable {
     var delivery: SteerDeliveryMode?
 }
 
-/// Display data may be purged. An unsent draft or an uncertain write may not.
 struct SessionTranscriptCache: Sendable {
     let machineID: String
-    let caches: URL
+    let tails: ChatTranscriptTailCache
     let support: URL
 
     init(machineID: String, caches: URL = .cachesDirectory, support: URL = .applicationSupportDirectory) {
         self.machineID = machineID
-        self.caches = caches
+        tails = ChatTranscriptTailCache(directory: caches.appending(path: "session-chat-\(Self.component(machineID))"))
         self.support = support
     }
 
-    struct Tail: Codable, Sendable {
-        let receivedAt: Date
-        let page: SessionTranscriptPage
-    }
-
+    /// Display tails may be purged. An unsent draft or an uncertain write may not.
     struct Draft: Codable, Equatable {
         var text = ""
         var pending: [PendingSessionSteer] = []
     }
 
-    private var tailDirectory: URL { caches.appending(path: "session-chat-\(Self.component(machineID))") }
     private var draftDirectory: URL {
         support.appending(path: "Loopflow/session-chat-\(Self.component(machineID))")
-    }
-
-    func loadTail(_ id: String) -> Tail? {
-        try? JSONDecoder().decode(Tail.self, from: Data(contentsOf: file(tailDirectory, id)))
-    }
-
-    func saveTail(_ bytes: Data, sessionID: String) throws {
-        try FileManager.default.createDirectory(at: tailDirectory, withIntermediateDirectories: true)
-        #if os(iOS)
-        try bytes.write(to: file(tailDirectory, sessionID), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-        #else
-        try bytes.write(to: file(tailDirectory, sessionID), options: .atomic)
-        #endif
     }
 
     func loadDraft(_ id: String) throws -> Draft {
@@ -80,11 +61,11 @@ struct SessionTranscriptCache: Sendable {
 
     func forget() throws {
         var failure: (any Error)?
-        for directory in [draftDirectory, tailDirectory] {
-            do { try FileManager.default.removeItem(at: directory) }
-            catch let error as CocoaError where error.code == .fileNoSuchFile {}
-            catch { failure = failure ?? error }
-        }
+        do { try FileManager.default.removeItem(at: draftDirectory) }
+        catch let error as CocoaError where error.code == .fileNoSuchFile {}
+        catch { failure = error }
+        do { try tails.forget() }
+        catch { failure = failure ?? error }
         if let failure { throw failure }
     }
 

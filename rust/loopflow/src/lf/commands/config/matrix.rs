@@ -20,9 +20,6 @@ mod terminal;
 
 #[derive(Debug, clap::Args)]
 pub struct MatrixOptions {
-    /// Print routes and usage as JSON
-    #[arg(long)]
-    json: bool,
     /// Inspect My Work across repositories and Machines
     #[arg(long)]
     global: bool,
@@ -232,13 +229,13 @@ impl Matrix {
 
     fn summary(&self) -> String {
         format!(
-            "Scope: {}   Window: {}\nTotal: {}   Avg/task: {}   Priced tasks: {}/{}",
+            "Scope: {}   Window: {}\nTotal: {}   Avg/Work: {}   Priced Work: {}/{}",
             safe(&self.scope),
             self.window,
             money(self.usage.total_cost_usd),
-            money(self.usage.average_task_cost_usd),
-            self.usage.priced_task_count,
-            self.usage.task_count,
+            money(self.usage.average_work_cost_usd),
+            self.usage.priced_work_count,
+            self.usage.work_count,
         )
     }
 
@@ -264,20 +261,20 @@ impl Matrix {
             .collect()
     }
 
-    fn top_tasks(&self) -> Vec<String> {
-        if self.usage.top_tasks.is_empty() {
-            return vec!["No priced Tasks in this window.".into()];
+    fn top_works(&self) -> Vec<String> {
+        if self.usage.top_works.is_empty() {
+            return vec!["No priced Work in this window.".into()];
         }
         self.usage
-            .top_tasks
+            .top_works
             .iter()
             .enumerate()
-            .map(|(index, task)| {
+            .map(|(index, work)| {
                 format!(
                     "{:>2}. {}  {}",
                     index + 1,
-                    task.work_id,
-                    money(task.cost_usd)
+                    work.work_id,
+                    money(work.usage.cost_usd)
                 )
             })
             .collect()
@@ -295,8 +292,8 @@ impl Matrix {
             rows.iter()
                 .map(|row| columns(row.each_ref().map(String::as_str), &widths)),
         );
-        lines.extend([String::new(), "Top tasks by spend".into()]);
-        lines.extend(self.top_tasks());
+        lines.extend([String::new(), "Top Work by spend".into()]);
+        lines.extend(self.top_works());
         lines.push(String::new());
         lines.join("\n")
     }
@@ -362,8 +359,13 @@ impl Row<'_> {
                 .and_then(|r| r.source.as_deref())
                 .map_or_else(missing, safe),
             count(self.usage.map(|u| u.turns)),
-            count(self.usage.map(|u| u.tokens)),
-            money(self.usage.and_then(|u| u.cost_usd)),
+            count(self.usage.and_then(|u| {
+                [u.usage.input_tokens, u.usage.output_tokens]
+                    .into_iter()
+                    .flatten()
+                    .reduce(u64::saturating_add)
+            })),
+            money(self.usage.and_then(|u| u.usage.cost_usd)),
             self.usage
                 .and_then(|u| u.cost_share)
                 .map_or_else(missing, |share| format!("{:.1}%", share * 100.0)),
@@ -401,8 +403,13 @@ fn columns(cells: [&str; 8], widths: &[usize; 8]) -> String {
         .join(" ")
 }
 
-pub fn matrix(directory: &Path, work: Option<&str>, options: &MatrixOptions) -> Result<()> {
-    let interactive = !options.json && terminal::available();
+pub fn matrix(
+    directory: &Path,
+    work: Option<&str>,
+    options: &MatrixOptions,
+    json: bool,
+) -> Result<()> {
+    let interactive = !json && terminal::available();
     if !interactive {
         journal::mark_effect_free_read();
     }
@@ -429,7 +436,7 @@ pub fn matrix(directory: &Path, work: Option<&str>, options: &MatrixOptions) -> 
         interactive_matrix(repo, scope, options.window, report)
     } else {
         let mut out = io::stdout().lock();
-        if options.json {
+        if json {
             serde_json::to_writer_pretty(&mut out, &report)?;
             writeln!(out)?;
         } else {
@@ -485,7 +492,7 @@ fn interactive_matrix(
                     rows.len()
                 ));
                 lines.push(
-                "↑↓ move  Enter edit  u clear  x explain  s scope  w window  t top tasks  q quit"
+                "↑↓ move  Enter edit  u clear  x explain  s scope  w window  t top Work  q quit"
                     .into(),
             );
                 lines.push(safe(&message));
@@ -497,7 +504,7 @@ fn interactive_matrix(
                     Key::Down | Key::Byte(b'j') => {
                         selected = (selected + 1).min(rows.len().saturating_sub(1))
                     }
-                    Key::Byte(b't') => tty.detail("Top tasks by spend", report.top_tasks())?,
+                    Key::Byte(b't') => tty.detail("Top Work by spend", report.top_works())?,
                     Key::Byte(b'w') => {
                         let next = window.next();
                         let (from, before) = next.days(OffsetDateTime::now_utc().date());

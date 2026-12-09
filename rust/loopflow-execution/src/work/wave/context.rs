@@ -1,6 +1,6 @@
 //! Durable Wave resolution and authored context.
 //!
-//! Resolution: explicit `--wave` (the caller passes it) > `LF_WAVE_ID` from a
+//! Resolution: an explicit Work selector > `LF_WAVE_ID` from a
 //! managed Work process. Wave names resolve only inside the canonical
 //! repository; the UUID remains durable identity across locator changes.
 //!
@@ -48,7 +48,7 @@ pub fn resolve_ambient_wave_name() -> Option<String> {
 /// - no managed identity (`NoContext`) → `wave: None`, `failure: None`
 ///   (worktree inference stays a legitimate fallback for this case alone)
 /// - stale UUID / registry read failure → `wave: None`, `failure: Some(...)`
-///   naming the stale source and the safe explicit recovery (`--wave <name>`)
+///   naming the stale source and the safe explicit recovery (`--work <name>`)
 ///
 /// Attribution is non-fatal: a stale identity is never silently re-attributed to
 /// a wave inferred from the worktree. The command journal records `None` and the failure so
@@ -81,16 +81,16 @@ pub fn process_attribution(repo: Option<&Path>) -> ProcessAttribution {
 
 /// The text recorded for a supplied identity that failed validation. The
 /// `StaleIdentity` and `UnknownExplicit` `Display` already name the source and
-/// the `--wave <name>` recovery; `Registry` does not, so the recovery hint is
+/// the `--work <name>` recovery; `Registry` does not, so the recovery hint is
 /// appended.
 fn attribution_failure_text(error: &WaveResolveError) -> String {
     match error {
-        WaveResolveError::Registry(_) => format!("{error}; pass --wave <name> to recover"),
+        WaveResolveError::Registry(_) => format!("{error}; pass --work <name> to recover"),
         _ => error.to_string(),
     }
 }
 
-/// Resolve a top-level `--wave` to the durable Wave row used by prompt,
+/// Resolve an explicit Work selector to the durable Wave row used by prompt,
 /// journal, and child-process attribution. Surfaces the same
 /// [`WaveResolveError`] classification as the shared resolver: an empty name is
 /// [`WaveResolveError::EmptyExplicit`], an unknown name is
@@ -102,27 +102,27 @@ pub fn resolve_explicit_wave(name: &str) -> anyhow::Result<Wave> {
 
 /// Why an ambient Wave could not be resolved. The cases a caller must be able
 /// to tell apart: no context to resolve from, a context that named a Wave this
-/// machine's registry has never seen (stale), an explicit `--wave` that was
-/// empty, and an explicit `--wave` naming a Wave the registry has no row for.
+/// machine's registry has never seen (stale), an explicit `--work` that was
+/// empty, and an explicit `--work` naming a Wave the registry has no row for.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum WaveResolveError {
-    /// No `--wave` and no `LF_WAVE_ID`: nothing to resolve from.
-    #[error("no wave in context; pass --wave <name>")]
+    /// No `--work` and no `LF_WAVE_ID`: nothing to resolve from.
+    #[error("no wave in context; pass --work <name>")]
     NoContext,
     /// `LF_WAVE_ID` names a Wave (id or name) this machine's registry has no
     /// row for. The env outlived the registry it points into.
     #[error(
         "ambient wave '{0}' (LF_WAVE_ID) is not in this machine's registry; \
-         the context is stale — pass --wave <name>"
+         the context is stale — pass --work <name>"
     )]
     StaleIdentity(String),
-    /// `--wave` was given but empty/whitespace after normalization.
-    #[error("--wave requires a non-empty wave name")]
+    /// `--work` was given but empty/whitespace after normalization.
+    #[error("a Wave selector must not be empty")]
     EmptyExplicit,
-    /// `--wave` named a wave this machine's registry has no row for.
+    /// `--work` named a wave this machine's registry has no row for.
     #[error(
         "wave '{0}' is not registered on this machine; \
-         run `lf work ls --named` to list named Work, or pass --wave <known-name>"
+         run `lf work ls --named` to list named Work, or pass --work <known-name>"
     )]
     UnknownExplicit(String),
     /// More than one named Work matches the address.
@@ -376,7 +376,7 @@ pub async fn resolve_in(
     directory: &Path,
     requested: Option<&str>,
 ) -> anyhow::Result<Wave> {
-    // One shared rule for `--wave` and ambient `LF_WAVE_ID`: durable UUID or
+    // One shared rule for `--work` and ambient `LF_WAVE_ID`: durable UUID or
     // repository-scoped registered name. Status consumes the resolved row
     // directly, so no second lookup can cross repositories.
     let repo = crate::repo::discover_repo_root(directory)?;
@@ -441,9 +441,9 @@ mod tests {
         std::env::set_var(WAVE_ID_ENV, "ghost");
         let unregistered = process_attribution(Some(&repo));
         assert_eq!(unregistered.wave, None);
-        assert!(unregistered
-            .failure
-            .is_some_and(|failure| failure.contains("context is stale")));
+        assert!(unregistered.failure.is_some_and(
+            |failure| failure.contains("context is stale") && failure.contains("--work <name>")
+        ));
 
         match previous {
             Some(value) => std::env::set_var(WAVE_ID_ENV, value),

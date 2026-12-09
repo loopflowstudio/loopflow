@@ -120,6 +120,8 @@ pub struct TaskProcessOptions {
     pub from_last_fetch: bool,
     /// `lf task auto on`: the run turns auto on and takes the default at breakpoints.
     pub auto_on: bool,
+    /// A new branch starts at this commit rather than at the base's tip.
+    pub start_at: Option<String>,
 }
 
 impl TaskProcessOptions {
@@ -160,6 +162,7 @@ pub struct TaskCheckoutOptions {
     pub directive: Option<String>,
     pub design: Option<PathBuf>,
     pub recover_from: Option<String>,
+    pub start_at: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -725,7 +728,7 @@ pub(crate) async fn task_work_status(store: &Store, task: &Task) -> OpsResult<Wo
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TaskRunStart {
     /// A run of the Task's Graph from this step; the caller starts it as
-    /// `lf --task ISSUE graph run`. With `merges`, the run may merge the PR:
+    /// `lf --work ISSUE flow run`. With `merges`, the run may merge the PR:
     /// Auto is on, or no breakpoint lies ahead, and nobody turned auto off.
     Run {
         step: String,
@@ -1253,6 +1256,7 @@ pub fn task_checkout(repo: &Path, issue: &str, options: TaskCheckoutOptions) -> 
             name: options.name,
             stack_on: options.stack_on,
             directive: options.directive,
+            start_at: options.start_at,
             ..Default::default()
         },
         options.recover_from.as_deref(),
@@ -1410,7 +1414,7 @@ pub(super) async fn validate_task_target(
         .map_err(task_error)?;
     if destination.machine_id != store.local_machine().await.map_err(task_error)?.id {
         return Err(crate::engine::Error::conflict(format!(
-            "Task {} is owned on Machine {}; launch it through `lf --task {}` so the command reaches its owner",
+            "Task {} is owned on Machine {}; launch it through `lf --work {}` so the command reaches its owner",
             task.identifier, destination.machine_id, task.id,
         )).into());
     }
@@ -2980,13 +2984,13 @@ pub fn task_reopen(issue: &str, note: Option<&str>) -> OpsResult<Task> {
 }
 
 /// Prepare the Task's conversation beside work that does not open it here:
-/// `lf work run`, `lf task auto on` and `lf work checkout`. The Machine server's
-/// recovery pass starts a prepared conversation that never ran. Best-effort.
+/// `lf work run`, `lf task auto on` and `lf work checkout`. This records the
+/// conversation for a later opening. Best-effort.
 pub fn prepare_conversation_beside(task: &Task) {
     let prepared = block_on_task(async {
         let store = task_store().await?;
         let worktree = task.worktree().map_err(task_error)?.clone();
-        crate::ops::session::primary::ensure_task(&store, &worktree, task.id.as_str(), None, false)
+        crate::ops::session::primary::ensure_task(&store, &worktree, task.id.as_str(), None)
             .await
             .map_err(task_error)?;
         Ok(())

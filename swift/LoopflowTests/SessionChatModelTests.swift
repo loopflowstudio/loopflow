@@ -4,6 +4,107 @@ import Testing
 
 @MainActor
 struct SessionChatModelTests {
+    @Test(arguments: [true, false])
+    func cancellingHoldOrAnExplicitWakeFailureReturnsTheDraftAndAttachments(cancel: Bool) async throws {
+        let model = SessionChatModel()
+        let attachment = ChatAttachment.paste("Attached before the Machine answered")
+        model.composerDraft = ChatDraft(text: "First", attachments: [attachment])
+        model.beginWaking()
+        await model.submit { _, _, _ in
+            Issue.record("A held draft was sent without a live answer")
+            throw CancellationError()
+        }
+        let held = try #require(model.submissions.first)
+        #expect(held.state == .held)
+        model.draft = "Second"
+        model.composerDraft.attachments = [.paste("Attached after Hold")]
+        #expect(!model.canSubmit)
+        if cancel { model.dismiss(held.id) }
+        else { model.stopWaitingForMachine() }
+        #expect(model.submissions.isEmpty)
+        #expect(model.draft == "First\n\nSecond")
+        #expect(model.composerDraft.attachments == [attachment, .paste("Attached after Hold")])
+        #expect(model.canSubmit == cancel)
+    }
+
+    @Test func movingInTerminalRestoresAMatchingChatPassageOrLatest() {
+        let model = SessionChatModel()
+        let original = item(1, .request(from: .person, body: ChatText("Review the detached reading position.")))
+        let second = item(2, .message(body: ChatText("This uniquely identifies the second passage.")))
+        let latest = item(3, .message(body: ChatText("This is the latest message.")))
+        model.apply(.available(ChatTranscript(source: .read, turns: [turn([original, second, latest])])))
+        model.setFollowingLatest(false)
+        model.lastVisibleKey = original.key
+        #expect(model.terminalReadingMatch()?("❯  Review the detached  reading position.") == true)
+        model.enteredTerminal(offset: 30, atBottom: false)
+        model.returnToChat(offset: 90, atBottom: false) { "• This uniquely identifies the second passage.\n" }
+        #expect(model.continuityScrollTarget == .item(second.key))
+        #expect(!model.isFollowingLatest)
+
+        model.enteredTerminal(offset: 90, atBottom: false)
+        model.returnToChat(offset: 120, atBottom: true) { nil }
+        #expect(model.continuityScrollTarget == nil)
+        #expect(model.isFollowingLatest)
+        #expect(model.lastSeenKey == latest.key)
+    }
+
+    @Test(arguments: [SessionSwitchOutcome.switchedLive, .restarted, .afterTurn, .updatedForNextStart])
+    func acknowledgedSwitchKeepsTheDraftAndProjectsTheEffectiveAgent(outcome: SessionSwitchOutcome) async throws {
+        let model = SessionChatModel()
+        let active = TranscriptSession(interactive: true, title: "Chat", skill: nil, endedAt: nil,
+                                       harness: "pi", model: "anthropic/opus",
+                                       modelSwitch: outcome == .updatedForNextStart ? nil : .liveModelSwitch)
+        model.apply(.available(ChatTranscript(source: .read, session: active)))
+        model.draft = "Finish the"
+        let attachment = ChatAttachment.shell(command: "pwd", output: "/tmp", exitCode: 0, truncated: false)
+        model.composerDraft.attachments.append(attachment)
+        let target = outcome == .switchedLive ? "pi" : outcome == .restarted ? "opencode" : "claude"
+        let nextModel = target == "claude" ? "sonnet" : "anthropic/sonnet"
+        let result = try JSONDecoder().decode(SessionSwitchResult.self, from: Data("""
+            {"session_id":"session","outcome":"\(outcome.rawValue)","harness":"\(target)",
+             "model":"\(nextModel)","receipt":"continues on claude:sonnet"}
+            """.utf8))
+        let confirmed = outcome == .restarted || outcome == .afterTurn
+        await model.switchAgent("\(target):\(nextModel)", label: "Sonnet", confirmed: confirmed, session: active) { agent, confirm in
+            #expect(agent == "\(target):\(nextModel)")
+            #expect(confirm == confirmed)
+            #expect(model.switchingAgent)
+            #expect(model.session == active)
+            model.draft += " draft."
+            if outcome == .restarted {
+                // The replacement can report its live socket before the write returns.
+                let replacement = TranscriptSession(interactive: true, title: "Chat", skill: nil, endedAt: nil,
+                                                    harness: target, model: nextModel, modelSwitch: .liveModelSwitch)
+                model.apply(.available(ChatTranscript(source: .read, session: replacement)))
+            }
+            return result
+        }
+        #expect(model.session?.harness == (outcome == .afterTurn ? active.harness : target))
+        #expect(model.session?.model == (outcome == .afterTurn ? active.model : nextModel))
+        if outcome == .switchedLive {
+            #expect(model.switchFeedback == .receipt("Switched to Sonnet · same process, draft kept"))
+        }
+        if outcome == .restarted { #expect(model.session?.modelSwitch == .liveModelSwitch) }
+        #expect(model.draft == "Finish the draft.")
+        #expect(model.composerDraft.attachments == [attachment])
+        #expect(model.timeline.rows.isEmpty)
+        #expect(!model.switchingAgent)
+    }
+
+    @Test func rejectedSwitchLeavesTheObservedAgentAndDraftInPlace() async {
+        let model = SessionChatModel()
+        let active = TranscriptSession(interactive: true, title: "", skill: nil, endedAt: nil,
+                                       harness: "opencode", model: "anthropic/opus", modelSwitch: .liveModelSwitch)
+        model.apply(.available(ChatTranscript(source: .read, session: active)))
+        model.draft = "Keep this"
+        await model.switchAgent("opencode:anthropic/sonnet", label: "Sonnet", confirmed: false, session: active) { _, _ in
+            throw RegistryQueryError("Provider credentials are unavailable.")
+        }
+        #expect(model.session == active)
+        #expect(model.draft == "Keep this")
+        #expect(model.switchFeedback == .failure("Provider credentials are unavailable."))
+    }
+
     @Test func foldsAdjacentWorkWithoutCrossingVisibleRowsOrTurns() throws {
         let items = [
             item(1, .thought(body: ChatText("checking"))),
@@ -83,7 +184,7 @@ struct SessionChatModelTests {
         #expect(incomplete.durationLabel == nil)
     }
 
-    @Test func densityDoesNotHideFailuresOrOmittedRecords() {
+    @Test func activityDoesNotHideFailuresOrOmittedRecords() {
         let items = [
             item(1, .request(from: .person, body: ChatText("review it"))),
             item(2, .thought(body: ChatText("thinking"))),
@@ -94,11 +195,11 @@ struct SessionChatModelTests {
         ]
         let model = SessionChatModel()
         model.apply(.available(transcript([turn(items)])))
-        #expect(model.density == .compact)
+        #expect(model.activity == .grouped)
         #expect(model.timeline.rows.map(\.id) == [1, 2, 5, 6, 7, 8, 9, 10].map { .item(key($0)) })
-        model.density = .zen
+        model.activity = .essential
         #expect(model.timeline.rows.map(\.id) == [1, 5, 7, 8, 9, 10].map { .item(key($0)) })
-        model.density = .all
+        model.activity = .full
         #expect(model.timeline.rows.map(\.id) == items.map { .item($0.key) })
         #expect(model.reading.value?.turns.first?.items == items)
     }
@@ -149,7 +250,7 @@ struct SessionChatModelTests {
         // Reused provider locator, different part of the same record.
         let reply = ChatItem(key: key(2, part: 1), content: .message(body: ChatText("Hello")))
         model.apply(.available(transcript([turn([tool(1, .reads), resolved, reply])])))
-        model.density = .zen
+        model.activity = .essential
         #expect(model.unreadCount == 1)
         #expect(model.latestLabel == "Latest (1 new)")
 
@@ -297,13 +398,6 @@ struct SessionChatModelTests {
         #expect(model.draft == "keep this draft")
     }
 
-    @Test func sourceAbsenceDoesNotConfuseEmptyHistoryWithMissingText() {
-        #expect(ChatTranscript(source: .noConversation).emptyTitle == "No conversation yet")
-        #expect(ChatTranscript(source: .read).emptyTitle == "No messages yet")
-        #expect(ChatTranscript(source: .factsOnly(reason: "expired", turnCount: 7)).emptyTitle == nil)
-        #expect(ChatTranscript(source: .unreadable(reason: "SQLite busy")).emptyTitle == nil)
-    }
-
     @Test func recallsTheLastWholePersonPromptOnlyIntoAnEmptyDraft() {
         let model = SessionChatModel()
         let earlier = item(1, .request(from: .person, body: ChatText("Earlier")))
@@ -321,6 +415,52 @@ struct SessionChatModelTests {
         model.draft = ""
         #expect(!model.recallLastPrompt())
         #expect(model.draft.isEmpty)
+    }
+
+    @Test func recallsAJustSentDraftBeforeTheProviderTranscriptFlushes() async {
+        let model = SessionChatModel()
+        let earlier = item(1, .request(from: .person, body: ChatText("Earlier")))
+        model.apply(.available(transcript([turn([earlier])])))
+        let sent = ChatDraft(text: "  Keep the attachment", attachments: [.image(
+            path: ".lf/scratch/attachments/capture.png", byteCount: 12
+        )])
+        model.composerDraft = sent
+        await model.submit { body, _, _ in
+            #expect(body == sent.wire)
+            return ChatSteerReceipt(steerID: "one", sentence: "Saved")
+        }
+        #expect(model.recallLastPrompt())
+        #expect(model.composerDraft == sent)
+        #expect(!model.recallLastPrompt())
+    }
+
+    @Test func imageImportBlocksSendAndDoesNotRestoreAnImageAfterReset() async {
+        let model = SessionChatModel()
+        model.apply(.available(ChatTranscript(source: .read)))
+        model.draft = "With an image"
+        let (received, receive) = AsyncStream<Void>.makeStream()
+        let (results, finish) = AsyncStream<ChatAttachment>.makeStream()
+        let (returned, returnedImage) = AsyncStream<Void>.makeStream()
+        model.attachImages([{ .data(Data()) }], using: { _ in
+            receive.yield(())
+            defer { returnedImage.yield(()) }
+            for await attachment in results { return attachment }
+            throw CancellationError()
+        })
+        var started = received.makeAsyncIterator()
+        _ = await started.next()
+        #expect(model.isAttachingImage)
+        #expect(!model.canSubmit)
+
+        model.resetComposer()
+        model.draft = "New draft"
+        #expect(!model.isAttachingImage)
+        #expect(model.canSubmit)
+        finish.yield(.image(path: ".lf/scratch/attachments/old.png", byteCount: 10))
+        finish.finish()
+        var completed = returned.makeAsyncIterator()
+        _ = await completed.next()
+        #expect(model.composerDraft == ChatDraft(text: "New draft"))
     }
 
     @Test func oneExplicitSubmitKeepsTheExactBodyAndRefreshesDeliveryBySteerID() async throws {
@@ -461,7 +601,7 @@ struct SessionChatModelTests {
         let model = SessionChatModel()
         model.apply(.available(transcript([turn([manual, read, thought])])))
         guard case .work(let burst) = model.timeline.rows[1].content else {
-            Issue.record("Expected a compact read burst")
+            Issue.record("Expected a grouped read burst")
             return
         }
         model.toggleExpanded(manual.key)
@@ -490,7 +630,7 @@ struct SessionChatModelTests {
     @Test func findOnlyClaimsAbsenceWhenTheWindowIsComplete() async {
         let model = SessionChatModel()
         let hidden = item(1, .thought(body: ChatText("needle")))
-        model.density = .zen
+        model.activity = .essential
         model.apply(.available(transcript([turn([hidden])])))
         model.openFind()
         model.queryFind("needle")

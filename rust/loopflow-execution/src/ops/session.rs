@@ -1,6 +1,7 @@
 use crate::store::session_projection;
 pub use primary::admit_workspace;
 mod resume_explanation;
+pub mod rollover;
 pub use resume_explanation::explain_resume;
 pub use resume_explanation::{SessionResumeAction, SessionResumeExplanation, SessionResumeIntent};
 
@@ -26,11 +27,13 @@ use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::work::task::Task;
 
 pub mod conversation_log;
+pub mod image;
 pub mod moves_bulk;
 pub mod primary;
 pub use primary::ensure_scope_worktree;
 pub mod provider_conversation;
 mod setup;
+pub mod switch;
 
 /// Launch exclusion is process state beside the Machine, not a Session record.
 const LAUNCH_LOCK_DIRECTORY: &str = "human-sessions";
@@ -138,7 +141,7 @@ pub async fn connection_scope(
 ) -> Result<crate::session::PrimaryScope> {
     match checkout_scope(store, cwd, target).await? {
         Some(scope) => Ok(scope),
-        None => Err(unassociated_checkout(cwd)?),
+        None => Err(unassociated_checkout()),
     }
 }
 
@@ -152,10 +155,13 @@ async fn checkout_conversation(store: &SharedStore, cwd: &Path) -> Result<Option
         .map(|session| session.id.into()))
 }
 
-fn unassociated_checkout(cwd: &Path) -> Result<anyhow::Error> {
-    let path = crate::repository::discover(cwd)?.to_string();
-    let command = shlex::try_join(["lf", "--repo", path.as_str(), "resume"])?;
-    Ok(anyhow!("This worktree has no associated work conversation.\n  lf                         Start a new conversation in this worktree\n  {command}  Open the repository's ongoing conversation\n  lf resume SESSION          Continue a particular conversation"))
+fn unassociated_checkout() -> anyhow::Error {
+    anyhow!(
+        "This worktree has no associated work conversation.\n  \
+         lf                              Start a new conversation in this worktree\n  \
+         lf session resume --repository  Open the repository's ongoing conversation\n  \
+         lf session resume SESSION       Continue a particular conversation"
+    )
 }
 
 /// The scope that owns this checkout, or `None` for an unassociated linked one.
@@ -247,7 +253,7 @@ async fn locate(store: &SharedStore, cwd: &Path, target: SessionTarget<'_>) -> R
     }
     match checkout_conversation(store, cwd).await? {
         Some(id) => Ok(Located::Session(id)),
-        None => Err(unassociated_checkout(cwd)?),
+        None => Err(unassociated_checkout()),
     }
 }
 
@@ -271,13 +277,10 @@ pub async fn existing_connection(
 }
 
 /// The conversation `lf resume` selects, created when its scope has none.
-/// When `person_starting` is true, a newly created Task primary holds the
-/// server's recovery pass off while the caller's own launch comes up.
 pub async fn select_connection(
     store: &SharedStore,
     cwd: &Path,
     target: SessionTarget<'_>,
-    person_starting: bool,
 ) -> Result<Selected> {
     use crate::session::PrimaryScope;
     let scope = match locate(store, cwd, target).await? {
@@ -287,9 +290,7 @@ pub async fn select_connection(
     let (session, started) = match scope {
         PrimaryScope::Repository(repo) => primary::ensure(store, repo.as_path(), None).await?,
         PrimaryScope::Named(work) => primary::ensure(store, cwd, Some(work.as_str())).await?,
-        PrimaryScope::Task(task) => {
-            primary::ensure_task(store, cwd, task.as_str(), None, person_starting).await?
-        }
+        PrimaryScope::Task(task) => primary::ensure_task(store, cwd, task.as_str(), None).await?,
         _ => anyhow::bail!("Unsupported conversation scope: {scope:?}"),
     };
     Ok(Selected {
@@ -323,9 +324,8 @@ pub(crate) fn resume_intent(session: &crate::session::SessionSummary) -> Session
     }
 }
 
-/// How `intent` reads on this Session. A Run opens nowhere, since `lf resume`
-/// takes only Sessions; another harness's new thread is chosen per invocation,
-/// so no record reads as one.
+/// How `intent` reads on this Session, including a fresh thread chosen by the
+/// invocation. A Run opens nowhere, since `lf resume` takes only Sessions.
 pub(crate) fn opening(
     intent: SessionResumeIntent,
     session: &crate::session::SessionSummary,
@@ -355,7 +355,10 @@ pub(crate) fn opening(
             "Start conversation",
             "No saved provider history; this starts it".into(),
         ),
-        SessionResumeIntent::NewThread => return None,
+        SessionResumeIntent::NewThread => (
+            "Open here",
+            "Open this Session in a fresh thread seeded from its conversation log".into(),
+        ),
     };
     Some(SessionAction {
         label: label.to_string(),
@@ -492,8 +495,7 @@ pub struct SessionOutlook {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SessionOutlookKind {
-    /// No agent runs yet and one is on its way: a Task's conversation the
-    /// server here is starting, or a start whose agent has no pid recorded.
+    /// The Session is starting and its agent has no pid recorded yet.
     Starting,
     /// It died and the server here starts it again, at `at`.
     ComingBack,
@@ -502,8 +504,7 @@ pub enum SessionOutlookKind {
     WaitingForYou,
     /// The person quit it. It stays quit.
     Quit,
-    /// No agent has run yet: its start failed, for `reason`. The server
-    /// tries again at `at`, or left it to `command`.
+    /// A start failed, for `reason`. Use `command` when present to open it.
     CouldNotStart,
 }
 
@@ -578,7 +579,7 @@ fn session_ending(
         };
     }
     let command = match (&session.task_identifier, task_primary) {
-        (Some(task), true) => format!("lf resume --task {task}"),
+        (Some(task), true) => format!("lf resume --work {task}"),
         _ => format!("lf resume {}", session.id),
     };
     // Any stopped interactive Session's last start can fail: the recovery
@@ -590,6 +591,8 @@ fn session_ending(
         .filter(|_| conversation || !task_primary);
     // One that never had an agent has no liveness to read: it is not Closed.
     let never_ran = session.agent_process_id.is_none() && ended.is_none();
+    let can_recover =
+        !never_ran && session.attended_task_conversation && session.task_checked_out_here;
     let ending = match end {
         Some(end) => format!(
             "died {} ({})",
@@ -602,11 +605,9 @@ fn session_ending(
         None if never_ran => "not started".to_string(),
         None => "closed".to_string(),
     };
-    if ended.is_none() && failure.is_none() && !(never_ran && conversation) {
-        // Nothing says why it is down: a recorded agent this Machine cannot
-        // check, or one that went with no end recorded.
+    if ended.is_none() && failure.is_none() {
         let status_line = match state {
-            SessionState::Unknown => "unknown".to_string(),
+            SessionState::Unknown if !never_ran => "unknown".to_string(),
             _ => format!("{ending}; `{command}` opens it"),
         };
         return SessionEnding {
@@ -619,9 +620,9 @@ fn session_ending(
     if let Some(reason) =
         failure.and_then(|failure| failure.strip_prefix(crate::ops::recovery::WAITING_FOR_HARNESS))
     {
-        // The pass tries a Task's conversation again once the harness is
-        // ready; any other Session waits for its next steer or command.
-        let command = (!conversation).then_some(command);
+        // Recovery retries an opened Task's conversation once the harness
+        // is ready. Other Sessions can start on the next steer or command.
+        let command = (!can_recover).then_some(command);
         let status_line = match &command {
             Some(command) => format!("could not start: {reason}; `{command}` opens it"),
             None => format!("could not start: {reason}"),
@@ -639,7 +640,7 @@ fn session_ending(
         };
     }
     let facts = crate::ops::recovery::DownConversation {
-        here: conversation && session.task_checked_out_here,
+        here: can_recover,
         exit_code: end.and_then(|end| end.exit_code),
         starts_since_turn: attempts,
         last_started_at: session.last_started_at,
@@ -657,8 +658,7 @@ fn session_ending(
     let verdict = crate::ops::recovery::server_start(&facts, claimed_here, server_runs);
     let at = match verdict {
         // A start counted after the agent ended is the one under way: it was
-        // due then. The backoff names the start after the next death, or
-        // after a start that failed before any agent ran.
+        // due then. The backoff names the start after the next death.
         ServerStart::At(next) => session
             .last_started_at
             .zip(end)
@@ -675,20 +675,18 @@ fn session_ending(
             None,
             end.map_or("quit".to_string(), |end| format!("quit {}", clock(end.at))),
         ),
-        (ServerStart::At(_), None) if never_ran => (
-            SessionOutlookKind::Starting,
-            None,
-            None,
-            "starting".to_string(),
-        ),
         (_, Some(failure)) => (
             SessionOutlookKind::CouldNotStart,
-            at,
+            None,
             Some(failure.to_string()),
-            format!("could not start: {failure}{}", again("tries", "trying", at)),
+            format!("could not start: {failure}"),
         ),
         (ServerStart::Left(left), None) => {
-            let left = left_reason(left, attempts, conversation);
+            let left = left_reason(
+                left,
+                attempts,
+                conversation && !session.task_checked_out_here,
+            );
             let reason = match (left, failure) {
                 (Some(left), Some(failure)) => {
                     Some(format!("{left}; last start failed: {failure}"))
@@ -748,13 +746,14 @@ fn ending_here(
 pub(crate) fn left_reason(
     left: crate::ops::recovery::Left,
     starts: u32,
-    of_task: bool,
+    missing_task_checkout: bool,
 ) -> Option<String> {
     use crate::ops::recovery::Left;
     match left {
         Left::OutOfStarts => Some(format!("started {starts} times")),
-        Left::Elsewhere if of_task => Some("its Task is not checked out here".to_string()),
-        // Not a Task's: nothing here ever starts it.
+        Left::Elsewhere if missing_task_checkout => {
+            Some("its Task is not checked out here".to_string())
+        }
         Left::Elsewhere | Left::Quit => None,
         Left::NotClaimedHere => Some("its Task is not claimed on this Machine".to_string()),
         Left::NoServer => Some("no server runs here to start it".to_string()),
@@ -886,7 +885,8 @@ pub async fn list(
     }
     let now = time::OffsetDateTime::now_utc().unix_timestamp();
     let mut sessions = Vec::new();
-    for summary in store.session_summaries(&selection, now).await? {
+    for mut summary in store.session_summaries(&selection, now).await? {
+        switch::project_pending_agent(&store.sqlite, &mut summary)?;
         if on.as_ref().is_some_and(|agent| !runs_on(agent, &summary)) {
             continue;
         }
@@ -951,18 +951,18 @@ fn graph_occurrence(
 /// open raw conversation whose provider ID it is. `None` once it is gone.
 pub fn listed(store: &SharedStore, id: &str) -> Result<Option<SessionRecord>> {
     let now = time::OffsetDateTime::now_utc().unix_timestamp();
-    let Some(mut session) = session_projection::session_summary(&store.sqlite, id, now)?
-        .map(|session| summary_surface(&session, ending_here(&store.sqlite, &session, now)))
-    else {
+    let Some(mut summary) = session_projection::session_summary(&store.sqlite, id, now)? else {
         return Ok(turns::raw(&store.sqlite, None)?
             .into_iter()
             .find(|raw| raw.id.as_str() == id));
     };
+    switch::project_pending_agent(&store.sqlite, &mut summary)?;
+    let mut session = summary_surface(&summary, ending_here(&store.sqlite, &summary, now));
     turns::read(&store.sqlite, std::slice::from_mut(&mut session))?;
     Ok(Some(session))
 }
 
-/// Whether `session` ran on the `--on` harness, and on its model when one is named.
+/// Whether `session` uses the `--on` harness, and its model when one is named.
 fn runs_on(on: &crate::config::Agent, session: &crate::session::SessionSummary) -> bool {
     session.provider.as_deref() == Some(on.harness.as_str())
         && (on.model.is_none() || on.model == session.model)
@@ -1153,9 +1153,9 @@ fn work_selector(session: &LfSession) -> Option<String> {
     }
 }
 
-/// `lf resume`: open a Session here, doing what `resume_intent` says. A live
+/// `lf resume`: open a Session here, doing what `invocation_intent` says. A live
 /// held terminal gains a view; a provider running in a client lf can't share
-/// ends and continues here; an ended one resumes its provider from history.
+/// ends and continues here; a cold, large thread continues from its log.
 /// A Task that never ran its Graph is set up first, unless another terminal
 /// holds its conversation. With `fork`, the holder keeps it and a new Session
 /// continues from its log. A Run is refused; it is never taken over or
@@ -1189,8 +1189,13 @@ pub async fn open(
         return self::fork(store, &target, resume, viewer).await;
     }
     if !resume {
-        if invocation_intent(&target, &current_summary(store, &target.id)?, false, false)
-            == NewThread
+        if invocation_intent(
+            &target,
+            &current_summary(store, &target.id)?,
+            false,
+            false,
+            false,
+        ) == NewThread
         {
             conversation_log::read(&store.sqlite, &target)?;
         }
@@ -1207,6 +1212,10 @@ pub async fn open(
     let id = target.id.clone();
     let launch_lock =
         crate::journal::request::spawn_blocking(move || lock_session_process(&id)).await??;
+    let target = store
+        .session(&target.id)
+        .await?
+        .ok_or_else(|| session_not_found(&target.id))?;
     // A viewer of a held terminal attaches; the holder does the setup.
     let held_elsewhere = target.interactive && store.sqlite.session_terminal(&target.id)?.is_some();
     let session = match setup::owed(store, &target)? {
@@ -1220,28 +1229,24 @@ pub async fn open(
         _ => primary::admit_workspace(store, target).await?,
     };
     let summary = current_summary(store, &session.id)?;
-    let intent = invocation_intent(&session, &summary, false, false);
+    let cold = rollover::on_open(&store.sqlite, &session, &summary, loopflow_storage::rows::now_unix())
+        .inspect_err(|error| tracing::warn!(%error, session = %session.id, "could not check the thread's age and size"))
+        .unwrap_or_default();
+    let continuation = cold
+        .as_ref()
+        .and_then(|cold| cold.prepare(&store.sqlite, &session));
+    let intent = invocation_intent(&session, &summary, false, false, continuation.is_some());
+    let kind = crate::transport::session_kind(&session.id);
     drop(progress);
-    // Another harness starts a new thread from the log.
     if intent == NewThread {
-        drop(launch_lock);
-        let (_, launch) = new_thread(
-            store,
-            &session.id,
-            handoff_agent(&session).as_deref(),
-            true,
-            viewer,
-            &uuid::Uuid::new_v4().to_string(),
-        )
-        .await?;
-        let session = store
-            .session(&session.id)
-            .await?
-            .ok_or_else(|| session_not_found(&session.id))?;
-        return Ok(match launch {
-            Some(launch) => Opening::Launch(launch),
-            None => Opening::Done(surface(store, &session).await?),
-        });
+        if let (Some(cold), Some(_)) = (&cold, &continuation) {
+            crate::journal::request::diagnostic(format_args!("{}", cold.notice(&session)));
+        }
+        let agent = handoff_agent(&session);
+        let next = replace_thread(store, session, agent.as_deref(), continuation).await?;
+        return fresh_launch(store, &next, launch_lock, kind)
+            .await
+            .map(Opening::Launch);
     }
     // A held terminal is attached while its child runs, answering or
     // not: a stopped server never means a second agent for the Session.
@@ -1253,7 +1258,6 @@ pub async fn open(
         }
     }
     let result = surface(store, &session).await?;
-    let kind = crate::transport::session_kind(&session.id);
     // Opening takes over a client lf can't share, `lf <skill>`'s own
     // terminal included, and a held terminal whose view ended under it.
     if intent == TakeOver {
@@ -1304,16 +1308,20 @@ fn current_summary(store: &SharedStore, id: &str) -> Result<crate::session::Sess
         .ok_or_else(|| session_not_found(id))
 }
 
-/// What this invocation of `lf resume` does with `session`: another harness
-/// starts a new thread from its log, and preparation alone launches nothing,
-/// so it never views or takes over a running holder.
+/// A harness handoff or prepared rollover starts from the conversation log.
+/// Preparation alone never views or takes over a running holder.
 pub(super) fn invocation_intent(
     session: &LfSession,
     summary: &crate::session::SessionSummary,
     fork: bool,
     prepare_only: bool,
+    rollover: bool,
 ) -> SessionResumeIntent {
-    if !fork && !prepare_only && summary.has_provider_history && handoff_agent(session).is_some() {
+    if !fork
+        && !prepare_only
+        && summary.has_provider_history
+        && (rollover || handoff_agent(session).is_some())
+    {
         return SessionResumeIntent::NewThread;
     }
     match resume_intent(summary) {
@@ -1428,9 +1436,13 @@ pub(crate) fn ended_at(store: &SqliteStore, session: &LfSession) -> Result<Optio
         loopflow_storage::rows::now_unix(),
     )?
     .ok_or_else(|| session_not_found(&session.id))?;
-    Ok(summary
+    Ok(recorded_end(&summary))
+}
+
+pub(crate) fn recorded_end(summary: &crate::session::SessionSummary) -> Option<i64> {
+    summary
         .completed_at
-        .or_else(|| summary.agent_end.map(|end| end.at)))
+        .or_else(|| summary.agent_end.as_ref().map(|end| end.at))
 }
 
 /// What a headless Session is called: a worker runs a Graph step, a batch
@@ -1463,7 +1475,7 @@ pub fn run_refusal(store: &SqliteStore, session: &LfSession) -> Result<Option<St
     what.extend(summary.skill.as_deref());
     what.push(if running { "running" } else { "finished" });
     let pointer = match &summary.task_identifier {
-        Some(task) => format!("`lf resume --task {task}` opens its Task's Session"),
+        Some(task) => format!("`lf resume --work {task}` opens its Task's Session"),
         None => "`lf resume` opens this checkout's Session".to_string(),
     };
     Ok(Some(format!(
@@ -1506,7 +1518,7 @@ pub fn restart_provider(store: &SqliteStore, session: &LfSession) -> Result<()> 
         request: uuid::Uuid::new_v4().to_string(),
         rows: 0,
         cols: 0,
-        task: None,
+        work: None,
         machine: None,
         settings: None,
         placement: None,
@@ -1569,8 +1581,9 @@ async fn open_waiting_locked(
                 departure_here(),
             )?;
             crate::agent_input_timing::record("native_resume_selected", &session.id);
-            crate::harness::native_session::resume_session(
-                session.input_key()?,
+            crate::harness::native_session::resume_recorded_session(
+                &store.sqlite,
+                &session,
                 thread.as_ref(),
                 Some(launch_lock),
                 kind,
@@ -1593,6 +1606,7 @@ async fn prepare_input(
     env: Option<&BTreeMap<String, String>>,
     progress: &(dyn Fn(String) + Sync),
 ) -> Result<SessionInput> {
+    let session = switch::prepare_pending_input(store, session).await?;
     // A provider's native thread belongs to its harness.
     if session.captured.is_none() || handoff_agent(&session).is_some() {
         return Ok(SessionInput::Fresh(append_input(store, session).await?));
@@ -1650,6 +1664,7 @@ pub async fn prepare_held_input(
     request: &str,
     agent: Option<&str>,
     env: &BTreeMap<String, String>,
+    continuation: Option<String>,
     progress: &(dyn Fn(String) + Sync),
 ) -> Result<SessionInput> {
     use SessionResumeIntent::{NewThread, TakeOver};
@@ -1668,17 +1683,11 @@ pub async fn prepare_held_input(
         None => primary::admit_workspace(store, session).await?,
     };
     let summary = current_summary(store, &session.id)?;
-    let intent = invocation_intent(&session, &summary, false, false);
+    let intent = invocation_intent(&session, &summary, false, false, continuation.is_some());
     if intent == NewThread {
-        let request = uuid::Uuid::new_v4().to_string();
-        let identity = crate::engine::creation::identity(
-            "session.new",
-            &request,
-            &serde_json::json!({"id":session.id,"agent":agent}),
-            false,
-        )?;
-        let next = create_thread(store, session, agent, &request, &identity).await?;
-        return Ok(SessionInput::Fresh(next));
+        return replace_thread(store, session, agent, continuation)
+            .await
+            .map(SessionInput::Fresh);
     }
     if intent == TakeOver {
         crate::harness::agent_process::stop_session_agent(
@@ -1694,6 +1703,25 @@ pub async fn prepare_held_input(
     prepare_input(store, session, Some(env), progress).await
 }
 
+/// Automatic replacements use the caller's Session launch lock, from
+/// selection through capture and launch.
+async fn replace_thread(
+    store: &SharedStore,
+    session: LfSession,
+    agent: Option<&str>,
+    continuation: Option<String>,
+) -> Result<LfSession> {
+    switch::pending_input_agent(&store.sqlite, &session.id)?;
+    let request = uuid::Uuid::new_v4().to_string();
+    let identity = crate::engine::creation::identity(
+        "session.new",
+        &request,
+        &serde_json::json!({"id":session.id,"agent":agent}),
+        false,
+    )?;
+    create_thread(store, session, agent, &request, &identity, continuation).await
+}
+
 /// The other harness the invocation selected for a recorded conversation; it
 /// starts a new thread from the log rather than resuming native history.
 pub fn handoff_agent(session: &LfSession) -> Option<String> {
@@ -1707,7 +1735,7 @@ pub fn handoff_agent(session: &LfSession) -> Option<String> {
     }
 }
 
-fn switch_agent(session: &mut LfSession, agent: &str) {
+fn set_input_agent(session: &mut LfSession, agent: &str) {
     let (provider, model) = crate::config::parse_agent(agent);
     session.provider = Some(provider);
     session.model = model;
@@ -1765,7 +1793,7 @@ pub async fn new_thread(
         .await?
         .ok_or_else(|| session_not_found(id))?;
     let session = primary::admit_workspace(store, session).await?;
-    let next = create_thread(store, session, agent, request_id, &identity).await?;
+    let next = create_thread(store, session, agent, request_id, &identity, None).await?;
     drop(launch_lock);
     let launch = match launch {
         true => open_prepared(store, &next.id, viewer).await?,
@@ -1780,21 +1808,23 @@ async fn create_thread(
     agent: Option<&str>,
     request_id: &str,
     identity: &loopflow_storage::sqlite::creation::CreationIdentity,
+    continuation: Option<String>,
 ) -> Result<LfSession> {
     let from = session.provider.clone().unwrap_or_default();
     if let Some(refusal) = run_refusal(&store.sqlite, &session)? {
         bail!(refusal);
     }
-    let threaded = match session.artifact_key.as_deref() {
-        Some(key) => saved_thread(store, key, &from, None, &resume_diagnostic)?.is_some(),
-        None => false,
+    let threaded = match (continuation.is_some(), session.artifact_key.as_deref()) {
+        (true, _) => true,
+        (false, Some(key)) => saved_thread(store, key, &from, None, &resume_diagnostic)?.is_some(),
+        (false, None) => false,
     };
     // A conversation with no provider history, or whose transcript is gone,
     // carries its original first prompt.
-    let request = if threaded {
-        Some(conversation_log::continuation(&store.sqlite, &session)?)
-    } else {
-        session.request.clone()
+    let request = match continuation {
+        Some(request) => Some(request),
+        None if threaded => Some(conversation_log::continuation(&store.sqlite, &session)?),
+        None => session.request.clone(),
     };
     let lineage = threaded
         .then(|| session_projection::provider_lineage(&store.sqlite, &session))
@@ -1810,13 +1840,9 @@ async fn create_thread(
     )?;
     let mut next = session;
     if let Some(agent) = agent {
-        switch_agent(&mut next, agent);
+        set_input_agent(&mut next, agent);
     }
-    // The skill ran in the earlier conversation and is in its log. The
-    // continuation is stored so a relaunch after a failed start still carries it.
-    if threaded {
-        next.skill = None;
-    }
+    // Store the continuation so a relaunch after a failed start still carries it.
     next.request = request;
     next.artifact_key = Some(artifact);
     next.input_published = false;
@@ -1874,7 +1900,7 @@ pub async fn append_input(store: &SharedStore, mut next: LfSession) -> Result<Lf
         next.provider = Some(agent.harness.as_str().to_owned());
         next.model = agent.model;
     } else if let Some(agent) = handoff_agent(&next) {
-        switch_agent(&mut next, &agent);
+        set_input_agent(&mut next, &agent);
     }
     next.artifact_key = Some(crate::session_record::new_artifact_key());
     next.input_published = false;
@@ -1920,8 +1946,7 @@ pub(crate) fn viewed_summary(
 }
 
 /// One Session as `session.get` serves it: who it is, where it works, its
-/// current provider thread, who watches it here, and its reported usage.
-/// Routing and fallback are not recorded, so they stay null.
+/// current provider thread, linked Run step, recorded end, viewers and usage.
 pub fn session_get(
     store: &SqliteStore,
     id: &str,
@@ -1933,12 +1958,16 @@ pub fn session_get(
     };
     let root = crate::git::worktree_root(&summary.cwd).unwrap_or_else(|_| summary.cwd.clone());
     let workspace_id = store.workspace_at(&root)?.map(|workspace| workspace.id);
+    let (run_id, run_step_id) = store
+        .session_run_step(&summary.id)?
+        .map(|(run, step)| (Some(run), Some(step)))
+        .unwrap_or_default();
     let viewers = terminals
         .map(|registry| registry.viewers(&summary.id))
         .transpose()?
         .flatten();
     Ok(Some(loopflow_model::contract::Session {
-        presence: loopflow_model::contract::SessionStatus {
+        status: loopflow_model::contract::SessionStatus {
             id: summary.id.clone(),
             title: summary.title.clone(),
             state: session_state(&summary),
@@ -1946,6 +1975,9 @@ pub fn session_get(
         },
         work_id: session_work_id(summary.task_id.as_ref(), summary.wave_id.as_ref()),
         workspace_id,
+        run_id,
+        run_step_id,
+        ended_at: recorded_end(&summary).map(loopflow_model::contract::UnixSeconds),
         interactive: summary.interactive,
         agent_session_id: store.session_thread(&summary.id)?,
         routed_agent: summary.routed_agent,

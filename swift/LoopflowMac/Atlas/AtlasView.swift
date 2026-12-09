@@ -3,64 +3,74 @@ import SwiftUI
 
 struct AtlasView: View {
     let store: AtlasStore
+    let deck: AtlasTerminalDeckStore
     @Environment(\.palette) private var palette
+    @Environment(\.interfaceDensity) private var density
     @FocusState private var filterFocused: Bool
 
     var body: some View {
-        HStack(spacing: 0) {
-            AtlasSidebarView(store: store, search: search)
-                .frame(width: 224)
-            Rectangle().fill(palette.border).frame(width: 1)
-            VStack(alignment: .leading, spacing: 0) {
-                AtlasFreshnessStrip(store: store)
-                switch store.canvas {
-                case .allWork:
-                    AtlasOutlinerView(store: store, ready: false, filterFocused: $filterFocused)
-                case .ready:
-                    AtlasOutlinerView(store: store, ready: true, filterFocused: $filterFocused)
-                case .page(let selection):
-                    AtlasPage(store: store, selection: selection)
-                        .id(selection)
+        VStack(spacing: 0) {
+            AtlasTopBarView(store: store)
+            HStack(spacing: 0) {
+                if !store.preferences.sidebarCollapsed {
+                    AtlasSidebarView(store: store)
+                        .frame(width: density == .compact ? 244 : 268)
+                    DeskSeamTicks(vertical: true).frame(width: PaneGeometry.spacing)
                 }
+                canvas
+                    .padding(.leading, store.preferences.sidebarCollapsed ? PaneGeometry.spacing : 0)
+                    .padding([.trailing, .bottom], PaneGeometry.spacing)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(palette.background)
+            .background(palette.desk)
         }
         .font(Typography.text)
         .foregroundStyle(palette.text)
         .frame(minWidth: 840, minHeight: 480)
-        .task { await store.observe() }
+        .background { AtlasKeyMonitor(store: store).frame(width: 0, height: 0) }
+        .overlay {
+            if store.switcher.mode != nil {
+                Rectangle().fill(.black.opacity(0.12))
+                    .onTapGesture { store.switcher.cancel() }
+                MRUSwitcherHUD(store: store)
+            }
+        }
+        .overlay(alignment: .bottom) { NoticeView(center: store.notices) }
+        .focusedSceneValue(\.atlasStore, store)
+        .task(id: deck.programStatuses) { await store.observeProgramStatuses(deck.programStatuses) }
+        .onChange(of: store.searchRequest) { _, _ in filterFocused = true }
+        .onChange(of: store.projection.retainedSessions, initial: true) { _, sessions in deck.retain(sessions) }
     }
 
-    private func search() {
-        store.show(.allWork)
-        filterFocused = true
+    @ViewBuilder
+    private var canvas: some View {
+        let content = VStack(alignment: .leading, spacing: 0) {
+            AtlasFreshnessStrip(store: store)
+            switch store.canvas {
+            case .allWork:
+                AtlasOutlinerView(store: store, ready: false, filterFocused: $filterFocused)
+            case .ready:
+                AtlasOutlinerView(store: store, ready: true, filterFocused: $filterFocused)
+            case .page(let selection):
+                AtlasPage(store: store, selection: selection, deck: deck)
+                    .id(selection)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        // A Page's panes each carry their own stage; the lists are one lit sheet.
+        if case .page = store.canvas {
+            content
+        } else {
+            content.paneStage(focused: true)
+        }
     }
 }
 
-struct AtlasFixtureView: View {
-    static var directory: URL {
-        WorkCache.homeDirectory.appendingPathComponent("atlas-fixture", isDirectory: true)
-    }
+private struct AtlasStoreKey: FocusedValueKey { typealias Value = AtlasStore }
 
-    @State private var store: AtlasStore?
-    @State private var error: String?
-
-    var body: some View {
-        Group {
-            if let store { AtlasView(store: store) }
-            else if let error { EmptyState(title: "Could not open Atlas fixtures", machine: error) }
-            else { ProgressView() }
-        }
-        .task {
-            guard store == nil, error == nil else { return }
-            do {
-                let transport = try AtlasFixtureTransport()
-                store = AtlasStore(transport: transport, directory: Self.directory)
-            } catch {
-                self.error = error.localizedDescription
-            }
-        }
+extension FocusedValues {
+    var atlasStore: AtlasStore? {
+        get { self[AtlasStoreKey.self] }
+        set { self[AtlasStoreKey.self] = newValue }
     }
 }
 
@@ -69,41 +79,26 @@ struct AtlasFreshnessStrip: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.xs) {
+        let reports = store.machines.filter { !$0.value.stateReach.isLive }
+        if !reports.isEmpty || store.workListError != nil || store.fleetError != nil {
             ScrollView(.horizontal) {
                 HStack(spacing: Spacing.lg) {
-                    ForEach(store.machines.keys.sorted(), id: \.self) { id in
-                        if let machine = store.machines[id] {
-                            Text("\(atlasMachineName(machine)) · \(status(id))")
+                    ForEach(reports.keys.sorted(), id: \.self) { id in
+                        if let machine = reports[id] {
+                            let state = machine.stateReach.freshness(observedAt: machine.state?.observedAt)
+                            Text("\(store.machineName(id)) · \(state)")
                         }
                     }
+                    if let error = store.workListError { Text("Work list unavailable · \(error)") }
+                    if let error = store.fleetError { Text("Machine reports unavailable · \(error)") }
                 }
             }
             .scrollIndicators(.hidden)
-            if let error = store.workListError { Text("Work list unavailable · \(error)") }
-            if let error = store.discoveryError { Text("Machine discovery unavailable · \(error)") }
+            .font(Typography.meta)
+            .foregroundStyle(palette.textSecondary)
+            .padding(.horizontal, Spacing.xxl)
+            .padding(.vertical, Spacing.sm)
         }
-        .font(Typography.meta)
-        .foregroundStyle(palette.textSecondary)
-        .padding(.horizontal, Spacing.xxl)
-        .padding(.vertical, Spacing.sm)
-    }
-
-    private func status(_ id: String) -> String {
-        let state = atlasFreshness(store.machineStates[id])
-        let ready = atlasFreshness(store.readyLists[id])
-        return state == ready ? state : "State \(state) · Ready \(ready)"
-    }
-
-}
-
-func atlasFreshness<Value>(_ reading: Remote<Value>?) -> String {
-    switch reading {
-    case .live: "live"
-    case .cached(let at, _): atlasAsOf(at)
-    case .unreachable(_, let at, let reason):
-        ["unreachable", at.map(atlasAsOf), reason].compactMap { $0 }.joined(separator: " · ")
-    case nil: "awaiting report"
     }
 }
 
@@ -111,12 +106,8 @@ func atlasMachineName(_ machine: MachineRef) -> String {
     machine.label ?? machine.id ?? "Unknown Machine"
 }
 
-func atlasAsOf(_ at: Int64) -> String {
-    "as of " + Date(timeIntervalSince1970: TimeInterval(at)).formatted(.dateTime.hour().minute())
-}
-
-func atlasEvidence<Value>(_ report: AtlasTreeProjection.Report<Value>) -> String {
-    [atlasMachineName(report.machine), report.cachedAt.map(atlasAsOf)].compactMap { $0 }.joined(separator: " · ")
+func atlasEvidence<Value: Sendable>(_ report: AtlasTreeProjection.Report<Value>) -> String {
+    [report.label, report.cachedAt.map(MachineReport.asOf)].compactMap { $0 }.joined(separator: " · ")
 }
 
 func atlasFlowName(_ run: Run) -> String {
@@ -130,20 +121,71 @@ func atlasFlowName(_ run: Run) -> String {
 /// triggers a Run request, and a new position cancels the old request.
 struct AtlasRunRead<Content: View>: View {
     let store: AtlasStore
-    let report: AtlasTreeProjection.Report<WorkState>
+    let report: AtlasTreeProjection.Report<WorkExecution>
     @ViewBuilder let content: (Run?) -> Content
     @State private var run: Run?
 
     var body: some View {
-        if let machine = report.machine.id, report.cachedAt == nil, let position = report.value.primaryRun {
-            content(run?.position == position ? run : nil)
+        if report.cachedAt == nil, let position = report.value.primaryRun {
+            content(run?.status == position ? run : nil)
                 .task(id: position) {
-                    let value = try? await store.run(position.id, on: machine)
+                    let value = try? await store.run(position.id, on: report.machine)
                     guard !Task.isCancelled else { return }
                     run = value
                 }
         } else {
             content(nil)
         }
+    }
+}
+
+private struct AtlasVisitScroll: ViewModifier {
+    private struct Extent: Equatable {
+        let offset: Double
+        let maximum: Double
+    }
+
+    let store: AtlasStore
+    let canvas: AtlasCanvas
+    @State private var position: ScrollPosition
+    @State private var restoringOffset: Double?
+
+    init(store: AtlasStore, canvas: AtlasCanvas) {
+        self.store = store
+        self.canvas = canvas
+        let offset = store.canvas == canvas ? store.restoringVisit.scrollOffsetY : 0
+        _position = State(initialValue: ScrollPosition(y: offset))
+        _restoringOffset = State(initialValue: offset > 0 ? offset : nil)
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .scrollPosition($position)
+            .onScrollGeometryChange(for: Extent.self) { geometry in
+                Extent(offset: max(0, geometry.contentOffset.y + geometry.contentInsets.top),
+                       maximum: geometry.contentSize.height + geometry.contentInsets.top
+                           + geometry.contentInsets.bottom - geometry.containerSize.height)
+            } action: { _, extent in
+                // Detail content can arrive after the Page's first layout.
+                if let offset = restoringOffset, abs(extent.offset - offset) > 0.5 {
+                    if extent.maximum >= offset { position.scrollTo(y: offset) }
+                    return
+                }
+                restoringOffset = nil
+                store.noteScroll(extent.offset, on: canvas)
+            }
+            .onScrollPhaseChange { _, phase, context in
+                if phase == .tracking || phase == .interacting {
+                    restoringOffset = nil
+                    let geometry = context.geometry
+                    store.noteScroll(max(0, geometry.contentOffset.y + geometry.contentInsets.top), on: canvas)
+                }
+            }
+    }
+}
+
+extension View {
+    func atlasVisitScroll(_ store: AtlasStore, canvas: AtlasCanvas) -> some View {
+        modifier(AtlasVisitScroll(store: store, canvas: canvas))
     }
 }

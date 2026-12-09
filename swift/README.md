@@ -17,25 +17,28 @@ uv run python scripts/check_desktop_launch.py
 - Keep `Package.swift`, `project.yml`, and `ios.yml` target/file/GhosttyKit lists aligned.
 - Use `LOOPFLOW_NATIVE_TESTS=1` for native process tests; beware `--skip-build` running stale binaries.
 
-## Atlas surface (fixture mode)
+## Atlas primary surface
 
-The next Desktop surface (`swift/LoopflowMac/Atlas/`) builds directly on the frozen wire contracts in `swift/Loopflow/Models/Contract/` behind `AtlasTransport` (`swift/Loopflow/Services/AtlasTransport.swift`). It has no menu entry in the shipped app until a live server transport replaces the fixture transport; user-facing Desktop docs in `docs/surfaces.md` stay on the current surface until that cutover.
+The primary window renders the cached Work tree and Machine reports from
+`atlas-snapshot.json` in the Desktop cache (8 MiB limit). `LiveAtlasTransport`
+then subscribes to `work.tree` and `machines.state`. The tree projection indexes
+the Machines watching each Work. `AtlasStore` overlays pending Open and Close
+requests until the owning Machine reports back.
+
+Each Page keeps its draft across navigation. A visible, editable Chat pane
+reserves the composer while its transcript opens; an active TUI pane keeps its
+slim model dock without mounting the bottom input line, which returns when a
+receipt is active or no live interactive Session pane is visible.
+`AtlasTerminalDeckStore` retains pane layouts, Chat/TUI mode, review
+comments, and Ghostty surfaces. Sessions open in Chat and attach a terminal
+on demand. `SessionTranscriptRegistry` shares transcripts across mounts.
+Executable Work pages read `work.proof` through `AtlasTransport`.
+Tests use `AtlasFixtureTransport` for offline scenarios and offscreen snapshots.
 
 ```bash
-# Visual launch against tests/fixtures/dto/contract_*.json and a 2-Machine scenario
-LOOPFLOW_UI_TEST_MODE=atlas swift run --package-path swift LoopflowMac
-
-# Headless store, ViewInspector, wire-contract, and design-discipline suites
-swift test --package-path swift --filter 'AtlasStoreTests|AtlasDesktopTests|ContractFixtureTests|DesignDisciplineTests'
+swift test --package-path swift \
+  --filter 'LiveAtlasTransportTests|AtlasStoreTests|AtlasDesktopTests|ServerProtocolTests|ContractFixtureTests|DesignDisciplineTests|OffscreenSnapshotHarnessTests'
 ```
-
-- **What opens:** the compact Pages sidebar separates Open Work from the All Work outliner. Use Search (⌘K) to focus the title, ID, or Area filter. Page visits don't change the working set. Open adds a Work, and the sidebar's hover × closes it or hands it back to its open parent. A Page shows only its available facets. Use Bind on a live unbound Workspace or Session to attach it to a Work.
-- **Readiness & freshness:** `Ready` lists only Flow Checkpoints, blocked landings, and folded quota limits. When a Work is open, its Checkpoints appear on its Open row instead of in Ready. An open parent doesn't hide a closed child's Checkpoints from Ready. Session turn completions never add rows. Cached snapshots paint as `as of HH:mm` before any transport call. Unreachable Machines read `unreachable`, and missing spend reads `—`. The Outliner's `Not started` scope needs Work history. Missing Machine reports do not establish it.
-- **Page and Terminal:** a Page with live Sessions can show its detail, its split terminal deck, or both. The pane strip reads terminal sizing and viewer count from the holder. `Open in…` records an attach request in fixture mode instead of launching another app.
-- **Shared input:** the line below the Page targets the current Flow Checkpoint by default. `Steer instead` previews live Sessions in the selected Work's subtree and names Machines it cannot confirm. An answer draft stays on its original Checkpoint generation if another answer wins. The receipt names the winning answer or shows Session deliveries and `Take it back` while available.
-- **Routing and spend:** open any Work Page and use **Settings & Routing** to choose a scope, from My Work to an individual Task. Edit a Skill to see the winning Agent and the precedence chain. A personal declaration can be set or cleared with **Inherit**. The Git-owned `.lf/config.yaml` layer is read-only. The fixture has an aggregate spend report at My Work, Studio, and Delivery. Unpriced usage shows `—`, and the average includes only priced Tasks.
-- **Workspace actions:** Sync and Publish use the selected live checkout. Land names the PR head it will watch, and Move names a live destination. In the fixture, publish the Laptop's unbound **experiment** Workspace, or move the Studio Mac's unbound **experiment** Workspace to the Laptop. These actions change fixture reports only. They never touch a checkout, a real PR, or an attached Session.
-- **Local persistence:** `desktop-preferences.json` (Open Work and selection) and `atlas-snapshot.json` live under `<LF_HOME>/desktop-cache/atlas-fixture/` in fixture mode. The snapshot holds contract bodies without live status, and each launch starts a fresh fixture transport. Neither file writes to `.lf/config.yaml` or `loopflow.db`.
 
 ## macOS & Swift traps
 

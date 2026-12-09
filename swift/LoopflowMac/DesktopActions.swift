@@ -15,20 +15,76 @@ extension NSWindow {
 }
 
 /// A default key and the arguments pressing it supplies (⌘2 is `goto index=2`).
-struct DesktopKeyBinding: Equatable {
-    enum Key: Equatable { case character(Character), `return`, tab, left, right, up, down }
-    let key: Key
-    let modifiers: NSEvent.ModifierFlags
-    let args: [String: String]
+struct DesktopKeyBinding: Codable, Equatable {
+    enum Key: RawRepresentable, Codable, Equatable {
+        case character(Character), `return`, tab, left, right, up, down
 
-    init(_ key: Key, _ modifiers: NSEvent.ModifierFlags, args: [String: String] = [:]) {
-        self.key = key; self.modifiers = modifiers; self.args = args
+        init?(rawValue: String) {
+            switch rawValue {
+            case "return": self = .return
+            case "tab": self = .tab
+            case "left": self = .left
+            case "right": self = .right
+            case "up": self = .up
+            case "down": self = .down
+            default:
+                guard rawValue.count == 1, let character = rawValue.first else { return nil }
+                self = .character(character)
+            }
+        }
+
+        var rawValue: String {
+            switch self {
+            case .character(let character): String(character)
+            case .return: "return"
+            case .tab: "tab"
+            case .left: "left"
+            case .right: "right"
+            case .up: "up"
+            case .down: "down"
+            }
+        }
+    }
+    let key: Key
+    private let modifierBits: UInt
+    var modifiers: NSEvent.ModifierFlags { .init(rawValue: modifierBits) }
+    static let supportedModifiers: NSEvent.ModifierFlags = [.command, .shift, .option, .control]
+    let args: [String: String]
+    let alternate: String?
+
+    init(_ key: Key, _ modifiers: NSEvent.ModifierFlags, args: [String: String] = [:], alternate: String? = nil) {
+        self.key = key; self.modifierBits = modifiers.rawValue; self.args = args; self.alternate = alternate
+    }
+
+    init?(event: NSEvent) {
+        let key: Key
+        switch event.specialKey {
+        case .leftArrow: key = .left
+        case .rightArrow: key = .right
+        case .upArrow: key = .up
+        case .downArrow: key = .down
+        default:
+            if event.keyCode == 36 || event.keyCode == 76 { key = .return }
+            else if event.keyCode == 48 { key = .tab }
+            else if let characters = event.charactersIgnoringModifiers?.lowercased(),
+                    characters.count == 1, let character = characters.first,
+                    characters.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }),
+                    event.specialKey == nil {
+                key = .character(character)
+            } else { return nil }
+        }
+        self.init(key, event.modifierFlags.intersection(Self.supportedModifiers))
+    }
+
+    func sharesChord(with other: Self) -> Bool {
+        key == other.key && modifiers == other.modifiers
     }
 
     var display: String {
         let symbols: [(NSEvent.ModifierFlags, String)] = [(.control, "⌃"), (.option, "⌥"), (.shift, "⇧"), (.command, "⌘")]
         let prefix = symbols.filter { modifiers.contains($0.0) }.map(\.1).joined()
         return switch key {
+        case .character(" "): prefix + "Space"
         case .character(let character):
             if modifiers.isEmpty { String(character) }
             else if modifiers == .shift { String(character).uppercased() }
@@ -64,7 +120,7 @@ struct DesktopKeyBinding: Equatable {
     }
 
     func matches(characters: String?, keyCode: UInt16, specialKey: NSEvent.SpecialKey?, modifiers flags: NSEvent.ModifierFlags) -> Bool {
-        guard flags.intersection([.command, .shift, .option, .control]) == modifiers else { return false }
+        guard flags.intersection(Self.supportedModifiers) == modifiers else { return false }
         return switch key {
         case .character(let character): characters?.lowercased() == String(character)
         case .return: keyCode == 36 || keyCode == 76
@@ -78,6 +134,21 @@ struct DesktopKeyBinding: Equatable {
     }
 }
 
+extension DesktopKeyBinding {
+    static let openRepository = Self(.character("o"), [.command, .shift])
+    static let settings = Self(.character(","), .command)
+    static let repositoryNavigator = Self(.character("k"), .command)
+    static let repositorySidebar = Self(.character("\\"), .command)
+    static let taskActions = Self(.character("/"), .command)
+    static let saveTaskFile = Self(.character("s"), .command)
+}
+
+extension View {
+    func keyboardShortcut(_ binding: DesktopKeyBinding) -> some View {
+        keyboardShortcut(binding.keyEquivalent, modifiers: binding.eventModifiers)
+    }
+}
+
 /// The window an action runs in and, for pane actions, the addressed pane:
 /// the focused one for keys and menus, an exact target for scripts.
 @MainActor
@@ -86,18 +157,20 @@ struct DesktopActionContext {
     let workspaces: SessionsWorkspaceRegistry
     let workspace: SessionsWorkspace?
     let pane: PaneState?
+    let window: NSWindow?
     /// The addressed shell or browser tab; nil addresses the pane's selected tab.
     let tab: String?
     let args: [String: String]
 
     init(model: WorkModel, workspaces: SessionsWorkspaceRegistry, workspace: SessionsWorkspace?,
-         pane: PaneState?, tab: String? = nil, args: [String: String] = [:]) {
+         pane: PaneState?, tab: String? = nil, args: [String: String] = [:], window: NSWindow? = nil) {
         self.model = model; self.workspaces = workspaces; self.workspace = workspace
         self.pane = pane; self.tab = tab; self.args = args
+        self.window = window
     }
 
     func with(args: [String: String]) -> Self {
-        Self(model: model, workspaces: workspaces, workspace: workspace, pane: pane, tab: tab, args: args)
+        Self(model: model, workspaces: workspaces, workspace: workspace, pane: pane, tab: tab, args: args, window: window)
     }
 
     fileprivate func string(_ name: String) throws -> String {
@@ -127,19 +200,64 @@ struct DesktopActionContext {
         }
     }
 
-    fileprivate var chatTarget: (PaneState, SessionTranscriptKey)? {
+    fileprivate var chatTarget: (PaneState, SessionTranscriptKey, SessionsStore)? {
         guard let workspace, let pane else { return nil }
         let target = pane.sessionId == nil ? workspace.multiplexer.sessionPane : pane
         guard let target, let key = SessionTranscriptKey(pane: target, workspace: workspace),
-              model.headlessSession(key.sessionId, in: workspace) == nil else { return nil }
-        return (target, key)
+              let sessions = workspaces.store(for: workspace),
+              sessions.interactiveSession(in: target) != nil else { return nil }
+        return (target, key, sessions)
     }
 
     fileprivate var chatModel: SessionChatModel? {
         guard let workspace, let pane, let key = SessionTranscriptKey(pane: pane, workspace: workspace),
               model.headlessSession(key.sessionId, in: workspace) != nil
-                || SessionTranscriptRegistry.shared.mode(for: key) == .chat else { return nil }
+                || workspaces.store(for: workspace)?.sessionMode(key, in: pane) == .chat else { return nil }
         return SessionTranscriptRegistry.shared.store(for: key)?.model
+    }
+
+    fileprivate var selectionForFind: String? {
+        guard let pane, let workspace, let window, window.attachedSheet == nil,
+              pane.id == workspace.multiplexer.focusedPaneId, workspace.multiplexer.isVisible(pane) else { return nil }
+        let responder = window.firstResponder
+        #if GHOSTTY_ENABLED
+        if let terminal = responder as? GhosttyMetalView {
+            return terminal.terminal == (try? self.terminal) ? terminal.selectionForFind : nil
+        }
+        let searchingTerminal = terminalFindBar?.terminal?.terminal == (try? terminal) && terminalFindBar != nil
+        #else
+        let searchingTerminal = false
+        #endif
+        guard searchingTerminal || chatModel != nil || readingFiles != nil else { return nil }
+        if let editor = responder as? NSTextView {
+            guard !editor.hasMarkedText() else { return nil }
+            if let selection = editor.accessibilitySelectedText(), !selection.isEmpty { return selection }
+        }
+        return chatModel?.selectionForFind
+    }
+
+    #if GHOSTTY_ENABLED
+    private var terminalFindBar: TerminalSearchBar? {
+        let editor = window?.firstResponder as? NSTextView
+        var parent = (editor?.delegate as? NSView)?.superview
+        while let view = parent {
+            if let bar = view as? TerminalSearchBar { return bar }
+            parent = view.superview
+        }
+        return nil
+    }
+    #endif
+
+    fileprivate func useSelectionForFind() throws {
+        guard let selection = selectionForFind else { throw DesktopTargetError("Select text to use for Find.") }
+        let pasteboard = SharedFindPasteboard.shared
+        pasteboard.publish(selection)
+        chatModel?.refreshFind(using: pasteboard)
+        readingFiles?.find?.refresh(using: pasteboard)
+        #if GHOSTTY_ENABLED
+        let terminal = window?.firstResponder as? GhosttyMetalView
+        (terminal?.searchBar ?? terminalFindBar)?.refreshFind(using: pasteboard)
+        #endif
     }
 
     fileprivate var task: SessionsWorkspace {
@@ -220,7 +338,14 @@ struct DesktopAction {
     let title: String
     let scope: DesktopActionScope
     let arguments: [DesktopActionArgument]
-    let keys: [DesktopKeyBinding]
+    let defaultKeys: [DesktopKeyBinding]
+    var shortcuts: [DesktopShortcut] {
+        defaultKeys.map { DesktopShortcut(table: .repository, action: name, title: title, scope: scope, defaultKey: $0) }
+    }
+    var keys: [DesktopKeyBinding] {
+        let store = DesktopShortcutStore.shared
+        return store.hasOverrides ? shortcuts.map { store.key(for: $0) } : defaultKeys
+    }
     /// Keys and menus offer the action only where it can run.
     let available: (DesktopActionContext) -> Bool
     let run: (DesktopActionContext) throws -> DesktopActionOutcome?
@@ -228,7 +353,7 @@ struct DesktopAction {
     init(_ name: String, _ title: String, scope: DesktopActionScope = .window, arguments: [DesktopActionArgument] = [],
          keys: [DesktopKeyBinding] = [], available: ((DesktopActionContext) -> Bool)? = nil,
          run: @escaping (DesktopActionContext) throws -> DesktopActionOutcome?) {
-        self.name = name; self.title = title; self.scope = scope; self.arguments = arguments; self.keys = keys
+        self.name = name; self.title = title; self.scope = scope; self.arguments = arguments; self.defaultKeys = keys
         self.available = available ?? { context in scope == .window || context.pane != nil }
         self.run = run
     }
@@ -259,6 +384,10 @@ struct DesktopAction {
         return action
     }
 
+    static func shortcut(_ name: String, args: [String: String] = [:]) -> String? {
+        (try? named(name))?.keys.first(where: { $0.args == args })?.display
+    }
+
     /// The registry action and arguments a key press performs.
     static func binding(characters: String?, keyCode: UInt16 = 0, specialKey: NSEvent.SpecialKey? = nil,
                         modifiers: NSEvent.ModifierFlags,
@@ -284,15 +413,21 @@ struct DesktopAction {
 
     /// The socket's entry: resolve the exact target, then perform.
     static func perform(_ request: DesktopActionRequest, model: WorkModel,
-                        workspaces: SessionsWorkspaceRegistry) throws -> DesktopActionOutcome {
+                        workspaces: SessionsWorkspaceRegistry, window: NSWindow? = nil) throws -> DesktopActionOutcome {
         let action = try named(request.action)
         var workspace: SessionsWorkspace?
         var pane: PaneState?
-        if let target = request.pane {
+        if action.name == "use-selection-for-find" {
+            if !model.navigation.showsSelection, model.navigation.startingTask == nil,
+               let selected = workspaces.selectedWork, workspaces.visibleWork.contains(selected) {
+                workspace = workspaces.retained(selected)
+            }
+            pane = workspace?.multiplexer.focusedPane
+        } else if let target = request.pane {
             (workspace, pane, _) = try workspaces.retainedPane(for: target)
         }
         return try action.perform(DesktopActionContext(model: model, workspaces: workspaces, workspace: workspace,
-            pane: pane, tab: request.pane?.tab, args: request.args))
+            pane: pane, tab: request.pane?.tab, args: request.args, window: window))
     }
 
     // MARK: - Registry
@@ -323,9 +458,11 @@ struct DesktopAction {
     }
 
     private static let chat: [DesktopAction] = [
-        chatAction("find", "Find in transcript", keys: [.init(.character("f"), .command)]) { $0.openFind() },
+        chatAction("find", "Find in transcript", keys: [.init(.character("f"), .command)]) { $0.openFind(using: .shared) },
         chatAction("stash", "Stash or restore draft", keys: [.init(.character("s"), .command)]) { $0.toggleStash() },
-        chatAction("density", "Cycle transcript detail", keys: [.init(.character("d"), [.command, .shift]), .init(.character("v"), [])]) { $0.cycleDensity() },
+        chatAction("activity", "Cycle activity", keys: [.init(.character("d"), [.command, .shift]), .init(.character("v"), [], alternate: "reading")]) { _ in
+            UserDefaults.standard.cycleChatActivity()
+        },
         chatAction("commands", "Show Chat commands", keys: [.init(.character("?"), .shift)]) { $0.openCommandList() },
         chatAction("next-turn", "Focus next turn", keys: [.init(.character("j"), [])]) { $0.focusTurn(1) },
         chatAction("previous-turn", "Focus previous turn", keys: [.init(.character("k"), [])]) { $0.focusTurn(-1) },
@@ -616,6 +753,11 @@ struct DesktopAction {
     }
 
     private static let tools: [DesktopAction] = [
+        DesktopAction("use-selection-for-find", "Use Selection for Find", scope: .window,
+            keys: [.init(.character("e"), .command)], available: { $0.selectionForFind != nil }) { context in
+            try context.useSelectionForFind()
+            return nil
+        },
         // Scripts add a tab without moving focus; ⌘T focuses it.
         DesktopAction("run", "New Terminal", scope: .pane, arguments: [
             .init(name: "command", kind: .string, required: false), .init(name: "focus", kind: .boolean, required: false),
@@ -644,10 +786,11 @@ struct DesktopAction {
         },
         DesktopAction("toggle-chat", "Toggle Chat", scope: .pane, keys: [.init(.character("g"), [.command, .shift])],
             available: { $0.chatTarget != nil }) { context in
-            guard let (pane, key) = context.chatTarget else {
+            guard let workspace = context.workspace, let (pane, key, sessions) = context.chatTarget else {
                 throw DesktopTargetError("Address an interactive Session pane to switch between Chat and TUI.")
             }
-            SessionTranscriptRegistry.shared.toggle(key)
+            let mode: SessionChatStateStore.Mode = sessions.sessionMode(key, in: pane) == .chat ? .tui : .chat
+            sessions.showSessionMode(mode, in: pane, workspace: workspace)
             return DesktopActionOutcome(pane: pane.id, tab: nil)
         },
         DesktopAction("files", "Show Files", scope: .pane,
@@ -696,7 +839,9 @@ struct DesktopAction {
             keys: [.init(.character("f"), .command)], available: { $0.readingFiles?.selection != nil }) { context in
             guard let files = context.readingFiles, files.selection != nil else { throw DesktopTargetError("Open a file to find text.") }
             files.filePicker = nil
-            if let find = files.find { find.focusRequest = UUID() } else { files.find = FileFind() }
+            let find = files.find ?? FileFind()
+            find.open(using: .shared)
+            files.find = find
             return nil
         },
         DesktopAction("files-grep", "Search Text in Checkout", scope: .pane,
@@ -904,6 +1049,11 @@ struct DesktopActionMonitor: NSViewRepresentable {
             if let chat, chat.hasReadingOverlay {
                 chordTarget = nil
                 if flags.isEmpty, event.keyCode == 53 { return chat.dismissReadingLayer() }
+                if chat.acceptsFindShortcuts, let (action, args) = binding,
+                   action.name == "chat-find" || action.name == "use-selection-for-find" {
+                    do { try action.perform(current.with(args: args)) } catch { failed(error) }
+                    return true
+                }
                 // The in-pane overlay owns the keys before its field takes AppKit focus.
                 if SessionChatModel.isComposerResponder(firstResponder) { return true }
                 // Keep registry actions with menu equivalents off the background pane, too.

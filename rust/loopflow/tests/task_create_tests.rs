@@ -74,7 +74,7 @@ impl Drop for Service {
             let running: i64 = db
                 .query_row(
                     "SELECT (SELECT count(*) FROM run_attempts WHERE ended_at IS NULL)
-                        + (SELECT count(*) FROM standing_runs WHERE run_pid IS NOT NULL)",
+                        + (SELECT count(*) FROM primary_runs WHERE run_pid IS NOT NULL)",
                     [],
                     |row| row.get(0),
                 )
@@ -158,7 +158,7 @@ fn task_create_answers_and_its_conversation_starts_the_graph_across_a_server_res
         .request(Operation::Read(
             loopflow::lf::commands::read::Read::CreationGet {
                 request_id: id.clone(),
-                task: None,
+                work: None,
             },
         ))
         .unwrap();
@@ -261,7 +261,7 @@ fn task_create_answers_and_its_conversation_checks_out_without_the_network() {
     // The admission took up the Graph.
     assert!(db
         .query_row(
-            "SELECT EXISTS(SELECT 1 FROM standing_runs WHERE task_id=?1)",
+            "SELECT EXISTS(SELECT 1 FROM primary_runs WHERE task_id=?1)",
             [answer["task"]["id"].as_str().unwrap()],
             |row| row.get::<_, bool>(0),
         )
@@ -888,7 +888,7 @@ fn task_create_request_recovers_lost_replies_without_repeating_start() {
         .request(loopflow::server::wire::Operation::Read(
             loopflow::lf::commands::read::Read::CreationGet {
                 request_id: id,
-                task: None,
+                work: None,
             },
         ))
         .unwrap()
@@ -1097,6 +1097,44 @@ fn assert_same_creation(first: &serde_json::Value, repeated: &serde_json::Value)
         assert_eq!(first[field], repeated[field], "{field}");
     }
     assert_eq!(first["task"]["id"], repeated["task"]["id"]);
+}
+
+#[test]
+fn work_tree_subscription_reads_work_created_after_admission() {
+    use loopflow::lf::commands::read::Read;
+    use loopflow::server::wire::Operation;
+
+    let fixture = CreationFixture::new();
+    let service = Service::start(&fixture);
+    let mut client = service.connect();
+    let id = client
+        .subscribe(
+            Operation::Read(Read::WorkTree {
+                root: None,
+                depth: None,
+                include_ended: false,
+            }),
+            None,
+        )
+        .unwrap();
+    let initial = client.reading(&id).unwrap().unwrap();
+    assert_eq!(initial["body"]["works"][0]["title"], "My Work");
+
+    let output = fixture.run(&["work", "create", "Atlas planning update", "--json"]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let created: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    loop {
+        let frame = client.reading(&id).unwrap().unwrap();
+        let works = frame["body"]["works"].as_array().unwrap();
+        if works.iter().any(|work| work["id"] == created["task"]["id"]) {
+            assert_ne!(frame["body"]["revisions"], initial["body"]["revisions"]);
+            break;
+        }
+    }
 }
 
 #[test]
@@ -1361,8 +1399,8 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
         area_link,
         run(&[
             "open",
-            "--wave",
-            "platform/sync",
+            "--work",
+            sync["task"]["id"].as_str().unwrap(),
             "--link",
             "--format",
             "markdown"
@@ -1377,7 +1415,7 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
             "--format",
             "markdown"
         ]),
-        run(&["open", "--task", parent_id, "--link", "--format", "markdown"])
+        run(&["open", "--work", parent_id, "--link", "--format", "markdown"])
     );
     let local = fixture
         .command()

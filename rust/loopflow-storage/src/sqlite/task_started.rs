@@ -40,7 +40,7 @@ pub(super) fn task_begun_in(conn: &rusqlite::Connection, task: &TaskId) -> Store
         return Ok(true);
     }
     conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM standing_runs tg WHERE tg.task_id=t.id AND NOT (tg.step='start' AND tg.lf_process_id IS NULL)) FROM tasks t WHERE t.id=?1",
+            "SELECT EXISTS(SELECT 1 FROM primary_runs tg WHERE tg.task_id=t.id AND NOT (tg.step='start' AND tg.lf_process_id IS NULL)) FROM tasks t WHERE t.id=?1",
             [task.as_str()],
             |row| row.get(0),
         )

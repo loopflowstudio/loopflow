@@ -56,6 +56,10 @@ impl RawDirectory {
         }
     }
 
+    pub fn harness(&self) -> HarnessKind {
+        self.harness
+    }
+
     /// Every conversation it could list.
     pub fn ids(&self) -> impl Iterator<Item = &str> {
         let named = self.named.iter().map(|(id, _)| id.as_str());

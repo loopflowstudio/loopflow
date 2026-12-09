@@ -49,6 +49,7 @@ pub(super) fn normalize<'a>(rows: impl Iterator<Item = Row<'a>>, mut turns: Turn
                             block["is_error"].as_bool() == Some(true),
                             text_of(&block["content"]),
                             ToolTiming::Rows,
+                            row["toolUseResult"]["exitCode"].as_i64(),
                         );
                     }
                 }
@@ -85,9 +86,10 @@ pub(super) fn normalize<'a>(rows: impl Iterator<Item = Row<'a>>, mut turns: Turn
                 }
                 tally.count(turns.turns.len(), message);
                 let turn = turns.current();
-                let (usage, receipt) = tally.usage();
-                turn.usage = Some(usage);
-                turn.receipt.usage = receipt;
+                if let Some((usage, receipt)) = tally.usage() {
+                    turn.usage = Some(usage);
+                    turn.receipt.usage = receipt;
+                }
                 turn.model = tally.model.clone();
                 if message["stop_reason"] == "end_turn" {
                     turn.state = TurnState::Ended;
@@ -134,25 +136,31 @@ impl Tally {
             reported.cache_read_tokens,
             reported.cache_write_tokens,
             reported.output_tokens,
-        ]
-        .map(|tokens| tokens.unwrap_or(0));
+        ];
+        if let Some(model) = message["model"].as_str().filter(|m| *m != "<synthetic>") {
+            self.model = Some(model.to_owned());
+        }
+        if tokens.iter().all(Option::is_none) {
+            return;
+        }
+        let tokens = tokens.map(Option::unwrap_or_default);
         match self.calls.iter_mut().find(|(call, _)| call == id) {
             Some((_, counted)) => *counted = tokens,
             None => self.calls.push((id.to_owned(), tokens)),
         }
-        if let Some(model) = message["model"].as_str().filter(|m| *m != "<synthetic>") {
-            self.model = Some(model.to_owned());
-        }
     }
 
     /// The turn's usage so far, and the same as its store row.
-    fn usage(&self) -> (TurnUsage, Value) {
+    fn usage(&self) -> Option<(TurnUsage, Value)> {
+        if self.calls.is_empty() {
+            return None;
+        }
         let [input, cache_read, cache_write, output] =
             self.calls.iter().fold([0; 4], |sum, (_, call)| {
                 [0, 1, 2, 3].map(|i| sum[i] + call[i])
             });
         let total = input + cache_read + cache_write;
-        (
+        Some((
             TurnUsage {
                 input_tokens: total,
                 cached_input_tokens: cache_read,
@@ -166,7 +174,7 @@ impl Tally {
                 "cache_write_tokens": cache_write,
                 "model": self.model,
             }}),
-        )
+        ))
     }
 }
 

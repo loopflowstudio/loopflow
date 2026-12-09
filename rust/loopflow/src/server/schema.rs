@@ -76,6 +76,7 @@ fn add_examples(schema: &mut Value) {
 /// Recorded requests, embedded so `describe` needs no source tree. Each
 /// names its operation; a test fails when a request fixture is missing here.
 pub(super) const REQUESTS: &[&str] = &[
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/harness_catalog.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/plan_sync.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/rental_rent.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/rental_place.json"),
@@ -98,14 +99,11 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/steer_retract.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/checkpoint_reply.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_open.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/ready_list.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_tree.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/run_get.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/machine_state.json"),
     include_str!(
         "../../../loopflow-execution/tests/fixtures/dto/server/machines_state_request.json"
-    ),
-    include_str!(
-        "../../../loopflow-execution/tests/fixtures/dto/server/machines_ready_request.json"
     ),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_boundary.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_steers.json"),
@@ -138,6 +136,13 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_page.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_transcript.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_continuity.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_live_tail.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_turn_diffs.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_turn_fork.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/task_file_capped.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_proof.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_switch.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_image_save.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_draft_set.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_draft_claim.json"),
     include_str!(
@@ -156,6 +161,43 @@ pub(super) const REQUESTS: &[&str] = &[
 /// Recorded answers and the operation each answers. A new `response`
 /// fixture must be named here; subscriptions answer null.
 const RESPONSES: &[(&str, &str, &str)] = &[
+    (
+        "harness_catalog_answer",
+        "harness.catalog",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/harness_catalog_answer.json"),
+    ),
+    (
+        "session_switch_answer",
+        "session.switch",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_switch_answer.json"),
+    ),
+    (
+        "session_turn_forked",
+        "session.turn_fork",
+        include_str!(
+            "../../../loopflow-execution/tests/fixtures/dto/server/session_turn_forked.json"
+        ),
+    ),
+    (
+        "session_turn_diffs_answer",
+        "session.turn_diffs",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_turn_diffs_answer.json"),
+    ),
+    (
+        "work_proof_answer",
+        "work.proof",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_proof_answer.json"),
+    ),
+    (
+        "session_image_save_answer",
+        "session.image.save",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_image_save_answer.json"),
+    ),
+    (
+        "session_live_tail_answer",
+        "session.live_tail",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_live_tail_answer.json"),
+    ),
     (
         "session_continuity_answer",
         "session.continuity",
@@ -308,14 +350,14 @@ const RESPONSES: &[(&str, &str, &str)] = &[
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/checkpoint_replied.json"),
     ),
     (
+        "work_tree_result",
+        "work.tree",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_tree_result.json"),
+    ),
+    (
         "work_opened",
         "work.open",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_opened.json"),
-    ),
-    (
-        "ready_listed",
-        "ready.list",
-        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/ready_listed.json"),
     ),
     (
         "machine_stated",
@@ -326,11 +368,6 @@ const RESPONSES: &[(&str, &str, &str)] = &[
         "machines_stated",
         "machines.state",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/machines_stated.json"),
-    ),
-    (
-        "machines_ready",
-        "machines.ready",
-        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/machines_ready.json"),
     ),
     (
         "run_got",
@@ -581,6 +618,47 @@ mod tests {
     }
 
     #[test]
+    fn live_tail_request_uses_work_and_machine_selectors() {
+        use crate::server::wire::ClientMessage;
+
+        let fixture = fixtures().remove("session_live_tail").unwrap();
+        let request: ClientMessage = serde_json::from_value(fixture.clone()).unwrap();
+        assert_eq!(serde_json::to_value(request).unwrap(), fixture);
+
+        let schema = describe();
+        let operation = &operations(&schema)["session.live_tail"];
+        let properties: BTreeSet<_> = operation["properties"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(
+            properties,
+            BTreeSet::from(["kind", "machine", "session", "work"])
+        );
+        let validator = validator(&schema, operation);
+
+        let mut legacy = fixture.clone();
+        legacy["operation"]["task"] = serde_json::Value::Null;
+        assert!(!validator.is_valid(&legacy["operation"]));
+        assert!(serde_json::from_value::<ClientMessage>(legacy).is_err());
+
+        for key in ["work", "machine"] {
+            let mut incomplete = fixture.clone();
+            incomplete["operation"].as_object_mut().unwrap().remove(key);
+            assert!(
+                !validator.is_valid(&incomplete["operation"]),
+                "{key} is required"
+            );
+            assert!(
+                serde_json::from_value::<ClientMessage>(incomplete).is_err(),
+                "{key} is required"
+            );
+        }
+    }
+
+    #[test]
     fn a_memory_entry_requires_its_nullable_fields_and_names_its_owner() {
         use loopflow_storage::sqlite::work_memories::MemoryEntry;
 
@@ -611,6 +689,38 @@ mod tests {
             };
             assert!(embedded, "{name} is not embedded in server::schema");
         }
+    }
+
+    #[test]
+    fn turn_diffs_round_trip_patch_and_skipped_receipts() {
+        use loopflow_model::contract::SessionTurnDiff;
+
+        let fixture = fixtures().remove("session_turn_diffs_answer").unwrap();
+        let diffs: Vec<SessionTurnDiff> =
+            serde_json::from_value(fixture["result"].clone()).unwrap();
+        assert_eq!(serde_json::to_value(&diffs).unwrap(), fixture["result"]);
+        assert!(diffs[0].turn.is_some());
+        assert!(diffs[1].after_oid.is_none());
+        let mut missing = fixture["result"][1].clone();
+        missing.as_object_mut().unwrap().remove("after_oid");
+        assert!(serde_json::from_value::<SessionTurnDiff>(missing).is_err());
+    }
+
+    #[test]
+    fn work_proof_round_trips_partial_receipts() {
+        use loopflow_model::contract::{ProofOutcome, WorkProof};
+
+        let fixture = fixtures().remove("work_proof_answer").unwrap();
+        let proof: WorkProof = serde_json::from_value(fixture["result"].clone()).unwrap();
+        assert_eq!(serde_json::to_value(&proof).unwrap(), fixture["result"]);
+        assert!(proof.receipts[0].stale_after_edits);
+        assert_eq!(proof.receipts[1].outcome, ProofOutcome::Unknown);
+        let mut missing = fixture["result"].clone();
+        missing["receipts"][1]
+            .as_object_mut()
+            .unwrap()
+            .remove("duration_ms");
+        assert!(serde_json::from_value::<WorkProof>(missing).is_err());
     }
 
     #[test]

@@ -101,7 +101,7 @@ fn global_skill_sync_exports_loopflow_and_prunes_native_copies() {
         assert!(exported("research").contains("loopflow-kind: skill"));
     }
 
-    let skills = run(&["list", "skill", "--json"]);
+    let skills = run(&["skill", "ls", "--json"]);
     let skills: Vec<serde_json::Value> = serde_json::from_str(&skills).unwrap();
     let find = |name: &str| skills.iter().find(|entry| entry["name"] == name);
     assert!(find("mine").is_some());
@@ -332,9 +332,9 @@ fn machine_commands_and_catalog_work_without_git_or_a_repository() {
     let no_tools = tempfile::tempdir().unwrap();
     std::os::unix::fs::symlink("/bin/ps", no_tools.path().join("ps")).unwrap();
     for args in [
-        vec!["list"],
-        vec!["graph", "show", "pursue"],
-        vec!["help", "graph", "pursue"],
+        vec!["skill", "ls"],
+        vec!["flow", "show", "pursue"],
+        vec!["help", "flow", "pursue"],
         vec!["machine", "logins"],
         vec!["plan", "list", "--all", "--json"],
     ] {
@@ -343,7 +343,7 @@ fn machine_commands_and_catalog_work_without_git_or_a_repository() {
             .output()
             .unwrap();
         let stdout = success(output);
-        if args == ["list"] {
+        if args == ["skill", "ls"] {
             assert!(stdout.contains("debug"));
             assert!(stdout.contains("unbreak"));
         }
@@ -429,7 +429,13 @@ fn named_work_and_repository_catalog_use_real_checkout_scope() {
     ))
     .unwrap();
     assert_eq!(all["waves"].as_array().unwrap().len(), 2);
-    let catalog = |cwd: &Path| success(command(home.path(), cwd, &["list"]).output().unwrap());
+    let catalog = |cwd: &Path| {
+        success(
+            command(home.path(), cwd, &["skill", "ls"])
+                .output()
+                .unwrap(),
+        )
+    };
     assert!(!catalog(outside.path()).contains("checkout-marker"));
     for cwd in [repo.path(), nested.as_path(), linked.as_path()] {
         let output = success(
@@ -455,7 +461,7 @@ fn broken_git_metadata_is_not_treated_as_an_ordinary_folder() {
         "gitdir: /nonexistent/loopflow-test-repository",
     )
     .unwrap();
-    let output = command(home.path(), cwd.path(), &["list"])
+    let output = command(home.path(), cwd.path(), &["skill", "ls"])
         .output()
         .unwrap();
     assert!(!output.status.success());
@@ -512,7 +518,7 @@ fn context_explanation_works_outside_git_and_preserves_unavailable_registry() {
 
 #[cfg(not(target_os = "macos"))]
 #[test]
-fn desktop_rejects_linux_before_machine_routing_or_work_preparation() {
+fn local_desktop_rejects_linux_before_checkout_selection() {
     let home = tempfile::tempdir().unwrap();
     let _env = support::EnvGuard::with_home(&[], Some(home.path()));
     for operation in [
@@ -522,14 +528,7 @@ fn desktop_rejects_linux_before_machine_routing_or_work_preparation() {
         let output = command(
             home.path(),
             home.path(),
-            &[
-                "--machine",
-                "unregistered",
-                "--task",
-                "absent",
-                "desktop",
-                operation,
-            ],
+            &["--cwd", "/nonexistent", "desktop", operation],
         )
         .args(match operation {
             "state" | "ls" | "actions" | "events" | "back" => vec!["--json"],
@@ -553,6 +552,7 @@ fn desktop_rejects_linux_before_machine_routing_or_work_preparation() {
         let error = String::from_utf8_lossy(&output.stderr);
         assert!(error.contains("require macOS"), "{error}");
         assert!(error.contains("lf work show"), "{error}");
+        assert!(error.contains("lf --work"), "{error}");
         assert!(!home.path().join(".lf/loopflow.db").exists());
     }
 }
@@ -585,7 +585,8 @@ fn repo_selection_uses_machine_root_or_explicit_checkout_without_registration() 
         (outside.path(), "~/src/example"),
     ] {
         let output = success(
-            command(home.path(), cwd, &["--repo", selector, "list"])
+            command(home.path(), cwd, &["skill", "ls"])
+                .env("LF_REMOTE_REPO", selector)
                 .output()
                 .unwrap(),
         );
@@ -597,7 +598,8 @@ fn repo_selection_uses_machine_root_or_explicit_checkout_without_registration() 
     symlink(repo.path(), home.path().join("custom/override")).unwrap();
     fs::write(home.path().join(".lf/config.yaml"), "repo_root: ~/custom\n").unwrap();
     let output = success(
-        command(home.path(), outside.path(), &["--repo", "override", "list"])
+        command(home.path(), outside.path(), &["skill", "ls"])
+            .env("LF_REMOTE_REPO", "override")
             .output()
             .unwrap(),
     );
@@ -615,15 +617,9 @@ fn repo_selection_reports_resolved_missing_or_non_git_path_before_effects() {
         let output = command(
             home.path(),
             outside.path(),
-            &[
-                "--repo",
-                name,
-                "task",
-                "create",
-                "--title",
-                "Must not create",
-            ],
+            &["task", "create", "--title", "Must not create"],
         )
+        .env("LF_REMOTE_REPO", name)
         .output()
         .unwrap();
         assert!(!output.status.success());
@@ -652,32 +648,14 @@ fn repo_selection_rejects_another_tasks_identity_before_edit_or_checkout() {
         .clone();
     let id = created["id"].as_str().unwrap();
     for args in [
-        vec![
-            "--repo",
-            selected.path().to_str().unwrap(),
-            "task",
-            "edit",
-            id,
-            "--title",
-            "Wrong repository",
-        ],
-        vec![
-            "--repo",
-            selected.path().to_str().unwrap(),
-            "task",
-            "checkout",
-            id,
-        ],
-        vec![
-            "--repo",
-            selected.path().to_str().unwrap(),
-            "--task",
-            id,
-            ":",
-            "Must not launch",
-        ],
+        vec!["task", "edit", id, "--title", "Wrong repository"],
+        vec!["task", "checkout", id],
+        vec!["--work", id, ":", "Must not launch"],
     ] {
-        let output = command(home.path(), other.path(), &args).output().unwrap();
+        let output = command(home.path(), other.path(), &args)
+            .env("LF_REMOTE_REPO", selected.path())
+            .output()
+            .unwrap();
         assert!(!output.status.success());
         assert!(
             String::from_utf8_lossy(&output.stderr)
@@ -781,15 +759,16 @@ fn repo_selection_carries_scoped_task_prefix_through_reads_and_writes() {
     )
     .unwrap();
     for (flag, value) in [
-        ("--repo", selected.path().to_str().unwrap()),
-        ("--repo-id", repository.as_str()),
+        ("LF_REMOTE_REPO", selected.path().to_str().unwrap()),
+        ("LF_REPO_ID", repository.as_str()),
     ] {
         let status: serde_json::Value = serde_json::from_str(&success(
             command(
                 home.path(),
                 other.path(),
-                &[flag, value, "desktop", "task", "abcd", "--json"],
+                &["desktop", "task", "abcd", "--json"],
             )
+            .env(flag, value)
             .output()
             .unwrap(),
         ))
@@ -799,16 +778,9 @@ fn repo_selection_carries_scoped_task_prefix_through_reads_and_writes() {
             command(
                 home.path(),
                 other.path(),
-                &[
-                    flag,
-                    value,
-                    "task",
-                    "edit",
-                    "abcd",
-                    "--title",
-                    "Changed selected",
-                ],
+                &["task", "edit", "abcd", "--title", "Changed selected"],
             )
+            .env(flag, value)
             .output()
             .unwrap(),
         );
@@ -817,8 +789,9 @@ fn repo_selection_carries_scoped_task_prefix_through_reads_and_writes() {
         let launch = command(
             home.path(),
             other.path(),
-            &[flag, value, "--task", "abcd", ":", "Do not launch"],
+            &["--work", "abcd", ":", "Do not launch"],
         )
+        .env(flag, value)
         .output()
         .unwrap();
         assert!(!launch.status.success());
@@ -837,15 +810,9 @@ fn repo_selection_carries_scoped_task_prefix_through_reads_and_writes() {
         command(
             home.path(),
             other.path(),
-            &[
-                "--repo",
-                selected.path().to_str().unwrap(),
-                "task",
-                "checkout",
-                "abcd",
-                "--json",
-            ],
+            &["task", "checkout", "abcd", "--json"],
         )
+        .env("LF_REMOTE_REPO", selected.path())
         .output()
         .unwrap(),
     );
@@ -859,128 +826,24 @@ fn repo_selection_carries_scoped_task_prefix_through_reads_and_writes() {
             home.path(),
             other.path(),
             &[
-                "--repo",
-                selected.path().to_str().unwrap(),
-                "--task",
+                "--work",
                 "abcd",
-                "--context",
                 "--explain",
                 "--json",
                 ":",
                 "Preview seed only",
             ],
         )
+        .env("LF_REMOTE_REPO", selected.path())
         .output()
         .unwrap(),
     );
     let preview: serde_json::Value = serde_json::from_str(&output).unwrap();
-    assert_eq!(preview["resolution"]["task"]["value"], first);
-    assert!(preview["input"]["references"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|source| source["content"]
-            .as_str()
-            .unwrap()
-            .contains("Changed selected")));
+    assert_eq!(preview["task"]["value"], first);
     assert!(
         fs::read(path).unwrap() == before,
         "preview changed database bytes"
     );
-}
-
-#[test]
-fn invocation_previews_preserve_absent_storage_and_reject_unsupported_commands() {
-    let home = tempfile::tempdir().unwrap();
-    let _env = support::EnvGuard::with_home(&[], Some(home.path()));
-    let repo = TestRepo::new();
-    repo.create_file(".lf/skills/probe.md", "Inspect preview marker.");
-    repo.create_file(
-        ".lf/config.yaml",
-        "agent: codex\ndiff: false\ndiff_files: false\npaste: false\ncontext_budgets:\n  memory_tokens: 300\n",
-    );
-    let message = "Long supplied direction. ".repeat(500);
-    let output = success(
-        command(
-            home.path(),
-            repo.path(),
-            &["skill", "probe", &message, "--context", "--json"],
-        )
-        .output()
-        .unwrap(),
-    );
-    let input: serde_json::Value = serde_json::from_str(&output).unwrap();
-    assert!(input["task_prompt"]
-        .as_str()
-        .unwrap()
-        .contains("Inspect preview marker."));
-    assert!(input["task_prompt"].as_str().unwrap().contains(&message));
-    assert!(!repo.path().join(".lf/prompts").exists());
-    for args in [
-        vec!["probe", &message, "--context", "--json"],
-        vec!["probe:", &message, "--context", "--json"],
-        vec!["skill", "probe:", &message, "--context", "--json"],
-    ] {
-        let equivalent: serde_json::Value = serde_json::from_str(&success(
-            command(home.path(), repo.path(), &args).output().unwrap(),
-        ))
-        .unwrap();
-        for field in [
-            "system_prompt",
-            "task_prompt",
-            "skill_invocation",
-            "references",
-        ] {
-            assert_eq!(input[field], equivalent[field], "{args:?}: {field}");
-        }
-    }
-    assert!(!repo.path().join(".lf/tmp").exists());
-    assert!(!home.path().join(".lf").exists());
-    for args in [
-        vec!["--context", "task", "create", "--title", "Never created"],
-        vec!["--explain", "skill", ":"],
-        vec!["--explain", "commit", "-m", "Never committed"],
-        vec![
-            "--machine",
-            "unconfigured",
-            "--explain",
-            "task",
-            "run",
-            "abcd",
-        ],
-    ] {
-        let result = command(home.path(), repo.path(), &args).output().unwrap();
-        assert!(!result.status.success(), "{args:?}");
-    }
-    assert!(!home.path().join(".lf").exists());
-    assert!(!repo.path().join(".lf/tmp").exists());
-}
-
-#[test]
-fn non_agent_context_previews_reject_before_reading_stdin() {
-    let home = tempfile::tempdir().unwrap();
-    let _env = support::EnvGuard::with_home(&[], Some(home.path()));
-    let repo = TestRepo::new();
-    let input = tempfile::NamedTempFile::new().unwrap();
-    fs::write(input.path(), [0xff]).unwrap();
-    for args in [
-        vec!["task", "create", "--title", "Never created"],
-        vec!["task", "save", "unknown", "note.md", "--revision", "old"],
-        vec!["task", "run", "unknown"],
-        vec!["open"],
-        vec!["session", "resume", "unknown"],
-    ] {
-        let output = command(home.path(), repo.path(), &args)
-            .arg("--context")
-            .stdin(fs::File::open(input.path()).unwrap())
-            .output()
-            .unwrap();
-        assert!(!output.status.success(), "{args:?}");
-        let error = String::from_utf8_lossy(&output.stderr);
-        assert!(error.contains("--context requires"), "{args:?}: {error}");
-    }
-    assert!(!home.path().join(".lf").exists());
-    assert!(!repo.path().join(".lf/tmp").exists());
 }
 
 #[test]
@@ -1056,6 +919,25 @@ fn open_explain_reads_a_plain_repository_without_initializing_or_launching() {
     let folder = repo.path().file_name().unwrap().to_str().unwrap();
     assert_eq!(plain["links"][0]["url"], format!("loopflow://{folder}"));
     assert!(plain["links"][0]["target"]["repo_id"].is_null());
+    fs::create_dir(repo.path().join("src")).unwrap();
+    fs::write(repo.path().join("src/example file.rs"), "fn main() {}\n").unwrap();
+    let file_url = format!("loopflow://{folder}?path=src%2Fexample%20file.rs&line=1");
+    let links: serde_json::Value =
+        serde_json::from_str(&success(run(&["open", &file_url, "--link", "--json"]))).unwrap();
+    assert_eq!(links[0]["url"], file_url);
+    assert_eq!(links[0]["target"]["path"], "src/example file.rs");
+    assert_eq!(links[0]["target"]["line"], 1);
+    assert_eq!(links[0]["fallback_argv"][2], file_url);
+    #[cfg(unix)]
+    {
+        let outside = home.path().join("outside.txt");
+        fs::write(&outside, "outside checkout").unwrap();
+        std::os::unix::fs::symlink(outside, repo.path().join("outside-link")).unwrap();
+        let outside_url = format!("loopflow://{folder}?path=outside-link");
+        assert!(!run(&["open", &outside_url, "--link", "--json"])
+            .status
+            .success());
+    }
     assert!(success(run(&["open", "--explain"])).contains("Nothing was executed"));
     assert!(!home.path().join(".lf").exists());
     assert!(!repo.path().join(".lf/tmp").exists());
@@ -1090,11 +972,18 @@ fn open_explain_preserves_state_and_matches_explicit_and_inferred_work() {
         serde_json::from_str::<serde_json::Value>(&success(run(args))).unwrap()["links"][0]["url"]
             .clone()
     };
-    let explicit = url(&["--task", "INF-123", "open", "--explain", "--json"]);
+    let explicit = url(&["--work", "INF-123", "open", "--explain", "--json"]);
     let inferred = url(&["open", "--explain", "--json"]);
     assert_eq!(explicit, inferred);
     let folder = repo.path().file_name().unwrap().to_str().unwrap();
     assert_eq!(explicit, format!("loopflow://{folder}/task/INF-123"));
+    repo.create_file("tracked.rs", "fn main() {}\n");
+    let file_url = format!("loopflow://{folder}/task/INF-123?path=tracked.rs&line=1");
+    let links: serde_json::Value =
+        serde_json::from_str(&success(run(&["open", &file_url, "--link", "--json"]))).unwrap();
+    assert_eq!(links[0]["target"]["task"], "INF-123");
+    assert_eq!(links[0]["target"]["path"], "tracked.rs");
+    assert_eq!(links[0]["target"]["line"], 1);
     assert!(
         !run(&["open", "--session", "missing", "--explain", "--json"])
             .status
@@ -1147,9 +1036,9 @@ fn open_delivers_exact_task_to_desktop_without_preparing_its_execution() {
             .unwrap();
         serde_json::from_str::<serde_json::Value>(&success(output)).unwrap()
     };
-    let preview = run(&["--task", id, "open", "--explain", "--json"]);
+    let preview = run(&["--work", id, "open", "--explain", "--json"]);
     assert!(!received.exists(), "preview launched the app");
-    let report = run(&["--task", id, "open", "--host", "desktop", "--json"]);
+    let report = run(&["--work", id, "open", "--host", "desktop", "--json"]);
     let receipt = &report["receipts"][0];
     assert_eq!(receipt["status"], "opening");
     assert_eq!(receipt["host"], "desktop");
@@ -1215,7 +1104,7 @@ fn task_run_explain_explicit_and_checkout_inferred_actions_preserve_all_state() 
     };
     let explicit = read(&["task", "run", "INF-123", "--explain", "--json"]);
     let inferred = read(&["task", "run", "--explain", "--json"]);
-    let scoped = read(&["--task", "INF-123", "task", "run", "--explain", "--json"]);
+    let scoped = read(&["--work", "INF-123", "task", "run", "--explain", "--json"]);
     assert_eq!(
         explicit["resolution"]["task"]["value"],
         registered.task.id.as_str()
@@ -1235,7 +1124,7 @@ fn task_run_explain_explicit_and_checkout_inferred_actions_preserve_all_state() 
     let output = command(
         home.path(),
         repo.path(),
-        &["--task", "UNKNOWN-1", "--explain", "task", "run", "INF-123"],
+        &["--work", "UNKNOWN-1", "--explain", "task", "run", "INF-123"],
     )
     .output()
     .unwrap();
@@ -1333,6 +1222,227 @@ fn connection_history(db: &rusqlite::Connection, session: &loopflow_execution::s
         )
         .unwrap();
     assert_eq!(named, 1);
+}
+
+#[test]
+fn resume_rollover_explains_the_decision_and_opens_a_waiting_thread() {
+    use loopflow_harness::HarnessKind;
+    let repo = TestRepo::new();
+    for harness in HarnessKind::ALL {
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path();
+        let _env = support::EnvGuard::with_home(&[], Some(home));
+        let session = connection_session(home, repo.path());
+        let native = uuid::Uuid::new_v4().to_string();
+        let mut thread = native.clone();
+        let earlier = "Earlier request in the old thread";
+        let (source, row) = match harness {
+            HarnessKind::Codex => (
+                home.join(format!(
+                    ".codex/sessions/2026/12/08/rollout-2026-12-08T10-00-00-{native}.jsonl"
+                )),
+                serde_json::json!({"type":"event_msg","payload":{"type":"user_message","message":earlier}}),
+            ),
+            HarnessKind::Claude => (
+                loopflow_harness::transcript::live::claude_project(
+                    &home.join(".claude"),
+                    repo.path(),
+                )
+                .join(format!("{native}.jsonl")),
+                serde_json::json!({"type":"user","userType":"external","message":{"content":earlier}}),
+            ),
+            HarnessKind::Pi => {
+                let file = home.join("old-pi.jsonl");
+                thread = file.to_str().unwrap().to_owned();
+                (
+                    file,
+                    serde_json::json!({"type":"message","id":"request","message":{"role":"user","content":earlier}}),
+                )
+            }
+            HarnessKind::Antigravity => (
+                loopflow_harness::transcript::antigravity::file(
+                    &home.join(".gemini/antigravity-cli"),
+                    &native,
+                ),
+                serde_json::json!({"step_index":0,"type":"USER_INPUT","userInput":{"userResponse":earlier}}),
+            ),
+            HarnessKind::OpenCode => {
+                thread = format!("ses_{}", native.replace('-', ""));
+                (
+                    home.join(".local/share/opencode/opencode.db"),
+                    serde_json::json!({"text":earlier}),
+                )
+            }
+        };
+        fs::create_dir_all(source.parent().unwrap()).unwrap();
+        if harness == HarnessKind::OpenCode {
+            let transcript = rusqlite::Connection::open(&source).unwrap();
+            transcript
+                .execute_batch("CREATE TABLE session_message(id,session_id,type,seq,data)")
+                .unwrap();
+            transcript
+                .execute(
+                    "INSERT INTO session_message VALUES('request',?1,'user',1,?2)",
+                    rusqlite::params![thread, row.to_string()],
+                )
+                .unwrap();
+        } else {
+            fs::write(&source, format!("{row}\n")).unwrap();
+        }
+        let db = rusqlite::Connection::open(home.join(".lf/loopflow.db")).unwrap();
+        db.execute(
+            "UPDATE agent_sessions SET provider=?2,provider_thread=?3,skill='default' WHERE id=?1",
+            rusqlite::params![session.id, harness.as_str(), thread],
+        )
+        .unwrap();
+        db.execute(
+            "UPDATE session_inputs SET provider_thread=?2 WHERE session_id=?1",
+            rusqlite::params![session.id, thread],
+        )
+        .unwrap();
+        let history = rusqlite::Connection::open(home.join(".lf/history.db")).unwrap();
+        let turn = |seconds: Option<i64>, peak: Option<i64>| {
+            history
+                .execute(
+                    "INSERT OR REPLACE INTO turns(session_id,provider_thread,provider_turn,
+                     started_at,ended_at,peak_request_tokens,tool_results)
+                     VALUES(?1,?2,'last',unixepoch()-4201,unixepoch()-?3,?4,0)",
+                    rusqlite::params![session.id, thread, seconds, peak],
+                )
+                .unwrap();
+        };
+        let explain = || -> serde_json::Value {
+            serde_json::from_str(&success(
+                command(
+                    home,
+                    repo.path(),
+                    &["resume", &session.id, "--explain", "--json"],
+                )
+                .output()
+                .unwrap(),
+            ))
+            .unwrap()
+        };
+        turn(Some(4200), Some(210000));
+        let report = explain();
+        assert_eq!(
+            report["action"]["intent"], "new_thread",
+            "{harness:?}: {report}"
+        );
+        assert_eq!(report["opening"]["label"], "Open here");
+        let help = report["opening"]["help"].as_str().unwrap();
+        assert!(
+            help.contains("conversation log") && help.contains("210000 tokens"),
+            "{help}"
+        );
+        let log = loopflow_execution::ops::session::local_capture_dir(session.input_key().unwrap())
+            .unwrap()
+            .join("conversation.md");
+        assert!(!log.exists(), "explanation wrote {}", log.display());
+        if harness != HarnessKind::OpenCode {
+            continue;
+        }
+
+        for (age, peak) in [
+            (Some(300), Some(210000)),
+            (Some(4200), Some(60000)),
+            (Some(4200), None),
+            (None, Some(210000)),
+        ] {
+            turn(age, peak);
+            assert_eq!(explain()["action"]["intent"], "resume", "{age:?} {peak:?}");
+        }
+        let set = |key, value| {
+            success(
+                command(home, repo.path(), &["set", "--global", key, value])
+                    .output()
+                    .unwrap(),
+            );
+        };
+        turn(Some(1000), Some(210000));
+        assert_eq!(explain()["action"]["intent"], "resume");
+        set("rollover_idle_seconds", "900");
+        assert_eq!(explain()["action"]["intent"], "new_thread");
+        set("rollover_tokens", "0");
+        assert_eq!(explain()["action"]["intent"], "resume");
+        set("rollover_tokens", "150000");
+        let hidden = source.with_extension("away");
+        fs::rename(&source, &hidden).unwrap();
+        let unavailable = explain();
+        assert_eq!(unavailable["action"]["intent"], "resume", "{unavailable}");
+
+        let bin = home.join("bin");
+        fs::create_dir(&bin).unwrap();
+        let program = bin.join("opencode");
+        fs::write(
+            &program,
+            "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 1.0.0; exit; fi\nprintf '%s\\n' \"$@\" > \"$HOME/opening-argv\"\n",
+        )
+        .unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        let path = std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(
+            &std::env::var_os("PATH").unwrap_or_default(),
+        )))
+        .unwrap();
+        let open = || {
+            let output = command(home, repo.path(), &["resume", &session.id])
+                .env("PATH", &path)
+                .output()
+                .unwrap();
+            let notice = String::from_utf8_lossy(&output.stderr)
+                .contains("thread set aside: 210k tokens at its largest, idle 16m.");
+            success(output);
+            (
+                fs::read_to_string(home.join("opening-argv")).unwrap(),
+                notice,
+            )
+        };
+        let current = || -> (String, String) {
+            db.query_row(
+                "SELECT i.receipt_key,i.provider_thread FROM session_inputs i
+                 JOIN agent_sessions s ON s.current_capture=i.seq WHERE s.id=?1",
+                [&session.id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap()
+        };
+        let old = current();
+        fs::create_dir_all(log.parent().unwrap()).unwrap();
+        let (argv, notice) = open();
+        assert!(argv.lines().any(|arg| arg == thread));
+        assert!(!notice, "no notice when the native thread continues");
+        assert_eq!(current(), old, "unreadable log should retain the input");
+        fs::rename(hidden, &source).unwrap();
+
+        let (argv, notice) = open();
+        assert!(notice, "rollover should say what it did");
+        let new = current();
+        assert_ne!(new, old);
+        assert!(argv.lines().any(|arg| arg == new.1));
+        for expected in [
+            earlier,
+            "210000 tokens",
+            "wait for the next message",
+            log.to_str().unwrap(),
+        ] {
+            assert!(argv.contains(expected), "missing {expected:?}: {argv}");
+        }
+        assert!(fs::read_to_string(log).unwrap().contains(earlier));
+        assert_eq!(explain()["action"]["intent"], "resume");
+        let (argv, notice) = open();
+        assert!(argv.lines().any(|arg| arg == new.1) && !notice);
+        assert_eq!(current(), new, "the new thread has no completed turns yet");
+        let (title, skill): (String, String) = db
+            .query_row(
+                "SELECT title,skill FROM agent_sessions WHERE id=?1",
+                [&session.id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(title, session.title);
+        assert_eq!(skill, "default");
+    }
 }
 
 #[test]
@@ -1915,12 +2025,18 @@ fn repository_identity_binding_is_explicit_and_does_not_select_planning() {
     assert!(!task_list().contains(task_id));
     let prior = loopflow_execution::durable::RepositoryId::parse(&id).unwrap();
     assert_eq!(store.repository_path(&prior).unwrap(), Some(repo.clone()));
+    let prior_path = success(
+        command(target_home.path(), source.path(), &["repo", "path", &id])
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(prior_path.trim(), repo);
     let through_prior: loopflow_execution::durable::RepositoryIdentity =
         serde_json::from_str(&success(
             command(
                 target_home.path(),
                 target.path(),
-                &["--repo-id", &id, "config", "repository", "--json"],
+                &["--cwd", prior_path.trim(), "config", "repository", "--json"],
             )
             .output()
             .unwrap(),
@@ -1938,8 +2054,8 @@ fn repository_identity_binding_is_explicit_and_does_not_select_planning() {
             target_home.path(),
             source.path(),
             &[
-                "--repo-id",
-                &id,
+                "--cwd",
+                prior_path.trim(),
                 "task",
                 "run",
                 task_id,
@@ -2528,7 +2644,7 @@ fn task_checkout_explain_reuses_explicit_and_inferred_work_without_effects() {
     for args in [
         vec!["task", "checkout", "--explain", "--json"],
         vec![
-            "--task",
+            "--work",
             "INF-123",
             "task",
             "checkout",
@@ -2573,7 +2689,7 @@ fn task_checkout_explain_reuses_explicit_and_inferred_work_without_effects() {
     // Execution consumes the same inferred target, without launching a Graph.
     for args in [
         vec!["task", "checkout", "--json"],
-        vec!["--task", "INF-123", "task", "checkout", "--json"],
+        vec!["--work", "INF-123", "task", "checkout", "--json"],
     ] {
         let checkout = read(&args);
         assert_eq!(
@@ -2654,7 +2770,7 @@ fn scoped_first_task_run_prepares_with_its_own_options() {
     fs::create_dir_all(repo.path().join(".lf/graphs")).unwrap();
     fs::write(
         repo.path().join(".lf/graphs/first-start.yaml"),
-        "- cmd: list\n",
+        "- cmd: flow ls\n",
     )
     .unwrap();
     repo.stage_all();
@@ -2678,7 +2794,7 @@ fn scoped_first_task_run_prepares_with_its_own_options() {
             repo.path(),
             &[
                 "-b",
-                "--task",
+                "--work",
                 id,
                 "task",
                 "run",

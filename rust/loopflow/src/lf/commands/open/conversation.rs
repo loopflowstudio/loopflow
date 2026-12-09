@@ -299,7 +299,7 @@ fn routed_terminal(target: &Resolved) -> Result<RoutedTerminal> {
                     request: uuid::Uuid::new_v4().to_string(),
                     rows,
                     cols,
-                    task: task.map(str::to_owned),
+                    work: task.map(str::to_owned),
                     machine: machine.cloned(),
                     settings: loopflow_execution::config::settings::invocation_yaml()?,
                     placement: None,
@@ -458,7 +458,7 @@ pub(super) fn resolve(target: &mut Resolved, prepare: bool) -> Result<()> {
             _ => SessionTarget::Repository,
         };
         let id = if prepare {
-            select_connection(&store, &target.repository_path, selector, true)
+            select_connection(&store, &target.repository_path, selector)
                 .await?
                 .id
         } else {

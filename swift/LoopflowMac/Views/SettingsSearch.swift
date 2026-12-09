@@ -3,14 +3,17 @@ import SwiftUI
 
 enum SettingsMatch: Identifiable {
     case pane(SettingsPane)
-    case autosave, chatBusySendMode, appearanceMode, theme, mobileAccess
+    case autosave, chatBusySendMode, chatActivity, appearanceMode, theme, interfaceDensity, mobileAccess
+    case chatFindCorner, chatLiveTail, contentSize, codeSize, notifications
+    case shortcut(DesktopShortcut)
     case setting(ConfigurationDefinition, SettingsPane)
 
     var pane: SettingsPane {
         switch self {
         case .pane(let pane): pane
-        case .autosave, .chatBusySendMode: .general
-        case .appearanceMode, .theme: .appearance
+        case .autosave, .chatBusySendMode, .chatActivity, .chatFindCorner, .chatLiveTail, .notifications: .general
+        case .appearanceMode, .theme, .interfaceDensity, .contentSize, .codeSize: .appearance
+        case .shortcut: .shortcuts
         case .mobileAccess: .mobile
         case .setting(_, let pane): pane
         }
@@ -21,8 +24,16 @@ enum SettingsMatch: Identifiable {
         case .pane: nil
         case .autosave: UserDefaults.taskFileAutosaveKey
         case .chatBusySendMode: UserDefaults.chatBusySendModeKey
+        case .chatActivity: UserDefaults.chatActivityKey
         case .appearanceMode: "appearance-mode"
         case .theme: "theme"
+        case .interfaceDensity: UserDefaults.interfaceDensityKey
+        case .chatFindCorner: ChatFindCorner.defaultsKey
+        case .chatLiveTail: UserDefaults.chatLiveTailKey
+        case .contentSize: TypographyScale.contentSizeKey
+        case .codeSize: TypographyScale.codeSizeKey
+        case .notifications: AttentionNotificationService.enabledKey
+        case .shortcut(let shortcut): shortcut.settingsKey
         case .mobileAccess: "mobile-access"
         case .setting(let definition, _): definition.key
         }
@@ -40,8 +51,16 @@ enum SettingsMatch: Identifiable {
         case .pane(let pane): pane.rawValue
         case .autosave: "Autosave Task Files"
         case .chatBusySendMode: "Send while Chat is busy"
+        case .chatActivity: "Activity"
         case .appearanceMode: "Appearance mode"
         case .theme: "Theme"
+        case .interfaceDensity: "Interface density"
+        case .chatFindCorner: "Find position"
+        case .chatLiveTail: "Live tail"
+        case .contentSize: "Content size"
+        case .codeSize: "Code size"
+        case .notifications: "Notifications"
+        case .shortcut(let shortcut): shortcut.title
         case .mobileAccess: "Mobile access"
         case .setting(let definition, _): definition.title
         }
@@ -49,11 +68,20 @@ enum SettingsMatch: Identifiable {
 
     var terms: [String] {
         switch self {
+        case .pane(.shortcuts): [title, "Navigation keybindings"]
         case .pane: [title]
         case .autosave: [title, id, "Save Task files automatically"]
         case .chatBusySendMode: [title, id, "Steer Queue Option Enter busy-send"]
+        case .chatActivity: [title, id, "Chat Grouped Full Essential transcript detail"]
+        case .chatFindCorner: [title, id, "Chat transcript search corner"]
+        case .chatLiveTail: [title, id, "Chat running terminal output"]
+        case .contentSize, .codeSize: [title, id, "Typography font size"]
+        case .notifications: [title, id, "Needs me macOS alerts checkpoints"]
+        case .shortcut(let shortcut):
+            [title, id, shortcut.table.rawValue, "Keyboard shortcut"]
         case .appearanceMode: [title, "System Light Dark"]
         case .theme: [title, "Customize or import a theme"]
+        case .interfaceDensity: [title, "Compact Comfortable"]
         case .mobileAccess: [title, "Tailscale iPhone pairing QR code and Machine address"]
         case .setting(let definition, _):
             [title, definition.key, definition.description, definition.lifecycle, definition.section?.rawValue,
@@ -63,16 +91,23 @@ enum SettingsMatch: Identifiable {
 }
 
 extension SettingsNavigation {
-    func matches(in catalogue: [ConfigurationDefinition]) -> [SettingsMatch] {
+    @MainActor func matches(in catalogue: [ConfigurationDefinition]) -> [SettingsMatch] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return [] }
         var rows = SettingsPane.allCases.map(SettingsMatch.pane)
-        rows += [.autosave, .chatBusySendMode, .appearanceMode, .theme, .mobileAccess]
+        rows += [.autosave, .chatBusySendMode, .chatActivity, .appearanceMode, .theme, .interfaceDensity, .mobileAccess]
+        rows += [.chatFindCorner, .chatLiveTail, .contentSize, .codeSize, .notifications]
+        let shortcuts = AtlasAction.all.map(\.shortcut) + DesktopAction.all.flatMap(\.shortcuts)
+        let bindings = Dictionary(grouping: shortcuts, by: \.settingsKey)
+        rows += shortcuts.filter { bindings[$0.settingsKey]?.first?.id == $0.id }.map(SettingsMatch.shortcut)
         for definition in catalogue where !definition.isContainer && definition.pane != .appearance {
             rows += definition.panes.map { .setting(definition, $0) }
         }
         let found = rows.filter { row in
             var terms = row.terms
+            if case .shortcut(let shortcut) = row {
+                terms += (bindings[shortcut.settingsKey] ?? []).map { DesktopShortcutStore.shared.key(for: $0).display }
+            }
             if case .theme = row, let theme = catalogue.first(where: { $0.key == row.key }) {
                 terms += SettingsMatch.setting(theme, .appearance).terms
             }
@@ -98,11 +133,11 @@ extension View {
         }
     }
 
-    func settingsRow(_ key: String, highlighted: String?) -> some View {
-        background(key == highlighted ? Color.accentColor.opacity(0.18) : .clear,
+    @ViewBuilder func settingsRow(_ key: String, highlighted: String?, scrollAnchor: Bool = true) -> some View {
+        let row = background(key == highlighted ? Color.accentColor.opacity(0.18) : .clear,
                    in: RoundedRectangle(cornerRadius: CornerRadius.row))
             .accessibilityAddTraits(key == highlighted ? .isSelected : [])
-            .id(key)
+        if scrollAnchor { row.id(key) } else { row }
     }
 }
 

@@ -214,6 +214,10 @@ mod tests {
     #[test]
     fn builtin_skills_do_not_name_retired_commands() {
         let retired = [
+            "lf docs",
+            "lf list",
+            "lf work tree",
+            "lf session card",
             "lf session ready",
             "lf session complete",
             "lf handoff",

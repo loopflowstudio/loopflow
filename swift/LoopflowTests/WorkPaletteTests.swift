@@ -19,9 +19,9 @@ struct WorkPaletteTests {
         let palette = definition.palette
         var environment = EnvironmentValues()
         environment.colorScheme = dark ? .dark : .light
-        let surfaces = [palette.background, palette.surface, palette.surfaceMuted, palette.surfaceElement]
-        let text = [palette.text, palette.textSecondary, palette.textTertiary, palette.linkInk,
-                    palette.linkHover, palette.actionInk, palette.emphasisInk, palette.accentInk, palette.working,
+        let surfaces = [palette.desk, palette.stage, palette.background, palette.surface, palette.surfaceMuted, palette.surfaceElement]
+        let text = [palette.text, palette.textSecondary, palette.textTertiary,
+                    palette.actionInk, palette.emphasisInk, palette.accentInk, palette.working,
                     palette.available, palette.warning, palette.failure, palette.success]
         for tone in [WorkTone.running, .done, .available, .warning, .failure, .stopped] {
             #expect(ratio(rgb(tone.text(in: palette), environment), rgb(tone.fill(in: palette), environment)) >= 4.5)
@@ -38,23 +38,49 @@ struct WorkPaletteTests {
         for surface in surfaces {
             let base = rgb(surface, environment)
             #expect(ratio(rgb(palette.selectionEdge, environment), base) >= 3)
-            let selected = composite(rgb(palette.selectionFill, environment), over: base)
-            for background in [base, selected] {
-                for ink in text {
-                    #expect(ratio(rgb(ink, environment), background) >= 4.5,
-                            "\(dark ? "dark" : "light") text \(ink) on \(background)")
-                }
-                for ink in [palette.selectionEdge, palette.keyboardFocus] {
-                    #expect(ratio(rgb(ink, environment), background) >= 3)
-                }
+            for ink in text {
+                #expect(ratio(rgb(ink, environment), base) >= 4.5, "\(theme): \(ink) on \(base)")
             }
         }
+        for surface in [palette.desk, palette.stage] {
+            let base = rgb(surface, environment)
+            let selected = composite(rgb(palette.selectionFill, environment), over: base)
+            #expect(ratio(rgb(palette.linkInk, environment), base) >= 4.5)
+            for ink in [palette.text, palette.textSecondary] {
+                #expect(ratio(rgb(ink, environment), selected) >= 4.5, "\(theme): \(ink) on selection")
+            }
+            for ink in [palette.selectionEdge, palette.keyboardFocus, palette.working, palette.available,
+                        palette.warning, palette.failure, palette.success, palette.stoppedTone.ink] {
+                #expect(ratio(rgb(ink, environment), selected) >= 3, "\(theme): \(ink) on selection")
+            }
+        }
+        let stage = rgb(palette.stage, environment)
+        for tint in [palette.commandBarBase, palette.requestTint, palette.codeWell] {
+            let inset = composite(rgb(tint, environment), over: stage)
+            #expect(ratio(rgb(palette.textTertiary, environment), inset) >= 4.5, "\(theme): metadata on \(inset)")
+        }
+    }
+
+    @Test("Folio reference themes retain the measured lift and neutral spine",
+          arguments: ["Loopflow Dark", "Loopflow Light", "Terracotta"])
+    func referenceElevation(name: String) throws {
+        let palette = try #require(ThemeDefinition.builtins.first { $0.name == name }).palette
+        let environment = EnvironmentValues()
+        let desk = rgb(palette.desk, environment)
+        // The measured prototype reports the composited eight-bit swatches.
+        let selected = composite(rgb(palette.selectionFill, environment), over: desk)
+            .map { ($0 * 255).rounded() / 255 }
+        #expect((1.169...1.181).contains(ratio(rgb(palette.stage, environment), desk)))
+        #expect((1.279...1.415).contains(ratio(selected, desk)))
+        #expect(ratio(rgb(palette.selectionEdge, environment), selected) >= 9.8)
+        #expect(palette.linkInk == (name == "Terracotta" ? palette.accentInk : palette.text))
+        #expect(palette.linkInk != palette.failure)
     }
 
     @Test("Selection, focus, links and failures have independent roles", arguments: [false, true])
     func independentRoles(dark: Bool) {
         let palette: LoopflowPalette = dark ? .dark : .light
-        #expect(palette.linkInk == palette.textSecondary)
+        #expect(palette.linkInk == palette.text)
         #expect(palette.linkHover == palette.text)
         #expect(palette.actionInk != palette.emphasisInk)
         #expect(palette.selectionEdge != palette.failure)

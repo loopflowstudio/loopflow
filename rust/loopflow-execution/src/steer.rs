@@ -59,7 +59,9 @@ pub fn claim_work_session_wake(
 ) -> crate::store::StoreResult<Option<ClaimedSteers>> {
     store.with_provider_context(adapter, thread, NativeBoundary::Turn, || {
         let (steers, remaining) = store.claim_wake_steers(adapter, Some(thread), false)?;
-        render_claim(steers, remaining, |steers, _| Ok(render_complete(steers)))
+        render_claim(steers, remaining, |steers, remaining| {
+            Ok(render_complete(steers, remaining))
+        })
     })
 }
 
@@ -219,7 +221,7 @@ fn render(
 
 /// Steers a turn of its own reads as its prompt: each one's attribution and
 /// complete text, unlike the excerpts a hook prints between tool calls.
-pub fn render_complete(steers: &[Steer]) -> String {
+pub fn render_complete(steers: &[Steer], remaining: usize) -> String {
     let mut text = String::from("<lf:steers>\n");
     for steer in steers {
         text.push_str(&format!(
@@ -227,6 +229,9 @@ pub fn render_complete(steers: &[Steer]) -> String {
             SteerKind::of(steer).header(steer),
             steer.text.trim_end()
         ));
+    }
+    if remaining > 0 {
+        text.push_str(&format!("{remaining} pending.\n"));
     }
     text.push_str("</lf:steers>\n");
     text
@@ -242,6 +247,8 @@ pub struct IdleConversation {
     /// The Session's working directory, where rendered steers are saved.
     pub cwd: std::path::PathBuf,
     pub reach: Reach,
+    pub held_terminal: Option<loopflow_model::id::TerminalId>,
+    /// The terminal child if held. A remote provider has its own PID.
     pub pid: u32,
     pub chat: bool,
 }
@@ -309,8 +316,9 @@ pub fn idle_conversations(
                 thread: candidate.thread,
                 cwd: candidate.cwd,
                 reach,
-                pid,
+                pid: candidate.attached_pid.unwrap_or(pid),
                 chat: candidate.endpoints.held_terminal.is_none(),
+                held_terminal: candidate.endpoints.held_terminal,
             })
         })
         .collect())
@@ -369,9 +377,8 @@ pub fn step_conversations(
     Ok(conversations)
 }
 
-/// The stopped Sessions the steers saved since the server last read name,
-/// each once with the first steer naming it. Each steer is read once; a
-/// running Session hears its steers at its boundaries.
+/// Stopped Sessions that can start for a new steer, each once with its first
+/// qualifying steer. A running Session hears its steers at its boundaries.
 pub fn sessions_to_start(
     store: &loopflow_storage::sqlite::SqliteStore,
 ) -> crate::store::StoreResult<Vec<SteerWake>> {

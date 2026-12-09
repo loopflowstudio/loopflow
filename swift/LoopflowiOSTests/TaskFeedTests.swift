@@ -14,6 +14,9 @@ actor HeldServer: ServerCarrier {
     private let plan: Any
     private var transcripts: [String: SessionTranscriptPage] = [:]
     private var supportsContinuity = false
+    private var workLinks: [String: JSONValue] = [:]
+    private(set) var fileReads: [String] = []
+    private(set) var turnDiffReads: [JSONValue] = []
     private let terminalTicket: Bool
     private var transcriptReaders: [String: String] = [:]
     private var deliveryReaders: [String: String] = [:]
@@ -21,6 +24,7 @@ actor HeldServer: ServerCarrier {
     private var receiving: CheckedContinuation<Data?, any Error>?
     private(set) var writes: [String] = []
     private(set) var sessionSteers: [JSONValue] = []
+    private(set) var sessionImageSaves: [JSONValue] = []
     private(set) var terminalOperations: [String] = []
     private(set) var readingHandoffs: [JSONValue] = []
     private(set) var subscriptions: [String] = []
@@ -54,6 +58,7 @@ actor HeldServer: ServerCarrier {
 
     func refuse(_ message: String) { refusal = message }
     func showTranscript(_ page: SessionTranscriptPage) { transcripts[page.sessionId] = page }
+    func showWorkLink(_ link: JSONValue, url: String) { workLinks[url] = link }
     func enableContinuity() { supportsContinuity = true }
 
     func updateTranscript(_ page: SessionTranscriptPage) throws {
@@ -109,7 +114,7 @@ actor HeldServer: ServerCarrier {
                 let request = try JSONDecoder().decode(JSONValue.self, from: message)
                 transcriptSubscriptions.append(request["operation"])
                 let id = try XCTUnwrap(id)
-                transcriptReaders[try XCTUnwrap(operation?["id"] as? String)] = id
+                transcriptReaders[try XCTUnwrap(operation?["session"] as? String)] = id
                 answer(id, result: NSNull())
                 try readTranscript(id)
             case "steer.get":
@@ -125,8 +130,8 @@ actor HeldServer: ServerCarrier {
         case "cancel":
             transcriptReaders = transcriptReaders.filter { $0.value != id }
             deliveryReaders = deliveryReaders.filter { $0.value != id }
-        case "checkpoint":
-            deliver(reading(id, answers: json["checkpoint"]))
+        case "mark":
+            deliver(reading(id, answers: json["mark"]))
         case "request" where kind == "session.reading.handoff" && supportsContinuity:
             readingHandoffs.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
             answer(id, result: try emptyContinuity(for: operation))
@@ -136,6 +141,10 @@ actor HeldServer: ServerCarrier {
                 .url(forResource: "session_steered", withExtension: "json", subdirectory: "server"))
             let receipt = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
             answer(id, result: try XCTUnwrap(receipt["result"]))
+        case "request" where kind == "session.image.save":
+            sessionImageSaves.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
+            let bytes = try XCTUnwrap(Data(base64Encoded: XCTUnwrap(operation?["content_base64"] as? String)))
+            answer(id, result: ["path": ".lf/scratch/attachments/screenshot-a1b2c3d4.png", "byte_count": bytes.count])
         case "request" where json["request_id"] is String:
             writes.append(try XCTUnwrap(json["request_id"] as? String))
             children.append(operation?["children"] as? String ?? "null")
@@ -145,6 +154,27 @@ actor HeldServer: ServerCarrier {
             }
         case "request" where kind == "session.attach" && terminalTicket:
             answer(id, result: ["ticket": "fixture-attachment"])
+        case "request" where kind == "work.link":
+            let url = try XCTUnwrap(operation?["url"] as? String)
+            guard let link = workLinks[url] else { notFound(id); return }
+            answer(id, result: try JSONSerialization.jsonObject(with: JSONEncoder().encode([link])))
+        case "request" where kind == "desktop.view.get":
+            answer(id, result: plan)
+        case "request" where kind == "task.file":
+            let path = try XCTUnwrap(operation?["path"] as? String)
+            fileReads.append(path)
+            let content = "First line\nRequested line\nThird line"
+            answer(id, result: [
+                "issue_identifier": "LOO-1", "task_id": "task_fixture_1", "path": path,
+                "state": "text", "content": content, "revision": "revision", "size_bytes": content.utf8.count,
+                "recoveries": [], "data": NSNull(), "read_only_reason": NSNull(),
+            ])
+        case "request" where kind == "session.turn_diffs":
+            turnDiffReads.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
+            let url = try XCTUnwrap(Bundle(for: TaskFeedTests.self)
+                .url(forResource: "session_turn_diffs_answer", withExtension: "json", subdirectory: "server"))
+            let response = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+            answer(id, result: try XCTUnwrap(response["result"]))
         case "request" where kind == "task.changes":
             answer(id, result: [
                 "issue_identifier": "LOO-1", "task_id": "task_fixture_1", "base_commit": "base", "head_commit": "head",
@@ -189,13 +219,13 @@ actor HeldServer: ServerCarrier {
     }
 
     private func reading(_ id: String, body: Any?, unavailable: String? = nil) {
-        deliver(["type": "reading", "id": id, "checkpoint": UUID().uuidString,
+        deliver(["type": "reading", "id": id, "resume": UUID().uuidString,
                  "frame": ["answers": NSNull(), "read_at": NSNull(), "body": body ?? NSNull(),
                            "unavailable": unavailable as Any? ?? NSNull()]])
     }
 
     private func reading(_ id: String?, answers: Any?) -> [String: Any] {
-        ["type": "reading", "id": id as Any, "checkpoint": "fixture",
+        ["type": "reading", "id": id as Any, "resume": "fixture",
          "frame": ["answers": answers ?? NSNull(), "unavailable": NSNull(), "body": [plan], "work": NSNull(),
                    "read_at": ["planning": 4]] as [String: Any]]
     }

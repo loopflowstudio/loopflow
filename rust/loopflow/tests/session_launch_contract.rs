@@ -615,34 +615,113 @@ fn headless_launch_and_graph_keep_current_options() {
     fixture.repo.stage_all();
     fixture.repo.commit("Define the probe skill");
     fixture.create_wave();
-    let first = fixture.run(&["-b", "--wave", "fixture", "probe", "first turn"]);
+    let first = fixture.run(&["-b", "--work", "fixture", "probe", "first turn"]);
     pair(&first, "--input-format", "stream-json");
     assert!(first["input"].to_string().contains("INITIAL_SKILL_ONLY"));
-    fixture.settings("claude:haiku", false, false);
+    fixture.settings("claude:haiku", false, true);
     fixture
         .repo
         .create_file(".lf/graphs/launch-probe.yaml", "- probe\n");
     fixture.repo.stage_all();
     fixture.repo.commit("Define the probe Graph");
-    let flowed = fixture.run(&["--yolo", "--chrome", "on", "graph", "launch-probe"]);
+    let flowed = fixture.run(&["--verbose", "--yolo", "graph", "launch-probe"]);
     bypass(&flowed, "claude", true);
     assert!(args(&flowed).contains(&"--chrome"));
 }
 
 #[test]
-fn previews_do_not_start_a_provider_and_terminal_schema_is_explicitly_unsupported() {
+fn retired_root_context_preview_does_not_start_a_provider() {
     let fixture = Fixture::new("claude");
-    success(
-        &fixture
-            .command()
-            .args(["--context", ":", "preview"])
-            .output()
-            .unwrap(),
-    );
-    assert!(!fixture.home.path().join("received.json").exists());
     let output = fixture
         .command()
-        .args(["-i", "--output-schema", "{}", ":", "hello"])
+        .args(["--context", ":", "preview"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert!(!fixture.home.path().join("received.json").exists());
+}
+
+#[test]
+fn captured_step_sends_frozen_input_and_schema_to_the_headless_provider() {
+    let fixture = Fixture::new("claude:sonnet");
+    let source = ".claude/skills/probe/SKILL.md";
+    fixture.repo.create_file(source, "CATALOG_BODY");
+    fixture.repo.stage_all();
+    fixture.repo.commit("Define the current catalog skill");
+    let capture = fixture.home.path().join("skill input.json");
+    fs::write(
+        &capture,
+        serde_json::to_vec(&serde_json::json!({
+            "skill": {
+                "name": "probe",
+                "content": "CAPTURED_BODY",
+                "source": {"dialect": "claude", "path": fixture.repo.path().join(source)},
+            },
+            "arguments": "CAPTURED_ARGUMENTS",
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let received = fixture.run(&[
+        "__step",
+        "--skill-input",
+        capture.to_str().unwrap(),
+        "--output-schema",
+        r#"{"type":"object"}"#,
+        "--",
+        "-b",
+        "skill",
+        "run",
+        "probe",
+    ]);
+    let plugin = args(&received)
+        .windows(2)
+        .find(|pair| pair[0] == "--plugin-dir")
+        .expect("the frozen native skill is materialized as a plugin")[1];
+    let body = fs::read_to_string(Path::new(plugin).join("skills/invoke/SKILL.md")).unwrap();
+    assert!(body.contains("CAPTURED_BODY"), "{body}");
+    assert!(!body.contains("CATALOG_BODY"), "{body}");
+    assert!(received["input"].to_string().contains("CAPTURED_ARGUMENTS"));
+    pair(&received, "--input-format", "stream-json");
+    pair(&received, "--json-schema", r#"{"type":"object"}"#);
+    bypass(&received, "claude", true);
+}
+
+#[test]
+fn invalid_captured_step_does_not_start_a_provider() {
+    let fixture = Fixture::new("claude");
+    fixture.repo.create_file(".lf/skills/probe.md", "probe");
+    let missing = fixture.home.path().join("missing.json");
+    for (flags, error) in [
+        (["--skill-input", missing.to_str().unwrap()], "No such file"),
+        (["--output-schema", "{"], "invalid value"),
+    ] {
+        let output = fixture
+            .command()
+            .arg("__step")
+            .args(flags)
+            .args(["--", "-b", "skill", "run", "probe"])
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(error),
+            "{output:?}"
+        );
+        assert!(!fixture.home.path().join("received.json").exists());
+    }
+    let output = fixture
+        .command()
+        .args([
+            "__step",
+            "--output-schema",
+            "{}",
+            "--",
+            "-i",
+            "skill",
+            "run",
+            "probe",
+        ])
         .output()
         .unwrap();
     assert!(!output.status.success());
@@ -654,7 +733,15 @@ fn previews_do_not_start_a_provider_and_terminal_schema_is_explicitly_unsupporte
     fs::remove_file(fixture.home.path().join("received.json")).unwrap();
     let output = fixture
         .command()
-        .args(["--output-schema", "{}", "session", "resume", &session])
+        .args([
+            "__step",
+            "--output-schema",
+            "{}",
+            "--",
+            "session",
+            "resume",
+            &session,
+        ])
         .output()
         .unwrap();
     assert!(!output.status.success());
@@ -708,8 +795,7 @@ fn machine_dispatch_resolves_destination_policy_and_forwards_launch_and_resume_o
     success(
         &local
             .command()
-            .args(["machine", "add", "fixture", "--repo"])
-            .arg(remote.repo.path())
+            .args(["machine", "add", "fixture"])
             .output()
             .unwrap(),
     );
@@ -717,7 +803,8 @@ fn machine_dispatch_resolves_destination_policy_and_forwards_launch_and_resume_o
         success(
             &local
                 .command()
-                .args(["--machine", "fixture"])
+                .args(["--machine", "fixture", "--cwd"])
+                .arg(remote.repo.path())
                 .args(arguments)
                 .output()
                 .unwrap(),
@@ -751,8 +838,6 @@ fn machine_dispatch_resolves_destination_policy_and_forwards_launch_and_resume_o
     assert!(args(&resumed).contains(&"--no-chrome"));
     let explicit = dispatch(&[
         "--yolo",
-        "--chrome",
-        "on",
         "-a",
         "claude:haiku",
         "session",
@@ -762,7 +847,7 @@ fn machine_dispatch_resolves_destination_policy_and_forwards_launch_and_resume_o
     bypass(&explicit, "claude", true);
     pair(&explicit, "--resume", native);
     pair(&explicit, "--model", "haiku");
-    assert!(args(&explicit).contains(&"--chrome"));
+    assert!(args(&explicit).contains(&"--no-chrome"));
     assert_eq!(remote.session(), session);
 }
 
@@ -795,8 +880,7 @@ fn remote_machine(local: &Fixture, remote: &Fixture) -> std::path::PathBuf {
     success(
         &local
             .command()
-            .args(["machine", "add", "fixture", "--repo"])
-            .arg(remote.repo.path())
+            .args(["machine", "add", "fixture"])
             .output()
             .unwrap(),
     );
@@ -1082,7 +1166,7 @@ fn task_conversation_preparation_is_passive_and_connect_uses_shared_launch_setti
         .command()
         .current_dir(unrelated.path())
         .args([
-            "--task",
+            "--work",
             registered.task.id.as_str(),
             "resume",
             "--prepare",
@@ -1112,7 +1196,7 @@ fn task_conversation_preparation_is_passive_and_connect_uses_shared_launch_setti
     let resumed = fixture.run(&["resume"]);
     bypass(&resumed, "claude", false);
     pair(&resumed, "--resume", &native);
-    pair(&resumed, "--model", "haiku");
+    pair(&resumed, "--model", "sonnet");
     assert!(args(&resumed).contains(&"--no-chrome"));
 }
 
@@ -1137,10 +1221,13 @@ fn a_reopened_antigravity_task_hears_repository_direction_once() {
     assert_eq!(first.len(), 1);
     let session = fixture.session();
 
+    let repo = fixture.command().arg("repo").output().unwrap();
+    success(&repo);
+    let repo = String::from_utf8(repo.stdout).unwrap();
     success(
         &fixture
             .command()
-            .args(["--repo", ".", "steer", "REOPEN_DIRECTION"])
+            .args(["--work", repo.trim(), "steer", "REOPEN_DIRECTION"])
             .output()
             .unwrap(),
     );
@@ -1207,7 +1294,7 @@ fn a_reopened_antigravity_task_hears_repository_direction_once() {
 }
 
 #[test]
-fn an_unviewed_antigravity_checkout_takes_its_steer_in_the_same_terminal() {
+fn an_unviewed_antigravity_task_conversation_takes_its_steer_in_the_same_terminal() {
     use std::time::{Duration, Instant};
 
     let fixture = Fixture::new("agy");
@@ -1229,6 +1316,24 @@ fn an_unviewed_antigravity_checkout_takes_its_steer_in_the_same_terminal() {
     );
 
     let db = rusqlite::Connection::open(machine.join("loopflow.db")).unwrap();
+    let (primary, agent): (String, Option<String>) = db
+        .query_row(
+            "SELECT s.id,s.agent_process_id
+             FROM task_primary_sessions p JOIN agent_sessions s ON s.id=p.session_id
+             WHERE p.task_id=?1",
+            [task.task.id.as_str()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert!(agent.is_none(), "checkout leaves the conversation unopened");
+    // A Session-addressed steer opens it without attaching a viewer.
+    success(
+        &fixture
+            .command()
+            .args(["steer", &primary, "First turn"])
+            .output()
+            .unwrap(),
+    );
     let activity = || -> Option<(String, u32, String, Option<String>, bool)> {
         db.query_row(
             "SELECT s.id,s.agent_pid,s.held_terminal_id,s.provider_thread,a.yielded
@@ -1267,6 +1372,13 @@ fn an_unviewed_antigravity_checkout_takes_its_steer_in_the_same_terminal() {
         &fixture
             .command()
             .args(["session", "rename", &session, title])
+            .output()
+            .unwrap(),
+    );
+    success(
+        &fixture
+            .command()
+            .args(["work", "open", task.task.id.as_str()])
             .output()
             .unwrap(),
     );
@@ -1545,7 +1657,7 @@ fn another_agent_resumes_a_failed_codex_bootstrap_on_its_own_input() {
         .command()
         .args([
             "-i",
-            "--wave",
+            "--work",
             "fixture",
             ":",
             "Preserve this initial request",
@@ -1666,7 +1778,7 @@ fn codex_headless_start_receives_current_policy_on_the_wire() {
     );
     fs::write(fixture.home.path().join("bin/codex"), script).unwrap();
     fixture.settings("codex:first-model", true, false);
-    let first = fixture.run(&["-b", "--wave", "fixture", ":", "first turn"]);
+    let first = fixture.run(&["-b", "--work", "fixture", ":", "first turn"]);
     assert_eq!(first["method"], "thread/start");
     assert_eq!(first["params"]["model"], "first-model");
     assert_eq!(first["params"]["sandbox"], "danger-full-access");
@@ -1847,7 +1959,7 @@ fn resume_switches_a_bound_agy_conversation_to_claude_in_its_original_worktree()
     assert!(prompt.contains("## assistant\n\nanswer to:"), "{prompt}");
     let card = fixture
         .command()
-        .args(["session", "card", &id, "--json"])
+        .args(["session", "show", &id, "--json"])
         .output()
         .unwrap();
     success(&card);
@@ -1860,7 +1972,7 @@ fn resume_switches_a_bound_agy_conversation_to_claude_in_its_original_worktree()
 fn provider_switch_imports_session_history_with_current_policy() {
     let fixture = Fixture::new("claude");
     fixture.create_wave();
-    let first = fixture.run(&["-i", "--wave", "fixture", ":", "original request"]);
+    let first = fixture.run(&["-i", "--work", "fixture", ":", "original request"]);
     let native = args(&first)[args(&first)
         .iter()
         .position(|arg| *arg == "--session-id")
@@ -1924,7 +2036,7 @@ fn opencode_headless_start_selects_the_model_and_permissions() {
         fs::write(fixture.home.path().join("bin/opencode"), script).unwrap();
         fixture.settings("opencode:opencode/first-model", true, false);
         let first = fixture.run(if managed {
-            &["-b", "--wave", "fixture", ":", "first turn"]
+            &["-b", "--work", "fixture", ":", "first turn"]
         } else {
             &["-b", ":", "first turn"]
         });
@@ -2061,7 +2173,7 @@ fn wave_targets_prepare_reuse_and_open_in_the_selected_checkout_in_both_formats(
     );
     let again = fixture
         .command()
-        .args(["--wave", wave_id, "session", "resume", "--prepare"])
+        .args(["--work", wave_id, "session", "resume", "--prepare"])
         .output()
         .unwrap();
     success(&again);
@@ -2085,7 +2197,7 @@ fn wave_targets_prepare_reuse_and_open_in_the_selected_checkout_in_both_formats(
     for argv in [
         vec!["session", "resume", "--wave", wave_id],
         vec!["resume", "--wave", wave_id, "--json"],
-        vec!["--wave", wave_id, "resume"],
+        vec!["--work", wave_id, "resume"],
         vec!["resume", id],
     ] {
         success(
@@ -2104,7 +2216,8 @@ fn wave_targets_prepare_reuse_and_open_in_the_selected_checkout_in_both_formats(
             saved.cwd.canonicalize().unwrap()
         );
         bypass(&received, "claude", true);
-        pair(&received, "--model", "haiku");
+        assert!(args(&received).contains(&"--chrome"));
+        pair(&received, "--model", "sonnet");
         let key = store.session(id).unwrap().unwrap().artifact_key;
         assert!(key.is_some());
         assert_eq!(&key, launched.get_or_insert_with(|| key.clone()));
@@ -2117,7 +2230,7 @@ fn wave_targets_prepare_reuse_and_open_in_the_selected_checkout_in_both_formats(
         .to_owned();
     let continued = fixture.run(&["-b", "steer", id, "next Wave turn"]);
     pair(&continued, "--resume", &native);
-    pair(&continued, "--model", "haiku");
+    pair(&continued, "--model", "sonnet");
     assert!(continued["input"].to_string().contains("next Wave turn"));
     // One prepared shape: the argv itself takes over whatever holds the conversation.
     let prepared = fixture
@@ -2339,7 +2452,7 @@ fn contextual_resume_uses_scope_and_recovers_unassociated_checkouts() {
         let recovery = error
             .lines()
             .map(str::trim)
-            .find(|line| line.starts_with("lf --repo "))
+            .find(|line| line.starts_with("lf session resume --repository "))
             .unwrap()
             .split("  ")
             .next()
@@ -2383,8 +2496,8 @@ fn contextual_resume_uses_scope_and_recovers_unassociated_checkouts() {
     assert_eq!(prepare(&linked, &["resume", id])["id"], id);
     // Beside a Task or Wave flag, the id still selects the Session.
     for argv in [
-        vec!["resume", id, "--wave", "fixture"],
-        vec!["--task", "missing", "resume", id],
+        vec!["resume", id, "--work", "fixture"],
+        vec!["--work", "missing", "resume", id],
     ] {
         success(&fixture.command().args(argv).output().unwrap());
         assert_eq!(count(), before);
@@ -2541,14 +2654,15 @@ fn pi_public_headless_skill_delivers_context() {
             .args(if managed {
                 vec![
                     "-b",
-                    "--wave",
+                    "--work",
                     "fixture",
                     "skill",
+                    "run",
                     "pi-proof",
                     "Unicode 雪 stays intact",
                 ]
             } else {
-                vec!["-b", "skill", "pi-proof", "Unicode 雪 stays intact"]
+                vec!["-b", "skill", "run", "pi-proof", "Unicode 雪 stays intact"]
             })
             .output()
             .unwrap();
@@ -2821,7 +2935,7 @@ cp "$CODEX_HOME/auth.json" "$HOME/auth-seen.json"
                 "fixture-native-api-key",
             );
             if let Some(task) = &task {
-                command.args(["--task", task.id.as_str()]);
+                command.args(["--work", task.id.as_str()]);
             }
             success(&command.args([":", "finish the fixture"]).output().unwrap());
             let session = fixture.session();

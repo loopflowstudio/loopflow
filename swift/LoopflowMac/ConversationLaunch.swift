@@ -9,6 +9,6 @@ struct TaskConversationLaunch {
     }
 
     func arguments(lf: String) -> [String] {
-        [lf, "--interactive", "--task", task, ":", prompt]
+        [lf, "--interactive", "--work", task, ":", prompt]
     }
 }

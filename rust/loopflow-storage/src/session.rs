@@ -61,6 +61,16 @@ pub struct Turn {
     pub context: Option<TurnContext>,
 }
 
+impl Turn {
+    /// Input tokens in the turn's largest request, including cached input.
+    pub fn peak_context(&self) -> Option<u64> {
+        self.usage
+            .as_ref()
+            .and_then(|usage| usage.usage.peak_input_tokens)
+            .or_else(|| self.context.as_ref()?.peak_request_tokens)
+    }
+}
+
 /// One turn's tokens, resolved from its provider's reading before they are
 /// kept: a sum over turns needs no counter logic.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -299,6 +309,8 @@ pub struct SessionFilter {
     pub orphan: bool,
     pub repo: Option<String>,
     pub work: Option<loopflow_model::id::WorkId>,
+    /// Sessions directly bound to this Work.
+    pub bound_work: Option<loopflow_model::id::WorkId>,
     pub task: Option<String>,
     /// This Wave and its descendants, following a Task's parent when it has one.
     pub wave: Option<WaveId>,
@@ -324,6 +336,7 @@ impl Default for SessionFilter {
             orphan: false,
             repo: None,
             work: None,
+            bound_work: None,
             task: None,
             wave: None,
             primary: None,
@@ -365,11 +378,11 @@ pub struct SessionSummary {
     /// None for a conversation Loopflow never attached to.
     pub agent_process_id: Option<loopflow_model::id::AgentProcessId>,
     pub task_terminal: bool,
-    /// It is the primary conversation of an open Task checked out on this
-    /// Machine: one the server's recovery pass reads (and restarts in the
-    /// Session's own directory). A Task with no checkout here, a completed
-    /// conversation, or one moved to another Machine is not.
+    /// The Session's Task has a checkout on this Machine.
     pub task_checked_out_here: bool,
+    /// This is the local primary conversation of a watched, manual Task
+    /// that has not finished. Its checkout is tracked separately.
+    pub attended_task_conversation: bool,
     /// Its held terminal is open and its agent's pid is not recorded yet: a
     /// start under way, which has no liveness to read.
     pub launching: bool,

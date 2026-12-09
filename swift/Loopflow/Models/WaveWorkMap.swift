@@ -199,6 +199,11 @@ public struct TaskRuntimeSnapshot: Decodable, Sendable, Hashable {
 public struct MachineRef: Codable, Sendable, Hashable {
     public let id: String?
     public let label: String?
+
+    public init(id: String?, label: String?) {
+        self.id = id
+        self.label = label
+    }
 }
 
 /// The person and Machine that own a Task.
@@ -410,11 +415,6 @@ public struct RoadmapTask: Decodable, Sendable, Identifiable, Hashable {
     }
 
     public var isCompleted: Bool { lifecycle.isTerminal }
-
-    /// Working Tasks open their conversation without being asked, owned or not:
-    /// opening claims nothing. Unstarted and finished Tasks open one only when a
-    /// person asks, or when Desktop already shows its Session.
-    public var opensConversationAutomatically: Bool { lifecycle.isWorking }
 }
 
 public enum WorkNextMoveOwner: String, Decodable, Sendable, Hashable {

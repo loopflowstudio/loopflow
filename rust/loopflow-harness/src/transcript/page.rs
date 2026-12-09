@@ -14,9 +14,9 @@ use serde::{Deserialize, Serialize};
 
 use loopflow_model::chat::types::ConversationItem;
 use loopflow_model::contract::{
-    TranscriptItem, TranscriptItemChunk, TranscriptItemContent, TranscriptItemKey,
-    TranscriptRequestSource, TranscriptText, TranscriptTurn, TranscriptTurnState, TranscriptUsage,
-    TranscriptWindow,
+    ProviderTimestamp, TokenUsage, TranscriptItem, TranscriptItemChunk, TranscriptItemContent,
+    TranscriptItemKey, TranscriptRequestSource, TranscriptText, TranscriptTurn,
+    TranscriptTurnProvenance, TranscriptTurnState, TranscriptWindow,
 };
 
 use super::{
@@ -48,7 +48,7 @@ impl Default for PageRequest<'_> {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct RawTranscriptPage {
     pub window: TranscriptWindow,
     pub turns: Vec<TranscriptTurn>,
@@ -332,6 +332,7 @@ fn render_item(
                     .map(|(value, at)| text(value, at, Field::Output)),
                 effect: item.effect,
                 duration_ms: item.duration_ms,
+                exit_code: item.exit_code,
             },
         ),
         None => (
@@ -346,7 +347,7 @@ fn render_item(
     Ok(TranscriptItem {
         key: key(source, item.position),
         native_id: id.filter(|id| !id.is_empty()).map(label),
-        at: item.at.as_deref().map(label),
+        at: item.at.as_deref().map(|at| ProviderTimestamp(label(at))),
         content,
     })
 }
@@ -370,17 +371,25 @@ fn render_turn<'a>(
             TurnState::Ended => TranscriptTurnState::Ended,
             TurnState::Interrupted => TranscriptTurnState::Interrupted,
         },
-        started_at: key.as_ref().and(turn.started_at.as_deref()).map(label),
-        ended_at: turn.ended_at.as_deref().map(label),
+        started_at: key
+            .as_ref()
+            .and(turn.started_at.as_deref())
+            .map(|at| ProviderTimestamp(label(at))),
+        ended_at: turn
+            .ended_at
+            .as_deref()
+            .map(|at| ProviderTimestamp(label(at))),
         model: turn.model.as_deref().map(label),
-        usage: key.as_ref().and(turn.usage).map(|usage| TranscriptUsage {
-            input_tokens: usage.input_tokens,
-            cached_input_tokens: usage.cached_input_tokens,
-            output_tokens: usage.output_tokens,
+        usage: key.as_ref().and(turn.usage).map(|usage| TokenUsage {
+            input_tokens: Some(usage.input_tokens),
+            cached_input_tokens: Some(usage.cached_input_tokens),
+            output_tokens: Some(usage.output_tokens),
+            cost_usd: None,
         }),
         key,
         id: turn.id.as_deref().map(label),
-        continuation: turn.continuation,
+        provenance: (includes_start && turn.continuation)
+            .then_some(TranscriptTurnProvenance::Continued {}),
         items: items
             .map(|item| render_item(source, item, preview, lengths))
             .collect::<Result<_>>()?,

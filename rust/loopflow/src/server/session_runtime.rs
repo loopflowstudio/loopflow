@@ -1,19 +1,40 @@
 //! Start a Session in its Machine's holder. The launch lock covers workspace
 //! admission, attachment claim and transfer to the provider.
 
-use std::path::Path;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
+use loopflow_execution::engine::steer::SteerDeliveryContext;
 use loopflow_execution::engine::Error;
 use loopflow_execution::harness::native_session;
 use loopflow_execution::harness::provider_launch::LaunchContext;
 use loopflow_execution::harness::LaunchKind;
-use loopflow_execution::ops::session::{self, SessionInput};
-use loopflow_execution::steer::{self, ClaimedSteers, SteerAdapter};
+use loopflow_execution::ops::session::{self, switch, SessionInput};
+use loopflow_execution::steer::{self, ClaimedSteers, IdleConversation, Reach};
+use loopflow_execution::store::SharedStore;
 use loopflow_execution::transport::registry::{CycleReadiness, KeptTerminal, Registry};
-use loopflow_model::id::{LfSessionId, TerminalId};
+use loopflow_model::contract::{SessionLiveTail, SessionSwitchResult};
+use loopflow_model::id::{AgentProcessId, LfSessionId, TerminalId};
+use loopflow_storage::sqlite::session_recovery::HeldTaskConversation;
 use loopflow_storage::sqlite::SqliteStore;
+
+/// In-memory Session state shared by requests and subscriptions on this Machine.
+#[derive(Debug, Default)]
+pub(crate) struct HostedSessions {
+    pub(super) terminals: Option<Arc<Registry>>,
+    pub(crate) continuity: super::continuity::SessionContinuityStore,
+    pub(super) live_tail: Arc<super::live_tail::LiveTailStore>,
+}
+
+impl HostedSessions {
+    pub(crate) fn steering(&self) -> SteerDeliveryContext<'_> {
+        SteerDeliveryContext::Server(self.terminals.as_deref())
+    }
+
+    pub(crate) fn read_live_tail(&self, id: &LfSessionId) -> Result<SessionLiveTail, Error> {
+        self.live_tail.read(id, self.terminals.as_deref())
+    }
+}
 
 #[derive(Debug)]
 pub(super) struct Start {
@@ -44,28 +65,118 @@ pub(super) fn start(
     progress: &(dyn Fn(String) + Sync),
 ) -> Result<TerminalId> {
     let _launch = session::lock_session_process(&start.session)?;
-    start_locked(terminals, start, progress, None)
+    start_locked(terminals, start, progress, None, None)
 }
 
+pub(super) fn retire_if_idle(
+    store: &SqliteStore,
+    terminals: &Registry,
+    held: &HeldTaskConversation,
+) -> Result<()> {
+    use loopflow_execution::process::os_process::OsProcess;
+    use loopflow_storage::ProcessIdentityEvidence;
+
+    let _launch = session::lock_session_process(&held.session)?;
+    let (pid, started_at) = held.child;
+    if store.can_retire_held_task(held)?
+        && OsProcess::read(pid)?
+            .is_some_and(|child| child.evidence(started_at) == ProcessIdentityEvidence::Live)
+    {
+        terminals.retire_if_idle(&held.terminal, pid)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn switch_agent(
+    store: &SharedStore,
+    terminals: Option<&Registry>,
+    id: &LfSessionId,
+    target: &loopflow_execution::config::Agent,
+    confirm_restart: bool,
+) -> Result<SessionSwitchResult> {
+    switch::switch_agent(store, id, target, confirm_restart, |id, agent| {
+        restart(store, terminals, id, agent)
+    })
+}
+
+pub(super) fn apply_pending_move(
+    store: &SharedStore,
+    terminals: Option<&Registry>,
+    id: &LfSessionId,
+    ended: &AgentProcessId,
+) -> Result<()> {
+    switch::apply_pending_move(store, id, ended, |id, agent| {
+        restart(store, terminals, id, agent)
+    })
+}
+
+fn restart(
+    store: &SharedStore,
+    terminals: Option<&Registry>,
+    id: &LfSessionId,
+    agent: &str,
+) -> Result<()> {
+    let terminals = terminals.context("The Machine's terminal holder is unavailable")?;
+    let remember = || Ok(store.sqlite.record_session_move(id, agent)?);
+    let kept = match store.sqlite.session_terminal(id)? {
+        Some(terminal) => Some(terminals.end_for_switch(&terminal, remember)?),
+        None => {
+            remember()?;
+            switch::stop_for_switch(&store.sqlite, id)?;
+            None
+        }
+    };
+    let mut start = Start::new(id.clone(), format!("switch:{}", uuid::Uuid::new_v4()));
+    start.settings = Some(serde_yaml_ng::to_string(
+        &std::collections::BTreeMap::from([("agent", agent)]),
+    )?);
+    start_locked(terminals, start, &|_| {}, kept, None)?;
+    Ok(())
+}
+
+struct Wake {
+    steers: ClaimedSteers,
+    continuation: Option<String>,
+}
+
+/// Try a held replacement under the caller's Session launch lock. A client
+/// that cannot be cycled can still take the wake through its usual endpoint.
 pub(super) fn wake(
     store: &SqliteStore,
-    adapter: &SteerAdapter,
-    cwd: &Path,
+    conversation: &IdleConversation,
     terminals: &Registry,
     terminal: &TerminalId,
-    pid: u32,
-) -> Result<()> {
+) -> Result<bool> {
+    let IdleConversation {
+        adapter,
+        cwd,
+        pid,
+        reach,
+        ..
+    } = conversation;
     let session = LfSessionId::from(adapter.session.as_str());
-    let _launch = session::lock_session_process(&session)?;
-    if terminals.cycle_readiness(terminal, pid)? != CycleReadiness::Ready {
-        return Ok(());
+    let Some(snapshot) = store.session(&session)? else {
+        return Ok(false);
+    };
+    let cold = session::rollover::due(store, &snapshot, loopflow_storage::rows::now_unix())
+        .inspect_err(|error| tracing::warn!(%error, %session, "could not check the held thread's age and size"))
+        .unwrap_or_default();
+    let restarts_to_wake = matches!(reach, Reach::Terminal(_));
+    if (!restarts_to_wake && cold.is_none())
+        || terminals.cycle_readiness(terminal, *pid)? != CycleReadiness::Ready
+    {
+        return Ok(false);
+    }
+    let continuation = cold.and_then(|cold| cold.prepare(store, &snapshot));
+    if continuation.is_none() && !restarts_to_wake {
+        return Ok(false);
     }
     let Some((steers, claimed_at)) = steer::claim_launch(store, cwd, adapter, true)? else {
-        return Ok(());
+        return Ok(false);
     };
     let ids = steers.steers.clone();
     let result = (|| {
-        let Some(kept) = terminals.end_for_wake(terminal, pid)? else {
+        let Some(kept) = terminals.end_for_wake(terminal, *pid)? else {
             return Ok(false);
         };
         let request = format!(
@@ -77,13 +188,20 @@ pub(super) fn wake(
             terminals,
             Start::new(session, request),
             &|_| {},
-            Some((kept, steers)),
+            Some(kept),
+            Some(Wake {
+                steers,
+                continuation,
+            }),
         )?;
         Ok::<_, anyhow::Error>(true)
     })();
     match result {
         Ok(true) => store.record_start_failure(&adapter.session.as_str().into(), None)?,
-        Ok(false) => store.release_launch_steers(&adapter.session, &ids, claimed_at)?,
+        Ok(false) => {
+            store.release_launch_steers(&adapter.session, &ids, claimed_at)?;
+            return Ok(false);
+        }
         Err(error) => {
             if !Error::is_outcome_unknown(&error) {
                 store.release_launch_steers(&adapter.session, &ids, claimed_at)?;
@@ -92,14 +210,15 @@ pub(super) fn wake(
             return Err(error);
         }
     }
-    Ok(())
+    Ok(true)
 }
 
 fn start_locked(
     terminals: &Registry,
     start: Start,
     progress: &(dyn Fn(String) + Sync),
-    wake: Option<(KeptTerminal, ClaimedSteers)>,
+    kept: Option<KeptTerminal>,
+    wake: Option<Wake>,
 ) -> Result<TerminalId> {
     if let Some(terminal) = terminals.started_session(&start.session, &start.request) {
         return Ok(terminal);
@@ -107,7 +226,6 @@ fn start_locked(
     if let Some(terminal) = terminals.pending_terminal(&start.session, None) {
         return Err(loopflow_execution::transport::registry::waiting(&terminal).into());
     }
-    let (kept, steers) = wake.unzip();
     let store = Arc::new(
         loopflow_execution::runtime::block_on(loopflow_execution::store::open_existing_store())?
             .context("Machine registry is unavailable")?,
@@ -150,12 +268,27 @@ fn start_locked(
     }
     let machine = loopflow_execution::os_process::execution_context()?;
     let env = terminals.machine_environment(&machine);
+    let (steers, continuation) = match wake {
+        Some(wake) => (Some(wake.steers), wake.continuation),
+        None if session::handoff_agent(&snapshot).is_none() => {
+            let cold = session::rollover::due(&store.sqlite, &snapshot, loopflow_storage::rows::now_unix())
+                .inspect_err(|error| tracing::warn!(%error, session = %snapshot.id, "could not check the thread's age and size"))
+                .unwrap_or_default();
+            (
+                None,
+                cold.and_then(|cold| cold.prepare(&store.sqlite, &snapshot)),
+            )
+        }
+        None => (None, None),
+    };
+    let rolls_over = continuation.is_some();
     let input = loopflow_execution::runtime::block_on(session::prepare_held_input(
         &store,
         snapshot,
         &start.request,
         agent.as_deref(),
         &env,
+        continuation,
         progress,
     ));
     let started = input.and_then(|input| {
@@ -167,26 +300,40 @@ fn start_locked(
             start.cols,
             start.placement,
             |terminal, directory| {
-                let (session, mut config, thread, capture) = match input {
+                let (session, config, thread, capture) = match input {
                     SessionInput::Fresh(session) => {
-                        let (config, capture) =
-                            crate::lf::commands::run::prepare_held_first_turn(&store, &session)?;
+                        let opening = steers.as_ref().map(|steers| {
+                            if rolls_over {
+                                format!(
+                                    "{}\n\n{}",
+                                    session::first_turn(session.request.as_deref()),
+                                    steers.text
+                                )
+                            } else {
+                                steers.text.clone()
+                            }
+                        });
+                        let (config, capture) = crate::lf::commands::run::prepare_held_first_turn(
+                            &store,
+                            &session,
+                            opening.as_deref(),
+                        )?;
                         (session, config, None, Some(capture))
                     }
                     SessionInput::Resume(session, thread) => {
-                        let config = native_session::resume_config(
+                        let mut config = native_session::resume_config(
                             &store.sqlite,
                             &session,
                             thread.as_ref(),
                             LaunchKind::WorkSession,
                         )?;
+                        if let Some(steers) = &steers {
+                            config.task_prompt.clone_from(&steers.text);
+                            config.skill_invocation = None;
+                        }
                         (session, config, thread, None)
                     }
                 };
-                if steers.is_some() {
-                    config.task_prompt.clear();
-                    config.skill_invocation = None;
-                }
                 progress(format!("Preparing {}", config.agent.harness.as_str()));
                 let context = LaunchContext {
                     env,
@@ -214,6 +361,9 @@ fn start_locked(
         {
             tracing::warn!(%record, session = %start.session, "could not record Session start failure");
         }
+    }
+    if started.is_ok() {
+        switch::finish_pending_move(&store.sqlite, &start.session);
     }
     started
 }

@@ -8,6 +8,7 @@ use std::path::Path;
 use clap::Parser;
 
 use crate::lf::Cli;
+use crate::test_ambient::EnvGuard;
 use loopflow_execution::agent::{resolve_session_config, AgentConfig};
 use loopflow_execution::session::LfSession;
 use loopflow_execution::session_record::{
@@ -20,6 +21,7 @@ struct Table {
     repo: loopflow_test_support::TestRepo,
     store: SharedStore,
     home: SessionHome,
+    _settings: EnvGuard,
     _lock: std::sync::MutexGuard<'static, ()>,
 }
 
@@ -53,6 +55,7 @@ impl Launch {
 impl Table {
     fn new() -> Self {
         let lock = loopflow_execution::journal::test_env_lock();
+        let settings = EnvGuard::clear(&["LF_SETTINGS"]);
         let home = SessionHome::new();
         let store = tokio::runtime::Runtime::new()
             .unwrap()
@@ -61,6 +64,7 @@ impl Table {
             repo: loopflow_test_support::TestRepo::new(),
             store,
             home,
+            _settings: settings,
             _lock: lock,
         }
     }
@@ -127,9 +131,7 @@ impl Table {
     /// `lf FLAGS session resume ID`.
     fn resume(&self, session: &LfSession, flags: &[&str]) -> anyhow::Result<Launch> {
         let cli = Cli::try_parse_from(std::iter::once("lf").chain(flags.iter().copied()))?;
-        let _settings =
-            loopflow_execution::config::settings::select_invocation(cli.setting_values()?);
-        let config = resolve_session_config(session, serde_yaml_ng::Value::Null, None)?;
+        let config = resolve_session_config(session, cli.setting_values()?, None)?;
         let args = self.args(
             &config,
             loopflow_execution::harness::Mode::Interactive,
@@ -223,15 +225,9 @@ fn launch_bypass_and_chrome_take_the_command_line_then_repository_then_personal_
             false,
             "--no-chrome",
         ),
-        (
-            Some("yolo: true\nchrome: true\n"),
-            OFF,
-            &["-i", "--setting", "yolo=false", "--chrome", "off"],
-            false,
-            "--no-chrome",
-        ),
         (None, OFF, &["-i"], false, "--no-chrome"),
         // Unset is on.
+        (None, "agent: claude", &["-i"], true, "--chrome"),
         (
             None,
             "agent: claude\nchrome: false",
@@ -241,8 +237,8 @@ fn launch_bypass_and_chrome_take_the_command_line_then_repository_then_personal_
         ),
         (
             None,
-            OFF,
-            &["-i", "--yolo", "--chrome", "on"],
+            "agent: claude\nyolo: false\nchrome: true",
+            &["-i", "--yolo"],
             true,
             "--chrome",
         ),
@@ -264,18 +260,22 @@ fn launch_bypass_and_chrome_take_the_command_line_then_repository_then_personal_
     // Every harness reads the same setting; its argv mapping is a row in
     // `agent::session::tests`.
     for harness in ["codex", "opencode", "pi", "agy"] {
-        for (repository_yolo, flags, expected) in [
-            (None, &[][..], true),
-            (Some(false), &[], false),
-            (Some(true), &[], true),
-            (Some(false), &["--yolo"], true),
-            (Some(true), &["--setting", "yolo=false"], false),
+        for (repository_yolo, flags, invocation, expected) in [
+            (None, &[][..], None, true),
+            (Some(false), &[], None, false),
+            (Some(true), &[], None, true),
+            (Some(false), &["--yolo"], None, true),
+            (Some(true), &[], Some("yolo: false"), false),
         ] {
             let yolo = repository_yolo
                 .map(|yolo| format!("\nyolo: {yolo}"))
                 .unwrap_or_default();
             table.config(None, &format!("agent: {harness}{yolo}"));
             let flags = [&["-i"][..], flags].concat();
+            let _invocation = EnvGuard::clear(&["LF_SETTINGS"]);
+            if let Some(settings) = invocation {
+                std::env::set_var("LF_SETTINGS", settings);
+            }
             let launch = table.launch(&flags).unwrap();
             assert_eq!(launch.config.agent.to_string(), harness);
             assert_eq!(
@@ -287,67 +287,56 @@ fn launch_bypass_and_chrome_take_the_command_line_then_repository_then_personal_
 }
 
 #[test]
-fn unset_chrome_sends_claude_nothing_until_a_choice_is_explicit() {
+fn chrome_is_on_unless_a_layer_turns_it_off() {
     let table = Table::new();
-    table.config(None, "agent: claude");
-    for (flags, expected) in [
-        (&["-i"][..], &[][..]),
-        (&["-b"], &[]),
-        (&["-i", "--chrome", "off"], &["--no-chrome"]),
-        (&["-i", "--chrome", "on"], &["--chrome"]),
-        (&["-b", "--chrome", "on"], &["--chrome"]),
+    for (repository, flags, expected) in [
+        ("agent: claude", &["-i"][..], &["--chrome"][..]),
+        ("agent: claude", &["-b"], &["--chrome"]),
+        ("agent: claude\nchrome: null", &["-i"], &["--chrome"]),
+        ("agent: claude\nchrome: false", &["-i"], &["--no-chrome"]),
+        ("agent: claude\nchrome: true", &["-b"], &["--chrome"]),
     ] {
+        table.config(None, repository);
         let launch = table.launch(flags).unwrap();
-        assert_eq!(launch.chrome(), expected, "{flags:?}");
+        assert_eq!(launch.chrome(), expected, "{repository:?} {flags:?}");
     }
+    table.config(None, "agent: claude");
     let session = table.conversation("claude", None);
-    assert!(table.resume(&session, &[]).unwrap().chrome().is_empty());
+    assert_eq!(table.resume(&session, &[]).unwrap().chrome(), ["--chrome"]);
 }
 
 #[test]
-fn headless_launch_carries_the_schema_and_terminal_launch_refuses_it() {
-    let table = Table::new();
-    table.config(None, "agent: claude:sonnet\nyolo: false\nchrome: true");
-    let headless = table
-        .launch(&["-b", "--output-schema", r#"{"type":"object"}"#])
-        .unwrap();
-    assert_eq!(headless.pair("--input-format"), Some("stream-json"));
-    assert_eq!(headless.pair("--json-schema"), Some(r#"{"type":"object"}"#));
-    assert_eq!(headless.pair("--model"), Some("sonnet"));
-    assert_eq!(headless.chrome(), ["--chrome"]);
-    // Nobody can answer a permission prompt in a headless Run.
-    assert!(headless.bypass());
-
-    let error = table
-        .launch(&["-i", "--output-schema", "{}"])
-        .err()
-        .unwrap();
-    assert!(
-        error.to_string().contains("require a headless Run"),
-        "{error}"
-    );
-}
-
-#[test]
-fn resume_keeps_the_provider_and_takes_a_model_only_from_a_matching_choice() {
+fn resume_keeps_the_provider_unless_an_explicit_agent_is_chosen() {
     let table = Table::new();
     table.config(None, "");
     let session = table.conversation("claude", Some("sonnet"));
-    for (flags, expected) in [
-        (&[][..], "sonnet"),
-        (&["--setting", "default_agent=codex"], "sonnet"),
-        (&["--setting", "default_agent=claude:haiku"], "haiku"),
-        (&["--setting", "agents=[codex, claude:haiku]"], "sonnet"),
-        (&["--setting", "agents=[claude:haiku, codex]"], "haiku"),
+    for (settings, expected) in [
+        ("{}", "sonnet"),
+        ("agent: claude:haiku", "haiku"),
+        ("agents: [codex, claude:haiku]", "sonnet"),
+        ("agents: [claude:haiku, codex]", "haiku"),
     ] {
-        let resumed = table.resume(&session, flags).unwrap();
+        let _invocation = EnvGuard::clear(&["LF_SETTINGS"]);
+        std::env::set_var("LF_SETTINGS", settings);
+        let resumed = table.resume(&session, &[]).unwrap();
         assert_eq!(
             resumed.config.agent.to_string(),
             format!("claude:{expected}").as_str(),
-            "{flags:?}"
+            "{settings}"
         );
-        assert_eq!(resumed.pair("--model"), Some(expected), "{flags:?}");
+        assert_eq!(resumed.pair("--model"), Some(expected), "{settings}");
         assert_path_eq(resumed.config.cwd.as_deref().unwrap(), table.repo.path());
+    }
+    {
+        let _invocation = EnvGuard::clear(&["LF_SETTINGS"]);
+        std::env::set_var("LF_SETTINGS", "agent: codex");
+        let resumed = table.resume(&session, &[]).unwrap();
+        assert_eq!(resumed.config.agent.to_string(), "codex");
+    }
+    table.config(None, "agent: claude:opus");
+    for (flags, model) in [(&[][..], "sonnet"), (&["-a", "claude:haiku"], "haiku")] {
+        let resumed = table.resume(&session, flags).unwrap();
+        assert_eq!(resumed.pair("--model"), Some(model));
     }
 }
 
@@ -366,7 +355,7 @@ fn resume_applies_current_policy_and_command_line_overrides() {
         );
         for (flags, bypass, chrome) in [
             (&[][..], false, "--no-chrome"),
-            (&["--yolo", "--chrome", "on"], true, "--chrome"),
+            (&["--yolo"], true, "--no-chrome"),
         ] {
             let resumed = table.resume(&session, flags).unwrap();
             let row = format!("{provider} {flags:?}: {:?}", resumed.args);

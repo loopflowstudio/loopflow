@@ -8,10 +8,10 @@ Loopflow ships reasonable Flows for software engineering, and they are
 templates. Copy one with `lf flow customize feature`, change it, or write down
 the way you work in `.lf/flows/` and share it.
 
-`lf flow` inspects and customizes Flow definitions (`list`, `show`,
-`customize`). `lf flow <name>` is shorthand for `lf flow show <name>` and
-never starts a Run. `lf run` owns every execution verb (`lf run`, `ls`,
-`status`, `pause`, `resume`, `answer`).
+`lf skill` and `lf flow` share the same four verbs (`ls`, `show`,
+`customize`, `run`); bare `lf <name>` also runs any Skill or Flow directly.
+`lf run` owns Task Run lifecycle (`lf run`, `ls`, `show`/`status`, `pause`,
+`resume`, `answer`).
 
 ## Skills
 
@@ -25,7 +25,7 @@ the scratch directory.
 ```bash
 lf skill customize pr-message    # creates .lf/skills/pr-message.md extending lf:pr-message
 lf skill customize qa --full     # copies the full builtin text to replace it
-lf list skill                    # shows which Skills extend or replace others
+lf skill ls                      # shows which Skills extend or replace others
 ```
 
 Extending a builtin lets you add repo-specific instructions while still
@@ -132,15 +132,15 @@ Start a Run from your terminal or on another Machine.
 ```bash
 lf run LOO-12 ship-api                   # run a named Flow on a Task
 lf -b run LOO-12 ship-api                # follow recommendations through checkpoints
-lf --machine mini -b run LOO-12 ship-api # run on a remote Machine
-lf run standalone ship-api --context --json            # preview first step's context without launching
+lf --machine mini -b run LOO-12 ship-api          # run on a remote Machine
+lf --explain run standalone ship-api --json # preview resolved Work, checkout, and target without launching
 ```
 
 **One Flow directory per repository.** New repositories store Flows in
 `.lf/flows/`. While an unmigrated repository still has `.lf/graphs/`, Loopflow
 reads exclusively from `.lf/graphs/` and ignores `.lf/flows/` (never merging
 both). Once `.lf/graphs/` is moved (`git mv .lf/graphs .lf/flows`), `.lf/flows/`
-becomes the Flow directory. `lf flow list` prints which directory it read, and
+becomes the Flow directory. `lf flow ls` prints which directory it read, and
 `lf flow customize` refuses in an unmigrated repository with the `git mv`
 command.
 
@@ -304,26 +304,33 @@ local store.
 An answer's `value` (`continue`, or a loop decision: `advance`, `iterate`,
 `blocked`) is recorded on the step. It does not select an `xor:` branch.
 
-**Who receives a checkpoint (`open` vs. `closed` Work).** The Machine running
-a Work tracks whether it is `open` or `closed` (`lf work open <ID>` /
-`lf work close <ID>`, forwarded automatically when run from another Machine),
-and derives the checkpoint's addressee when it reads or answers the stop:
+**Who receives a checkpoint.** `lf work open <ID>` and `lf work close <ID>`
+set `WorkExecution.watching` on the Machine running the Work. With `--json`,
+both commands return the updated `WorkExecution`. The Machine determines the
+checkpoint's addressee when it reads or answers the stop.
 
-- If the Work is `open`, the checkpoint is addressed to you and appears in
-  `lf machine ready` (`machines.ready` / `ready.list`).
-- If the Work is `closed` under an `open` ancestor that has a live Session on
-  the same Machine, the checkpoint routes to that parent Session via a single
-  notice steer and stays off `ready.list`. If no `open` ancestor has a live
-  Session on that Machine, it falls back to you.
-- Opening a `closed` child (`lf work open <ID>`) redirects any waiting
-  checkpoint to you immediately and refuses a late reply from the parent
-  Session with `conflict`.
+- Watched Work addresses checkpoints to you. `lf machine ready` includes those
+  checkpoints when the Work's status is `ready`.
+- With `watching: false`, the Machine looks for the nearest watched ancestor
+  with an unfinished primary Session here and sends it a single notice steer,
+  without starting or waking the child's own conversation.
+  The checkpoint falls back to you when there is no such Session.
+- Closing Work (`lf work close <ID>`) also makes any idle, unviewed Task
+  conversation eligible for clean dormant shutdown once its turn settles.
+- Opening a child redirects any waiting checkpoint to you immediately. A late
+  reply from the previously addressed Session receives `conflict`.
 
 Replies check `(run_step_id, generation)` atomically so two clients racing on
 the same checkpoint cannot advance the Run twice: one receives `accepted` and
 advances the cursor; the other receives `already_answered` with the winning
-answer (`answered_at`, `answered_value`, `answered_from` naming the Machine
-that answered, and `answered_by`).
+`answer` (`answered_at`, `answered_value`, `answered_from` naming the Machine
+that answered, and `answered_by`). In `run.get`, each `RunStep.stop` is typed
+(`{"kind": "checkpoint", ...}` or `{"kind": "external_wait", ...}`). In Run detail
+and `machine.state`, a `Checkpoint` carries `run_id`, `work_id`, and a nullable
+`answer`. Completing or abandoning Work
+closes any waiting stop (`Interrupted` in `lf run status`); reopening opens a
+fresh waiting step with a new `run_step_id`, so a delayed reply from before
+completion returns `conflict`.
 
 After `ship-review`, the conversation links to `.lf/scratch/ship-review.html`
 and explains what ships and what was left out. If the worker recommends
@@ -365,7 +372,7 @@ lf run ls LOO-12                          # Runs for one Work
 lf run status <run-id>                    # inspect a saved or live Run
 lf run pause LOO-12                       # hold the Run and keep the conversation open
 lf run pause --stop LOO-12                # stop the current Run so another can start
-lf run resume LOO-12                      # continue the standing Run (alias for `lf run LOO-12`)
+lf run resume LOO-12                      # continue the primary Run (alias for `lf run LOO-12`)
 ```
 
 ### Ephemeral Flows and primary Runs
@@ -402,9 +409,14 @@ never re-read `.lf/scratch/migrate-flow.yaml`. `lf run status <run-id> --json`
 (`run.get`) shows it as `{"kind": "ephemeral", "compiled": …}`. Reaching the end
 of an ephemeral Flow finishes the Run without completing the Work. A primary
 Run of a named Flow still requests Work completion when it reaches the end.
-Pass `--request-id` to retry admission and recover the same Run ID. A second
-answer for an already answered checkpoint returns `already_answered` with the
-winning answer.
+Pass `--request-id` to retry admission and recover the same Run ID (on the
+socket, `run.admit` carries `request_id` in the operation body with a `null`
+envelope `request_id` and selects Flows through `flow: {"kind": "named", ...} |
+{"kind": "inline", ...}`). Replaying a completed `request_id` after the Run was
+replaced or its Workspace retired returns the live `Ended` reading (with
+`workspace.ended_at` when retired) instead of `outcome_unknown`. A second answer
+for an already answered checkpoint returns `already_answered` with the winning
+answer.
 
 At most one live primary Run holds a Workspace at a time — including while
 waiting at a checkpoint or recovering after a carrier exit — until it ends,
@@ -417,9 +429,8 @@ without moving its cursor. Continue a parked standalone Run with
 
 ### Build and customize review pages
 
-Review skills (`ship-review`, `explore`, `concept-review`, `qa`, `demo`) write
-body-only HTML fragments under `.lf/scratch/<name>.page.html` and compile them into
-self-contained pages with `lf page build`:
+Review skills write body-only HTML under `.lf/scratch/<name>.page.html` and
+compile it into a self-contained page with `lf page build`.
 
 ```html
 <!-- .lf/scratch/ship-review.page.html -->
@@ -451,8 +462,12 @@ lf page open .lf/scratch/ship-review.html                    # open in browser o
 
 Source files contain body HTML only—no `<html>`, `<head>`, `<style>`, or
 `<script>`. `lf page build` wraps the body with the theme CSS, runtime script,
-and a JSON work stamp (work target, checkout, base/head, build hash), and
-expands:
+and a `#lf-page` JSON work stamp (work target, checkout, base/head, build hash,
+and a `controls` list describing each `data-choice`, `data-multiselect`, and
+`data-question` control—including controls emitted by `<lf-component
+name="decision">`—so Chat on Mac and iPhone can render inline selectable cards
+without parsing HTML; pages built earlier appear as plain links until rebuilt),
+and expands:
 
 - `<lf-diff path="…" [lines="40-68"]>`: real hunks from Loopflow's diff engine
   (including untracked files and renames; omit `lines` for every hunk in the
@@ -460,6 +475,25 @@ expands:
   (deleted line) children; readers can toggle line notes off.
 - `<lf-file path="…" [lines="1-40"]>`: numbered lines as they stand on disk,
   with optional `<lf-note line="…">` children, for unchanged code.
+- `<lf-map [group="node"] [lens-group="lens"]>`: compiler-drawn clickable
+  architecture map with wrapping HTML nodes and SVG wires. Each `<lf-node>`
+  holds content (`key`, `title`, optional `kicker` and `delta`), each
+  `<lf-lens>` (`key`, `label`, optional `caption`) arranges node keys into
+  ordered `<lf-tier>` rows left to right, and `<lf-edge from="…" to="…">`
+  declares connections (`style="dashed"`, `dir="forward|both|none"`). Two or
+  more lenses emit a segmented lens switcher above the stage; a single lens
+  renders without one. Cyclic or hub topologies that do not fit tiers can use
+  hand-drawn SVG elements with `data-show` and get the same controller and
+  build checks.
+- `data-panel="group:key"` and `data-show="group:key [group2:key2 …]"`:
+  declarative mutually exclusive focus panels. The first `data-panel` in source
+  order for each `group` starts visible; all others start hidden. Clicking (or
+  pressing `Enter`/`Space` on) any `data-show` element activates its target
+  panels (multi-token values jump across groups, such as `data-show="view:map
+  node:work"`). Non-default selections sync to the URL hash (`#node:work`,
+  `#lens:ux&node:run`), so sibling pages can deep-link directly. Use
+  `data-panel-label` to set the note label for a panel. By default the runtime
+  uses its first heading.
 - `<lf-component name="…">`: expands `.lf/components/<name>/template.html` (and
   optional `style.css`), overriding builtins. Substitutes HTML-escaped
   `{{attr}}` attributes and `<slot>` / `<slot name="…">` children. Built-in
@@ -471,11 +505,63 @@ expands:
   `Operation` using the build checkout (injecting `directory` and per-click
   `request_id` where needed) and validates it at build time.
 
-`lf page build` fails—naming the element and line—on any missing path in
-`<lf-diff>`, `<lf-file>`, or `[data-path]`, any `<lf-diff>` path or range not
-present in the diff, any unknown 7–40 hex commit SHA inside `<code>` (add
-`data-no-check` to opt out), any invalid `data-lf` operation, or any `<script>`
-or `<style>` tag in the source.
+Pair `<lf-map>` with `data-panel` inside `.lf-split` (sticky map beside detail
+pane) or `.lf-rail-layout` (persistent topic rail beside content pane); pages
+using either layout widen from 860 px to 1280 px while standard review pages
+stay at 860 px:
+
+```html
+<!-- .lf/scratch/arch-map.page.html -->
+<div class="lf-split">
+  <div class="lf-sticky">
+    <lf-map>
+      <lf-node key="work" title="Work &amp; Workspace" delta="+3 RPC">Work · Workspace</lf-node>
+      <lf-node key="run" title="Flow &amp; Run">Steps · Checkpoints</lf-node>
+
+      <lf-lens key="core" label="Core → Out">
+        <lf-tier label="Core">work</lf-tier>
+        <lf-tier>run</lf-tier>
+      </lf-lens>
+      <lf-lens key="ux" label="Experience → In">
+        <lf-tier>run</lf-tier>
+        <lf-tier>work</lf-tier>
+      </lf-lens>
+
+      <lf-edge from="work" to="run"/>
+    </lf-map>
+  </div>
+
+  <div class="lf-pane">
+    <section data-panel="node:work">
+      <h2>Work &amp; Workspace</h2>
+      <lf-file path="src/work.rs" lines="1-40"></lf-file>
+    </section>
+    <section data-panel="node:run">
+      <h2>Flow &amp; Run</h2>
+      <lf-file path="src/run.rs" lines="1-40"></lf-file>
+    </section>
+  </div>
+</div>
+```
+
+`lf page build` fails—naming the element and line—on:
+
+- Any missing path in `<lf-diff>`, `<lf-file>`, or `[data-path]`, or any
+  `<lf-diff>` path or range not present in the diff.
+- Any unknown 7–40 hex commit SHA inside `<code>` (add `data-no-check` to opt
+  out), invalid `data-lf` operation, or `<script>`, `<style>`, `<html>`, or
+  `<head>` tag.
+- Malformed `group:key` syntax, duplicate `data-panel="group:key"`, a
+  `data-show` targeting a missing panel, or an unreachable `data-panel`.
+  These checks include bindings from `<lf-component>` templates and point
+  to the invocation for template-provided bindings.
+- Invalid `<lf-map>` structure or topology in any lens: unknown attributes,
+  duplicate or unknown node keys, a node missing from or repeated in a lens, an
+  empty map or tier, a self-loop or duplicate edge, a `<lf-node>` without a
+  matching `data-panel="<group>:<key>"`, a same-tier edge blocked by an
+  intervening node, crossing adjacent-tier edges (reporting both edges and the
+  tier to reorder), or a skip-tier edge that cannot share an outer column
+  within two non-interleaving gutter lanes per side.
 
 Customize review pages for your repository without forking builtins:
 
@@ -484,13 +570,128 @@ Customize review pages for your repository without forking builtins:
 - **Components:** add `.lf/components/<name>/template.html` (and optional
   `style.css`) to define new `<lf-component>` blocks or override `decision` /
   `before-after`.
-- **Skill rules:** extend a built-in review skill with `extends: lf:ship-review`
-  (or `explore`, `concept-review`, `qa`, `demo`) in `.lf/skills/` to add
-  repository-specific sections or checks while keeping the base skill.
+- **Skill rules:** use `extends: lf:<name>` in `.lf/skills/<name>.md` to add
+  repository-specific checks to a built-in review skill.
 
 Run `lf help page` for the full authoring contract, and see
 [Review pages](surfaces.md#review-pages) for how pages behave in browsers,
 Desktop, and offline.
+
+### Living architecture maps and batch reviews (`arch-review`)
+
+Review a batch of shipped work (`<base>..HEAD` of the current checkout) in two
+stages: first map the changed seams and read the structural diff, then fan out
+parallel reviewers into one-by-one discussion topics.
+
+```bash
+lf run LOO-42 arch-review
+```
+
+The Run parks at a checkpoint with the map open, then parks again with the
+topics page open. Continuing past the final checkpoint ends the Flow and
+requests completion of the Work.
+
+Run the two Skills directly to review a Work without starting a Run.
+
+```bash
+lf arch-map origin/main~38
+lf skill run arch-review
+```
+
+Pass a base to `arch-map`. On a Work with delivered children, it can use the
+first parent of their earliest integration commit. Without either, it asks for
+a base. The batch ends at the checkout's `HEAD`. To review an older batch,
+use a Workspace at that revision because page builds read the working tree.
+
+`arch-map` opens `arch-map.html` and writes the resolved range, structural
+changes, and verified documentation drift to `arch-diff.md`.
+`arch-review` uses that diff and the map to choose two or three parallel
+reviewer jobs. It verifies their findings, opens the ranked topics in
+`arch-topics.html`, and links each topic to its map nodes in both directions.
+Both Skills write under `.lf/scratch/`. Rebuilding the map clears its topic
+links until the next review.
+
+List the contract files to diff first in `.lf/skills/arch-map.md`.
+
+```markdown
+---
+extends: lf:arch-map
+---
+## Surface files
+
+- `api/schema.json`
+- `db/SCHEMA.md`
+- `src/contract/`
+```
+
+### Public interface maps and reviews (`surface-review`)
+
+Review a whole CLI, HTTP or RPC API, or GUI at `HEAD` with no diff base.
+
+```bash
+lf run LOO-42 surface-review
+```
+
+At the first checkpoint, explore **Surface Structure** or **Who Calls It** in
+`.lf/scratch/surface-map.html`. The badges show current interface size or
+pressure. The adjacent `surface-inventory.md` records the counts, how to
+reproduce them, and where documentation or help differs from the definitions.
+
+Continue to launch three parallel reviewers. Grammarian checks names and verbs,
+Journeys follows human and programmatic callers from one step to the next,
+and Boundaries checks which public entry points callers still rely on. At the
+second checkpoint, `surface-topics.html` links each ranked decision to its map
+nodes and back. Rebuilding a map clears its topic links until the next review.
+
+You can also map a named interface and review it directly.
+
+```bash
+lf surface-map cli
+lf skill surface-review
+```
+
+Declare surfaces and their sources in `.lf/skills/surface-map.md`. Without an
+explicit selection, the map covers interfaces touched by a current architecture
+batch, then falls back to the Work's relevant interfaces, all that fit, or the
+primary interface. The inventory names any omissions.
+
+```markdown
+---
+extends: lf:surface-map
+---
+## Public surfaces
+
+- **CLI** (`cli`). Count commands in `src/cli/mod.rs` and check `mycli help --all --json` and `docs/cli.md`.
+- **HTTP API** (`api`). Compare `openapi.json` with handlers in `src/http/` and callers in `clients/`.
+```
+
+### Unified technical reviews (`tech-review`)
+
+Use `tech-review` when a decision spans an internal seam and a public interface.
+When the Work has no delivered children, add `--reason "base origin/main~38"`
+with the desired base revision.
+
+```bash
+lf run LOO-42 tech-review
+```
+
+At `after-maps`, inspect `arch-map.html` for changes over `<base>..HEAD` and
+`surface-map.html` for the affected interfaces in full at `HEAD`. Continue to
+run one parallel review across both maps. At the final checkpoint, answer the
+ranked decisions in `tech-topics.html` in one ⌘↩ reply. Each topic links back
+to the relevant nodes in either map. Continuing past the final checkpoint in
+either review Flow requests Work completion.
+
+The same stages can run as individual Skills.
+
+```bash
+lf arch-map origin/main~38
+lf surface-map
+lf skill tech-review
+```
+
+If a map is stale or omits an affected interface, the review identifies which
+map to rebuild.
 
 ### Built-in Flows
 
@@ -506,6 +707,9 @@ lf run LOO-13 quick         # builds from the brief, runs qa, and lands when CI 
 | `pursue` | `plan` then `build` from request to published PR |
 | `research` | Review the findings after each research pass and decide whether to investigate further |
 | `optimize` | Iterative measure → change → keep/revert loop |
+| `arch-review` | Park at the architecture map and structural diff (`arch-map`), then park again at the discussion topics (`arch-review`). Continuing past the final checkpoint requests Work completion. |
+| `surface-review` | Review a public interface at `HEAD`, then decide its ranked topics. |
+| `tech-review` | Review both maps at `after-maps`, then decide topics that span internal seams and public interfaces. |
 
 `quick` takes a small, clear change straight from the brief to a merged PR with
 no checkpoint. Desktop's Start menu marks it **merges without asking**, and
@@ -533,7 +737,7 @@ steps:
 ```
 
 ```console
-$ lf flow list
+$ lf flow ls
 # reading .lf/flows/
 code       Build and deliver. You review the change before it merges.
 my-flow
@@ -548,7 +752,7 @@ This command shows the compiled step structure, including checkpoints in
 composed Flows and branches:
 
 ```bash
-lf flow list --json | jq '.[] | select(.name=="code") | .workflow'
+lf flow ls --json | jq '.[] | select(.name=="code") | .workflow'
 ```
 
 A Flow whose definition cannot load has a null `workflow`.
@@ -579,6 +783,12 @@ lf work auto off LOO-12             # LOO-12: auto off
 - Never set, a Run that reaches a merging step lands; `lf run` says so on
   its `merges:` line. A failing Run leaves auto alone.
 - Reopening a Task clears auto.
+- Turning `auto` on never starts a Task conversation, lets any existing idle,
+  unviewed Task conversation shut down cleanly once its turn settles, and keeps
+  `lf steer <ID>` from booting or waking one. To start a conversation on an
+  `auto` Task anyway, message it in Desktop **Chat**, switch to **TUI**, or run
+  `lf steer <session>` / `lf resume <ID>` (an explicit Chat conversation stays
+  warm across turns).
 
 ### Failure and retries
 

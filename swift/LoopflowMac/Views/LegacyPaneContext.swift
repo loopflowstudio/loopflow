@@ -11,6 +11,7 @@ extension WorkModel {
             isOpening: { self.conversationIsOpening(workspace) },
             openConversation: { await self.openConversation(in: workspace, store: sessions) },
             savedReason: { self.showsSavedWork ? WorkCache.savedReason : nil },
+            showsSidebar: { self.navigation.showsNavigator },
             startOffer: {
                 guard let id = workspace.key.taskId, let task = self.task(id: id)?.task,
                       task.awaitsStart else { return nil }
@@ -45,7 +46,6 @@ extension WorkModel {
                 let resolved = try await sessions.query.workLink(url)
                 try await open(resolved)
             },
-            sessionOpenMetrics: { (self.repoPath, self.liveSessionCount) },
             source: .window(ObjectIdentifier(self))
         )
     }

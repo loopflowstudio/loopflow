@@ -12,7 +12,7 @@ struct ServerMessageOrderTests {
     }
 
     private func reading(_ id: String, _ value: String) throws -> Data {
-        try line(["type": "reading", "id": id, "checkpoint": value, "frame": value])
+        try line(["type": "reading", "id": id, "resume": value, "frame": value])
     }
 
     @Test func consecutiveTicketsRetainOrderWhileOtherIDsFlow() throws {

@@ -5,7 +5,6 @@
 use loopflow_execution::process::attachment;
 mod support;
 
-use std::collections::BTreeSet;
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -131,7 +130,7 @@ impl Fixture {
             .collect::<Result<Vec<_>, _>>()
             .unwrap();
         ids.iter()
-            .map(|id| self.json(&["session", "card", id, "--json"])["session"].clone())
+            .map(|id| self.json(&["session", "show", id, "--json"])["session"].clone())
             .collect()
     }
 
@@ -496,11 +495,6 @@ fn work_first_repository_entry_preserves_primary_and_mixed_inventory() {
         .create_file(".lf/config.yaml", "agent: opencode:opencode/test-model\n");
     fixture.repo.stage_all();
     fixture.repo.commit("Configure repository conversation");
-    let preview = fixture.json(&["skill", "repo/session", "--context", "--json"]);
-    let prompt = preview["task_prompt"].as_str().unwrap();
-    assert!(prompt.contains("No saved Work or tracker is required"));
-    assert!(prompt.contains("skip setup checklists"));
-    assert!(prompt.contains("A first turn without a request is a reading pass"));
     let empty = fixture.json(&["desktop", "plan", "--all", "--json"]);
     let primary = fixture.json(&["session", "resume", "--prepare", "--json"]);
     let again = fixture.json(&["session", "resume", "--prepare", "--json"]);
@@ -629,7 +623,7 @@ fn personal_task_launch_resume_and_skill_graph_keep_native_identity() {
     let launch = fixture
         .command(&[
             "-i",
-            "--task",
+            "--work",
             task_id,
             "--agent",
             "codex",
@@ -852,7 +846,7 @@ fn conversation_keeps_its_name_and_identity_until_completed() {
         (saved_title.as_str(), saved_source.as_str()),
         ("Parser review", "human")
     );
-    let card = fixture.json(&["session", "card", &id, "--json"]);
+    let card = fixture.json(&["session", "show", &id, "--json"]);
     assert_eq!(card["session"]["id"], id);
     assert_eq!(card["session"]["state"], "closed");
 
@@ -1062,7 +1056,7 @@ fn inventory_scopes_before_paging_and_keeps_worktree_repository_identity() {
         "--json",
     ]);
     assert_eq!(current.as_array().unwrap().len(), 2);
-    let history = fixture.json(&["session", "card", "inventory-110", "--json"]);
+    let history = fixture.json(&["session", "show", "inventory-110", "--json"]);
     // A historical Session completion without an AgentProcess proves no death.
     assert_eq!(history["session"]["state"], "unknown");
     assert_eq!(
@@ -1360,7 +1354,7 @@ fn a_task_primary_is_one_of_its_own_conversations() {
     assert_eq!(members("Inf-123"), std::slice::from_ref(&sole));
     for args in [
         vec!["resume", "--task", "inf-123", "--prepare", "--json"],
-        vec!["--task", "Inf-123", "resume", "--prepare", "--json"],
+        vec!["--work", "Inf-123", "resume", "--prepare", "--json"],
     ] {
         assert_eq!(fixture.json(&args)["id"], sole.as_str());
     }
@@ -1486,9 +1480,10 @@ fn a_task_primary_is_one_of_its_own_conversations() {
         );
         let repository = fixture
             .command(&[
-                "--repo",
+                "--cwd",
                 fixture.repo.path().to_str().unwrap(),
                 verb,
+                "--repository",
                 "--prepare",
                 "--json",
             ])
@@ -1619,7 +1614,7 @@ fn declared_agent_tools_use_their_checkout() {
         "argv": [env!("CARGO_BIN_EXE_lf"), "-i", "--agent", "opencode", ":", "Work in Y"], "cwd": y,
     })).unwrap()).unwrap();
     let output = fixture.run(&[
-        "--task",
+        "--work",
         "INF-123",
         "-i",
         "--agent",
@@ -1688,7 +1683,7 @@ fn declared_agent_can_start_another_tasks_graph() {
     );
     let bin = fixture.home.path().join("bin");
     std::fs::remove_file(bin.join("lf")).unwrap();
-    // Record only the Graph command; background conversation hooks also use lf.
+    // Record only the Graph command; conversation hooks also use lf.
     std::fs::write(
         bin.join("lf"),
         format!(
@@ -1708,7 +1703,7 @@ fn declared_agent_can_start_another_tasks_graph() {
     )
     .unwrap();
     let output = fixture
-        .command(&["--task", "INF-124", "-a", "opencode", "-i", ":", "Start Y"])
+        .command(&["--work", "INF-124", "-a", "opencode", "-i", ":", "Start Y"])
         .output()
         .unwrap();
     assert!(output.status.success(), "{output:?}");
@@ -1718,7 +1713,6 @@ fn declared_agent_can_start_another_tasks_graph() {
     .unwrap();
     assert_eq!(result["code"], 0, "{result}");
     // A bare run returns after registration; wait for Y to stop at demo.
-    // Its background conversation opens separately from the Graph's demo step.
     let deadline = Instant::now() + PATIENCE;
     let graphs = loop {
         let graphs = support::recorded_graphs(fixture.home.path());
@@ -1758,40 +1752,30 @@ fn declared_agent_can_start_another_tasks_graph() {
     assert_eq!(cwd, y.display().to_string());
     assert_eq!(caller_task, caller.id.as_str());
 
-    // Breakpoint review can launch another turn in Y's primary Session.
-    let expected = BTreeSet::from([
-        (caller_session, caller_task),
-        (target_session, target.task.id.to_string()),
-    ]);
-    let deadline = Instant::now() + PATIENCE;
-    loop {
-        let launched: BTreeSet<_> = fixture
-            .launches()
-            .iter()
-            .map(|capture| {
-                (
-                    fixture.session_row(capture).0,
-                    fixture.run_parents(capture).0.unwrap(),
-                )
-            })
-            .collect();
-        assert!(
-            launched.is_subset(&expected),
-            "unexpected Sessions launched: {launched:?}, expected {expected:?}"
-        );
-        if launched == expected {
-            break;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "Y's background conversation never opened: {launched:?}"
-        );
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    // The review is recorded for Y without opening its prepared conversation.
+    let arrival = status["execution"]["work"]["graph"]["position"]["arrival"]
+        .as_str()
+        .unwrap();
+    assert!(store
+        .steer_by_source(&format!("breakpoint:{}", target.task.id), arrival)
+        .unwrap()
+        .is_some());
+    let agent: Option<String> = fixture
+        .db()
+        .query_row(
+            "SELECT agent_process_id FROM agent_sessions WHERE id=?1",
+            [target_session],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(agent.is_none(), "Y's conversation was never opened");
+    let launches = fixture.launches();
+    assert_eq!(launches.len(), 1, "{launches:?}");
+    assert_eq!(fixture.session_row(&launches[0]).0, caller_session);
 }
 
 const BOUND_LAUNCH: [&str; 7] = [
-    "--task",
+    "--work",
     "INF-123",
     "-i",
     "--agent",
@@ -1946,7 +1930,7 @@ fn finished_headless_runs_leave_the_open_list_and_keep_their_history() {
         &fixture.repo.head_sha(),
     );
     let output = fixture.run(&[
-        "--wave",
+        "--work",
         "task-pr-tests",
         "--batch",
         "--agent",
@@ -2428,7 +2412,7 @@ fn repository_upgrade_and_move_resume_the_same_native_conversation() {
     let task_id = task["id"].as_str().unwrap();
     fixture.json(&["task", "checkout", task_id, "--json"]);
     let launch = fixture.run(&[
-        "--task",
+        "--work",
         task_id,
         "-i",
         "--agent",
@@ -2534,7 +2518,7 @@ fn pi_managed_graph_routes_one_branch_and_nested_lf_retains_task_and_checkout() 
     let received = fixture.home.path().join("pi-received.json");
     let output = fixture
         .command(&[
-            "--task",
+            "--work",
             task.task.id.as_str(),
             "--agent",
             "pi:fixture/model",
@@ -2609,7 +2593,7 @@ fn promotion_explicit_sources_with_run_keep_the_selected_work() {
             .canonicalize()
             .unwrap();
         let (child, capture) = fixture.attach(&[
-            "--repo",
+            "--cwd",
             root.to_str().unwrap(),
             "-i",
             "--agent",
@@ -2698,7 +2682,7 @@ fn binding_keeps_the_conversation_in_its_worktree() {
         .clone();
     let task_id = task["id"].as_str().unwrap();
     let (child, capture) = fixture.attach(&[
-        "--repo",
+        "--cwd",
         origin.to_str().unwrap(),
         "-i",
         "--agent",
@@ -2763,7 +2747,7 @@ fn binding_keeps_the_conversation_in_its_worktree() {
         assert_eq!(status["sessions"][0]["cwd"], after["cwd"]);
         assert_eq!(fixture.captures(), captures);
         assert_eq!(fixture.launches().len(), 1);
-        assert_eq!(fixture.count("standing_runs"), 0);
+        assert_eq!(fixture.count("primary_runs"), 0);
         id
     });
     let native_before: Value = serde_json::from_str(
@@ -2827,7 +2811,7 @@ fn promotion_selects_session_in_owned_and_shared_checkouts() {
         .canonicalize()
         .unwrap();
     let args = [
-        "--repo",
+        "--cwd",
         root.to_str().unwrap(),
         "-i",
         "--agent",

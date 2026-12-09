@@ -6,17 +6,27 @@ import UIKit
 /// One viewport onto the list, Chat and checkout. Moving the track never
 /// changes a panel's identity or layout.
 struct MobileDeckView: View {
+    private enum HomePage: String, CaseIterable {
+        case working = "Working"
+        case ready = "Ready"
+    }
+
     let client: RemoteMobileClient
     let machineTheme: MachineTheme
     let onForget: () -> Void
     let onChangeAddress: () -> Void
     @State private var feed: TaskFeed
+    @State private var ready = MobileReadyFeed()
+    @State private var homePage = HomePage.working
     @State private var deck = MobilePanelDeck()
     @State private var panelAsOf: String?
     @State private var connectionRetry = 0
     @State private var sheet = MobileSheetStack()
     @State private var terminal = MobileTerminal()
+    @State private var incomingLink: URL?
+    @State private var selectedSession: String?
     @AppStorage("repository") private var savedRepository = ""
+    @Environment(SceneActivity.self) private var activity: SceneActivity?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -39,20 +49,31 @@ struct MobileDeckView: View {
         })
     }
 
+    private var followsReady: Bool {
+        guard scenePhase == .active else { return false }
+        if sheet.shownSession != nil { return true }
+        if deck.resting == .chat && deck.task != nil && !deck.showingOverview && terminal.link == nil { return true }
+        return deck.resting == .list && homePage == .ready
+    }
+
     var body: some View {
-        GeometryReader { viewport in
-            ZStack {
-                track(size: viewport.size)
-                    .allowsHitTesting(!deck.showingOverview)
-                    .accessibilityHidden(deck.showingOverview)
-                if deck.showingOverview {
-                    SessionOverviewGridView(cards: overviewCards, active: deck.task?.id, filterTitle: feed.filter.title,
-                                            emptyTitle: feed.emptyTitle, chats: feed.sessionChats,
-                                            link: feed.pendingChanges.link, open: open, close: closeOverview)
+        VStack(spacing: 0) {
+            GeometryReader { viewport in
+                ZStack {
+                    track(size: viewport.size)
+                        .allowsHitTesting(!deck.showingOverview)
+                        .accessibilityHidden(deck.showingOverview)
+                    if deck.showingOverview {
+                        SessionOverviewGridView(cards: overviewCards, active: deck.task?.id, filterTitle: feed.filter.title,
+                                                emptyTitle: feed.emptyTitle, chats: feed.sessionChats,
+                                                link: feed.pendingChanges.link, open: open, close: closeOverview)
+                    }
                 }
             }
+            if deck.task != nil && !deck.showingOverview { panelTabs }
         }
-        .background(theme.palette.background)
+        .ignoresSafeArea(.keyboard, edges: .bottom)
+        .background(theme.palette.desk)
         .onPreferenceChange(MobilePanelAsOf.self) { asOf in
             panelAsOf = asOf
         }
@@ -61,6 +82,17 @@ struct MobileDeckView: View {
         }
         .overlay { NoticeView(center: feed.notices) }
         .background { shortcuts }
+        .onChange(of: activity?.workLink, initial: true) { _, url in
+            if let url {
+                requestDeepLink(url)
+                activity?.workLink = nil
+            }
+        }
+        .task(id: incomingLink) {
+            guard let url = incomingLink else { return }
+            await openDeepLink(url)
+            if !Task.isCancelled { incomingLink = nil }
+        }
         .onChange(of: sheet.top != nil) { _, presented in
             if presented { terminal.close() }
         }
@@ -77,11 +109,41 @@ struct MobileDeckView: View {
         .task(id: [feed.filter.rawValue, feed.wave ?? "", String(scenePhase == .active)]) {
             if scenePhase == .active { await feed.start() } else { feed.stop() }
         }
+        .task(id: followsReady ? connectionRetry : nil) {
+            if followsReady { await ready.follow(client) }
+        }
+        .onChange(of: feed.pendingChanges.link) { _, link in
+            if link != .connected { ready.markCached() }
+        }
         .onDisappear {
             terminal.close()
             feed.stop()
             feed.sessionChats.show(deck: nil, sheet: nil)
         }
+    }
+
+    /// Tasks · Chat · Checkout: the resting panel wears a 2 pt spine on the Desk's edge.
+    private var panelTabs: some View {
+        HStack(spacing: 0) {
+            ForEach([(MobilePanelDeck.Panel.list, "Tasks"), (.chat, "Chat"), (.checkout, "Checkout")], id: \.1) { panel, name in
+                let selected = deck.resting == panel
+                Button { rest(panel) } label: {
+                    Text(name)
+                        .font(selected ? Typography.textStrong : Typography.text)
+                        .foregroundStyle(selected ? theme.palette.text : theme.palette.textSecondary)
+                        .frame(maxWidth: .infinity, minHeight: HitTarget.touch)
+                        .overlay(alignment: .bottom) {
+                            Rectangle().fill(selected ? theme.palette.accentInk : .clear).frame(height: 2)
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilityIdentifier("mobile-tab-\(name.lowercased())")
+            }
+        }
+        .background(theme.palette.desk)
+        .overlay(alignment: .top) { Rectangle().fill(theme.palette.stageEdge).frame(height: 1) }
     }
 
     private func track(size: CGSize) -> some View {
@@ -103,13 +165,13 @@ struct MobileDeckView: View {
                 && terminal.link == nil && sheet.top == nil && !ChatTranscriptSelection.isActive(in: view.window)
         }, open: openOverview)
         return ZStack {
-            TaskListView(client: client, feed: feed, onForget: onForget, onChangeAddress: onChangeAddress,
-                         open: open, repository: repository)
+            home
                 .mobilePanel(.list, in: deck, width: width, covered: sheet.top != nil)
             if let task = deck.task {
-                TaskWorkspaceView(client: client, feed: feed, task: task, deck: deck, width: width,
+                TaskWorkspaceView(client: client, feed: feed, ready: ready, task: task, deck: deck, width: width,
                                   sheet: sheet, terminal: terminal, showPanel: rest, openOverview: openOverview,
-                                  connectionRetry: connectionRetry)
+                                  connectionRetry: connectionRetry, selectedSession: $selectedSession,
+                                  openDeepLink: requestDeepLink)
                     .id(task.id)
             }
         }
@@ -118,6 +180,28 @@ struct MobileDeckView: View {
         .contentShape(Rectangle())
         .gesture(pan)
         .gesture(pinch)
+    }
+
+    private var home: some View {
+        ZStack {
+            TaskListView(client: client, feed: feed, onForget: onForget, onChangeAddress: onChangeAddress,
+                         open: open, repository: repository)
+                .opacity(homePage == .working ? 1 : 0)
+                .allowsHitTesting(homePage == .working)
+                .accessibilityHidden(homePage != .working)
+            if homePage == .ready {
+                MobileReadyView(client: client, ready: ready, feed: feed, retry: { connectionRetry += 1 })
+            }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            Picker("Home", selection: $homePage) {
+                ForEach(HomePage.allCases, id: \.self) { page in Text(page.rawValue).tag(page) }
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, Spacing.lg)
+            .padding(.vertical, Spacing.sm)
+            .background(theme.palette.background)
+        }
     }
 
     @ViewBuilder private var shortcuts: some View {
@@ -145,7 +229,13 @@ struct MobileDeckView: View {
     }
 
     private var connectionLine: MobileConnectionLine? {
-        let asOf = deck.showingOverview || deck.resting == .list ? MobileConnectionLine.asOf(feed.receivedAt) : panelAsOf
+        let asOf = if deck.showingOverview || (deck.resting == .list && homePage == .working) {
+            MobileConnectionLine.asOf(feed.receivedAt)
+        } else if deck.resting == .list {
+            nil as String?
+        } else {
+            panelAsOf
+        }
         return MobileConnectionLine(link: feed.pendingChanges.link, asOf: asOf)
     }
 
@@ -179,7 +269,54 @@ struct MobileDeckView: View {
 
     private func closeOverview() { deck.showingOverview = false }
 
+    private func requestDeepLink(_ url: URL) {
+        if url.scheme?.lowercased() == "loopflow" { incomingLink = url }
+    }
+
+    func openDeepLink(_ url: URL) async {
+        do {
+            let target = try await client.query.workLink(url).target
+            guard !Task.isCancelled else { return }
+            if let id = target.taskId {
+                guard let task = try await client.task(id: id, directory: target.repositoryPath) else {
+                    throw RegistryQueryError("The linked Task is unavailable on this Machine.")
+                }
+                if let path = target.path {
+                    let file = try await client.query.taskFile(issue: task.id, path: path)
+                    guard file.state != .missing else {
+                        throw RegistryQueryError("The file could not be found in the Task’s checkout.")
+                    }
+                    guard !Task.isCancelled else { return }
+                    if deck.task?.id != task.id { open(task) }
+                    sheet.present(.file(path: path, line: target.line.map(Int.init)))
+                } else {
+                    guard !Task.isCancelled else { return }
+                    open(task)
+                    selectedSession = target.session
+                    if selectedSession != nil { rest(.chat) }
+                }
+            } else if let repositoryID = target.repositoryId, target.session == nil, target.path == nil {
+                terminal.close()
+                sheet.dismissAll()
+                repository.wrappedValue = repositoryID
+                feed.wave = target.wave
+                homePage = .working
+                closeOverview()
+                rest(.list)
+            } else {
+                throw RegistryQueryError("This link needs a Task checkout or Session on iPhone.")
+            }
+        } catch is CancellationError {
+        } catch {
+            if !Task.isCancelled {
+                feed.notices.post(Notice(error.localizedDescription, key: "work-link"))
+            }
+        }
+    }
+
     private func open(_ task: MobileTask) {
+        incomingLink = nil
+        selectedSession = nil
         terminal.close()
         sheet.dismissAll()
         withAnimation(snapAnimation) { deck.select(task) }

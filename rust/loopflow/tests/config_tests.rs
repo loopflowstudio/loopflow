@@ -138,7 +138,7 @@ fn load_config_or_default_returns_defaults() {
 
     assert!(config.agent.is_none());
     assert!(config.yolo);
-    assert_eq!(config.chrome, None);
+    assert_eq!(config.chrome, Some(true));
 }
 
 // =============================================================================
@@ -329,7 +329,7 @@ fn work_step2_single_writer_acceptance() {
     use loopflow_execution::config::files::Destination;
     use loopflow_execution::{ops::work, repository::location, store::opening::open_ephemeral};
     use loopflow_model::contract::{ConfigExplain, ConfigLayerSource, ConfigValue};
-    use loopflow_model::contract::{Remote, SyncStatus, WorkDetail, WorkList};
+    use loopflow_model::contract::{SyncStatus, WorkDetail, WorkList};
     use loopflow_model::id::WorkId;
     use loopflow_model::plan::{PlanField, SyncScope};
     use loopflow_storage::sqlite::{plan_carriers::PERSONAL_CHANNEL, SqliteStore};
@@ -464,13 +464,24 @@ fn work_step2_single_writer_acceptance() {
     sync(&store, personal, personal);
     sync(&store, repo_str, hub_channel);
 
-    let tree: WorkList = serde_json::from_str(&run(&["work", "tree", "--json"])).unwrap();
+    let tree: WorkList = serde_json::from_str(&run(&["work", "ls", "--all", "--json"])).unwrap();
     assert_eq!(tree.works[0].id, root);
     assert_eq!(tree.works[0].title, "My Work");
     let saved_repo = tree.works.iter().find(|node| node.id == repo_work).unwrap();
     assert_eq!(saved_repo.parent_id.as_ref(), Some(&org));
-    assert_eq!(saved_repo.remote_url.as_deref(), Some(upstream));
-    assert_eq!(tree.works, hub.planning_tree().unwrap().works);
+    assert_eq!(
+        saved_repo
+            .repository
+            .as_ref()
+            .unwrap()
+            .remote_url
+            .as_deref(),
+        Some(upstream)
+    );
+    assert_eq!(
+        tree.works,
+        hub.planning_tree(None, None, false).unwrap().works
+    );
     let note = hub.show_memory(personal, memory.as_str()).unwrap();
     assert_eq!(note.owner, org);
     assert_eq!(note.body, edited);
@@ -498,31 +509,44 @@ fn work_step2_single_writer_acceptance() {
     sync(&store, personal, personal);
     sync(&store, repo_str, hub_channel);
     let settings = |machine: &SqliteStore, channel: &str, owner: &WorkId| {
-        loopflow_storage::sqlite::work_detail::work_detail(
-            &machine.path().unwrap(),
-            channel,
-            None,
-            owner.as_str(),
-        )
-        .unwrap()
-        .unwrap()
-        .settings
-        .into_iter()
-        .filter(|setting| setting.work_id == *owner)
-        .map(|setting| (setting.key, setting.value))
-        .collect::<std::collections::BTreeMap<_, _>>()
+        SqliteStore::open_work_reader(&machine.path().unwrap(), || unreachable!())
+            .unwrap()
+            .unwrap()
+            .work_detail(Some(channel), None, owner.as_str())
+            .unwrap()
+            .unwrap()
+            .settings
+            .into_iter()
+            .filter(|setting| setting.work_id == *owner)
+            .map(|setting| (setting.key, setting.value))
+            .collect::<std::collections::BTreeMap<_, _>>()
     };
     for (machine, channel) in [(&store, repo_str), (&hub, hub_channel)] {
         let global = settings(machine, channel, &root);
         assert_eq!(
             global["skills.implement.agent"],
-            Some("codex:global".into())
+            ConfigValue::Set {
+                value: "codex:global".into()
+            }
         );
-        assert_eq!(global["skills.review.agent"], Some("claude".into()));
+        assert_eq!(
+            global["skills.review.agent"],
+            ConfigValue::Set {
+                value: "claude".into()
+            }
+        );
         let local = settings(machine, channel, &work_id);
-        assert_eq!(local["agent"], Some("codex".into()));
-        assert_eq!(local["yolo"], None);
-        assert_eq!(local["context.diff"], Some(true.into()));
+        assert_eq!(
+            local["agent"],
+            ConfigValue::Set {
+                value: "codex".into()
+            }
+        );
+        assert_eq!(local["yolo"], ConfigValue::Cleared);
+        assert_eq!(
+            local["context.diff"],
+            ConfigValue::Set { value: true.into() }
+        );
         let checkout = if channel == repo_str {
             repo.path()
         } else {
@@ -592,11 +616,11 @@ fn work_step2_single_writer_acceptance() {
     sync(&store, repo_str, hub_channel);
     assert_eq!(
         settings(&hub, hub_channel, &work_id)["agent"],
-        Some("pi".into())
+        ConfigValue::Set { value: "pi".into() }
     );
     assert_eq!(
         settings(&store, repo_str, &work_id)["agent"],
-        Some("pi".into())
+        ConfigValue::Set { value: "pi".into() }
     );
     store
         .record_carrier_exchange(repo_str, &lost.scope, peer, Ok(None))
@@ -635,18 +659,22 @@ fn work_step2_single_writer_acceptance() {
     let next_day = day.next_day().unwrap();
     let measured_work_id = WorkId::parse(measured_id).unwrap();
     let report = work::usage_report(Some(&measured_work_id), day, next_day).unwrap();
-    assert_eq!(report.top_tasks[0].work_id, measured_work_id);
+    assert_eq!(report.top_works[0].work_id, measured_work_id);
     assert_eq!(report.total_cost_usd, Some(3.0));
-    assert_eq!(report.average_task_cost_usd, Some(3.0));
-    assert_eq!(report.skills[0].tokens, 39);
+    assert_eq!(report.average_work_cost_usd, Some(3.0));
+    assert_eq!(report.skills[0].usage.input_tokens, Some(30));
+    assert_eq!(report.skills[0].usage.output_tokens, Some(9));
     assert_eq!(report.skills[0].fallbacks, None);
     let detail: WorkDetail =
         serde_json::from_str(&run(&["work", "get", root.as_str(), "--json"])).unwrap();
     assert_eq!(detail.spend.machines.len(), 3);
-    assert!(detail.spend.machines.iter().any(|row| matches!(
-        row, Remote::Cached { value, .. }
-            if value.machine_id == rental_machine && value.cost_usd == Some(2.0)
-    )));
+    assert!(detail
+        .spend
+        .machines
+        .iter()
+        .any(|value| value.synced_at.is_some()
+            && value.machine_id == rental_machine
+            && value.usage.cost_usd == Some(2.0)));
 
     run(&["config", "unset", "--work", "feature", "agent"]);
     assert_eq!(
@@ -667,16 +695,20 @@ fn work_step2_single_writer_acceptance() {
     for (read, expected) in [
         (
             Read::UsageReport {
-                work_id: Some(measured_work_id),
+                work: Some(measured_work_id),
                 from: day.to_string(),
                 before: next_day.to_string(),
             },
             serde_json::to_value(&report).unwrap(),
         ),
         (
-            Read::WorkList,
+            Read::WorkTree {
+                root: None,
+                depth: None,
+                include_ended: false,
+            },
             serde_json::to_value(
-                serde_json::from_str::<WorkList>(&run(&["work", "tree", "--json"])).unwrap(),
+                serde_json::from_str::<WorkList>(&run(&["work", "ls", "--all", "--json"])).unwrap(),
             )
             .unwrap(),
         ),
@@ -711,11 +743,12 @@ fn work_step2_single_writer_acceptance() {
                 work_id: work_id.clone()
             },
             ConfigLayerSource::WorkSetting { work_id: repo_work },
-            ConfigLayerSource::RepoGitConfig { repository_id },
-            ConfigLayerSource::WorkSetting { work_id: org },
-            ConfigLayerSource::PersonalGlobal {
-                work_id: WorkId::personal_root()
+            ConfigLayerSource::RepoFile {
+                work_id: WorkId::parse(repository_id.as_str())
+                    .expect("repository plans have Work IDs")
             },
+            ConfigLayerSource::WorkSetting { work_id: org },
+            ConfigLayerSource::PersonalRoot,
             ConfigLayerSource::Builtin,
         ]
     );
@@ -735,7 +768,7 @@ fn work_step2_single_writer_acceptance() {
     assert_eq!(launch.config.agent().unwrap(), "claude:repo");
     assert_eq!(
         serde_json::from_str::<ConfigExplain>(&run(&[
-            &["--setting", "agent=codex:invoke"],
+            &["--agent", "codex:invoke"],
             &arguments[..]
         ]
         .concat()))
@@ -825,14 +858,14 @@ fn config_matrix_joins_scoped_rollups_and_edits_the_same_route_in_a_terminal() {
 
     let scoped = json(&["config", "--work", id, "--json"]);
     assert_eq!(scoped["scope"], format!("Work ({id})"));
-    assert_eq!(scoped["usage"]["top_tasks"][0]["work_id"], id);
+    assert_eq!(scoped["usage"]["top_works"][0]["work_id"], id);
     let mut wire = scoped.clone();
     wire["routes"]
         .as_object_mut()
         .unwrap()
         .retain(|skill, _| skill == "aaa-matrix");
     wire["scope"] = "Work (00000000-0000-4000-8000-000000000004)".into();
-    wire["usage"]["top_tasks"][0]["work_id"] = "00000000-0000-4000-8000-000000000004".into();
+    wire["usage"]["top_works"][0]["work_id"] = "00000000-0000-4000-8000-000000000004".into();
     let expected: serde_json::Value = serde_json::from_str(include_str!(
         "../../../tests/fixtures/dto/config_matrix.json"
     ))
@@ -852,7 +885,7 @@ fn config_matrix_joins_scoped_rollups_and_edits_the_same_route_in_a_terminal() {
     );
     let table = read(&["config", "--work", id]);
     assert!(table.contains("retired-skill") && table.contains("Not in catalog"));
-    assert!(table.contains("Fallbacks") && table.contains("Avg/task: $2.50"));
+    assert!(table.contains("Fallbacks") && table.contains("Avg/Work: $2.50"));
     assert!(!table.contains("\x1b"));
     assert_eq!(
         json(&["config", "show", "--skill", "aaa-matrix", "--json"]),
@@ -930,7 +963,7 @@ fn config_matrix_joins_scoped_rollups_and_edits_the_same_route_in_a_terminal() {
         let cleared = explanation();
         assert_eq!(cleared["value"], "codex");
         assert_eq!(cleared["layers"][1]["value"]["kind"], "cleared");
-        beside("t", "Top tasks by spend");
+        beside("t", "Top Work by spend");
         beside("\rw", "Window: all");
         beside("s", "blank for repository");
         beside("*\r", "Scope: My Work");
@@ -962,7 +995,9 @@ fn config_matrix_outside_git_reads_my_work_without_creating_a_store() {
 fn config_explains_the_selected_work_even_outside_its_repository() {
     use crate::isolated_lf::{isolated_lf, isolated_read};
     use loopflow_execution::{ops::work, store::opening::open_ephemeral};
-    use loopflow_model::contract::{ConfigExplain, ConfigLayerSource, WorkDetail};
+    use loopflow_model::contract::{
+        ConfigExplain, ConfigLayer, ConfigLayerSource, ConfigValue, WorkDetail,
+    };
     use loopflow_model::id::WorkId;
     use loopflow_model::plan::PlanField;
 
@@ -1085,8 +1120,8 @@ fn config_explains_the_selected_work_even_outside_its_repository() {
         .unwrap();
         assert_eq!(explained.value, Some("claude:foreign".into()));
         assert!(explained.layers.iter().any(|layer| layer.source
-            == ConfigLayerSource::RepoGitConfig {
-                repository_id: repository.clone()
+            == ConfigLayerSource::RepoFile {
+                work_id: WorkId::parse(repository.as_str()).unwrap()
             }));
     }
     assert_eq!(
@@ -1158,6 +1193,20 @@ fn config_explains_the_selected_work_even_outside_its_repository() {
             second_path.join(".lf/config.local.yaml").display()
         )
     );
+    let local: ConfigExplain = serde_json::from_str(&run(
+        outside.path(),
+        &["config", "explain", "--work", &foreign, "chrome", "--json"],
+    ))
+    .unwrap();
+    assert_eq!(local.value, Some(false.into()));
+    assert!(local.layers.contains(&ConfigLayer {
+        source: ConfigLayerSource::LocalWorkSetting {
+            work_id: foreign.parse().unwrap()
+        },
+        value: ConfigValue::Set {
+            value: false.into()
+        },
+    }));
 
     let name = second_path.file_name().unwrap().to_str().unwrap();
     drop(second);

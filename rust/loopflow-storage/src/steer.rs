@@ -86,6 +86,7 @@ pub struct ConversationCandidate {
     pub provider: Option<String>,
     pub endpoints: Endpoints,
     pub identity: Option<(u32, i64)>,
+    pub attached_pid: Option<u32>,
 }
 
 /// Where code the provider loads takes a message for an idle conversation,
@@ -171,7 +172,9 @@ pub struct SteerRecipient {
     pub addressed: bool,
     /// The Session is the primary conversation of the steer's Task.
     pub task_conversation: bool,
-    pub queued_start: bool,
+    /// For an eligible start, whether the watcher has yet to read the steer.
+    pub queued_start: Option<bool>,
+    pub can_wake: bool,
     pub claimed: bool,
     pub delivered: bool,
     pub finished_batch: bool,
@@ -185,7 +188,7 @@ pub struct SteerRecipient {
 }
 
 impl SteerRecipient {
-    /// The steer names this Session: the server starts it for the steer.
+    /// The steer is addressed to this Session or its Task conversation.
     pub fn named(&self) -> bool {
         self.addressed || self.task_conversation
     }

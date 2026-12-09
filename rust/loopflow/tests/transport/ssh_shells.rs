@@ -600,7 +600,7 @@ fn ssh_prepared_viewer_reuses_held_terminal_without_an_extra_pty_and_releases_on
     let record: serde_json::Value = serde_json::from_str(&success(fixture.source_command(&[
         "--machine",
         &fixture.machine,
-        "--repo",
+        "--cwd",
         fixture.destination.repo.path().to_str().unwrap(),
         "--agent",
         "claude",

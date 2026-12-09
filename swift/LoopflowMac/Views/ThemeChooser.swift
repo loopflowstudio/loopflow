@@ -8,6 +8,10 @@ struct ThemeChooser: View {
     var highlightedKey: String?
     @Environment(\.undoManager) private var undoManager
     @Environment(\.palette) private var palette
+    @AppStorage(UserDefaults.interfaceDensityKey) private var density = InterfaceDensity.compact
+
+    @AppStorage(TypographyScale.contentSizeKey) private var contentSize = TypographyScale.defaultContentSize
+    @AppStorage(TypographyScale.codeSizeKey) private var codeSize = TypographyScale.defaultCodeSize
 
     var body: some View {
         Form {
@@ -31,9 +35,27 @@ struct ThemeChooser: View {
                     .accessibilityIdentifier("appearance-mode")
                     .settingsRow(SettingsMatch.appearanceMode.id, highlighted: highlightedKey)
 
+                    Picker("Interface density", selection: $density) {
+                        ForEach(InterfaceDensity.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .settingsRow(SettingsMatch.interfaceDensity.id, highlighted: highlightedKey)
+
                     Button("Customize \(appearance.selectedName)") { appearance.customize() }
                         .accessibilityIdentifier("appearance-customize-theme")
                         .settingsRow(SettingsMatch.theme.id, highlighted: highlightedKey)
+                }
+
+                Section("Typography") {
+                    Picker(SettingsMatch.contentSize.title, selection: $contentSize) {
+                        ForEach(TypographyScale.contentRange, id: \.self) { Text("\($0) pt").tag($0) }
+                    }
+                    .settingsRow(SettingsMatch.contentSize.id, highlighted: highlightedKey)
+
+                    Picker(SettingsMatch.codeSize.title, selection: $codeSize) {
+                        ForEach(TypographyScale.codeRange, id: \.self) { Text("\($0) pt").tag($0) }
+                    }
+                    .settingsRow(SettingsMatch.codeSize.id, highlighted: highlightedKey)
                 }
 
                 let sides: [AppearanceMode] = appearance.selection.mode == .system ? [.light, .dark] : [appearance.selection.mode]

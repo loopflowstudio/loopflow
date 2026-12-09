@@ -896,6 +896,7 @@ fn task_with_primary(store: &SqliteStore, primary: &str, worker: &str) {
             VALUES('repo_00000000000040008000000000000001','task','T-1',1);
             INSERT INTO workspaces(work_id,path,repo_id) VALUES('task','/task',(SELECT repository_id FROM tasks WHERE id='task'));
             INSERT INTO task_primary_sessions(task_id,session_id) VALUES('task','{primary}');
+            INSERT INTO work_local(work_id,open_at) VALUES('task',1);
             UPDATE agent_sessions SET cwd='/task',task_id='task',interactive=1 WHERE id IN ('{primary}','{worker}');"
         ))
         .unwrap();
@@ -908,6 +909,53 @@ fn woken(store: &SqliteStore) -> Vec<(String, bool)> {
         .into_iter()
         .map(|wake| (wake.session, wake.identity.is_some()))
         .collect()
+}
+
+#[test]
+fn a_passive_update_needs_an_actionable_steer_to_wake_work_sessions() {
+    let (_home, store, adapter) = fixture();
+    let session = &adapter.session;
+    task_with_primary(&store, session, "worker");
+    store
+        .record_native_turn(&adapter, "native", true, Some(0))
+        .unwrap();
+    let save = |source, revision, body| {
+        save_in(
+            &store.conn.lock().unwrap(),
+            ("task", "task"),
+            source,
+            revision,
+            &Author::Named("Fixture".into()),
+            body,
+            SteerDeliveryMode::Immediate,
+        )
+        .unwrap()
+    };
+    save("update:-:result", "1", "Previous result");
+    let update = save("update:-:result", "2", "Latest result");
+
+    let reads = crate::query_plans::statements(&store, || {
+        assert!(store.has_undelivered_steers(session).unwrap());
+        assert!(!store.has_steers_to_wake(session, false).unwrap());
+    });
+    let scans = crate::query_plans::growing_scans(&store, &reads);
+    assert!(scans.is_empty(), "{}", scans.join("\n"));
+    assert!(store
+        .claim_wake_steers(&adapter, Some("native"), false)
+        .unwrap()
+        .0
+        .is_empty());
+    assert!(store
+        .claim_launch_steers(&adapter, true)
+        .unwrap()
+        .0
+        .is_empty());
+    assert_eq!(store.session_steers(session, 0, 8).unwrap().pending, 1);
+
+    let direction = save("task", "1", "Review the result");
+    assert!(store.has_steers_to_wake(session, false).unwrap());
+    let (steers, remaining, _) = store.claim_launch_steers(&adapter, true).unwrap();
+    assert_eq!((steers, remaining), (vec![direction, update], 0));
 }
 
 #[test]
@@ -937,6 +985,12 @@ fn work_steer_preview_matches_wave_and_repository_delivery() {
         conn.execute(
             "UPDATE agent_sessions SET task_id=?1,wave_id=?2,repo='/repo' WHERE id='session'",
             params![child.as_str(), wave],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO task_auto(task_id,state,set_at,set_by)
+             VALUES(?1,'on',1,'{\"kind\":\"person\"}')",
+            [child.as_str()],
         )
         .unwrap();
         conn.query_row(
@@ -973,6 +1027,7 @@ fn work_steer_preview_matches_wave_and_repository_delivery() {
         let expected = ids(preview);
         assert_eq!(expected, ["session"]);
         assert_eq!(ids(store.steer_recipients(&steer.id).unwrap()), expected);
+        assert!(store.has_steers_to_wake("session", false).unwrap());
         assert!(read(&store, &unrelated, "native-unrelated").is_empty());
         assert_eq!(read(&store, &adapter, "native"), [steer]);
     }
@@ -1053,6 +1108,139 @@ fn each_steer_wakes_the_session_it_names_once() {
         .unwrap();
     }
     assert_eq!(woken(&store), [("primary".to_string(), false)]);
+}
+
+#[test]
+fn an_unopened_primary_leaves_task_direction_to_a_live_run() {
+    let (_home, store, _adapter) = fixture();
+    task_with_primary(&store, "primary", "worker");
+    let exec = |sql| store.conn.lock().unwrap().execute_batch(sql).unwrap();
+    exec(
+        "INSERT INTO run_attempts(lf_process_id,graph,compiled,task_id,started_at)
+         VALUES('fixture-run','fixture','{}','task',1);",
+    );
+    let direction = |source| {
+        save_in(
+            &store.conn.lock().unwrap(),
+            ("task", "task"),
+            source,
+            "1",
+            &Author::Named("Author".into()),
+            source,
+            SteerDeliveryMode::Immediate,
+        )
+        .unwrap()
+    };
+    let during = direction("While the Run is live");
+    let queued = |steer: &Steer| store.steer_recipients(&steer.id).unwrap().readers[0].queued_start;
+    let traced = crate::query_plans::statements(&store, || {
+        assert_eq!(queued(&during), None);
+        assert_eq!(
+            store.session_steer_waiter("primary").unwrap().queued_start,
+            None
+        );
+        assert!(woken(&store).is_empty());
+    });
+    assert_eq!(
+        crate::query_plans::growing_scans(&store, &traced),
+        Vec::<String>::new()
+    );
+
+    let direct = store
+        .save_session_steer(
+            "primary",
+            "Author",
+            "Open now",
+            SteerDeliveryMode::Immediate,
+        )
+        .unwrap();
+    assert_eq!(queued(&direct), Some(true));
+    assert_eq!(
+        store.session_steer_waiter("primary").unwrap().queued_start,
+        Some(true)
+    );
+    assert_eq!(woken(&store), [("primary".to_string(), false)]);
+
+    exec("UPDATE run_attempts SET ended_at=2 WHERE lf_process_id='fixture-run';");
+    assert!(woken(&store).is_empty(), "ending the Run is not a steer");
+    assert_eq!(
+        queued(&during),
+        Some(false),
+        "the watcher already considered this steer"
+    );
+    let after = direction("After the Run ended");
+    assert_eq!(queued(&after), Some(true));
+    assert_eq!(woken(&store), [("primary".to_string(), false)]);
+    assert_eq!(
+        store.take_steers_to_start("primary").unwrap(),
+        [during, direct, after],
+        "all three stay unread for the opening"
+    );
+}
+
+#[test]
+fn unwatched_and_auto_steers_wait_for_a_boundary_or_explicit_open() {
+    let (_home, store, adapter) = fixture();
+    task_with_primary(&store, &adapter.session, "worker");
+    store.test_session("parent", &crate::session_record::new_artifact_key());
+    let exec = |sql| store.conn.lock().unwrap().execute_batch(sql).unwrap();
+    exec(
+        "INSERT INTO tasks(id,issue_identifier,created_at) VALUES('parent','T-2',1);
+         UPDATE tasks SET parent_task_id='parent' WHERE id='task';
+         INSERT INTO task_primary_sessions(task_id,session_id) VALUES('parent','parent');
+         UPDATE agent_sessions SET interactive=1 WHERE id='parent';
+         UPDATE agent_sessions SET interactive=0 WHERE id='worker';
+         UPDATE work_local SET open_at=NULL WHERE work_id='task';",
+    );
+    let direction = |source| {
+        save_in(
+            &store.conn.lock().unwrap(),
+            ("task", "task"),
+            source,
+            "1",
+            &Author::Named("Author".into()),
+            source,
+            SteerDeliveryMode::Immediate,
+        )
+        .unwrap()
+    };
+    let check = |direction: Steer| {
+        let session = &adapter.session;
+        let traced = crate::query_plans::statements(&store, || {
+            let readers = store.steer_recipients(&direction.id).unwrap().readers;
+            assert_eq!(readers.len(), 1, "the parent doesn't read child directions");
+            assert!(readers[0].queued_start.is_none() && !readers[0].can_wake);
+            let waiter = store.session_steer_waiter(session).unwrap();
+            assert!(waiter.queued_start.is_none() && !waiter.can_wake);
+            assert!(store.has_undelivered_steers(session).unwrap());
+            assert!(store.has_undelivered_steers("worker").unwrap());
+            assert!(!store.has_steers_to_wake(session, false).unwrap());
+            assert!(woken(&store).is_empty());
+        });
+        let scans = crate::query_plans::growing_scans(&store, &traced);
+        assert!(scans.is_empty(), "{scans:#?}");
+    };
+
+    check(direction("Closed standalone"));
+    exec("INSERT INTO work_local(work_id,open_at) VALUES('parent',1);");
+    check(direction("Closed child"));
+    exec(
+        "UPDATE work_local SET open_at=1 WHERE work_id='task';
+         INSERT INTO task_auto(task_id,state,set_at,set_by)
+         VALUES('task','on',1,'{\"kind\":\"person\"}');",
+    );
+    check(direction("On auto"));
+
+    store
+        .save_session_steer(
+            &adapter.session,
+            "Author",
+            "Open now",
+            SteerDeliveryMode::Immediate,
+        )
+        .unwrap();
+    assert!(store.has_steers_to_wake(&adapter.session, true).unwrap());
+    assert_eq!(woken(&store), [(adapter.session, true)]);
 }
 
 /// The server starts a Session only for a steer its start would take: not a

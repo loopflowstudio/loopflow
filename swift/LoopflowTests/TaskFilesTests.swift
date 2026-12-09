@@ -339,7 +339,7 @@ struct TaskFilesTests {
         let window = NSWindow(contentRect: CGRect(origin: .zero, size: size),
                               styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        let hosting = NSHostingView(rootView: reader)
+        let hosting = NSHostingView(rootView: AnyView(reader.environment(\.typographyScale, TypographyScale())))
         hosting.frame = window.contentLayoutRect
         window.contentView = hosting
         _ = window.measureFrame {}
@@ -351,6 +351,25 @@ struct TaskFilesTests {
         container.textView.textLayoutManager?.ensureLayout(for: container.textView.textLayoutManager!.documentRange)
         _ = window.measureFrame {}
         return (window, container)
+    }
+
+    @Test func resizingCodeRemeasuresTheMountedReaderAndKeepsItsSelection() throws {
+        let reader = TaskCodeReader(path: "notes.txt", text: String(repeating: "A wide line ", count: 30),
+                                    ready: {})
+        let (window, container) = try hostCodeReader(reader)
+        defer { window.contentView = nil; window.close() }
+        let hosting = try #require(window.contentView as? NSHostingView<AnyView>)
+        let width = container.widestLineWidth
+        let selection = NSRange(location: 0, length: 4)
+        container.textView.setSelectedRange(selection)
+
+        hosting.rootView = AnyView(reader.environment(\.typographyScale, TypographyScale(contentSize: 20, codeSize: 18)))
+        _ = window.measureFrame {}
+
+        #expect(container.gutterView.font.pointSize == 18)
+        #expect(container.textView.font?.pointSize == 18)
+        #expect(container.widestLineWidth > width)
+        #expect(container.textView.selectedRange() == selection)
     }
 
     private func pointInWindow(forLine line: Int, utf16Column: Int, in container: CodeReaderContainerView) throws -> CGPoint {
@@ -419,12 +438,13 @@ struct TaskFilesTests {
     @Test func jumpingIntoAnotherLongFileScrollsToTheMarkedLine() async throws {
         let (window, container) = try hostCodeReader(TaskCodeReader(path: "short.rs", text: "fn main() {}\n", ready: {}))
         defer { window.contentView = nil; window.close() }
-        let hosting = try #require(window.contentView as? NSHostingView<TaskCodeReader>)
+        let hosting = try #require(window.contentView as? NSHostingView<AnyView>)
         let long = (1...3000).map { "let line\($0) = \($0);" }.joined(separator: "\n")
         let visit = FileVisit(line: 2500, showsSource: true, highlight: .lines(2500...2500))
 
         // The new file mounts and scrolls in the same update, before TextKit's own viewport pass.
-        hosting.rootView = TaskCodeReader(path: "long.rs", text: long, location: visit, ready: {})
+        let reader = TaskCodeReader(path: "long.rs", text: long, location: visit, ready: {})
+        hosting.rootView = AnyView(reader.environment(\.typographyScale, TypographyScale()))
         _ = window.measureFrame {}
 
         let clip = container.scrollView.contentView.bounds
@@ -992,7 +1012,9 @@ struct TaskFilesTests {
         let find = try #require(files.find)
         let view = TaskFilesView(store: files, checkoutBase: nil, docked: false)
         let field = try view.inspect().find(PaletteSearchField.self).actualView()
-        field.text = "read"
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        find.edit("read", using: SharedFindPasteboard(pasteboard))
         let reader = try view.inspect().find(TaskCodeReader.self).actualView()
         await find.search(text: reader.text)
         #expect(find.label == "1 of 3")
@@ -2287,7 +2309,7 @@ struct TaskFilesTests {
         await store.diffReview.loadReview()
         store.diffReview.orderingChoice = .path
         await store.diffReview.writeTour()
-        #expect(launches.withLock { $0 } == [["--batch", "skill", "tour", "/fixture"]])
+        #expect(launches.withLock { $0 } == [["--batch", "skill", "run", "tour", "/fixture"]])
         #expect(store.diffReview.tourStatus == "Writing the tour… · its output: /logs/tour.log")
 
         tour.withLock { $0 = "at: \(String(repeating: "b", count: 40))\nfirst:\n  - path: z.swift\n    why: Now here\n" }
@@ -2782,12 +2804,12 @@ struct TaskFilesTests {
         files.comments.select(path: "a.swift", source: .diff(side: .new, revision: files.diffReview.revision), line: 1, extend: false)
         files.comments.draft = "Explain\nthis line"
         files.comments.add(anchor: ["uno"])
-        files.comments.reconcile(doc)
+        files.comments.reconcile(path: doc.path, text: doc.text)
         files.comments.reconcile(path: "a.swift", revision: files.diffReview.revision, file: nil)
         #expect(files.comments.items.count == 3)
 
         // Failed send retains items and state; successful send delivers one line and clears state.
-        let beforeClear = files.comments.pageClearGeneration
+        let beforeClear = files.comments.savedPageState(path: pagePath)
         var delivered: [String] = []
         func send(available: Bool) throws {
             let strip = ReviewCommentsStrip(store: files, isFocused: true) {
@@ -2797,11 +2819,10 @@ struct TaskFilesTests {
             try strip.inspect().find(viewWithAccessibilityIdentifier: "changes-send").button().tap()
         }
         try send(available: false)
-        #expect(files.comments.items.count == 3 && files.comments.pageClearGeneration == beforeClear)
+        #expect(files.comments.items.count == 3 && files.comments.savedPageState(path: pagePath) == beforeClear)
 
         try send(available: true)
         #expect(files.comments.items.isEmpty)
-        #expect(files.comments.pageClearGeneration == beforeClear + 1)
         let sent = try #require(delivered.first)
         #expect(!sent.unicodeScalars.contains { $0.value < 0x20 || $0.value == 0x7f })
         #expect(sent.contains("(1) `scratch/ship-review.html` § Design › \"loopback carrier\" keep this short"))
@@ -2876,6 +2897,20 @@ struct TaskFilesTests {
         #expect(passed["delivery"]["sessions"] == .array([]))
     }
 
+    @Test func reviewPageBridgeSharesChatSelectionsWithoutAFileStore() async throws {
+        let comments = ReviewComments()
+        let path = ".lf/scratch/ship-review.html"
+        let bridge = TaskHTMLBridge(comments: comments, path: path)
+        _ = await bridge.handle([
+            "type": "sync", "build_id": "b1",
+            "state": Self.sampleReviewPageState, "items": Self.sampleReviewPageItems,
+        ])
+        #expect(comments.savedPageState(path: path) == bridge.savedState)
+        #expect(comments.items.count == Self.sampleReviewPageItems.count)
+        let reopened = TaskHTMLBridge(comments: comments, path: path)
+        #expect(reopened.savedState != nil)
+    }
+
     @Test func reviewPageBridgeAttachesOnlyToFileReaderNotRenderedDiff() async throws {
         let files = try twoFileStore()
         let pagePath = "scratch/ship-review.html"
@@ -2886,7 +2921,7 @@ struct TaskFilesTests {
             .inspect().find(TaskHTMLView.self).actualView()
         #expect(plainHTML.bridge == nil)
 
-        let compiled = "<h1>Review</h1>\(TaskHTMLBridge.pageStamp){}</script>"
+        let compiled = "<h1>Review</h1>\(ReviewPageBridge.stamp){}</script>"
         await htmlDoc.reconcile(snapshot(compiled, path: pagePath))
         let readingHTML = try TaskFileReadingView(document: htmlDoc, store: files)
             .inspect().find(TaskHTMLView.self).actualView()

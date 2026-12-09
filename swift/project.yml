@@ -159,3 +159,18 @@ targets:
         CODE_SIGN_STYLE: Manual
         CODE_SIGN_IDENTITY: "-"
         DEVELOPMENT_TEAM: ""
+
+schemes:
+  LoopflowMac:
+    build:
+      targets:
+        LoopflowMac: all
+    test:
+      targets: [LoopflowTests, LoopflowUITests]
+  # CI builds the signed UI runner; SwiftPM builds and runs the unit tests.
+  LoopflowUICheck:
+    build:
+      targets:
+        LoopflowMac: all
+    test:
+      targets: [LoopflowUITests]

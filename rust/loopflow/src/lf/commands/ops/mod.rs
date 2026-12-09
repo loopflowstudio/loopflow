@@ -46,10 +46,10 @@ impl DeliveryArgs {
     }
 }
 
-fn run_submit(repo: &Path, args: &DeliveryArgs, agent: Option<&str>) -> Result<()> {
+fn run_submit(repo: &Path, args: &DeliveryArgs, agent: Option<&str>, json: bool) -> Result<()> {
     let checkout = args.checkout(repo)?;
     let options = args.options(agent);
-    if args.json {
+    if json {
         return print_json(&pr::submit(&checkout, &options, &JsonProgress)?);
     }
     pr::submit(&checkout, &options, &CliProgress)?;
@@ -57,10 +57,16 @@ fn run_submit(repo: &Path, args: &DeliveryArgs, agent: Option<&str>) -> Result<(
     Ok(())
 }
 
-fn run_land(repo: &Path, args: &DeliveryArgs, no_wait: bool, agent: Option<&str>) -> Result<()> {
+fn run_land(
+    repo: &Path,
+    args: &DeliveryArgs,
+    no_wait: bool,
+    agent: Option<&str>,
+    json: bool,
+) -> Result<()> {
     let checkout = args.checkout(repo)?;
     let options = args.options(agent);
-    if args.json {
+    if json {
         return print_json(&pr::carry_land(
             &checkout,
             &options,
@@ -145,7 +151,7 @@ impl Progress for CliProgress {
     }
 }
 
-fn run_sync(repo: &Path, args: &SyncArgs) -> Result<()> {
+fn run_sync(repo: &Path, args: &SyncArgs, json: bool) -> Result<()> {
     let input = loopflow_execution::engine::checkout::SyncInput {
         onto: args.onto.as_deref(),
         preview: args.plan,
@@ -155,7 +161,7 @@ fn run_sync(repo: &Path, args: &SyncArgs) -> Result<()> {
         adopt: args.adopt,
     };
     let outcome = loopflow_execution::engine::checkout::carry_sync(repo, &input, &CliProgress)?;
-    if args.json {
+    if json {
         println!("{}", serde_json::to_string(&outcome)?);
     } else {
         println!("{}", outcome.render());
@@ -294,7 +300,7 @@ fn print_pm_sync_result(result: &loopflow_execution::ops::linear::LinearSyncResu
     }
 }
 
-pub fn run_ws(repo: &Path, cmd: &WsCommand, agent: Option<&str>) -> Result<()> {
+pub fn run_ws(repo: &Path, cmd: &WsCommand, agent: Option<&str>, json: bool) -> Result<()> {
     match cmd {
         WsCommand::Commit {
             step: Some(step), ..
@@ -304,7 +310,6 @@ pub fn run_ws(repo: &Path, cmd: &WsCommand, agent: Option<&str>) -> Result<()> {
             no_push,
             no_add,
             paths,
-            json,
             step: None,
         } => {
             loopflow_execution::ops::workspace::adopt(repo)?;
@@ -315,25 +320,24 @@ pub fn run_ws(repo: &Path, cmd: &WsCommand, agent: Option<&str>) -> Result<()> {
                 *no_add,
                 paths,
                 agent,
-                *json,
+                json,
             )
         }
-        WsCommand::Sync(args) => run_sync(repo, args),
-        WsCommand::Publish { title, body, json } => {
-            run_publish(repo, title.as_deref(), body.as_deref(), agent, *json)
+        WsCommand::Sync(args) => run_sync(repo, args, json),
+        WsCommand::Publish { title, body } => {
+            run_publish(repo, title.as_deref(), body.as_deref(), agent, json)
         }
-        WsCommand::Submit(delivery) => run_submit(repo, delivery, agent),
-        WsCommand::Land { delivery, no_wait } => run_land(repo, delivery, *no_wait, agent),
+        WsCommand::Submit(delivery) => run_submit(repo, delivery, agent, json),
+        WsCommand::Land { delivery, no_wait } => run_land(repo, delivery, *no_wait, agent, json),
         WsCommand::Place(crate::lf::WorkspacePlaceArgs {
             name,
             plan,
             persistent,
             stack,
-            json,
             ..
         }) => {
             let name = name.as_deref().context("Workspace name is required")?;
-            if *json {
+            if json {
                 return print_json(&loopflow_execution::engine::checkout::create(
                     repo,
                     name,
@@ -359,7 +363,7 @@ pub fn run_ws(repo: &Path, cmd: &WsCommand, agent: Option<&str>) -> Result<()> {
             println!("{}", resolve_worktree_in(repo, name)?.display());
             Ok(())
         }
-        WsCommand::Ls { json, sync } => ws_list(repo, *json, *sync),
+        WsCommand::Ls { sync } => ws_list(repo, json, *sync),
         WsCommand::Rm { name, force } => {
             loopflow_execution::ops::wt::delete_worktree(repo, name, *force, &CliProgress)?;
             println!("Deleted {name}");
@@ -370,7 +374,6 @@ pub fn run_ws(repo: &Path, cmd: &WsCommand, agent: Option<&str>) -> Result<()> {
             dry_run,
             builds,
             branches,
-            json,
             retention_hours,
             maximum_roots,
             maximum_bytes,
@@ -378,7 +381,7 @@ pub fn run_ws(repo: &Path, cmd: &WsCommand, agent: Option<&str>) -> Result<()> {
             if *builds {
                 wt_prune_builds(
                     *dry_run,
-                    *json,
+                    json,
                     *retention_hours,
                     *maximum_roots,
                     *maximum_bytes,
@@ -386,7 +389,7 @@ pub fn run_ws(repo: &Path, cmd: &WsCommand, agent: Option<&str>) -> Result<()> {
             } else if *branches {
                 wt_prune_branches(*dry_run)
             } else {
-                wt_prune(*all, *dry_run, *json)
+                wt_prune(*all, *dry_run, json)
             }
         }
     }

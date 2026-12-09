@@ -52,6 +52,7 @@ pub struct WorkListQuery<'a> {
     pub after: Option<&'a str>,
     pub state: Option<&'a str>,
     pub limit: usize,
+    pub depth: Option<u32>,
 }
 
 /// When a closed Task closed, as RFC 3339 text: abandonment, else completion,
@@ -81,6 +82,20 @@ pub struct WorkLink {
     pub external_id: String,
     pub identifier: Option<String>,
     pub url: Option<String>,
+}
+
+impl WorkLink {
+    pub(super) fn read(row: &Row<'_>) -> rusqlite::Result<Self> {
+        Ok(Self {
+            work_id: row.get("work_id")?,
+            domain: row.get("domain")?,
+            provider: row.get("provider")?,
+            kind: row.get("external_kind")?,
+            external_id: row.get("external_id")?,
+            identifier: row.get("external_identifier")?,
+            url: row.get("external_url")?,
+        })
+    }
 }
 
 const LIST_COLUMNS: &str = "COALESCE(w.issue_identifier,w.id),
@@ -276,7 +291,8 @@ impl SqliteStore {
                     EXISTS(SELECT 1 FROM work_local p WHERE p.work_id=w.id AND p.paused_at IS NOT NULL) AS held
              FROM subtree b CROSS JOIN tasks w ON w.id=b.id
              LEFT JOIN tasks parent ON parent.id=w.parent_task_id
-             WHERE (b.depth>0 OR ?2) AND w.id<>w.repository_id AND w.planning_deleted_at IS NULL
+             WHERE (b.depth>0 OR ?2) AND (?11 IS NULL OR b.depth<=?11)
+             AND w.id<>w.repository_id AND w.planning_deleted_at IS NULL
              AND (NOT ?3 OR w.short_name IS NOT NULL)
              AND (NOT ?4 OR EXISTS(SELECT 1 FROM work_local p WHERE p.work_id=w.id AND p.open_at IS NOT NULL))
              AND (?6='' OR instr(lower(w.issue_title),?6) OR instr(lower(w.issue_identifier),?6)
@@ -300,6 +316,7 @@ impl SqliteStore {
                     query.closed.then_some(
                         i64::try_from(query.limit.saturating_add(1)).unwrap_or(i64::MAX)
                     ),
+                    query.depth,
                 ],
                 |row| {
                     Ok((
@@ -416,11 +433,7 @@ impl SqliteStore {
             .work_spend(id)?
             .machines
             .into_iter()
-            .filter_map(|row| match row {
-                loopflow_model::contract::Remote::Live { value }
-                | loopflow_model::contract::Remote::Cached { value, .. } => value.cost_usd,
-                _ => None,
-            })
+            .filter_map(|row| row.usage.cost_usd)
             .reduce(|left, right| left + right))
     }
 
@@ -605,20 +618,7 @@ pub(super) fn work_links_in(
          ) SELECT root,work_id,domain,provider,external_kind,external_id,external_identifier,external_url
            FROM links WHERE nearest=1 ORDER BY root,depth,domain,provider,external_kind",
     )?;
-    let rows = statement.query_map([ids], |row| {
-        Ok((
-            row.get(0)?,
-            WorkLink {
-                work_id: row.get(1)?,
-                domain: row.get(2)?,
-                provider: row.get(3)?,
-                kind: row.get(4)?,
-                external_id: row.get(5)?,
-                identifier: row.get(6)?,
-                url: row.get(7)?,
-            },
-        ))
-    })?;
+    let rows = statement.query_map([ids], |row| Ok((row.get(0)?, WorkLink::read(row)?)))?;
     let mut links = HashMap::<_, Vec<_>>::new();
     for row in rows {
         let (id, link) = row?;

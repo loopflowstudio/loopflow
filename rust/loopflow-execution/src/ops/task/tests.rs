@@ -58,14 +58,14 @@ fn task_wait_condition_releases_terminal_tasks() {
         if let Some(payload) = breakpoint {
             conn.execute(
                 "INSERT INTO run_steps(run_id,stop_kind,stop_generation,stop_payload)
-                 SELECT run_id,'checkpoint',1,?2 FROM standing_runs WHERE task_id=?1",
+                 SELECT run_id,'checkpoint',1,?2 FROM primary_runs WHERE task_id=?1",
                 rusqlite::params![fixture.task.id.as_str(), payload],
             )
             .unwrap();
         } else {
             conn.execute(
                 "UPDATE run_steps SET ended_at=2
-                 WHERE run_id=(SELECT run_id FROM standing_runs WHERE task_id=?1) AND stop_kind='checkpoint'",
+                 WHERE run_id=(SELECT run_id FROM primary_runs WHERE task_id=?1) AND stop_kind='checkpoint'",
                 [fixture.task.id.as_str()],
             ).unwrap();
         }
@@ -946,7 +946,8 @@ fn task_checkout_machine_survives_without_lifecycle_reconciliation() {
                 &compact[..9],
                 fixture.task.tracker_id.as_ref().unwrap().as_str(),
             ] {
-                let file = super::task_file(issue, ".lf/scratch/note.md", None, false).unwrap();
+                let file =
+                    super::task_file(issue, ".lf/scratch/note.md", None, None, false).unwrap();
                 assert_eq!(file.content.as_deref(), Some("local note\n"));
                 let changes = super::task_changes(issue, "parent", None).unwrap();
                 assert_eq!(changes.base_commit, pr.base_commit);
@@ -955,7 +956,8 @@ fn task_checkout_machine_survives_without_lifecycle_reconciliation() {
                 assert!(!diff.patch.contains(".lf/scratch/note.md"));
                 assert!(diff.patch.contains("scratch/catalog.md"));
             }
-            let file = super::task_file("FILES-1", ".lf/scratch/note.md", None, false).unwrap();
+            let file =
+                super::task_file("FILES-1", ".lf/scratch/note.md", None, None, false).unwrap();
             let saved = super::file_save::task_save(
                 "FILES-1",
                 ".lf/scratch/note.md",
@@ -991,7 +993,8 @@ fn task_checkout_machine_survives_without_lifecycle_reconciliation() {
             graphql_url: "http://127.0.0.1:1".into(),
         },
         || {
-            let file = super::task_file("FILES-1", ".lf/scratch/note.md", None, false).unwrap();
+            let file =
+                super::task_file("FILES-1", ".lf/scratch/note.md", None, None, false).unwrap();
             let saved = super::task_save(
                 "FILES-1",
                 ".lf/scratch/note.md",
@@ -1057,7 +1060,7 @@ fn task_without_a_local_checkout_never_reads_a_local_path() {
         },
         || {
             let expected = "is not started";
-            assert!(super::task_file("LOCATION-1", "note.md", None, false)
+            assert!(super::task_file("LOCATION-1", "note.md", None, None, false)
                 .unwrap_err()
                 .to_string()
                 .contains(expected));
@@ -1364,7 +1367,8 @@ fn task_files_compare_net_parent_head_and_revisioned_drafts() {
         .iter()
         .any(|file| file.path == "cancelled.txt"));
     assert!(!head_changes.files.iter().any(|file| file.path == "new.txt"));
-    let file = super::file_snapshot(workspace.checkout, ".lf/scratch/nested/notes.md").unwrap();
+    let file =
+        super::file_snapshot(workspace.checkout, ".lf/scratch/nested/notes.md", None).unwrap();
     assert_eq!(file.content.as_deref(), Some("\u{feff}notes\r\n"));
     assert_eq!(file.revision.as_ref().unwrap().len(), 64);
     let draft = super::snapshot::draft_snapshot(workspace, "new.txt", "local draft\n").unwrap();
@@ -1386,7 +1390,7 @@ fn task_files_compare_net_parent_head_and_revisioned_drafts() {
         "rename me\n"
     );
     assert_eq!(
-        super::file_snapshot(workspace.checkout, "gone")
+        super::file_snapshot(workspace.checkout, "gone", None)
             .unwrap()
             .state,
         super::TaskFileState::Missing
@@ -1397,25 +1401,25 @@ fn task_files_compare_net_parent_head_and_revisioned_drafts() {
         (vec![b'a'; 1_000_001], super::TaskFileState::Truncated),
     ] {
         std::fs::write(repo.path().join("edge"), bytes).unwrap();
-        let file = super::file_snapshot(workspace.checkout, "edge").unwrap();
+        let file = super::file_snapshot(workspace.checkout, "edge", None).unwrap();
         assert_eq!(file.state, state);
         assert!(file.content.is_none());
         assert!(file.revision.is_none());
     }
-    assert!(super::file_snapshot(workspace.checkout, "../outside").is_err());
+    assert!(super::file_snapshot(workspace.checkout, "../outside", None).is_err());
     #[cfg(unix)]
     {
-        let before = super::file_snapshot(workspace.checkout, "new.txt").unwrap();
+        let before = super::file_snapshot(workspace.checkout, "new.txt", None).unwrap();
         assert!(before.read_only_reason.is_none());
         std::fs::rename(repo.path().join("new.txt"), repo.path().join("target.txt")).unwrap();
         std::os::unix::fs::symlink("target.txt", repo.path().join("new.txt")).unwrap();
-        let after = super::file_snapshot(workspace.checkout, "new.txt").unwrap();
+        let after = super::file_snapshot(workspace.checkout, "new.txt", None).unwrap();
         assert_eq!(before.revision, after.revision);
         assert_eq!(before.content, after.content);
         assert!(after.read_only_reason.is_some());
         std::os::unix::fs::symlink("nested", repo.path().join(".lf/scratch/alias")).unwrap();
         let nested =
-            super::file_snapshot(workspace.checkout, ".lf/scratch/alias/notes.md").unwrap();
+            super::file_snapshot(workspace.checkout, ".lf/scratch/alias/notes.md", None).unwrap();
         assert_eq!(nested.content, file.content);
         assert!(nested.read_only_reason.is_some());
         let outside = tempfile::tempdir().unwrap();
@@ -1425,7 +1429,9 @@ fn task_files_compare_net_parent_head_and_revisioned_drafts() {
             crate::git::scratch::paths(repo.path()).unwrap().0,
             [".lf/scratch/nested/notes.md"]
         );
-        assert!(super::file_snapshot(workspace.checkout, ".lf/scratch/link/private").is_err());
+        assert!(
+            super::file_snapshot(workspace.checkout, ".lf/scratch/link/private", None).is_err()
+        );
     }
 }
 
@@ -1443,6 +1449,9 @@ fn task_files_read_committed_versions_and_carry_binary_bytes() {
     let image = [b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".as_slice(), &[7; 1_500_000]].concat();
     std::fs::write(repo.path().join("notes.md"), "first\n").unwrap();
     std::fs::write(repo.path().join("image.png"), &image).unwrap();
+    let page_cap = 256 * 1024;
+    let html = "x".repeat(page_cap);
+    std::fs::write(repo.path().join("review.html"), &html).unwrap();
     git(&["add", "."]);
     git(&[
         "-c",
@@ -1463,20 +1472,21 @@ fn task_files_read_committed_versions_and_carry_binary_bytes() {
         worktree: repo.path(),
     };
 
-    let old = super::snapshot::committed_file_snapshot(workspace, &parent, "notes.md").unwrap();
+    let old =
+        super::snapshot::committed_file_snapshot(workspace, &parent, "notes.md", None).unwrap();
     assert_eq!(old.content.as_deref(), Some("first\n"));
     assert_eq!(old.state, super::TaskFileState::Text);
     assert_eq!(
         old.read_only_reason.as_deref(),
         Some("A committed version is read-only.")
     );
-    let current = super::file_snapshot(workspace, "notes.md").unwrap();
+    let current = super::file_snapshot(workspace, "notes.md", None).unwrap();
     assert_eq!(current.content.as_deref(), Some("second\n"));
     assert!(current.read_only_reason.is_none());
 
     // A binary file past the 1 MB text limit still carries its bytes, at a commit and on disk.
     let committed =
-        super::snapshot::committed_file_snapshot(workspace, &parent, "image.png").unwrap();
+        super::snapshot::committed_file_snapshot(workspace, &parent, "image.png", None).unwrap();
     assert_eq!(committed.state, super::TaskFileState::Binary);
     assert_eq!(committed.size_bytes, image.len() as u64);
     let decoded = base64::engine::general_purpose::STANDARD
@@ -1484,21 +1494,44 @@ fn task_files_read_committed_versions_and_carry_binary_bytes() {
         .unwrap();
     assert_eq!(decoded, image);
     assert_eq!(
-        super::file_snapshot(workspace, "image.png").unwrap().state,
+        super::file_snapshot(workspace, "image.png", None)
+            .unwrap()
+            .state,
         super::TaskFileState::Missing
     );
     std::fs::write(repo.path().join("image.png"), &image).unwrap();
-    let on_disk = super::file_snapshot(workspace, "image.png").unwrap();
+    let on_disk = super::file_snapshot(workspace, "image.png", None).unwrap();
     assert_eq!(on_disk.state, super::TaskFileState::Binary);
     assert_eq!(
         on_disk.data,
         Some(base64::engine::general_purpose::STANDARD.encode(&image))
     );
 
-    let absent = super::snapshot::committed_file_snapshot(workspace, &parent, "new.md").unwrap();
+    for at in [None, Some(parent.as_str())] {
+        let read = |path, cap| match at {
+            Some(commit) => super::snapshot::committed_file_snapshot(workspace, commit, path, cap),
+            None => super::file_snapshot(workspace, path, cap),
+        };
+        let exact = read("review.html", Some(page_cap)).unwrap();
+        assert_eq!(exact.content.as_deref(), Some(html.as_str()));
+        for (path, cap, size) in [
+            ("review.html", page_cap - 1, page_cap),
+            ("image.png", page_cap, image.len()),
+        ] {
+            let capped = read(path, Some(cap)).unwrap();
+            assert_eq!(capped.state, super::TaskFileState::Truncated);
+            assert_eq!(capped.size_bytes, size as u64);
+            assert!(capped.content.is_none() && capped.data.is_none() && capped.revision.is_none());
+        }
+    }
+
+    let absent =
+        super::snapshot::committed_file_snapshot(workspace, &parent, "new.md", None).unwrap();
     assert_eq!(absent.state, super::TaskFileState::Missing);
     assert!(absent.data.is_none());
-    assert!(super::snapshot::committed_file_snapshot(workspace, &parent, "../outside").is_err());
+    assert!(
+        super::snapshot::committed_file_snapshot(workspace, &parent, "../outside", None).is_err()
+    );
 }
 
 #[tokio::test]
@@ -3989,4 +4022,30 @@ async fn task_snapshot_owns_breakpoint_actions_across_pr_phases_and_blocked_auto
         crate::task_graph::TaskGraphPosition::Breakpoint { blocker: Some(reason), .. }
             if reason == "Two incompatible schema migrations"
     ));
+}
+
+#[tokio::test]
+async fn task_placement_starts_a_new_branch_at_the_requested_commit() {
+    let repo = loopflow_test_support::TestRepo::new();
+    let fixture = task_fixture_at("FIX-2", repo.path().canonicalize().unwrap()).await;
+    let first = repo.head_sha();
+    repo.create_file("later.txt", "after the requested commit");
+    repo.stage_all();
+    repo.commit("Later work");
+    repo.push();
+    let later = repo.head_sha();
+    assert_ne!(first, later);
+
+    let options = super::TaskProcessOptions {
+        name: Some("forked".into()),
+        start_at: Some(first.clone()),
+        from_last_fetch: true,
+        ..Default::default()
+    };
+    let prepared =
+        super::prepare_task_placement(&fixture.store, repo.path(), &fixture.task, None, &options)
+            .await
+            .unwrap();
+    assert_eq!(prepared.checkout_rev, first);
+    assert_eq!(prepared.plan.base_ref, later);
 }

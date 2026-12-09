@@ -62,6 +62,7 @@ pub fn prune(
     let mut forgotten_history = forget_unread_rows(&conn, cutoff)?;
     let moved_observations = move_observations(&conn, &history)?;
     let converted_turns = super::turns::convert_turn_rows(database)?;
+    super::turns::backfill_transcript_origins(&history)?;
     forgotten_history += forget_old_history(&history, database, cutoff)?;
     Ok(RetentionReport {
         ended_owners,
@@ -248,7 +249,7 @@ const RUNNING_OWNERS: &str = "
     UNION ALL SELECT 'graph_step',lf_process_id,pid,os_started_at,started_at,NULL
         FROM run_steps WHERE ended_at IS NULL AND lf_process_id IS NOT NULL
     UNION ALL SELECT 'task_carrier',lf_process_id,run_pid,run_os_started_at,NULL,NULL
-        FROM standing_runs WHERE lf_process_id IS NOT NULL AND run_pid IS NOT NULL
+        FROM primary_runs WHERE lf_process_id IS NOT NULL AND run_pid IS NOT NULL
     UNION ALL SELECT 'session_agent',agent_process_id,agent_pid,agent_os_started_at,
         agent_started_at,id FROM agent_sessions
         WHERE agent_process_id IS NOT NULL AND agent_pid IS NOT NULL AND agent_ended_at IS NULL";

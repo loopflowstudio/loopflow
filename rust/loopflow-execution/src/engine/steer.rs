@@ -213,7 +213,7 @@ impl SteerDeliveryContext<'_> {
         store: &SqliteStore,
         steer: &SteerId,
     ) -> anyhow::Result<Option<loopflow_model::contract::Steer>> {
-        use loopflow_model::contract::{Steer, SteerTarget};
+        use loopflow_model::contract::{Steer, SteerTarget, UnixSeconds};
         let Some(saved) = store.saved_steer(steer)? else {
             return Ok(None);
         };
@@ -239,7 +239,7 @@ impl SteerDeliveryContext<'_> {
             origin_id: origin_id(&saved.steer.source),
             target,
             body: saved.steer.text,
-            retracted_at: saved.retracted_at,
+            retracted_at: saved.retracted_at.map(UnixSeconds),
             retractable: saved.retracted_at.is_none() && !saved.claimed,
             sentence,
             deliveries: sessions,
@@ -282,7 +282,17 @@ impl SteerDeliveryContext<'_> {
             return Ok(Delivery::Starting);
         }
 
-        if reader.interactive && reader.idle {
+        if process == ReaderProcess::Running {
+            if !reader.interactive || !reader.idle {
+                return Ok(Delivery::NextToolOrTurn);
+            }
+            if !reader.can_wake {
+                return Ok(if reader.chat {
+                    Delivery::NextChatTurn
+                } else {
+                    Delivery::NextToolOrTurn
+                });
+            }
             if let Some(idle) = steer::idle_conversations(store, Some(reader.session.as_str()))?
                 .into_iter()
                 .next()
@@ -296,24 +306,15 @@ impl SteerDeliveryContext<'_> {
                     _ => delivery,
                 });
             }
+            return Ok(reader
+                .start_failure
+                .as_deref()
+                .map_or(Delivery::NeedsReopen, Delivery::StartFailed));
         }
 
-        Ok(if process == ReaderProcess::Running {
-            if reader.interactive && reader.idle {
-                if reader.chat && !reader.named() {
-                    Delivery::NextChatTurn
-                } else {
-                    reader
-                        .start_failure
-                        .as_deref()
-                        .map_or(Delivery::NeedsReopen, Delivery::StartFailed)
-                }
-            } else {
-                Delivery::NextToolOrTurn
-            }
-        } else if reader.interactive && reader.named() {
+        Ok(if let Some(queued) = reader.queued_start {
             match (self, reader.start_failure.as_deref()) {
-                (Self::Server(Some(_)), _) if reader.queued_start => Delivery::Start,
+                (Self::Server(Some(_)), _) if queued => Delivery::Start,
                 (_, Some(failure)) => Delivery::StartFailed(failure),
                 (Self::Server(Some(_)), None) => Delivery::Start,
                 (Self::Server(None), None) => Delivery::NextOpen,
@@ -526,6 +527,7 @@ mod tests {
                  INSERT INTO tasks(repository_id,id,issue_identifier,created_at)
                  VALUES('repo_00000000000040008000000000000001','task_00000000000040008000000000000001','T-1',1);
                  INSERT INTO workspaces(work_id,path,repo_id) VALUES('task_00000000000040008000000000000001','/task',(SELECT repository_id FROM tasks WHERE id='task_00000000000040008000000000000001'));
+                 INSERT INTO work_local(work_id,open_at) VALUES('task_00000000000040008000000000000001',1);
                  INSERT INTO task_primary_sessions(task_id,session_id) VALUES('task_00000000000040008000000000000001','primary');
                  INSERT INTO runs(task_id,graph,step,updated_at)
                  VALUES('task_00000000000040008000000000000001','{\"name\":\"code\",\"steps\":[]}','start',1);
@@ -735,6 +737,64 @@ mod tests {
     }
 
     #[test]
+    fn a_dormant_closed_or_auto_conversation_reports_the_next_run_not_a_reopen() {
+        use loopflow_model::contract::SteerTarget;
+        use loopflow_model::id::WorkId;
+
+        let (_home, store) = task();
+        let id = "task_00000000000040008000000000000001";
+        let work = WorkRef::Task(TaskId::from_raw(id));
+        let target = SteerTarget::Work {
+            work_id: WorkId::parse(id).unwrap(),
+        };
+        member(&store, "primary", false);
+        let exec = |sql| store.conn.lock().unwrap().execute_batch(sql).unwrap();
+        exec(
+            "UPDATE agent_sessions SET agent_ended_at=2,start_failure='stale failure' WHERE id='primary';
+             UPDATE work_local SET open_at=NULL;",
+        );
+        for auto in [false, true] {
+            if auto {
+                exec(
+                    "UPDATE work_local SET open_at=1;
+                     INSERT INTO task_auto(task_id,state,set_at,set_by)
+                     SELECT work_id,'on',2,'{\"kind\":\"person\"}' FROM work_local;",
+                );
+            }
+            let steer = store
+                .save_steer(
+                    &work,
+                    &Author::Named("Author".into()),
+                    "For the next worker",
+                )
+                .unwrap();
+            let expected =
+                "Task conversation \"T-1 memory store\" will read it the next time it runs";
+            for delivery in [
+                SteerDeliveryContext::Offline,
+                SteerDeliveryContext::Server(None),
+            ] {
+                assert_eq!(
+                    delivery.preview(&store, &target).unwrap().unwrap().sessions[0].sentence,
+                    expected
+                );
+                assert_eq!(
+                    delivery.read(&store, &steer.id).unwrap().sessions[0].sentence,
+                    expected
+                );
+                assert_eq!(
+                    delivery
+                        .page(&store, &"primary".into(), 0, 8)
+                        .unwrap()
+                        .waiting
+                        .as_deref(),
+                    Some("will read it the next time it runs")
+                );
+            }
+        }
+    }
+
+    #[test]
     fn a_task_steer_receipt_names_the_running_step_first_then_the_task_conversation() {
         let (_home, store) = task();
         member(&store, "worker", true);
@@ -754,7 +814,7 @@ mod tests {
         assert_eq!(
             run_and_conversation,
             "running implement step \"T-1 implement\" will read it after a tool call or on its next turn \
-             · Task conversation \"T-1 memory store\" will wake when the Machine server runs"
+             · Task conversation \"T-1 memory store\" will read it the next time it runs"
         );
 
         for chat in ["chat-a", "chat-b"] {
@@ -778,15 +838,16 @@ mod tests {
                  UPDATE run_attempts SET ended_at=2;",
             )
             .unwrap();
-        let conversation =
+        let reopens =
             "Task conversation \"T-1 memory store\" will wake when the Machine server runs";
+        let waits = "Task conversation \"T-1 memory store\" will read it the next time it runs";
         let next = |state: &str| {
             store.conn.lock().unwrap().execute_batch(state).unwrap();
             summary(&store).1
         };
         assert_eq!(
             next("UPDATE runs SET run_pid=1,run_os_started_at=1"),
-            format!("the code Graph's next step reads it when it starts · {conversation}")
+            format!("the code Graph's next step reads it when it starts · {waits}")
         );
         // A stopped Graph: nothing runs until someone runs the Task.
         assert_eq!(
@@ -794,14 +855,13 @@ mod tests {
                 "UPDATE runs SET run_pid=NULL,run_os_started_at=NULL,run_start=1,
                    lf_process_id=(SELECT lf_process_id FROM run_attempts)"
             ),
-            format!("the code Graph's next step reads it when T-1 runs · {conversation}")
+            format!("the code Graph's next step reads it when T-1 runs · {reopens}")
         );
         assert_eq!(
             next(
-                "INSERT INTO work_local(work_id,paused_at,paused_by)
-                 VALUES('task_00000000000040008000000000000001',1,'{\"kind\":\"person\",\"name\":\"Author\"}')"
+                "UPDATE work_local SET paused_at=1,paused_by='{\"kind\":\"person\",\"name\":\"Author\"}'"
             ),
-            format!("the code Graph's next step reads it when T-1 runs · {conversation}")
+            format!("the code Graph's next step reads it when T-1 runs · {reopens}")
         );
     }
 
@@ -832,7 +892,7 @@ mod tests {
             .unwrap();
         }
         let conversation =
-            "Task conversation \"T-1 memory store\" will wake when the Machine server runs";
+            "Task conversation \"T-1 memory store\" will read it the next time it runs";
         let (sessions, text) = summary(&store);
         assert_eq!(sessions, ["worker", "primary"]);
         assert_eq!(
@@ -880,7 +940,7 @@ mod tests {
             text,
             "running debug step \"T-1 debug\" will read it after a tool call or on its next turn \
              · the code Graph's next step reads it when it starts \
-             · Task conversation \"T-1 memory store\" will wake when the Machine server runs"
+             · Task conversation \"T-1 memory store\" will read it the next time it runs"
         );
     }
 
@@ -937,7 +997,7 @@ mod tests {
         assert_eq!(
             text,
             "running implement batch \"T-1 implement\" will read it after a tool call or on its next turn \
-             · Task conversation \"T-1 memory store\" will wake when the Machine server runs"
+             · Task conversation \"T-1 memory store\" will read it the next time it runs"
         );
     }
 

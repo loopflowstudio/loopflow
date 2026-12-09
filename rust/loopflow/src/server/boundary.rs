@@ -12,7 +12,8 @@ use anyhow::{anyhow, Result};
 
 use crate::server::wire::{BoundaryMoment, SessionBoundary, SessionBoundaryAnswer};
 use loopflow_execution::context_block::ContextDelivery;
-use loopflow_execution::steer::NativeBoundary;
+use loopflow_execution::git::turn_snapshots::{self, Boundary};
+use loopflow_execution::steer::{NativeBoundary, SteerAdapter};
 use loopflow_execution::store::SharedStore;
 use loopflow_execution::transport::registry::Registry;
 use loopflow_storage::sqlite::SqliteStore;
@@ -38,7 +39,7 @@ pub(super) enum After {
 #[derive(Debug)]
 pub(super) struct TurnEnd {
     repo: PathBuf,
-    session: Option<String>,
+    adapter: Option<SteerAdapter>,
     /// A Codex Session's app-server and the conversation whose turn ended.
     codex: Option<(PathBuf, loopflow_model::id::AgentSessionId)>,
 }
@@ -90,7 +91,7 @@ pub(super) fn answer_with(
         );
         let after = After::TurnEnd(TurnEnd {
             repo: delivery.repo,
-            session: None,
+            adapter: None,
             codex: None,
         });
         return Ok((nothing, Some(after)));
@@ -140,18 +141,20 @@ pub(super) fn answer_with(
         };
         let thread = thread.ok_or_else(no_thread)?;
         store.record_native_turn(adapter, thread, yielded, open_tools)?;
-        if callback["provider"] == "agy" {
-            if let Some(terminals) = terminals {
-                let terminal = store.session_terminal(&adapter.session)?;
-                let pid = store
-                    .agent_state(&adapter.agent_process_id)?
-                    .and_then(|agent| agent.pid);
-                if let (Some(terminal), Some(pid)) = (terminal, pid) {
-                    if let Err(error) = terminals.reset_draft(&terminal, pid, received) {
-                        tracing::warn!(%terminal, %error, "Antigravity draft boundary unrecorded");
-                    }
-                }
-            }
+        let boundary = if yielded {
+            Boundary::End
+        } else {
+            Boundary::Start
+        };
+        record_checkout(
+            store,
+            adapter,
+            &delivery.repo,
+            boundary,
+            callback["turn_id"].as_str(),
+        );
+        if !yielded || callback["provider"] == "agy" {
+            reset_draft(store, terminals, adapter, received)?;
         }
     }
     if let Some(gap) = gap {
@@ -171,6 +174,18 @@ pub(super) fn answer_with(
     }
     if *moment == BoundaryMoment::Event {
         loopflow_execution::harness::pi::observe_native(store, adapter, callback)?;
+        // Pi's hook turn UUID identifies receipts. Its transcript keys a
+        // turn on the user message in the provider's file.
+        match callback["type"].as_str() {
+            Some("agent_start") => {
+                record_checkout(store, adapter, &delivery.repo, Boundary::Start, None);
+                reset_draft(store, terminals, adapter, received)?;
+            }
+            Some("agent_settled") => {
+                record_checkout(store, adapter, &delivery.repo, Boundary::End, None);
+            }
+            _ => {}
+        }
         return Ok((nothing, reachable));
     }
     if *moment == BoundaryMoment::Stop {
@@ -188,7 +203,7 @@ pub(super) fn answer_with(
             .map(|((endpoint, _), thread)| (PathBuf::from(endpoint), thread.into()));
         let after = After::TurnEnd(TurnEnd {
             repo: delivery.repo,
-            session: Some(adapter.session.clone()),
+            adapter: Some(adapter.clone()),
             codex,
         });
         return Ok((nothing, Some(after)));
@@ -207,11 +222,59 @@ pub(super) fn answer_with(
     Ok((nothing, reachable))
 }
 
+fn record_checkout(
+    store: &SqliteStore,
+    adapter: &SteerAdapter,
+    cwd: &std::path::Path,
+    boundary: Boundary,
+    turn_id: Option<&str>,
+) {
+    match store.session(&adapter.session) {
+        Ok(Some(session)) if session.interactive => {
+            turn_snapshots::record(store, cwd, session.id, boundary, turn_id);
+        }
+        Ok(_) => {}
+        Err(error) => {
+            tracing::warn!(%error, session = adapter.session, "could not identify checkout snapshot Session")
+        }
+    }
+}
+
+/// A submitted prompt consumed the draft before this hook began. A new edit
+/// made after receipt still belongs to the current prompt in the terminal.
+fn reset_draft(
+    store: &SqliteStore,
+    terminals: Option<&Registry>,
+    adapter: &SteerAdapter,
+    received: std::time::Instant,
+) -> Result<()> {
+    let Some(terminals) = terminals else {
+        return Ok(());
+    };
+    let Some(terminal) = store.session_terminal(&adapter.session)? else {
+        return Ok(());
+    };
+    let Some(agent) = store.agent_state(&adapter.agent_process_id)? else {
+        return Ok(());
+    };
+    // A Codex app-server reports for the native client held in its terminal.
+    let pid = agent
+        .pid
+        .filter(|_| agent.provider.as_deref() != Some("codex"));
+    if let Err(error) = terminals.reset_draft(&terminal, pid, received) {
+        tracing::warn!(%terminal, %error, "terminal draft boundary unrecorded");
+    }
+    Ok(())
+}
+
 /// Run what a boundary left, after its answer. Blocking; failures are logged,
 /// since no one waits for them.
 pub(super) fn after(after: After, terminals: Option<Arc<Registry>>) {
     let session = match &after {
-        After::TurnEnd(ended) => ended.session.clone(),
+        After::TurnEnd(ended) => ended
+            .adapter
+            .as_ref()
+            .map(|adapter| adapter.session.clone()),
         After::Reachable(session) => Some(session.clone()),
     };
     let ran = loopflow_execution::runtime::block_on(async {
@@ -230,16 +293,15 @@ pub(super) fn after(after: After, terminals: Option<Arc<Registry>>) {
     }
 }
 
-/// Record a Codex Session's turns, refresh the Session's planning, wake it
-/// with any Task update its turn missed, then continue it on a pending move's
-/// agent.
+/// Record Codex history and refresh planning. Apply any queued switch before
+/// waking the Session with input that arrived during the turn.
 async fn turn_end(
     store: SharedStore,
     ended: TurnEnd,
     terminals: Option<Arc<Registry>>,
 ) -> Result<()> {
-    if let (Some(session), Some((endpoint, thread))) = (&ended.session, &ended.codex) {
-        record_codex_turns(&store.sqlite, session, thread, endpoint).await;
+    if let (Some(adapter), Some((endpoint, thread))) = (&ended.adapter, &ended.codex) {
+        record_codex_turns(&store.sqlite, &adapter.session, thread, endpoint).await;
     }
     let repo = ended.repo.to_string_lossy();
     if tokio::time::timeout(
@@ -251,16 +313,24 @@ async fn turn_end(
     {
         tracing::warn!(repo = %repo, "planning refresh outlasted its turn-end budget");
     }
-    let Some(session) = ended.session else {
+    let Some(adapter) = ended.adapter else {
         return Ok(());
     };
-    // The turn ended: an update that arrived during it goes out now.
-    super::wake::after_boundary(&store.sqlite, session.clone(), terminals).await?;
-    if store.sqlite.pending_session_move(&session)?.is_none() {
-        return Ok(());
+    let session = adapter.session;
+    if store.sqlite.pending_session_move(&session)?.is_some() {
+        tokio::time::sleep(MOVE_AFTER_STOP).await;
+        let (store, terminals, id) = (store.clone(), terminals.clone(), session.as_str().into());
+        loopflow_execution::journal::request::spawn_blocking(move || {
+            super::session_runtime::apply_pending_move(
+                &store,
+                terminals.as_deref(),
+                &id,
+                &adapter.agent_process_id,
+            )
+        })
+        .await??;
     }
-    tokio::time::sleep(MOVE_AFTER_STOP).await;
-    loopflow_execution::ops::session::moves_bulk::apply_pending_move(&store, &session).await
+    super::wake::after_boundary(&store.sqlite, session, terminals).await
 }
 
 /// Read a Codex conversation's turns from its app-server into the Session's
@@ -292,6 +362,7 @@ mod tests {
     use super::{answer, After, TurnEnd};
     use crate::server::wire::{BoundaryGap, BoundaryMoment, SessionBoundary};
     use loopflow_execution::context_block::ContextDelivery;
+    use loopflow_execution::git::turn_snapshots;
     use loopflow_execution::steer::{NativeBoundary, SteerAdapter};
     use loopflow_storage::sqlite::SqliteStore;
 
@@ -386,6 +457,88 @@ mod tests {
             gap: None,
             printed: Vec::new(),
             inbox: None,
+        }
+    }
+
+    #[test]
+    fn native_turns_capture_checkout_changes_without_tool_snapshots() {
+        use loopflow_harness::HarnessKind;
+        use serde_json::json;
+
+        let pi_home = tempfile::tempdir().unwrap();
+        let pi_thread = pi_home.path().join("native.jsonl");
+        for harness in HarnessKind::ALL {
+            let thread = if harness == HarnessKind::Pi {
+                pi_thread.to_str().unwrap()
+            } else {
+                "native"
+            };
+            let (home, store, adapter, delivery) = fixture_on(thread);
+            store
+                .conn
+                .lock()
+                .unwrap()
+                .execute(
+                    "UPDATE agent_sessions SET provider=?1 WHERE id=?2",
+                    [harness.as_str(), adapter.session.as_str()],
+                )
+                .unwrap();
+            let repo = home.path().join("repo");
+            store.relocate_session(&adapter.session, &repo).unwrap();
+            let git = |args: &[&str]| loopflow_execution::git::git_stdout(&repo, args).unwrap();
+            git(&["init", "-q"]);
+            std::fs::write(repo.join("source"), "before\n").unwrap();
+            git(&["add", "source"]);
+            git(&[
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.test",
+                "commit",
+                "--no-gpg-sign",
+                "--no-verify",
+                "-qm",
+                "baseline",
+            ]);
+            for (i, moment, event) in [
+                (0, BoundaryMoment::Tool, "UserPromptSubmit"),
+                (1, BoundaryMoment::Tool, "PostToolUse"),
+                (2, BoundaryMoment::Stop, "Stop"),
+            ] {
+                let (moment, callback) = if harness == HarnessKind::Pi {
+                    let event = ["agent_start", "tool_execution_end", "agent_settled"][i];
+                    (
+                        BoundaryMoment::Event,
+                        json!({
+                            "type": event, "sessionFile": thread, "turn": "pi-receipt",
+                            "openTools": 0, "pendingInput": 0, "events": []
+                        }),
+                    )
+                } else {
+                    let mut callback = json!({
+                        "session_id": thread, "hook_event_name": event, "provider": harness.as_str(),
+                    });
+                    if harness == HarnessKind::Codex {
+                        callback["turn_id"] = json!("native-turn");
+                    }
+                    (moment, callback)
+                };
+                let request = boundary(moment, &adapter, &delivery, callback);
+                answer(&store, &request).unwrap_or_else(|error| panic!("{harness:?}: {error:#}"));
+                if i == 0 {
+                    std::fs::write(repo.join("source"), "after\n").unwrap();
+                }
+            }
+            let session = store.session(&adapter.session).unwrap().unwrap();
+            let diffs = turn_snapshots::session_turn_diffs(&store, &session).unwrap();
+            assert_eq!(diffs.len(), 1, "{harness:?}: {diffs:?}");
+            assert_eq!(
+                (diffs[0].files, diffs[0].added, diffs[0].removed),
+                (1, 1, 1),
+                "{harness:?}: {diffs:?}"
+            );
+            let refs = git(&["for-each-ref", "--format=%(refname)", "refs/lf/turns"]);
+            assert_eq!(refs.lines().count(), 2, "{harness:?}");
         }
     }
 
@@ -700,7 +853,7 @@ mod tests {
         let (answered, after) = answer(&store, &stop).unwrap();
         // A turn end delivers nothing; the steer waits for the next boundary.
         assert_eq!(answered.steers, None);
-        assert_eq!(ended(after).session.as_deref(), Some("session"));
+        assert_eq!(ended(after).adapter.unwrap().session, "session");
         let conn = store.conn.lock().unwrap();
         let yielded: bool = conn
             .query_row(
@@ -832,7 +985,7 @@ mod tests {
             serde_json::json!({}),
         );
         let (_, after) = answer(&store, &stop).unwrap();
-        assert_eq!(ended(after).session.as_deref(), Some("session"));
+        assert_eq!(ended(after).adapter.unwrap().session, "session");
         let bare_tool = boundary(
             BoundaryMoment::Tool,
             &adapter,
@@ -857,7 +1010,7 @@ mod tests {
         let (answered, after) = answer(&store, &stop(BoundaryMoment::Stop)).unwrap();
         assert_eq!(answered.steers, None);
         let after = ended(after);
-        assert!(after.repo.ends_with("repo") && after.session.is_none());
+        assert!(after.repo.ends_with("repo") && after.adapter.is_none());
         assert!(answer(&store, &stop(BoundaryMoment::Tool)).is_err());
     }
     /// Every statement a boundary runs looks its rows up by index: a scan of

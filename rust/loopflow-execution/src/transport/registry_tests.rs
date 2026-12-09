@@ -69,7 +69,19 @@ impl View {
     }
 
     fn attach_sized(terminal: &TerminalId, from: Option<u64>, cols: u16) -> Self {
-        let mut socket = connect(terminal).unwrap();
+        let waiting = super::waiting(terminal).message;
+        let mut socket = None;
+        wait_until("the server to admit the viewer", || {
+            match connect(terminal) {
+                Ok(connection) => {
+                    socket = Some(connection);
+                    true
+                }
+                Err(error) if error.to_string() == waiting => false,
+                Err(error) => panic!("viewer attach failed: {error:#}"),
+            }
+        });
+        let mut socket = socket.unwrap();
         let attach = Incoming {
             id: 1,
             request: Request::Attach {
@@ -199,6 +211,12 @@ fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
         })
         .unwrap();
     crate::store::ownership::claim_task(&store, &task).unwrap();
+    store
+        .set_work_open(
+            &loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
+            true,
+        )
+        .unwrap();
     {
         let conn = store.conn.lock().unwrap();
         conn.execute(
@@ -363,7 +381,7 @@ fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
             .unwrap();
     assert_eq!(due.now.len(), 1);
     assert_eq!(due.now[0].session, session.id);
-    assert_eq!(due.now[0].agent.as_ref(), Some(&second.agent_process_id));
+    assert_eq!(due.now[0].agent, second.agent_process_id);
     registry.close();
 }
 
@@ -851,17 +869,17 @@ fn a_view_continues_from_its_position_after_the_server_restarts() {
 #[test]
 fn a_view_sizing_the_terminal_during_the_repaint_nudge_keeps_its_size() {
     let now = Instant::now();
-    let mut nudge = super::Nudge::Replaying { until: 42 };
-    assert_eq!(nudge.resize(41, 80, now), None);
-    assert_eq!(nudge.resize(42, 80, now), Some(79));
+    let mut nudge = super::Nudge::Pending;
+    assert_eq!(nudge.resize(true, 80, now), None);
+    assert_eq!(nudge.resize(false, 80, now), Some(79));
 
     // A wider view takes the size before the nudge restores it.
-    assert_eq!(nudge.resize(42, 120, now + super::NUDGE / 2), None);
+    assert_eq!(nudge.resize(false, 120, now + super::NUDGE / 2), None);
     let restore_at = now + super::NUDGE;
     assert_eq!(nudge.deadline(), Some(restore_at));
-    assert_eq!(nudge.resize(42, 120, restore_at), Some(120));
+    assert_eq!(nudge.resize(false, 120, restore_at), Some(120));
     assert_eq!(nudge.deadline(), None);
-    assert_eq!(nudge.resize(42, 120, restore_at), None);
+    assert_eq!(nudge.resize(false, 120, restore_at), None);
 }
 
 #[test]
@@ -906,32 +924,143 @@ fn a_view_the_ring_no_longer_reaches_is_painted_afresh() {
 }
 
 #[test]
-fn queries_replayed_from_the_ring_are_not_answered_again() {
-    let _ledger = TestLedgerGuard::new();
-    let place = holder();
-    let answers = tempfile::tempdir().unwrap();
-    let file = answers.path().join("answers");
-    let first = Registry::open(BUILD, Default::default()).unwrap();
-    // A program asks for the cursor once and keeps everything it is sent.
-    let script = format!(
-        "stty raw -echo; printf 'asked\\033[6n'; exec cat > {}",
-        file.display()
-    );
-    let terminal = first.start(shell(None, "request-1", &script)).unwrap();
-    let read = || std::fs::read(&file).unwrap_or_default();
-    // No view is attached: the retained screen answers.
-    wait_until("the screen to answer", || read().ends_with(b"R"));
-    let answered = read();
-    first.close();
+fn adoption_filters_history_across_a_holder_gap_before_admitting_a_viewer() {
+    use crate::terminal_holder::wire::{self as held, Answer, Request};
+    use std::io::{BufRead, BufReader};
 
-    let second = Registry::open(BUILD, Default::default()).unwrap();
-    // The rebuilt screen has replayed the question and holds it.
-    let mut view = View::attach(&terminal);
-    view.wait_for("asked");
-    std::thread::sleep(Duration::from_millis(500));
-    assert_eq!(read(), answered, "a replayed query was answered again");
-    second.close();
-    kill(&place, &terminal);
+    let _ledger = TestLedgerGuard::new();
+    let registry = Registry::open(BUILD, Default::default()).unwrap();
+    let place = Place::of(BUILD).unwrap();
+    let listener = std::os::unix::net::UnixListener::bind(&place.socket).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let terminal = TerminalId::new();
+    let request = "adopt".to_owned();
+    super::Meta {
+        session: None,
+        request: request.clone(),
+        direct: false,
+    }
+    .write(&place, &terminal)
+    .unwrap();
+    let ring_start = 1024;
+    let history = b"retained\x1b[6n\x1b]52;c;aGlzdG9yeQ==\x07";
+    let inventory = held::Held {
+        terminal: terminal.to_string(),
+        request,
+        child: held::ChildIdentity {
+            pid: 0,
+            started_at: None,
+        },
+        rows: 24,
+        cols: 80,
+        written: ring_start + history.len() as u64,
+        ring_start: 0,
+        exit: None,
+    };
+    let entry = registry
+        .readopt(&place, &terminal, &inventory, held::REVISION)
+        .unwrap();
+    registry
+        .send(super::Command::Add(terminal.clone(), Box::new(entry)))
+        .unwrap();
+    let read_request = |socket: &mut UnixStream| {
+        let mut line = String::new();
+        BufReader::new(socket).read_line(&mut line).unwrap();
+        serde_json::from_str::<Request>(&line).unwrap()
+    };
+    let accept = || {
+        let mut socket = None;
+        wait_until("the server to connect to the holder", || {
+            match listener.accept() {
+                Ok((accepted, _)) => {
+                    socket = Some(accepted);
+                    true
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => false,
+                Err(error) => panic!("holder accept failed: {error}"),
+            }
+        });
+        let mut socket = socket.unwrap();
+        socket.set_nonblocking(false).unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let request = read_request(&mut socket);
+        (socket, request)
+    };
+    let (mut output, read) = accept();
+    assert!(matches!(read, Request::Read { from: 0, .. }));
+    output.write_all(&held::line(&Answer::Reading)).unwrap();
+    let mut old = Vec::new();
+    held::encode(held::Tag::Out, b"discarded\x1b[?1049h\x1b]", &mut old);
+    output.write_all(&old).unwrap();
+    assert_eq!(
+        connect(&terminal).unwrap_err().to_string(),
+        super::waiting(&terminal).message
+    );
+
+    // The holder skipped a discarded range and sent a new query in the same
+    // chunk as historical output. Only the new query gets a server reply.
+    let gap = serde_json::to_vec(&held::Gap { ring_start }).unwrap();
+    let mut replay = Vec::new();
+    held::encode(held::Tag::Gap, &gap, &mut replay);
+    held::encode(
+        held::Tag::Out,
+        &[history.as_slice(), b"\x1b[5n"].concat(),
+        &mut replay,
+    );
+    output.write_all(&replay).unwrap();
+    let (mut input, request) = accept();
+    assert!(matches!(request, Request::Hello { .. }));
+    input
+        .write_all(&held::line(&Answer::Welcome {
+            revision: held::REVISION,
+            build: BUILD.into(),
+            pid: 0,
+        }))
+        .unwrap();
+    assert!(matches!(read_request(&mut input), Request::Write { .. }));
+    input.write_all(&held::line(&Answer::Writing)).unwrap();
+    let mut answer = [0; 4];
+    input.read_exact(&mut answer).unwrap();
+    assert_eq!(&answer, b"\x1b[0n");
+    let (mut resize, request) = accept();
+    assert!(matches!(
+        request,
+        Request::Resize {
+            rows: 24,
+            cols: 79,
+            ..
+        }
+    ));
+    resize.write_all(&held::line(&Answer::Done)).unwrap();
+
+    // A continuation from before the gap must fall back to the rebuilt screen.
+    let mut view = View::attach_from(&terminal, Some(0));
+    let (mut continuation, request) = accept();
+    assert!(matches!(request, Request::Read { from: 0, .. }));
+    let mut missed = held::line(&Answer::Reading);
+    held::encode(held::Tag::Gap, &gap, &mut missed);
+    continuation.write_all(&missed).unwrap();
+    view.wait_for(LIVE);
+    view.wait_for("retained");
+    assert!(view.tags.contains(&Tag::Snapshot));
+    assert!(!view.seen.windows(9).any(|bytes| bytes == b"discarded"));
+    assert!(!view.seen.windows(8).any(|bytes| bytes == b"\x1b[?1049h"));
+    assert!(!view.seen.windows(4).any(|bytes| bytes == b"\x1b]52"));
+    assert!(!view
+        .seen
+        .windows(4)
+        .any(|bytes| matches!(bytes, b"\x1b[6n" | b"\x1b[5n")));
+    assert_eq!(view.position, Some(inventory.written + 4));
+    assert!(view.out.is_empty());
+
+    let mut live = Vec::new();
+    held::encode(held::Tag::Out, b"live-query\x1b[6n", &mut live);
+    output.write_all(&live).unwrap();
+    view.wait_for("live-query");
+    assert_eq!(view.out, b"live-query\x1b[6n");
+    registry.close();
 }
 
 #[test]
@@ -1044,6 +1173,46 @@ read next",
 }
 
 #[test]
+fn idle_retirement_waits_for_the_view_and_its_draft() {
+    let _ledger = TestLedgerGuard::new();
+    let place = holder();
+    let store = crate::journal::process_ledger().unwrap();
+    let registry = Registry::open(BUILD, Default::default()).unwrap();
+    let session = LfSessionId::from("session_idle_retirement");
+    let terminal = registry
+        .start(shell(
+            Some(&session),
+            "retire-idle",
+            "stty raw -echo; printf ready; exec cat",
+        ))
+        .unwrap();
+    let pid = crate::terminal_holder::client::Client::connect(&place)
+        .unwrap()
+        .list()
+        .unwrap()[0]
+        .child
+        .pid;
+    let retire = || registry.retire_if_idle(&terminal, pid).unwrap();
+
+    let mut view = View::attach(&terminal);
+    view.wait_for("ready");
+    assert!(!retire(), "an attached viewer keeps its child");
+    view.type_in(b"my draft");
+    view.wait_for("my draft");
+    drop(view);
+    assert!(!retire(), "the draft survives the viewer leaving");
+    registry
+        .reset_draft(&terminal, Some(pid), Instant::now())
+        .unwrap();
+    assert!(!registry.retire_if_idle(&terminal, pid + 1).unwrap());
+    assert!(retire());
+    wait_until("a clean exit in the terminal ledger", || {
+        store.terminal_exit(&terminal).unwrap() == Some((0, None))
+    });
+    registry.close();
+}
+
+#[test]
 fn editing_after_a_turn_blocks_a_cycle_until_the_next_boundary() {
     let _ledger = TestLedgerGuard::new();
     let place = holder();
@@ -1095,8 +1264,14 @@ fn editing_after_a_turn_blocks_a_cycle_until_the_next_boundary() {
     view.type_in(b"2");
     view.wait_for("2");
     assert_eq!(readiness(), Draft);
+    let refusal = registry
+        .end_for_switch(&terminal, || {
+            panic!("a draft must prevent staging the restart")
+        })
+        .unwrap_err();
+    assert!(refusal.to_string().contains("terminal has a draft"));
     registry
-        .reset_draft(&terminal, pid, Instant::now())
+        .reset_draft(&terminal, Some(pid), Instant::now())
         .unwrap();
     assert_eq!(readiness(), Ready, "mid-turn input precedes Stop");
 
@@ -1111,7 +1286,7 @@ fn editing_after_a_turn_blocks_a_cycle_until_the_next_boundary() {
     let stop = Instant::now();
     view.type_in(b"my draft");
     view.wait_for("my draft");
-    registry.reset_draft(&terminal, pid, stop).unwrap();
+    registry.reset_draft(&terminal, Some(pid), stop).unwrap();
     assert_eq!(
         readiness(),
         Draft,
@@ -1139,7 +1314,7 @@ fn editing_after_a_turn_blocks_a_cycle_until_the_next_boundary() {
         Some("will read it when you submit your draft")
     );
     registry
-        .reset_draft(&terminal, pid, Instant::now())
+        .reset_draft(&terminal, Some(pid), Instant::now())
         .unwrap();
     assert_eq!(readiness(), Ready);
     assert_eq!(
@@ -1329,4 +1504,116 @@ fn session_terminal_for_prefers_the_requested_live_terminal() {
     });
     registry.close();
     kill(&place, &second);
+}
+
+#[tokio::test]
+async fn passive_live_tail_observes_held_output_without_becoming_a_viewer() {
+    use super::{ObservedScreen, ScreenWatch};
+    use loopflow_harness::HarnessKind;
+    use std::sync::Arc;
+
+    async fn screen_matching(
+        watch: &mut ScreenWatch,
+        mut matches: impl FnMut(Option<&ObservedScreen>) -> bool,
+    ) -> Option<Arc<ObservedScreen>> {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let screen = watch.snapshot();
+                if matches(screen.as_deref()) {
+                    return screen;
+                }
+                watch.changed().await.unwrap();
+            }
+        })
+        .await
+        .expect("the relay did not publish the expected screen")
+    }
+
+    let _ledger = TestLedgerGuard::new();
+    let registry = Registry::open(BUILD, Default::default()).unwrap();
+    holder();
+    let session = LfSessionId::from("session_observed");
+    let mut watch = registry.observe_session(&session).await.unwrap();
+    assert!(watch.snapshot().is_none());
+
+    for harness in HarnessKind::ALL {
+        let name = harness.as_str();
+        let probe = tempfile::tempdir().unwrap();
+        let dir = probe.path();
+        let enter = match harness {
+            HarnessKind::Claude | HarnessKind::Codex | HarnessKind::Pi => "",
+            _ => "\\033[?1049h",
+        };
+        let script = format!(
+            r#"cd '{dir}'
+stty raw -echo
+trap 'printf winch >> signals' WINCH
+cat </dev/tty > input &
+capture=$!
+trap 'kill "$capture"; wait "$capture"' EXIT
+stty size > before
+printf '{enter}\033[?1004h\033[6n{name} ready\r\nfooter'
+while [ ! -f update ]; do sleep 0.02; done
+stty size > after
+printf '\033[2;1H\033[K{name} tail'
+while [ ! -f finish ]; do sleep 0.02; done"#,
+            dir = dir.display(),
+        );
+        let terminal = registry
+            .start(shell(Some(&session), name, &script))
+            .unwrap();
+        let read = |file| std::fs::read(dir.join(file)).unwrap_or_default();
+        let screen = screen_matching(&mut watch, |screen| {
+            screen.is_some_and(|screen| screen.rows.iter().any(|row| row.contains("ready")))
+        })
+        .await
+        .unwrap();
+        assert_eq!(screen.terminal, terminal);
+        assert_eq!(screen.size, (24, 80));
+        assert_eq!(screen.grid_revision, 0);
+        let mut other = registry.observe_session(&session).await.unwrap();
+        assert!(Arc::ptr_eq(&screen, &other.snapshot().unwrap()));
+        let viewers = registry.viewers(&session).unwrap().unwrap();
+        assert_eq!(viewers.viewer_count, 0);
+        assert_eq!(viewers.size_owner, None);
+        wait_until("the detached screen's normal query reply", || {
+            read("input").ends_with(b"R")
+        });
+        assert_eq!(read("input"), b"\x1b[1;1R");
+
+        drop(other);
+        std::fs::write(dir.join("update"), []).unwrap();
+        screen_matching(&mut watch, |screen| {
+            screen.is_some_and(|screen| screen.rows.iter().any(|row| row.contains("tail")))
+        })
+        .await;
+        assert_eq!(read("before"), b"24 80\n");
+        assert_eq!(read("after"), read("before"));
+        assert_eq!(read("input"), b"\x1b[1;1R");
+        assert!(read("signals").is_empty());
+        assert_eq!(registry.viewers(&session).unwrap(), Some(viewers));
+
+        let mut viewer = View::attach_sized(&terminal, None, 96);
+        viewer.wait_for("tail");
+        let resized = screen_matching(&mut watch, |screen| {
+            screen.is_some_and(|screen| screen.size == (24, 96))
+        })
+        .await
+        .unwrap();
+        assert_eq!(resized.grid_revision, 1);
+        let owned = registry.viewers(&session).unwrap().unwrap();
+        assert_eq!(owned.viewer_count, 1);
+        assert!(owned.size_owner.is_some());
+        drop(registry.observe_session(&session).await.unwrap());
+        assert_eq!(registry.viewers(&session).unwrap(), Some(owned));
+
+        std::fs::write(dir.join("finish"), []).unwrap();
+        screen_matching(&mut watch, |screen| screen.is_none()).await;
+        drop(viewer);
+        wait_until("the hosted terminal to end", || {
+            registry.session_terminal(&session).is_none()
+        });
+    }
+    drop(watch);
+    registry.close();
 }

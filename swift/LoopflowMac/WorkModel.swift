@@ -277,9 +277,8 @@ final class WorkModel {
         presentWaveTiles()
     }
 
-    /// Working Tasks and the repository and Wave primaries initialize their
-    /// conversation; navigation never takes input from another terminal, launches
-    /// a Graph or runs an operator.
+    /// Show known Task conversations in Chat without attaching. Only repository
+    /// and Wave primaries warm their terminals.
     func openWarmConversations() {
         guard let registry = workspaceRegistry, let repository = workspaceRepository,
               let repoPath, !showsSavedWork, roadmap.failure == nil,
@@ -292,11 +291,10 @@ final class WorkModel {
         // Off-page tiles too: focusing one opens it from this state, with no refresh between.
         for key in Set(warm + registry.openWork) where key.kind == .task {
             guard let workspace = registry.retained(key), let task = task(id: key.id)?.task else { continue }
-            // A failed opening does not outlive the Task that now works.
-            if !workspace.opensConversationAutomatically, task.opensConversationAutomatically {
+            // A failed opening does not outlive placement of the Task.
+            if workspace.awaitsStart, !task.awaitsStart {
                 workspace.conversationError = nil
             }
-            workspace.opensConversationAutomatically = task.opensConversationAutomatically
             follow(task, in: workspace, store: store)
             workspace.location = taskWorkspaceIdentity(task)
             registry.updateCompletion(key, completed: task.isCompleted)
@@ -333,9 +331,8 @@ final class WorkModel {
               workspace.conversationError == nil,
               roadmap.failure == nil, sessions.failure == nil else { return false }
         guard workspace.key.taskId != nil else { return workspaceRegistry?.localMachineId != nil && repoPath != nil }
-        guard let id = workspace.key.taskId, let task = task(id: id)?.task else { return false }
-        return task.opensConversationAutomatically
-            && (taskWorkspaceIdentity(task) != nil || (!task.awaitsStart && task.runtime?.owner != nil))
+        guard workspace.multiplexer.sessionPane?.sessionId == nil else { return false }
+        return workspaceRegistry?.canResolveConversation(in: workspace) == true
     }
 
     /// The Task's workspace follows its owner. A move clears the checkout this
@@ -380,7 +377,7 @@ final class WorkModel {
         }
         let savedOrder = Dictionary(registry.restoreCandidates.enumerated().map { ($0.element, $0.offset) },
                                     uniquingKeysWith: min)
-        let working = visibleTasks.filter(\.opensConversationAutomatically).map { task in
+        let working = visibleTasks.filter(\.lifecycle.isWorking).map { task in
             (task: task, key: workspaceKey(for: .task(id: task.id), repository: repository))
         }.sorted {
             let firstVisit = savedOrder[$0.key] ?? Int.max
@@ -508,7 +505,7 @@ final class WorkModel {
     }
 
     private func openLinkedTask(wave: WaveRoadmap?, task: RoadmapTask, link: TaskLink, generation: Int) async throws {
-        let opensConversation = link.session != nil || taskLinkConversation
+        let opensConversation = link.file == nil && (link.session != nil || taskLinkConversation)
         let isLocalRepository = repoPath?.normalizedFilePath == task.task.repo.normalizedFilePath
         let key = workspaceKey(for: .task(id: task.id), repository: workspaceRepository ?? "")
         // The Task's workspace carries the opening's spinner and error, retained or not.
@@ -540,6 +537,26 @@ final class WorkModel {
             openRepository(task.task.repo, taskLink.map(LinkedWork.task))
             // The receiving window owns the opening now.
             taskOpening = nil
+            return
+        }
+        if let path = link.file {
+            let snapshot = try await query.taskFile(issue: task.runtime?.workId ?? task.id, path: path)
+            guard !Task.isCancelled, destinationGeneration == generation else { return }
+            guard snapshot.state != .missing else {
+                throw RegistryQueryError("The file could not be found in the Task’s checkout.")
+            }
+            guard let registry = workspaceRegistry, let repository = workspaceRepository else {
+                throw RegistryQueryError("The repository workspace is unavailable.")
+            }
+            let key = workspaceKey(for: .task(id: task.id), repository: repository)
+            let location = taskWorkspaceIdentity(task) ?? link.machine.map { WorkspaceIdentity(machineId: $0, worktree: "") }
+            let workspace = registry.workspace(for: key, title: task.task.title, location: location)
+            let place = try workspace.filesPlace(taskId: task.id, task: task, location: location)
+            openTaskDestination(wave: wave, task: task, preservingOpening: true)
+            navigation.content = .terminals
+            try await workspace.revealFile(snapshot, line: link.line, at: place, query: query)
+            guard !Task.isCancelled, destinationGeneration == generation else { return }
+            taskOpening = DesktopOpening(revision: UUID().uuidString, url: link.address, status: .usable, reason: nil)
             return
         }
         // The server prepares the conversation wherever the Task runs; its
@@ -643,7 +660,8 @@ final class WorkModel {
         await connectLinkedOpening(destination, store: store, workspace: workspace)
     }
 
-    /// Exact contextual links share the same synchronous pane placement as Task entry.
+    /// Picking a Session reveals its pane. A live viewer keeps its saved mode,
+    /// and without one the pane reads the transcript in Chat.
     func openSession(_ record: SessionRecord, store: SessionsStore) {
         if !record.interactive {
             if let task = record.taskIds.lazy.compactMap({ self.task(id: $0)?.task }).first {
@@ -656,7 +674,6 @@ final class WorkModel {
                         repository: repoPath, liveSessions: liveSessionCount, owner: owner) {
             guard placeExactSession(record, store: store) != nil else { return }
             Perf.acknowledged(.taskWorkspaceReady, id: record.id, owner: owner)
-            Task { await store.select(record.id) }
         }
     }
 

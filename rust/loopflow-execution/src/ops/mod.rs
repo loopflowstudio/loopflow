@@ -37,6 +37,7 @@ pub mod telemetry;
 pub mod trace;
 pub mod tracker;
 pub mod tracker_events;
+pub mod turn_fork;
 pub mod util;
 pub mod wave_lifecycle;
 pub mod work;

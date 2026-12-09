@@ -379,6 +379,16 @@ struct AtlasDesktopTests {
         }
     }
 
+    @Test func onlyClosedAndLiveSessionsAreWakeableButUnknownIsNot() throws {
+        func status(_ state: String) throws -> SessionStatus {
+            try JSONDecoder().decode(SessionStatus.self, from: Data(
+                #"{"id":"s","title":"t","state":"\#(state)","availability":null}"#.utf8))
+        }
+        #expect(try AtlasTreeProjection.isWakeable(status("closed")))
+        #expect(try AtlasTreeProjection.isWakeable(status("detached")))
+        #expect(try !AtlasTreeProjection.isWakeable(status("unknown")))
+    }
+
     @Test(.timeLimit(.minutes(1)))
     func chatModeLeavesTheTerminalUnattachedAndRetainsItAcrossToggles() async throws {
         try await withLiveFixture { store, fixture in

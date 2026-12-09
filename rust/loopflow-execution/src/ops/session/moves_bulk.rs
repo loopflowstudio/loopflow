@@ -1,4 +1,4 @@
-//! Bulk moves over the Session selector: `lf session switch`. Interactive
+//! Bulk moves over the Session selector: `lf session restart --on --all`. Interactive
 //! Sessions only. Report the same switch outcomes for one Session or a selection.
 
 use anyhow::{bail, Result};

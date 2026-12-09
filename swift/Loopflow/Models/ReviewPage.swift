@@ -83,7 +83,7 @@ struct ReviewPage: Decodable {
         guard case .tool(_, .runs, .completed, let subject?, _, _, _) = item.content,
               subject.kind == .command else { return nil }
         let command = subject.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let match = command.wholeMatch(of: #/lf[ \t]+page[ \t]+(build|open)[ \t]+(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([^\s;&|$<>]+))(?:[ \t]+--(?:base[ \t]+[\w./^~@-]+|host[ \t]+[a-z]+|print))*/#),
+        guard let match = command.wholeMatch(of: #/lf[ \t]+page[ \t]+(build|show|open)[ \t]+(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([^\s;&|$<>]+))(?:[ \t]+--(?:base[ \t]+[\w./^~@-]+|host[ \t]+[a-z]+|print))*/#),
               let argument = match.2 ?? match.3 ?? match.4 else { return nil }
         var path = String(argument)
         if path.hasPrefix("./") { path.removeFirst(2) }

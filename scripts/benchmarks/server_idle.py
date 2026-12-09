@@ -185,7 +185,8 @@ def _start_held_terminals(
         task_ids = [
             row[0]
             for row in conn.execute(
-                "SELECT work_id FROM workspaces WHERE ended_at IS NULL AND work_id IS NOT NULL ORDER BY work_id"
+                "SELECT work_id FROM workspaces "
+                "WHERE ended_at IS NULL AND work_id IS NOT NULL ORDER BY work_id"
             )
         ]
         for i in range(HELD_TERMINAL_COUNT):

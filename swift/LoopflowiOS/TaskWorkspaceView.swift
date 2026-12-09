@@ -111,17 +111,17 @@ struct TaskWorkspaceView: View {
         ZStack {
             VStack(spacing: 0) {
                 panelHeader(.chat, reading: current)
-                chatPanel
+                stage { chatPanel }
             }
-            .background(theme.palette.background)
+            .background(theme.palette.desk)
             .preference(key: MobilePanelAsOf.self, value: chatAsOf)
             .mobilePanel(.chat, in: deck, width: width, covered: inSheet)
 
             VStack(spacing: 0) {
                 panelHeader(.checkout, reading: current)
-                checkoutPanel
+                stage { checkoutPanel }
             }
-            .background(theme.palette.background)
+            .background(theme.palette.desk)
             .mobilePanel(.checkout, in: deck, width: width, covered: inSheet)
         }
         .sheet(isPresented: Binding(get: { inSheet }, set: { if !$0 { sheet.dismissAll() } })) {
@@ -175,40 +175,28 @@ struct TaskWorkspaceView: View {
         }
     }
 
+    /// One 44 pt instrument line: Overview grid, the Task's spine pill, the `...` menu.
     private func panelHeader(_ panel: MobilePanelDeck.Panel, reading: (Reading, RoadmapTask, TaskActions)?) -> some View {
         let raw = panel == .chat ? rawChatTerminal : nil
         let chat = panel == .chat ? sessionStream : nil
+        let name = panel == .chat ? (chat?.model.session ?? sessionSeed)?.headlessTitle ?? task.title : task.title
         return VStack(spacing: 0) {
             HStack(spacing: Spacing.xs) {
-                Button {
-                    showPanel(panel == .chat ? .list : .chat)
-                } label: {
-                    Image(systemName: "chevron.left").frame(minWidth: HitTarget.touch, minHeight: HitTarget.touch)
+                Button(action: openOverview) {
+                    Image(systemName: "square.grid.2x2").frame(minWidth: HitTarget.touch, minHeight: HitTarget.touch)
                 }
-                .accessibilityLabel(panel == .chat ? "Task list" : "Chat")
-                if panel == .chat {
-                    Button(action: openOverview) {
-                        HStack(spacing: Spacing.xs) {
-                            title((chat?.model.session ?? sessionSeed)?.headlessTitle ?? task.title)
-                            Image(systemName: "square.grid.2x2").font(Typography.meta)
-                                .accessibilityHidden(true)
-                        }
-                        .frame(maxWidth: .infinity, minHeight: HitTarget.touch)
-                        .contentShape(Rectangle())
+                .accessibilityLabel("Session Overview")
+                .accessibilityIdentifier("task-overview")
+                Button(action: openOverview) {
+                    HStack(spacing: Spacing.sm) {
+                        Rectangle().fill(theme.palette.accentInk).frame(width: 2, height: 16)
+                        title(name)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Open Session Overview")
-                } else {
-                    title(task.title).frame(maxWidth: .infinity)
+                    .frame(maxWidth: .infinity, minHeight: HitTarget.touch, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
-                if panel == .chat {
-                    Button {
-                        showPanel(.checkout)
-                    } label: {
-                        Image(systemName: "folder").frame(minWidth: HitTarget.touch, minHeight: HitTarget.touch)
-                    }
-                    .accessibilityLabel("Checkout")
-                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Open Session Overview")
                 if raw != nil {
                     Button("Back to Chat", systemImage: "bubble.left", action: terminal.close)
                         .labelStyle(.iconOnly)
@@ -217,12 +205,31 @@ struct TaskWorkspaceView: View {
                 let menuChat = raw == nil ? chat : nil
                 if reading != nil || menuChat != nil {
                     metadata(reading, chat: menuChat)
+                        .frame(minWidth: HitTarget.touch, minHeight: HitTarget.touch)
                 }
             }
             .padding(.horizontal, Spacing.xs)
-            Divider()
-            if let (_, row, actions) = reading, feed.pendingChanges.acceptsChanges { header(row, actions) }
+            if let machine = remoteMachine {
+                Label("On \(machine)", systemImage: "desktopcomputer")
+                    .font(Typography.meta)
+                    .foregroundStyle(theme.palette.textSecondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, Spacing.lg)
+                    .padding(.bottom, Spacing.xs)
+                    .accessibilityIdentifier("task-machine")
+            }
         }
+        .background(theme.palette.desk)
+    }
+
+    /// A panel body lit on the Stage inside the Desk.
+    private func stage<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        content()
+            .background(theme.palette.stage)
+            .clipShape(RoundedRectangle(cornerRadius: CornerRadius.pane))
+            .overlay(RoundedRectangle(cornerRadius: CornerRadius.pane).strokeBorder(theme.palette.stageEdge, lineWidth: 1))
+            .padding(.horizontal, Spacing.xs)
+            .padding(.bottom, Spacing.xs)
     }
 
     private func title(_ text: String) -> some View {
@@ -242,26 +249,6 @@ struct TaskWorkspaceView: View {
 
     private var confirmingTerminal: Binding<Bool> {
         Binding(get: { terminal.confirming != nil }, set: { if !$0, terminal.confirming != nil { terminal.close() } })
-    }
-
-    private func header(_ row: RoadmapTask, _ actions: TaskActions) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.xs) {
-            if let machine = remoteMachine {
-                Label("On \(machine)", systemImage: "desktopcomputer")
-                    .font(Typography.meta)
-                    .foregroundStyle(theme.palette.textSecondary)
-                    .accessibilityIdentifier("task-machine")
-            }
-            controls(row, actions)
-            if let reason = actions.primaryRefusal ?? actions.autoRefusal {
-                Text(reason).font(Typography.meta).foregroundStyle(theme.palette.warning)
-                    .accessibilityIdentifier("task-actions-refusal")
-            }
-        }
-        .font(Typography.text)
-        .padding(.horizontal, Spacing.sm)
-        .padding(.vertical, Spacing.xs)
-        .overlay(alignment: .bottom) { Rectangle().fill(theme.palette.border).frame(height: 1) }
     }
 
     /// What a Machine read of one Task: its work (the Graph it took up and
@@ -341,24 +328,6 @@ struct TaskWorkspaceView: View {
         }
     }
 
-    private func controls(_ row: RoadmapTask, _ actions: TaskActions) -> some View {
-        let (issue, directory) = (row.task.identifier, row.task.repo)
-        func change(_ command: PendingCommand, _ verb: String, _ write: ServedWrite) {
-            feed.change(command, issue: issue, verb: verb, write: write)
-        }
-        return TaskWorkflowControls(task: row, actions: actions, pending: feed.pendingChanges.controlRequest(for: issue),
-            run: { run(row, from: $0, arrival: $1) },
-            pause: { pause(row) },
-            toggleAuto: {
-                guard let auto = actions.auto else { return }
-                if auto == .on {
-                    change(.auto(task: issue, on: false), "taken off auto", .taskAutoOff(directory: directory, issue: issue))
-                } else {
-                    change(.auto(task: issue, on: true), "put on auto", .taskAutoOn(directory: directory, issue: issue))
-                }
-            }, complete: { feed.complete(issue: issue, directory: directory) })
-    }
-
     private func run(_ row: RoadmapTask, from step: String?, arrival: String? = nil) {
         let issue = row.task.identifier
         feed.change(.run(task: issue), issue: issue, verb: "started",
@@ -398,6 +367,7 @@ struct TaskWorkspaceView: View {
         let (issue, directory) = (row.task.identifier, row.task.repo)
         let pending = feed.pendingChanges.controlRequest(for: issue) != nil
         if feed.pendingChanges.acceptsChanges {
+            if !row.isCompleted { workflowItems(row, actions, pending: pending) }
             if row.isCompleted {
                 Button("Reopen Task") {
                     feed.change(.reopen(task: issue), issue: issue, verb: "reopened",
@@ -450,6 +420,44 @@ struct TaskWorkspaceView: View {
         }
         if let pr = row.pr?.publication?.github { Link("Open PR #\(pr.number)", destination: pr.url) }
         TaskSessionPicker(sessions: taskSessions, sheet: sheet, open: openSession)
+    }
+
+    /// Run / Continue / Pause, Auto and Complete: the controls the header bar used to carry.
+    @ViewBuilder
+    private func workflowItems(_ row: RoadmapTask, _ actions: TaskActions, pending: Bool) -> some View {
+        let (issue, directory) = (row.task.identifier, row.task.repo)
+        if let control = actions.control {
+            switch control.action {
+            case .run, .continue:
+                Button(control.action == .continue ? "Continue" : control.label) { run(row, from: nil, arrival: actions.breakpointArrival) }
+                    .disabled(pending || actions.primaryRefusal != nil)
+                    .accessibilityIdentifier("task-workflow-primary")
+            case .pause:
+                Button("Pause") { pause(row) }.disabled(pending || actions.primaryRefusal != nil)
+                    .accessibilityIdentifier("task-workflow-primary")
+            case .pausing, .wait, .done:
+                Text(control.label)
+            }
+        }
+        if let auto = actions.auto {
+            Button(auto == .on ? "Turn Auto off" : "Turn Auto on") {
+                if auto == .on {
+                    feed.change(.auto(task: issue, on: false), issue: issue, verb: "taken off auto",
+                                write: .taskAutoOff(directory: directory, issue: issue))
+                } else {
+                    feed.change(.auto(task: issue, on: true), issue: issue, verb: "put on auto",
+                                write: .taskAutoOn(directory: directory, issue: issue))
+                }
+            }
+            .disabled((auto != .on && pending) || actions.autoRefusal != nil)
+            .accessibilityIdentifier("task-auto")
+        }
+        Button("Complete Task") { feed.complete(issue: issue, directory: directory) }
+            .accessibilityIdentifier("task-complete")
+        if let reason = actions.primaryRefusal ?? actions.autoRefusal {
+            Text(reason).accessibilityIdentifier("task-actions-refusal")
+        }
+        Divider()
     }
 
     private func openSession(_ session: TaskSession) {
@@ -657,10 +665,10 @@ struct TaskChangesView: View {
                         try await client.query.workProof(work: task.id)
                     }
                     .id(task.id)
-                    .listRowBackground(theme.palette.background)
+                    .listRowBackground(theme.palette.stage)
                     if changes.files.isEmpty {
                         Text("No changes yet").foregroundStyle(theme.palette.textSecondary)
-                            .listRowBackground(theme.palette.background)
+                            .listRowBackground(theme.palette.stage)
                     }
                     ForEach(changes.files) { file in
                         Button {
@@ -676,7 +684,7 @@ struct TaskChangesView: View {
                                     .lineLimit(2)
                             }
                         }
-                        .listRowBackground(theme.palette.background)
+                        .listRowBackground(theme.palette.stage)
                     }
                 }
                 .listStyle(.plain)
@@ -684,7 +692,7 @@ struct TaskChangesView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(theme.palette.background)
+        .background(theme.palette.stage)
         .preference(key: MobilePanelAsOf.self, value: reportsAsOf ? MobileConnectionLine.asOf(receivedAt) : nil)
         .task(id: [machine, String(connectionRetry)]) { await load() }
     }

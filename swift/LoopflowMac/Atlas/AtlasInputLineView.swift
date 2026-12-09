@@ -176,8 +176,9 @@ struct AtlasInputLineView: View {
         }
         if target != nil || composer.receipt != nil {
             VStack(alignment: .leading, spacing: Spacing.xs) {
-                Rectangle().fill(palette.border).frame(height: 1)
+                Rectangle().fill(palette.stageEdge).frame(height: 1)
                 VStack(alignment: .leading, spacing: Spacing.xs) {
+                    AtlasCommandSlipView(store: store)
                     if let target {
                         HStack(alignment: .firstTextBaseline, spacing: Spacing.sm) {
                             targetLine(target)
@@ -219,7 +220,7 @@ struct AtlasInputLineView: View {
                 .padding(.horizontal, Spacing.xxl)
                 .padding(.vertical, Spacing.sm)
             }
-            .background(palette.surface)
+            .background(palette.commandBarBase)
             .onChange(of: store.navigationGeneration, initial: true) { _, _ in
                 if store.canvas.selection == selection, store.restoringVisit.focus == .composer {
                     composerFocused = true

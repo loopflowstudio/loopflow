@@ -5,6 +5,9 @@ struct AtlasWorkDetailView: View {
     let store: AtlasStore
     let selection: AtlasSelection
     var layout: Binding<AtlasPageLayout>? = nil
+    var focused = true
+    /// Keyboard focus landed in the page, so the Stage follows it here.
+    var didFocus: () -> Void = {}
     @FocusState private var detailFocused: Bool
     @Environment(\.palette) private var palette
     @Environment(\.interfaceDensity) private var density
@@ -60,7 +63,7 @@ struct AtlasWorkDetailView: View {
             .font(Typography.meta)
             .padding(.horizontal, Spacing.xxl)
             .frame(height: density.stripHeight)
-            Rectangle().fill(palette.stageEdge).frame(height: Mark.hairline)
+            Rectangle().fill(focused ? palette.stageEdge : .clear).frame(height: Mark.hairline)
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Spacing.xl) {
@@ -93,7 +96,10 @@ struct AtlasWorkDetailView: View {
                 }
             }
             .onChange(of: detailFocused) { _, focused in
-                if focused { store.noteFocus(.page, on: .page(selection)) }
+                if focused {
+                    store.noteFocus(.page, on: .page(selection))
+                    didFocus()
+                }
             }
         }
         .task(id: work?.id) {
@@ -168,7 +174,7 @@ struct AtlasWorkDetailView: View {
 
     private func heading(_ title: String, _ subtitle: String?) -> some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
-            Text(title).serif(.display)
+            Text(title).serif(.title)
             if let subtitle {
                 Text(subtitle).codeFont().foregroundStyle(palette.textSecondary)
             }
@@ -209,9 +215,11 @@ struct AtlasWorkDetailView: View {
                             .font(Typography.meta).foregroundStyle(palette.textSecondary)
                     }
                 }
-                .padding(Spacing.sm)
+                .padding(.leading, Spacing.sm)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(palette.surfaceMuted)
+                .overlay(alignment: .leading) {
+                    Rectangle().fill(palette.warning).frame(width: Mark.spine)
+                }
             }
         }
     }

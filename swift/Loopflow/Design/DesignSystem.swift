@@ -46,6 +46,8 @@ public enum CornerRadius {
 public enum Mark {
     public static let hairline: CGFloat = 1
     public static let spine: CGFloat = 2
+    /// The bottom edge of a keycap.
+    public static let keycapBase: CGFloat = 2
     public static let tick = CGSize(width: 2, height: 8)
 }
 
@@ -61,6 +63,8 @@ public enum InterfaceDensity: String, CaseIterable, Sendable {
     public var turnGap: CGFloat { self == .compact ? Spacing.sm : Spacing.md }
     public var requestPadV: CGFloat { self == .compact ? Spacing.xs : 7 }
     public var controlHeight: CGFloat { self == .compact ? HitTarget.minimum : 28 }
+    public var rowHeight: CGFloat { self == .compact ? 24 : 32 }
+    public var slipHeight: CGFloat { self == .compact ? 20 : 26 }
 }
 
 public extension EnvironmentValues {
@@ -72,6 +76,13 @@ public extension UserDefaults {
 }
 
 public extension View {
+    /// A keycap's bottom edge.
+    func keycapBase(_ color: Color) -> some View {
+        overlay(alignment: .bottom) {
+            Rectangle().fill(color).frame(height: Mark.keycapBase).allowsHitTesting(false)
+        }
+    }
+
     func tabSelection(_ selected: Bool, palette: LoopflowPalette) -> some View {
         let shape = RoundedRectangle(cornerRadius: CornerRadius.control)
         return foregroundStyle(selected ? palette.text : palette.textSecondary)
@@ -144,6 +155,8 @@ public enum Typography {
     /// Counts, times, secondary facts.
     public static let meta = rampFont(sansFace, mac: metaSize, iPhone: 13, .footnote)
     public static let metaSize: CGFloat = 11
+    /// Keycaps and telemetry numerals.
+    public static let metaMono = rampFont(monoFace, mac: metaSize, iPhone: 13, .footnote)
     /// Inline IDs, paths, commands.
     public static let monoSize: CGFloat = 12
     public static let mono = rampFont(monoFace, mac: monoSize, iPhone: 14, .subheadline)

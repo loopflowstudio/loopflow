@@ -83,6 +83,35 @@ struct AtlasNavigationTests {
                                     collapsed: [], active: nil).last?.id == failed.workId)
     }
 
+    @Test func runningWorkWithoutAskCountsAsMoving() async throws {
+        let fixture = try AtlasFixtureTransport()
+        let snapshot = await fixture.snapshot()
+        let works = try #require(snapshot.work?.works)
+        let laptop = try #require(snapshot.machines.first { $0.value.label == "Laptop" }?.key)
+        var machine = try #require(snapshot.machines[laptop])
+        var body = try loadFixture("contract_machine_state.json")
+        var executions = try #require(body["works"] as? [[String: Any]])
+        var run = try #require(executions[0]["primary_run"] as? [String: Any])
+        run["state"] = "running"
+        executions[0]["primary_run"] = run
+        executions[0]["status"] = "running"
+        executions[0]["sessions"] = []
+        executions[0]["workspaces"] = []
+        body["works"] = executions
+        let state: MachineState = try decode(body)
+        machine.state = state
+        machine.stateReach = .live
+        let work = try #require(state.works.first)
+
+        let live = AtlasTreeProjection(works: works, machines: [laptop: machine])
+        #expect(live.movingOrder == [work.workId])
+        #expect(live.movingOrder.count == 1)
+        #expect(live.attention[work.workId] == nil)
+
+        machine.stateReach = .cached(at: nil)
+        #expect(AtlasTreeProjection(works: works, machines: [laptop: machine]).movingOrder.count == 0)
+    }
+
     @Test func heldWorkKeepsOnlyMountedPromptAttention() async throws {
         let fixture = try AtlasFixtureTransport()
         let snapshot = await fixture.snapshot()

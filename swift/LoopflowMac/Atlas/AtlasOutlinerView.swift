@@ -72,7 +72,7 @@ struct AtlasOutlinerView: View {
                                 .font(Typography.meta)
                                 .foregroundStyle(palette.textSecondary)
                                 .padding(.vertical, Spacing.sm)
-                                .background(palette.background)
+                                .background(palette.stage)
                             }
                         }
                         if ready {

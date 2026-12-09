@@ -422,7 +422,7 @@ def _handoff_scenario(fixture: Fixture) -> dict:
         first.kill()
         first.wait(timeout=5)
         # Exercise the public viewer path while the original model call is pending.
-        replacement = attach(["session", "attach", session])
+        replacement = attach(["session", "resume", session])
         fixture.run(["steer", session, "HANDOFF_STEER 雪"])
         deadline = time.monotonic() + 15
         while time.monotonic() < deadline:

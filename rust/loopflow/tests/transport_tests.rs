@@ -1769,7 +1769,7 @@ fn viewer_stream_close_passes_reason_unchanged() {
     let _server = fixture.machine_server();
     let held = fixture.start_held(&["/bin/sh", "-c", "read -r line; printf 'last\\033]'; exit 7"]);
     let mut child = fixture
-        .command(&["session", "attach", "--terminal", &held])
+        .command(&["session", "resume", "--terminal", &held])
         .env("LF_VIEWER_STREAM", "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -1823,7 +1823,7 @@ exit 7
     let status = ConnectionStatus::new(fixture.home.path().join("connection.sock"));
     let mut command = fixture.command(&[
         "session",
-        "attach",
+        "resume",
         "--terminal",
         &held,
         "--session",
@@ -3539,7 +3539,7 @@ fn server_startup_cancels_its_pending_installer_when_pane_closes() {
     let terminal = uuid::Uuid::new_v4().to_string();
     let mut command = fixture.command(&[
         "session",
-        "attach",
+        "resume",
         "--terminal",
         &terminal,
         "--session",
@@ -5143,7 +5143,7 @@ fn a_held_view_meeting_another_build_reopens_as_the_installed_lf() {
     );
     let terminal = fixture.start_held(&["/bin/sh", "-c", &script]);
     let mut view =
-        Terminal::spawn(service.command(&["session", "attach", "--terminal", &terminal]));
+        Terminal::spawn(service.command(&["session", "resume", "--terminal", &terminal]));
     view.wait_text("tick:3");
     let agent: libc::pid_t = std::fs::read_to_string(home.join("agent.pid"))
         .unwrap()
@@ -5258,7 +5258,7 @@ fn a_held_view_waits_for_a_holder_stopped_at_server_startup() {
         assert_eq!(unsafe { libc::kill(holder, signal) }, 0);
     };
     let mut view =
-        Terminal::spawn(service.command(&["session", "attach", "--terminal", &terminal]));
+        Terminal::spawn(service.command(&["session", "resume", "--terminal", &terminal]));
     view.wait_text("tick:3");
     let ticks = |screen: &[u8]| -> Vec<u32> {
         String::from_utf8_lossy(screen)

@@ -722,7 +722,7 @@ fn bare_connect_in_the_repository_opens_its_session_on_your_session_machine() {
     assert!(
         arguments
             .windows(2)
-            .any(|pair| pair == ["session", "attach"]),
+            .any(|pair| pair == ["session", "resume"]),
         "{arguments:?}"
     );
 }

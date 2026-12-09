@@ -12,8 +12,8 @@ struct SessionsStoreTests {
     @Test("Prepared SSH panes use the server’s local relay command")
     func sshPaneUsesPreparedCommand() throws {
         var record = try #require(records([session(id: "remote", state: "closed")]).first)
-        let ssh = ["--", "ssh", "peer", "lf session attach remote"]
-        record.openArgv = ["/bin/lf", "session", "attach"] + ssh
+        let ssh = ["--", "ssh", "peer", "lf session resume remote"]
+        record.openArgv = ["/bin/lf", "session", "resume"] + ssh
         let store = SessionsStore(repoPath: "/tmp/repo", query: RegistryQuery { _, _ in "" })
         store.reconcile([record])
         #expect(item(store, "remote")?.record.openArgv == record.openArgv)

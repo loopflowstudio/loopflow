@@ -8,7 +8,7 @@
 - **Workspace** is the branch and checkout on one Machine. Use `lf ws` to place, find, and deliver it.
 - **Flow** defines steps, including Skills, commands, and checkpoints. Use `lf flow ls` and `lf flow show <name>` to find and read definitions. A Skill is a reusable prompt. Read it with `lf help <name>` or run it with `lf skill run <name>`.
 - **Run** executes a frozen Flow. It can park at a checkpoint without ending the Work or its Session.
-- **Session** is a conversation. Attach with `lf session attach --work <ID>` to pick it up in another terminal.
+- **Session** is a conversation. Resume with `lf session resume --work <ID>` to pick it up in another terminal.
 
 ## Delegating Work (Use `lf`, Not Harness Subagents)
 

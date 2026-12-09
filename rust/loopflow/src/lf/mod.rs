@@ -2191,8 +2191,7 @@ pub enum SessionCommand {
     Retention {},
     /// Get back to a conversation: this scope's, a Task's, or an exact one
     #[command(
-        name = "attach",
-        alias = "resume",
+        name = "resume",
         after_help = "Opens the conversation in this terminal. With none for this scope, it starts one and says so. A conversation running in an lf terminal gains one more view here, and every view types. An ended or crashed one continues its provider thread from history. One running in a client lf can't share is taken over: that client ends, unsent text there is lost, and resume says so. If attachment fails, resume reports the failure, leaves that work intact and resends no input.\n\nOther harness:\n  lf resume -a codex                       continue on Codex, seeded with what the last thread knew\nMoves:\n  lf session restart --on claude -a codex     continue Claude Sessions on Codex\n  lf --machine <machine> session resume <session>  attach where this conversation lives\n  lf task move <task> --machine <machine>  move a Task with its Workflow and Session"
     )]
     Resume {
@@ -4640,7 +4639,7 @@ mod tests {
             assert!(Cli::try_parse_from(args).is_err());
         }
 
-        let open = Cli::try_parse_from(["lf", "session", "attach", "run_123", "--fork"])
+        let open = Cli::try_parse_from(["lf", "session", "resume", "run_123", "--fork"])
             .expect("parse forked open");
         assert!(!open.json);
         assert!(matches!(

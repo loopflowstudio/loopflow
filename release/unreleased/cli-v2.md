@@ -52,7 +52,7 @@ Update scripts and habits for the core noun grammar:
   Runs (`lf run resume`, `lf run standalone`, and `lf run continue` are removed;
   run standalone Flows with `lf flow run <flow>` or bare `lf <flow>`).
 - **`lf session`:** `lf resume [TARGET]` (`lf session resume`) replaces
-  `lf session attach` and never silently moves Work across Machines.
+  `lf session resume` and never silently moves Work across Machines.
   `lf restart [TARGET] [-a <AGENT>] [--on <HARNESS>]` (`lf session restart`)
   replaces `lf session new` and `lf session switch`. `lf session history` is
   retired: use `lf session ls --finished [--limit N] [--since D]`,

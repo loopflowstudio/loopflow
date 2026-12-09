@@ -1508,7 +1508,7 @@ fn run() -> anyhow::Result<()> {
     let mut raw_args: Vec<String> = std::env::args().collect();
     if raw_args.get(1..4).is_some_and(|args| {
         args[0] == "session"
-            && args[1] == "attach"
+            && args[1] == "resume"
             && (args[2] == "--terminal" || args[2] == "--" && raw_args.len() > 5)
     }) {
         let args = &raw_args[3..];
@@ -1519,7 +1519,7 @@ fn run() -> anyhow::Result<()> {
             return loopflow_execution::transport::relay_over(&args[1..], false);
         }
         let relay = loopflow_execution::transport::relay_args(args).ok_or_else(|| {
-            anyhow::anyhow!("lf session attach names `--terminal TERMINAL_ID`; got {args:?}")
+            anyhow::anyhow!("lf session resume names `--terminal TERMINAL_ID`; got {args:?}")
         })?;
         journal::continue_after_exec()?;
         loopflow_execution::transport::relay(

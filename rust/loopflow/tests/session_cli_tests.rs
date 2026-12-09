@@ -62,7 +62,7 @@ fn session_cli_uses_one_truthful_resolution_contract() {
     assert!(!help.contains("iterate"));
     assert!(!help.contains("complete"));
     assert!(!help.contains("ready"));
-    for verb in ["attach", "ls", "restart"] {
+    for verb in ["resume", "ls", "restart"] {
         assert!(
             help.lines()
                 .any(|line| line.trim_start().starts_with(&format!("{verb} "))),
@@ -106,16 +106,16 @@ fn session_cli_uses_one_truthful_resolution_contract() {
     // The explicit terminal marker still selects the legacy relay path.
     let output = run(
         home.path(),
-        &["session", "attach", "--terminal", "not-a-terminal-id"],
+        &["session", "resume", "--terminal", "not-a-terminal-id"],
     );
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr)
-        .contains("lf session attach names `--terminal TERMINAL_ID`"));
+        .contains("lf session resume names `--terminal TERMINAL_ID`"));
     let output = run(
         home.path(),
         &[
             "session",
-            "attach",
+            "resume",
             "missing-session",
             "--prepare",
             "--json",
@@ -197,7 +197,7 @@ fn development_session_handoff_keeps_its_binary_and_home() {
         command
     };
     let prepared = command(env!("CARGO_BIN_EXE_lf"))
-        .args(["session", "attach", &id, "--prepare", "--json"])
+        .args(["session", "resume", &id, "--prepare", "--json"])
         .output()
         .unwrap();
     assert!(
@@ -1879,7 +1879,7 @@ fn session_subscription_headless_filter_excludes_completed_conversations() {
 #[test]
 fn resume_shorthand_help_and_empty_worktree() {
     let home = tempfile::tempdir().unwrap();
-    for args in [&["resume", "--help"][..], &["session", "attach", "--help"]] {
+    for args in [&["resume", "--help"][..], &["session", "resume", "--help"]] {
         let output = run(home.path(), args);
         assert!(output.status.success(), "{output:?}");
         assert!(String::from_utf8_lossy(&output.stdout).contains("[ID]"));

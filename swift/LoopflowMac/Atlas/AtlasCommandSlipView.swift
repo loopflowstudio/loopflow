@@ -47,9 +47,7 @@ struct AtlasCommandSlipView: View {
                                 .font(Typography.metaMono)
                                 .foregroundStyle(palette.text)
                                 .padding(.horizontal, Spacing.xs)
-                                .overlay(alignment: .bottom) {
-                                    Rectangle().fill(palette.borderStrong).frame(height: Mark.keycapBase)
-                                }
+                                .keycapBase(palette.borderStrong)
                         }
                         .buttonStyle(.plain)
                     }

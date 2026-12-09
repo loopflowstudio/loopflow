@@ -66,10 +66,7 @@ struct ChatCheckpointCard: View {
             .contentShape(Rectangle())
             #else
             .buttonStyle(LoopflowButtonStyle())
-            .overlay(alignment: .bottom) {
-                Rectangle().fill(palette.borderStrong).frame(height: Mark.keycapBase)
-                    .allowsHitTesting(false)
-            }
+            .keycapBase(palette.borderStrong)
             #endif
             if shortcuts, let key {
                 button.keyboardShortcut(key, modifiers: [])

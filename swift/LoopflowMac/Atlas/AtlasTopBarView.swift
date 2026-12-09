@@ -38,7 +38,7 @@ struct AtlasTopBarView: View {
 
     private var telemetry: some View {
         let waiting = store.projection.attention.count
-        let moving = store.projection.movingCount
+        let moving = store.projection.movingOrder.count
         return HStack(spacing: Spacing.xs) {
             if waiting > 0 {
                 Button {

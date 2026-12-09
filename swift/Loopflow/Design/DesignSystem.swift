@@ -76,6 +76,13 @@ public extension UserDefaults {
 }
 
 public extension View {
+    /// A keycap's bottom edge.
+    func keycapBase(_ color: Color) -> some View {
+        overlay(alignment: .bottom) {
+            Rectangle().fill(color).frame(height: Mark.keycapBase).allowsHitTesting(false)
+        }
+    }
+
     func tabSelection(_ selected: Bool, palette: LoopflowPalette) -> some View {
         let shape = RoundedRectangle(cornerRadius: CornerRadius.control)
         return foregroundStyle(selected ? palette.text : palette.textSecondary)

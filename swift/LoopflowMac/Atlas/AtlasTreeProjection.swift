@@ -119,7 +119,6 @@ struct AtlasTreeProjection: Sendable {
     private(set) var attention: [WorkId: [Report<AtlasAttention>]] = [:]
     /// Live, unended Work that is running and asks nothing of the person, in tree order.
     private(set) var movingOrder: [WorkId] = []
-    var movingCount: Int { movingOrder.count }
     private(set) var providerLimits: [Report<ProviderLimit>] = []
     private(set) var unboundWorkspaces: [Report<Workspace>] = []
     private(set) var unboundSessions: [Report<SessionStatus>] = []

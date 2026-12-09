@@ -105,11 +105,11 @@ struct AtlasNavigationTests {
 
         let live = AtlasTreeProjection(works: works, machines: [laptop: machine])
         #expect(live.movingOrder == [work.workId])
-        #expect(live.movingCount == 1)
+        #expect(live.movingOrder.count == 1)
         #expect(live.attention[work.workId] == nil)
 
         machine.stateReach = .cached(at: nil)
-        #expect(AtlasTreeProjection(works: works, machines: [laptop: machine]).movingCount == 0)
+        #expect(AtlasTreeProjection(works: works, machines: [laptop: machine]).movingOrder.count == 0)
     }
 
     @Test func heldWorkKeepsOnlyMountedPromptAttention() async throws {

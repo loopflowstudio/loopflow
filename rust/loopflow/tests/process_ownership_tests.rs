@@ -146,7 +146,7 @@ async fn command_failures_exit_1_and_keep_retained_work() {
     for args in [
         vec!["session", "rename", "missing", "Name"],
         vec![
-            "--wave",
+            "--work",
             "fixture-wave-does-not-exist",
             "session",
             "resume",
@@ -274,7 +274,7 @@ async fn historical_sessions_are_not_live_availability() {
         )
         .unwrap();
     for id in ["waiting", "finished", "legacy_finished", "unobserved"] {
-        let output = command(home.path(), home.path(), &["session", "card", id, "--json"])
+        let output = command(home.path(), home.path(), &["session", "show", id, "--json"])
             .output()
             .unwrap();
         assert!(output.status.success(), "{output:?}");

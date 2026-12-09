@@ -252,17 +252,32 @@ pub struct SummaryConfig {
 }
 
 /// Interactive session launch configuration.
-#[derive(schemars::JsonSchema, Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
+#[derive(schemars::JsonSchema, Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
 pub struct SessionConfig {
     /// Machine-local terminal application used to present detached sessions.
     #[serde(default)]
     pub terminal: Option<String>,
+    pub idle_shutdown_seconds: u64,
+    pub max_resident: Option<usize>,
     // Remove in task_c118380f31f14d07ba28669499efa395 after LOO-823 ships:
     // released lf still reads this shared config key. It no longer has an effect.
     #[serde(default, rename = "end_detached_after", skip_serializing)]
     #[schemars(skip)]
     _end_detached_after: Option<String>,
+}
+
+const IDLE_SHUTDOWN_SECONDS: u64 = 1800;
+
+impl Default for SessionConfig {
+    fn default() -> Self {
+        Self {
+            terminal: None,
+            idle_shutdown_seconds: IDLE_SHUTDOWN_SECONDS,
+            max_resident: None,
+            _end_detached_after: None,
+        }
+    }
 }
 
 /// Parse `30`, `10s`, `5m`, `1h` or `2d`; a bare number is seconds.
@@ -1510,7 +1525,7 @@ mod tests {
         assert!(config.context.docs.is_empty());
         assert!(!config.context.diff_files);
         assert!(!config.context.diff);
-        assert_eq!(config.chrome, None);
+        assert_eq!(config.chrome, Some(true));
         assert!(!config.pr);
         assert_eq!(config.land, crate::config::catalog::LandMethod::Gh);
         assert!(config.context.exclude.is_empty());

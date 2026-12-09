@@ -251,9 +251,10 @@ public struct WorkDetail: Codable, Equatable, Sendable {
     public let settings: [Setting]
     public let comments: [Comment]
     public let spend: WorkSpend
+    public let execution: WorkExecution?
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case work, lineage, brief, memory, settings, comments, spend
+        case work, lineage, brief, memory, settings, comments, spend, execution
     }
 
     public init(from decoder: Decoder) throws {
@@ -265,6 +266,19 @@ public struct WorkDetail: Codable, Equatable, Sendable {
         settings = try fields.decode([Setting].self, forKey: .settings)
         comments = try fields.decode([Comment].self, forKey: .comments)
         spend = try fields.decode(WorkSpend.self, forKey: .spend)
+        execution = try fields.decode(WorkExecution?.self, forKey: .execution)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(work, forKey: .work)
+        try fields.encode(lineage, forKey: .lineage)
+        try fields.encode(brief, forKey: .brief)
+        try fields.encode(memory, forKey: .memory)
+        try fields.encode(settings, forKey: .settings)
+        try fields.encode(comments, forKey: .comments)
+        try fields.encode(spend, forKey: .spend)
+        try fields.encode(execution, forKey: .execution)
     }
 }
 

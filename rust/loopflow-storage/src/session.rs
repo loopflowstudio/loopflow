@@ -366,6 +366,7 @@ pub struct SessionSummary {
     /// When its current agent's end was recorded, and how; `None` while it
     /// runs, before the first, or when nobody recorded the end.
     pub agent_end: Option<AgentEnd>,
+    pub idle_stopped_at: Option<i64>,
     /// Starts by the server's recovery pass since it last finished a turn.
     pub starts_since_turn: u32,
     /// When the pass last started it.
@@ -378,11 +379,11 @@ pub struct SessionSummary {
     /// None for a conversation Loopflow never attached to.
     pub agent_process_id: Option<loopflow_model::id::AgentProcessId>,
     pub task_terminal: bool,
-    /// It is the primary conversation of an open Task checked out on this
-    /// Machine: one the server's recovery pass reads (and restarts in the
-    /// Session's own directory). A Task with no checkout here, a completed
-    /// conversation, or one moved to another Machine is not.
+    /// The Session's Task has a checkout on this Machine.
     pub task_checked_out_here: bool,
+    /// This is the local primary conversation of a watched, manual Task
+    /// that has not finished. Its checkout is tracked separately.
+    pub attended_task_conversation: bool,
     /// Its held terminal is open and its agent's pid is not recorded yet: a
     /// start under way, which has no liveness to read.
     pub launching: bool,

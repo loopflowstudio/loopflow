@@ -176,6 +176,8 @@ fn run_in(store: &SqliteStore, run_id: &RunId) -> anyhow::Result<Option<Run>> {
                 name,
                 state: step_state,
                 session_id: step.session_id,
+                exit_code: step.exit_code,
+                error: step.error,
                 stop,
             }
         })

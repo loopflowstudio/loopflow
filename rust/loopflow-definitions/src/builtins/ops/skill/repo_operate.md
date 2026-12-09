@@ -29,4 +29,4 @@ Lead with what needs a person's eye, then what's moving, stuck, owned by others,
 
 - **Sessions:** `lf session ls --available --json`; open via `lf resume <session-id> --prepare --json` (`open_argv`).
 - **Execution:** verify stuck work with `lf session ls --json` and `lf run ls --json`; inspect strays with `lf machine doctor` (never kill an unaccounted PID).
-- **Machines & logins:** choose the default Tasks Machine with `lf --work <area> config set machine.tasks <machine>` or `lf --repo <repo> config set machine.tasks <machine>` (never committed); operate remote Tasks with `lf --machine <machine-id>`; verify auth via `lf machine logins [<machine>] --json` before proposing `lf machine login <provider> [<machine>]` (never print credentials).
+- **Machines & logins:** choose the default Tasks Machine with `lf --work <area> config set machine.tasks <machine>` or `lf --cwd <repo> config set machine.tasks <machine>` (never committed); operate remote Tasks with `lf --machine <machine-id> <command>`; verify auth via `lf machine logins [<machine>] --json` before proposing `lf machine login <provider> [<machine>]` (never print credentials).

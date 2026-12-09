@@ -68,7 +68,7 @@ pub fn run(
     )
 }
 
-/// `lf --task ISSUE graph run`: carry the Task's Graph from the cursor its
+/// `lf --work ISSUE flow run`: carry the Task's Graph from the cursor its
 /// `lf task run`, this process's parent, recorded: where the run began, then
 /// the step after each one finished. The Graph writes where it left the Task:
 /// at its breakpoint or at `end`.
@@ -207,7 +207,7 @@ pub fn show(name: &str, repo: &Path, json: bool) -> Result<()> {
     Ok(())
 }
 
-/// `lf flow list [--json]` — Flow definitions with the topology each would capture.
+/// `lf flow ls [--json]` — Flow definitions with the topology each would capture.
 pub fn list(repo: &Path, json: bool) -> Result<()> {
     let catalog = loopflow_execution::graph::compiled::graph_catalog(repo)?;
     if json {
@@ -535,7 +535,7 @@ pub fn reply_checkpoint(
         else {
             unreachable!("checkpoint.reply answers with a CheckpointReplyResult")
         };
-        if args.json {
+        if cli.json {
             println!("{}", serde_json::to_string(&reply)?);
         } else {
             use loopflow_model::contract::CheckpointReplyResult::*;
@@ -772,10 +772,7 @@ pub(crate) fn lets_launcher_go(cli: &Cli) -> bool {
 /// The child a Task run starts: this launcher's options, the Task, then `tail`.
 pub(crate) fn task_run_args(cli: &Cli, issue: &str, tail: &[&str]) -> Vec<String> {
     let mut args = cli.step_args();
-    if let Some(wave) = &cli.wave {
-        args.extend(["--wave".to_owned(), wave.clone()]);
-    }
-    args.extend(["--task", issue].map(str::to_owned));
+    args.extend(["--work", issue].map(str::to_owned));
     args.extend(tail.iter().map(|arg| arg.to_string()));
     args
 }
@@ -1748,7 +1745,6 @@ impl SkillExecutor for &RunningGraph<'_> {
         let mut step_cli = self.launcher.process_options();
         // spawn carries verbosity for skills, operations, and correction turns.
         step_cli.verbose = false;
-        step_cli.output_schema = output.as_ref().map(GraphOutput::schema);
         step_cli.interactive = false;
         step_cli.batch = true;
         // The child receives this occurrence's captured source, not a later
@@ -1761,17 +1757,26 @@ impl SkillExecutor for &RunningGraph<'_> {
                 arguments: self.message.unwrap_or_default().to_string(),
             },
         )?;
-        step_cli.skill_input = Some(input.path().to_path_buf());
         let mut args = step_cli.step_args();
         // A Task run's step is the Task's own conversation, not a bare `lf`
         // in its checkout, so it names the Task.
         if let Some(task) = self.task.as_ref().filter(|_| self.task_run.is_some()) {
-            args.extend(["--task".to_owned(), task.to_string()]);
+            args.extend(["--work".to_owned(), task.to_string()]);
         }
-        args.extend(["skill".to_owned(), name.clone()]);
-        if !message.trim().is_empty() {
-            args.push(message);
-        }
+        args.extend(
+            loopflow_execution::engine::graph::run_argv(
+                loopflow_execution::definition::DefinitionKind::Skill,
+                name,
+                (!message.trim().is_empty()).then_some(message.as_str()),
+            )
+            .into_iter()
+            .map(str::to_owned),
+        );
+        let mut args = loopflow_execution::graph::step_command(
+            Some(input.path()),
+            output.as_ref().map(GraphOutput::schema).as_ref(),
+            args,
+        );
         // An invalid answer is corrected in the same conversation, twice at most.
         for turn in 1.. {
             let (exit, step) = self.spawn(name, StepKind::Agent(cursor), &args).await?;
@@ -1796,14 +1801,12 @@ impl SkillExecutor for &RunningGraph<'_> {
                 turn < 3,
                 "structured output validation exhausted after {turn} successful turns: {error}"
             );
-            args = vec![
+            args = loopflow_execution::graph::step_command(None, Some(&output.schema()), [
                 "--batch".to_owned(),
-                "--output-schema".to_owned(),
-                output.schema().to_string(),
                 "steer".to_owned(),
                 conversation,
                 format!("The previous final output was invalid: {error}. Return a corrected value using the declared schema; preserve the preceding work.{}", output.instructions()),
-            ];
+            ]);
         }
         unreachable!("the correction loop returns or fails")
     }
@@ -2192,7 +2195,7 @@ mod tests {
         let mode = |argv: &[&str]| {
             let cli = crate::lf::Cli::try_parse_from(argv).unwrap();
             let args = task_run_args(&cli, "INF-1", &["graph", "run"]);
-            assert!(args.ends_with(&["--task", "INF-1", "graph", "run"].map(String::from)));
+            assert!(args.ends_with(&["--work", "INF-1", "graph", "run"].map(String::from)));
             (
                 args.contains(&"--batch".to_owned()),
                 args.contains(&"--interactive".to_owned()),

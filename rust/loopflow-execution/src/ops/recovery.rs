@@ -106,10 +106,11 @@ pub fn launch_failure(
 /// outlook from its summary; both ask [`server_start`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DownConversation {
-    /// It is the primary conversation of an open Task checked out here.
+    /// It is eligible for this Machine's automatic recovery.
     pub here: bool,
     /// Its last agent's exit; `None` when nobody saw one.
     pub exit_code: Option<i32>,
+    pub idle_stopped: bool,
     pub starts_since_turn: u32,
     pub last_started_at: Option<i64>,
 }
@@ -126,11 +127,13 @@ pub enum ServerStart {
 /// Why the server leaves a conversation that is down to a person.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Left {
+    /// Idle shutdown parked this Session until its next wake.
+    Idle,
     /// The person quit it.
     Quit,
     /// It was started [`CONVERSATION_STARTS`] times without finishing a turn.
     OutOfStarts,
-    /// It is not the primary conversation of an open Task checked out here.
+    /// Automatic recovery does not apply here.
     Elsewhere,
     /// Another Machine claims its Task.
     NotClaimedHere,
@@ -146,7 +149,9 @@ pub fn server_start(
     claimed_here: impl FnOnce() -> bool,
     server_runs: impl FnOnce() -> bool,
 ) -> ServerStart {
-    let left = if loopflow_storage::session::quit_by_person(conversation.exit_code) {
+    let left = if conversation.idle_stopped {
+        Left::Idle
+    } else if loopflow_storage::session::quit_by_person(conversation.exit_code) {
         Left::Quit
     } else if conversation.starts_since_turn >= CONVERSATION_STARTS {
         Left::OutOfStarts
@@ -208,6 +213,7 @@ pub fn due_task_conversations(
         let facts = DownConversation {
             here: true,
             exit_code: conversation.exit_code,
+            idle_stopped: conversation.idle_stopped_at.is_some(),
             starts_since_turn: conversation.starts_since_turn,
             last_started_at: conversation.last_started_at,
         };

@@ -56,7 +56,7 @@ pub(super) fn print_subscription(
     Ok(())
 }
 
-pub fn run(command: &ServerCommand) -> anyhow::Result<()> {
+pub fn run(command: &ServerCommand, json: bool) -> anyhow::Result<()> {
     match command {
         ServerCommand::Receipt {
             request_id, task, ..
@@ -77,14 +77,14 @@ pub fn run(command: &ServerCommand) -> anyhow::Result<()> {
             );
             Ok(())
         }
-        ServerCommand::Diagnostics { json } => {
+        ServerCommand::Diagnostics {} => {
             let mut connection = loopflow_execution::machine::client::Connection::open()?;
             let answer = connection.request(crate::server::wire::Operation::Server(
                 crate::server::wire::ServerOperation::ServerDiagnostics,
             ))?;
             let diagnostics: crate::server::wire::ServerDiagnostics =
                 serde_json::from_value(answer.result)?;
-            if *json {
+            if json {
                 println!("{}", serde_json::to_string_pretty(&diagnostics)?);
             } else {
                 println!(
@@ -114,14 +114,14 @@ pub fn run(command: &ServerCommand) -> anyhow::Result<()> {
             }
             Ok(())
         }
-        ServerCommand::Describe { json: true } => {
+        ServerCommand::Describe {} if json => {
             println!(
                 "{}",
                 serde_json::to_string_pretty(&crate::server::schema::describe())?
             );
             Ok(())
         }
-        ServerCommand::Describe { json: false } => {
+        ServerCommand::Describe {} => {
             println!("{}", crate::server::schema::summary());
             Ok(())
         }

@@ -257,11 +257,36 @@ impl Hosted {
     pub fn cycle_readiness(&self) -> CycleReadiness {
         if self.draft.is_some() || self.pending_input.in_paste() {
             CycleReadiness::Draft
-        } else if self.exit.is_none() && self.settling.is_none() && self.pending_input.is_empty() {
+        } else if !self.retiring()
+            && self.exit.is_none()
+            && self.settling.is_none()
+            && self.pending_input.is_empty()
+        {
             CycleReadiness::Ready
         } else {
             CycleReadiness::Unavailable
         }
+    }
+
+    pub(super) fn ready_to_park(&self, idle_before: Option<i64>) -> bool {
+        !self.replaying()
+            && !self.viewers.iter().any(|viewer| {
+                viewer.live()
+                    || (!viewer.attached && viewer.heartbeat_at.elapsed() < super::registry::ARRIVAL)
+            })
+            && self.cycle_readiness() == CycleReadiness::Ready
+            && !self.program_status().records.iter().any(|record| {
+                record.state == loopflow_model::program_status::State::Working
+            })
+            // The store worker can lag the relay that just saw a viewer leave.
+            && !matches!(
+                (idle_before, self.observed_hold),
+                (Some(cutoff), Some(ViewerHold::Absent(at))) if at > cutoff
+            )
+    }
+
+    pub fn retiring(&self) -> bool {
+        self.close_reason == CloseReason::Retired
     }
 
     pub fn pass(&mut self, child: &mut Source, worker: &mpsc::Sender<StoreWork>) -> Result<Pass> {
@@ -662,7 +687,7 @@ impl Hosted {
             // terminal and release its execution locks. Only never-viewed starts need a replay window.
             if self.announced
                 && (at.elapsed() > Duration::from_secs(2)
-                    || (self.attached
+                    || ((self.attached || self.retiring())
                         && self.viewers.iter().all(|viewer| viewer.output.is_empty())))
             {
                 if !child.outcome_unknown() {
@@ -705,7 +730,7 @@ impl Hosted {
         Ok(Pass::Continue)
     }
 
-    fn leave_on_worker(&self, worker: &mpsc::Sender<StoreWork>) {
+    pub(super) fn leave_on_worker(&self, worker: &mpsc::Sender<StoreWork>) {
         let _ = worker.send(StoreWork::LeaveSnapshot {
             terminal: self.id.clone(),
             bytes: snapshot::encode(&self.output),

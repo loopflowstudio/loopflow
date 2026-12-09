@@ -14,7 +14,7 @@ cargo fmt
 ```
 
 - Run one Cargo command at a time per checkout; leave workspace-wide clippy and full suites to CI.
-- For focused tests that use the fixture CLI, set `LOOPFLOW_TEST_LF` to the absolute path of an already built `lf`. The fixture otherwise starts its own Cargo build.
+- Set `LOOPFLOW_TEST_LF` to a built `lf` absolute path for fixture CLI tests to avoid a nested Cargo build.
 - From an `lf`-launched shell, run `cargo test` with `LF_*` unset and `< /dev/null`:
   `env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test … < /dev/null`
 - Stop only processes you started, by PID; never `pkill` or `killall` by pattern.
@@ -55,7 +55,7 @@ cargo fmt
 **Harnesses & transport:**
 - `lf` is never a middleman that can break a conversation; recording at turn/tool boundaries is best-effort via `store::RecordingGap`.
 - Context too large for a prompt: give the agent the whole index (every file with size) and the command to read any piece; `lf` never cuts, ranks, or picks for an agent that can run commands.
-- Test every user-facing harness behavior across `HarnessKind::ALL`.
+- Keep single-harness options in harness config, not shared CLI flags; test cross-harness behavior across `HarnessKind::ALL`.
 - Settle permission/sandbox choices in order: agent not handcuffed → simplest → match other harnesses.
 
 ## Design & Testing

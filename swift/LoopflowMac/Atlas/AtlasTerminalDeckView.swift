@@ -9,7 +9,7 @@ private extension Address {
     var terminal: TerminalIdentity { .session(id, machineId: machine) }
 }
 
-/// A Page mount is transient. The window owns the Session surfaces and pane layouts.
+/// The window keeps pane layouts, but only visible TUI panes keep Session viewers.
 @MainActor @Observable
 final class AtlasTerminalDeckStore {
     let surfaces = GhosttySurfacePool()
@@ -61,6 +61,8 @@ final class AtlasTerminalDeckStore {
         case .chat:
             terminalModes.remove(address)
             if let model { surfaces.returnToChat(address.terminal, model: model) }
+            surfaces.release(address.terminal)
+            sessionAddresses.remove(address)
         }
     }
 
@@ -69,7 +71,6 @@ final class AtlasTerminalDeckStore {
     func workspace(for selection: AtlasSelection, title: String, sessions: [AtlasTreeProjection.SessionAddress]) -> SessionsWorkspace? {
         let panes = sessions.map { PaneState(id: $0.paneId, content: .session(id: $0.id)) }
         guard let first = panes.first else { return nil }
-        sessionAddresses.formUnion(sessions)
         let workspace = workspaces[selection] ?? SessionsWorkspace(key: .atlas(selection), title: title,
             location: nil, localMachineId: nil, surfaces: surfaces, layout: .leaf(first))
         workspaces[selection] = workspace
@@ -79,9 +80,12 @@ final class AtlasTerminalDeckStore {
 
     func attachment(for address: AtlasTreeProjection.SessionAddress, from store: AtlasStore) async throws -> AtlasTerminalAttachment? {
         guard mode(for: address) == .tui else { return nil }
+        await surfaces.retirement(of: address.terminal)?.value
+        try Task.checkCancellation()
         if let attachment = attachments[address] { return attachment }
         let attachment = try await store.attachment(for: address)
         try Task.checkCancellation()
+        guard mode(for: address) == .tui else { return nil }
         attachments[address] = attachment
         return attachment
     }
@@ -105,10 +109,14 @@ final class AtlasTerminalDeckStore {
     func retain(_ sessions: Set<AtlasTreeProjection.SessionAddress>) {
         for address in sessionAddresses.subtracting(sessions) {
             attachments.removeValue(forKey: address)
-            statusSurfaces.removeValue(forKey: address)
             surfaces.release(address.terminal)
+            terminalModes.remove(address)
         }
-        sessionAddresses.formIntersection(sessions)
+        sessionAddresses = sessions
+    }
+
+    func pruneStatuses(keeping sessions: Set<AtlasTreeProjection.SessionAddress>) {
+        statusSurfaces = statusSurfaces.filter { sessions.contains($0.key) }
         terminalModes.formIntersection(sessions)
     }
 }
@@ -126,9 +134,9 @@ struct AtlasSessionPresentation {
     private var ended: Bool { reading?.endedAt != nil || transcript?.model.session?.isEnded == true }
     private var interactive: Bool? { reading?.interactive ?? transcript?.model.session?.interactive }
     var canOpenTerminal: Bool {
-        // A recorded agent end can coexist with a live, resumable Session.
-        status.cachedAt == nil && AtlasTreeProjection.isAttachable(status.value)
-            && reading?.status.state != .closed && interactive == true
+        // A recorded agent end can coexist with a live, resumable Session, and
+        // a parked one wakes when its terminal opens.
+        status.cachedAt == nil && AtlasTreeProjection.isWakeable(status.value) && interactive == true
     }
     var showsTerminal: Bool { mode == .tui && canOpenTerminal }
     var isEndedHeadless: Bool { ended && interactive == false }
@@ -161,6 +169,12 @@ struct AtlasPage: View {
         }
         let sessions = panes.map(\.address)
         let multiplexer = workspace?.multiplexer
+        let visibleTerminals = Set(panes.compactMap { pane -> Address? in
+            guard layout != .page, pane.showsTerminal else { return nil }
+            guard let multiplexer else { return pane.address }
+            return multiplexer.layout.pane(for: pane.address.paneId).map(multiplexer.isVisible) == true
+                ? pane.address : nil
+        })
         let focused = sessions.first { $0.paneId == multiplexer?.focusedPaneId } ?? sessions.first
         let editable = panes.filter { pane in
             guard layout != .page, pane.ownsChatComposer else { return false }
@@ -182,7 +196,7 @@ struct AtlasPage: View {
             ? checkpointPane ?? preferredChat : nil
         let pendingPane = panes.first { $0.address == pendingTerminalFocus }
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(candidates.filter { errors[$0] != nil && store.projection.hasLiveSession($0) }, id: \.self) { address in
+            ForEach(candidates.filter { errors[$0] != nil && store.projection.hasWakeableSession($0) }, id: \.self) { address in
                 Text("Session \(address.id) unavailable · \(errors[address] ?? "")")
                     .font(Typography.meta)
                     .foregroundStyle(palette.textSecondary)
@@ -249,6 +263,9 @@ struct AtlasPage: View {
         .onChange(of: sessions, initial: true) { _, current in
             _ = deck.workspace(for: selection, title: store.projection.title(for: selection), sessions: current)
             restoreTerminalFocus(in: pendingPane)
+        }
+        .onChange(of: visibleTerminals, initial: true) { _, current in
+            if store.canvas.selection == selection { deck.retain(current) }
         }
         .onChange(of: pendingPane?.canOpenTerminal) {
             restoreTerminalFocus(in: pendingPane)

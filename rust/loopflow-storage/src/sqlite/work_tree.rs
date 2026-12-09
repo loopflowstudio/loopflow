@@ -52,6 +52,7 @@ pub struct WorkListQuery<'a> {
     pub after: Option<&'a str>,
     pub state: Option<&'a str>,
     pub limit: usize,
+    pub depth: Option<u32>,
 }
 
 /// When a closed Task closed, as RFC 3339 text: abandonment, else completion,
@@ -290,7 +291,8 @@ impl SqliteStore {
                     EXISTS(SELECT 1 FROM work_local p WHERE p.work_id=w.id AND p.paused_at IS NOT NULL) AS held
              FROM subtree b CROSS JOIN tasks w ON w.id=b.id
              LEFT JOIN tasks parent ON parent.id=w.parent_task_id
-             WHERE (b.depth>0 OR ?2) AND w.id<>w.repository_id AND w.planning_deleted_at IS NULL
+             WHERE (b.depth>0 OR ?2) AND (?11 IS NULL OR b.depth<=?11)
+             AND w.id<>w.repository_id AND w.planning_deleted_at IS NULL
              AND (NOT ?3 OR w.short_name IS NOT NULL)
              AND (NOT ?4 OR EXISTS(SELECT 1 FROM work_local p WHERE p.work_id=w.id AND p.open_at IS NOT NULL))
              AND (?6='' OR instr(lower(w.issue_title),?6) OR instr(lower(w.issue_identifier),?6)
@@ -314,6 +316,7 @@ impl SqliteStore {
                     query.closed.then_some(
                         i64::try_from(query.limit.saturating_add(1)).unwrap_or(i64::MAX)
                     ),
+                    query.depth,
                 ],
                 |row| {
                     Ok((

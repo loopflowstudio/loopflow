@@ -282,17 +282,24 @@ fn start_locked(
             |terminal, directory| {
                 let (session, config, thread, capture) = match input {
                     SessionInput::Fresh(session) => {
-                        let opening = steers.as_ref().map(|steers| {
-                            if rolls_over {
-                                format!(
-                                    "{}\n\n{}",
-                                    session::first_turn(session.request.as_deref()),
-                                    steers.text
-                                )
-                            } else {
-                                steers.text.clone()
+                        let opening = match &steers {
+                            Some(steers) if rolls_over => {
+                                Some(with_opening_steers(&session, &steers.text))
                             }
-                        });
+                            Some(steers) => Some(steers.text.clone()),
+                            None if rolls_over => {
+                                // Waiting direction belongs in the rolled-over
+                                // opening turn, regardless of what ended the last one.
+                                let queued = store.sqlite.take_steers_to_start(&session.id)?;
+                                (!queued.is_empty()).then(|| {
+                                    with_opening_steers(
+                                        &session,
+                                        &steer::render_complete(&queued, 0),
+                                    )
+                                })
+                            }
+                            None => None,
+                        };
                         let (config, capture) = crate::lf::commands::run::prepare_held_first_turn(
                             &store,
                             &session,
@@ -346,4 +353,11 @@ fn start_locked(
         switch::finish_pending_move(&store.sqlite, &start.session);
     }
     started
+}
+
+fn with_opening_steers(session: &loopflow_execution::session::LfSession, steers: &str) -> String {
+    format!(
+        "{}\n\n{steers}",
+        session::first_turn(session.request.as_deref())
+    )
 }

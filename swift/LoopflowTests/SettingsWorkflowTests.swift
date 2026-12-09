@@ -331,8 +331,7 @@ struct SettingsWorkflowTests {
             #expect(model.file?.slots["chrome"]?.declared == .absent)
 
             // An unset control shows the value in effect and where it comes from.
-            // A null default names what decides instead, from the catalogue.
-            _ = try pane(.project).inspect().find(viewWithId: "chrome").find(text: "Claude's own setting (Default)")
+                        _ = try pane(.project).inspect().find(viewWithId: "chrome").find(text: "On (Default)")
             #expect(try pane(.general).inspect().find(viewWithId: "repo_root").find(ScopedSettingRow.self).actualView().unsetText == "~/src (Default)")
             let agentsPane = try pane(.agents)
             #expect(try agentsPane.inspect().find(viewWithId: "default_agent").find(ScopedSettingRow.self).actualView().unsetText == "First in fallback order (Default)")

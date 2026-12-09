@@ -667,7 +667,9 @@ struct WorkNavigationTests {
         let store = entry.sessionStore(repoPath: "/src/loopflow", query: RegistryQuery { args, _ in
             // Gate the repository conversation's preparation; showing it then attaches at once.
             // Only the repository conversation is prepared: opening `other` reads nothing.
-            guard args.first == "--repo" else { throw RegistryQueryError("Unexpected read \(args)") }
+            guard args == ["session", "resume", "--repository", "--prepare", "--json"] else {
+                throw RegistryQueryError("Unexpected read \(args)")
+            }
             await gate.wait()
             return json
         })

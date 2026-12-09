@@ -86,9 +86,9 @@ lf audit
 lf -b run LOO-41 ship-api
 ```
 
-Your agent discovers commands and Skills with `lf list` and `lf help <name>`.
-It reads Flow definitions with `lf flow show <flow>` and the guides offline
-with `lf docs <topic>`.
+Your agent discovers commands and Skills with `lf skill ls`, `lf flow ls`, and
+`lf help <name>`. It reads Flow definitions with `lf flow show <flow>` and the
+embedded guides offline with `lf help --docs` and `lf help <topic>`.
 
 ## What it won't do
 

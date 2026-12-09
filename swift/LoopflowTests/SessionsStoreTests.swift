@@ -125,7 +125,7 @@ struct SessionsStoreTests {
     @Test("A Task workspace reopens its Session by id with the Task beside it, so it resumes managed")
     func taskWorkspaceReopenNamesTheTask() async throws {
         let store = SessionsStore(repoPath: "/tmp/repo", query: RegistryQuery { args, _ in
-            guard args == ["session", "resume", "main", "--task", "task_1", "--prepare", "--json"] else {
+            guard args == ["session", "resume", "main", "--work", "task_1", "--prepare", "--json"] else {
                 throw RegistryQueryError("unexpected argv: \(args)")
             }
             return session(id: "main", state: "closed")
@@ -540,7 +540,7 @@ struct WorkspaceSessionLifecycleTests {
         let reads = RevealReads()
         let response = AsyncStream<Void>.makeStream()
         let store = SessionsStore(repoPath: "/tmp/repo", query: RegistryQuery { args, _ in
-            #expect(args.prefix(3) == ["session", "resume", "--task"])
+            #expect(args.prefix(3) == ["session", "resume", "--work"])
             let id = args[3]
             await reads.record(id)
             for await _ in response.stream { break }
@@ -549,9 +549,9 @@ struct WorkspaceSessionLifecycleTests {
         store.reconcile(try records([session(id: "named", state: "closed")]))
         let registry = SessionsWorkspaceRegistry(localMachineId: fixtureMachineId)
         var workspaces: [SessionsWorkspace] = []
-        for id in ["named", "a", "b", "c"] {
+        for id in ["named", "b", "a", "c"] {
             let place = WorkspaceIdentity(machineId: fixtureMachineId, worktree: "/tmp/repo.\(id)")
-            let workspace = registry.open(WorkWorkspaceKey(repository: "repo", kind: .task, id: id), title: id, location: place)
+            let workspace = registry.open(WorkWorkspaceKey(repository: "repo", kind: .wave, id: id), title: id, location: place)
             if id == "named" { workspace.multiplexer.load(sessionId: id, location: place) }
             workspaces.append(workspace)
         }
@@ -559,15 +559,15 @@ struct WorkspaceSessionLifecycleTests {
         let deadline = ContinuousClock.now + .seconds(3)
         while await reads.ids.count < 2, ContinuousClock.now < deadline { await Task.yield() }
         // Slots go out in this order; arrival at the query crosses actors and may swap.
-        #expect(registry.warmWork.map(\.id) == ["c", "b", "a", "named"])
+        #expect(registry.warmWork.map(\.id) == ["c", "named", "b", "a"])
         #expect(await reads.ids.sorted() == ["b", "c"])
         #expect(registry.preparationCount == 2)
-        workspaces[1].closePane(try #require(workspaces[1].multiplexer.sessionPane?.id))
+        workspaces[2].closePane(try #require(workspaces[2].multiplexer.sessionPane?.id))
         workspaces[3].closePane(try #require(workspaces[3].multiplexer.sessionPane?.id))
         response.continuation.finish()
         while registry.preparationCount > 0, ContinuousClock.now < deadline { await Task.yield() }
-        #expect(item(store, "b")?.state == .prepared)
-        #expect(item(store, "c")?.surface == nil)
+        #expect(item(store, "b")?.state == .pending)
+        #expect(item(store, "c") == nil)
         #expect(item(store, "a")?.surface == nil)
         #expect(item(store, "named")?.state == .pending)
         #expect(await reads.ids.sorted() == ["b", "c"])

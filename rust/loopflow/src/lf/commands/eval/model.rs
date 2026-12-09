@@ -713,19 +713,6 @@ pub fn merge_configs(layers: &[Option<&Config>], name: Option<&str>) -> Result<C
     })
 }
 
-pub fn parse_cli_setting(raw: &str) -> Result<(String, YamlValue)> {
-    let Some((key, val)) = raw.split_once('=') else {
-        bail!("invalid --setting {raw:?} (expected KEY=YAML)");
-    };
-    let key = key.trim();
-    if key.is_empty() {
-        bail!("empty key in --setting {raw:?}");
-    }
-    let parsed: YamlValue =
-        serde_yaml_ng::from_str(val).unwrap_or_else(|_| YamlValue::String(val.to_string()));
-    Ok((key.to_string(), parsed))
-}
-
 fn is_ignored_dot_lf(rel: &str) -> bool {
     IGNORED_DOT_LF_PREFIXES
         .iter()
@@ -944,13 +931,6 @@ pub fn load_memory_bodies(config: &Config) -> Result<Vec<String>> {
         }
     }
     Ok(bodies)
-}
-
-pub fn encode_setting_value(value: &YamlValue) -> Result<String> {
-    match value {
-        YamlValue::String(s) => Ok(s.clone()),
-        other => Ok(serde_yaml_ng::to_string(other)?.trim().to_string()),
-    }
 }
 
 pub fn lf_home_dir() -> PathBuf {

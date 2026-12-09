@@ -11,8 +11,8 @@ A crash, a reboot or a closed terminal loses less than it looks like.
 |---|---|---|
 | Conversations (interactive & headless) | `~/.lf/loopflow.db`, `~/.lf/history.db`, and native provider transcripts | `lf resume --work <ID>` or `lf resume <SESSION>` |
 | Task worktree, branch, PR, and thread | Under `~/.lf/workspaces/` (or `workspaces_dir`, and existing paths) and on GitHub/tracker | `lf run <ID>` |
-| Task work sessions and runs | The server restarts conversations after crashes. Interrupted or paused runs stay stopped. | `lf work show <ID>` |
-| Stopped Runs | Recorded as history with per-step outcomes | `lf run ls <ID>` · `lf run status <RUN_ID>` |
+| Task work sessions and runs | The server restarts conversations of watched manual Tasks after crashes. Interrupted or paused runs stay stopped. | `lf work show <ID>` |
+| Stopped Runs | Recorded as history with per-step outcomes, exit codes, and errors | `lf run ls <ID>` · `lf run show <RUN_ID>` |
 | Uncommitted files | In the worktree (`lf ws prune` saves unpushed work to `refs/lf/pruned/…` first) | `lf ws ls` |
 | Working notes (`.lf/scratch/`) | In the worktree and, with backup enabled, in `refs/lf/scratch/<branch>` on `origin` after an `lf` branch push | `lf ws place --work <ID>` or `lf ws place <name>` |
 
@@ -22,7 +22,7 @@ A crash, a reboot or a closed terminal loses less than it looks like.
 lf doctor                                    # installation, store, lock contention, PTYs, stray processes
 lf server diagnostics --json                 # server threads, SQLite opens, spawns, and held facts
 lf work show <ID>                            # saved plan and local execution
-lf run status <RUN_ID>                       # per-step outcomes
+lf run show <RUN_ID>                         # per-step outcomes, session_id, exit_code, and error (`status` also works)
 lf session history show <SESSION_ID> --final # agent's final output
 lf session ls                                # live conversations
 lf machine state --json                      # primary Runs and Workspaces across registered Machines
@@ -75,7 +75,7 @@ Machine. The Work brief and comments are still available when nothing is live.
 ```bash
 lf work show WORK
 lf machine state --json
-lf run status RUN_ID --json
+lf run show RUN_ID --json
 ```
 
 Resolve the named fact: open the conversation, inspect the child, repair CI,
@@ -220,7 +220,7 @@ managed settings. lf asks Claude to skip prompts by default, and Claude refuses
 as root or under a managed `disableBypassPermissionsMode`.
 
 ```bash
-lf --setting yolo=false            # this conversation keeps Claude's prompts
+LF_SETTINGS='{yolo: false}' lf     # this conversation keeps Claude's prompts
 lf set --global yolo false         # every conversation you attend
 ```
 
@@ -258,7 +258,8 @@ lf run ls <ID>
 ## Context too large
 
 ```bash
-lf --context qa --docs src/small/            # preview input without launching
+lf --explain qa --docs src/small/            # preview resolved scope and settings without launching
+lf context                                   # memory and scratch budgets
 lf session usage --context --work <ID>       # breakdown by source against budgets
 ```
 

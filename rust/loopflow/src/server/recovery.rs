@@ -1,19 +1,22 @@
-//! The recovery pass settles this Machine's work and restarts Task
-//! conversations whose agents died. One watcher reads
+//! The recovery pass settles this Machine's work, parks idle Task
+//! conversations after close or auto-on, and restarts conversations whose
+//! agents died. One watcher reads
 //! the store when its planning, Session or process revisions move, and at
 //! least every minute for backoffs and deaths nothing recorded. Each due
 //! conversation is started the way `session.open` starts one, in a held
 //! terminal, one at a time. The store counts each start, so a server restart
 //! forgets nothing and one death never starts two providers.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use anyhow::Result;
 
 use loopflow_execution::transport::registry::Registry;
-use loopflow_model::id::LfSessionId;
-use loopflow_storage::sqlite::session_recovery::TaskConversation;
+use loopflow_model::durable::TaskId;
+use loopflow_model::id::{AgentProcessId, LfSessionId};
+use loopflow_storage::sqlite::session_recovery::{HeldTaskConversation, TaskConversation};
 use loopflow_storage::sqlite::{SqliteStore, StoreRevisions};
 
 /// How long the watcher goes without reading when nothing it reads moved:
@@ -51,6 +54,7 @@ fn watch(
     terminals: Option<Arc<Registry>>,
 ) {
     let mut recovery = Watcher::default();
+    let mut idle = super::idle_shutdown::Watcher::default();
     let mut wake = super::wake::Watcher::new(loopflow_execution::store::lf_home_dir());
     loop {
         if path.exists() {
@@ -60,6 +64,9 @@ fn watch(
                         recovery.read_with(&store, terminals);
                     }
                     wake.read(&store, terminals.as_deref());
+                    if let Some(terminals) = terminals.as_deref() {
+                        idle.read(&store, terminals);
+                    }
                 }
                 Err(error) => {
                     tracing::warn!(%error, "recovery/wake watcher has no store");
@@ -68,7 +75,8 @@ fn watch(
         }
         let mut wait = super::wake::UNSIGNALLED;
         if terminals.is_some() {
-            wait = wait.min(recovery.wait(SystemTime::now()));
+            let now = SystemTime::now();
+            wait = wait.min(recovery.wait(now)).min(idle.wait(now));
         }
         changes.wait(wait);
     }
@@ -85,6 +93,33 @@ struct Watcher {
     agents_checked_at: Option<SystemTime>,
     conversations_due: Option<SystemTime>,
     runs_due: Option<SystemTime>,
+    held: HashMap<TaskId, HeldConversation>,
+}
+
+/// A close or auto-on applies to the child that was running then, not the
+/// next generation opened explicitly in Chat or TUI.
+struct HeldConversation {
+    agent: AgentProcessId,
+    open: bool,
+    auto_on: bool,
+    retire: bool,
+}
+
+impl HeldConversation {
+    fn observe(held: &HeldTaskConversation, previous: Option<&Self>) -> Self {
+        let auto_on = held.auto_on_at.is_some();
+        let retire = (!held.open || auto_on)
+            && (previous.is_some_and(|old| {
+                old.agent == held.agent
+                    && (old.retire || (old.open && !held.open) || (!old.auto_on && auto_on))
+            }) || held.auto_on_at.is_some_and(|at| held.started_at < at));
+        Self {
+            agent: held.agent.clone(),
+            open: held.open,
+            auto_on,
+            retire,
+        }
+    }
 }
 
 impl Watcher {
@@ -128,6 +163,9 @@ impl Watcher {
         });
         if unchanged && self.wake().is_none_or(|at| now < at) {
             return;
+        }
+        if let Err(error) = self.retire_idle(store, terminals) {
+            tracing::warn!(%error, "idle Task conversations unread");
         }
         if self.settles(now) {
             self.settled = Some(now);
@@ -185,6 +223,51 @@ impl Watcher {
             }
         }
     }
+
+    fn retire_idle(&mut self, store: &SqliteStore, terminals: &Registry) -> Result<()> {
+        let held = store.held_task_conversations()?;
+        let mut previous = std::mem::take(&mut self.held);
+        for conversation in held {
+            let task = &conversation.task;
+            let observed = HeldConversation::observe(&conversation, previous.remove(task).as_ref());
+            if observed.retire && conversation.idle {
+                if let Err(error) = park_if_idle(store, terminals, &conversation) {
+                    tracing::warn!(session = %conversation.session, %error, "idle Task conversation not parked");
+                }
+            }
+            self.held.insert(conversation.task, observed);
+        }
+        Ok(())
+    }
+}
+
+/// Park a closed or auto-on Task's idle provider the way the idle timer does,
+/// so the Session wakes later from its saved conversation.
+fn park_if_idle(
+    store: &SqliteStore,
+    terminals: &Registry,
+    held: &HeldTaskConversation,
+) -> Result<()> {
+    use loopflow_execution::ops::session;
+    use loopflow_storage::sqlite::session_idle::ResidentSession;
+
+    let Some(_launch) = session::try_lock_session_process(&held.session)? else {
+        return Ok(());
+    };
+    if store.can_retire_held_task(held)? {
+        terminals.end_for_idle(
+            &ResidentSession {
+                session: held.session.clone(),
+                terminal: held.terminal.clone(),
+                agent: held.agent.clone(),
+                attached_pid: Some(held.child.0),
+                observed_at: None,
+                viewer_absent_at: 0,
+            },
+            None,
+        )?;
+    }
+    Ok(())
 }
 
 /// Whether `every` has passed since `last`, or it never ran.
@@ -264,15 +347,52 @@ mod tests {
 
     use std::time::{Duration, SystemTime};
 
-    use super::{recover_conversations, Watcher};
+    use super::{recover_conversations, HeldConversation, Watcher};
     use loopflow_execution::process::attachment;
     use loopflow_model::durable::TaskId;
-    use loopflow_model::id::{AgentProcessId, LfSessionId};
+    use loopflow_model::id::{AgentProcessId, LfSessionId, TerminalId};
+    use loopflow_storage::sqlite::session_recovery::HeldTaskConversation;
     use loopflow_storage::sqlite::SqliteStore;
     use loopflow_test_support::TestRepo;
     use rusqlite::params;
 
     const NOW: i64 = 1_800_000_000;
+
+    #[test]
+    fn retirement_marks_the_resident_agent_not_a_same_second_chat_start() {
+        let mut held = HeldTaskConversation {
+            session: LfSessionId::from("session_held"),
+            task: TaskId::new(),
+            terminal: TerminalId::new(),
+            agent: AgentProcessId::new(),
+            child: (42, NOW),
+            started_at: NOW,
+            open: true,
+            auto_on_at: None,
+            idle: false,
+        };
+        let manual = HeldConversation::observe(&held, None);
+        held.open = false;
+        let closed = HeldConversation::observe(&held, Some(&manual));
+        assert!(closed.retire);
+        held.idle = true;
+        assert!(HeldConversation::observe(&held, Some(&closed)).retire);
+        held.open = true;
+        assert!(!HeldConversation::observe(&held, Some(&closed)).retire);
+
+        held.auto_on_at = Some(NOW);
+        let automatic = HeldConversation::observe(&held, Some(&manual));
+        assert!(
+            automatic.retire,
+            "an observed transition can be same-second"
+        );
+        held.agent = AgentProcessId::new();
+        assert!(!HeldConversation::observe(&held, Some(&automatic)).retire);
+        assert!(!HeldConversation::observe(&held, Some(&manual)).retire);
+        assert!(!HeldConversation::observe(&held, None).retire);
+        held.started_at = NOW - 1;
+        assert!(HeldConversation::observe(&held, None).retire);
+    }
 
     /// A Task claimed here with a checkout and its conversation, whose agent
     /// is running as this test process.
@@ -308,6 +428,12 @@ mod tests {
             })
             .unwrap();
         loopflow_execution::store::ownership::claim_task(&store, &task).unwrap();
+        store
+            .set_work_open(
+                &loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
+                true,
+            )
+            .unwrap();
         let session = store
             .test_session(
                 "session_recovered",
@@ -492,6 +618,59 @@ mod tests {
             assert!(fixture.pass(NOW, false).is_empty(), "exit {code}");
             assert_eq!(fixture.attempts(), (0, None));
         }
+    }
+
+    #[test]
+    fn idle_shutdown_keeps_open_work_dormant_until_a_new_attachment() {
+        let fixture = fixture();
+        fixture.execute(
+            "INSERT INTO work_local(work_id,open_at) VALUES(?1,?2)
+             ON CONFLICT(work_id) DO UPDATE SET open_at=excluded.open_at",
+            params![fixture.task.as_str(), NOW - 600],
+        );
+        let terminal = loopflow_model::id::TerminalId::new();
+        fixture.store.create_terminal(&terminal, "test").unwrap();
+        fixture.execute(
+            "UPDATE agent_sessions SET held_terminal_id=?2 WHERE id=?1",
+            params![fixture.session, terminal],
+        );
+        let claim = fixture
+            .store
+            .session_attachment(&fixture.session)
+            .unwrap()
+            .unwrap();
+        fixture
+            .store
+            .begin_session_transfer(&fixture.session, Some(&claim))
+            .unwrap()
+            .finish_idle(&terminal)
+            .unwrap();
+
+        assert!(fixture.pass(NOW, false).is_empty());
+        assert_eq!(fixture.attempts(), (0, None));
+        assert!(!fixture.store.terminal_running(&terminal).unwrap());
+        let conn = fixture.store.conn.lock().unwrap();
+        let (open, dormant): (bool, bool) = conn.query_row(
+            "SELECT w.open_at IS NOT NULL,
+                s.completed_at IS NULL AND s.agent_ended_at=s.idle_stopped_at AND s.agent_exit_code IS NULL
+             FROM agent_sessions s JOIN work_local w ON w.work_id=s.task_id WHERE s.id=?1",
+            [&fixture.session], |row| Ok((row.get(0)?, row.get(1)?)),
+        ).unwrap();
+        assert!(open && dormant);
+        drop(conn);
+
+        let previous = fixture.store.session_attachment(&fixture.session).unwrap();
+        let next = attachment::claim_session_attachment(
+            &fixture.store,
+            &fixture.session,
+            previous.as_ref(),
+            &fixture.store.test_lf_process(),
+        )
+        .unwrap();
+        assert_ne!(next.agent_process_id, fixture.agent);
+        assert!(fixture.store.task_conversations_here().unwrap()[0]
+            .idle_stopped_at
+            .is_none());
     }
 
     #[test]

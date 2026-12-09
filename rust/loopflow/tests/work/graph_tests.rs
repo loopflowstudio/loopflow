@@ -719,7 +719,7 @@ fn checkout_task_identity_ignores_main_and_parent_upstreams() {
         let launch = run_lf(
             repo.path(),
             home.path(),
-            &["-i", "skill", "identity-proof"],
+            &["-i", "skill", "run", "identity-proof"],
             Some(&path),
         );
         assert!(
@@ -1049,7 +1049,7 @@ fn authored_graph_records_each_skill_as_one_session() {
                 home.path(),
                 &[
                     "session",
-                    "card",
+                    "show",
                     run["session_id"].as_str().unwrap(),
                     "--json",
                 ],
@@ -1305,7 +1305,7 @@ fn task_run_history_reads_only_that_tasks_runs_without_starting_it() {
         "Do unrelated proof-owned work.",
     );
     for args in [
-        &["--task", "INF-123", "history-work", "--batch"][..],
+        &["--work", "INF-123", "history-work", "--batch"][..],
         &["history-work", "--batch"][..],
     ] {
         let launched = run_lf(repo.path(), home.path(), args, Some(&path));
@@ -1411,7 +1411,7 @@ fn lf_launches_inside_a_task_checkout_bind_to_that_task() {
     // Both branches keep their definitions when an unbound command checkpoints.
     repo.stage_all();
     repo.commit("Keep the shared launch fixture skill across branches");
-    // An explicit `--task` launch runs in that Task's worktree, which has its
+    // An explicit `--work` launch runs in that Task's worktree, which has its
     // own uncommitted catalog.
     write_skill(&sibling_worktree, "binding-work", "Do proof-owned work.");
     let bin = TempDir::new().unwrap();
@@ -1457,7 +1457,7 @@ fn lf_launches_inside_a_task_checkout_bind_to_that_task() {
     let unbound = launch(&unrelated, &["-i", "binding-work"]);
     let card = json(&[
         "session",
-        "card",
+        "show",
         &session_id_for_capture(home.path(), &unbound),
         "--json",
     ]);
@@ -1468,7 +1468,7 @@ fn lf_launches_inside_a_task_checkout_bind_to_that_task() {
 
     // Explicit selection wins over the checkout.
     repo.checkout("task-binding");
-    let explicit = launch(repo.path(), &["--task", "INF-124", "-i", "binding-work"]);
+    let explicit = launch(repo.path(), &["--work", "INF-124", "-i", "binding-work"]);
     assert_eq!(session(&explicit)["work"], serde_json::json!(sibling.id));
     assert_eq!(task_runs("INF-124"), vec![explicit]);
     assert_eq!(task_runs("INF-123"), vec![bound.clone()]);
@@ -1568,17 +1568,18 @@ fn bound_graphs_keep_task_context_and_leave_other_graphs_and_shared_edits_alone(
     );
     // Distinct name tests bare graph dispatch without the collision above.
     write_graph(repo.path(), "two-steps", "- first\n- second\n");
-    for args in [
-        vec!["--task", "INF-123", "two-steps"],
-        vec!["--task", "INF-123", "contribution"],
-        vec!["--task", "INF-123", "graph", "contribution"],
-        vec!["--task", "INF-123", "graph", "contribution"],
-        vec!["--task", "INF-123", "graph", "contribution"],
-    ] {
+    let invocations: &[&[&str]] = &[
+        &["two-steps"],
+        &["contribution"],
+        &["flow", "run", "contribution"],
+        &["graph", "contribution"],
+    ];
+    for invocation in invocations {
         let _ = fs::remove_file(home.path().join("prompts"));
         let _ = fs::remove_file(home.path().join("cwds"));
         let _ = fs::remove_file(repo.path().join("scratch/step.md"));
-        let mut args = args;
+        let mut args = vec!["--work", "INF-123"];
+        args.extend_from_slice(invocation);
         args.extend(["--batch", "Keep the Task context."]);
         let output = run_lf(caller.path(), home.path(), &args, Some(&path));
         assert!(
@@ -1619,7 +1620,7 @@ fn bound_graphs_keep_task_context_and_leave_other_graphs_and_shared_edits_alone(
     }
     // Each launch was its own Graph of two steps; none continued another.
     let graphs = support::recorded_graphs(home.path());
-    assert_eq!(graphs.len(), 6);
+    assert_eq!(graphs.len(), invocations.len() + 1);
     for (outcome, steps) in &graphs[1..] {
         assert_eq!(outcome.as_deref(), Some("succeeded"));
         let labels: Vec<_> = steps.iter().map(|step| step["label"].clone()).collect();
@@ -1633,14 +1634,14 @@ fn bound_graphs_keep_task_context_and_leave_other_graphs_and_shared_edits_alone(
     );
     assert!(output.status.success());
     let runs: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(runs.len(), 10);
+    assert_eq!(runs.len(), invocations.len() * 2);
     for run in runs {
         assert_eq!(run["task_identifier"], task.task.identifier);
         assert_eq!(run["recorded_outcome"], "completed");
     }
-    for invocation in [vec!["skill", "contribution"], vec!["design"]] {
+    for invocation in [vec!["skill", "run", "contribution"], vec!["design"]] {
         let _ = fs::remove_file(home.path().join("prompts"));
-        let mut args = vec!["--task", "INF-123"];
+        let mut args = vec!["--work", "INF-123"];
         args.extend(invocation);
         args.extend(["--batch"]);
         let output = run_lf(caller.path(), home.path(), &args, Some(&path));
@@ -1667,7 +1668,7 @@ fn bound_graphs_keep_task_context_and_leave_other_graphs_and_shared_edits_alone(
     let output = run_lf(
         caller.path(),
         home.path(),
-        &["--task", "INF-123", "review-contribution", "--batch"],
+        &["--work", "INF-123", "review-contribution", "--batch"],
         Some(&path),
     );
     assert!(
@@ -1700,7 +1701,10 @@ fn bound_graphs_keep_task_context_and_leave_other_graphs_and_shared_edits_alone(
         .iter()
         .all(|session| session["kind"] != "graph"));
     // That launch is one more Graph process; the Task's earlier Graph is untouched.
-    assert_eq!(support::recorded_graphs(home.path()).len(), 7);
+    assert_eq!(
+        support::recorded_graphs(home.path()).len(),
+        graphs.len() + 1
+    );
     assert_eq!(earlier_graph(), stopped);
     assert_eq!(repo.head_sha(), original_head);
 }
@@ -2010,7 +2014,7 @@ fn task_graph_read_keeps_captured_topology_and_counts_both_returns() {
     let ran = run_lf(
         repo.path(),
         home.path(),
-        &["--task", "INF-123", "graph", "two-loops", "--batch"],
+        &["--work", "INF-123", "graph", "two-loops", "--batch"],
         Some(&path),
     );
     assert!(!ran.status.success(), "the last operation fails");
@@ -2082,7 +2086,7 @@ fn task_graph_read_keeps_captured_topology_and_counts_both_returns() {
     assert!(graph["run_control"]["unavailable"].is_null(), "{graph}");
     for removed in [
         vec!["task", "restart", "INF-123", "--graph", "two-loops"],
-        vec!["--task", "INF-123", "graph", "start", "two-loops"],
+        vec!["--work", "INF-123", "graph", "start", "two-loops"],
         vec!["graph", "resume", id],
     ] {
         let rejected = run_lf(repo.path(), home.path(), &removed, Some(&path));
@@ -2179,7 +2183,7 @@ fn three_nested_loops_each_return_to_their_own_first_step() {
     let ran = run_lf(
         repo.path(),
         home.path(),
-        &["--task", "INF-123", "graph", "nested", "--batch"],
+        &["--work", "INF-123", "graph", "nested", "--batch"],
         Some(&path),
     );
     assert!(
@@ -2224,6 +2228,12 @@ fn install_review_primary(home: &Path, checkout: &Path, task: &support::Register
     loopflow_execution::store::sessions::bind_session(store, &session, captured, &task.task.id)
         .unwrap();
     store.choose_task_primary(&task.task.id, &session).unwrap();
+    store
+        .set_work_open(
+            &loopflow_model::id::WorkId::parse(task.task.id.as_str()).unwrap(),
+            true,
+        )
+        .unwrap();
     store
         .conn
         .lock()
@@ -2784,45 +2794,6 @@ fn breakpoint_direct_graph_in_task_checkout_leaves_task_alone() {
 }
 
 #[test]
-fn wave_context_keeps_task_location_and_rejects_another_owner() {
-    use loopflow_execution::work::wave::Wave;
-    use loopflow_model::id::WaveId;
-    use loopflow_test_support::TestRepo;
-
-    let repo = TestRepo::new();
-    let checkout = repo.path().canonicalize().unwrap();
-    repo.create_branch("wave-context");
-    let home = TempDir::new().unwrap();
-    let task =
-        support::register_task_with_pr(home.path(), &checkout, "wave-context", &repo.head_sha());
-    let runtime = tokio::runtime::Runtime::new().unwrap();
-    let other = Wave::new(
-        WaveId::new(),
-        "other".into(),
-        checkout.display().to_string(),
-    );
-    runtime.block_on(task.store.create_wave(&other)).unwrap();
-    let output = run_lf(
-        repo.path(),
-        home.path(),
-        &["--wave", "other", "repo", "--json"],
-        None,
-    );
-    assert!(!output.status.success());
-    assert!(
-        String::from_utf8_lossy(&output.stderr).contains("does not own Task"),
-        "{output:?}"
-    );
-    assert!(output.stdout.is_empty());
-    let identity = lf_json(
-        repo.path(),
-        home.path(),
-        &["--wave", "task-pr-tests", "repo", "--json"],
-    );
-    assert_eq!(identity["id"], task.task.repository_id.as_str());
-}
-
-#[test]
 fn worktree_selector_uses_the_named_checkout_without_changing_the_caller() {
     use loopflow_test_support::TestRepo;
     let repo = TestRepo::new();
@@ -2837,7 +2808,7 @@ fn worktree_selector_uses_the_named_checkout_without_changing_the_caller() {
     let output = run_lf(
         repo.path(),
         home.path(),
-        &["--wt", "selected", "graph", "show", "selected-only"],
+        &["--ws", "selected", "flow", "show", "selected-only"],
         None,
     );
     assert!(
@@ -2849,14 +2820,14 @@ fn worktree_selector_uses_the_named_checkout_without_changing_the_caller() {
     let output = run_lf(
         repo.path(),
         home.path(),
-        &["graph", "show", "selected-only"],
+        &["flow", "show", "selected-only"],
         None,
     );
     assert!(!output.status.success(), "{output:?}");
     for args in [
-        vec!["--wt", "selected", "help", "skill", "checkout-proof"],
-        vec!["--wt", "selected", "skill", "checkout-proof", "--help"],
-        vec!["skill", "checkout-proof", "--wt=selected", "--help"],
+        vec!["--ws", "selected", "help", "skill", "checkout-proof"],
+        vec!["--ws", "selected", "skill", "show", "checkout-proof"],
+        vec!["help", "skill", "checkout-proof", "--ws=selected"],
     ] {
         let output = run_lf(repo.path(), home.path(), &args, None);
         assert!(output.status.success(), "{output:?}");

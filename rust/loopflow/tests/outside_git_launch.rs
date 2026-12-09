@@ -61,7 +61,7 @@ fn lf(root: &Path, args: &[&str]) -> Command {
 }
 
 #[test]
-fn outside_git_launch_delivers_previewed_input_without_admitting_a_session() {
+fn outside_git_launch_delivers_input_without_admitting_a_session() {
     let fixture = tempfile::tempdir().unwrap();
     let root = fixture.path().canonicalize().unwrap();
     for dir in ["bin", "home", "tmp", "scratch", "machine"] {
@@ -102,44 +102,20 @@ fn outside_git_launch_delivers_previewed_input_without_admitting_a_session() {
             ("-i", [":", "organize these notes"]),
             ("-b", ["debug", "investigate the fixture"]),
         ] {
-            let preview = invoke(&[mode, "--context", "--json", tail[0], tail[1]]);
             let actual = invoke(&[mode, tail[0], tail[1]]);
-            assert_eq!(actual["system"], preview["system_prompt"], "{name} {mode}");
-            assert!(!preview["system_prompt"]
-                .as_str()
-                .unwrap()
-                .contains(".lf/scratch"));
-            assert!(
-                actual["args"]
-                    .as_array()
-                    .unwrap()
-                    .contains(&preview["task_prompt"]),
-                "{name} {mode}: {actual}"
-            );
-            let task = preview["task_prompt"].as_str().unwrap();
-            assert!(task.contains(tail[1]));
+            let system = actual["system"].as_str().unwrap();
+            assert!(system.contains("git init"), "{name} {mode}: {system}");
+            assert!(!system.contains(".lf/scratch"), "{name} {mode}: {system}");
+            let args = actual["args"].as_array().unwrap();
+            let task = args
+                .iter()
+                .filter_map(Value::as_str)
+                .find(|arg| arg.contains(tail[1]))
+                .unwrap_or_else(|| panic!("{name} {mode}: {args:?}"));
             if tail[0] == "debug" {
-                assert!(task.contains("<lf:skill:debug>"));
+                assert!(task.contains("<lf:skill:debug>"), "{task}");
             }
         }
-    }
-    // This is the headless acceptance command, with no provider override.
-    let preview = success(
-        lf(&root, &["--context", "--json", ":", "hello"])
-            .output()
-            .unwrap(),
-    );
-    let preview: Value = serde_json::from_str(&preview).unwrap();
-    assert!(preview["system_prompt"]
-        .as_str()
-        .unwrap()
-        .contains("git init"));
-
-    let error = lf(&root, &["work", "list"]).output().unwrap();
-    assert!(!error.status.success());
-    let error = String::from_utf8_lossy(&error.stderr);
-    for hint in ["git init", "cd <repo>", "bare `lf`"] {
-        assert!(error.contains(hint), "{error}");
     }
 
     let output = lf(&root, &["-b", ":", "fail"])

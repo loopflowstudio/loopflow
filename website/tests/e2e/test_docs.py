@@ -65,7 +65,7 @@ def test_docs_security_page_states_resident_login_guarantees(page: Page, base_ur
     assert "Existing destination files are retained" in text
     assert "Only variables and home files named in personal" in text
     assert "SSH agent forwarding remains opt-in" in text
-    assert "--forward-agent" in text
+    assert "forward.agent" in text
 
 
 def test_docs_subscriptions_page_owns_native_auth_and_retry_policy(page: Page, base_url: str):

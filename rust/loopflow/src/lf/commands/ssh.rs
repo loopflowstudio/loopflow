@@ -6,45 +6,47 @@ use anyhow::anyhow;
 use clap::Parser;
 use loopflow_execution::durable::{TaskExecutionRoute, TaskExecutionSource};
 use loopflow_execution::machine::connection::resolve_target;
-use loopflow_execution::machine::ssh::{build_preamble, request, EXPECTED_MACHINE_ID_ENV};
+use loopflow_execution::machine::ssh::{
+    build_preamble, request, request_with_env, EXPECTED_MACHINE_ID_ENV, REMOTE_REPO_ENV,
+    REPO_ID_ENV,
+};
 use loopflow_execution::machine::ssh::{run_ssh, ssh_argv};
 use loopflow_execution::machine::task::resolve_task_source;
 use loopflow_execution::ops::session::SessionRecord;
-use loopflow_model::durable::{Machine, TaskId};
+use loopflow_model::durable::{Machine, RepositoryId, TaskId};
 use std::io::IsTerminal;
 
-/// Whether `lf --machine <target> <args>` runs on this Machine: the target is
-/// this Machine, or the command is `task move X --machine <target>` and this
-/// Machine began moving X there without it arriving. Run here, a leaving move
-/// carries on and a sent move delivers what was sent; forwarded, the target
-/// would see a move from a Machine the forwarded personal settings do not name.
-pub fn runs_here(target: &str, lf_args: &[String]) -> anyhow::Result<bool> {
+/// Resolve explicitly addressing this Machine without passing the command to SSH.
+pub fn local_target(target: &str) -> anyhow::Result<Option<loopflow_model::durable::MachineId>> {
     let Some(store) = loopflow_execution::store::read_existing_registry()? else {
-        return Ok(false);
+        return Ok(None);
     };
-    let store = &store.sqlite;
-    let target = loopflow_execution::ops::task_ownership::resolve_machine(store, target)?;
-    if target == loopflow_execution::store::machines::local_machine(store)?.id {
-        return Ok(true);
-    }
-    let Ok(cli) = parse_remote_command(lf_args) else {
-        return Ok(false);
-    };
-    let Some(crate::lf::Commands::Task {
-        cmd: crate::lf::TaskCommand::Move { issue, machine, .. },
-    }) = &cli.command
-    else {
-        return Ok(false);
-    };
-    if loopflow_execution::ops::task_ownership::resolve_machine(store, machine)? != target {
+    let local = loopflow_execution::store::machines::local_machine(&store.sqlite)?.id;
+    let target = loopflow_execution::ops::task_ownership::resolve_machine(&store.sqlite, target)?;
+    Ok((target == local).then_some(local))
+}
+
+/// Whether `forward.agent` names this saved Machine; entries and target match by durable ID,
+/// so a label, an ID, and a renamed label agree.
+pub fn forwards_agent(target: &str) -> anyhow::Result<bool> {
+    let config = loopflow_execution::config::load_config(None)?.unwrap_or_default();
+    if config.forward.agent.is_empty() {
         return Ok(false);
     }
-    let Some(task) = store.task_by_issue(issue)? else {
+    let Some(store) = loopflow_execution::store::read_existing_registry()? else {
+        return Ok(config.forward.agent.iter().any(|entry| entry == target));
+    };
+    let resolve = |name: &str| {
+        loopflow_execution::ops::task_ownership::resolve_machine(&store.sqlite, name).ok()
+    };
+    let Some(target) = resolve(target) else {
         return Ok(false);
     };
-    Ok(store
-        .task_move_in_flight(&task.id)?
-        .is_some_and(|moving| moving.to_machine_id == target))
+    Ok(config
+        .forward
+        .agent
+        .iter()
+        .any(|entry| resolve(entry).as_ref() == Some(&target)))
 }
 
 pub fn run(
@@ -53,6 +55,7 @@ pub fn run(
     cli: &Cli,
     lf_args: &[String],
     task_route: Option<TaskExecutionRoute>,
+    repository: Option<&RepositoryId>,
 ) -> anyhow::Result<()> {
     run_with_io(
         target,
@@ -60,22 +63,24 @@ pub fn run(
         cli,
         lf_args,
         task_route,
+        repository,
         &std::env::current_dir()?,
         None,
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn run_with_io(
     target: &str,
     forward_agent: bool,
     cli: &Cli,
     lf_args: &[String],
     task_route: Option<TaskExecutionRoute>,
+    repository: Option<&RepositoryId>,
     directory: &std::path::Path,
     mut io: Option<&mut loopflow_execution::command::CommandIo<'_>>,
 ) -> anyhow::Result<()> {
-    let preview = cli.context
-        || cli.explain
+    let preview = cli.explain
         || matches!(
             cli.command,
             Some(crate::lf::Commands::Task {
@@ -87,7 +92,7 @@ pub(super) fn run_with_io(
     let resident_operation = matches!(
         &cli.command,
         Some(crate::lf::Commands::Session {
-            cmd: crate::lf::SessionCommand::Card { .. }
+            cmd: crate::lf::SessionCommand::Show { .. }
                 | crate::lf::SessionCommand::List(_)
                 | crate::lf::SessionCommand::Resume { .. }
                 | crate::lf::SessionCommand::Move { .. }
@@ -137,10 +142,13 @@ pub(super) fn run_with_io(
     let work_route = match task_route {
         Some(route) => Some(route),
         // A path/name addresses the destination's filesystem, not the caller's.
-        None if cli.repo.is_some() || search.is_some() => None,
+        None if cli.remote_repo.is_some() || search.is_some() => None,
         None => super::work_route::resolve(cli)?,
     };
-    let mut source_task = cli.task.as_deref();
+    let mut source_task = work_route
+        .as_ref()
+        .map(|route| route.task_id.as_str())
+        .or(cli.task.as_deref());
     if let (
         Some(forwarded),
         Some(route),
@@ -155,7 +163,7 @@ pub(super) fn run_with_io(
             forwarded.carry_task_scratch(scratch);
         }
     }
-    let source = if preview || resident_operation {
+    let source = if preview || resident_operation || cli.remote_repo.is_some() {
         None
     } else {
         loopflow_execution::runtime::block_on(resolve_task_source(source_task))?
@@ -182,10 +190,10 @@ pub(super) fn run_with_io(
         .as_ref()
         .filter(|route| route.machine_id != target.id)
     {
-        // `resume --task X` continues the Task on M, so the Task moves there first.
+        // `resume --work X` continues the Task on M, so the Task moves there first.
         let Some(task) = super::work_route::resumed_task(cli).filter(|_| !preview) else {
             return Err(anyhow!(
-                "Task is owned on Machine {}, not {}; `lf task move <task> --machine <machine>` moves it",
+                "Work is owned on Machine {}, not {}; use `lf work move <work> --machine <machine>` to move it",
                 route.machine_id,
                 target.id
             ));
@@ -199,17 +207,17 @@ pub(super) fn run_with_io(
     }
     // A Machine names no checkout: the destination resolves the repository's
     // own checkout from its identity. A path/name stays the caller's selection.
-    let repository = match cli
-        .repository
-        .clone()
+    let repository = match repository
+        .or(cli.repository.as_ref())
+        .cloned()
         .or(work_route.as_ref().map(|route| route.repository_id.clone()))
     {
         Some(repository) => Some(repository),
-        None if cli.repo.is_some() => None,
+        None if cli.remote_repo.is_some() => None,
         None => loopflow_execution::machine::task::current_repository(directory)?,
     };
     // An explicit launch on the hub can need a Task this Machine just saved.
-    if launching && cli.machine.is_some() && source.is_some() {
+    if launching && !routed && source.is_some() {
         if let Some(repository) = &repository {
             if let Err(error) = sync_for_hub_launch(repository, &target) {
                 tracing::debug!(%error, "hub launch uses its retained plan");
@@ -217,7 +225,9 @@ pub(super) fn run_with_io(
         }
     }
     // The checkout's server shares one inventory across a peer picker's keystrokes.
-    if let (Some((mut read, true)), Some(repository), false) = (search, &repository, preview) {
+    if let (Some(mut read), Some(repository), true, false) =
+        (search, &repository, cli.json, preview)
+    {
         // Only a resolved selector can use the peer protocol. A CLI selector
         // for a Task we do not hold is resolved by the destination CLI.
         let exact = read.workspace_task_mut().is_some_and(|selector| {
@@ -247,36 +257,27 @@ pub(super) fn run_with_io(
     let mut environment =
         loopflow_execution::machine::wire::Selection::capture(directory, source.clone())?
             .environment(&loopflow_execution::machine::wire::Secrets::default())?;
-    environment.push((
-        loopflow_execution::machine::ssh::EXPECTED_MACHINE_ID_ENV.into(),
-        target.id.to_string(),
-    ));
+    environment.push((EXPECTED_MACHINE_ID_ENV.into(), target.id.to_string()));
     environment.push((
         loopflow_execution::machine::login::MACHINE_NAME_ENV.into(),
         target.name(),
     ));
+    if let Some(repository) = &repository {
+        environment.push((REPO_ID_ENV.into(), repository.to_string()));
+    } else if let Some(selection) = &cli.remote_repo {
+        environment.push((REMOTE_REPO_ENV.into(), selection.clone()));
+    }
     let mut extra_env: Vec<(&str, &str)> = environment
         .iter()
         .map(|(name, value)| (name.as_str(), value.as_str()))
         .collect();
     let mut cmd = vec!["lf".to_string()];
-    if !lf_args
-        .iter()
-        .take_while(|arg| arg.as_str() != "--")
-        .any(|arg| arg == "--repo-id" || arg.starts_with("--repo-id="))
-    {
-        if let Some(repository) = &repository {
-            cmd.extend(["--repo-id".into(), repository.to_string()]);
-        }
-    }
     cmd.extend(if preview {
         lf_args.to_vec()
     } else {
         loopflow_execution::machine::task::resident_args(
             lf_args,
-            cli.task.as_ref(),
-            cli.repo.is_some(),
-            routed,
+            cli.work.as_deref(),
             work_route
                 .as_ref()
                 .map(|route| &route.task_id)
@@ -289,7 +290,13 @@ pub(super) fn run_with_io(
             cmd: crate::lf::TaskCommand::Location { .. }
         })
     ) {
-        let bytes = loopflow_execution::runtime::block_on(request(&target, &cmd[1..], None))?;
+        let bytes = loopflow_execution::runtime::block_on(request_with_env(
+            &target,
+            &cmd[1..],
+            None,
+            &extra_env,
+            forward_agent,
+        ))?;
         output(&mut io, &String::from_utf8(bytes)?)?;
         return Ok(());
     }
@@ -309,16 +316,22 @@ pub(super) fn run_with_io(
     // Only a person at a terminal views the remote Session; scripts and pipes
     // keep the plain SSH command, whose stdin reaches the provider directly.
     let attended = !cli.batch && std::io::stdin().is_terminal();
-    if let Some(connection) = connection
-        .filter(|connection| connection.prepare || ((connection.json || cli.json) && attended))
+    if let Some(connection) =
+        connection.filter(|connection| connection.prepare || (cli.json && attended))
     {
         if !connection.prepare {
             cmd.push("--prepare".into());
         }
-        if !connection.json && !cli.json {
+        if !cli.json {
             cmd.push("--json".into());
         }
-        let bytes = loopflow_execution::runtime::block_on(request(&target, &cmd[1..], None))?;
+        let bytes = loopflow_execution::runtime::block_on(request_with_env(
+            &target,
+            &cmd[1..],
+            None,
+            &extra_env,
+            forward_agent,
+        ))?;
         let record = serde_json::from_slice(&bytes)?;
         if !connection.prepare {
             let record = viewed_remotely(record, &target, forward_agent)?;
@@ -344,7 +357,7 @@ pub(super) fn run_with_io(
             return Ok(());
         }
         let record = prepared_remotely(record, &target, None)?;
-        if connection.json || cli.json {
+        if cli.json {
             output(&mut io, &format!("{}\n", serde_json::to_string(&record)?))?;
         } else {
             output(
@@ -465,7 +478,7 @@ pub(crate) fn localize_remote_session(
     route: Option<&TaskExecutionRoute>,
 ) -> anyhow::Result<()> {
     static TASK_RESUME: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new(r"lf resume --task [^\s`]+").expect("the pattern is valid")
+        regex::Regex::new(r"lf resume --work [^\s`]+").expect("the pattern is valid")
     });
     let Some(id) = record
         .get("id")
@@ -475,7 +488,7 @@ pub(crate) fn localize_remote_session(
         return Ok(());
     };
     let [flag, selector] = match route {
-        Some(route) => ["--task".to_owned(), route.task_id.to_string()],
+        Some(route) => ["--work".to_owned(), route.task_id.to_string()],
         None => ["--machine".to_owned(), machine.id.to_string()],
     };
     let session = format!("lf open {flag} {selector} --session {id}");
@@ -549,7 +562,7 @@ fn sync_for_hub_launch(
 fn checkout_search(
     cmd: &crate::lf::TaskCommand,
     route: Option<&TaskExecutionRoute>,
-) -> Option<(super::read::Read, bool)> {
+) -> Option<super::read::Read> {
     use super::read::Read;
     use crate::lf::TaskCommand;
 
@@ -560,41 +573,25 @@ fn checkout_search(
             issue,
             query,
             limit,
-            json,
-        } => Some((
-            Read::TaskFind {
-                issue: owner_issue(issue),
-                query: query.clone(),
-                limit: *limit,
-            },
-            *json,
-        )),
-        TaskCommand::Symbols {
-            issue,
-            name,
-            path,
-            json,
-        } => Some((
-            Read::TaskSymbols {
-                issue: owner_issue(issue),
-                name: name.clone(),
-                path: path.clone(),
-            },
-            *json,
-        )),
+        } => Some(Read::TaskFind {
+            issue: owner_issue(issue),
+            query: query.clone(),
+            limit: *limit,
+        }),
+        TaskCommand::Symbols { issue, name, path } => Some(Read::TaskSymbols {
+            issue: owner_issue(issue),
+            name: name.clone(),
+            path: path.clone(),
+        }),
         TaskCommand::Grep {
             issue,
             query,
             whole_word,
-            json,
-        } => Some((
-            Read::TaskGrep {
-                issue: owner_issue(issue),
-                query: query.clone(),
-                whole_word: *whole_word,
-            },
-            *json,
-        )),
+        } => Some(Read::TaskGrep {
+            issue: owner_issue(issue),
+            query: query.clone(),
+            whole_word: *whole_word,
+        }),
         _ => None,
     }
 }
@@ -642,7 +639,7 @@ mod dispatch_tests;
 
 #[cfg(test)]
 mod tests {
-    use super::{localize_remote_session, localize_remote_sessions, parse_remote_command};
+    use super::{localize_remote_session, localize_remote_sessions};
     use loopflow_execution::durable::{TaskExecutionRoute, TaskExecutionSource};
     use loopflow_execution::machine::task::resident_args;
     use loopflow_model::durable::{Machine, MachineId, RepositoryId, TaskId};
@@ -679,8 +676,8 @@ mod tests {
                 "label": "Open here",
                 "help": "View the running conversation here: lf resume session_1",
             },
-            "outlook": { "kind": "waiting", "at": null, "reason": null, "command": "lf resume --task LOO-7" },
-            "status_line": "died 12:01 (exit 137); `lf resume --task LOO-7` opens it",
+            "outlook": { "kind": "waiting", "at": null, "reason": null, "command": "lf resume --work LOO-7" },
+            "status_line": "died 12:01 (exit 137); `lf resume --work LOO-7` opens it",
         })
     }
 
@@ -694,21 +691,21 @@ mod tests {
         assert_eq!(
             record["action"]["help"],
             format!(
-                "View the running conversation here: lf open --task {task} --session session_1"
+                "View the running conversation here: lf open --work {task} --session session_1"
             )
         );
         assert_eq!(
             record["outlook"]["command"],
-            format!("lf open --task {task}")
+            format!("lf open --work {task}")
         );
         assert_eq!(
             record["status_line"],
-            format!("died 12:01 (exit 137); `lf open --task {task}` opens it")
+            format!("died 12:01 (exit 137); `lf open --work {task}` opens it")
         );
         let argv = record["open_argv"].as_array().unwrap();
         assert_eq!(
             argv[1..],
-            ["open", "--task", task, "--session", "session_1", "--here"]
+            ["open", "--work", task, "--session", "session_1", "--here"]
         );
         assert_eq!(record["task_ids"], json!([task]));
         assert_eq!(record["work"], json!({ "kind": "task", "id": task }));
@@ -757,45 +754,32 @@ mod tests {
         localize_remote_sessions(&mut page, &machine, &route).unwrap();
         assert_eq!(
             page["entries"][0]["outlook"]["command"],
-            format!("lf open --task {}", route.task_id)
+            format!("lf open --work {}", route.task_id)
         );
         assert_eq!(
             page["entries"][1],
-            json!({ "id": "session_2", "status_line": format!("closed; `lf open --task {} --session session_2` opens it", route.task_id) })
+            json!({ "id": "session_2", "status_line": format!("closed; `lf open --work {} --session session_2` opens it", route.task_id) })
         );
     }
 
     #[test]
-    fn repository_paths_stay_on_explicit_machine_but_not_automatic_work_routes() {
-        for selection in [vec!["--repo", "~/src/remote"], vec!["--repo=~/src/remote"]] {
-            let mut args = selection;
-            args.extend([
-                "--task", "LOO-427", "skill", "debug", "--", "--repo", "literal",
-            ]);
-            let args = args.into_iter().map(str::to_owned).collect::<Vec<_>>();
-            let cli = parse_remote_command(&args).unwrap();
-            let task = TaskId::new();
-            assert_eq!(
-                resident_args(&args, cli.task.as_ref(), cli.repo.is_some(), false, None),
-                args
-            );
-            assert_eq!(
-                resident_args(
-                    &args,
-                    cli.task.as_ref(),
-                    cli.repo.is_some(),
-                    true,
-                    Some(&task)
-                ),
-                [
-                    format!("--task={task}").as_str(),
-                    "skill",
-                    "debug",
-                    "--",
-                    "--repo",
-                    "literal"
-                ]
-            );
-        }
+    fn resident_work_rewrites_only_the_selector_before_literal_arguments() {
+        let args = [
+            "--work", "LOO-427", "skill", "debug", "--", "--work", "literal",
+        ]
+        .map(str::to_owned);
+        let task = TaskId::new();
+        assert_eq!(resident_args(&args, Some("LOO-427"), None), args);
+        assert_eq!(
+            resident_args(&args, Some("LOO-427"), Some(&task)),
+            [
+                format!("--work={task}").as_str(),
+                "skill",
+                "debug",
+                "--",
+                "--work",
+                "literal"
+            ]
+        );
     }
 }

@@ -212,6 +212,26 @@ fn session_metadata_wire_preserves_unknown_observation_and_occurrence() {
 }
 
 /// An interactive Session's summary with recorded history and unknown process evidence.
+#[test]
+fn only_a_wanted_parked_conversation_is_dormant() {
+    let mut summary = summary_fixture();
+    summary.idle_stopped_at = Some(1);
+    summary.primary_scope = Some("wave".into());
+    assert!(super::is_dormant(&summary));
+    summary.primary_scope = Some("task".into());
+    assert!(!super::is_dormant(&summary), "closed or auto Task");
+    summary.attended_task_conversation = true;
+    assert!(super::is_dormant(&summary));
+    summary.idle_stopped_at = None;
+    assert!(!super::is_dormant(&summary), "ended, not parked");
+    summary.idle_stopped_at = Some(1);
+    summary.completed_at = Some(2);
+    assert!(!super::is_dormant(&summary), "completed after parking");
+    summary.completed_at = None;
+    summary.interactive = false;
+    assert!(!super::is_dormant(&summary), "not interactive");
+}
+
 fn summary_fixture() -> crate::session::SessionSummary {
     let task = TaskId::new();
     let wave = loopflow_model::id::WaveId::new();
@@ -224,6 +244,7 @@ fn summary_fixture() -> crate::session::SessionSummary {
         primary_scope: None,
         agent_process_evidence: crate::store::ProcessIdentityEvidence::Unknown,
         agent_end: None,
+        idle_stopped_at: None,
         starts_since_turn: 0,
         last_started_at: None,
         start_failure: None,
@@ -233,6 +254,7 @@ fn summary_fixture() -> crate::session::SessionSummary {
         held: false,
         task_terminal: false,
         task_checked_out_here: false,
+        attended_task_conversation: false,
         launching: false,
         captured: Some(1),
         id: "metadata".into(),
@@ -291,6 +313,49 @@ fn line(row: &super::SessionRecord) -> &str {
     row.status_line.as_deref().unwrap()
 }
 
+#[test]
+fn a_dormant_task_conversation_reports_failed_wakes_without_promising_recovery() {
+    let mut summary = summary_fixture();
+    summary.primary_scope = Some("task".into());
+    summary.task_checked_out_here = true;
+    summary.agent_process_id = Some(loopflow_model::id::AgentProcessId::new());
+    summary.agent_process_evidence = crate::store::ProcessIdentityEvidence::Dead;
+    summary.agent_end = Some(crate::session::AgentEnd {
+        at: 1_000,
+        exit_code: None,
+    });
+    summary.idle_stopped_at = Some(1_000);
+    let command = "lf resume --work INF-123";
+
+    let row = surfaced(&summary);
+    assert_eq!(row.outlook, None);
+    assert_eq!(line(&row), format!("closed; `{command}` opens it"));
+
+    for (prefix, reason) in [
+        ("", "no PTY left"),
+        (
+            crate::ops::recovery::WAITING_FOR_HARNESS,
+            "Codex is not signed in",
+        ),
+    ] {
+        summary.start_failure = Some(format!("{prefix}{reason}"));
+        let row = surfaced(&summary);
+        assert_eq!(
+            line(&row),
+            format!("could not start: {reason}; `{command}` opens it")
+        );
+        assert_eq!(
+            row.outlook,
+            Some(super::SessionOutlook {
+                kind: super::SessionOutlookKind::CouldNotStart,
+                reason: Some(reason.into()),
+                command: Some(command.into()),
+                at: None,
+            })
+        );
+    }
+}
+
 /// A Task conversation that is down says once whether it comes back, when,
 /// and which command opens it otherwise.
 #[test]
@@ -306,6 +371,7 @@ fn a_task_conversation_says_how_it_ended_and_what_happens_next() {
     let mut summary = summary_fixture();
     summary.primary_scope = Some("task".into());
     summary.task_checked_out_here = true;
+    summary.attended_task_conversation = true;
     summary.agent_process_evidence = crate::store::ProcessIdentityEvidence::Dead;
     summary.agent_end = died(1_000);
 
@@ -374,14 +440,14 @@ fn a_task_conversation_says_how_it_ended_and_what_happens_next() {
     assert!(
         line(&no_server).ends_with(
             " (exit 137) · no server runs here to start it; last start failed: no PTY left: \
-             511 in use (kern.tty.ptmx_max); `lf resume --task INF-123` opens it"
+             511 in use (kern.tty.ptmx_max); `lf resume --work INF-123` opens it"
         ),
         "{}",
         line(&no_server)
     );
     let left = no_server.outlook.unwrap();
     assert_eq!((left.kind, left.at), (WaitingForYou, None));
-    assert_eq!(left.command.as_deref(), Some("lf resume --task INF-123"));
+    assert_eq!(left.command.as_deref(), Some("lf resume --work INF-123"));
     summary.start_failure = None;
     let unclaimed = super::summary_surface(
         &summary,
@@ -398,11 +464,16 @@ fn a_task_conversation_says_how_it_ended_and_what_happens_next() {
         (WaitingForYou, Some("its Task is not checked out here"))
     );
     summary.task_checked_out_here = true;
+    summary.attended_task_conversation = false;
+    let local = outlook(&summary).unwrap();
+    assert_eq!((local.kind, local.reason), (WaitingForYou, None));
+    assert_eq!(local.command.as_deref(), Some("lf resume --work INF-123"));
+    summary.attended_task_conversation = true;
 
     summary.starts_since_turn = loopflow_storage::sqlite::session_recovery::CONVERSATION_STARTS;
     let row = surfaced(&summary);
     assert!(
-        line(&row).ends_with(" (exit 137) · started 5 times; `lf resume --task INF-123` opens it"),
+        line(&row).ends_with(" (exit 137) · started 5 times; `lf resume --work INF-123` opens it"),
         "{}",
         line(&row)
     );
@@ -412,7 +483,7 @@ fn a_task_conversation_says_how_it_ended_and_what_happens_next() {
         (gave_up.kind, gave_up.at, gave_up.reason.as_deref()),
         (WaitingForYou, None, Some("started 5 times"))
     );
-    assert_eq!(gave_up.command.as_deref(), Some("lf resume --task INF-123"));
+    assert_eq!(gave_up.command.as_deref(), Some("lf resume --work INF-123"));
 
     summary.agent_end = Some(crate::session::AgentEnd {
         at: 3_000,
@@ -421,14 +492,14 @@ fn a_task_conversation_says_how_it_ended_and_what_happens_next() {
     let row = surfaced(&summary);
     assert!(
         line(&row).starts_with("quit ")
-            && line(&row).ends_with("; `lf resume --task INF-123` opens it"),
+            && line(&row).ends_with("; `lf resume --work INF-123` opens it"),
         "{}",
         line(&row)
     );
     assert_eq!(row.start, None, "a quit conversation stays quit");
     let quit = row.outlook.unwrap();
     assert_eq!((quit.kind, quit.at), (Quit, None));
-    assert_eq!(quit.command.as_deref(), Some("lf resume --task INF-123"));
+    assert_eq!(quit.command.as_deref(), Some("lf resume --work INF-123"));
 
     // Running again: the starts stay visible until a turn ends.
     summary.agent_end = None;
@@ -467,7 +538,7 @@ fn a_task_conversation_says_how_it_ended_and_what_happens_next() {
     for row in [prepared, unstarted] {
         assert_eq!(
             line(&row),
-            "not started; `lf resume --task INF-123` opens it"
+            "not started; `lf resume --work INF-123` opens it"
         );
         assert!(row.outlook.is_none());
     }
@@ -485,7 +556,7 @@ fn a_task_conversation_says_how_it_ended_and_what_happens_next() {
     summary.last_started_at = Some(5_000);
     summary.start_failure = Some("claude is not installed on this Machine's PATH".into());
     let row = row_at(&summary, 5_001);
-    assert_eq!(line(&row), "could not start: claude is not installed on this Machine's PATH; `lf resume --task INF-123` opens it");
+    assert_eq!(line(&row), "could not start: claude is not installed on this Machine's PATH; `lf resume --work INF-123` opens it");
     assert_eq!(row.ended, None);
     let failed = row.outlook.unwrap();
     assert_eq!(
@@ -499,12 +570,13 @@ fn a_task_conversation_says_how_it_ended_and_what_happens_next() {
             CouldNotStart,
             Some("claude is not installed on this Machine's PATH"),
             None,
-            Some("lf resume --task INF-123")
+            Some("lf resume --work INF-123")
         )
     );
     summary.start_failure = None;
 
     summary.primary_scope = None;
+    summary.attended_task_conversation = false;
     summary.agent_process_evidence = crate::store::ProcessIdentityEvidence::Dead;
     summary.agent_end = Some(crate::session::AgentEnd {
         at: 4_000,
@@ -589,6 +661,8 @@ fn the_pass_starts_what_the_outlook_says_the_server_starts() {
         "INSERT OR REPLACE INTO task_primary_sessions(task_id,session_id) VALUES(?1,?2)",
         params![task.as_str(), session.as_str()],
     );
+    let work = loopflow_model::id::WorkId::parse(task.as_str()).unwrap();
+    store.set_work_open(&work, true).unwrap();
     // What the Session's outlook says, and whether the pass lists it.
     let read = || {
         let summary = super::session_projection::session_summary(&store, session.as_str(), NOW)
@@ -627,6 +701,18 @@ fn the_pass_starts_what_the_outlook_says_the_server_starts() {
     );
     crate::store::ownership::claim_task(&store, &task).unwrap();
     assert_eq!(read(), (Some((ComingBack, true)), true), "killed");
+    store.set_work_open(&work, false).unwrap();
+    assert_eq!(read(), (Some((WaitingForYou, false)), false), "unwatched");
+    store.set_work_open(&work, true).unwrap();
+    execute(
+        "INSERT INTO task_auto(task_id,state,set_at,set_by) VALUES(?1,'on',?2,'{\"kind\":\"person\"}')",
+        params![task.as_str(), NOW],
+    );
+    assert_eq!(read(), (Some((WaitingForYou, false)), false), "on auto");
+    execute(
+        "DELETE FROM task_auto WHERE task_id=?1",
+        params![task.as_str()],
+    );
     set(&format!("starts_since_turn=2,last_started_at={NOW}"));
     assert_eq!(
         read(),

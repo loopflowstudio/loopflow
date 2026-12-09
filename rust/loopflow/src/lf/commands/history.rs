@@ -17,11 +17,8 @@ pub struct HistoryFeed {
     pub work: Option<String>,
     #[arg(long, hide = true, conflicts_with = "id")]
     pub project: Option<String>,
-    /// Emit the typed activity snapshot as JSON
-    #[arg(long)]
-    pub json: bool,
     /// Print a JSON line now and each time the history changes, until stdin closes
-    #[arg(short = 's', long, requires = "json")]
+    #[arg(short = 's', long)]
     pub subscribe: bool,
     #[command(flatten)]
     pub selection: crate::lf::Selection,
@@ -33,9 +30,6 @@ pub struct UsageArgs {
     /// All recorded turn usage for one local or copied Session, with its origin
     #[arg(long, conflicts_with_all = ["days","weekly","binds","parent","work","project","context"])]
     pub session: Option<String>,
-    /// Emit Session usage evidence as JSON
-    #[arg(long)]
-    pub json: bool,
     /// Observation window, in days (zero means all time)
     #[arg(long, default_value_t = 30)]
     pub days: u32,
@@ -63,8 +57,6 @@ pub enum HistoryCommand {
     /// Inspect a Session by identity
     Show {
         id: String,
-        #[arg(long, conflicts_with = "final_answer")]
-        json: bool,
         /// Print a Session's last recorded provider conclusion
         #[arg(long = "final")]
         final_answer: bool,
@@ -95,8 +87,6 @@ pub enum HistoryCommand {
         project: Option<String>,
         #[arg(long, default_value_t = 50)]
         limit: usize,
-        #[arg(long)]
-        json: bool,
     },
     /// Show where this Machine's Linear requests went, by hour, command and operation
     #[command(
@@ -106,8 +96,6 @@ pub enum HistoryCommand {
         /// Relative window (7d, 24h, 30m) or RFC3339 start
         #[arg(long, default_value = "1h")]
         since: String,
-        #[arg(long)]
-        json: bool,
     },
     /// Launch a new execution from a captured provider request, while this Machine retains its capture
     Replay {
@@ -155,7 +143,7 @@ fn export(since: &str, after: Option<&str>) -> anyhow::Result<()> {
 }
 
 /// `lf session usage`.
-pub fn usage(args: &UsageArgs, work: Option<&str>) -> anyhow::Result<()> {
+pub fn usage(args: &UsageArgs, work: Option<&str>, json: bool) -> anyhow::Result<()> {
     let work = args.work.as_deref().or(work);
     let filter = super::WorkFilter {
         work,
@@ -164,27 +152,27 @@ pub fn usage(args: &UsageArgs, work: Option<&str>) -> anyhow::Result<()> {
         ..Default::default()
     };
     if let Some(session) = &args.session {
-        return super::usage::session(session, args.json);
+        return super::usage::session(session, json);
     }
     if args.binds {
-        return super::bind_attribution::run(args.json);
+        return super::bind_attribution::run(json);
     }
     if args.weekly {
-        return super::context_cost::run(args.json, filter);
+        return super::context_cost::run(json, filter);
     }
     super::usage::run(
         args.context,
-        args.json,
+        json,
         args.days,
         filter,
         args.parent.as_deref(),
     )
 }
 
-pub fn run(command: &HistoryCommand) -> anyhow::Result<()> {
+pub fn run(command: &HistoryCommand, json: bool) -> anyhow::Result<()> {
     match command {
         HistoryCommand::Replay { run } => super::replay::run(run),
-        HistoryCommand::Linear { since, json } => super::linear_requests::run(since, *json),
+        HistoryCommand::Linear { since } => super::linear_requests::run(since, json),
         HistoryCommand::Export { since, after } => export(since, after.as_deref()),
         HistoryCommand::Search {
             text,
@@ -192,7 +180,6 @@ pub fn run(command: &HistoryCommand) -> anyhow::Result<()> {
             work,
             project,
             limit,
-            json,
         } => super::history_transcript::search(
             text,
             since,
@@ -203,11 +190,10 @@ pub fn run(command: &HistoryCommand) -> anyhow::Result<()> {
                 ..Default::default()
             },
             *limit,
-            *json,
+            json,
         ),
         HistoryCommand::Show {
             id,
-            json,
             final_answer,
             input,
             context,
@@ -223,7 +209,7 @@ pub fn run(command: &HistoryCommand) -> anyhow::Result<()> {
             .into_iter()
             .find_map(|(asked, view)| asked.then_some(view))
             .unwrap_or(SessionView::Summary);
-            show(id, *json, input.as_deref(), view)
+            show(id, json, input.as_deref(), view)
         }
     }
 }

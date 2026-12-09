@@ -235,7 +235,7 @@ struct TaskConversationLaunchTests {
     func taskContext() {
         let launch = TaskConversationLaunch(task: "LOO-123")
         #expect(launch.arguments(lf: "/App/lf") == [
-            "/App/lf", "--interactive", "--task", "LOO-123", ":", launch.prompt,
+            "/App/lf", "--interactive", "--work", "LOO-123", ":", launch.prompt,
         ])
         #expect(launch.prompt.contains("Task"))
         #expect(launch.prompt.contains("does not request an autonomous operating pass"))

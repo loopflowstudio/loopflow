@@ -3,23 +3,12 @@ use std::path::Path;
 
 use anyhow::Result;
 
-use crate::lf::navigation::{command_tree, definition_invocation, resolve_path};
-use loopflow_execution::definition::DefinitionKind;
-use loopflow_execution::skills::listing::Entry;
+use crate::lf::navigation::{command_tree, resolve_path};
+use loopflow_execution::skills::listing::{discover, Entry};
 
 pub fn list_children(path: &[String], repo: &Path) -> Result<Vec<Entry>> {
     let tree = command_tree();
-    let mut entries = loopflow_execution::skills::listing::discover(path, repo)?;
-    for entry in &mut entries {
-        let kind = match entry.kind.as_str() {
-            "skill" => Some(DefinitionKind::Skill),
-            "graph" => Some(DefinitionKind::Graph),
-            _ => None,
-        };
-        if let Some(kind) = kind {
-            entry.invocation = definition_invocation(&tree, &entry.name, kind);
-        }
-    }
+    let mut entries = discover(path, repo)?;
     if path.is_empty()
         || !(path == ["wave"]
             || path == ["graph"]
@@ -50,19 +39,14 @@ pub fn list_children(path: &[String], repo: &Path) -> Result<Vec<Entry>> {
     Ok(entries)
 }
 
-pub fn show(path: &[String], repo: &Path, json: bool) -> Result<()> {
-    let entries = list_children(path, repo)?;
+pub fn show_skills(repo: &Path, json: bool) -> Result<()> {
+    let entries = discover(&["skill".into()], repo)?;
     let output = if json {
         format!("{}\n", serde_json::to_string(&entries)?)
     } else {
         let mut output = String::new();
-        let mut kind = String::new();
         for entry in entries {
             let source = entry.source_label();
-            if kind != entry.kind {
-                kind = entry.kind;
-                output.push_str(&format!("\n{}\n", kind.to_uppercase()));
-            }
             output.push_str(&format!(
                 "  {:<26} {}\n    {} ({source})\n",
                 entry.name,

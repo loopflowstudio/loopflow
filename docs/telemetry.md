@@ -279,7 +279,7 @@ lf replay <run-id>
 ```bash
 lf session ls            # live Sessions on this Machine (OS-confirmed PIDs)
 lf run ls                # active and recent Runs
-lf run status <RUN_ID>   # step-by-step results for one Run
+lf run show <RUN_ID>     # step-by-step results, session_id, exit_code, and error (`status` also works)
 lf machine doctor        # installation, store, lock contention, PTYs, and stray processes
 lf machine doctor --plan # read-only check of repository planning
 ```

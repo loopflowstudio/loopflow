@@ -56,13 +56,6 @@ async fn open_store() -> Result<Store> {
         })
 }
 
-fn at_repository(repo: &RepositoryId, command: &[&str]) -> Vec<String> {
-    ["--repo-id".to_owned(), repo.to_string()]
-        .into_iter()
-        .chain(command.iter().map(|word| (*word).to_owned()))
-        .collect()
-}
-
 fn remote_hub(store: &Store) -> Result<Option<Machine>> {
     let hub = plan_hub::hub(&store.sqlite)?;
     if hub.is_local() {
@@ -99,13 +92,15 @@ pub fn sync_task(directory: &Path, issue: &str) -> Result<String> {
             let selector = saved.as_ref().map_or(issue, |task| task.id.as_str());
             plan_hub::sync(&store.sqlite, &path)?;
             let repo = repository_id(&store, &path)?;
-            let args = at_repository(&repo, &["task", "sync", selector]);
+            let args = ["task", "sync", selector].map(str::to_owned);
             let output = loopflow_execution::runtime::block_on(ssh::request_at(
                 &hub.id,
                 &hub.route,
                 &args,
                 None,
                 Duration::from_secs(90),
+                &[(ssh::REPO_ID_ENV, repo.as_str())],
+                false,
             ))?;
             if let Err(error) = plan_hub::sync(&store.sqlite, &path) {
                 loopflow_execution::journal::request::diagnostic(format_args!(

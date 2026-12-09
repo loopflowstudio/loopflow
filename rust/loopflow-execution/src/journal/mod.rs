@@ -409,8 +409,7 @@ pub fn admit_process(repo_root: &Path, command: &[String]) {
     if let Some(failure) = attribution.failure.as_deref() {
         warn!(
             error = failure,
-            "ambient wave identity failed validation; Process attributed to no wave \
-             — pass --wave <name> to recover"
+            "ambient wave identity failed validation; Process attributed to no wave"
         );
     }
     emit(

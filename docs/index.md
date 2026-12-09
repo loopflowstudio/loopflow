@@ -199,14 +199,14 @@ you need it:
 ```bash
 lf qa --docs DESIGN.md              # one file
 lf qa --docs 'docs/*.md'            # a glob
-lf qa --diff files                  # paths of files changed on the branch
 lf debug -c                         # clipboard contents
-lf --context debug -c               # preview assembled input without launching
+lf --explain debug -c               # preview resolved Work, checkout, and agent without launching
 ```
 
 ## For agents
 
-Every docs page is available as raw Markdown: append `.md` to any URL
+Every docs page is available offline via `lf help --docs` (`lf help <topic>`),
+and online as raw Markdown: append `.md` to any URL
 (`/docs/work.md`) or send `Accept: text/markdown` to the canonical URL. The
 curated index is [/llms.txt](/llms.txt); the full corpus in one file is
 [/llms-full.txt](/llms-full.txt).

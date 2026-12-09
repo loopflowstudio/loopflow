@@ -368,7 +368,7 @@ definitions! {
     pr: bool = "false", Repository, Replace, Portable, DomainAction, Release, "Create a pull request after pushing";
     scratch: ScratchConfig = "{}", PersonalScoped, Merge, HostLocal, DomainAction, Loopflow, "Checkout working notes";
     user: UserConfig = "{}", Personal, Merge, Portable, NextRead, Loopflow, "Display name; never an ownership credential", unset "Git's user.name";
-    session: SessionConfig = "{}", Personal, Merge, HostLocal, NextRead, Loopflow, "Terminal and detached Session lifetime";
+    session: SessionConfig = "{}", Personal, Merge, HostLocal, NextRead, Loopflow, "Terminal and idle Session lifetime";
     stream: Option<String> = "null", Personal, Replace, HostLocal, DomainAction, Loopflow, "This Machine’s installation release stream", unset "stable";
     logs: LogConfig = "{linear_requests: false}", Personal, Merge, HostLocal, NextRead, Loopflow, "Local diagnostic logging";
 }
@@ -425,6 +425,33 @@ pub static MACHINE_DEFINITIONS: &[Definition] = &[
     },
 ];
 
+static SESSION_DEFINITIONS: &[Definition] = &[
+    Definition {
+        key: "session.idle_shutdown_seconds",
+        schema: || schemars::schema_for!(u64),
+        default: "1800",
+        category: Category::Loopflow,
+        applicability: Applicability::Personal,
+        combination: Combination::Replace,
+        portability: Portability::HostLocal,
+        lifecycle: Lifecycle::NextRead,
+        description: "Seconds before an unviewed idle managed Session stops; 0 disables",
+        unset: None,
+    },
+    Definition {
+        key: "session.max_resident",
+        schema: || schemars::schema_for!(Option<usize>),
+        default: "null",
+        category: Category::Loopflow,
+        applicability: Applicability::Personal,
+        combination: Combination::Replace,
+        portability: Portability::HostLocal,
+        lifecycle: Lifecycle::NextRead,
+        description: "Maximum resident managed Sessions, stopping oldest idle Sessions first",
+        unset: Some("Uncapped"),
+    },
+];
+
 fn all_definitions() -> impl Iterator<Item = &'static Definition> {
     DEFINITIONS
         .iter()
@@ -434,6 +461,7 @@ fn all_definitions() -> impl Iterator<Item = &'static Definition> {
         .chain(CLAUDE_DEFINITIONS)
         .chain(MACHINE_DEFINITIONS)
         .chain(SCRATCH_DEFINITIONS)
+        .chain(SESSION_DEFINITIONS)
 }
 
 pub(super) fn has_child_settings(key: &str) -> bool {

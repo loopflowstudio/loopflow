@@ -4460,9 +4460,7 @@ exec python3 "$HOME/bin/agy_fixture.py" "$@"
     assert!(released && delivered);
 }
 
-#[test]
-fn held_codex_rolls_over_the_cold_thread_and_keeps_the_terminal() {
-    let fixture = Fixture::new();
+fn open_held_codex(fixture: &Fixture, args: &[&str]) -> (MachineServer, Terminal) {
     let script = concat!(
         "#!/bin/sh\nexec python3 '",
         env!("CARGO_MANIFEST_DIR"),
@@ -4471,38 +4469,76 @@ fn held_codex_rolls_over_the_cold_thread_and_keeps_the_terminal() {
     let path = fixture.named_provider("codex", script);
     let home = fixture.home.path();
     std::fs::write(home.join("idle-terminal"), "").unwrap();
-    std::fs::write(home.join("wait-approval"), "").unwrap();
-    let _server = MachineServer::start_with_path(env!("CARGO_BIN_EXE_lf"), home, &path);
-    let mut command = fixture.command(&["-a", "codex", "resume"]);
-    command.env("PATH", &path);
-    let mut view = Terminal::spawn_with_placement(command, Some(true));
-    let old_client: libc::pid_t = fixture.wait_file("idling").parse().unwrap();
+    let server = MachineServer::start_with_path(env!("CARGO_BIN_EXE_lf"), home, &path);
+    let mut command = fixture.command(args);
+    command.env("PATH", path);
+    (server, Terminal::spawn_with_placement(command, Some(true)))
+}
+
+#[test]
+fn idle_shutdown_stops_both_codex_processes_only_after_the_viewer_leaves() {
+    let fixture = Fixture::new();
+    let home = fixture.home.path();
+    std::fs::write(
+        home.join("config.yaml"),
+        "session: {idle_shutdown_seconds: 2}\n",
+    )
+    .unwrap();
+    let (_server, view) = open_held_codex(&fixture, &["-a", "codex", "resume"]);
+    let client: libc::pid_t = fixture.wait_file("idling").parse().unwrap();
     let input = fixture.wait_file("launched");
-    let session = session_of(&fixture.sql(), &format!("0:{}:", input.trim()));
+    let sql = fixture.sql();
+    let session = session_of(&sql, &format!("0:{}:", input.trim()));
     let terminal = fixture.terminal_of(&session);
-    let identities = || {
-        fixture
-            .sql()
-            .query_row(
-                "SELECT attached_pid,agent_pid,provider_thread FROM agent_sessions WHERE id=?1",
-                [&session],
-                |row| {
-                    Ok((
-                        row.get::<_, libc::pid_t>(0)?,
-                        row.get::<_, libc::pid_t>(1)?,
-                        row.get::<_, String>(2)?,
-                    ))
-                },
-            )
-            .unwrap()
-    };
-    let (_, old_server, old_thread) = identities();
-    assert_ne!(old_client, old_server);
+    fixture.wait_held_viewed(&terminal);
+    let (agent, provider): (String, libc::pid_t) = sql
+        .query_row(
+            "SELECT agent_process_id,agent_pid FROM agent_sessions WHERE id=?1",
+            [&session],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_ne!(client, provider);
+    sql.execute(
+        "INSERT INTO session_activity(session_id,attachment_token,observed_at,open_tools,pending_input,yielded,agent_process_id)
+         SELECT id,attachment_token,unixepoch()-3600,0,0,1,agent_process_id FROM agent_sessions WHERE id=?1
+         ON CONFLICT(session_id) DO UPDATE SET observed_at=excluded.observed_at,yielded=1",
+        [&session],
+    ).unwrap();
+    std::thread::sleep(Duration::from_millis(1200)); // cross one sweep with a live TUI viewer
+    assert!(fixture.held_running(&terminal));
+    assert!(alive(client) && alive(provider));
+
+    drop(view);
+    fixture.held_ends(&terminal);
+    assert!(!alive(client) && !alive(provider));
+    let dormant: bool = sql
+        .query_row(
+            "SELECT idle_stopped_at=agent_ended_at AND agent_exit_code IS NULL
+            AND completed_at IS NULL AND attached_lf_process_id IS NULL
+            AND agent_process_id=?2 FROM agent_sessions WHERE id=?1",
+            rusqlite::params![session, agent],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(dormant);
+    let card = fixture
+        .command(&["session", "show", &session, "--json"])
+        .output()
+        .unwrap();
+    assert!(card.status.success(), "{card:?}");
+    let card: Value = serde_json::from_slice(&card.stdout).unwrap();
+    assert_eq!(card["session"]["state"], "closed", "{card}");
+    assert!(card["session"]["outlook"].is_null(), "{card}");
+}
+
+fn seed_cold_codex_thread(fixture: &Fixture, session: &str, old_thread: &str) {
+    let home = fixture.home.path();
     let input_thread: Option<String> = fixture.sql().query_row(
         "SELECT c.provider_thread FROM session_inputs c JOIN agent_sessions s ON s.current_capture=c.seq WHERE s.id=?1",
-        [&session], |row| row.get(0),
+        [session], |row| row.get(0),
     ).unwrap();
-    assert_eq!(input_thread.as_deref(), Some(old_thread.as_str()));
+    assert_eq!(input_thread.as_deref(), Some(old_thread));
     let rollout = home.join(format!(
         ".codex/sessions/2026/01/01/rollout-{old_thread}.jsonl"
     ));
@@ -4534,6 +4570,240 @@ fn held_codex_rolls_over_the_cold_thread_and_keeps_the_terminal() {
             .unwrap(),
         1
     );
+}
+
+#[test]
+fn idle_shutdown_wakes_cold_codex_in_one_opening_turn() {
+    use loopflow_model::durable::TaskId;
+    use loopflow_model::id::WorkId;
+
+    for trigger in [
+        "checkpoint",
+        "conductor notice",
+        "Chat",
+        "TUI",
+        "non-dormant Chat",
+    ] {
+        let fixture = Fixture::new();
+        let home = fixture.home.path();
+        let mut argv = vec!["-a", "codex"];
+        let work = matches!(trigger, "checkpoint" | "conductor notice").then(|| {
+            support::register_task_without_pr(
+                home,
+                &fixture.repo.path().canonicalize().unwrap(),
+                "main",
+                &fixture.repo.head_sha(),
+            )
+        });
+        if trigger == "conductor notice" {
+            argv.extend(["--work", "task-pr-tests"]);
+        }
+        argv.push("resume");
+        if trigger == "checkpoint" {
+            argv.extend(["--task", "INF-123"]);
+        }
+        std::fs::write(
+            home.join("config.yaml"),
+            "session: {idle_shutdown_seconds: 2}\n",
+        )
+        .unwrap();
+        let (_server, view) = open_held_codex(&fixture, &argv);
+        let old_client = fixture.wait_file("idling").parse().unwrap();
+        let sql = fixture.sql();
+        let input = fixture.wait_file("launched");
+        let session = session_of(&sql, &format!("0:{}:", input.trim()));
+        let terminal = fixture.terminal_of(&session);
+        if trigger == "checkpoint" {
+            let work = work.as_ref().unwrap();
+            work.store
+                .sqlite
+                .set_work_open(&WorkId::parse(work.task.id.as_str()).unwrap(), true)
+                .unwrap();
+        }
+        let thread = || {
+            sql.query_row(
+                "SELECT provider_thread FROM agent_sessions WHERE id=?1",
+                [&session],
+                |row| row.get::<_, String>(0),
+            )
+            .unwrap()
+        };
+        let old_thread = thread();
+        seed_cold_codex_thread(&fixture, &session, &old_thread);
+        sql.execute(
+            "UPDATE session_activity SET yielded=1,open_tools=0,pending_input=0 WHERE session_id=?1",
+            [&session],
+        ).unwrap();
+        fixture.wait_held_viewed(&terminal);
+        drop(view);
+        fixture.held_ends(&terminal);
+        assert!(!alive(old_client), "{trigger}");
+        let dormant = || {
+            sql.query_row(
+                "SELECT idle_stopped_at IS NOT NULL AND completed_at IS NULL FROM agent_sessions WHERE id=?1",
+                [&session],
+                |row| row.get::<_, bool>(0),
+            ).unwrap()
+        };
+        assert!(dormant(), "{trigger}");
+        if trigger == "non-dormant Chat" {
+            // Keep the same stopped thread, but give it the exit record of a
+            // person who quit instead of a stop marked by the idle sweep.
+            sql.execute(
+                "UPDATE agent_sessions SET idle_stopped_at=NULL,agent_exit_code=0 WHERE id=?1",
+                [&session],
+            )
+            .unwrap();
+            assert!(!dormant());
+        }
+        std::fs::remove_file(home.join("native-turns.json")).unwrap();
+        std::fs::write(home.join("wait-approval"), "").unwrap();
+        let mut connection =
+            loopflow_execution::machine::client::Connection::open_at(&fixture.endpoint("machine"))
+                .unwrap();
+        connection
+            .set_read_timeout(Some(Duration::from_secs(15)))
+            .unwrap();
+        let expected = match trigger {
+            "checkpoint" | "conductor notice" => {
+                let work = work.as_ref().unwrap();
+                let owner: String = sql
+                    .query_row(
+                        "SELECT coalesce(task_id,wave_id) FROM agent_sessions WHERE id=?1",
+                        [&session],
+                        |row| row.get(0),
+                    )
+                    .unwrap();
+                let child = TaskId::new();
+                sql.execute(
+                    "INSERT INTO tasks(id,repository_id,parent_task_id,issue_identifier,issue_title,created_at,updated_at)
+                     SELECT ?1,repository_id,id,'INF-124','Child Work',unixepoch(),unixepoch() FROM tasks WHERE id=?2",
+                    rusqlite::params![child.as_str(), owner],
+                ).unwrap();
+                if trigger == "checkpoint" {
+                    let before = work
+                        .store
+                        .sqlite
+                        .task_update_reading(&work.task.id)
+                        .unwrap();
+                    work.store
+                        .sqlite
+                        .save_task_update(
+                            &work.task.id,
+                            before.as_deref(),
+                            before.as_deref().unwrap_or("{}"),
+                            &[("update:-:dormant-proof".into(), "Passive progress".into())],
+                        )
+                        .unwrap();
+                    let deadline = Instant::now() + Duration::from_secs(10);
+                    while !sql
+                        .query_row(
+                            "SELECT (SELECT seq FROM steer_wake_reading WHERE id=1)>=seq
+                         FROM steers WHERE source='update:-:dormant-proof'",
+                            [],
+                            |row| row.get::<_, bool>(0),
+                        )
+                        .unwrap()
+                    {
+                        assert!(
+                            Instant::now() < deadline,
+                            "watcher did not read the passive update"
+                        );
+                        std::thread::sleep(Duration::from_millis(20));
+                    }
+                    assert!(dormant(), "passive progress cannot wake a Session");
+                    sql.execute_batch(&format!(
+                        "BEGIN;
+                         INSERT INTO runs(run_id,task_id,graph,step,updated_at)
+                          VALUES('run_checkpoint','{child}','{{\"name\":\"feature\",\"steps\":[]}}','review',unixepoch());
+                         INSERT INTO run_steps(id,run_id,started_at,stop_kind,stop_generation,stop_payload)
+                          VALUES('step_00000000000000000000000000000001','run_checkpoint',unixepoch(),'checkpoint',1,'{{}}');
+                         COMMIT;"
+                    )).unwrap();
+                    let checkpoints = work.store.sqlite.waiting_checkpoints().unwrap();
+                    assert!(
+                        matches!(
+                            &checkpoints[0].addressee,
+                            loopflow_model::contract::CheckpointParty::Session { session_id }
+                                if session_id.as_str() == session
+                        ),
+                        "{checkpoints:?}"
+                    );
+                    Some("and is closed, so it is yours to answer")
+                } else {
+                    sql.execute(
+                        "UPDATE tasks SET planning_state='completed' WHERE id=?1",
+                        [child.as_str()],
+                    )
+                    .unwrap();
+                    Some("which this conversation conducts, was completed")
+                }
+            }
+            "Chat" | "non-dormant Chat" => {
+                let operation = serde_json::from_value::<loopflow::server::wire::Operation>(
+                    json!({"kind":"session.steer","directory":fixture.repo.path(),"session":session,
+                        "message":"Use the other table","delivery":"immediate","wave":null,"work":null,"machine":null}),
+                ).unwrap();
+                connection.request(operation).unwrap();
+                Some("Use the other table")
+            }
+            "TUI" => {
+                connection
+                    .request(held_session_open(&session.as_str().into(), "cold-open"))
+                    .unwrap();
+                None
+            }
+            _ => unreachable!(),
+        };
+        let turns: Value = serde_json::from_str(&fixture.wait_file("native-turns.json")).unwrap();
+        assert_eq!(turns.as_array().unwrap().len(), 1, "{trigger}: {turns}");
+        let text = turns[0]["items"][0]["content"][0]["text"].as_str().unwrap();
+        for excerpt in ["210000 tokens", "Earlier request in the old thread"] {
+            assert!(text.contains(excerpt), "{trigger}: {text}");
+        }
+        if let Some(expected) = expected {
+            assert_eq!(text.matches(expected).count(), 1, "{trigger}: {text}");
+        } else {
+            assert!(!text.contains("<lf:steers>"), "{trigger}: {text}");
+        }
+        if trigger == "checkpoint" {
+            assert_eq!(text.matches("Passive progress").count(), 1, "{text}");
+        }
+        assert_ne!(thread(), old_thread, "{trigger}");
+        assert_ne!(fixture.terminal_of(&session), terminal, "{trigger}");
+        assert!(!dormant(), "{trigger}");
+    }
+}
+
+#[test]
+fn held_codex_rolls_over_the_cold_thread_and_keeps_the_terminal() {
+    let fixture = Fixture::new();
+    let home = fixture.home.path();
+    std::fs::write(home.join("wait-approval"), "").unwrap();
+    let (_server, mut view) = open_held_codex(&fixture, &["-a", "codex", "resume"]);
+    let old_client: libc::pid_t = fixture.wait_file("idling").parse().unwrap();
+    let input = fixture.wait_file("launched");
+    let session = session_of(&fixture.sql(), &format!("0:{}:", input.trim()));
+    let terminal = fixture.terminal_of(&session);
+    let identities = || {
+        fixture
+            .sql()
+            .query_row(
+                "SELECT attached_pid,agent_pid,provider_thread FROM agent_sessions WHERE id=?1",
+                [&session],
+                |row| {
+                    Ok((
+                        row.get::<_, libc::pid_t>(0)?,
+                        row.get::<_, libc::pid_t>(1)?,
+                        row.get::<_, String>(2)?,
+                    ))
+                },
+            )
+            .unwrap()
+    };
+    let (_, old_server, old_thread) = identities();
+    assert_ne!(old_client, old_server);
+    seed_cold_codex_thread(&fixture, &session, &old_thread);
     assert_eq!(
         fixture
             .sql()

@@ -14,7 +14,7 @@ use loopflow_model::id::{LfProcessId, LfSessionId};
 
 use crate::graph_process::{Execution, ExecutionStart};
 
-use super::SqliteStore;
+use super::{sessions::DORMANT_SESSION, SqliteStore};
 
 pub const START: &str = "start";
 pub const END: &str = "end";
@@ -34,6 +34,39 @@ pub(super) fn counts_for_task(session: &str) -> String {
 
 pub(super) fn session_in_task(session: &str, task: &str) -> String {
     format!("{session}.task_id={task} AND {}", counts_for_task(session))
+}
+
+/// Named Work primaries conduct their Work, not the checkout they happen to use.
+pub(super) fn conducted_parent(session: &str) -> String {
+    format!(
+        "CASE {session}.primary_scope
+        WHEN 'wave' THEN coalesce({session}.task_id,{session}.wave_id)
+        ELSE CASE WHEN {session}.primary_scope IS NULL THEN {session}.task_id END END"
+    )
+}
+
+fn conducted_tasks_in(
+    conn: &rusqlite::Connection,
+    filter: &str,
+    args: impl rusqlite::Params,
+) -> StoreResult<Vec<(TaskId, Option<String>)>> {
+    let mut query = conn.prepare_cached(&format!(
+        "SELECT DISTINCT c.id, CASE WHEN c.abandoned_at IS NOT NULL THEN 'abandoned'
+            WHEN c.planning_state='completed' THEN 'done' END
+         FROM agent_sessions s CROSS JOIN tasks c ON c.parent_task_id=({parent})
+         WHERE {filter} ORDER BY c.created_at, c.id",
+        parent = conducted_parent("s")
+    ))?;
+    let rows = query.query_map(args, |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
+    })?;
+    rows.map(|row| {
+        let (id, closed) = row?;
+        let id = TaskId::parse(&id)
+            .map_err(|error| crate::StoreError::InvalidData(error.to_string()))?;
+        Ok((id, closed))
+    })
+    .collect()
 }
 
 fn session_task_in(conn: &rusqlite::Connection, session: &str) -> StoreResult<Option<String>> {
@@ -695,23 +728,32 @@ impl SqliteStore {
         session: &str,
     ) -> StoreResult<Vec<(TaskId, Option<String>)>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        let mut query = conn.prepare(&format!(
-            "SELECT c.id, CASE WHEN c.abandoned_at IS NOT NULL THEN 'abandoned'
-                WHEN c.planning_state='completed' THEN 'done' END
-             FROM agent_sessions a JOIN tasks c ON {}
-             WHERE a.id=?1 ORDER BY c.created_at, c.id",
-            session_in_task("a", "c.parent_task_id")
-        ))?;
-        let rows = query.query_map([session], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
-        })?;
-        rows.map(|row| {
-            let (id, closed) = row?;
-            let id = TaskId::parse(&id)
-                .map_err(|error| crate::StoreError::InvalidData(error.to_string()))?;
-            Ok((id, closed))
-        })
-        .collect()
+        conducted_tasks_in(&conn, "s.id=?1", [session])
+    }
+
+    /// Children whose conductor is dormant. The Work of a Task primary must
+    /// still be attended (open, not on auto) here. A named Work primary owns its own lifetime.
+    pub fn dormant_conducted_tasks(&self) -> StoreResult<Vec<(TaskId, Option<String>)>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        conducted_tasks_in(
+            &conn,
+            &format!(
+                "{DORMANT_SESSION} AND (s.primary_scope='wave' OR EXISTS(
+                    SELECT 1 FROM task_primary_sessions p
+                    WHERE p.task_id=s.task_id AND p.session_id=s.id AND {attended}))",
+                attended = super::work_local::work_attended_sql("p.task_id"),
+            ),
+            [],
+        )
+    }
+
+    /// Both named Work and a Task can conduct a child. The Task projection's
+    /// parent omits named Work, so read the recorded parent here.
+    pub fn task_has_conductor(&self, task: &TaskId) -> StoreResult<bool> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut query = conn
+            .prepare_cached("SELECT 1 FROM tasks WHERE id=?1 AND parent_task_id<>repository_id")?;
+        Ok(query.exists([task.as_str()])?)
     }
 
     /// The Task's overview and, for each of its Graphs in the same order, what

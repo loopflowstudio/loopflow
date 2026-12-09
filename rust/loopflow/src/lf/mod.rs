@@ -1016,7 +1016,6 @@ impl Commands {
                     | TaskCommand::Link { .. }
                     | TaskCommand::Unlink { .. }
                     | TaskCommand::Move { .. }
-                    | TaskCommand::Report { .. }
                     | TaskCommand::Pause { .. }
                     | TaskCommand::Interrupt { .. }
                     | TaskCommand::Wait { .. }
@@ -1508,7 +1507,6 @@ impl TaskCommand {
             | Self::File { .. }
             | Self::Wait { .. }
             | Self::Links { .. } => false,
-            Self::Report { .. } => true,
             Self::Sync { .. }
             | Self::Checkout { .. }
             | Self::Run(_)
@@ -2957,14 +2955,6 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         #[arg(long, value_name = "LABEL_OR_ID")]
         machine: String,
     },
-    /// Post progress to the Work's thread; an agent's report carries its Session's provenance
-    Report {
-        #[arg(value_name = "WORK")]
-        issue: String,
-        message: String,
-        #[arg(short = 'w', long, hide = true)]
-        wave: Option<String>,
-    },
     /// Turn the Work's auto setting on or off: whether runs continue through breakpoints
     Auto {
         #[command(subcommand)]
@@ -3038,7 +3028,6 @@ impl TaskCommand {
             | Self::Save { issue, .. }
             | Self::Abandon { issue, .. }
             | Self::Update { issue, .. }
-            | Self::Report { issue, .. }
             | Self::Pause { issue, .. }
             | Self::Interrupt { issue, .. }
             | Self::Wait { issue, .. } => Some(issue),
@@ -3082,7 +3071,6 @@ impl TaskCommand {
             | Self::Save { issue, .. }
             | Self::Abandon { issue, .. }
             | Self::Update { issue, .. }
-            | Self::Report { issue, .. }
             | Self::Pause { issue, .. }
             | Self::Interrupt { issue, .. }
             | Self::Wait { issue, .. } => Some(issue),
@@ -4434,7 +4422,7 @@ mod tests {
     }
 
     #[test]
-    fn steer_and_task_report_take_a_message() {
+    fn steer_takes_a_message() {
         let steer = Cli::try_parse_from(["lf", "steer", "INF-123", "take the smaller approach"])
             .expect("parse steer");
         let Some(Commands::Steer {
@@ -4449,14 +4437,7 @@ mod tests {
         assert_eq!(message, "take the smaller approach");
         assert!(!after_turn);
         assert!(Cli::try_parse_from(["lf", "steer"]).is_err());
-        assert!(matches!(
-            Cli::try_parse_from(["lf", "task", "report", "INF-123", "landed"])
-                .unwrap()
-                .command,
-            Some(Commands::Task {
-                cmd: TaskCommand::Report { .. }
-            })
-        ));
+        assert!(Cli::try_parse_from(["lf", "task", "report", "INF-123", "landed"]).is_err());
         assert!(Cli::try_parse_from(["lf", "task", "comment", "INF-123", "landed"]).is_err());
         assert!(
             Cli::try_parse_from(["lf", "task", "update", "INF-123", "--notes", "revised"]).is_ok()

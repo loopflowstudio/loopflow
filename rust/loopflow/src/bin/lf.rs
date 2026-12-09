@@ -1330,14 +1330,6 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
         TaskCommand::Update { .. } | TaskCommand::Move { .. } => {
             unreachable!("shared mutation dispatch precedes this command")
         }
-        TaskCommand::Report {
-            issue,
-            message,
-            wave,
-        } => print_thread(
-            &loopflow_execution::engine::task::report(repo, issue, wave.as_deref(), message)?,
-            json,
-        ),
         TaskCommand::Pause { issue } => {
             let receipt = loopflow_execution::ops::task::pause::pause(issue)?;
             if json {
@@ -1379,38 +1371,6 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             }
         }
     }
-}
-
-/// `lf task report` prints the thread with the new entry.
-fn print_thread(result: &loopflow_model::comment::TaskComments, json: bool) -> anyhow::Result<()> {
-    if json {
-        println!("{}", serde_json::to_string(&result)?);
-    } else if result.comments.is_empty() {
-        println!("{}: no comments", result.identifier);
-    } else {
-        for comment in &result.comments {
-            let date = comment.created_at.as_deref().unwrap_or("date unavailable");
-            let sync = if result.pending_sync.contains(&comment.id) {
-                " · pending sync"
-            } else {
-                ""
-            };
-            println!(
-                "── {} · {date}{sync}\n{}\n",
-                comment.author,
-                comment.body.trim_end()
-            );
-            if let Some(body) = result.conflicts.get(&comment.id) {
-                println!("Saved local comment; Linear’s edit is current:\n{body}\n");
-            }
-        }
-    }
-    if !json {
-        if let Some(error) = &result.refresh_error {
-            eprintln!("{error}; showing saved comments");
-        }
-    }
-    Ok(())
 }
 
 fn main() -> std::process::ExitCode {
@@ -1841,8 +1801,7 @@ fn run() -> anyhow::Result<()> {
             Some(
                 Commands::Memory { .. }
                     | Commands::Task {
-                        cmd: TaskCommand::Show { .. }
-                            | TaskCommand::List(_)
+                        cmd: TaskCommand::Show { .. } | TaskCommand::List(_)
                     }
                     | Commands::Ws {
                         cmd: loopflow::lf::WsCommand::Path { .. }
@@ -2299,15 +2258,6 @@ fn preview_invocation(cli: &Cli) -> anyhow::Result<()> {
             loopflow_execution::ops::task::TaskPlanningRequest::Edit {
                 update: task_edit_update(title, notes, *rank, assignee),
                 parent: parent.as_deref(),
-            },
-        )),
-        Some(Commands::Task {
-            cmd: TaskCommand::Report { message, wave, .. },
-        }) => Some((
-            wave.as_deref().or(cli.wave.as_deref()),
-            loopflow_execution::ops::task::TaskPlanningRequest::Comment {
-                message: Some(message),
-                steer: false,
             },
         )),
         Some(Commands::Steer {

@@ -87,7 +87,6 @@ pub const MOVED: &[Moved] = &[
     moved(&["task", "comment"], &["--steer"], &["steer"]),
     moved(&["task", "steer"], &[], &["steer"]),
     moved(&["session", "steer"], &[], &["steer"]),
-    moved(&["task", "comment"], &[], &["task", "report"]),
 ];
 
 /// The old spelling `path` (the command words resolved) and `rest` (every

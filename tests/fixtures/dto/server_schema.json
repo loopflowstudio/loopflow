@@ -9792,7 +9792,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf run status <run_id> --json`: one Run and every step it took or stopped at.",
+          "description": "`lf run show <run_id> --json`: one Run and every step it took or stopped at.",
           "examples": [
             {
               "kind": "run.get",
@@ -24908,43 +24908,6 @@
           "type": "object",
           "x-result": {
             "$ref": "#/$defs/SteerReceipt"
-          }
-        },
-        {
-          "additionalProperties": false,
-          "description": "`lf task report <issue> <message> --json`: progress for the Task's\nthread; an agent's carries its Session's provenance.",
-          "examples": [
-            {
-              "directory": "/repo",
-              "issue": "LOO-1",
-              "kind": "task.report",
-              "message": "Demo recorded"
-            }
-          ],
-          "properties": {
-            "directory": {
-              "type": "string"
-            },
-            "issue": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "task.report",
-              "type": "string"
-            },
-            "message": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "directory",
-            "issue",
-            "message"
-          ],
-          "type": "object",
-          "x-result": {
-            "$ref": "#/$defs/TaskComments"
           }
         },
         {

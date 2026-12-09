@@ -123,10 +123,7 @@ fn work_show_matches_work_get_without_local_history() {
     let history = home.join("history.db");
     fs::remove_file(&history).unwrap();
     let cli = read(path, &home, &["work", "show", work, "--json"], None);
-    assert!(
-        !history.exists(),
-        "reading Work must not create history"
-    );
+    assert!(!history.exists(), "reading Work must not create history");
     // The server's startup maintenance legitimately initializes absent history.
     // Keep it unavailable without racing that worker against this read.
     std::os::unix::fs::symlink(home.join("missing/history.db"), &history).unwrap();

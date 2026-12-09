@@ -2225,7 +2225,10 @@ fn completed_task_cleanup_ends_its_held_shell_and_settles_jobs() {
         )
         .unwrap();
     // The shell's own viewer holds neither its Task nor ordinary shell jobs.
-    let cleanup = fixture.command(&["machine", "cleanup", task]).output().unwrap();
+    let cleanup = fixture
+        .command(&["machine", "cleanup", task])
+        .output()
+        .unwrap();
     assert!(!cleanup.status.success(), "a PR-less checkout must remain");
     assert!(
         String::from_utf8_lossy(&cleanup.stderr).contains("Retained PR-less checkout"),
@@ -5515,12 +5518,18 @@ fn task_cleanup_ends_an_abandoned_tasks_held_terminal() {
     let session = service.prepare_held_session(Some(task));
     let terminal = service.start_held_session(&session);
     // Open, the conversation stays however long nobody views it.
-    let _ = fixture.command(&["machine", "cleanup", task]).output().unwrap();
+    let _ = fixture
+        .command(&["machine", "cleanup", task])
+        .output()
+        .unwrap();
     fixture.assert_held_hosted(&terminal);
     fixture
         .sql()
         .execute("UPDATE tasks SET abandoned_at=1 WHERE id=?1", [task])
         .unwrap();
-    let _ = fixture.command(&["machine", "cleanup", task]).output().unwrap();
+    let _ = fixture
+        .command(&["machine", "cleanup", task])
+        .output()
+        .unwrap();
     fixture.held_ends(&terminal);
 }

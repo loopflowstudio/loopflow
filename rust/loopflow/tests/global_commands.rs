@@ -2144,10 +2144,6 @@ fn task_planning_explain_validates_mutations_without_changing_checkpointed_stora
             ],
             "title cannot be empty",
         ),
-        (
-            vec!["task", "report", "INF-123", "  ", "--explain", "--json"],
-            "comment cannot be empty",
-        ),
     ] {
         let refused = read(&args);
         assert!(refused["action"].is_null());
@@ -2170,8 +2166,6 @@ fn task_planning_explain_validates_mutations_without_changing_checkpointed_stora
         comment["action"],
         serde_json::json!({"kind":"comment", "message":"Keep the draft", "steer":true, "refresh":false})
     );
-    let report = read(&["task", "report", "INF-123", "Landed", "--explain", "--json"]);
-    assert_eq!(report["action"]["steer"], false);
     let created = read(&[
         "task",
         "create",
@@ -2244,7 +2238,7 @@ fn task_planning_explain_retains_deletion_and_missing_evidence() {
             "--explain",
             "--json",
         ],
-        vec!["task", "report", "INF-123", "Hello", "--explain", "--json"],
+        vec!["steer", "INF-123", "Hello", "--explain", "--json"],
     ] {
         let refused = read(&args);
         assert!(refused["action"].is_null());

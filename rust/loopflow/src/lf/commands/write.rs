@@ -353,16 +353,6 @@ writes! {
     } => SteerReceipt;
     { issue, message, .. } => steer_task(&task_repo(issue)?, issue, None, message, origin, Some(steering))?,
 
-    /// `lf task report <issue> <message> --json`: progress for the Task's
-    /// thread; an agent's carries its Session's provenance.
-    #[serde(rename = "task.report")]
-    TaskReport {
-        directory: PathBuf,
-        issue: String,
-        message: String,
-    } => loopflow_model::comment::TaskComments;
-    { issue, message, .. } => task::report(directory, issue, None, message)?,
-
     /// Stop work and hold the Task on its execution Machine. Returns the pause receipt.
     #[serde(rename = "task.pause")]
     TaskPause { directory: PathBuf, issue: String } => String;
@@ -1045,7 +1035,6 @@ macro_rules! directory_of {
             | Write::TaskAutoOff { directory, .. }
             | Write::TaskSync { directory, .. }
             | Write::TaskSteer { directory, .. }
-            | Write::TaskReport { directory, .. }
             | Write::TaskPause { directory, .. }
             | Write::TaskInterrupt { directory, .. }
             | Write::TaskMove { directory, .. }
@@ -1793,7 +1782,6 @@ mod tests {
             r#"{"kind":"task.run","directory":"/r","issue":"FIX-1","graph":null,"from":"implement","agent":"claude","approve":false,"at_arrival":null,"decision":null,"reason":null}"#,
             r#"{"kind":"task.auto.on","directory":"/r","issue":"FIX-1"}"#,
             r#"{"kind":"task.steer","directory":"/r","issue":"FIX-1","message":"keep the API"}"#,
-            r#"{"kind":"task.report","directory":"/r","issue":"FIX-1","message":"landed"}"#,
             r#"{"kind":"task.interrupt","directory":"/r","issue":"FIX-1"}"#,
             r#"{"kind":"session.steer","directory":"/r","session":null,"wave":"product","work":null,"machine":null,"message":"ship by Friday","delivery":"after_turn"}"#,
             r#"{"kind":"steer.retract","machine":null,"directory":"/r","steer":"9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f"}"#,

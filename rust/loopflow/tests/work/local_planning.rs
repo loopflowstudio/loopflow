@@ -364,17 +364,14 @@ fn public_local_plan_matches_desktop() {
     )["task"]
         .clone();
     let id = created["id"].as_str().unwrap();
-    let comments = lf(
+    let steer = lf(
         repo.path(),
         home.path(),
-        &["task", "report", id, "Preserve the escaped quote", "--json"],
+        &["steer", id, "Preserve the escaped quote", "--json"],
     );
-    assert!(uuid::Uuid::parse_str(comments["comments"][0]["id"].as_str().unwrap()).is_ok());
-    assert!(time::OffsetDateTime::parse(
-        comments["comments"][0]["created_at"].as_str().unwrap(),
-        &time::format_description::well_known::Rfc3339
-    )
-    .is_ok());
+    assert!(uuid::Uuid::parse_str(steer["steer_id"].as_str().unwrap()).is_ok());
+    let comments =
+        lf(repo.path(), home.path(), &["task", "pane", id, "--json"])["comments"].clone();
     let roadmap = lf(repo.path(), home.path(), &["desktop", "plan", "--json"]);
     let mut task = roadmap["tasks"]["items"][0].clone();
     assert_eq!(task["task"]["id"], id);
@@ -996,18 +993,17 @@ fn public_local_planning_survives_restart_with_generated_identity() {
             "Retain quoted input",
         ],
     );
-    let comments = lf(
+    let steer = lf(
         repo.path(),
         home.path(),
         &[
-            "task",
-            "report",
+            "steer",
             identity.as_str(),
             "Preserve the escaped quote",
             "--json",
         ],
     );
-    assert_eq!(comments["comments"].as_array().unwrap().len(), 1);
+    assert!(identity.starts_with(steer["identifier"].as_str().unwrap()));
     let status = lf(
         repo.path(),
         home.path(),
@@ -1075,7 +1071,7 @@ fn public_local_planning_survives_restart_with_generated_identity() {
         &["task", "pane", identity.as_str(), "--json"],
     )["comments"]
         .clone();
-    assert_eq!(read_comments, comments);
+    assert_eq!(read_comments["comments"].as_array().unwrap().len(), 1);
     assert_eq!(
         read_comments["comments"][0]["author"]["name"],
         "Fixture Person"

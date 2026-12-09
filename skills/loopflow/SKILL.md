@@ -74,7 +74,6 @@ lf work ls                            # open Tasks
 lf work show <ID> --json              # saved brief and Work ID
 lf machine state --json               # primary Run, Workspaces and Sessions here
 lf steer <ID> '<direction>'           # redirect running Sessions on the Task
-lf work report <ID> '<progress>'      # post progress without steering
 lf work wait <ID>                     # wait for progress; never a sleep loop
 lf session attach --work <ID>         # open the Task's conversation
 lf sync <parent-ID>                   # stack on another open Task (`lf sync main` undoes it)

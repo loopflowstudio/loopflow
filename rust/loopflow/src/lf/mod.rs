@@ -214,7 +214,6 @@ impl Cli {
                 WsCommand::Commit { message, .. } => message.is_none(),
                 WsCommand::Sync(args) => !args.plan && !args.abort && !args.manual,
                 WsCommand::Publish { .. } | WsCommand::Submit(_) | WsCommand::Land { .. } => true,
-                _ => false,
             },
             Some(_) => false,
         }
@@ -239,8 +238,8 @@ impl Cli {
             };
             self.command = Some(args.into_command(self.work.as_deref())?);
         }
-        if let Some(Commands::Ws {
-            cmd: WsCommand::Place(place),
+        if let Some(Commands::Worktree {
+            cmd: WorktreeCommand::Create(place),
         }) = &self.command
         {
             if let (Some(root), Some(local)) = (&self.work, &place.work) {
@@ -258,8 +257,8 @@ impl Cli {
                         "standalone placement options cannot be used when placing Work",
                     ));
                 }
-                let Some(Commands::Ws {
-                    cmd: WsCommand::Place(place),
+                let Some(Commands::Worktree {
+                    cmd: WorktreeCommand::Create(place),
                 }) = self.command.take()
                 else {
                     unreachable!("matched Workspace placement");
@@ -436,6 +435,7 @@ impl Cli {
                             cmd: SessionCommand::Transcript { .. }
                         }
                         | Commands::Ws { .. }
+                        | Commands::Worktree { .. }
                         | Commands::Desktop { .. }
                 )
             )
@@ -557,8 +557,8 @@ impl Cli {
             Some(Commands::Ws {
                 cmd: WsCommand::Commit { step: Some(_), .. },
             }) => (None, Some("--step conflicts with --json")),
-            Some(Commands::Ws {
-                cmd: WsCommand::Prune { branches: true, .. },
+            Some(Commands::Worktree {
+                cmd: WorktreeCommand::Prune { branches: true, .. },
             }) => (None, Some("--branches conflicts with --json")),
             _ => (None, None),
         };
@@ -814,11 +814,16 @@ Writing rules:
         #[command(subcommand)]
         cmd: PlanCommand,
     },
-    /// Place, inspect, sync, and deliver Workspaces
-    #[command(alias = "wt")]
+    /// Commit, sync, and deliver the current checkout
     Ws {
         #[command(subcommand)]
         cmd: WsCommand,
+    },
+    /// Create, list, locate, and remove local Git worktrees
+    #[command(alias = "wt")]
+    Worktree {
+        #[command(subcommand)]
+        cmd: WorktreeCommand,
     },
     /// Serve Desktop and other clients on this host
     Server {
@@ -1050,9 +1055,12 @@ impl Commands {
                     | WsCommand::Publish { .. }
                     | WsCommand::Submit(_)
                     | WsCommand::Land { .. }
-                    | WsCommand::Place(_)
-                    | WsCommand::Ls { .. }
-                    | WsCommand::Prune { .. }
+            ),
+            Self::Worktree { cmd } => matches!(
+                cmd,
+                WorktreeCommand::Create(_)
+                    | WorktreeCommand::Ls { .. }
+                    | WorktreeCommand::Prune { .. }
             ),
             _ => false,
         }
@@ -1468,7 +1476,8 @@ impl Commands {
             Self::Skill { cmd } => cmd.changes_work(),
             Self::Desktop { cmd } => cmd.changes_work(),
             Self::Plan { cmd } => cmd.changes_work(),
-            Self::Ws { cmd } => cmd.changes_work(),
+            Self::Ws { .. } => true,
+            Self::Worktree { cmd } => cmd.changes_work(),
             Self::Machine { cmd } => cmd.changes_work(),
             Self::Server { .. } | Self::Holder { .. } | Self::Repo { .. } => false,
             Self::Steer { .. } => true,
@@ -1628,24 +1637,6 @@ impl DesktopCommand {
             | Self::Run { .. }
             | Self::Close { .. }
             | Self::Reopen { .. } => true,
-        }
-    }
-}
-
-impl WsCommand {
-    pub fn changes_work(&self) -> bool {
-        match self {
-            Self::Path { .. } => false,
-            Self::Ls { sync, .. } => *sync,
-            Self::Prune { dry_run, .. } => !dry_run,
-            Self::Place(_)
-            | Self::Switch { .. }
-            | Self::Rm { .. }
-            | Self::Commit { .. }
-            | Self::Sync(_)
-            | Self::Publish { .. }
-            | Self::Submit(_)
-            | Self::Land { .. } => true,
         }
     }
 }
@@ -3622,15 +3613,15 @@ pub enum WsCommand {
         #[command(flatten)]
         delivery: DeliveryArgs,
     },
-    /// Place a standalone Workspace or a checkout for existing Work
-    #[command(alias = "create")]
-    Place(WorkspacePlaceArgs),
+}
+
+#[derive(Subcommand, Debug)]
+pub enum WorktreeCommand {
+    /// Create a standalone worktree or a checkout for existing Work
+    Create(WorkspacePlaceArgs),
     /// Print the checkout path for a name or branch
     Path { name: String },
-    /// Legacy shell directive and checkout adoption. Removed in Step 6.
-    #[command(hide = true)]
-    Switch { name: String },
-    /// List live managed Workspaces on this Machine
+    /// List live managed worktrees on this Machine
     #[command(alias = "list")]
     Ls {
         /// Fetch origin and fast-forward this repository's main before listing
@@ -3676,6 +3667,17 @@ pub enum WsCommand {
         #[arg(short = 'f', long = "force")]
         force: bool,
     },
+}
+
+impl WorktreeCommand {
+    pub fn changes_work(&self) -> bool {
+        match self {
+            Self::Path { .. } => false,
+            Self::Ls { sync, .. } => *sync,
+            Self::Prune { dry_run, .. } => !dry_run,
+            Self::Create(_) | Self::Rm { .. } => true,
+        }
+    }
 }
 
 #[derive(Args, Debug)]
@@ -3964,7 +3966,7 @@ mod tests {
                 .to_vec(),
         )
         .unwrap();
-        assert_eq!(literal, ["lf", "ws", "place", "csv-export"]);
+        assert_eq!(literal, ["lf", "worktree", "create", "csv-export"]);
         assert!(Cli::try_parse_from(literal).is_ok());
         assert!(command
             .find_subcommand("task")
@@ -3983,7 +3985,7 @@ mod tests {
         for args in [
             vec!["lf", "skill", "ls"],
             vec!["lf", "work", "ls", "--named", "--json"],
-            vec!["lf", "wt", "publish"],
+            vec!["lf", "ws", "publish"],
             vec!["lf", "--work", "product", "steer", "keep attribution"],
             vec!["lf", "steer", "session_1", "keep attribution"],
             vec!["lf", "steer", "LOO-1", "keep attribution"],
@@ -3993,7 +3995,10 @@ mod tests {
             ],
             vec!["lf", "config", "unset", "agent", "--global"],
             vec!["lf", "machine", "doctor", "--plan", "--json"],
-            vec!["lf", "work", "sync", "product"],
+            vec!["lf", "work", "link", "sync", "product"],
+            vec!["lf", "machine", "hub", "sync"],
+            vec!["lf", "work", "diff", "product", "--stat"],
+            vec!["lf", "work", "move", "LOO-1", "--to", "mini"],
             vec![
                 "lf",
                 "task",
@@ -4338,8 +4343,8 @@ mod tests {
     #[test]
     fn land_waits_by_default_and_accepts_no_wait() {
         for (args, expected) in [
-            (vec!["lf", "wt", "land"], false),
-            (vec!["lf", "wt", "land", "--no-wait"], true),
+            (vec!["lf", "ws", "land"], false),
+            (vec!["lf", "ws", "land", "--no-wait"], true),
         ] {
             let cli = Cli::try_parse_from(args).unwrap();
             assert!(matches!(
@@ -4348,9 +4353,9 @@ mod tests {
             ));
         }
         for args in [
-            vec!["lf", "wt", "land", "--wait-and-fix"],
-            vec!["lf", "wt", "land", "--local"],
-            vec!["lf", "wt", "publish", "--draft"],
+            vec!["lf", "ws", "land", "--wait-and-fix"],
+            vec!["lf", "ws", "land", "--local"],
+            vec!["lf", "ws", "publish", "--draft"],
             vec!["lf", "repo", "people"],
         ] {
             assert_eq!(Cli::try_parse_from(args).unwrap_err().exit_code(), 2);
@@ -4646,7 +4651,7 @@ mod tests {
 
     #[test]
     fn sync_manual_recovery_modes_are_explicit_and_exclusive() {
-        let manual = Cli::try_parse_from(["lf", "wt", "sync", "--manual", "origin/main"])
+        let manual = Cli::try_parse_from(["lf", "ws", "sync", "--manual", "origin/main"])
             .expect("parse manual sync");
         assert!(matches!(
             manual.command,
@@ -4659,8 +4664,8 @@ mod tests {
             }) }) if onto == "origin/main"
         ));
 
-        assert!(Cli::try_parse_from(["lf", "wt", "sync", "--continue", "--abort"]).is_err());
-        assert!(Cli::try_parse_from(["lf", "wt", "sync", "--plan", "--manual"]).is_err());
+        assert!(Cli::try_parse_from(["lf", "ws", "sync", "--continue", "--abort"]).is_err());
+        assert!(Cli::try_parse_from(["lf", "ws", "sync", "--plan", "--manual"]).is_err());
     }
 
     #[test]

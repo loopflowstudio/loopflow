@@ -415,7 +415,7 @@ fn run_cli_freezes_a_local_flow_file_and_answers_its_checkpoint_once() {
             .find(|stop| stop.addressee == CheckpointParty::Person)
     });
     let cli_workspaces: WorkspaceList =
-        serde_json::from_value(json_cli(path, &home, &["ws", "ls", "--json"])).unwrap();
+        serde_json::from_value(json_cli(path, &home, &["wt", "ls", "--json"])).unwrap();
     let served_workspaces: WorkspaceList = serde_json::from_value(
         Connection::open()
             .unwrap()

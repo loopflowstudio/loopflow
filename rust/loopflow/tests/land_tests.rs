@@ -1293,7 +1293,7 @@ fn nonwaiting_land_publishes_and_leaves_worktree_in_place() {
     let directive_path = repo.path().join("directive.txt");
     let status = Command::new(env!("CARGO_BIN_EXE_lf"))
         .args([
-            "wt",
+            "ws",
             "land",
             "--no-wait",
             "--strict",
@@ -1369,7 +1369,7 @@ fn wt_land_after_force_push_keeps_one_pr_and_two_landing_receipts() {
             &worktree,
             home.path(),
             &[
-                "wt",
+                "ws",
                 "land",
                 "--no-wait",
                 "--strict",
@@ -1486,7 +1486,7 @@ esac
     let publish = |title: &str| {
         Command::new(env!("CARGO_BIN_EXE_lf"))
             .args([
-                "wt",
+                "ws",
                 "publish",
                 "--title",
                 title,
@@ -1587,7 +1587,7 @@ exit 1
     }
     for verb in ["publish", "land"] {
         let mut command = Command::new(env!("CARGO_BIN_EXE_lf"));
-        command.args(["wt", verb, "--title", "A change", "--body", "Authored work"]);
+        command.args(["ws", verb, "--title", "A change", "--body", "Authored work"]);
         if verb == "land" {
             command.arg("--no-wait");
         }

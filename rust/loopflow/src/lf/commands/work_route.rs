@@ -307,6 +307,7 @@ pub(crate) fn resolve_navigation(cli: &mut Cli, directory: &Path) -> Result<()> 
                     | Commands::Context { .. }
                     | Commands::Steer { .. }
                     | Commands::Ws { .. }
+                    | Commands::Worktree { .. }
             )
         )
     {

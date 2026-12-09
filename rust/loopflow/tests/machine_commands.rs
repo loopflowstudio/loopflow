@@ -3890,7 +3890,7 @@ fn explicitly_moved_session_resumes_on_its_new_machine() {
         .env("LF_BIN", env!("CARGO_BIN_EXE_lf"))
         .env("PATH", "/usr/bin:/bin")
         .current_dir(&remote_checkout)
-        .args(["ws", "ls", "--json"])
+        .args(["wt", "ls", "--json"])
         .output()
         .unwrap();
     assert_success(&listed);

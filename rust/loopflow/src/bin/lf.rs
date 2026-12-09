@@ -1163,12 +1163,10 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
         ),
         TaskCommand::Diff {
             issue,
-            path,
             base,
             head,
-            draft,
-            difftool,
             files: true,
+            ..
         } => task_changes_listing(issue, base, head.as_deref(), json),
         TaskCommand::Diff {
             issue,
@@ -1782,9 +1780,9 @@ fn run() -> anyhow::Result<()> {
                     | Commands::Task {
                         cmd: TaskCommand::Show { .. } | TaskCommand::List(_)
                     }
-                    | Commands::Ws {
-                        cmd: loopflow::lf::WsCommand::Path { .. }
-                            | loopflow::lf::WsCommand::Ls { sync: false, .. },
+                    | Commands::Worktree {
+                        cmd: loopflow::lf::WorktreeCommand::Path { .. }
+                            | loopflow::lf::WorktreeCommand::Ls { sync: false, .. },
                     }
             )
         ) {
@@ -1868,6 +1866,7 @@ fn run() -> anyhow::Result<()> {
     let checkout_required = match &cli.command {
         Some(
             Commands::Ws { .. }
+            | Commands::Worktree { .. }
             | Commands::Task {
                 cmd: TaskCommand::Checkout { .. },
             },
@@ -2944,8 +2943,8 @@ fn dispatch_here(
     // read-only Process admission can migrate a private registry first.
     if !matches!(
         cli.command,
-        Some(Commands::Ws {
-            cmd: loopflow::lf::WsCommand::Prune { .. }
+        Some(Commands::Worktree {
+            cmd: loopflow::lf::WorktreeCommand::Prune { .. }
         })
     ) {
         journal::admit_process(&std::env::current_dir()?, args);
@@ -3175,6 +3174,9 @@ fn execute_command(
                 loopflow::lf::commands::ops::run_ws(repo, cmd, cli.agent.as_deref(), cli.json)
             })
         }
+        Some(Commands::Worktree { cmd }) => in_repo_runtime(args, "lf worktree", |repo| {
+            loopflow::lf::commands::ops::run_worktree(repo, cmd, cli.json)
+        }),
         Some(Commands::Repo { cmd: Some(cmd), .. }) => dispatch_repository(cmd, args, cli.json),
         // Bare `lf repo`: the identity read `lf config repo` keeps for its edits.
         Some(Commands::Repo { cmd: None }) => in_directory_runtime(args, |_| {

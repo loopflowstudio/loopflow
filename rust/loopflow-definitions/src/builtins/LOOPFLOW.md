@@ -23,7 +23,7 @@ lf -b -a codex : 'review this branch diff for race conditions'
 lf session ls --headless                      # inspect running child Sessions
 
 # 2. Parallel isolated checkout beside this one (--stack builds on this branch)
-lf ws place auth-probe --stack
+lf worktree create auth-probe --stack
 lf --ws auth-probe -b implement 'prototype token refresh'
 
 # 3. Tracked sub-outcome with its own Run, Workspace, and PR

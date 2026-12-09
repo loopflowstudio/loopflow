@@ -655,7 +655,7 @@ pub(crate) fn snapshot_source_changes(path: &Path) -> Result<String, GitError> {
     add.extend(NON_SOURCE_PATHSPECS);
     git_stdout_inheriting(path, &add, &with_index)?;
     let tree = git_stdout_inheriting(path, &["write-tree"], &with_index)?;
-    let message = format!("lf ws prune: source changes in {}", path.display());
+    let message = format!("lf worktree prune: source changes in {}", path.display());
     commit_tree(path, tree.trim(), Some("HEAD"), &message)
 }
 

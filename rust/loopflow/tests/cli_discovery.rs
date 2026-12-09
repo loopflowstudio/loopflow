@@ -182,7 +182,7 @@ fn inspection_is_identical_across_spellings_and_has_no_launch_side_effects() {
             vec!["help", "graph", "list"],
             vec!["graph", "list", "--help"],
         ],
-        vec![vec!["help", "wt", "create"], vec!["ws", "place", "--help"]],
+        vec![vec!["help", "wt", "create"], vec!["wt", "create", "--help"]],
         vec![vec!["sync", "--help"], vec!["help", "sync"]],
         vec![vec!["help", "land"], vec!["land", "--help"]],
         vec![vec!["self", "install", "--help"], vec!["install", "--help"]],
@@ -300,7 +300,7 @@ fn run_help_shows_start_and_control_verbs_without_launching() {
     for args in [["run", "--help"], ["help", "run"]] {
         let help = String::from_utf8(success(run(repo.path(), home.path(), &args))).unwrap();
         assert!(help.contains("[WORK] [FLOW]"), "{help}");
-        for verb in ["ls", "status", "pause", "resume", "answer"] {
+        for verb in ["ls", "show", "pause", "answer"] {
             assert!(
                 help.lines()
                     .any(|line| line.split_whitespace().next() == Some(verb)),
@@ -797,22 +797,34 @@ fn transitive_lookup_prefers_exact_names_and_derives_unique_prefixes() {
 fn worktree_delivery_help_rejects_retired_pr_wrappers_and_flags() {
     let repo = fixture();
     let home = tempfile::tempdir().unwrap();
-    let help =
-        String::from_utf8(success(run(repo.path(), home.path(), &["wt", "--help"]))).unwrap();
-    for verb in [
-        "place", "ls", "rm", "path", "commit", "sync", "publish", "submit", "land",
-    ] {
-        assert!(help.split_whitespace().any(|word| word == verb), "{help}");
-    }
-    for old in ["create", "list", "switch", "delete"] {
-        assert!(
-            !help.lines().any(|line| line
-                .trim_start()
-                .split_once(' ')
-                .is_some_and(|(verb, _)| verb == old)),
-            "{help}"
-        );
-    }
+    let listing =
+        |args: &[&str]| String::from_utf8(success(run(repo.path(), home.path(), args))).unwrap();
+    let verbs = |help: &str, verbs: &[&str], present: bool| {
+        for verb in verbs {
+            let listed = help.lines().any(|line| {
+                line.trim_start()
+                    .split_once(' ')
+                    .is_some_and(|(v, _)| v == *verb)
+            });
+            assert_eq!(listed, present, "{verb}: {help}");
+        }
+    };
+    let ws = listing(&["ws", "--help"]);
+    verbs(&ws, &["commit", "sync", "publish", "submit", "land"], true);
+    verbs(
+        &ws,
+        &["create", "place", "ls", "rm", "path", "prune", "switch"],
+        false,
+    );
+    let wt = listing(&["wt", "--help"]);
+    verbs(&wt, &["create", "ls", "rm", "path", "prune"], true);
+    verbs(
+        &wt,
+        &[
+            "place", "list", "switch", "delete", "commit", "sync", "publish", "submit", "land",
+        ],
+        false,
+    );
     let land_help =
         String::from_utf8(success(run(repo.path(), home.path(), &["land", "--help"]))).unwrap();
     assert!(
@@ -956,6 +968,7 @@ fn installation_configuration_and_app_commands_have_distinct_owners() {
         machine_commands,
         [
             "add",
+            "cleanup",
             "credentials",
             "doctor",
             "end",

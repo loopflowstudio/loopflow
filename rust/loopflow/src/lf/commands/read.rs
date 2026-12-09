@@ -346,7 +346,7 @@ pub enum Read {
         #[serde(deserialize_with = "Option::deserialize")]
         status: Option<Vec<WorkExecutionStatus>>,
     },
-    /// `lf ws ls --json`: live managed Workspaces on this Machine.
+    /// `lf worktree ls --json`: live managed Workspaces on this Machine.
     #[serde(rename = "workspace.list")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::WorkspaceList>()))]
     WorkspaceList,
@@ -739,7 +739,7 @@ impl Read {
             }
             Self::MachinesState { status: None } => words(&["machine", "state", "--json"]),
             Self::MachinesState { .. } => return None,
-            Self::WorkspaceList => words(&["ws", "ls", "--json"]),
+            Self::WorkspaceList => words(&["worktree", "ls", "--json"]),
             Self::RunGet { run: run_id, .. } => words(&["run", "show", run_id.as_str(), "--json"]),
             Self::DesktopPortfolio => words(&["desktop", "portfolio", "--json"]),
             Self::ConfigCatalog => words(&["config", "catalog", "--json"]),

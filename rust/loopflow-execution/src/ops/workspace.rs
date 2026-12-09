@@ -593,7 +593,7 @@ fn register_checkout(store: &SqliteStore, main: &Path) -> OpsResult<RepositoryId
     crate::repository::location::ensure_repository(store, &main.to_string_lossy()).map_err(
         |error| {
             task_error(format!(
-                "{error}; see `lf repo path` and `lf ws place <name>`"
+                "{error}; see `lf repo path` and `lf worktree create <name>`"
             ))
         },
     )
@@ -626,7 +626,7 @@ fn reject_second_clone(
                 || checkout_origin(&other).as_ref() == Some(&origin))
         {
             return Err(task_error(format!(
-                "{} is a second clone; use the selected checkout at {}. Run `lf repo path` and `lf ws place <name>` there.",
+                "{} is a second clone; use the selected checkout at {}. Run `lf repo path` and `lf worktree create <name>` there.",
                 main.display(),
                 other.display(),
             )));

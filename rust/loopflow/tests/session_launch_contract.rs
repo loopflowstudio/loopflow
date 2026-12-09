@@ -231,7 +231,7 @@ elif os.path.basename(sys.argv[0]) == 'codex':
     fn workspace_id(&self, path: &Path) -> String {
         let output = self
             .command()
-            .args(["ws", "ls", "--json"])
+            .args(["wt", "ls", "--json"])
             .output()
             .unwrap();
         success(&output);

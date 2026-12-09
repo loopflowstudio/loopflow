@@ -343,7 +343,7 @@ fn running_graphs_belong_to_the_target_checkout_and_retain_their_caller() {
     for launch in ["task", "direct", "checkout", "alias", "ws"] {
         let task = holding_task();
         // A real sibling checkout, managed through the public placement command.
-        task.ok(&["ws", "create", "caller"]);
+        task.ok(&["wt", "create", "caller"]);
         // Worktree discovery is read-only and does not select an ambient Home.
         let caller = {
             loopflow_execution::git::worktrees::list_porcelain(task.repo.path())

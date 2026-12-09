@@ -90,9 +90,9 @@ On the page:
   second line to anchor a multi-line range (`<path>:<start>–<end>`). Line notes
   highlight their rows and join the **Comments** sidebar.
 - **Focus panels, architecture maps, and sibling links.** Click any `<lf-map>`
-  node, lens switcher, or `data-show` trigger (or press `Enter`/`Space`) to
+  node or `data-show` trigger (or press `Enter`/`Space`) to
   switch `data-panel` views in place. Active non-default selections sync to the
-  URL hash (`#node:work`, `#lens:ux&node:run`), and relative links to sibling
+  URL hash (`#node:work`, `#view:api&node:run`), and relative links to sibling
   pages in the same scratch directory (such as `tech-topics.html#topic:1` and
   `tech-map.html#node:cli`) open in Desktop Files and over the loopback server
   under the same steering session. Prose and line notes stay anchored to their

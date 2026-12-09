@@ -71,19 +71,11 @@ impl<'a> DiffExpander<'a> {
             out.push_str(&input[cursor..tag.start]);
             let line = line_at(input, tag.start);
             let args = parse_block_args(input, &tag, "lf-file", line)?;
-            let path = &args.path;
-            let full = self.repo_root.join(path).canonicalize().with_context(|| {
-                format!("line {line}: could not resolve <lf-file path=\"{path}\">")
-            })?;
-            if !full.starts_with(self.repo_root) || !full.is_file() {
-                bail!("line {line}: <lf-file path=\"{path}\"> must resolve to a file inside the repository");
-            }
-            let content = std::fs::read_to_string(&full).with_context(|| {
-                format!(
-                    "line {line}: failed to read <lf-file path=\"{}\">",
-                    args.path
-                )
-            })?;
+            let content = if args.at_base {
+                self.base_content(&args.path, line)?
+            } else {
+                self.working_content(&args.path, line)?
+            };
             let changes = if args.inline {
                 Some(self.get_diff(&args.path, "lf-file", line)?)
             } else {
@@ -101,6 +93,46 @@ impl<'a> DiffExpander<'a> {
         }
         out.push_str(&input[cursor..]);
         Ok(out)
+    }
+
+    fn working_content(&self, path: &str, line: usize) -> Result<String> {
+        let full =
+            self.repo_root.join(path).canonicalize().with_context(|| {
+                format!("line {line}: could not resolve <lf-file path=\"{path}\">")
+            })?;
+        if !full.starts_with(self.repo_root) || !full.is_file() {
+            bail!("line {line}: <lf-file path=\"{path}\"> must resolve to a file inside the repository");
+        }
+        std::fs::read_to_string(&full)
+            .with_context(|| format!("line {line}: failed to read <lf-file path=\"{path}\">"))
+    }
+
+    /// The file as the build base had it, so rewritten and deleted files can still be shown.
+    fn base_content(&self, path: &str, line: usize) -> Result<String> {
+        if self.base.starts_with('-') {
+            bail!(
+                "line {line}: <lf-file rev=\"base\"> base `{}` is not a revision",
+                self.base
+            );
+        }
+        let output = std::process::Command::new("git")
+            .arg("-C")
+            .arg(self.repo_root)
+            .arg("show")
+            .arg(format!("{}:{path}", self.base))
+            .output()
+            .with_context(|| {
+                format!("line {line}: could not run git for <lf-file path=\"{path}\" rev=\"base\">")
+            })?;
+        if !output.status.success() {
+            bail!(
+                "line {line}: <lf-file path=\"{path}\" rev=\"base\"> does not exist at base `{}`",
+                self.base
+            );
+        }
+        String::from_utf8(output.stdout).map_err(|_| {
+            anyhow::anyhow!("line {line}: <lf-file path=\"{path}\" rev=\"base\"> is not UTF-8 text")
+        })
     }
 
     /// One git diff per path per build, shared by `<lf-diff>` and `<lf-file changes="inline">`.
@@ -126,6 +158,7 @@ struct CodeBlockArgs {
     path: String,
     range: Option<(usize, usize)>,
     inline: bool,
+    at_base: bool,
     notes: Vec<LineNote>,
 }
 
@@ -153,11 +186,22 @@ fn parse_block_args(
             "line {line}: <{elem} changes=\"{other}\"> is invalid. Only <lf-file changes=\"inline\"> exists"
         ),
     };
+    let at_base = match tag.attrs.get("rev").map(String::as_str) {
+        None => false,
+        Some("base") if elem == "lf-file" => true,
+        Some(other) => bail!(
+            "line {line}: <{elem} rev=\"{other}\"> is invalid. Only <lf-file rev=\"base\"> exists"
+        ),
+    };
+    if at_base && inline {
+        bail!("line {line}: <lf-file rev=\"base\"> cannot combine with changes=\"inline\"");
+    }
     let notes = parse_lf_notes(&input[tag.inner.clone()], line)?;
     Ok(CodeBlockArgs {
         path,
         range,
         inline,
+        at_base,
         notes,
     })
 }

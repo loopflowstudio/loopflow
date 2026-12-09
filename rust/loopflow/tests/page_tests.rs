@@ -314,17 +314,11 @@ fn page_build_compiles_map_with_live_file_panels() {
   <lf-node key="session" title="Session">Continuity</lf-node>
   <lf-node key="run" title="Run">Execution</lf-node>
   <lf-node key="config" title="Config">Settings</lf-node>
-  <lf-lens key="core" label="Core → Out">
-    <lf-tier>work session</lf-tier>
-    <lf-tier>run config</lf-tier>
-  </lf-lens>
-  <lf-lens key="ux" label="Experience → In">
-    <lf-tier>run config</lf-tier>
-    <lf-tier>work session</lf-tier>
-  </lf-lens>
+  <lf-tier>work session</lf-tier>
+  <lf-tier>run config</lf-tier>
   <lf-edge from="work" to="config"/>
 </lf-map>
-<button data-show="lens:ux node:work">Open contract in experience lens</button>
+<button data-show="node:work">Open contract</button>
 <section data-panel="node:work"><lf-file path="work.rs" lines="1-1"/></section>
 <section data-panel="node:session">Session</section>
 <section data-panel="node:run">Run</section>
@@ -347,8 +341,6 @@ fn page_build_compiles_map_with_live_file_panels() {
     );
     let html = fs::read_to_string(repo.path().join("architecture.html")).unwrap();
     for expected in [
-        "data-panel=\"lens:core\"",
-        "data-panel=\"lens:ux\"",
         "data-show=\"node:work\"",
         "data-lf-edges=",
         "pub struct Work;",
@@ -363,7 +355,10 @@ fn page_build_compiles_map_with_live_file_panels() {
     let result = build(&crossed);
     assert!(!result.status.success());
     let error = String::from_utf8_lossy(&result.stderr);
-    assert!(error.contains("work → config (line 15) crosses session → run (line 16) in lens \"core\". Reorder tier 2"), "{error}");
+    assert!(
+        error.contains("work → config (line 9) crosses session → run (line 10). Reorder tier 2"),
+        "{error}"
+    );
 
     let dangling = source.replace("data-panel=\"node:run\"", "id=\"run\"");
     let result = build(&dangling);
@@ -424,17 +419,16 @@ fn page_build_compiles_tech_map_groups_and_topic_cross_links() {
     // built against the base so a snapshot and a range share one path.
     let tech_map = format!(
         r#"<h1>Technical map at <code>{head}</code></h1>
-<lf-map group="seams" lens-group="seams-lens">
+<lf-map group="seams">
   <lf-node key="contract" title="Status contract" diff="added">Read boundary</lf-node>
   <lf-node key="store" title="Store">Persistence</lf-node>
   <lf-edge from="contract" to="store" diff="added"/>
-  <lf-lens key="core" label="Core"><lf-tier>contract</lf-tier><lf-tier>store</lf-tier></lf-lens>
-  <lf-lens key="ux" label="Experience"><lf-tier>store</lf-tier><lf-tier>contract</lf-tier></lf-lens>
+  <lf-tier>contract</lf-tier>
+  <lf-tier>store</lf-tier>
 </lf-map>
-<lf-map group="surface" lens-group="surface-lens">
+<lf-map group="surface">
   <lf-node key="cli" title="CLI" kicker="1 command">Status command</lf-node>
-  <lf-lens key="structure" label="Surface"><lf-tier>cli</lf-tier></lf-lens>
-  <lf-lens key="callers" label="Callers"><lf-tier>cli</lf-tier></lf-lens>
+  <lf-tier>cli</lf-tier>
 </lf-map>
 <section data-panel="seams:contract">
   <lf-file path="api.rs" lines="1-1" changes="inline"/>
@@ -449,8 +443,8 @@ fn page_build_compiles_tech_map_groups_and_topic_cross_links() {
     let tech = build("tech-map", &tech_map, Some(&base));
     assert!(tech.contains(r#"data-lf-diff="added""#));
     assert!(tech.contains(r#""diff""#));
-    assert!(tech.contains(r#"data-panel="seams-lens:core""#));
-    assert!(tech.contains(r#"data-panel="surface-lens:structure""#));
+    assert_eq!(tech.matches(r#"class="lf-map""#).count(), 2);
+    assert!(!tech.contains("lens"));
     assert!(tech.contains(r#"class="lf-add lf-code-row""#));
     let snapshot = build("tech-map", &tech_map, Some(&head));
     assert!(!snapshot.contains("lf-add lf-code-row"));
@@ -470,6 +464,69 @@ fn page_build_compiles_tech_map_groups_and_topic_cross_links() {
     assert!(tech_topics.contains("pub fn read_status() {}"));
     assert_link(&tech, &tech_topics, "tech-topics.html", "topic:1");
     assert_link(&tech_topics, &tech, "tech-map.html", "seams:contract");
+}
+
+#[test]
+fn page_build_shows_a_file_as_it_was_at_the_base() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    repo.create_file("old.rs", "pub struct Old;\npub fn old() {}\n");
+    repo.create_file("kept.rs", "pub struct Before;\n");
+    repo.stage_all();
+    repo.commit("Add the earlier concept");
+    let base = repo.head_sha();
+    fs::remove_file(repo.path().join("old.rs")).unwrap();
+    repo.create_file("kept.rs", "pub struct After;\n");
+    repo.stage_all();
+    repo.commit("Replace the earlier concept");
+    let build = |body: &str| {
+        repo.create_file(".lf/scratch/m.page.html", body);
+        lf_cmd(repo.path(), home.path())
+            .args(["page", "build", ".lf/scratch/m.page.html", "--base", &base])
+            .output()
+            .unwrap()
+    };
+
+    let result = build(
+        r#"<h1>M</h1>
+<lf-component name="before-after">
+  <div slot="before"><lf-file rev="base" path="old.rs" lines="1-1"/></div>
+  <div slot="after"><lf-file path="kept.rs"/></div>
+</lf-component>
+<lf-file rev="base" path="kept.rs"/>"#,
+    );
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let html = fs::read_to_string(repo.path().join(".lf/scratch/m.html")).unwrap();
+    assert!(html.contains("pub struct Old;"));
+    assert!(
+        !html.contains("pub fn old()"),
+        "lines=1-1 slices the base file"
+    );
+    assert!(html.contains("pub struct Before;") && html.contains("pub struct After;"));
+
+    for (body, expected) in [
+        (
+            "<lf-file rev=\"head\" path=\"kept.rs\"/>",
+            "line 1: <lf-file rev=\"head\"> is invalid",
+        ),
+        (
+            "<lf-file rev=\"base\" changes=\"inline\" path=\"kept.rs\"/>",
+            "line 1: <lf-file rev=\"base\"> cannot combine",
+        ),
+        (
+            "<lf-file rev=\"base\" path=\"new.rs\"/>",
+            "line 1: <lf-file path=\"new.rs\" rev=\"base\"> does not exist at base",
+        ),
+    ] {
+        let result = build(body);
+        assert!(!result.status.success());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{error}");
+    }
 }
 
 #[test]

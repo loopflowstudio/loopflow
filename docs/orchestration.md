@@ -474,26 +474,25 @@ and expands:
   every hunk in the file). Add `<lf-note line="52">` (new line) or
   `<lf-note old-line="48">` (deleted line) children; readers can toggle line
   notes off.
-- `<lf-file path="…" [lines="1-40"] [changes="inline"]>`: numbered lines as
-  they stand on disk, with optional `<lf-note line="…">` children. Add
+- `<lf-file path="…" [lines="1-40"] [changes="inline" | rev="base"]>`: numbered
+  lines as they stand on disk, with optional `<lf-note line="…">` children. Add
   `changes="inline"` to highlight lines added since the page's base and show
   deleted lines in place without `@@` hunk headers; when the path has no diff
   against the base, it renders plainly so the same source builds as a diff or a
-  snapshot. Use `<lf-diff>` for deleted files, which have no lines on disk.
-- `<lf-map [group="node"] [lens-group="lens"]>`: compiler-drawn clickable
-  architecture map with wrapping HTML nodes and SVG wires. Each `<lf-node>`
-  holds content (`key`, `title`, optional `kicker`, `delta`, and
-  `diff="added|changed|removed"`), each `<lf-lens>` (`key`, `label`, optional
-  `caption`) arranges node keys into ordered `<lf-tier>` rows left to right,
-  and `<lf-edge from="…" to="…">` declares connections (`style="dashed"`,
+  snapshot. Add `rev="base"` to read the file as it was at the base (including
+  files deleted or rewritten since); pair it with the current file in
+  `<lf-component name="before-after">` when a new type replaces an earlier one.
+  Use `<lf-diff>` for raw hunks.
+- `<lf-map [group="node"]>`: compiler-drawn clickable architecture map with
+  wrapping HTML nodes and SVG wires. Each `<lf-node>` holds content (`key`,
+  `title`, optional `kicker`, `delta`, and `diff="added|changed|removed"`),
+  `<lf-tier>` rows arrange every node key left to right, and `<lf-edge from="…" to="…">` declares connections (`style="dashed"`,
   `dir="forward|both|none"`, optional `diff="added|changed|removed"`). `kicker`
   shows current size or pressure and stays visible; `delta` states what changed
   since the base and hides when `delta:off` is selected, which also neutralizes
-  `added`/`changed` highlights and dims `removed` nodes and wires. Two or more
-  lenses emit a segmented lens switcher above the stage; a single lens renders
-  without one. Give each `<lf-map>` its own `group` and `lens-group` to place
-  multiple focused maps on one page (for example, inside `view:<id>` tabs or
-  stacked `.lf-split` sections). Cyclic or hub topologies that do not fit tiers
+  `added`/`changed` highlights and dims `removed` nodes and wires. Give each
+  `<lf-map>` its own `group` to place multiple focused maps on one page (for
+  example, inside `view:<id>` tabs or stacked `.lf-split` sections). Cyclic or hub topologies that do not fit tiers
   can use hand-drawn SVG elements with `data-show` and get the same controller
   and build checks.
 - `data-panel="group:key"` and `data-show="group:key [group2:key2 …]"`:
@@ -502,7 +501,7 @@ and expands:
   pressing `Enter`/`Space` on) any `data-show` element activates its target
   panels (multi-token values jump across groups, such as `data-show="view:map
   node:work"`). Non-default selections sync to the URL hash (`#node:work`,
-  `#lens:ux&node:run`), so sibling pages can deep-link directly. Use
+  `#view:api&node:run`), so sibling pages can deep-link directly. Use
   `data-panel-label` to set the note label for a panel. By default the runtime
   uses its first heading.
 - `<lf-component name="…">`: expands `.lf/components/<name>/template.html` (and
@@ -529,14 +528,8 @@ stay at 860 px:
       <lf-node key="work" title="Work &amp; Workspace" kicker="12 RPC" delta="+3 RPC" diff="changed">Work · Workspace</lf-node>
       <lf-node key="run" title="Flow &amp; Run">Steps · Checkpoints</lf-node>
 
-      <lf-lens key="core" label="Core → Out">
-        <lf-tier label="Core">work</lf-tier>
-        <lf-tier>run</lf-tier>
-      </lf-lens>
-      <lf-lens key="ux" label="Experience → In">
-        <lf-tier>run</lf-tier>
-        <lf-tier>work</lf-tier>
-      </lf-lens>
+      <lf-tier label="Core">work</lf-tier>
+      <lf-tier>run</lf-tier>
 
       <lf-edge from="work" to="run" diff="added"/>
     </lf-map>
@@ -559,7 +552,8 @@ stay at 860 px:
 
 - Any missing path in `<lf-diff>`, `<lf-file>`, or `[data-path]`, any
   `<lf-diff>` path or range not present in the diff, or an unknown `changes`
-  value on `<lf-file>` (only `inline` is allowed).
+  value on `<lf-file>` (only `inline` is allowed), an unknown `rev` (only
+  `base`), `rev="base"` combined with `changes`, or a path absent at the base.
 - Any unknown 7–40 hex commit SHA inside `<code>` (add `data-no-check` to opt
   out), invalid `data-lf` operation, or `<script>`, `<style>`, `<html>`, or
   `<head>` tag.
@@ -567,9 +561,9 @@ stay at 860 px:
   `data-show` targeting a missing panel, or an unreachable `data-panel`.
   These checks include bindings from `<lf-component>` templates and point
   to the invocation for template-provided bindings.
-- Invalid `<lf-map>` structure or topology in any lens: unknown attributes,
+- Invalid `<lf-map>` structure or topology: unknown attributes,
   unknown `diff` values (only `added`, `changed`, or `removed`), duplicate or
-  unknown node keys, a node missing from or repeated in a lens, an
+  unknown node keys, a node missing from or repeated in the tiers, an
   empty map or tier, a self-loop or duplicate edge, a `<lf-node>` without a
   matching `data-panel="<group>:<key>"`, a same-tier edge blocked by an
   intervening node, crossing adjacent-tier edges (reporting both edges and the
@@ -618,11 +612,15 @@ lf skill run tech-review        # review the map into ranked topics in tech-topi
 **Scope and base are independent.** Scope chooses which maps to draw—internal
 seams, named public surfaces, or both—matched to the request or Work. When a
 review spans multiple domains, `tech-map` builds focused `<lf-map>` views on
-one page with lenses that fit each view (`Core → Out` / `Experience → In` for
-internals; `Surface Structure` / `Who Calls It` for public surfaces). Node
+one page, one `<lf-map group="<id>">` per slice (internal seams, `cli`, `api`,
+`desktop`). Node
 panels show defining data structures, schemas, and API contracts—omitting
 implementation bodies—using `<lf-file changes="inline">` for contracts at
-`HEAD` and `<lf-diff>` for deleted contracts. Measured size or pressure stays
+`HEAD`. When new files or types replace an earlier concept, pair the new
+contract against the one that served the closest role at base in
+`<lf-component name="before-after">` (`<lf-file rev="base">` before,
+`<lf-file>` after) instead of a wall of added lines, and show replaced nodes
+on the map with `diff="removed"`. Measured size or pressure stays
 in `kicker`; change since the base goes in `delta` alongside `diff` highlights
 on nodes and edges.
 

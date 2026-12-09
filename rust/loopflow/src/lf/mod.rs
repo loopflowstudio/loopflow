@@ -723,15 +723,16 @@ Tags and controls:
   <lf-diff path=\"…\" [lines=\"40-68\"]>   Real hunks from Loopflow's diff engine
     <lf-note line=\"52\">…</lf-note>       Toggleable note on a new-side line
     <lf-note old-line=\"48\">…</lf-note>   Toggleable note on a deleted line
-  <lf-file path=\"…\" [lines=\"1-40\"] [changes=\"inline\"]>
+  <lf-file path=\"…\" [lines=\"1-40\"] [changes=\"inline\"] [rev=\"base\"]>
                                         Numbered lines as they stand on disk;
                                         changes=\"inline\" marks lines added since
-                                        the base and shows deleted ones in place
-  <lf-map [group=\"node\"] [lens-group=\"lens\"]>
+                                        the base and shows deleted ones in place;
+                                        rev=\"base\" reads the file as it was at
+                                        the base (pair with the current file in
+                                        a before-after component)
+  <lf-map [group=\"node\"]>
     <lf-node key=\"work\" title=\"Work\" [kicker=\"…\"] [delta=\"…\"] [diff=\"added|changed|removed\"]>…</lf-node>
-    <lf-lens key=\"core\" label=\"Core → Out\">
-      <lf-tier label=\"Core\">work</lf-tier>
-    </lf-lens>
+    <lf-tier label=\"Core\">work</lf-tier>
   </lf-map>                             Connect nodes with <lf-edge from=\"…\" to=\"…\" [diff=\"…\"]/>.
   <section data-panel=\"node:work\">…</section>
                                         Each node needs a panel. The first panel
@@ -739,7 +740,7 @@ Tags and controls:
   <button data-show=\"node:work\">…</button>
                                         Activate one or more space-separated
                                         targets and update the URL hash (for
-                                        example, `#lens:ux&node:work`).
+                                        example, `#view:api&node:work`).
   <lf-component name=\"decision\" id=\"f1\" title=\"…\" recommendation=\"File Task\">
                                          Finding card (Fix here / File Task / Drop)
   <lf-component name=\"before-after\">    Side-by-side <slot name=\"before\"> / <slot name=\"after\">

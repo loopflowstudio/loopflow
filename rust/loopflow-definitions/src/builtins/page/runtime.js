@@ -263,10 +263,10 @@
 
   function wireMaps() {
     const redraws = [];
-    for (const lens of mainEl.querySelectorAll(".lf-map-lens[data-lf-edges]")) {
-      const wires = JSON.parse(lens.getAttribute("data-lf-edges"));
+    for (const map of mainEl.querySelectorAll(".lf-map[data-lf-edges]")) {
+      const wires = JSON.parse(map.getAttribute("data-lf-edges"));
       if (!wires.length) continue;
-      const stage = lens.querySelector(".lf-map-stage");
+      const stage = map.querySelector(".lf-map-stage");
       const svg = stage.querySelector(".lf-map-wires");
       const nodes = stage.querySelectorAll(".lf-map-node[data-lf-node]");
       let scheduled = false;

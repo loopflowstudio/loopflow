@@ -421,7 +421,6 @@ def _prepare_native_inputs(machine: Machine, runs: int) -> tuple[str, list[str]]
     return session, checkpoints
 
 
-@contextmanager
 def _server_log(machine: Machine) -> Path:
     journal = machine.database.parent / "logs" / "lf.log"
     return journal if journal.is_file() else machine.log
@@ -438,6 +437,7 @@ def _slow_write_counts(log: Path, steady_start: int) -> tuple[int, int]:
     return data[:steady_start].count(marker), data[steady_start:].count(marker)
 
 
+@contextmanager
 def _writers(machine: Machine, work: str, facts: dict[str, int]):
     sessions = [f"session_{uuid.uuid4().hex}" for _ in range(WRITERS)]
     with closing(sqlite3.connect(machine.database, timeout=15)) as db, db:

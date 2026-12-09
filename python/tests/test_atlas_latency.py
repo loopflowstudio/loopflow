@@ -204,3 +204,13 @@ def test_startup_lock_holds_do_not_count_as_steady_state(tmp_path: Path) -> None
 
     assert atlas_latency._slow_write_counts(log, len(startup)) == (1, 1)
     assert atlas_latency._slow_write_counts(log, len(startup + steady)) == (2, 0)
+
+
+def test_server_log_prefers_the_journal_and_writers_is_a_context_manager(tmp_path: Path) -> None:
+    machine = atlas_latency.Machine(tmp_path, tmp_path / "t", tmp_path / "server.log")
+    assert atlas_latency._server_log(machine) == machine.log
+    journal = tmp_path / ".lf" / "logs" / "lf.log"
+    journal.parent.mkdir(parents=True)
+    journal.write_bytes(b"")
+    assert atlas_latency._server_log(machine) == journal
+    assert hasattr(atlas_latency._writers(machine, "w", {}), "__enter__")

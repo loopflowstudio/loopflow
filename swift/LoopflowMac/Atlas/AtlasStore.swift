@@ -15,7 +15,7 @@ final class AtlasStore {
     private let transport: any AtlasTransport
     private let cache: AtlasSnapshotCache
     private let preferencesStore: DesktopPreferencesStore
-    private var preferencesSave: Task<Void, Never>?
+    @ObservationIgnored private var preferencesSave: Task<Void, Never>?
     private let imageDirectory: URL
     private let attentionNotifications: AttentionNotificationService?
     @ObservationIgnored weak var window: NSWindow?
@@ -80,7 +80,7 @@ final class AtlasStore {
     var preferences: DesktopPreferences {
         didSet {
             guard preferences != oldValue else { return }
-            let store = preferencesStore, previous = preferencesSave, latest = preferences
+            let store = preferencesStore, previous = preferencesSave, latest = preferences, logger = logger
             preferencesSave = Task {
                 await previous?.value
                 do { try await store.save(latest) }

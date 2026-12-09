@@ -20,7 +20,7 @@ public protocol AtlasTransport: Sendable {
     func run(_ id: RunId, on machine: String) async throws -> Run
     func bindSession(_ id: String, on machine: String, to work: WorkId) async throws
     func bindWorkspace(_ id: WorkspaceId, on machine: String, to work: WorkId) async throws
-    func reply(_ request: CheckpointReplyRequest, work: WorkId, requestID: String) async throws -> CheckpointReplyResult
+    func reply(_ request: CheckpointReplyRequest, work: WorkId, machine: String, requestID: String) async throws -> CheckpointReplyResult
     func previewSteer(_ target: SteerTarget, on machine: String?) async throws -> SteerReaders?
     func sendSteer(_ body: String, to target: SteerTarget, task: WorkId?, on machine: String?,
                    delivery: SteerDeliveryMode, requestID: String) async throws -> SteerReceipt

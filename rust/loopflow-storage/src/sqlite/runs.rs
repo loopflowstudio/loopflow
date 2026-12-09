@@ -87,7 +87,9 @@ impl SqliteStore {
     ) -> StoreResult<CheckpointReplyResult> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         // A loser reads the winning answer without taking the write lock.
-        if let CheckpointReading::Answered(answer) = checkpoint_in(&conn, reply, None)? {
+        if let CheckpointReading::Answered(answer) =
+            checkpoint_in(&conn, &reply.run_step_id, reply.generation, None)?
+        {
             return Ok(CheckpointReplyResult::AlreadyAnswered { answer });
         }
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -102,11 +104,12 @@ impl SqliteStore {
     /// `NotFound` for a step outside the named Work or absent from this store.
     pub fn checkpoint(
         &self,
-        reply: &CheckpointReplyRequest,
+        step: &RunStepId,
+        generation: u64,
         work: Option<&WorkId>,
     ) -> StoreResult<CheckpointReading> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        checkpoint_in(&conn, reply, work)
+        checkpoint_in(&conn, step, generation, work)
     }
 
     /// Every unanswered checkpoint of a primary Run, oldest first,
@@ -635,16 +638,17 @@ pub enum CheckpointReading {
     Answered(CheckpointAnswer),
 }
 
-fn stale(reply: &CheckpointReplyRequest) -> StoreError {
-    StoreError::Stale(format!("Checkpoint {} no longer waits", reply.run_step_id))
+fn stale(step: &RunStepId) -> StoreError {
+    StoreError::Stale(format!("Checkpoint {step} no longer waits"))
 }
 
 fn checkpoint_in(
     conn: &Connection,
-    reply: &CheckpointReplyRequest,
+    step: &RunStepId,
+    generation: u64,
     work: Option<&WorkId>,
 ) -> StoreResult<CheckpointReading> {
-    let generation = i64::try_from(reply.generation).map_err(|_| stale(reply))?;
+    let stored_generation = i64::try_from(generation).ok();
     let Some((ended, run_id, task, arrival, answer, waiting_generation)) = conn
         .query_row(
             "SELECT s.ended_at,s.run_id,r.task_id,json_extract(s.stop_payload,'$.id'),
@@ -652,9 +656,9 @@ fn checkpoint_in(
                 COALESCE(s.stop_generation=?2 AND s.stop_kind='checkpoint',0)
          FROM run_steps s JOIN runs r USING(run_id)
          WHERE s.id=?1",
-            params![reply.run_step_id.as_str(), generation],
+            params![step.as_str(), stored_generation],
             |row| {
-                let answer = answer_at(row, 4, (&reply.run_step_id, reply.generation))?;
+                let answer = answer_at(row, 4, (step, generation))?;
                 Ok((
                     row.get::<_, Option<i64>>(0)?,
                     row.get(1)?,
@@ -673,15 +677,15 @@ fn checkpoint_in(
         return Err(StoreError::NotFound);
     }
     if !waiting_generation {
-        return Err(stale(reply));
+        return Err(stale(step));
     }
     if let Some(answer) = answer {
         return Ok(CheckpointReading::Answered(answer));
     }
     let arrival = arrival
         .filter(|_| ended.is_none())
-        .ok_or_else(|| stale(reply))?;
-    let task = task.ok_or_else(|| stale(reply))?;
+        .ok_or_else(|| stale(step))?;
+    let task = task.ok_or_else(|| stale(step))?;
     Ok(CheckpointReading::Waiting {
         task: TaskId::from_raw(task),
         run_id,
@@ -696,22 +700,23 @@ fn answer_in(
     by: Option<&LfSessionId>,
     next: &InitialRun,
 ) -> StoreResult<CheckpointReplyResult> {
-    let (task, run_id, arrival) = match checkpoint_in(tx, reply, None)? {
-        CheckpointReading::Answered(answer) => {
-            return Ok(CheckpointReplyResult::AlreadyAnswered { answer });
-        }
-        CheckpointReading::Waiting {
-            task,
-            run_id,
-            arrival,
-        } => (task, run_id, arrival),
-    };
+    let (task, run_id, arrival) =
+        match checkpoint_in(tx, &reply.run_step_id, reply.generation, None)? {
+            CheckpointReading::Answered(answer) => {
+                return Ok(CheckpointReplyResult::AlreadyAnswered { answer });
+            }
+            CheckpointReading::Waiting {
+                task,
+                run_id,
+                arrival,
+            } => (task, run_id, arrival),
+        };
     if let Some(session) = by {
         require_addressed_in(tx, &task, session)?;
     }
     let saved = task_work::task_graph_row(tx, &task)?
         .filter(|saved| saved.run_id.as_str() == run_id && saved.run.is_none())
-        .ok_or_else(|| stale(reply))?;
+        .ok_or_else(|| stale(&reply.run_step_id))?;
     let advanced = match next {
         InitialRun::Carried {
             cursor,
@@ -738,7 +743,7 @@ fn answer_in(
         }
     };
     if !advanced {
-        return Err(stale(reply));
+        return Err(stale(&reply.run_step_id));
     }
     let answered_at = crate::rows::now_unix();
     let written = tx.execute(
@@ -755,7 +760,7 @@ fn answer_in(
         ],
     )?;
     if written != 1 {
-        return Err(stale(reply));
+        return Err(stale(&reply.run_step_id));
     }
     Ok(CheckpointReplyResult::Accepted {
         answer: CheckpointAnswer {
@@ -1444,7 +1449,11 @@ mod tests {
             value: CONTINUE.into(),
         };
         assert!(matches!(
-            store.checkpoint(&reply_to_unbound, None),
+            store.checkpoint(
+                &reply_to_unbound.run_step_id,
+                reply_to_unbound.generation,
+                None
+            ),
             Err(StoreError::Stale(_))
         ));
         assert!(

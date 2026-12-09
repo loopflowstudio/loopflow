@@ -18,9 +18,9 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 29 adds the required-nullable `disk` notice to `MachineState`.
-pub const REVISION: u32 = 29;
-pub const MIN_REVISION: u32 = 29;
+/// Revision 30 pins Run admissions and creation recovery to their origin.
+pub const REVISION: u32 = 30;
+pub const MIN_REVISION: u32 = 30;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);
@@ -365,7 +365,8 @@ pub enum ServerOperation {
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<loopflow_model::durable::MachineId>,
     },
-    /// Save the source install's bottom-most visible transcript item.
+    /// Save the source install's bottom-most visible transcript item and,
+    /// optionally, its draft at the observed revision in the same update.
     #[serde(rename = "session.reading.handoff")]
     #[schemars(extend("x-result" = generator.subschema_for::<SessionContinuity>()))]
     SessionReadingHandoff {
@@ -374,6 +375,10 @@ pub enum ServerOperation {
         work: Option<String>,
         seat: ContinuitySeat,
         last_read_key: TranscriptItemKey,
+        #[serde(deserialize_with = "Option::deserialize")]
+        draft: Option<DraftText>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        expected_draft_revision: Option<String>,
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<loopflow_model::durable::MachineId>,
     },

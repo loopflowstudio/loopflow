@@ -84,22 +84,11 @@ public final class SessionContinuityController {
         receive(nil)
     }
 
-    /// Blur or handoff can send a pending edit without waiting for the debounce.
     public func flushDraft() async throws {
-        try await savePendingDraft()
-    }
-
-    func composerBlurred() {
-        guard remoteDraft == nil else { return }
-        Task { [weak self] in try? await self?.flushDraft() }
-    }
-
-    private func savePendingDraft(duringHandoff: Bool = false) async throws {
         scheduled?.cancel()
         scheduled = nil
         while let saving { try await saving.value }
-        guard duringHandoff || !isTransferring else { return }
-        guard dirty, let model else { return }
+        guard !isTransferring, dirty, let model else { return }
         try requireAvailable()
         // An empty local composer doesn't clear the other seat's draft.
         if remoteDraft != nil, model.draft.isEmpty { return }
@@ -107,20 +96,19 @@ public final class SessionContinuityController {
         let text = model.draft
         let edit = editRevision
         let reading = readingRevision
-        let save = Task { [weak self, query, session, task, machine, seat] in
+        let owner = continuity?.machineId ?? machine
+        let save = Task { [weak self, query, session, task, seat] in
             defer { self?.saving = nil }
-            let reply = try await query.setSessionDraft(session: session, task: task, seat: seat, text: text, machine: machine)
-            guard let self else { return }
-            if editRevision == edit {
-                confirmedDraftRevision = reply.draft?.revision
-                dirty = false
-            }
-            if readingRevision == reading { receive(reply) }
-            // The watch can report the transfer before the save reply arrives.
-            clearClaimedDraft()
+            let reply = try await query.setSessionDraft(session: session, task: task, seat: seat, text: text, machine: owner)
+            self?.applySavedDraft(reply, edit: edit, reading: reading)
         }
         saving = save
         try await save.value
+    }
+
+    func composerBlurred() {
+        guard remoteDraft == nil else { return }
+        Task { [weak self] in try? await self?.flushDraft() }
     }
 
     /// Called only after the composer has authorized replacing its local text.
@@ -131,13 +119,39 @@ public final class SessionContinuityController {
 
     public func handoffReading(at key: ChatItemKey) async throws {
         try requireAvailable()
-        guard !isTransferring else { return }
+        guard !isTransferring, let model, let origin = continuity else { return }
         isTransferring = true
-        defer { endTransfer() }
-        if !heldDraft, model?.draft.isEmpty == false { dirty = true }
-        try await savePendingDraft(duringHandoff: true)
-        try requireAvailable()
-        _ = try await query.handoffSessionReading(session: session, task: task, seat: seat, lastReadKey: key, machine: machine)
+        defer { isTransferring = false }
+        scheduled?.cancel()
+        scheduled = nil
+        if !heldDraft, !model.draft.isEmpty { dirty = true }
+        while let saving { try await saving.value }
+
+        let text = dirty && (remoteDraft == nil || !model.draft.isEmpty) ? model.draft : nil
+        let edit = editRevision
+        let reading = readingRevision
+        let observed = continuity.flatMap { $0.machineId == origin.machineId ? $0 : nil } ?? origin
+        let reply = try await query.handoffSessionReading(
+            session: session, task: task, seat: seat, lastReadKey: key, machine: origin.machineId ?? machine,
+            draft: text, expectedDraftRevision: observed.draft?.revision)
+        if text != nil {
+            applySavedDraft(reply, edit: edit, reading: reading)
+        } else if readingRevision == reading {
+            receive(reply)
+        }
+        // Only resume pending saves after success. A conflict leaves the
+        // draft local rather than silently writing it to the Work's new owner.
+        endTransfer()
+    }
+
+    private func applySavedDraft(_ reply: SessionContinuity, edit: Int, reading: Int) {
+        if editRevision == edit {
+            confirmedDraftRevision = reply.draft?.revision
+            dirty = false
+        }
+        if readingRevision == reading { receive(reply) }
+        // The watch can report the transfer before the save reply arrives.
+        clearClaimedDraft()
     }
 
     func composerChanged() {
@@ -223,7 +237,7 @@ public final class SessionContinuityController {
         try requireAvailable()
         let edit = editRevision
         let reading = readingRevision
-        let reply = try await query.claimSessionDraft(session: session, task: task, seat: seat, machine: machine)
+        let reply = try await query.claimSessionDraft(session: session, task: task, seat: seat, machine: continuity?.machineId ?? machine)
         if readingRevision == reading { receive(reply.continuity) }
         // Don't clobber typing that happened after Continue here, or install
         // the reply after a newer observation shows another seat took it.

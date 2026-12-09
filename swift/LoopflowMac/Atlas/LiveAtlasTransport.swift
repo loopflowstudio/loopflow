@@ -16,11 +16,11 @@ actor LiveAtlasTransport: AtlasTransport {
     }
 
     nonisolated func observeWorkTree(includeEnded: Bool) -> AsyncThrowingStream<Reading<WorkList>, any Error> {
-        readings(.workTree(includeEnded: includeEnded))
+        readings(.workTree(includeEnded: includeEnded), retry: .persistent())
     }
 
     nonisolated func observeFleet() -> AsyncThrowingStream<Reading<[MachineReading<MachineState>]>, any Error> {
-        readings(.machinesState())
+        readings(.machinesState(), retry: .persistent())
     }
 
     func workDetail(_ work: WorkId) async throws -> WorkDetail {
@@ -52,8 +52,8 @@ actor LiveAtlasTransport: AtlasTransport {
         _ = try await operation(.sessionDraftSet(session: session, task: work.rawValue, seat: seat, text: text, machine: machine))
     }
 
-    func reply(_ request: CheckpointReplyRequest, work: WorkId, requestID: String) async throws -> CheckpointReplyResult {
-        let change = ServedWrite.checkpointReply(directory: "/", work: work, reply: request)
+    func reply(_ request: CheckpointReplyRequest, work: WorkId, machine: String, requestID: String) async throws -> CheckpointReplyResult {
+        let change = ServedWrite.checkpointReply(directory: "/", work: work, reply: request, machine: machine)
         return try await ReplySend.checkpoint { [location] in
             try await ServerClient.change(change, requestID: requestID, location: location)
         }
@@ -293,10 +293,19 @@ actor LiveAtlasTransport: AtlasTransport {
         }
     }
 
-    private nonisolated func readings<Value: Decodable & Sendable>(_ query: ServedRead)
+    private nonisolated func readings<Value: Decodable & Sendable>(_ query: ServedRead,
+                                                                   retry: ServerWatchRetry = .afterBaseline)
         -> AsyncThrowingStream<Reading<Value>, any Error>
     {
         Self.stream { continuation in
+            if case .persistent = retry {
+                let watch = ServerClient.watchReadings(query, as: Value.self, location: self.location, retry: retry)
+                defer { watch.cancel() }
+                for try await frame in watch.updates {
+                    Self.deliver(frame, to: continuation)
+                }
+                return
+            }
             let subscription = ServerClient.subscribe(query, location: self.location)
             let checkpoint = subscription.checkpoint
             defer { subscription.onReconnect({}) }
@@ -311,17 +320,23 @@ actor LiveAtlasTransport: AtlasTransport {
                     catch {
                         throw RegistryQueryError(subscription.unreadable() ?? error.localizedDescription)
                     }
-                    if let failure = frame.unavailable {
-                        continuation.yield(.unavailable(lastGood: nil, reason: failure, readAt: frame.readAt))
-                    } else if let value = frame.body {
-                        continuation.yield(.available(value, readAt: frame.readAt))
-                    }
+                    Self.deliver(frame, to: continuation)
                 }
             } catch {
                 await subscription.cancel()
                 throw error
             }
             await subscription.cancel()
+        }
+    }
+
+    private nonisolated static func deliver<Value: Decodable & Sendable>(
+        _ frame: SubscriptionFrame<Value>, to continuation: AsyncThrowingStream<Reading<Value>, any Error>.Continuation
+    ) {
+        if let failure = frame.unavailable {
+            continuation.yield(.unavailable(lastGood: nil, reason: failure, readAt: frame.readAt))
+        } else if let value = frame.body {
+            continuation.yield(.available(value, readAt: frame.readAt))
         }
     }
 

@@ -28,7 +28,7 @@ use super::outbox::{Outbox, Reservation, MAX_OPEN, MAX_RETAINED, MAX_WRITES};
 use super::peers::PeerPool;
 use super::remote::Control;
 use super::subscriptions::{Member, SubscriptionOrigin, Subscriptions};
-use super::ticket::{Admission, Purpose, Tickets, UploadedRequest};
+use super::ticket::{Admission, Purpose, RedeemOutcome, Tickets, UploadedRequest};
 use super::wire::{
     ClientIdentity, ClientMessage, ConnectedClient, Limits, Operation, Sender, ServerMessage,
     ServerOperation, SessionAttached, SessionStarted, Status, Welcome, MAX_BULK, MAX_CONNECTIONS,
@@ -686,7 +686,7 @@ async fn connection(
     // enforced per message in `session`.
     let mut lines = Framed::new(socket, LinesCodec::new_with_max_length(MAX_BULK));
     lines.read_buffer_mut().extend_from_slice(&[first]);
-    match welcome(&mut lines, server).await? {
+    match welcome(&mut lines, server, &Admission::Local).await? {
         Greeting::Ended => {
             let mut socket = lines.into_inner();
             let _ = socket.shutdown().await;
@@ -699,6 +699,7 @@ async fn connection(
                 &listed,
                 local_authority,
                 Admission::Local,
+                None,
                 queue,
             )
             .await
@@ -727,6 +728,7 @@ pub(super) enum Greeting<'a> {
 pub(super) async fn welcome<'a, C: Carrier>(
     carrier: &mut C,
     server: &'a Server,
+    admission: &Admission,
 ) -> Result<Greeting<'a>> {
     let first = tokio::time::timeout(FIRST_MESSAGE, carrier.next())
         .await
@@ -738,8 +740,10 @@ pub(super) async fn welcome<'a, C: Carrier>(
     }
     let hello = match serde_json::from_str::<ClientMessage>(&first) {
         Ok(ClientMessage::Hello(hello)) => hello,
-        Ok(ClientMessage::Attach { ticket }) => return Ok(Greeting::Ticket(ticket)),
-        Ok(ClientMessage::Status) => {
+        Ok(ClientMessage::Attach { ticket }) if admission != &Admission::Page => {
+            return Ok(Greeting::Ticket(ticket));
+        }
+        Ok(ClientMessage::Status) if admission != &Admission::Page => {
             send(
                 carrier,
                 &ServerMessage::Status(Status {
@@ -901,6 +905,8 @@ impl Start {
                     | Read::SessionLiveTail { .. }
                     | Read::SessionGet { .. }
                     | Read::SteerGet { .. }
+                    | Read::CreationGet { .. }
+                    | Read::CheckpointGet { .. }
             )
         };
         match self {
@@ -997,6 +1003,7 @@ pub(super) async fn session<C: Carrier>(
     listed: &Listed<'_>,
     local_authority: Option<LocalAuthority>,
     admission: Admission,
+    page: Option<std::sync::Weak<super::loopback::PageGrant>>,
     mut queue: mpsc::Receiver<super::outbox::Frame>,
 ) -> Result<()> {
     let Server {
@@ -1156,6 +1163,22 @@ pub(super) async fn session<C: Carrier>(
             )
             .await?;
             continue;
+        }
+        if let Some(page) = &page {
+            let allowed = matches!(&start, Start::Request(operation, None, _)
+                if sender.is_none() && !listed.machine && page.upgrade().is_some_and(|grant| grant.allows(operation)));
+            if !allowed {
+                send(
+                    lines,
+                    &error(
+                        Some(id),
+                        ErrorCode::Invalid,
+                        "Request is outside this page grant",
+                    ),
+                )
+                .await?;
+                continue;
+            }
         }
         if listed.machine && start.reads_all_machines() {
             send(
@@ -1716,7 +1739,7 @@ async fn task_shell(
             }
             Origin::Local { .. } => {
                 let route = match &started_on {
-                    Some(machine) => task_on(&issue, machine)?,
+                    Some(machine) => task_on(&issue, None, machine)?,
                     None => remote_task(&issue, None)?,
                 };
                 match route {
@@ -1895,30 +1918,58 @@ async fn attach_there(
     tickets: &Tickets,
     admission: &Admission,
 ) -> ServerMessage {
+    let requested_at = SystemTime::now();
     let answer = ask_there(peers, machine.clone(), sender, operation, None)
         .await
-        .and_then(|result| serde_json::from_value::<SessionAttached>(result).map_err(unavailable));
-    let issued = match answer {
-        Ok(issued) => issued,
-        Err(refusal) => return ServerMessage::error(Some(id), refusal),
-    };
-    let ticket = tickets.issue(
+        .and_then(|result| serde_json::from_value::<SessionAttached>(result).map_err(unavailable))
+        .and_then(|issued| wrap_terminal_ticket(tickets, admission, machine, requested_at, issued));
+    match answer {
+        Ok(attached) => response(
+            id,
+            serde_json::to_value(attached).expect("a ticket serializes"),
+        ),
+        Err(refusal) => ServerMessage::error(Some(id), refusal),
+    }
+}
+
+fn wrap_terminal_ticket(
+    tickets: &Tickets,
+    admission: &Admission,
+    machine: loopflow_model::durable::Machine,
+    requested_at: SystemTime,
+    issued: SessionAttached,
+) -> Result<SessionAttached, Error> {
+    let now = SystemTime::now();
+    let local_deadline = now + TICKET_LIFETIME;
+    let expires = requested_at
+        .checked_add(Duration::from_millis(issued.expires_in_ms))
+        .map_or(local_deadline, |upstream| upstream.min(local_deadline));
+    let expires_in_ms = expires.duration_since(now).unwrap_or_default().as_millis() as u64;
+    if expires_in_ms == 0 {
+        return Err(ticket_expired(None));
+    }
+    let ticket = tickets.issue_until(
         admission.clone(),
         Purpose::RemoteTerminal {
             machine,
             ticket: issued.ticket,
             terminal_id: issued.terminal_id.clone(),
         },
+        expires,
     );
-    response(
-        id,
-        serde_json::to_value(SessionAttached {
-            ticket,
-            terminal_id: issued.terminal_id,
-            expires_in_ms: issued.expires_in_ms,
-        })
-        .expect("a ticket serializes"),
-    )
+    Ok(SessionAttached {
+        ticket,
+        terminal_id: issued.terminal_id,
+        expires_in_ms,
+    })
+}
+
+fn ticket_expired(ticket: Option<&str>) -> Error {
+    let mut data = serde_json::json!({ "reason": "ticket_expired" });
+    if let Some(ticket) = ticket {
+        data["ticket"] = Value::from(ticket);
+    }
+    Error::new(ErrorCode::Conflict, "the attach ticket expired").with(data)
 }
 
 /// A ticketed connection's held terminal: here, or another Machine's through
@@ -1936,53 +1987,84 @@ pub(super) enum TerminalStream {
 async fn bridge_there(
     machine: &loopflow_model::durable::Machine,
     ticket: String,
-) -> Result<Result<TerminalStream, Error>> {
-    let mut ssh =
-        tokio::process::Command::from(loopflow_execution::machine::ssh::Pipe::command(machine)?)
-            .kill_on_drop(true)
-            .spawn()
-            .context("could not start ssh")?;
+    expected: &loopflow_model::id::TerminalId,
+    expires: SystemTime,
+) -> Result<TerminalStream, Error> {
+    use loopflow_execution::machine::{client::HANDSHAKE, ssh::Pipe};
+    let remaining = || {
+        expires
+            .duration_since(SystemTime::now())
+            .unwrap_or_default()
+    };
+    if remaining().is_zero() {
+        return Err(ticket_expired(None));
+    }
+    let command = Pipe::command(machine).map_err(|error| unavailable_on(machine, error))?;
+    let mut ssh = tokio::process::Command::from(command)
+        .kill_on_drop(true)
+        .spawn()
+        .context("could not start ssh")
+        .map_err(|error| unavailable_on(machine, error))?;
     let mut output = ssh.stdout.take().expect("piped SSH stdout");
     let mut input = ssh.stdin.take().expect("piped SSH stdin");
-    let mut line = serde_json::to_vec(&ClientMessage::Attach { ticket })?;
+    let mut line =
+        serde_json::to_vec(&ClientMessage::Attach { ticket }).expect("attach serializes");
     line.push(b'\n');
-    let answer = tokio::time::timeout(loopflow_execution::machine::client::HANDSHAKE, async {
+    let wait = remaining();
+    if wait.is_zero() {
+        return Err(ticket_expired(None));
+    }
+    let answer = tokio::time::timeout(wait.min(HANDSHAKE), async {
         input.write_all(&line).await?;
         let mut answer = Vec::new();
-        loop {
+        for _ in 0..MAX_MESSAGE {
             match output.read_u8().await? {
-                b'\n' => return std::io::Result::Ok(answer),
+                b'\n' => return anyhow::Ok(answer),
                 byte => answer.push(byte),
             }
         }
+        anyhow::bail!("peer bridge reply exceeds the control message limit");
     })
     .await;
     let answer = match answer {
+        _ if remaining().is_zero() => return Err(ticket_expired(None)),
         Ok(Ok(answer)) => answer,
-        Ok(Err(failure)) => return Ok(Err(unavailable_on(machine, anyhow::Error::from(failure)))),
+        Ok(Err(failure)) => return Err(unavailable_on(machine, failure)),
+        Err(_) if wait <= HANDSHAKE => return Err(ticket_expired(None)),
         Err(_) => {
-            return Ok(Err(unavailable_on(
+            return Err(unavailable_on(
                 machine,
                 anyhow::anyhow!("its server did not open the terminal bridge in time"),
-            )))
+            ))
         }
     };
-    match serde_json::from_slice::<ServerMessage>(&answer)? {
-        ServerMessage::Bridged { .. } => Ok(Ok(TerminalStream::There {
-            _ssh: ssh,
-            stream: tokio::io::join(output, input),
-        })),
+    match serde_json::from_slice::<ServerMessage>(&answer)
+        .map_err(|error| unavailable_on(machine, error.into()))?
+    {
+        ServerMessage::Bridged { terminal_id } if terminal_id == *expected => {
+            Ok(TerminalStream::There {
+                _ssh: ssh,
+                stream: tokio::io::join(output, input),
+            })
+        }
+        ServerMessage::Bridged { terminal_id } => Err(unavailable_on(
+            machine,
+            anyhow::anyhow!("peer bridged terminal {terminal_id}, expected {expected}"),
+        )),
         ServerMessage::Error {
             code,
             message,
             data,
             ..
-        } => Ok(Err(Error {
+        } => Err(Error {
             code,
             message,
             data,
-        })),
-        other => anyhow::bail!("unexpected peer message before bridging: {other:?}"),
+        }),
+        _ => Err(unavailable_on(
+            machine,
+            anyhow::anyhow!("unexpected peer message before bridging"),
+        )),
     }
 }
 
@@ -2000,20 +2082,20 @@ pub(super) async fn ticketed<C: Carrier>(
     admission: &Admission,
     tickets: &Tickets,
 ) -> Result<Option<TerminalStream>> {
-    let Some(purpose) = tickets.redeem(ticket, admission) else {
-        send(
-            carrier,
-            &ServerMessage::error(
-                None,
-                Error::new(
+    let (purpose, expires) = match tickets.redeem(ticket, admission) {
+        RedeemOutcome::Admitted { purpose, expires } => (purpose, expires),
+        refused => {
+            let error = match refused {
+                RedeemOutcome::Expired => ticket_expired(Some(ticket)),
+                _ => Error::new(
                     ErrorCode::NotFound,
                     "ticket is unknown, expired or was issued to another connection",
                 )
                 .with(serde_json::json!({ "ticket": ticket })),
-            ),
-        )
-        .await?;
-        return Ok(None);
+            };
+            send(carrier, &ServerMessage::error(None, error)).await?;
+            return Ok(None);
+        }
     };
     match purpose {
         Purpose::Terminal(terminal) => {
@@ -2053,14 +2135,30 @@ pub(super) async fn ticketed<C: Carrier>(
         }
         Purpose::RemoteTerminal {
             machine,
-            ticket,
+            ticket: upstream,
             terminal_id,
-        } => match bridge_there(&machine, ticket).await? {
+        } => match bridge_there(&machine, upstream, &terminal_id, expires).await {
             Ok(stream) => {
                 send(carrier, &ServerMessage::Bridged { terminal_id }).await?;
                 Ok(Some(stream))
             }
-            Err(refusal) => {
+            Err(mut refusal) => {
+                if refusal.code == ErrorCode::Conflict
+                    && refusal
+                        .data
+                        .as_ref()
+                        .is_some_and(|data| data["reason"] == "ticket_expired")
+                {
+                    refusal = ticket_expired(Some(ticket));
+                } else if refusal.code == ErrorCode::NotFound {
+                    if let Some(data) = refusal
+                        .data
+                        .as_mut()
+                        .filter(|data| data.get("ticket").is_some())
+                    {
+                        data["ticket"] = Value::from(ticket);
+                    }
+                }
                 send(carrier, &ServerMessage::error(None, refusal)).await?;
                 Ok(None)
             }
@@ -2466,10 +2564,7 @@ async fn operate(
 
 fn take_server_target_machine(operation: &mut ServerOperation) -> Option<MachineId> {
     match operation {
-        ServerOperation::SessionDraftSet { machine, .. }
-        | ServerOperation::SessionDraftClaim { machine, .. }
-        | ServerOperation::SessionReadingHandoff { machine, .. }
-        | ServerOperation::SteerPreview { machine, .. }
+        ServerOperation::SteerPreview { machine, .. }
         | ServerOperation::SessionSteers { machine, .. } => machine.take(),
         _ => None,
     }
@@ -2500,14 +2595,8 @@ async fn served(
                 };
                 return tokio::task::spawn_blocking(move || {
                     let _held = reservation;
-                    let response = match operation {
-                        ServerOperation::SessionDraftSet { .. }
-                        | ServerOperation::SessionDraftClaim { .. }
-                        | ServerOperation::SessionReadingHandoff { .. } => {
-                            peers.operate(&peer, None, &operation, None, &mut |_| {})
-                        }
-                        _ => peers.query_resident(&peer, &operation, super::peers::READ_TIME),
-                    }?;
+                    let response =
+                        peers.query_resident(&peer, &operation, super::peers::READ_TIME)?;
                     anyhow::Ok(response.result)
                 })
                 .await
@@ -2524,6 +2613,12 @@ async fn served(
             serde_json::to_value(result.await.map_err(unavailable)?).map_err(unavailable)
         }
         Operation::Server(ServerOperation::ServerDiagnostics) => {
+            if local_authority.is_none() {
+                return Err(Error::new(
+                    ErrorCode::Invalid,
+                    "Server diagnostics require the local socket",
+                ));
+            }
             let diagnostics = super::wire::ServerDiagnostics {
                 threads: loopflow_execution::process::OsProcess::current_thread_count(),
                 store_opens: loopflow_storage::instrumentation::opened_connections(),
@@ -2558,7 +2653,8 @@ async fn served(
             let url = authority
                 .loopback
                 .map_err(|error| Error::new(ErrorCode::Unavailable, error))?
-                .url(&path)?;
+                .url(&path)
+                .await?;
             serde_json::to_value(super::wire::PageUrl { url }).map_err(unavailable)
         }
 
@@ -2628,7 +2724,7 @@ async fn served(
             | ServerOperation::SessionReadingHandoff { .. }),
         ) => loopflow_execution::journal::request::spawn_blocking(move || {
             let _held = reservation;
-            continuity_operation(operation, origin, explicitly_local, &hosted.continuity)
+            continuity_operation(operation, origin, &hosted.continuity)
         })
         .await
         .map_err(unavailable)?
@@ -2992,9 +3088,55 @@ fn require_plan_peer(authority: &Option<LocalAuthority>, origin: &Origin) -> Res
 fn continuity_operation(
     mut operation: ServerOperation,
     origin: Origin,
-    explicitly_local: bool,
     continuity: &super::continuity::SessionContinuityStore,
 ) -> Result<serde_json::Value> {
+    use crate::lf::commands::{read::peer_of, work_route};
+
+    let mut explicitly_local = false;
+    if let ServerOperation::SessionDraftSet {
+        machine: Some(expected),
+        work,
+        ..
+    }
+    | ServerOperation::SessionDraftClaim {
+        machine: Some(expected),
+        work,
+        ..
+    }
+    | ServerOperation::SessionReadingHandoff {
+        machine: Some(expected),
+        work,
+        ..
+    } = &mut operation
+    {
+        if let Origin::Machine(sender) = &origin {
+            if let Some(work) = work.as_deref() {
+                work_route::require_peer_task(&sender.repository, work)?;
+            }
+        }
+        let route = work
+            .as_deref()
+            .map(|work| work_route::pinned_work_route(work, None, expected))
+            .transpose()?;
+        if let Origin::Local { peers, .. } = &origin {
+            let peer = match route {
+                Some(route) if !work_route::is_local_machine(expected)? => {
+                    *work = Some(route.task_id.to_string());
+                    let (machine, sender) = peer_of(&route)?;
+                    Some((machine, Some(sender)))
+                }
+                None => work_route::explicit_peer(expected)?.map(|machine| (machine, None)),
+                Some(_) => None,
+            };
+            if let Some((machine, sender)) = peer {
+                return Ok(peers
+                    .operate(&machine, sender, &operation, None, &mut |_| {})?
+                    .result);
+            }
+        }
+        work_route::require_local_machine(expected)?;
+        explicitly_local = true;
+    }
     let task = match &mut operation {
         ServerOperation::SessionDraftSet { work: task, .. }
         | ServerOperation::SessionDraftClaim { work: task, .. }
@@ -3006,7 +3148,7 @@ fn continuity_operation(
     {
         use loopflow_execution::machine::task::remote_task;
         if let Some(route) = remote_task(&task, None)? {
-            let (machine, sender) = crate::lf::commands::read::peer_of(&route)?;
+            let (machine, sender) = peer_of(&route)?;
             return Ok(peers
                 .operate(&machine, Some(sender), &operation, None, &mut |_| {})?
                 .result);
@@ -3026,8 +3168,16 @@ fn continuity_operation(
             session,
             seat,
             last_read_key,
+            draft,
+            expected_draft_revision,
             ..
-        } => serde_json::to_value(continuity.handoff(session, seat, last_read_key)?)?,
+        } => serde_json::to_value(continuity.handoff(
+            session,
+            seat,
+            last_read_key,
+            draft,
+            expected_draft_revision.as_deref(),
+        )?)?,
         _ => unreachable!("only Session continuity operations are dispatched here"),
     })
 }
@@ -3324,6 +3474,121 @@ mod tests {
 
     fn catalog() -> Operation {
         Operation::Read(crate::lf::commands::read::Read::ConfigCatalog)
+    }
+
+    #[test]
+    fn protocol_p1_wrapper_ticket_uses_the_earlier_deadline_and_reports_expiry() {
+        use super::{
+            wrap_terminal_ticket, RedeemOutcome, SessionAttached, SystemTime, TICKET_LIFETIME,
+        };
+        use crate::server::peers::tests::machine;
+        use loopflow_model::id::TerminalId;
+
+        with_empty_home(async {
+            let server = Arc::new(Server::fixture());
+            let tickets = &server.tickets;
+            let owner = Admission::Local;
+            let issued = |expires_in_ms| SessionAttached {
+                ticket: "owner-ticket".into(),
+                terminal_id: TerminalId::new(),
+                expires_in_ms,
+            };
+            let requested_at = SystemTime::now() - Duration::from_secs(10);
+            let wrapped =
+                wrap_terminal_ticket(tickets, &owner, machine(), requested_at, issued(30_000))
+                    .unwrap();
+            assert!(wrapped.expires_in_ms > 0 && wrapped.expires_in_ms <= 20_000);
+            assert!(matches!(
+                tickets.redeem(&wrapped.ticket, &owner),
+                RedeemOutcome::Admitted { expires, .. }
+                    if expires == requested_at + Duration::from_secs(30)
+            ));
+            let before = SystemTime::now();
+            let capped =
+                wrap_terminal_ticket(tickets, &owner, machine(), before, issued(u64::MAX)).unwrap();
+            assert_eq!(capped.expires_in_ms, TICKET_LIFETIME.as_millis() as u64);
+            assert!(matches!(
+                tickets.redeem(&capped.ticket, &owner),
+                RedeemOutcome::Admitted { expires, .. }
+                    if expires <= SystemTime::now() + TICKET_LIFETIME
+            ));
+            let error = wrap_terminal_ticket(tickets, &owner, machine(), requested_at, issued(500))
+                .unwrap_err();
+            assert_eq!(error.code, ErrorCode::Conflict);
+            assert_eq!(error.data.unwrap()["reason"], "ticket_expired");
+
+            let ticket = tickets.issue_until(
+                owner,
+                Purpose::RemoteTerminal {
+                    machine: machine(),
+                    ticket: "owner-ticket".into(),
+                    terminal_id: TerminalId::new(),
+                },
+                requested_at,
+            );
+            let mut client = Client::connect_to(&server);
+            client
+                .send(&ClientMessage::Attach {
+                    ticket: ticket.clone(),
+                })
+                .await;
+            assert!(matches!(
+                client.receive().await,
+                Some(ServerMessage::Error { code: ErrorCode::Conflict, data: Some(data), .. })
+                    if data["reason"] == "ticket_expired" && data["ticket"] == ticket
+            ));
+            client.ended().await;
+        });
+    }
+
+    #[test]
+    fn protocol_p1_refuses_a_bridge_to_a_different_terminal() {
+        use super::{bridge_there, SystemTime, TICKET_LIFETIME};
+        use crate::server::peers::tests::{machine, ssh_script};
+        use loopflow_model::id::TerminalId;
+
+        with_empty_home(async {
+            let bin = tempfile::tempdir().unwrap();
+            let wrong = TerminalId::new();
+            let answer =
+                serde_json::to_string(&ServerMessage::Bridged { terminal_id: wrong }).unwrap();
+            let _path = ssh_script(
+                bin.path(),
+                format!("#!/bin/sh\nIFS= read -r attach\nprintf '%s\\n' '{answer}'\n"),
+            );
+            let error = bridge_there(
+                &machine(),
+                "owner-ticket".into(),
+                &TerminalId::new(),
+                SystemTime::now() + TICKET_LIFETIME,
+            )
+            .await
+            .err()
+            .expect("a bridge for another terminal must not be opened");
+            assert_eq!(error.code, ErrorCode::Unavailable);
+            assert!(error.message.contains("peer bridged terminal"), "{error:?}");
+
+            let _path = ssh_script(
+                bin.path(),
+                "#!/bin/sh\nwhile IFS= read -r ignored; do :; done\n",
+            );
+            let terminal = TerminalId::new();
+            let error = tokio::time::timeout(
+                Duration::from_secs(3),
+                bridge_there(
+                    &machine(),
+                    "owner-ticket".into(),
+                    &terminal,
+                    SystemTime::now() + Duration::from_millis(100),
+                ),
+            )
+            .await
+            .expect("a stalled bridge must not outlive the wrapper ticket")
+            .err()
+            .expect("a stalled bridge must fail");
+            assert_eq!(error.code, ErrorCode::Conflict);
+            assert_eq!(error.data.unwrap()["reason"], "ticket_expired");
+        });
     }
 
     #[test]
@@ -3711,7 +3976,10 @@ mod tests {
                 ));
                 refused.ended().await;
             }
-            assert!(tickets.redeem(&remote, &phone).is_none());
+            assert!(matches!(
+                tickets.redeem(&remote, &phone),
+                super::RedeemOutcome::NotFound
+            ));
             let Client {
                 mut reader,
                 mut writer,
@@ -5453,6 +5721,134 @@ mod tests {
             &loopflow_execution::store::lf_home_dir().join("loopflow.db"),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn protocol_p1_handoff_saves_draft_and_cursor_or_refuses_both() {
+        use super::{continuity_operation, Origin};
+        use loopflow_execution::store::{machines, ownership};
+        use loopflow_model::contract::{ContinuitySeat, DraftText, TranscriptItemKey};
+        use loopflow_model::durable::MachineId;
+        use loopflow_model::id::LfSessionId;
+
+        with_empty_home(async {
+            let store = home_store();
+            let repo = loopflow_test_support::TestRepo::new();
+            let repository = loopflow_execution::repository::location::ensure_repository(
+                &store,
+                repo.path().canonicalize().unwrap().to_str().unwrap(),
+            )
+            .unwrap();
+            let task = store
+                .create_task(&loopflow_storage::work::task::NewTask {
+                    id: loopflow_model::durable::TaskId::new(),
+                    parent_task_id: None,
+                    repository_id: repository,
+                    project_id: None,
+                    title: "Atomic handoff".into(),
+                    description: String::new(),
+                    due_date: None,
+                })
+                .unwrap();
+            assert!(ownership::claim_task(&store, &task.id).unwrap().is_some());
+            let here = store.saved_local_machine().unwrap().id;
+            let next = MachineId::new();
+            machines::add_machine(&store, &next, "next-ssh", "next").unwrap();
+            let session = LfSessionId::from(format!("session_{}", uuid::Uuid::new_v4().simple()));
+            store.test_session(
+                session.as_str(),
+                &loopflow_storage::session_record::new_artifact_key(),
+            );
+            let hosted = Arc::new(crate::server::HostedSessions::default());
+            let origin = Origin::Local {
+                peers: Arc::default(),
+                subscriptions: Arc::new(crate::server::subscriptions::Subscriptions::new(
+                    hosted.clone(),
+                )),
+            };
+            let continuity = &hosted.continuity;
+            let seat = ContinuitySeat {
+                id: "mac".into(),
+                device: "Mac".into(),
+            };
+            let mut watch = continuity.subscribe(session.clone()).unwrap();
+            assert_eq!(watch.borrow_and_update().machine_id.as_ref(), Some(&here));
+            let handoff = |text: &str, locator: &str, revision: Option<String>| {
+                continuity_operation(
+                    ServerOperation::SessionReadingHandoff {
+                        session: session.clone(),
+                        work: Some(task.id.to_string()),
+                        seat: seat.clone(),
+                        last_read_key: TranscriptItemKey {
+                            source_gen: "source".into(),
+                            record_locator: locator.into(),
+                            part_ordinal: 0,
+                        },
+                        draft: Some(DraftText(text.into())),
+                        expected_draft_revision: revision,
+                        machine: Some(here.clone()),
+                    },
+                    origin.clone(),
+                    continuity,
+                )
+            };
+
+            let saved = handoff("both together", "line:7", None).unwrap();
+            assert!(watch.has_changed().unwrap());
+            let state = watch.borrow_and_update().clone();
+            assert_eq!(saved, serde_json::to_value(&state).unwrap());
+            assert_eq!(saved["draft"]["char_count"], 13);
+            assert_eq!(
+                saved["handoff"]["last_read_key"]["record_locator"],
+                "line:7"
+            );
+            assert_eq!(
+                handoff("replace", "line:9", None)
+                    .unwrap_err()
+                    .downcast::<super::Error>()
+                    .unwrap()
+                    .code,
+                ErrorCode::Conflict
+            );
+            assert_eq!(continuity.read(&session).unwrap(), state);
+            assert!(!watch.has_changed().unwrap());
+
+            ownership::move_claim(&store, &task.id, &next).unwrap();
+            let revision = state.draft.as_ref().unwrap().revision.clone();
+            let moved = handoff("replace", "line:9", Some(revision))
+                .unwrap_err()
+                .downcast::<super::Error>()
+                .unwrap();
+            assert_eq!(moved.code, ErrorCode::Conflict);
+            assert_eq!(moved.data.unwrap()["reason"], "moved");
+            assert_eq!(continuity.read(&session).unwrap(), state);
+            assert!(!watch.has_changed().unwrap());
+            for operation in [
+                ServerOperation::SessionDraftSet {
+                    session: session.clone(),
+                    work: Some(task.id.to_string()),
+                    seat: seat.clone(),
+                    text: DraftText("late".into()),
+                    machine: Some(here.clone()),
+                },
+                ServerOperation::SessionDraftClaim {
+                    session: session.clone(),
+                    work: Some(task.id.to_string()),
+                    seat: seat.clone(),
+                    machine: Some(here.clone()),
+                },
+            ] {
+                let moved = continuity_operation(operation, origin.clone(), continuity)
+                    .unwrap_err()
+                    .downcast::<super::Error>()
+                    .unwrap();
+                assert_eq!(moved.code, ErrorCode::Conflict);
+                assert_eq!(moved.data.unwrap()["reason"], "moved");
+            }
+            assert_eq!(continuity.read(&session).unwrap(), state);
+            let kept = continuity.claim(session, seat).unwrap();
+            assert_eq!(kept.text.0, "both together");
+        });
     }
 
     /// A started (owned) Task in `repo`, so `state:open` selects it.

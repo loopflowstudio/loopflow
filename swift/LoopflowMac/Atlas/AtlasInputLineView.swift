@@ -105,9 +105,9 @@ final class AtlasComposer {
         let text = draft
         let restore = await send.send(text, notices: store.notices) { requestID in
             switch target {
-            case .checkpoint(let work, _, let stop):
+            case .checkpoint(let work, let machine, let stop):
                 let request = CheckpointReplyRequest(runStepId: stop.runStepId, generation: stop.generation, value: text)
-                let answer = try await store.reply(request, work: work, requestID: requestID)
+                let answer = try await store.reply(request, work: work, machine: machine, requestID: requestID)
                 savedSteer = nil
                 return .checkpoint(answer)
             case .steer(let target, _, let machine):
@@ -411,6 +411,10 @@ struct AtlasInputReceiptView: View {
                 Text("Accepted · \(answer.answeredValue)")
             case .checkpoint(.alreadyAnswered(let answer)):
                 Text("Already answered · \(answer.answeredValue) by \(answer.answeredBy.answerer) from \(answer.answeredFrom)")
+            case .recorded(let answer):
+                Text("Recorded answer · \(answer.answeredValue)")
+            case .noLongerWaiting:
+                Text("This checkpoint is no longer waiting.")
             case .saved(let saved):
                 Text(saved.delivery.sentence)
             case .steer(let steer):

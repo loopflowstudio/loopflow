@@ -86,14 +86,65 @@ pub(super) fn owner_machine(id: &MachineId) -> Result<Machine> {
     ))
 }
 
+pub(super) fn creation_outcome_unknown(
+    id: &MachineId,
+    error: &anyhow::Error,
+) -> loopflow_execution::engine::Error {
+    use loopflow_execution::engine::{Error, ErrorCode};
+    Error::new(
+        ErrorCode::OutcomeUnknown,
+        format!("Cannot confirm creation on its origin Machine {id}: {error:#}"),
+    )
+    .with(serde_json::json!({ "machine_id": id }))
+}
+
 /// Resolve an explicit destination. Naming this Machine executes locally.
 pub(crate) fn explicit_peer(id: &MachineId) -> Result<Option<Machine>> {
-    if let Some(store) = read_registry()? {
-        if store.saved_local_machine()?.id == *id {
-            return Ok(None);
-        }
+    if is_local_machine(id)? {
+        return Ok(None);
     }
     owner_machine(id).map(Some)
+}
+
+pub(crate) fn is_local_machine(id: &MachineId) -> Result<bool> {
+    let Some(store) = read_registry()? else {
+        return Ok(false);
+    };
+    Ok(store.saved_local_machine()?.id == *id)
+}
+
+/// A mutation based on an observed Work owner must not follow a newer route.
+pub(crate) fn pinned_work_route(
+    work: &str,
+    directory: Option<&Path>,
+    expected: &MachineId,
+) -> Result<TaskExecutionRoute> {
+    use loopflow_execution::engine::{Error, ErrorCode};
+    let missing = || Error::new(ErrorCode::NotFound, format!("Work {work} was not found"));
+    let store = read_registry()?.ok_or_else(missing)?;
+    let task = loopflow_execution::machine::task::addressed_task(&store, work, directory)?
+        .ok_or_else(missing)?;
+    let route = loopflow_execution::store::ownership::task_execution_route(&store, &task)?;
+    require_placement(expected, &route.machine_id)?;
+    Ok(route)
+}
+
+pub(crate) fn require_local_machine(expected: &MachineId) -> Result<()> {
+    let store = read_registry()?.ok_or_else(|| anyhow!("Machine registry is absent"))?;
+    require_placement(expected, &store.saved_local_machine()?.id)
+}
+
+fn require_placement(expected: &MachineId, actual: &MachineId) -> Result<()> {
+    if expected != actual {
+        use loopflow_execution::engine::{Error, ErrorCode};
+        return Err(Error::new(
+            ErrorCode::Conflict,
+            format!("Expected Machine {expected}, but found {actual}"),
+        )
+        .with(serde_json::json!({"reason": "moved", "machine_id": actual}))
+        .into());
+    }
+    Ok(())
 }
 
 pub fn identity(
@@ -420,6 +471,10 @@ fn launch_task(cli: &Cli) -> Option<&str> {
         })
         | Some(Commands::Session {
             cmd: SessionCommand::Transcript { .. },
+        })
+        // Admission chooses and freezes its own destination by request ID.
+        | Some(Commands::Task {
+            cmd: TaskCommand::Admit { .. },
         }) => None,
         Some(Commands::Task {
             cmd:

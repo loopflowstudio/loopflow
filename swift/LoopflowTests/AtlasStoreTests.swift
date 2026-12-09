@@ -35,7 +35,7 @@ struct AtlasStoreTests {
         let running = try #require(studio.value.state?.works.first)
         let session = try #require(running.sessions.first)
         let address = AtlasTreeProjection.SessionAddress(machine: studio.key, id: session.id)
-        let filter = AtlasSidebarFilter(run: .running, needsMe: true)
+        let filter = AtlasSidebarFilter(run: .running)
         let first = AtlasTreeProjection(works: works, machines: snapshot.machines)
         #expect(first.entries(.active).isEmpty)
         for _ in 0..<3 {

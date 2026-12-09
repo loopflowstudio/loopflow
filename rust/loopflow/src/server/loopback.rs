@@ -1,13 +1,15 @@
 //! Loopback-only HTTP and WebSocket carrier for browser review pages.
 //!
-//! Serves static review pages under a per-server 32-byte random capability token
+//! Serves static review pages under a per-page 32-byte random capability token
 //! (`GET /<token>/f/<absolute path>`) and upgrades same-origin WebSockets at
 //! `GET /<token>/machine` into the Machine protocol. Never writes the token to
 //! disk and never exposes CORS headers, `OPTIONS`, or `/ticket`.
 
+use std::collections::VecDeque;
+use std::io;
 use std::net::SocketAddr;
 use std::path::{Component, Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
@@ -25,6 +27,7 @@ use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
 use loopflow_execution::engine::{Error, ErrorCode};
+use sha2::{Digest, Sha256};
 use tokio::io::AsyncReadExt;
 use tokio::net::TcpListener;
 use tokio::task::JoinSet;
@@ -32,18 +35,20 @@ use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
 use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
 use tokio_tungstenite::WebSocketStream;
 
+use super::page_grant::PageActions;
 use super::service::{self, Greeting, Messages, Server};
 use super::ticket::Admission;
 use super::wire::MAX_BULK;
 
 const PAGE_CSP: &str = "default-src 'self' 'unsafe-inline' data: blob:; connect-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'";
+const MAX_GRANTS: usize = 256;
 const ACCEPT_RETRY: Duration = Duration::from_millis(100);
 
 /// Local-only capability minting handle for the running loopback listener.
 /// Never logs or exposes the token through `Debug`.
 pub(super) struct Handle {
     port: u16,
-    token: String,
+    grants: Mutex<VecDeque<(String, Arc<PageGrant>)>>,
 }
 
 impl std::fmt::Debug for Handle {
@@ -56,36 +61,41 @@ impl std::fmt::Debug for Handle {
 
 impl Handle {
     /// Mint a capability URL for an existing absolute file path on this Machine.
-    pub(super) fn url(&self, path: &Path) -> Result<String, Error> {
+    pub(super) async fn url(&self, path: &Path) -> Result<String, Error> {
         if !path.is_absolute() {
             return Err(Error::new(
                 ErrorCode::Invalid,
                 format!("page path must be absolute: {}", path.display()),
             ));
         }
-        let metadata = std::fs::metadata(path).map_err(|error| {
-            let code = if error.kind() == std::io::ErrorKind::NotFound {
-                ErrorCode::NotFound
-            } else {
-                ErrorCode::Unavailable
-            };
-            Error::new(code, format!("cannot read {}: {error}", path.display()))
-        })?;
-        if !metadata.is_file() {
-            return Err(Error::new(
-                ErrorCode::Invalid,
-                format!("{} is not a file", path.display()),
-            ));
-        }
-        let encoded = encode_absolute_path(path).ok_or_else(|| {
+        let path = tokio::fs::canonicalize(path)
+            .await
+            .map_err(page_error(path))?;
+        let encoded = encode_absolute_path(&path).ok_or_else(|| {
             Error::new(
                 ErrorCode::Invalid,
                 format!("page path contains invalid UTF-8: {}", path.display()),
             )
         })?;
+        let bytes = read_page(&path).await.map_err(page_error(&path))?;
+        let actions = content_type_for(&path)
+            .starts_with("text/html")
+            .then(|| PageActions::from_html(&bytes))
+            .flatten();
+        let grant = Arc::new(PageGrant {
+            path,
+            digest: Sha256::digest(&bytes).into(),
+            actions,
+        });
+        let token = random_token();
+        let mut grants = self.grants.lock().expect("page grants lock");
+        if grants.len() == MAX_GRANTS {
+            grants.pop_front();
+        }
+        grants.push_back((token.clone(), grant));
         Ok(format!(
-            "http://127.0.0.1:{}/{}/f/{encoded}",
-            self.port, self.token
+            "http://127.0.0.1:{}/{token}/f/{encoded}",
+            self.port
         ))
     }
 
@@ -97,15 +107,46 @@ impl Handle {
         format!("http://127.0.0.1:{}", self.port)
     }
 
-    fn matches_token(&self, candidate: &str) -> bool {
-        constant_time_eq(self.token.as_bytes(), candidate.as_bytes())
+    fn grant(&self, candidate: &str) -> Option<Arc<PageGrant>> {
+        let grants = self.grants.lock().expect("page grants lock");
+        let mut found = None;
+        for (token, grant) in grants.iter() {
+            if constant_time_eq(token.as_bytes(), candidate.as_bytes()) {
+                found = Some(grant);
+            }
+        }
+        found.cloned()
+    }
+}
+
+pub(super) struct PageGrant {
+    path: PathBuf,
+    digest: [u8; 32],
+    actions: Option<PageActions>,
+}
+
+impl PageGrant {
+    pub(super) fn allows(&self, operation: &super::wire::Operation) -> bool {
+        self.actions
+            .as_ref()
+            .is_some_and(|actions| actions.allows(operation))
+    }
+}
+
+fn page_error(path: &Path) -> impl FnOnce(io::Error) -> Error + '_ {
+    move |error| {
+        let code = match error.kind() {
+            io::ErrorKind::NotFound => ErrorCode::NotFound,
+            io::ErrorKind::InvalidInput => ErrorCode::Invalid,
+            _ => ErrorCode::Unavailable,
+        };
+        Error::new(code, format!("cannot read {}: {error}", path.display()))
     }
 }
 
 /// A port in the dynamic range (49152–65535) derived from the server's socket path,
 /// so each lf home asks for the same one every start.
 fn preferred_port(socket: &Path) -> u16 {
-    use sha2::{Digest, Sha256};
     let digest = Sha256::digest(socket.as_os_str().as_encoded_bytes());
     49152 + u16::from_be_bytes([digest[0], digest[1]]) % 16384
 }
@@ -117,7 +158,7 @@ pub(super) struct Loopback {
 }
 
 impl Loopback {
-    /// Bind the loopback port this server's socket prefers, with a fresh 32-byte random token.
+    /// Bind the loopback port this server's socket prefers.
     /// A stable port keeps an open page's origin, and with it the drafts and `data-lf`
     /// receipts it holds in `localStorage`, across server restarts. When something else
     /// holds that port, an ephemeral one serves instead.
@@ -132,7 +173,7 @@ impl Loopback {
         let port = listener.local_addr()?.port();
         let handle = Arc::new(Handle {
             port,
-            token: random_token(),
+            grants: Mutex::new(VecDeque::new()),
         });
         Ok((
             Self {
@@ -219,21 +260,25 @@ async fn handle_request(req: Request<Incoming>, state: Arc<State>) -> Response<F
     let Some((token, rest)) = without_leading.split_once('/') else {
         return empty(StatusCode::NOT_FOUND);
     };
-    if !state.handle.matches_token(token) {
+    let Some(grant) = state.handle.grant(token) else {
         return empty(StatusCode::NOT_FOUND);
-    }
+    };
 
     if rest == "machine" {
-        return handle_websocket(req, state);
+        return handle_websocket(req, state, Arc::downgrade(&grant));
     }
     if let Some(encoded_file) = rest.strip_prefix("f/") {
-        return handle_file(encoded_file).await;
+        return handle_file(encoded_file, &grant).await;
     }
 
     empty(StatusCode::NOT_FOUND)
 }
 
-fn handle_websocket(req: Request<Incoming>, state: Arc<State>) -> Response<Full<Bytes>> {
+fn handle_websocket(
+    req: Request<Incoming>,
+    state: Arc<State>,
+    grant: Weak<PageGrant>,
+) -> Response<Full<Bytes>> {
     if req.uri().query().is_some() {
         return empty(StatusCode::NOT_FOUND);
     }
@@ -280,7 +325,7 @@ fn handle_websocket(req: Request<Incoming>, state: Arc<State>) -> Response<Full<
         let socket =
             WebSocketStream::from_raw_socket(TokioIo::new(upgraded), Role::Server, Some(config))
                 .await;
-        if let Err(error) = run_websocket(socket, &state.server).await {
+        if let Err(error) = run_websocket(socket, &state.server, grant).await {
             tracing::debug!(%error, "Loopback WebSocket session ended");
         }
     });
@@ -294,53 +339,76 @@ fn handle_websocket(req: Request<Incoming>, state: Arc<State>) -> Response<Full<
         .expect("WebSocket upgrade response is valid")
 }
 
-async fn run_websocket<S>(socket: WebSocketStream<S>, server: &Server) -> Result<()>
+async fn run_websocket<S>(
+    socket: WebSocketStream<S>,
+    server: &Server,
+    grant: Weak<PageGrant>,
+) -> Result<()>
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send,
 {
     let mut messages = Messages(socket);
-    let ended = match service::welcome(&mut messages, server).await? {
+    let ended = match service::welcome(&mut messages, server, &Admission::Page).await? {
         Greeting::Ended | Greeting::Ticket(_) => Ok(()),
         Greeting::Session(listed, queue) => {
-            service::session(&mut messages, &listed, None, Admission::Local, queue).await
+            service::session(
+                &mut messages,
+                &listed,
+                None,
+                Admission::Page,
+                Some(grant),
+                queue,
+            )
+            .await
         }
     };
     let _ = messages.0.close(None).await;
     ended
 }
 
-async fn handle_file(encoded: &str) -> Response<Full<Bytes>> {
+async fn read_page(path: &Path) -> io::Result<Vec<u8>> {
+    let file = tokio::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
+        .open(path)
+        .await?;
+    let metadata = file.metadata().await?;
+    if !metadata.is_file() || metadata.len() > MAX_BULK as u64 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "expected a regular file no larger than 32 MiB",
+        ));
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_BULK as u64 + 1)
+        .read_to_end(&mut bytes)
+        .await?;
+    if bytes.len() > MAX_BULK {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "page exceeds 32 MiB",
+        ));
+    }
+    Ok(bytes)
+}
+
+async fn handle_file(encoded: &str, grant: &PageGrant) -> Response<Full<Bytes>> {
     let Some(path) = decode_absolute_path(encoded) else {
         return empty(StatusCode::NOT_FOUND);
     };
-    let Ok(file) = tokio::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NONBLOCK)
-        .open(&path)
-        .await
-    else {
+    let Ok(path) = tokio::fs::canonicalize(path).await else {
         return empty(StatusCode::NOT_FOUND);
     };
-    let Ok(metadata) = file.metadata().await else {
+    if path != grant.path {
+        return empty(StatusCode::NOT_FOUND);
+    }
+    let Ok(bytes) = read_page(&path).await else {
         return empty(StatusCode::NOT_FOUND);
     };
-    if !metadata.is_file() {
+    // Serve the document that supplied this grant, even if the path was
+    // replaced between canonicalization and opening it.
+    if Sha256::digest(&bytes)[..] != grant.digest {
         return empty(StatusCode::NOT_FOUND);
-    }
-    if metadata.len() > MAX_BULK as u64 {
-        return empty(StatusCode::PAYLOAD_TOO_LARGE);
-    }
-    let mut bytes = Vec::new();
-    if file
-        .take(MAX_BULK as u64 + 1)
-        .read_to_end(&mut bytes)
-        .await
-        .is_err()
-    {
-        return empty(StatusCode::NOT_FOUND);
-    }
-    if bytes.len() > MAX_BULK {
-        return empty(StatusCode::PAYLOAD_TOO_LARGE);
     }
     let content_type = content_type_for(&path);
     let mut builder = Response::builder()
@@ -471,12 +539,10 @@ fn from_hex(byte: u8) -> Option<u8> {
 mod tests {
     use super::{
         constant_time_eq, decode_absolute_path, encode_absolute_path, preferred_port, Loopback,
-        PAGE_CSP,
+        MAX_GRANTS, PAGE_CSP,
     };
     use crate::server::service::Server;
-    use crate::server::wire::{
-        ClientIdentity, ClientMessage, Hello, Operation, ServerMessage, ServerOperation, REVISION,
-    };
+    use crate::server::wire::{ClientIdentity, ClientMessage, Hello, ServerMessage, REVISION};
     use futures_util::{SinkExt, StreamExt};
     use std::path::Path;
     use std::time::Duration;
@@ -514,7 +580,26 @@ mod tests {
             drop(first);
             let (_restarted, again) = Loopback::bind(&socket).await.unwrap();
             assert_eq!(again.port, port);
-            assert_ne!(again.token, handle.token);
+            assert!(again.grants.lock().unwrap().is_empty());
+        });
+    }
+
+    #[test]
+    fn page_grants_evict_oldest_token_even_with_an_open_socket() {
+        in_empty_home(async {
+            let (_loopback, handle) = Loopback::bind(&home_socket()).await.unwrap();
+            let dir = tempfile::tempdir().unwrap();
+            let page = dir.path().join("review.html");
+            std::fs::write(&page, "<h1>Review</h1>").unwrap();
+            let first = reqwest::Url::parse(&handle.url(&page).await.unwrap()).unwrap();
+            let token = first.path_segments().unwrap().next().unwrap();
+            let socket = std::sync::Arc::downgrade(&handle.grant(token).unwrap());
+            for _ in 0..MAX_GRANTS {
+                handle.url(&page).await.unwrap();
+            }
+            assert!(handle.grant(token).is_none());
+            assert!(socket.upgrade().is_none());
+            assert_eq!(handle.grants.lock().unwrap().len(), MAX_GRANTS);
         });
     }
 
@@ -537,13 +622,14 @@ mod tests {
         in_empty_home(async {
             let (loopback, handle) = Loopback::bind(&home_socket()).await.unwrap();
             let port = handle.port;
-            let token = handle.token.clone();
             let server = tokio::spawn(loopback.run(Server::fixture()));
 
             let dir = tempfile::tempdir().unwrap();
             let page = dir.path().join("ship-review.html");
             std::fs::write(&page, "<!doctype html><h1>Hello</h1>").unwrap();
-            let url = handle.url(&page).unwrap();
+            let url = handle.url(&page).await.unwrap();
+            let parsed_url = reqwest::Url::parse(&url).unwrap();
+            let token = parsed_url.path_segments().unwrap().next().unwrap();
 
             let client = reqwest::Client::new();
             let response = client.get(&url).send().await.unwrap();
@@ -571,7 +657,7 @@ mod tests {
             );
 
             // Wrong token returns 404 with empty body.
-            let bad_token = url.replace(&token, "wrong-token");
+            let bad_token = url.replace(token, "wrong-token");
             let rejected = client.get(&bad_token).send().await.unwrap();
             assert_eq!(rejected.status(), reqwest::StatusCode::NOT_FOUND);
             assert!(rejected.text().await.unwrap().is_empty());
@@ -623,8 +709,7 @@ mod tests {
                 assert_eq!(resp.status(), 404);
             }
 
-            // Valid Host + Origin + token upgrades and speaks the Machine protocol,
-            // while refusing local-socket-only operations (`page.url`, `mobile.status`).
+            // An unstamped page speaks the hello protocol but grants no operations.
             let mut req = ws_url.into_client_request().unwrap();
             req.headers_mut().insert(
                 "origin",
@@ -655,67 +740,49 @@ mod tests {
             let parsed: ServerMessage = serde_json::from_str(&text).unwrap();
             assert!(matches!(parsed, ServerMessage::Welcome(w) if w.instance == "incarnation"));
 
-            // `page.url` is refused on the loopback carrier itself.
-            let mint = ClientMessage::Request {
-                id: "mint-1".into(),
-                operation: Operation::Server(ServerOperation::PageUrl { path: page.clone() }),
-                select: None,
-                sender: None,
-                request_id: None,
-            };
-            ws.send(Message::Text(serde_json::to_string(&mint).unwrap().into()))
-                .await
-                .unwrap();
-            let answer = tokio::time::timeout(Duration::from_secs(5), ws.next())
-                .await
-                .unwrap()
-                .unwrap()
-                .unwrap();
-            let Message::Text(text) = answer else {
-                panic!("expected text error");
-            };
-            let parsed: ServerMessage = serde_json::from_str(&text).unwrap();
-            assert!(matches!(
-                parsed,
-                ServerMessage::Error {
-                    id: Some(ref id),
-                    ..
-                } if id == "mint-1"
-            ));
+            for operation in [
+                serde_json::json!({"kind": "page.url", "path": page}),
+                serde_json::json!({"kind": "server.diagnostics"}),
+                serde_json::json!({"kind": "task.steer", "directory": "/repo", "issue": "task", "message": "note"}),
+            ] {
+                let request = serde_json::json!({
+                    "type": "request", "id": operation["kind"], "operation": operation,
+                    "select": null, "sender": null, "request_id": null,
+                });
+                ws.send(Message::Text(request.to_string().into()))
+                    .await
+                    .unwrap();
+                let answer = tokio::time::timeout(Duration::from_secs(5), ws.next())
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .unwrap();
+                let parsed: ServerMessage =
+                    serde_json::from_str(answer.to_text().unwrap()).unwrap();
+                assert!(
+                    matches!(
+                        &parsed, ServerMessage::Error {
+                            id: Some(id), code: loopflow_execution::engine::ErrorCode::Invalid, message, ..
+                        } if Some(id.as_str()) == request["id"].as_str() && message.contains("page grant")
+                    ),
+                    "{parsed:?}"
+                );
+            }
 
-            let reply = ClientMessage::Request {
-                id: "checkpoint".into(),
-                operation: Operation::Write(crate::lf::commands::write::Write::CheckpointReply {
-                    directory: "/repo".into(),
-                    work: None,
-                    reply: loopflow_model::contract::CheckpointReplyRequest {
-                        run_step_id: loopflow_model::id::RunStepId::new(),
-                        generation: 1,
-                        value: "continue".into(),
-                    },
-                    session: Some(loopflow_model::id::LfSessionId::from("session_fixture")),
-                }),
-                select: None,
-                sender: None,
-                request_id: None,
-            };
-            ws.send(Message::Text(serde_json::to_string(&reply).unwrap().into()))
-                .await
-                .unwrap();
-            let answer = tokio::time::timeout(Duration::from_secs(5), ws.next())
-                .await
-                .unwrap()
-                .unwrap()
-                .unwrap();
-            let Message::Text(text) = answer else {
-                panic!("expected text error");
-            };
-            let parsed: ServerMessage = serde_json::from_str(&text).unwrap();
-            assert!(
-                matches!(&parsed, ServerMessage::Error {
-                id: Some(id), code: loopflow_execution::engine::ErrorCode::Invalid, message, ..
-            } if id == "checkpoint" && message.contains("local socket")),
-                "{parsed:?}"
+            // A rebuild or replacement cannot serve different bytes with the old grant.
+            std::fs::write(&page, "<h1>Rebuilt</h1>").unwrap();
+            assert_eq!(client.get(&url).send().await.unwrap().status(), 404);
+            let rebuilt = handle.url(&page).await.unwrap();
+            assert_eq!(
+                client
+                    .get(rebuilt)
+                    .send()
+                    .await
+                    .unwrap()
+                    .text()
+                    .await
+                    .unwrap(),
+                "<h1>Rebuilt</h1>"
             );
 
             let _ = ws.close(None).await;

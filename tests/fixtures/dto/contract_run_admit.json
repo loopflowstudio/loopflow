@@ -3,6 +3,7 @@
     "directory": "/repo",
     "request_id": "req-1",
     "work": "LOO-12",
+    "machine": "home_00000000000000000000000000000002",
     "flow": {
       "kind": "named",
       "name": "deliver"

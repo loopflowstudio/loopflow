@@ -258,7 +258,7 @@ struct AtlasDesktopTests {
 
             let stop = checkpoint.value
             _ = try await store.reply(CheckpointReplyRequest(runStepId: stop.runStepId,
-                generation: stop.generation, value: "hold"), work: work)
+                generation: stop.generation, value: "hold"), work: work, machine: machine)
             try await awaitAtlasChange {
                 store.projection.states[work]?.first { $0.machine == machine }?.value.primaryRun?.state == .ended
             }
@@ -307,7 +307,7 @@ struct AtlasDesktopTests {
             #expect(losingDraft.draftTarget == target)
             let invalidGeneration = CheckpointReplyRequest(runStepId: report.value.runStepId,
                 generation: report.value.generation + 1, value: "land")
-            await #expect(throws: (any Error).self) { try await store.reply(invalidGeneration, work: work) }
+            await #expect(throws: (any Error).self) { try await store.reply(invalidGeneration, work: work, machine: machine) }
         }
     }
 

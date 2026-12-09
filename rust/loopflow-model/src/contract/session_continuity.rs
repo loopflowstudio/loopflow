@@ -2,6 +2,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::{TranscriptItemKey, UnixMillis};
+use crate::durable::MachineId;
 use crate::id::LfSessionId;
 
 /// One install, independently of its connection to the owning Machine.
@@ -37,6 +38,8 @@ pub struct SessionReadingHandoff {
 #[serde(deny_unknown_fields)]
 pub struct SessionContinuity {
     pub session_id: LfSessionId,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub machine_id: Option<MachineId>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub draft: Option<SessionDraft>,
     #[serde(deserialize_with = "Option::deserialize")]

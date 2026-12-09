@@ -7,6 +7,154 @@ import Testing
 
 @Suite(.serialized)
 struct ServerClientTests {
+    @Test(.timeLimit(.minutes(1)))
+    func atlasRecoversBeforeBaselineAndConfirmsAnUnchangedReadingAfterReopen() async throws {
+        let first = try ServerPeer()
+        let recovered = try ServerPeer()
+        let unchanged = try ServerPeer()
+        let attempt = Mutex(0)
+        let location = ServerLocation(startsServer: false) { _ in
+            switch attempt.increment() {
+            case 1: return #"{"socket":"/unused","ready":false,"error":"Offline at launch"}"#
+            default: return #"{"socket":"\#(first.path)","ready":true}"#
+            }
+        }
+        first.serve { message, _ in
+            #expect(message["type"] as? String == "subscribe")
+            #expect(message["resume"] is NSNull)
+            return false
+        }
+        let atlas = LiveAtlasTransport(location: location)
+        var fleet = atlas.observeFleet().makeAsyncIterator()
+        #expect(try await fleet.next()?.failure?.contains("Offline at launch") == true)
+        #expect(try await fleet.next()?.failure == ServerLink.disconnected)
+        first.serve { message, respond in
+            if message["type"] as? String == "mark" {
+                respond(["type": "reading", "id": message["id"]!, "resume": "atlas",
+                         "frame": ["answers": 0, "unavailable": NSNull(), "body": [], "read_at": NSNull()]])
+            }
+            return true
+        }
+        #expect(try await fleet.next()?.current == [])
+
+        let opens = Mutex(0)
+        let dropped = try ServerPeer()
+        dropped.serve { _, _ in false }
+        recovered.serve { message, respond in
+            guard message["type"] as? String == "mark" else {
+                #expect(message["resume"] is NSNull)
+                return true
+            }
+            #expect(message["mark"] as? Int == 0)
+            respond(["type": "reading", "id": message["id"]!, "resume": "baseline",
+                     "frame": ["answers": 0, "unavailable": NSNull(), "body": "current", "read_at": NSNull()]])
+            return false
+        }
+        unchanged.serve { message, respond in
+            if message["type"] as? String == "subscribe" {
+                #expect(message["resume"] as? String == "baseline")
+            } else if message["type"] as? String == "mark" {
+                #expect(message["mark"] as? Int == 0)
+                respond(["type": "reading", "id": message["id"]!, "resume": "baseline",
+                         "frame": ["answers": 0, "unavailable": NSNull(), "body": "current", "read_at": NSNull()]])
+            }
+            return true
+        }
+        let watch = ServerLink.watchReadings(.machinesState(), as: String.self, retry: .persistent()) {
+            let peer: ServerPeer
+            switch opens.increment() {
+            case 1: peer = dropped
+            case 2: throw POSIXError(.ECONNREFUSED)
+            case 3: peer = recovered
+            case 4: peer = unchanged
+            default: throw RegistryQueryError("Unexpected reopen")
+            }
+            return try await ServerLink.open(.unix(path: peer.path))
+        }
+        defer { watch.cancel() }
+        var frames = watch.updates.makeAsyncIterator()
+        #expect(try await frames.next()?.unavailable == ServerLink.disconnected)
+        #expect(try await frames.next()?.unavailable == POSIXError(.ECONNREFUSED).localizedDescription)
+        #expect(try await frames.next()?.body == "current")
+        #expect(try await frames.next()?.unavailable == ServerLink.disconnected)
+        #expect(try await frames.next()?.body == "current")
+        #expect(opens.get() == 4)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func persistentWatchRecyclesAStallAndStopsOnTypedRefusal() async throws {
+        let stalled = try ServerPeer()
+        let refused = try ServerPeer()
+        let receivedSubscribe = Mutex(false)
+        stalled.serve { message, _ in
+            if message["type"] as? String == "subscribe" { receivedSubscribe.set(true) }
+            return true
+        }
+        refused.serve { message, respond in
+            if message["type"] as? String == "subscribe" {
+                respond(["type": "error", "id": message["id"]!, "code": "unavailable",
+                         "message": "Refused by the owner", "data": NSNull(), "revisions": NSNull()])
+            }
+            return true
+        }
+        let opens = Mutex(0)
+        let watch = ServerLink.watchReadings(.workTree(), as: WorkList.self,
+                                             retry: .persistent(baselineDeadline: .milliseconds(200))) {
+            switch opens.increment() {
+            case 1: return try await ServerLink.open(.unix(path: stalled.path))
+            case 2: return try await ServerLink.open(.unix(path: refused.path))
+            default: throw RegistryQueryError("Unexpected reopen")
+            }
+        }
+        defer { watch.cancel() }
+        var frames = watch.updates.makeAsyncIterator()
+        #expect(try await frames.next()?.unavailable == ServerLink.unanswered)
+        #expect(receivedSubscribe.get())
+        do {
+            _ = try await frames.next()
+            Issue.record("Typed refusal did not end the watch")
+        } catch let error as ServerError {
+            #expect(error.code == .unavailable && error.message == "Refused by the owner")
+        }
+        #expect(opens.get() == 2)
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: ["incompatible", "bad DTO", "close"])
+    func persistentWatchFinishesOnTerminalFailure(reason: String) async throws {
+        let peer = try ServerPeer()
+        let opens = Mutex(0)
+        peer.serve { message, respond in
+            guard message["type"] as? String == "subscribe" else { return true }
+            if reason == "incompatible" {
+                respond(["type": "error", "id": NSNull(), "code": "incompatible",
+                         "message": "Upgrade needed", "data": NSNull(), "revisions": NSNull()])
+            } else if reason == "bad DTO" {
+                respond(["type": "reading", "id": message["id"]!, "resume": "bad",
+                         "frame": ["answers": NSNull(), "unavailable": NSNull(), "body": "not Work", "read_at": NSNull()]])
+            }
+            return true
+        }
+        let link = try await ServerLink.open(.unix(path: peer.path))
+        let watch = ServerLink.watchReadings(.workTree(), as: WorkList.self, retry: .persistent()) {
+            _ = opens.increment()
+            return link
+        }
+        defer { watch.cancel(); Task { await link.close() } }
+        if reason == "close" {
+            peer.waitForMessage { $0["type"] as? String == "subscribe" }
+            await link.close()
+        }
+        var frames = watch.updates.makeAsyncIterator()
+        await #expect { try await frames.next() } throws: { error in
+            switch reason {
+            case "incompatible": (error as? ServerError)?.code == .incompatible
+            case "bad DTO": error.localizedDescription == link.unreadable
+            default: error.localizedDescription == ServerLink.closed
+            }
+        }
+        #expect(opens.get() == 1)
+    }
+
     @Test(.timeLimit(.minutes(1))) @MainActor
     func sixAtlasPanesUseOneFleetSubscription() async throws {
         let peer = try ServerPeer()

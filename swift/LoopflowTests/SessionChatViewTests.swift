@@ -369,7 +369,8 @@ struct SessionChatViewTests {
             mac.model.continuityNotice != nil && phone.model.readingHandoff != nil
         }
         #expect(machine.handoffKey == seen.key)
-        #expect(machine.saves == ["Check this"])
+        #expect(machine.handoffDraft == "Check this")
+        #expect(machine.saves.isEmpty)
         _ = try macView.inspect().find(text: "Reading position saved for iPhone. This Session keeps running here.")
         try macView.inspect().find(button: "Dismiss").tap()
         #expect(mac.model.continuityNotice == nil)

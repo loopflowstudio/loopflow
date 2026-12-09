@@ -844,6 +844,67 @@
       ],
       "type": "object"
     },
+    "CheckpointOutcome": {
+      "description": "Readback of an exact checkpoint generation, independent of who tried to answer.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "waiting",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "answer": {
+              "$ref": "#/$defs/CheckpointAnswer"
+            },
+            "kind": {
+              "const": "answered",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "answer"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "stale",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "not_found",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "CheckpointParty": {
       "description": "Who a checkpoint is for or who answered it. A waiting checkpoint's\naddressee is derived at read time from whether its Work is open and which\nopen ancestor has a Session here; only the answerer is stored.",
       "oneOf": [
@@ -8652,6 +8713,7 @@
                 "source_gen": "gen_1"
               }
             },
+            "machine_id": "home_00000000000000000000000000000002",
             "session_id": "session_00000000000000000000000000000001"
           }
         },
@@ -8848,17 +8910,91 @@
         },
         {
           "additionalProperties": false,
+          "description": "Read the exact checkpoint on its origin Machine without answering it.",
+          "examples": [
+            {
+              "generation": 2,
+              "kind": "checkpoint.get",
+              "machine": "home_00000000000000000000000000000002",
+              "run_step_id": "step_00000000000000000000000000000001",
+              "work": "task_00000000000040008000000000000001"
+            }
+          ],
+          "properties": {
+            "generation": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "const": "checkpoint.get",
+              "type": "string"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "run_step_id": {
+              "type": "string"
+            },
+            "work": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The Work the checkpoint belongs to; null reads without a Work check."
+            }
+          },
+          "required": [
+            "kind",
+            "run_step_id",
+            "generation",
+            "work",
+            "machine"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/CheckpointOutcome"
+          },
+          "x-result-example": {
+            "answer": {
+              "answered_at": 1796507000,
+              "answered_by": {
+                "kind": "person"
+              },
+              "answered_from": "home_00000000000000000000000000000002",
+              "answered_value": "continue",
+              "generation": 2,
+              "run_step_id": "step_00000000000000000000000000000001"
+            },
+            "kind": "answered"
+          }
+        },
+        {
+          "additionalProperties": false,
           "description": "Look up a creation without starting or retrying it. Null confirms absence.",
           "properties": {
             "kind": {
               "const": "creation.get",
               "type": "string"
             },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "request_id": {
               "type": "string"
             },
             "work": {
-              "description": "The Task the creation was for: a Task another Machine runs keeps\nits receipt there, as `--task <task>` reads it.",
+              "description": "Look up this Work's current route only if no origin is known.",
               "type": [
                 "string",
                 "null"
@@ -8868,7 +9004,8 @@
           "required": [
             "kind",
             "request_id",
-            "work"
+            "work",
+            "machine"
           ],
           "type": "object",
           "x-result": {
@@ -13705,6 +13842,7 @@
               "updated_at": 1796507003000
             },
             "handoff": null,
+            "machine_id": "home_00000000000000000000000000000002",
             "session_id": "session_00000000000000000000000000000001"
           }
         },
@@ -13782,6 +13920,7 @@
                   "source_gen": "gen_1"
                 }
               },
+              "machine_id": "home_00000000000000000000000000000002",
               "session_id": "session_00000000000000000000000000000001"
             },
             "text": "Check the retry budget before landing."
@@ -13789,16 +13928,18 @@
         },
         {
           "additionalProperties": false,
-          "description": "Save the source install's bottom-most visible transcript item.",
+          "description": "Save the source install's bottom-most visible transcript item and,\noptionally, its draft at the observed revision in the same update.",
           "examples": [
             {
+              "draft": "Check the retry budget before landing.",
+              "expected_draft_revision": "7f47e8ef-13de-4e13-9abe-82bee15b7d19",
               "kind": "session.reading.handoff",
               "last_read_key": {
                 "part_ordinal": 0,
                 "record_locator": "line:18",
                 "source_gen": "gen_1"
               },
-              "machine": null,
+              "machine": "home_00000000000000000000000000000002",
               "seat": {
                 "device": "Mac",
                 "id": "seat_mac_1"
@@ -13808,6 +13949,22 @@
             }
           ],
           "properties": {
+            "draft": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/DraftText"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "expected_draft_revision": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "kind": {
               "const": "session.reading.handoff",
               "type": "string"
@@ -13840,6 +13997,8 @@
             "work",
             "seat",
             "last_read_key",
+            "draft",
+            "expected_draft_revision",
             "machine"
           ],
           "type": "object",
@@ -13869,6 +14028,7 @@
                 "source_gen": "gen_1"
               }
             },
+            "machine_id": "home_00000000000000000000000000000002",
             "session_id": "session_00000000000000000000000000000001"
           }
         },
@@ -14696,12 +14856,19 @@
             }
           ]
         },
+        "machine_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "session_id": {
           "$ref": "#/$defs/LfSessionId"
         }
       },
       "required": [
         "session_id",
+        "machine_id",
         "draft",
         "handoff",
         "claimed_draft_revision"
@@ -24461,6 +24628,7 @@
               },
               "from": null,
               "kind": "run.admit",
+              "machine": null,
               "request_id": "req-1",
               "work": "LOO-12"
             }
@@ -24498,6 +24666,12 @@
               "const": "run.admit",
               "type": "string"
             },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "request_id": {
               "description": "Durable admission identity. A socket request leaves its envelope request_id null.",
               "type": "string"
@@ -24511,6 +24685,7 @@
             "directory",
             "request_id",
             "work",
+            "machine",
             "flow",
             "from",
             "agent",
@@ -24571,10 +24746,11 @@
               "directory": "/repo",
               "generation": 2,
               "kind": "checkpoint.reply",
+              "machine": "home_00000000000000000000000000000002",
               "run_step_id": "step_00000000000000000000000000000001",
               "session": null,
               "value": "continue",
-              "work": null
+              "work": "task_00000000000040008000000000000001"
             }
           ],
           "properties": {
@@ -24589,6 +24765,12 @@
             "kind": {
               "const": "checkpoint.reply",
               "type": "string"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "run_step_id": {
               "type": "string"
@@ -24623,6 +24805,7 @@
             "kind",
             "directory",
             "work",
+            "machine",
             "run_step_id",
             "generation",
             "value",
@@ -26744,8 +26927,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 29,
-  "x-revision": 29,
+  "x-min-revision": 30,
+  "x-revision": 30,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

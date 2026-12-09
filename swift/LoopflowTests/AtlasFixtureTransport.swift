@@ -419,13 +419,8 @@ actor AtlasFixtureTransport: AtlasTransport {
 }
 
 extension AtlasFixtureTransport {
-    func reply(_ request: CheckpointReplyRequest, work: WorkId, requestID: String) throws -> CheckpointReplyResult {
+    func reply(_ request: CheckpointReplyRequest, work: WorkId, machine: String, requestID: String) throws -> CheckpointReplyResult {
         callCount += 1
-        let machine = readings.keys.sorted().first { id in
-            readings[id]?.state?.works.contains { row in
-                row.workId == work && row.checkpoints.contains { $0.runStepId == request.runStepId }
-            } == true
-        } ?? localMachineId
         guard isAvailable(machine), let state = readings[machine]?.state else { throw FixtureError.offline }
         guard let index = state.works.firstIndex(where: { row in
             row.workId == work && row.checkpoints.contains { $0.runStepId == request.runStepId && $0.generation == request.generation }

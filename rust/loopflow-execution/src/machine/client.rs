@@ -281,6 +281,7 @@ impl Connection {
             left(until).min(HANDSHAKE),
         )
         .map_err(|error| unavailable_on(machine, error))?;
+        verify_welcome(machine, connection.welcome())?;
         connection.set_read_timeout(None)?;
         Ok(connection)
     }
@@ -878,6 +879,41 @@ fn left(until: Option<Instant>) -> Duration {
             .saturating_duration_since(Instant::now())
             .clamp(Duration::from_millis(1), ANSWER)
     })
+}
+
+/// Require the peer identity before sending any operations.
+pub fn verify_welcome(machine: &Machine, welcome: &Welcome) -> Result<()> {
+    if welcome
+        .machine
+        .as_ref()
+        .and_then(|value| value["id"].as_str())
+        == Some(machine.id.as_str())
+    {
+        return Ok(());
+    }
+    Err(Error::new(
+        ErrorCode::Unavailable,
+        format!(
+            "{} is unavailable: the peer welcome did not identify Machine {}",
+            machine.name(),
+            machine.id
+        ),
+    )
+    .with(serde_json::json!({
+        "resource": "machine",
+        "machine_id": machine.id,
+        "machine_label": machine.label,
+        "machine_name": machine.name(),
+        "identity_mismatch": true,
+    }))
+    .into())
+}
+
+pub fn wrong_machine(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<Error>()
+        .and_then(|error| error.data.as_ref())
+        .is_some_and(|data| data["identity_mismatch"] == true)
 }
 
 /// Name the unreachable Machine while retaining a peer's typed refusal.

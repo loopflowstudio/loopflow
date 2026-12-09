@@ -5,45 +5,45 @@ use std::path::Path;
 use std::sync::LazyLock;
 
 use anyhow::{bail, Context, Result};
-use regex::Regex;
 use serde_json::Value;
 
+use crate::server::page_grant::{declared, REQUEST_ID_SENTINEL};
 use crate::server::schema;
 use crate::server::wire::Operation;
 
-use super::html::{enclosing_tag_name, escape_single_quoted_attr, line_at, unescape_html_attr};
+use super::html::{escape_single_quoted_attr, tags, unescape_html_attr, Source};
 
-const REQUEST_ID_SENTINEL: &str = "__LF_REQUEST_ID__";
-
-static DATA_LF_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?s)data-lf\s*=\s*(?:'([^']*)'|"([^"]*)")"#).expect("static data-lf regex")
-});
 static OPERATION_SCHEMAS: LazyLock<HashMap<String, Value>> = LazyLock::new(operation_schemas);
 
 /// Expand every `data-lf='…'` attribute in `input` into complete, strict wire
 /// `Operation` JSON validated against `crate::server::wire::Operation`.
-pub(super) fn expand(repo_root: &Path, input: &str) -> Result<String> {
-    let mut out = String::with_capacity(input.len());
+pub(super) fn expand(repo_root: &Path, body: &str) -> Result<(String, Vec<Value>)> {
+    let source = Source::authored(body);
+    let mut out = String::with_capacity(body.len());
+    let mut operations = Vec::new();
     let mut cursor = 0;
-    for caps in DATA_LF_RE.captures_iter(input) {
-        let full = caps.get(0).expect("full match");
-        out.push_str(&input[cursor..full.start()]);
-        let line = line_at(input, full.start());
-        let elem = enclosing_tag_name(input, full.start()).unwrap_or("element");
-        let raw_attr = caps
-            .get(1)
-            .or_else(|| caps.get(2))
-            .map(|m| m.as_str())
-            .unwrap_or("");
-        let unescaped = unescape_html_attr(raw_attr);
-        let strict_json = compile_operation_json(repo_root, &unescaped, elem, line)?;
+    for tag in tags(&source).filter(|tag| !tag.closing) {
+        let Some((range, raw)) = tag.attribute("data-lf") else {
+            continue;
+        };
+        let operation = compile_operation(
+            repo_root,
+            &unescape_html_attr(raw),
+            tag.site.name,
+            tag.site.line,
+        )?;
+        let strict_json = serde_json::to_string(&operation).context("serialize Operation JSON")?;
+        out.push_str(&body[cursor..range.start]);
         out.push_str("data-lf='");
         out.push_str(&escape_single_quoted_attr(&strict_json));
         out.push('\'');
-        cursor = full.end();
+        cursor = range.end;
+        if let Some(value) = declared(repo_root, &operation) {
+            operations.push(value);
+        }
     }
-    out.push_str(&input[cursor..]);
-    Ok(out)
+    out.push_str(&body[cursor..]);
+    Ok((out, operations))
 }
 
 fn operation_schemas() -> HashMap<String, Value> {
@@ -61,7 +61,7 @@ fn operation_schemas() -> HashMap<String, Value> {
     ops
 }
 
-fn compile_operation_json(repo_root: &Path, raw: &str, elem: &str, line: usize) -> Result<String> {
+fn compile_operation(repo_root: &Path, raw: &str, elem: &str, line: usize) -> Result<Operation> {
     let mut value: Value = serde_json::from_str(raw).map_err(|err| {
         anyhow::anyhow!("line {line}: <{elem} data-lf=…> is not valid JSON: {err}")
     })?;
@@ -139,10 +139,9 @@ fn compile_operation_json(repo_root: &Path, raw: &str, elem: &str, line: usize) 
     }
 
     // Strict wire validation via deserializing `Operation` (enforces `deny_unknown_fields`).
-    let validated: Operation = serde_json::from_value(value).map_err(|err| {
+    serde_json::from_value(value).map_err(|err| {
         anyhow::anyhow!("line {line}: <{elem} data-lf=…> invalid `{kind}` operation: {err}")
-    })?;
-    serde_json::to_string(&validated).context("serialize validated Operation JSON")
+    })
 }
 
 fn quoted_list(fields: &[&str]) -> String {
@@ -184,19 +183,19 @@ fn schema_allows_null(schema: &Value) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{compile_operation_json, REQUEST_ID_SENTINEL};
+    use super::{compile_operation, REQUEST_ID_SENTINEL};
     use std::path::Path;
 
     #[test]
     fn data_lf_expands_partial_task_create_into_strict_operation_and_rejects_unknown_fields() {
-        let strict = compile_operation_json(
+        let strict = compile_operation(
             Path::new("/tmp/repo"),
             r#"{"kind":"task.create","title":"Prune retry log rows"}"#,
             "button",
             12,
         )
         .unwrap();
-        let parsed: serde_json::Value = serde_json::from_str(&strict).unwrap();
+        let parsed: serde_json::Value = serde_json::to_value(&strict).unwrap();
         assert_eq!(parsed["kind"], "task.create");
         assert_eq!(parsed["directory"], "/tmp/repo");
         assert_eq!(parsed["request_id"], REQUEST_ID_SENTINEL);
@@ -204,7 +203,7 @@ mod tests {
         assert_eq!(parsed["run"], false);
         assert!(parsed["wave"].is_null());
 
-        let unknown_field = compile_operation_json(
+        let unknown_field = compile_operation(
             Path::new("/tmp/repo"),
             r#"{"kind":"task.create","title":"Ok","bogus":1}"#,
             "button",
@@ -219,7 +218,7 @@ mod tests {
             "{unknown_field}"
         );
 
-        let misspelled = compile_operation_json(
+        let misspelled = compile_operation(
             Path::new("/tmp/repo"),
             r#"{"kind":"task.create","titel":"Ok"}"#,
             "button",
@@ -229,7 +228,7 @@ mod tests {
         .to_string();
         assert!(misspelled.contains("no field `titel`"), "{misspelled}");
 
-        let unknown_kind = compile_operation_json(
+        let unknown_kind = compile_operation(
             Path::new("/tmp/repo"),
             r#"{"kind":"task.fly"}"#,
             "button",

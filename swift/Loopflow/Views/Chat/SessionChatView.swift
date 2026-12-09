@@ -45,6 +45,7 @@ public struct SessionChatActions {
     let shellUnavailable: String
     let modelSwitcher: ModelSwitcher?
     let checkpointReply: CheckpointReply?
+    let mobileCheckpoint: (submit: MobileCheckpointReply.Submit, read: MobileCheckpointReply.Read)?
     let forkTurn: ForkTurn?
 
     public init(
@@ -68,6 +69,7 @@ public struct SessionChatActions {
         shellUnavailable: String = "Local checkout unavailable. Use the Shell tab (⌃`).",
         modelSwitcher: ModelSwitcher? = nil,
         checkpointReply: CheckpointReply? = nil,
+        mobileCheckpoint: (submit: MobileCheckpointReply.Submit, read: MobileCheckpointReply.Read)? = nil,
         forkTurn: ForkTurn? = nil
     ) {
         self.steer = steer
@@ -90,6 +92,7 @@ public struct SessionChatActions {
         self.shellUnavailable = shellUnavailable
         self.modelSwitcher = modelSwitcher
         self.checkpointReply = checkpointReply
+        self.mobileCheckpoint = mobileCheckpoint
         self.forkTurn = forkTurn
     }
 }
@@ -153,6 +156,7 @@ public struct SessionChatView: View {
     let link: PendingChanges.Link
     let showsComposer: Bool
     let checkpoint: Checkpoint?
+    let readyCheckpoint: ReadyCheckpointTarget?
     let checkpointShortcuts: Bool
     let commandBarHeader: AnyView?
     let stageFocused: Bool
@@ -184,6 +188,7 @@ public struct SessionChatView: View {
         link: PendingChanges.Link = .connected,
         showsComposer: Bool = true,
         checkpoint: Checkpoint? = nil,
+        readyCheckpoint: ReadyCheckpointTarget? = nil,
         checkpointShortcuts: Bool = true,
         commandBarHeader: AnyView? = nil,
         stageFocused: Bool = true
@@ -196,6 +201,7 @@ public struct SessionChatView: View {
         self.link = link
         self.showsComposer = showsComposer
         self.checkpoint = checkpoint
+        self.readyCheckpoint = readyCheckpoint
         self.checkpointShortcuts = checkpointShortcuts
         self.commandBarHeader = commandBarHeader
         self.stageFocused = stageFocused
@@ -230,7 +236,8 @@ public struct SessionChatView: View {
             if showsComposer {
                 ChatComposerView(model: model, session: session,
                                  actions: actions, jumpToQuote: jumpToQuote, canSend: link == .connected,
-                                 checkpoint: checkpoint, checkpointShortcuts: checkpointShortcuts,
+                                 checkpoint: checkpoint, readyCheckpoint: readyCheckpoint,
+                                 checkpointShortcuts: checkpointShortcuts,
                                  commandBarHeader: commandBarHeader, stageFocused: stageFocused)
             }
         }

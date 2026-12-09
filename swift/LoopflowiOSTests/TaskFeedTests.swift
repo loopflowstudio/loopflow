@@ -153,7 +153,7 @@ actor HeldServer: ServerCarrier {
                          "data": NSNull(), "revisions": NSNull()])
             }
         case "request" where kind == "session.attach" && terminalTicket:
-            answer(id, result: ["ticket": "fixture-attachment"])
+            answer(id, result: ["ticket": "fixture-attachment", "expires_in_ms": 60_000])
         case "request" where kind == "work.link":
             let url = try XCTUnwrap(operation?["url"] as? String)
             guard let link = workLinks[url] else { notFound(id); return }
@@ -200,7 +200,7 @@ actor HeldServer: ServerCarrier {
 
     private func emptyContinuity(for operation: [String: Any]?) throws -> [String: Any] {
         ["session_id": try XCTUnwrap(operation?["session"] as? String),
-         "draft": NSNull(), "handoff": NSNull(), "claimed_draft_revision": NSNull()]
+         "draft": NSNull(), "handoff": NSNull(), "machine_id": NSNull(), "claimed_draft_revision": NSNull()]
     }
 
     private func answer(_ id: String?, result: Any) {

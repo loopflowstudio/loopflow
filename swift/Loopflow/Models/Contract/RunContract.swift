@@ -3,20 +3,22 @@ public struct RunAdmitRequest: Codable, Equatable, Sendable {
     public let directory: String
     public let requestId: String
     public let work: String
+    public let machine: String?
     public let flow: FlowSelector?
     public let from: String?
     public let agent: String?
     public let approve: Bool
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case directory, work, flow, from, agent, approve
+        case directory, work, machine, flow, from, agent, approve
         case requestId = "request_id"
     }
 
-    public init(directory: String, requestId: String, work: String, flow: FlowSelector?, from: String?, agent: String?, approve: Bool) {
+    public init(directory: String, requestId: String, work: String, machine: String? = nil, flow: FlowSelector?, from: String?, agent: String?, approve: Bool) {
         self.directory = directory
         self.requestId = requestId
         self.work = work
+        self.machine = machine
         self.flow = flow
         self.from = from
         self.agent = agent
@@ -28,6 +30,7 @@ public struct RunAdmitRequest: Codable, Equatable, Sendable {
         directory = try fields.decode(String.self, forKey: .directory)
         requestId = try fields.decode(String.self, forKey: .requestId)
         work = try fields.decode(String.self, forKey: .work)
+        machine = try fields.decode(String?.self, forKey: .machine)
         flow = try fields.decode(FlowSelector?.self, forKey: .flow)
         from = try fields.decode(String?.self, forKey: .from)
         agent = try fields.decode(String?.self, forKey: .agent)
@@ -39,6 +42,7 @@ public struct RunAdmitRequest: Codable, Equatable, Sendable {
         try fields.encode(directory, forKey: .directory)
         try fields.encode(requestId, forKey: .requestId)
         try fields.encode(work, forKey: .work)
+        try fields.encode(machine, forKey: .machine)
         try fields.encode(flow, forKey: .flow)
         try fields.encode(from, forKey: .from)
         try fields.encode(agent, forKey: .agent)
@@ -521,6 +525,40 @@ public enum CheckpointReplyResult: Codable, Equatable, Sendable {
         case let .alreadyAnswered(answer):
             try fields.encode(Kind.alreadyAnswered, forKey: .kind)
             try fields.encode(answer, forKey: .answer)
+        }
+    }
+}
+
+public enum CheckpointOutcome: Codable, Equatable, Sendable {
+    case waiting
+    case answered(answer: CheckpointAnswer)
+    case stale
+    case notFound
+
+    private enum CodingKeys: String, CodingKey { case kind, answer }
+    private enum Kind: String, Codable { case waiting, answered, stale, notFound = "not_found" }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        let kind = try fields.decode(Kind.self, forKey: .kind)
+        try decoder.rejectUnknownContractFields(except: kind == .answered ? [CodingKeys.kind, .answer] : [.kind])
+        switch kind {
+        case .waiting: self = .waiting
+        case .answered: self = .answered(answer: try fields.decode(CheckpointAnswer.self, forKey: .answer))
+        case .stale: self = .stale
+        case .notFound: self = .notFound
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .waiting: try fields.encode(Kind.waiting, forKey: .kind)
+        case .answered(let answer):
+            try fields.encode(Kind.answered, forKey: .kind)
+            try fields.encode(answer, forKey: .answer)
+        case .stale: try fields.encode(Kind.stale, forKey: .kind)
+        case .notFound: try fields.encode(Kind.notFound, forKey: .kind)
         }
     }
 }

@@ -7265,6 +7265,7 @@ fn session_continuity_reads_and_mutations_follow_the_task_to_its_machine() {
     let reading =
         |client: &mut Connection, id: &str| client.reading(id).unwrap().unwrap()["body"].clone();
     let initial = reading(&mut mini, &local);
+    assert_eq!(initial["machine_id"], mini_id.as_str());
     assert_eq!(reading(&mut laptop, &followed), initial);
     assert_eq!(reading(&mut laptop, &pinned), initial);
     assert_eq!(laptop.query(&pinned_query).unwrap().result, initial);
@@ -7338,7 +7339,9 @@ fn session_continuity_reads_and_mutations_follow_the_task_to_its_machine() {
                 record_locator: "line:1".into(),
                 part_ordinal: 0,
             },
-            machine: None,
+            draft: Some(DraftText("Save both on the owning Machine".into())),
+            expected_draft_revision: Some(saved["draft"]["revision"].as_str().unwrap().into()),
+            machine: Some(mini_id.clone()),
         })
         .unwrap()
         .result;
@@ -7357,7 +7360,7 @@ fn session_continuity_reads_and_mutations_follow_the_task_to_its_machine() {
         })
         .unwrap()
         .result;
-    assert_eq!(claimed["text"], "Keep this on the owning Machine");
+    assert_eq!(claimed["text"], "Save both on the owning Machine");
     assert_eq!(reading(&mut mini, &local), claimed["continuity"]);
     assert_eq!(reading(&mut laptop, &followed), claimed["continuity"]);
     assert_eq!(reading(&mut laptop, &pinned), claimed["continuity"]);
@@ -8101,6 +8104,7 @@ fn server_routed_task_workspace() {
             .request(Read::CreationGet {
                 request_id: "reset-on-mini".into(),
                 work: task,
+                machine: None,
             })
             .unwrap()
             .result
@@ -8886,10 +8890,20 @@ fn answering_entry(fixture: &Machines, record: &Path, result: &Value) {
 }
 
 fn reply_from_mini(fixture: &Machines, record: &Path, mut response: Value) {
-    let welcome: Value = serde_json::from_str(include_str!(
+    let mut welcome: Value = serde_json::from_str(include_str!(
         "../../loopflow-execution/tests/fixtures/dto/server/welcome.json"
     ))
     .unwrap();
+    let local_store =
+        loopflow_execution::store::open_sqlite(&fixture.root.path().join("local/loopflow.db"))
+            .unwrap();
+    let mini = loopflow_execution::store::machines::machines(&local_store)
+        .unwrap()
+        .into_iter()
+        .find(|machine| machine.label.as_deref() == Some("mini"))
+        .expect("mini registered on local");
+    welcome["machine"]["id"] = mini.id.as_str().into();
+    welcome["machine"]["label"] = "mini".into();
     response["id"] = "@ID@".into();
     let remote_lf = fixture.root.path().join("remote/.local/bin/lf");
     let working = fs::read_to_string(&remote_lf).unwrap();

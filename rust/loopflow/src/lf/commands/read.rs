@@ -37,11 +37,11 @@ use loopflow_execution::read_stream::{ReadingClock, Subscription, Transport};
 use loopflow_execution::session::SessionFilter;
 use loopflow_execution::transport::registry::Registry;
 use loopflow_model::contract::{
-    MachineReading, MachineState, SessionContinuity, SessionLiveTail, SessionTurnDiff,
-    WorkExecutionStatus,
+    CheckpointOutcome, MachineReading, MachineState, SessionContinuity, SessionLiveTail,
+    SessionTurnDiff, WorkExecutionStatus,
 };
 use loopflow_model::durable::{Machine, MachineId, RepositoryId};
-use loopflow_model::id::{LfSessionId, SteerId, WorkId};
+use loopflow_model::id::{LfSessionId, RunStepId, SteerId, WorkId};
 
 fn words(words: &[&str]) -> Vec<String> {
     words.iter().map(|word| word.to_string()).collect()
@@ -186,15 +186,28 @@ pub enum Read {
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<MachineId>,
     },
+    /// Read the exact checkpoint on its origin Machine without answering it.
+    #[serde(rename = "checkpoint.get")]
+    #[schemars(extend("x-result" = generator.subschema_for::<CheckpointOutcome>()))]
+    CheckpointGet {
+        run_step_id: RunStepId,
+        generation: u64,
+        /// The Work the checkpoint belongs to; null reads without a Work check.
+        #[serde(deserialize_with = "Option::deserialize")]
+        work: Option<WorkId>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
+    },
     /// Look up a creation without starting or retrying it. Null confirms absence.
     #[serde(rename = "creation.get")]
     #[schemars(extend("x-result" = generator.subschema_for::<Option<loopflow_storage::sqlite::creation::CreationReceipt>>()))]
     CreationGet {
         request_id: String,
-        /// The Task the creation was for: a Task another Machine runs keeps
-        /// its receipt there, as `--task <task>` reads it.
+        /// Look up this Work's current route only if no origin is known.
         #[serde(deserialize_with = "Option::deserialize")]
         work: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
     },
     /// `lf --cwd <directory> desktop view list`: the plans a repository window shows.
     #[serde(rename = "desktop.view.list")]
@@ -591,7 +604,8 @@ impl Read {
             | Self::WorkProof { .. }
             | Self::SkillList { .. }
             | Self::SessionLiveTail { .. }
-            | Self::SessionGet { .. } => return None,
+            | Self::SessionGet { .. }
+            | Self::CheckpointGet { .. } => return None,
             Self::SessionHistoryGet { id } => words(&["session", "history", "show", id]),
             Self::SessionTranscript {
                 session: id,
@@ -624,9 +638,11 @@ impl Read {
             Self::CreationGet {
                 request_id,
                 work: task,
+                machine,
             } => {
                 let mut argv = words(&["server", "receipt", request_id]);
                 argv.extend(optional("--task", task.as_ref()));
+                argv.extend(optional("--origin-machine", machine.as_ref()));
                 argv.push("--json".into());
                 argv
             }
@@ -957,6 +973,25 @@ impl Read {
             }
             return self.read_here_until(hosted, cancelled);
         }
+        if let Self::CreationGet { request_id, .. } = &self {
+            if let Some(store) = loopflow_execution::store::read_existing_registry()? {
+                if let Some(receipt) = store.sqlite.creation_receipt(request_id)? {
+                    return value(&receipt);
+                }
+                if let Some(dispatch) = store.sqlite.creation_dispatch(request_id)? {
+                    let origin = &dispatch.destination;
+                    // Query the receipt on the origin itself, not its view of
+                    // the current Work owner. The Work may no longer be there.
+                    let result = || {
+                        let peer = super::work_route::owner_machine(origin)?;
+                        Ok(query(&peer, None, &self)?.result)
+                    };
+                    return result().map_err(|error| {
+                        super::work_route::creation_outcome_unknown(origin, &error).into()
+                    });
+                }
+            }
+        }
         if let Some(route) = self.peer_route()? {
             let (machine, sender) = self.address_peer(route.clone())?;
             let mut result = query(&machine, Some(sender), &self)?.result;
@@ -1030,7 +1065,9 @@ impl Read {
             | Self::SessionTurnDiffs { machine, .. }
             | Self::SessionLiveTail { machine, .. }
             | Self::SessionGet { machine, .. }
-            | Self::SteerGet { machine, .. } => machine.take(),
+            | Self::SteerGet { machine, .. }
+            | Self::CreationGet { machine, .. }
+            | Self::CheckpointGet { machine, .. } => machine.take(),
             _ => None,
         }
     }
@@ -1228,6 +1265,32 @@ impl Read {
             }
             Self::CreationGet { request_id, .. } => {
                 value(&loopflow_execution::engine::creation::lookup(request_id)?)
+            }
+            Self::CheckpointGet {
+                run_step_id,
+                generation,
+                work,
+                ..
+            } => {
+                use loopflow_storage::{sqlite::runs::CheckpointReading, StoreError};
+                let outcome = match loopflow_execution::store::read_existing_registry()? {
+                    Some(store) => {
+                        match store
+                            .sqlite
+                            .checkpoint(run_step_id, *generation, work.as_ref())
+                        {
+                            Ok(CheckpointReading::Waiting { .. }) => CheckpointOutcome::Waiting,
+                            Ok(CheckpointReading::Answered(answer)) => {
+                                CheckpointOutcome::Answered { answer }
+                            }
+                            Err(StoreError::Stale(_)) => CheckpointOutcome::Stale,
+                            Err(StoreError::NotFound) => CheckpointOutcome::NotFound,
+                            Err(error) => return Err(error.into()),
+                        }
+                    }
+                    None => CheckpointOutcome::NotFound,
+                };
+                value(&outcome)
             }
             Self::PlanBoard {
                 directory,
@@ -1580,6 +1643,7 @@ impl Read {
             | Self::SessionGet { .. }
             | Self::SteerGet { .. }
             | Self::CreationGet { .. }
+            | Self::CheckpointGet { .. }
             | Self::ViewSelect { .. }
             | Self::SessionCard { .. }
             | Self::TaskChanges { .. }
@@ -1865,11 +1929,10 @@ fn replace_present(reading: &mut serde_json::Value, pointer: &str, value: &serde
 pub(crate) fn peer_of(
     route: &loopflow_execution::durable::TaskExecutionRoute,
 ) -> anyhow::Result<(Machine, Sender)> {
-    let machine = super::write::find_machine(route.machine_id.as_str())?;
-    let directory = super::work_route::repository_path(&route.repository_id)?;
+    let machine = super::work_route::owner_machine(&route.machine_id)?;
     let sender = Sender {
         repository: route.repository_id.clone(),
-        selection: Selection::capture(&directory, None)?,
+        selection: Selection::resident_read()?,
         secrets: Secrets::default(),
     };
     Ok((machine, sender))
@@ -1878,6 +1941,137 @@ pub(crate) fn peer_of(
 #[cfg(test)]
 mod tests {
     use super::Read;
+
+    #[test]
+    fn protocol_p1_checkpoint_readback_distinguishes_exact_generation_outcomes() {
+        use loopflow_execution::store::opening;
+        use loopflow_model::{durable::MachineId, id::RunStepId};
+        use rusqlite::params;
+        use serde_json::json;
+
+        let _lock = loopflow_execution::journal::test_env_lock();
+        let _restore = crate::test_ambient::EnvGuard::clear(&["LF_HOME"]);
+        let home = tempfile::tempdir().unwrap();
+        std::env::set_var("LF_HOME", home.path());
+        let path = home.path().join("loopflow.db");
+        let store = opening::open_ephemeral(&path).unwrap();
+        let machine = store.saved_local_machine().unwrap().id;
+        let repo = home.path().to_str().unwrap();
+        let work = loopflow_model::durable::TaskId::new();
+        store
+            .create_task(&loopflow_storage::work::task::NewTask {
+                id: work.clone(),
+                title: "Review".into(),
+                description: String::new(),
+                repository_id: loopflow_execution::repository::location::ensure_repository(
+                    &store, repo,
+                )
+                .unwrap(),
+                project_id: None,
+                parent_task_id: None,
+                due_date: None,
+            })
+            .unwrap();
+        let step = RunStepId::new();
+        let conn = rusqlite::Connection::open(path).unwrap();
+        conn.execute(
+            "INSERT INTO runs(run_id,task_id,is_primary,graph,step,updated_at)
+             VALUES('review-run',?1,0,'{}','review',1)",
+            [work.as_str()],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO run_steps(id,run_id,started_at,stop_kind,stop_generation,stop_payload)
+             VALUES(?1,'review-run',1,'checkpoint',2,json_object('id',?2))",
+            params![
+                step.as_str(),
+                loopflow_model::id::LfProcessId::new().as_str()
+            ],
+        )
+        .unwrap();
+        let read = |step: &RunStepId, generation, work: &str| {
+            Read::CheckpointGet {
+                run_step_id: step.clone(),
+                generation,
+                work: Some(loopflow_model::id::WorkId::parse(work).unwrap()),
+                machine: Some(machine.clone()),
+            }
+            .read_with(None, &|| false, |_, _, _| {
+                panic!("a local pin must not forward")
+            })
+            .unwrap()
+        };
+        assert_eq!(read(&step, 2, work.as_str()), json!({"kind": "waiting"}));
+        assert_eq!(read(&step, 1, work.as_str()), json!({"kind": "stale"}));
+        assert_eq!(
+            read(&step, u64::MAX, work.as_str()),
+            json!({"kind": "stale"})
+        );
+        assert_eq!(
+            read(&RunStepId::new(), 2, work.as_str()),
+            json!({"kind": "not_found"})
+        );
+        assert_eq!(
+            read(&step, 2, loopflow_model::id::WorkId::new().as_str()),
+            json!({"kind": "not_found"})
+        );
+
+        let winner = MachineId::new();
+        conn.execute(
+            "UPDATE run_steps SET ended_at=3,answered_at=3,answered_from=?2,answered_value='continue' WHERE id=?1",
+            params![step.as_str(), winner.as_str()],
+        )
+        .unwrap();
+        let recorded = read(&step, 2, work.as_str());
+        assert_eq!(recorded["kind"], "answered");
+        assert_eq!(recorded["answer"]["run_step_id"], step.as_str());
+        assert_eq!(recorded["answer"]["generation"], 2);
+        assert_eq!(recorded["answer"]["answered_from"], winner.as_str());
+        assert_eq!(read(&step, 1, work.as_str()), json!({"kind": "stale"}));
+    }
+
+    #[test]
+    fn protocol_p1_addresses_a_pathless_peer_read_without_a_gateway_checkout() {
+        use loopflow_execution::durable::{TaskExecutionRoute, TaskExecutionSource};
+        use loopflow_execution::store::{machines, opening};
+        use loopflow_model::durable::{MachineId, RepositoryId, TaskId};
+
+        let _lock = loopflow_execution::journal::test_env_lock();
+        let _restore = crate::test_ambient::EnvGuard::clear(&["LF_HOME"]);
+        let home = tempfile::tempdir().unwrap();
+        std::env::set_var("LF_HOME", home.path());
+        let store = opening::open_ephemeral(&home.path().join("loopflow.db")).unwrap();
+        let peer = MachineId::new();
+        machines::add_machine(&store, &peer, "peer-ssh", "peer").unwrap();
+        let repository = RepositoryId::new();
+        let work = TaskId::new();
+        assert!(store.repository_path(&repository).unwrap().is_none());
+        let route = TaskExecutionRoute {
+            machine_id: peer.clone(),
+            repository_id: repository.clone(),
+            task_id: work.clone(),
+            checkout: None,
+            source: TaskExecutionSource::Owner,
+        };
+        let mut read: Read = serde_json::from_value(serde_json::json!({
+            "kind": "session.transcript", "session": "session_00000000000040008000000000000001", "work": work,
+            "before": null, "machine": null,
+        })).unwrap();
+        // One-shot requests and subscriptions both use this address step.
+        let (machine, sender) = read.address_peer(route).unwrap();
+        assert_eq!(machine.id, peer);
+        assert_eq!(sender.repository, repository);
+        assert!(sender.selection.settings.is_none());
+        let error =
+            super::super::work_route::require_peer_task(&repository, work.as_str()).unwrap_err();
+        assert_eq!(
+            error
+                .downcast::<loopflow_execution::engine::Error>()
+                .unwrap()
+                .code,
+            loopflow_execution::engine::ErrorCode::NotFound
+        );
+    }
 
     #[test]
     fn machine_status_shares_the_desktop_wire_shape() {
@@ -2001,7 +2195,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            read(r#"{"kind":"creation.get","request_id":"reset","work":"LOO-1"}"#),
+            read(r#"{"kind":"creation.get","request_id":"reset","work":"LOO-1","machine":null}"#),
             ["server", "receipt", "reset", "--task", "LOO-1", "--json"]
         );
     }
@@ -2175,6 +2369,7 @@ mod tests {
             Read::CreationGet {
                 request_id: "r1".into(),
                 work: Some("LOO-7".into()),
+                machine: None,
             }
             .localize_peer_reading(&mut receipt, &machine, &route)
             .unwrap();

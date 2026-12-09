@@ -105,6 +105,7 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 
 ## Creation
 
+- `creation_dispatches`: request_id, fingerprint, destination_machine_id, repository_id, task_id
 - `creation_receipts`: request_id, kind, fingerprint, run, task_id, session_id, artifact_key, milestone, result, launch, created_at, updated_at
 
 ## Command answer

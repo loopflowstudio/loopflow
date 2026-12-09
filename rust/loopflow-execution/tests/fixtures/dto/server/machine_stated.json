@@ -119,7 +119,8 @@
         "availability": null
       }
     ],
-    "provider_limits": []
+    "provider_limits": [],
+    "disk": null
   },
   "revisions": null
 }

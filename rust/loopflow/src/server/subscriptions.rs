@@ -1653,7 +1653,7 @@ mod tests {
                 let _path = peer_script(
                     bin.path(),
                     Some(&peer),
-                    r#"body='{"observed_at":42,"works":[],"unbound_workspaces":[],"unbound_sessions":[],"provider_limits":[]}'
+                    r#"body='{"observed_at":42,"works":[],"unbound_workspaces":[],"unbound_sessions":[],"provider_limits":[],"disk":null}'
 IFS= read -r incoming
 id=${incoming#*'"id":"'}
 id=${id%%'"'*}
@@ -1664,7 +1664,7 @@ case "$incoming" in
     while IFS= read -r mark; do
         generation=${mark#*'"mark":'}
         generation=${generation%\}}
-        printf '{"type":"reading","id":"%s","resume":"confirmed","frame":{"answers":%s,"unavailable":null,"body":{"observed_at":43,"works":[],"unbound_workspaces":[],"unbound_sessions":[],"provider_limits":[]}}}\n' "$id" "$generation"
+        printf '{"type":"reading","id":"%s","resume":"confirmed","frame":{"answers":%s,"unavailable":null,"body":{"observed_at":43,"works":[],"unbound_workspaces":[],"unbound_sessions":[],"provider_limits":[],"disk":null}}}\n' "$id" "$generation"
     done
     ;;
   *) printf '{"type":"response","id":"%s","trace_id":"00000000-0000-0000-0000-000000000001","result":%s,"revisions":null}\n' "$id" "$body" ;;

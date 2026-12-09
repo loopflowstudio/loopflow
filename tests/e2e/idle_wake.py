@@ -212,7 +212,7 @@ def _probe(lf: Path, harness: str, native: Path, output: Path) -> None:
         (output / "task.json").write_text(created)
         task = json.loads(created)["task"]["id"]
         run("checkout", task)
-        tui = _Tui([str(lf), "resume", "--task", task], work, env)
+        tui = _Tui([str(lf), "--work", task, "resume"], work, env)
         # The work session opens on its skill; nothing is typed to start it.
         tui.wait(lambda: len(_Model.requests) >= 1, "the first turn never reached the model", 45)
         # Let the turn end and its Stop reach the server.
@@ -235,7 +235,7 @@ def _probe(lf: Path, harness: str, native: Path, output: Path) -> None:
         raw = output / "reopen-terminal.raw"
         run("steer", task, REOPEN_STEER)
         reopened = len(_Model.requests)
-        tui = _Tui([str(lf), "resume", "--task", task], work, env)
+        tui = _Tui([str(lf), "--work", task, "resume"], work, env)
         tui.wait(
             lambda: _heard("REOPEN_MARKER", reopened),
             "the reopened work session ran no turn on its waiting steer",

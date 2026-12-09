@@ -14,6 +14,7 @@ A terminal with a memory. The terminal pane is the product; everything around it
 - **One idea per surface.** Words carry status first, color second; delete redundant labels.
 - **Fast is part of the look.** Under 100 ms to respond; nothing animates that did not change.
 - **Every state offers its next step.** ("Connect Linear", not "Linear unavailable".)
+- **Agents work for the person, not the other way around.** Orient status, filters, and notifications primarily around Run state (`Waiting`, `Working`, `Stopped`, `Idle`) and attended/open state — not a Task Session's terminal program status, and not language that makes the person feel on call for agents.
 
 ## Typography & Shape
 
@@ -27,14 +28,25 @@ A terminal with a memory. The terminal pane is the product; everything around it
 - **Buttons:** `24 pt` high in Compact and `28 pt` in Comfortable, with `11–12 pt` labels in pane chrome. Use neutral ink and at most one accent button per surface.
 - **Empty/failed states:** Left-aligned serif title, one sentence, next-step buttons (no icon over centered title). In a pane sitting beside a Brief, use the lede step instead of a second serif title.
 
+## Controls
+
+Views outside `swift/Loopflow/Design/` compose from this small, closed control set instead of hand-rolling stock SwiftUI button, menu, or text-field chrome:
+
+- **Buttons (`LoopflowButtonStyle`):** `.neutral` (default), `.quiet` (subtle toolbar, inline, and footer actions — never raw `.borderless` text), `.accent` (at most one per surface), `.success`, `.destructive`.
+- **Keycaps (`Keycap`, `KeycapButton`):** keyboard shortcut badges (`⌘K`, `⌥Tab`, `1`, `↩`) and clickable keycap actions (`[1] Continue`) with a 1 pt border and 2 pt bottom base — never plain underlined text.
+- **Filter chips & menus (`FilterChip`, `DropdownMenu`):** monochrome toggle chips with a 2 pt bottom selection line, and neutral dropdown triggers — never stock `.menuStyle(.borderlessButton)` accent dropdowns.
+- **Segmented switches (`SegmentedSwitch`):** inline toggles (`Chat │ TUI`, `Steer │ Queue`) with a single ring and 2 pt bottom selection line.
+- **Inputs (`InputField`):** borderless well with 1 pt hairline border and focus ring — never stock `.roundedBorder` bezels.
+- **Rows & headings (`SidebarRow`, `SectionHeading`, `EmptyState`, `StateView`):** 24 pt Compact / 32 pt Comfortable rows with whisper selection fill and 2 pt leading spine; quiet section headings on the ramp.
+
 ## Visual Intent
 
-For a Swift UI change, record four choices in the plan before implementation.
+For a Swift UI change, use `.lf/flows/desktop.yaml` or `.lf/flows/mobile.yaml` (never plain `code`) and record four choices in the plan before implementation.
 
 - **Chrome budget.** Allow at most one header bar per pane (`32 pt` Compact / `38 pt` Comfortable; ≤38 pt). Keep the resting 2-row composer in `72–76 pt` (target ~74 pt) and unmount it under TUI. Name the chrome the change folds or removes.
 - **Hierarchy.** Say what dominates in a one-second squint, verify monotonic `Heading > Content > Control/Metadata`, and say what collapses or recedes by default.
-- **Surfaces and themes.** Name the reused `DesignSystem` primitives. Keep cards on a single level, reserve green for ready-to-merge and completed states, and keep healthy or idle states neutral across bundled themes.
-- **Reference.** Identify a peer pattern or screenshot to compare with the rendered result.
+- **Surfaces and themes.** Name the reused `Design/` primitives. Keep cards on a single level, reserve green for ready-to-merge and completed states, and keep healthy or idle states neutral across bundled themes.
+- **Visual verification.** Render real screenshots (`uv run python scripts/loopflow-dev.py screenshots` for Desktop and shared views, plus Simulator captures for iPhone screens) and inspect every affected PNG directly across Dark, Light, and a non-default bundled theme before publishing. Never publish a Swift UI PR without inspecting rendered screenshots.
 
 ## What we avoid
 

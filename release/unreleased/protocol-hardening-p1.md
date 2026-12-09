@@ -1,5 +1,5 @@
 Update Desktop, iPhone, the CLI, and their Machine servers together to protocol
-revision 29. This release adds `checkpoint.get`, required-nullable `machine`
+revision 30. This release adds `checkpoint.get`, required-nullable `machine`
 pinning on `run.admit`, `creation.get`, and `checkpoint.reply`, atomic draft
 fields on `session.reading.handoff` (`machine_id` on `SessionContinuity`),
 local-socket-only authority on `server.diagnostics`, and per-page Loopback

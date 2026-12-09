@@ -78,7 +78,7 @@ struct SessionPaneChatTests {
         let addressed = DesktopActionContext(model: model, workspaces: workspaces, workspace: workspace, pane: session)
         #expect(try DesktopAction.named("toggle-chat").perform(addressed).pane == session.id)
         #expect(sessions.sessionMode(key, in: session) == .chat)
-        #expect(sessions.sessions.first?.state == .prepared)
+        #expect(sessions.sessions.first?.state == .pending)
     }
 
     @Test func restoredHeadlessPanesStayInChatWithoutPreparingATerminal() async throws {
@@ -146,7 +146,7 @@ struct SessionPaneChatTests {
             for identifier in ["session-view-mode", "pane-refresh-session", "pane-reset-session"] {
                 #expect(throws: (any Error).self) { try inspected.find(viewWithAccessibilityIdentifier: identifier) }
             }
-            #expect(inspected.findAll(SessionPanePeekMonitor.self).isEmpty)
+            #expect(inspected.findAll(SessionPaneHandoffMonitor.self).isEmpty)
             #expect(inspected.findAll(GhosttyTerminalView.self).isEmpty)
             #expect(inspected.findAll(ConversationPlaceholder.self).isEmpty)
         }
@@ -203,7 +203,7 @@ struct SessionPaneChatTests {
         let view = SessionPaneView(pane: pane, isFocused: true, sessions: sessions, workspace: workspace,
             context: PaneContext(notices: { notices }), onFocus: { _, _ in })
 
-        #expect(transcripts.mode(for: key) == .tui)
+        #expect(transcripts.mode(for: key) == nil)
         #expect(!workspace.canOpenTerminals)
         _ = try view.inspect().find(ChatComposerControls.self)
         #expect(try view.inspect().findAll(ConversationPlaceholder.self).isEmpty)
@@ -235,6 +235,119 @@ struct SessionPaneChatTests {
         #expect(chat.model === transcript.model)
         #expect(chat.model.draft == "An unsent message")
         #expect(try view.inspect().findAll(HarnessModelSwitcherView.self).count == 1)
+        #expect(sessions.sessions.first?.state == .pending)
+        #expect(transcripts.mode(for: key) == .chat)
+    }
+
+    @Test func returningToChatDiscardsAnInFlightTerminalPreparation() async throws {
+        let record = try session("late-\(UUID())", at: location)
+        let answer = AsyncStream<Void>.makeStream()
+        defer { answer.continuation.finish() }
+        let query = RegistryQuery { _, _ in
+            for await _ in answer.stream { break }
+            return String(decoding: try JSONEncoder().encode(record), as: UTF8.self)
+        }
+        let workspace = SessionsWorkspace(key: .init(repository: "repo", kind: .task, id: "task"),
+            title: "Task", location: location, localMachineId: location.machineId)
+        let sessions = workspace.sessionStore(repoPath: location.worktree, query: query)
+        sessions.reconcile([record])
+        workspace.multiplexer.load(sessionId: record.id, location: location)
+        let pane = try #require(workspace.multiplexer.sessionPane)
+        let key = try #require(SessionTranscriptKey(pane: pane, workspace: workspace))
+        SessionTranscriptRegistry.shared.setMode(.tui, for: key)
+
+        let opening = Task { await sessions.select(record.id) }
+        try await eventually { sessions.sessions.first?.state == .opening }
+        sessions.showSessionMode(.chat, in: pane, workspace: workspace)
+        answer.continuation.finish()
+        await opening.value
+
+        #expect(sessions.sessions.first?.state == .pending)
+        #expect(sessions.sessions.first?.surface == nil)
+        #expect(SessionTranscriptRegistry.shared.mode(for: key) == .chat)
+    }
+
+    @Test(arguments: [false, true])
+    func offscreenPrefetchWaitsForVisibilityAndRestoresOnlySavedTUI(savedTUI: Bool) async throws {
+        let record = try session("prefetched-\(UUID())", at: location, state: .closed)
+        let key = WorkWorkspaceKey(repository: "repo", kind: .wave, id: "wave")
+        let resumes = Mutex(0)
+        let query = RegistryQuery { args, _ in
+            if args == ["session", "resume", record.id, "--prepare", "--json"] {
+                resumes.withLock { $0 += 1 }
+            } else {
+                #expect(args == ["session", "resume", "--work", key.id, "--prepare", "--json"])
+            }
+            return String(decoding: try JSONEncoder().encode(record), as: UTF8.self)
+        }
+        let registry = SessionsWorkspaceRegistry(localMachineId: location.machineId)
+        let sessions = SessionsStore(repoPath: location.worktree, query: query, surfaces: registry.surfaces)
+        registry.prefetchPrimary(key, title: "Wave", location: location)
+        let workspace = try #require(registry.retained(key))
+        #expect(registry.visibleWork.isEmpty)
+
+        registry.openWarmConversations(store: sessions)
+        try await eventually { registry.preparationCount == 0 }
+        let pane = try #require(workspace.multiplexer.pane(forSessionId: record.id))
+        let transcript = try #require(SessionTranscriptKey(pane: pane, workspace: workspace))
+        if savedTUI { SessionTranscriptRegistry.shared.setMode(.tui, for: transcript) }
+        #expect(sessions.sessions.first?.state == .pending)
+        #expect(resumes.withLock { $0 } == 0)
+
+        registry.present(open: [key], shown: [key])
+        if savedTUI {
+            try await eventually { sessions.sessions.first?.state == .prepared }
+            #expect(sessions.sessionMode(transcript, in: pane) == .tui)
+            #expect(resumes.withLock { $0 } == 1)
+        } else {
+            #expect(sessions.sessions.first?.state == .pending)
+            #expect(sessions.sessionMode(transcript, in: pane) == .chat)
+            #expect(resumes.withLock { $0 } == 0)
+        }
+    }
+
+    @Test func hiddenWorkDetachesAndRestoresOnlyItsSavedTUI() async throws {
+        let record = try session("hidden-\(UUID())", at: location)
+        let calls = Mutex(0)
+        let query = RegistryQuery { args, _ in
+            #expect(args == ["session", "resume", record.id, "--prepare", "--json"])
+            calls.withLock { $0 += 1 }
+            return String(decoding: try JSONEncoder().encode(record), as: UTF8.self)
+        }
+        let registry = SessionsWorkspaceRegistry(localMachineId: location.machineId)
+        let first = WorkWorkspaceKey(repository: "repo", kind: .task, id: "first")
+        let second = WorkWorkspaceKey(repository: "repo", kind: .task, id: "second")
+        let workspace = registry.open(first, title: "First", location: location)
+        let other = registry.workspace(for: second, title: "Second", location: location)
+        other.multiplexer.load(sessionId: "other", location: location)
+        let sessions = SessionsStore(repoPath: location.worktree, query: query, surfaces: registry.surfaces)
+        sessions.reconcile([record])
+        sessions.adoptPreparation(record)
+        workspace.multiplexer.load(sessionId: record.id, location: location)
+        let pane = try #require(workspace.multiplexer.sessionPane)
+        let key = try #require(SessionTranscriptKey(pane: pane, workspace: workspace))
+        let transcripts = SessionTranscriptRegistry.shared
+        let transcript = await transcripts.open(key, in: sessions)
+        transcript.model.draft = "Keep this message"
+        registry.openWarmConversations(store: sessions)
+
+        registry.present(open: [second], shown: [second])
+        #expect(workspace.presented, "Warm Work retains its workspace")
+        #expect(sessions.sessions.first?.state == .pending)
+        #expect(transcripts.mode(for: key) == .tui)
+        #expect(calls.withLock { $0 } == 0)
+
+        registry.present(open: [first], shown: [first])
+        try await eventually { sessions.sessions.first?.state == .prepared }
+        #expect(calls.withLock { $0 } == 1)
+
+        sessions.showSessionMode(.chat, in: pane, workspace: workspace)
+        registry.present(open: [second], shown: [second])
+        registry.present(open: [first], shown: [first])
+        #expect(transcripts.mode(for: key) == .chat)
+        #expect(transcript.model.draft == "Keep this message")
+        #expect(sessions.sessions.first?.state == .pending)
+        #expect(calls.withLock { $0 } == 1)
     }
 
     @Test(arguments: [false, true])
@@ -709,7 +822,7 @@ struct SessionPaneChatTests {
         let frame = CGRect(x: 0, y: 0, width: 400, height: 260)
         let window = KeyWindow(contentRect: frame, styleMask: .titled, backing: .buffered, defer: false)
         let overlay = NSWindow(contentRect: frame, styleMask: .titled, backing: .buffered, defer: false)
-        let monitor = SessionPanePeekMonitor.TrackingView()
+        let monitor = SessionPaneHandoffMonitor.TrackingView()
         try #require(window.contentView).addSubview(monitor)
         defer { monitor.removeFromSuperview() }
         var handoffs = 0
@@ -785,7 +898,7 @@ struct SessionPaneChatTests {
                             state: .ended, items: [item])
         chat.apply(.available(ChatTranscript(source: .read, turns: [turn])))
         try await window.settle { chat.canHandoffReading }
-        let monitor = try #require(window.descendants(SessionPanePeekMonitor.TrackingView.self).first)
+        let monitor = try #require(window.descendants(SessionPaneHandoffMonitor.TrackingView.self).first)
         let editor = try #require(window.descendants(ChatComposerInputMac.Editor.self).first)
         let h = try terminalKeyEvent("h", 4, windowNumber: window.windowNumber)
         try #require(window.makeFirstResponder(editor))
@@ -840,7 +953,7 @@ struct SessionPaneChatTests {
     }
 
     @Test(.requiresDisplay)
-    func hostedChatKeepsScrollAndThePooledTerminalWithoutTakingShellFocus() async throws {
+    func hostedChatKeepsDraftAndReadingPlaceWhenTheViewerDetaches() async throws {
         _ = NSApplication.shared
         GhosttyManager.shared.initialize()
         let location = WorkspaceIdentity(machineId: location.machineId, worktree: NSTemporaryDirectory())
@@ -848,7 +961,7 @@ struct SessionPaneChatTests {
             title: "Task", location: location, localMachineId: location.machineId)
         let store = workspace.multiplexer
         let record = try session("native-chat-\(UUID())", at: location)
-        let task = workspace.key.taskId
+        let task = try #require(workspace.key.taskId)
         let query = RegistryQuery(subscribeRead: { read in
             #expect(read == .sessionTranscript(id: record.id, task: task, before: nil)
                     || read == .sessionContinuity(session: record.id, task: task))
@@ -856,8 +969,8 @@ struct SessionPaneChatTests {
             return LineSubscription(lines: lines, checkpoint: { _ in }, cancel: { continuation.finish() },
                                     unreadable: { nil })
         }) { argv, _ in
-            Issue.record("Unexpected CLI invocation: \(argv)")
-            throw CancellationError()
+            #expect(argv == ["session", "resume", record.id, "--task", task, "--prepare", "--json"])
+            return String(decoding: try JSONEncoder().encode(record), as: UTF8.self)
         }
         let sessions = workspace.sessionStore(repoPath: location.worktree, query: query)
         let notices = NoticeCenter()
@@ -885,20 +998,20 @@ struct SessionPaneChatTests {
         ).transaction { $0.disablesAnimations = true })
         defer {
             window.contentView = nil
-            terminal.destroySurface()
+            workspace.surfaces.release(sessionID)
             shell.destroySurface()
         }
-        let surface = try #require(terminal.surface)
         try await window.settle { window.firstResponder === terminal && shell.window === window }
         try await waitForTerminal(terminal, timeout: .seconds(3)) { terminal.connectionAcceptsInput }
-        #expect(terminal.surface == surface)
 
         window.terminalFocus.removeAll()
-        transcripts.setMode(.chat, for: key)
+        sessions.showSessionMode(.chat, in: pane, workspace: workspace)
         try await window.settle {
-            terminal.window == nil && window.descendants(SessionPanePeekMonitor.TrackingView.self).count == 1
-                && transcripts.store(for: key) != nil
+            terminal.window == nil && transcripts.store(for: key) != nil
         }
+        #expect(!workspace.surfaces.hasSurface(sessionID))
+        await workspace.surfaces.retirement(of: sessionID)?.value
+        #expect(terminal.surface == nil)
         let chat = try #require(transcripts.store(for: key)?.model)
         let items = (0..<80).map { index in
             ChatItem(key: .init(sourceGen: "native", recordLocator: String(index), partOrdinal: 0),
@@ -912,86 +1025,36 @@ struct SessionPaneChatTests {
         func timeline() -> NSScrollView? {
             window.descendants(NSScrollView.self).first { ($0.documentView?.frame.height ?? 0) > 700 }
         }
-        try await window.settle { timeline() != nil && !window.descendants(ChatComposerInputMac.Editor.self).isEmpty }
+        try await window.settle {
+            timeline() != nil && chat.lastVisibleKey != nil && !window.descendants(ChatComposerInputMac.Editor.self).isEmpty
+        }
         let scroll = try #require(timeline())
         #expect(window.terminalFocus.isEmpty)
-        let size = ghostty_surface_size(surface)
-        let shellWidth = shell.frame.width
-        window.setContentSize(CGSize(width: 1080, height: 660))
-        try await window.settle { shell.frame.width > shellWidth }
-        #expect(terminal.window == nil)
-        #expect(ghostty_surface_size(surface).width_px == size.width_px)
-        #expect(ghostty_surface_size(surface).height_px == size.height_px)
-
-        let readingResponder = try #require(window.firstResponder)
-        let monitor = try #require(window.descendants(SessionPanePeekMonitor.TrackingView.self).first)
-        let editor = NSTextView(frame: CGRect(x: 0, y: 0, width: 100, height: 30))
-        window.contentView?.addSubview(editor)
-        try #require(window.makeFirstResponder(editor))
-        // AppKit runs local monitors for synthetic events but won't deliver
-        // unconsumed typing to a window that hasn't been ordered onscreen.
-        let backtick = try terminalKeyEvent("`", 0x32, windowNumber: window.windowNumber)
-        let typing = try #require(monitor.handle(backtick, from: window))
-        editor.keyDown(with: typing)
-        #expect(editor.string == "`")
-        #expect(terminal.window == nil)
-        editor.removeFromSuperview()
-        try #require(window.makeFirstResponder(readingResponder))
-        let modified = try terminalKeyEvent("~", 0x32, .shift, windowNumber: window.windowNumber)
-        #expect(monitor.handle(modified, from: window) === modified)
-
-        let repeatKey = try terminalKeyEvent("`", 0x32, repeating: true, windowNumber: window.windowNumber)
-        let keyUp = try terminalKeyEvent("`", 0x32, type: .keyUp, windowNumber: window.windowNumber)
-        #expect(monitor.handle(repeatKey, from: window) == nil)
-        #expect(monitor.handle(keyUp, from: window) === keyUp)
-
+        let latestVisibleKey = chat.lastVisibleKey
         scroll.contentView.scroll(to: NSPoint(x: 0, y: 300))
-        let readingOffset = scroll.contentView.bounds.minY
-        #expect(readingOffset > 0)
+        try await window.settle { chat.lastVisibleKey != latestVisibleKey }
+        let readingKey = try #require(chat.lastVisibleKey)
+        #expect(scroll.contentView.bounds.minY > 0)
 
-        try window.backtick()
-        try await window.settle { terminal.window === window }
-        #expect(!terminal.acceptsFirstResponder)
-        #expect(window.firstResponder === readingResponder)
-        #expect(terminal.surface == surface)
-        #expect(scroll.window === window)
-        #expect(monitor.handle(repeatKey, from: window) == nil)
-        try window.backtick(.keyUp)
-        try await window.settle { terminal.window == nil }
-        #expect(scroll.contentView.bounds.minY == readingOffset)
-        #expect(window.terminalFocus.isEmpty)
-
-        try window.backtick()
-        try await window.settle { terminal.window === window }
-        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
-        try await window.settle { terminal.window == nil }
-        #expect(window.terminalFocus.isEmpty)
-
-        try window.backtick()
-        try await window.settle { terminal.window === window }
-        store.setFocusedPane(shellPane.id)
-        try await window.settle { terminal.window == nil && window.firstResponder === shell }
-        #expect(window.terminalFocus == [shellID])
-        try window.backtick(.keyUp)
-        store.setFocusedPane(pane.id)
-        try await window.settle { window.firstResponder !== shell }
-        #expect(terminal.window == nil)
-
-        transcripts.setMode(.tui, for: key)
-        try await window.settle { terminal.window === window && window.firstResponder === terminal }
+        sessions.showSessionMode(.tui, in: pane, workspace: workspace)
+        let replacement = workspace.surfaces.view(for: sessionID)
+        try await window.settle { replacement.window === window && window.firstResponder === replacement }
+        #expect(replacement !== terminal)
+        #expect(replacement.surface != nil)
         #expect(window.descendants(ChatComposerInputMac.Editor.self).isEmpty)
-        #expect(terminal.surface == surface)
-        #expect(workspace.surfaces.view(for: sessionID) === terminal)
-        #expect(scroll.window === window)
-        terminal.keyDown(with: try terminalKeyEvent("x", 7, windowNumber: window.windowNumber))
-        try await waitForTerminal(terminal, timeout: .seconds(3)) { terminalViewport(terminal).contains("x") }
-        #expect(!terminalViewport(terminal).contains("`"))
-        transcripts.setMode(.chat, for: key)
-        try await window.settle { terminal.window == nil && !window.descendants(ChatComposerInputMac.Editor.self).isEmpty }
-        #expect(timeline() === scroll)
-        #expect(scroll.contentView.bounds.minY == readingOffset)
+
+        window.terminalFocus.removeAll()
+        sessions.showSessionMode(.chat, in: pane, workspace: workspace)
+        #expect(chat.continuityScrollTarget == chat.timeline.rowContaining(readingKey)?.id)
+        try await window.settle {
+            replacement.window == nil && !window.descendants(ChatComposerInputMac.Editor.self).isEmpty
+                && chat.continuityScrollTarget == nil
+        }
+        #expect(!chat.isFollowingLatest)
+        #expect(window.terminalFocus.isEmpty)
         #expect(chat.draft == "An unsent message")
         #expect(transcripts.store(for: key)?.model === chat)
+        await workspace.surfaces.retirement(of: sessionID)?.value
     }
 
     private struct HostedPanes: View {
@@ -1028,10 +1091,6 @@ struct SessionPaneChatTests {
                 terminalFocus.append(terminal.terminal)
             }
             return accepted
-        }
-
-        func backtick(_ type: NSEvent.EventType = .keyDown) throws {
-            NSApp.sendEvent(try terminalKeyEvent("`", 0x32, type: type, windowNumber: windowNumber))
         }
 
         func settle(at location: SourceLocation = #_sourceLocation, until ready: () -> Bool) async throws {

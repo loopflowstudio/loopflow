@@ -265,12 +265,15 @@ public struct RunStep: Codable, Equatable, Sendable {
     public let name: String
     public let state: RunStepState
     public let sessionId: String?
+    public let exitCode: Int32?
+    public let error: String?
     public let stop: Stop?
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case id, name, state, stop
+        case id, name, state, stop, error
         case executionOrdinal = "execution_ordinal"
         case sessionId = "session_id"
+        case exitCode = "exit_code"
     }
 
     public init(from decoder: Decoder) throws {
@@ -280,6 +283,8 @@ public struct RunStep: Codable, Equatable, Sendable {
         name = try fields.decode(String.self, forKey: .name)
         state = try fields.decode(RunStepState.self, forKey: .state)
         sessionId = try fields.decode(String?.self, forKey: .sessionId)
+        exitCode = try fields.decode(Int32?.self, forKey: .exitCode)
+        error = try fields.decode(String?.self, forKey: .error)
         stop = try fields.decode(Stop?.self, forKey: .stop)
     }
 
@@ -290,6 +295,8 @@ public struct RunStep: Codable, Equatable, Sendable {
         try fields.encode(name, forKey: .name)
         try fields.encode(state, forKey: .state)
         try fields.encode(sessionId, forKey: .sessionId)
+        try fields.encode(exitCode, forKey: .exitCode)
+        try fields.encode(error, forKey: .error)
         try fields.encode(stop, forKey: .stop)
     }
 }

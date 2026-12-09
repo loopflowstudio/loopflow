@@ -17,7 +17,7 @@ Put unattended or untrusted work behind an OS boundary you control:
 lf --machine build-vm implement
 ```
 
-`lf --machine` runs inside an existing remote environment (SSH host, container,
+`lf --machine <machine>` runs inside an existing remote environment (SSH host, container,
 or VM). That OS user, filesystem, network, and credential boundary determines
 what the agent can reach.
 
@@ -87,7 +87,7 @@ lf --machine mini -a codex implement
   path is set. If encrypted credentials remain and the key file is missing,
   Loopflow reads the item and saves the recovered key to the file.
 - **SSH agent forwarding:** SSH agent forwarding remains opt-in with
-  `lf --machine <machine> --forward-agent`.
+  `forward.agent`, which lists the saved Machines `lf --machine` reaches with this Machine's agent forwarded.
 
 ## Local client server
 

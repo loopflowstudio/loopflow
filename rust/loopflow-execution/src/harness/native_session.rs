@@ -382,7 +382,7 @@ pub(crate) fn departure_notice(
             // A Task that went with its conversation is resumed by its name.
             match task.map(|task| store.task(&task)).transpose()?.flatten() {
                 Some(task) => format!(
-                    "This conversation moved to {label}: lf resume --task {}",
+                    "This conversation moved to {label}: lf resume --work {}",
                     task.identifier
                 ),
                 None => format!("This conversation moved to {label}: lf resume {session}"),
@@ -1055,7 +1055,7 @@ mod tests {
         assert_eq!(
             notice(Some(task.id.clone())),
             format!(
-                "This conversation moved to {machine}: lf resume --task {}",
+                "This conversation moved to {machine}: lf resume --work {}",
                 task.identifier
             )
         );

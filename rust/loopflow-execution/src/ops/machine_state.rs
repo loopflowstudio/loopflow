@@ -41,7 +41,8 @@ pub(super) fn local_store() -> anyhow::Result<SqliteStore> {
 }
 
 /// Every Work with a live primary Run, a live Workspace, a live Session or
-/// a person's open view here. A closed Session is history, not state.
+/// a person's open view here. A closed Session is history, not state, except
+/// a dormant one, which reads `Closed` so a client can still wake it.
 pub fn machine_state(store: &SqliteStore) -> anyhow::Result<MachineState> {
     let observed_at = loopflow_storage::rows::now_unix();
     let mut sessions = sessions(store, None, observed_at)?;
@@ -87,18 +88,45 @@ pub fn machine_state(store: &SqliteStore) -> anyhow::Result<MachineState> {
                 retry_at: UnixSeconds(wait.retry_at),
             })
             .collect(),
+        disk: crate::disk::notice(&crate::store::lf_home_dir(), dirs::home_dir().as_deref()),
     })
 }
 
 pub(super) fn execution(store: &SqliteStore, work: &WorkId) -> anyhow::Result<WorkExecution> {
     let _snapshot = store.read_snapshot()?;
+    let (facts, sessions) = work_reading(store, work)?;
+    work_execution(facts, sessions)
+}
+
+/// Like Machine state, omit Work with only historical records. The caller
+/// holds the snapshot across this and the planning read.
+pub(super) fn observed_execution(
+    store: &SqliteStore,
+    work: &WorkId,
+) -> anyhow::Result<Option<WorkExecution>> {
+    let (facts, sessions) = work_reading(store, work)?;
+    if !facts.open
+        && !facts.held
+        && !facts.primary_unended
+        && facts.workspaces.is_empty()
+        && sessions.is_empty()
+    {
+        return Ok(None);
+    }
+    work_execution(facts, sessions).map(Some)
+}
+
+fn work_reading(
+    store: &SqliteStore,
+    work: &WorkId,
+) -> anyhow::Result<(WorkFacts, Vec<SessionStatus>)> {
     let task = TaskId::from_raw(work.as_str());
     let facts = store.work_execution_facts(task)?;
     let mut sessions = sessions(store, Some(work), loopflow_storage::rows::now_unix())?;
-    work_execution(
+    Ok((
         facts,
         sessions.remove(&Some(work.to_string())).unwrap_or_default(),
-    )
+    ))
 }
 
 fn sessions(
@@ -117,7 +145,7 @@ fn sessions(
     for summary in crate::store::session_projection::session_summaries(store, &filter, observed_at)?
     {
         let state = super::session::session_state(&summary);
-        if state == SessionState::Closed {
+        if state == SessionState::Closed && !super::session::is_dormant(&summary) {
             continue;
         }
         let work = summary

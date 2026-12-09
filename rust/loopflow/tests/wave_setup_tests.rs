@@ -156,9 +156,9 @@ fn json(output: std::process::Output) -> Value {
 fn launch_agent(repo: &Path, home: &Path, wave: Option<&str>) -> String {
     let mut args = vec!["-v", "-b"];
     if let Some(wave) = wave {
-        args.extend(["--wave", wave]);
+        args.extend(["--work", wave]);
     }
-    args.extend(["skill", "probe"]);
+    args.extend(["skill", "run", "probe"]);
     let output = lf(repo, home, &args);
     let stderr = String::from_utf8_lossy(&output.stderr);
     stderr
@@ -236,20 +236,6 @@ fn documented_recipes_share_file_cli_and_inspection_without_a_database() {
         selected(&["-a", "codex", "config", "settings", "--skill", "design", "--json"]),
         "codex"
     );
-    let settings = json(lf(
-        repo.path(),
-        home.path(),
-        &[
-            "--setting",
-            "skills.implement.yolo=false",
-            "config",
-            "show",
-            "--skill",
-            "implement",
-            "--json",
-        ],
-    ));
-    assert_eq!(settings[0]["settings"]["yolo"]["value"], false);
     assert_eq!(
         json(lf(repo.path(), home.path(), &["config", "retained"])),
         serde_json::json!([])
@@ -289,7 +275,7 @@ fn each_wave_runs_its_own_setup_and_the_repository_is_the_default() {
     let output = lf(
         repo.path(),
         home.path(),
-        &["--wave", "infra", "set", "machine.tasks", here.as_str()],
+        &["--work", "infra", "set", "machine.tasks", here.as_str()],
     );
     assert!(
         output.status.success(),
@@ -423,17 +409,12 @@ fn a_legacy_release_block_loads_but_cannot_be_set() {
     let settings = json(output);
     assert_eq!(settings[0]["settings"]["agent"]["value"], "codex");
 
-    for args in [
-        &["set", "release", "{}"][..],
-        &["--setting", "release={}", "config", "show", "--json"][..],
-    ] {
-        let output = lf(repo.path(), home.path(), args);
-        assert!(!output.status.success(), "{output:?}");
-        assert!(
-            String::from_utf8_lossy(&output.stderr).contains("unknown setting release"),
-            "{output:?}"
-        );
-    }
+    let output = lf(repo.path(), home.path(), &["set", "release", "{}"]);
+    assert!(!output.status.success(), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("unknown setting release"),
+        "{output:?}"
+    );
 }
 
 #[test]
@@ -461,7 +442,7 @@ fn a_wave_file_skips_repository_settings_with_a_warning() {
         repo.path(),
         home.path(),
         &[
-            "--wave", "infra", "config", "settings", "--skill", "probe", "--json",
+            "--work", "infra", "config", "settings", "--skill", "probe", "--json",
         ],
     );
     assert!(
@@ -599,22 +580,6 @@ fn setting_targets_inspect_and_unset_through_the_cli() {
     );
     assert!(output.status.success());
     assert_eq!(inspect()[0]["settings"]["chrome"]["value"], true);
-    let selected = json(lf(
-        repo.path(),
-        home.path(),
-        &[
-            "--setting",
-            "graphs.release.steps.write-code.chrome=false",
-            "config",
-            "show",
-            "--graph",
-            "release",
-            "--step",
-            "write-code",
-            "--json",
-        ],
-    ));
-    assert_eq!(selected[0]["settings"]["chrome"]["value"], false);
 }
 
 #[test]

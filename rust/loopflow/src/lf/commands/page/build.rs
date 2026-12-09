@@ -229,7 +229,7 @@ fn resolve_work_stamp(cli: &Cli, repo_root: &Path) -> WorkStamp {
     if let Ok(explained) = crate::lf::commands::context::explain_in(
         repo_root,
         cli.wave.as_deref(),
-        cli.task.as_deref(),
+        cli.task.as_deref().or(cli.work.as_deref()),
         None,
     ) {
         if let ContextFact::Bound { value, .. } = explained.task {

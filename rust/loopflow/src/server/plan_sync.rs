@@ -1651,7 +1651,6 @@ mod tests {
     #[test]
     fn usage_rollups_follow_personal_exchange_and_rental_closeout_without_a_checkout() {
         use loopflow_model::contract::SpendCompleteness;
-        use loopflow_storage::sqlite::work_detail::work_detail;
 
         let root = tempfile::tempdir().unwrap();
         let open = |name: &str| {
@@ -1741,7 +1740,10 @@ mod tests {
             assert_eq!((report.priced_work_count, report.work_count), (1, 2));
             assert_eq!(report.average_work_cost_usd, Some(3.0));
         }
-        let detail = work_detail(&hub.path().unwrap(), repo, None, measured.as_str())
+        let detail = SqliteStore::open_work_reader(&hub.path().unwrap(), || unreachable!())
+            .unwrap()
+            .unwrap()
+            .work_detail(Some(repo), None, measured.as_str())
             .unwrap()
             .unwrap();
         assert_eq!(detail.spend.machines.len(), 3);

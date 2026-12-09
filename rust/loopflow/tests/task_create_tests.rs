@@ -1401,8 +1401,8 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
         area_link,
         run(&[
             "open",
-            "--wave",
-            "platform/sync",
+            "--work",
+            sync["task"]["id"].as_str().unwrap(),
             "--link",
             "--format",
             "markdown"
@@ -1417,7 +1417,7 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
             "--format",
             "markdown"
         ]),
-        run(&["open", "--task", parent_id, "--link", "--format", "markdown"])
+        run(&["open", "--work", parent_id, "--link", "--format", "markdown"])
     );
     let local = fixture
         .command()

@@ -9,8 +9,8 @@ import ViewInspector
 @Suite("Application workspace retention")
 @MainActor
 struct WorkspaceRetentionTests {
-    @Test("Recent unfinished Tasks stay warm; window Close ends viewers but keeps history")
-    func warmTasksKeepViewersUntilClose() {
+    @Test("Recent unfinished Tasks keep their workspace until window Close")
+    func warmTasksKeepWorkspaceUntilClose() {
         let registry = SessionsWorkspaceRegistry(localMachineId: "local")
         let first = WorkWorkspaceKey(repository: "repo", kind: .task, id: "first")
         let second = WorkWorkspaceKey(repository: "repo", kind: .task, id: "second")

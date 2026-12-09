@@ -45,7 +45,6 @@ struct AtlasSidebarFilter: Codable, Equatable, Sendable {
     }
 
     var run = Run.any
-    var needsMe = false
     var machine: String?
 }
 
@@ -120,6 +119,7 @@ struct AtlasTreeProjection: Sendable {
     /// Live, unended Work that is running and asks nothing of the person, in tree order.
     private(set) var movingOrder: [WorkId] = []
     private(set) var providerLimits: [Report<ProviderLimit>] = []
+    private(set) var diskNotices: [Report<DiskNotice>] = []
     private(set) var unboundWorkspaces: [Report<Workspace>] = []
     private(set) var unboundSessions: [Report<SessionStatus>] = []
     private var workspaces: [String: [WorkspaceId: Report<Workspace>]] = [:]
@@ -144,7 +144,7 @@ struct AtlasTreeProjection: Sendable {
             guard let machine = machines[id], let body = machine.state else { continue }
             let state = Report(machine: id, label: machine.label, cachedAt: machine.stateReach.cachedAt(observedAt: body.observedAt),
                                value: body)
-            for session in body.unboundSessions where session.state != .closed {
+            for session in body.unboundSessions {
                 let address = SessionAddress(machine: id, id: session.id)
                 sessionStatuses[address] = state.withValue(session)
             }
@@ -170,7 +170,7 @@ struct AtlasTreeProjection: Sendable {
                         attention[work.workId, default: []].append(report.withValue(.stopped(sentence: sentence)))
                     }
                 }
-                for session in work.sessions where session.state != .closed {
+                for session in work.sessions {
                     let address = SessionAddress(machine: id, id: session.id)
                     sessionStatuses[address] = state.withValue(session)
                     sessionWork[address] = work.workId
@@ -196,6 +196,7 @@ struct AtlasTreeProjection: Sendable {
             }
             unboundSessions += state.value.unboundSessions.map(state.withValue)
             providerLimits += body.providerLimits.map(state.withValue)
+            if let disk = body.disk { diskNotices.append(state.withValue(disk)) }
         }
         // Stable sort preserves tree order for Work with the same best signal.
         attentionOrder = entries(.all).compactMap { entry in
@@ -318,13 +319,21 @@ struct AtlasTreeProjection: Sendable {
             let machineMatches = filter.machine == nil || !reports.isEmpty
                 || work.owner?.machineId.map(machinesMatch) == true
             let runMachines = Set(runReports.map(\.machine))
-            let matchingSignals = filter.run == .any ? signals : signals.filter { runMachines.contains($0.machine) }
+            let matchingSignals = (filter.run == .any || filter.run == .waiting)
+                ? signals
+                : signals.filter { runMachines.contains($0.machine) }
             let matches: Bool
-            if filter.run == .done {
-                matches = machineMatches && work.ended != nil && !filter.needsMe
-            } else {
-                let inScope = filter.needsMe ? !matchingSignals.isEmpty : open.contains(id)
-                matches = machineMatches && work.ended == nil && inScope && (filter.run == .any || !runReports.isEmpty)
+            switch filter.run {
+            case .done:
+                matches = machineMatches && work.ended != nil
+            case .waiting:
+                matches = machineMatches && work.ended == nil && (!signals.isEmpty || !runReports.isEmpty)
+            case .running, .stopped:
+                matches = machineMatches && work.ended == nil && !runReports.isEmpty
+            case .any:
+                matches = machineMatches && work.ended == nil && open.contains(id)
+            case .idle:
+                matches = machineMatches && work.ended == nil && open.contains(id) && !runReports.isEmpty
             }
             let direct = SidebarBranch(
                 attention: matches ? matchingSignals.max { $0.value.rank < $1.value.rank } : nil,
@@ -383,7 +392,7 @@ struct AtlasTreeProjection: Sendable {
     }
 
     func chatSessions(for selection: AtlasSelection) -> [SessionAddress] {
-        sessionAddresses(for: selection, includingCached: true) { $0.value.state != .closed }
+        sessionAddresses(for: selection, includingCached: true) { _ in true }
     }
 
     func sessionStatus(at address: SessionAddress) -> Report<SessionStatus>? {
@@ -417,6 +426,11 @@ struct AtlasTreeProjection: Sendable {
 
     func hasLiveSession(_ address: SessionAddress) -> Bool {
         liveSession(at: address) != nil
+    }
+
+    func hasWakeableSession(_ address: SessionAddress) -> Bool {
+        guard let report = sessionStatuses[address] else { return false }
+        return report.cachedAt == nil && Self.isWakeable(report.value)
     }
 
     /// The Machine a selection lives on: its own, or the first Machine reporting the Work.
@@ -455,6 +469,12 @@ struct AtlasTreeProjection: Sendable {
 
     private static func liveSession(_ report: Report<SessionStatus>) -> Bool {
         report.cachedAt == nil && isAttachable(report.value)
+    }
+
+    /// The server lists a `.closed` Session only when idle shutdown parked it
+    /// and its Work still wants it; opening it wakes its process.
+    static func isWakeable(_ session: SessionStatus) -> Bool {
+        isAttachable(session) || session.state == .closed
     }
 
     static func isAttachable(_ session: SessionStatus) -> Bool {

@@ -119,6 +119,10 @@ pub struct RunStep {
     #[serde(deserialize_with = "Option::deserialize")]
     pub session_id: Option<LfSessionId>,
     #[serde(deserialize_with = "Option::deserialize")]
+    pub exit_code: Option<i32>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub error: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub stop: Option<Stop>,
 }
 

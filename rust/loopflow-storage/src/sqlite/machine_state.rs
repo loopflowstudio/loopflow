@@ -29,6 +29,7 @@ pub struct WorkFacts {
     pub open: bool,
     pub held: bool,
     pub primary: Option<PrimaryPosition>,
+    pub primary_unended: bool,
     /// The primary Run's newest unended step, and whether it is a stop.
     pub current_step: Option<(RunStepId, bool)>,
     pub checkpoints: Vec<Checkpoint>,
@@ -172,6 +173,12 @@ fn work_facts_in(conn: &Connection, work: TaskId) -> StoreResult<WorkFacts> {
         .optional()?
         .unwrap_or_default();
     let primary = super::runs::primary_position_in(conn, &work)?;
+    let primary_unended = match &primary {
+        Some(primary) => conn
+            .prepare_cached("SELECT 1 FROM runs WHERE run_id=?1 AND ended_at IS NULL")?
+            .exists([primary.saved.run_id.as_str()])?,
+        None => false,
+    };
     let current_step = match &primary {
         Some(primary) => conn
             .prepare_cached(
@@ -199,6 +206,7 @@ fn work_facts_in(conn: &Connection, work: TaskId) -> StoreResult<WorkFacts> {
         open,
         held,
         primary,
+        primary_unended,
         current_step,
         checkpoints,
         workspaces,

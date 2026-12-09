@@ -14,8 +14,7 @@ use serde_json::{json, Value as JsonValue};
 use serde_yaml_ng::Value as YamlValue;
 
 use super::model::{
-    apply_config_to_repo, encode_setting_value, load_memory_bodies, merge_configs, Config, Eval,
-    EvalScale, Experiment,
+    apply_config_to_repo, load_memory_bodies, merge_configs, Config, Eval, EvalScale, Experiment,
 };
 
 const IGNORED_DIFF_PREFIXES: &[&str] = &[
@@ -351,7 +350,7 @@ fn seed_lf_memory(
         return Ok((0, 0));
     }
     let scope: Vec<&str> = match config.wave.as_deref() {
-        Some(w) => vec!["--wave", w],
+        Some(w) => vec!["--work", w],
         None => vec!["--repository"],
     };
     let mut total_bytes = 0usize;
@@ -747,18 +746,35 @@ pub fn run_replicate(
         let mut cmd = Command::new(&lf_bin);
         cmd.arg("-b").current_dir(&checkout);
         if let Some(ref wave) = effective.wave {
-            cmd.args(["--wave", wave]);
+            cmd.args(["--work", wave]);
         }
-        for (k, v) in &effective.settings {
-            let encoded = encode_setting_value(v)?;
-            cmd.args(["--setting", &format!("{k}={encoded}")]);
+        let mut settings = serde_yaml_ng::Value::Mapping(Default::default());
+        for (key, value) in &effective.settings {
+            let typed = loopflow_execution::config::keys::typed_key(key);
+            loopflow_execution::config::settings::insert(
+                &mut settings,
+                &typed.split('.').collect::<Vec<_>>(),
+                value.clone(),
+            );
         }
+        let settings = serde_yaml_ng::to_string(&settings)?;
         if let Some(skill) = target_label.strip_prefix("skill:") {
-            cmd.args(["skill", skill, &prompt_text]);
+            cmd.args(loopflow_execution::engine::graph::run_argv(
+                loopflow_execution::definition::DefinitionKind::Skill,
+                skill,
+                Some(&prompt_text),
+            ));
         } else if let Some(graph) = target_label.strip_prefix("graph:") {
-            cmd.args(["graph", graph, &prompt_text]);
+            cmd.args(loopflow_execution::engine::graph::run_argv(
+                loopflow_execution::definition::DefinitionKind::Graph,
+                graph,
+                Some(&prompt_text),
+            ));
         }
-        clean_command(&mut cmd, &[("LF_HOME", &home_str)]);
+        clean_command(
+            &mut cmd,
+            &[("LF_HOME", &home_str), ("LF_SETTINGS", &settings)],
+        );
 
         let started = Instant::now();
         let exit_code = run_with_timeout(

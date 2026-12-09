@@ -890,7 +890,7 @@ pub(crate) fn cached_merges(merges: fn(&[String]) -> bool) -> impl FnMut(&[Strin
 /// Name the committed file a teammate's graph selection needs.
 pub fn missing_graph(name: &str, repo: &Path) -> String {
     let directory = crate::graph::flow_directory(repo);
-    format!("Flow {name:?} was not found in {directory}/ or the builtins. See `lf flow list`.")
+    format!("Flow {name:?} was not found in {directory}/ or the builtins. See `lf flow ls`.")
 }
 
 pub(crate) fn validate_graph_name(name: &str) -> Result<(), String> {

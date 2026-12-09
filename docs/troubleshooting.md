@@ -12,17 +12,17 @@ A crash, a reboot or a closed terminal loses less than it looks like.
 | Conversations (interactive & headless) | `~/.lf/loopflow.db`, `~/.lf/history.db`, and native provider transcripts | `lf resume --work <ID>` or `lf resume <SESSION>` |
 | Task worktree, branch, PR, and thread | Under `~/.lf/workspaces/` (or `workspaces_dir`, and existing paths) and on GitHub/tracker | `lf run <ID>` |
 | Task work sessions and runs | The server restarts conversations of watched manual Tasks after crashes. Interrupted or paused runs stay stopped. | `lf work show <ID>` |
-| Stopped Runs | Recorded as history with per-step outcomes | `lf run ls <ID>` · `lf run status <RUN_ID>` |
+| Stopped Runs | Recorded as history with per-step outcomes, exit codes, and errors | `lf run ls <ID>` · `lf run show <RUN_ID>` |
 | Uncommitted files | In the worktree (`lf ws prune` saves unpushed work to `refs/lf/pruned/…` first) | `lf ws ls` |
 | Working notes (`.lf/scratch/`) | In the worktree and, with backup enabled, in `refs/lf/scratch/<branch>` on `origin` after an `lf` branch push | `lf ws place --work <ID>` or `lf ws place <name>` |
 
 ## 2. Diagnose what happened
 
 ```bash
-lf doctor                                    # installation, store, lock contention, PTYs, stray processes
+lf doctor                                    # installation, store, lock contention, PTYs, stray processes, disk
 lf server diagnostics --json                 # server threads, SQLite opens, spawns, and held facts
 lf work show <ID>                            # saved plan and local execution
-lf run status <RUN_ID>                       # per-step outcomes
+lf run show <RUN_ID>                         # per-step outcomes, session_id, exit_code, and error (`status` also works)
 lf session history show <SESSION_ID> --final # agent's final output
 lf session ls                                # live conversations
 lf machine state --json                      # primary Runs and Workspaces across registered Machines
@@ -75,7 +75,7 @@ Machine. The Work brief and comments are still available when nothing is live.
 ```bash
 lf work show WORK
 lf machine state --json
-lf run status RUN_ID --json
+lf run show RUN_ID --json
 ```
 
 Resolve the named fact: open the conversation, inspect the child, repair CI,
@@ -87,9 +87,11 @@ merge. There is no run slot or PR-limit counter to clear.
 lf doctor --json
 ```
 
-Doctor checks installation selection, store compatibility and stray processes
-separately. It reads storage without initializing it or applying migrations, so
-an incompatible store still reports which Sessions and runs it can read.
+Doctor checks installation selection, store compatibility, stray processes, and
+disk health separately. It reads storage without initializing it or applying
+migrations, so an incompatible store still reports which Sessions and runs it
+can read. The `disk` check still runs when the store cannot open and warns
+without failing the command.
 
 Binary freshness compares against locally cached `origin/main`, without
 fetching. That reference may be stale, and merged source may be newer than the
@@ -220,7 +222,7 @@ managed settings. lf asks Claude to skip prompts by default, and Claude refuses
 as root or under a managed `disableBypassPermissionsMode`.
 
 ```bash
-lf --setting yolo=false            # this conversation keeps Claude's prompts
+LF_SETTINGS='{yolo: false}' lf     # this conversation keeps Claude's prompts
 lf set --global yolo false         # every conversation you attend
 ```
 
@@ -258,7 +260,8 @@ lf run ls <ID>
 ## Context too large
 
 ```bash
-lf --context qa --docs src/small/            # preview input without launching
+lf --explain qa --docs src/small/            # preview resolved scope and settings without launching
+lf context                                   # memory and scratch budgets
 lf session usage --context --work <ID>       # breakdown by source against budgets
 ```
 
@@ -266,6 +269,29 @@ Narrow `--docs` or `context.docs` in `.lf/config.yaml`, retire stale memory
 entries with `lf memory retire <id>`, or trim the scratch directory.
 
 ## Disk filling up, stale worktrees, and branches
+
+```text
+$ lf machine doctor
+...
+warn  disk          Disk is low: 1.7 GB free; disk cleaner removed nothing against a 66.8 GB shortfall.
+
+$ lf machine state
+mini
+  Disk is low: 1.7 GB free; disk cleaner removed nothing against a 66.8 GB shortfall.
+  LOO-14: Checked out at /Users/you/.lf/workspaces/app-30115cfb/loo-14.
+```
+
+`lf machine doctor` (`lf doctor`), `lf machine state`, `lf machine ready`, and
+Loopflow Desktop report a `disk` notice whenever free space on the volume
+holding `LF_HOME` drops below 50 GB (`50,000,000,000` bytes). On a Machine with
+the opt-in hourly cleaner
+(`~/Library/LaunchAgents/com.loopflow.disk-cleanup.plist`) installed, they also
+warn when its last real run (`~/Library/Logs/loopflow-disk-cleanup.json`)
+removed nothing against a positive shortfall or no run has finished in 4 hours.
+Where the cleaner is not installed, only free space is checked; Docker being off
+is never a warning. A missing, unreadable, older-format, or fresh `--dry-run`
+receipt surfaces as an `unknown` notice rather than healthy or an error
+(`lf doctor` warns and exits `0`).
 
 ```bash
 lf ws prune --dry-run                        # preview finished worktree cleanup
@@ -277,7 +303,9 @@ lf machine prune                             # prune expired history (>90 days) 
 `lf ws prune` never removes unfinished Tasks, active processes, or open PRs,
 and saves unpushed commits under `refs/lf/pruned/<branch>/<commit>` first.
 `scripts/disk-cleanup.sh` also reclaims idle build caches (`target`,
-`node_modules`, `.venv`, `DerivedData`) not held by any running process.
+`node_modules`, `.venv`, `DerivedData`) not held by any running process; when a
+cleaner warning fires, inspect `~/Library/Logs/loopflow-disk-cleanup.json` or
+run `scripts/disk-cleanup.sh` directly.
 
 The server's hourly maintenance rotates `~/.lf/logs/lf.log` at 32 MB (keeping 4
 files) and removes finished `terminal-*.log` and `graph-*.log` files untouched

@@ -1525,6 +1525,57 @@ fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
 }
 
 #[test]
+fn work_scoped_config_reads_match_their_cli_fallbacks() {
+    use loopflow::lf::commands::read::Read;
+    use loopflow_execution::engine::config::ScopeTarget;
+
+    let home = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+    let _env = EnvGuard::with_home(&[], Some(home.path()));
+    std::env::set_var("LF_HOME", home.path());
+    let repo = TestRepo::new();
+    let directory = repo.path().canonicalize().unwrap();
+    repo.create_file(".lf/config.yaml", "agent: claude\n");
+    repo.create_file(".lf/wave/release/config.yaml", "agent: codex\n");
+    let store = loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();
+    let wave = loopflow_execution::work::wave::bootstrap::ensure_wave(
+        &store,
+        directory.to_str().unwrap(),
+        "release",
+    )
+    .unwrap();
+    drop(store);
+
+    for wave in [wave.to_string(), "release".into()] {
+        let settings = Read::ConfigSettings {
+            directory: directory.clone(),
+            wave: Some(wave.clone()),
+            skill: None,
+            flow: None,
+            step: None,
+        };
+        let scope = Read::ConfigScope {
+            target: ScopeTarget::General,
+            directory: Some(directory.clone()),
+            wave: Some(wave),
+        };
+        for query in [settings, scope] {
+            let argv = query.argv().unwrap();
+            let argv = argv.iter().map(String::as_str).collect::<Vec<_>>();
+            let printed: Value =
+                serde_json::from_str(&read(repo.path(), home.path(), &argv, None)).unwrap();
+            let served = query.read().unwrap();
+            let settings = if served.is_array() {
+                &served[0]
+            } else {
+                &served
+            };
+            assert_eq!(settings["settings"]["agent"]["value"], "codex", "{argv:?}");
+            assert_eq!(printed, served, "{argv:?}");
+        }
+    }
+}
+
+#[test]
 fn configuration_edits_use_the_server_without_work_processes() {
     use loopflow::lf::commands::read::Read;
     use loopflow::lf::commands::write::Write;
@@ -2357,6 +2408,18 @@ fn screen_reads_are_compact_passive_and_match_cli() {
     assert!(detail["pr"].is_object());
     assert!(detail["checks"].is_null());
     assert!(detail["current_session"].is_null());
+    let plain = read(
+        &directory,
+        home.path(),
+        &["session", "show", session.id.as_str()],
+        None,
+    );
+    assert!(
+        plain.starts_with(&format!("{} · unknown · ", session.id)),
+        "{plain}"
+    );
+    assert!(plain.contains("lf session transcript"), "{plain}");
+    assert!(plain.contains("lf session steers"), "{plain}");
     let card = card.read().unwrap();
     assert_eq!(card["liveness"], "unknown");
     assert!(card["last_line"].is_null());
@@ -2706,14 +2769,12 @@ fn server_operations_match_their_lf_commands() {
         | Read::SessionRetention
         | Read::MachineDoctor
         | Read::RepoCi { .. }
-        | Read::SkillList { .. }
         | Read::TaskWait { .. } => (
             [
                 plans(),
                 memory(),
                 sessions(true),
                 task_pane(),
-                Read::WorkTree { root: None, depth: None, include_ended: false },
                 Read::WorkspaceList,
                 Read::SyncStatus,
                 Read::WorkGet {
@@ -2854,7 +2915,6 @@ fn server_operations_match_their_lf_commands() {
                     closed: true,
                 },
                 Read::MachineList,
-                scoped_tree(),
                 history(),
                 all_plans(),
                 Read::PlanList {
@@ -2899,13 +2959,8 @@ fn server_operations_match_their_lf_commands() {
                     issue: "INF-123".into(),
                     until: loopflow_execution::ops::task::TaskWaitUntil::Terminal,
                 },
-                Read::SkillList {
-                    directory: repo.path().to_owned(),
-                    path: vec!["graph".into()],
-                },
             ],
             [
-                scoped_tree(),
                 history(),
                 all_plans(),
                 Read::ViewSelect {
@@ -2932,7 +2987,7 @@ fn server_operations_match_their_lf_commands() {
         }
         Read::WorkProof { .. } => unreachable!("proof receipts are read from the checkout over the wire"),
         Read::HarnessCatalog { .. } => unreachable!("the Machine fixture reads the catalog over the wire"),
-        Read::WaveList | Read::WavePlan { .. } | Read::WaveGraph { .. } => {
+        Read::SkillList { .. } | Read::WaveList | Read::WavePlan { .. } | Read::WaveGraph { .. } => {
             unreachable!("Desktop-only reads are exercised over the wire below")
         }
     };
@@ -2968,6 +3023,27 @@ fn server_operations_match_their_lf_commands() {
             serde_json::json!(wave)
         );
     }
+    let tree = scoped_tree();
+    assert!(tree.argv().is_none(), "work.tree is server-only");
+    let saved = server_read(tree.clone());
+    assert_eq!(saved["works"][0]["id"], repository["id"]);
+    let mut connection = loopflow_execution::machine::client::Connection::open().unwrap();
+    let subscription = connection.subscribe(tree, None).unwrap();
+    let frame = connection
+        .reading(&subscription)
+        .unwrap()
+        .expect("a saved tree");
+    assert_eq!(frame["body"], saved, "{frame}");
+    let catalog = Read::SkillList {
+        directory: directory.clone(),
+        path: vec!["graph".into()],
+    };
+    assert!(catalog.argv().is_none());
+    assert!(server_read(catalog)
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|row| { row["name"] == "feature" && row["invocation"] == "lf flow run feature" }));
     assert_eq!(changes(&database), before, "Desktop reads changed Work");
     for query in reads {
         let owned = query.argv().unwrap();
@@ -3999,7 +4075,7 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
         } => (path(directory), request.argv(issue)),
         Write::TaskAutoOn { directory, issue } => (
             path(directory),
-            words(&["--task", issue, "task", "auto", "on", "--json"]),
+            words(&["work", "auto", "on", issue, "--json"]),
         ),
         Write::TaskSteer {
             directory,
@@ -4068,7 +4144,7 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
         } => {
             let mut spelled = Vec::new();
             if let Some(wave) = wave {
-                spelled.extend(words(&["--wave", wave]));
+                spelled.extend(words(&["--work", wave]));
             }
             spelled.extend(words(&["steer"]));
             spelled.extend(session.clone());
@@ -4134,19 +4210,19 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             agent,
         } => {
             let mut spelled = Vec::new();
-            if id.is_none() && task.is_none() && wave.is_none() {
-                spelled.extend(words(&["--repo", &path(directory)]));
-            }
             if let Some(agent) = agent {
                 spelled.extend(words(&["--agent", agent]));
             }
             spelled.extend(words(&["session", "resume"]));
+            if id.is_none() && task.is_none() && wave.is_none() {
+                spelled.push("--repository".into());
+            }
             spelled.extend(id.clone());
             if let Some(task) = task {
-                spelled.extend(words(&["--task", task]));
+                spelled.extend(words(&["--work", task]));
             }
             if let Some(wave) = wave {
-                spelled.extend(words(&["--wave", wave]));
+                spelled.extend(words(&["--work", wave]));
             }
             spelled.extend(words(&["--prepare", "--json"]));
             (path(directory), spelled)

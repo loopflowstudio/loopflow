@@ -14,13 +14,15 @@ running build as JSON without installing or modifying anything. `ready` means
 the server answers at a protocol revision this `lf` speaks, whichever build is
 asking; `executable_sha256` names the server's own executable.
 
-Server protocol revision 29 adds `checkpoint.get` for exact-generation
+Server protocol revision 30 adds `checkpoint.get` for exact-generation
 readback, required-nullable `machine` pinning on `run.admit`, `creation.get`,
 and `checkpoint.reply`, atomic `draft` and `expected_draft_revision` fields on
 `session.reading.handoff` (with `machine_id` on `SessionContinuity`),
 local-socket-only authority on `server.diagnostics`, and per-page Loopback
-capability grants. Update the Desktop app, iPhone app, CLI, and servers on the
-Machines you connect to together so they can negotiate the same revision.
+capability grants. Revision 29 added required-nullable `disk` to `MachineState`,
+so Desktop and `lf machine state` can show a low-disk or stalled-cleaner
+sentence for each Machine. Update the Desktop app, iPhone app, CLI, and servers
+on the Machines you connect to together so they can negotiate the same revision.
 
 ## Pick the right command
 
@@ -143,7 +145,8 @@ $ lf machine ready --json
         ],
         "unbound_workspaces": [],
         "unbound_sessions": [],
-        "provider_limits": []
+        "provider_limits": [],
+        "disk": null
       }
     }
   },
@@ -176,7 +179,7 @@ $ lf run answer step_00000000000000000000000000000009 --generation 1 continue --
 |---|---|
 | `work.tree` | Subscribable planning tree (`{ root, depth, include_ended }`) returning `WorkList`. Starts at `My Work` when `root` is null. Depth counts levels below the root and is capped at 64. The root stays visible when ended subtrees are pruned (`include_ended: false`). Each `Work` carries optional typed modalities (`repository`, `tracker`, `doc`, `chat`) plus `ended`, `rank`, and `owner`. |
 | `machines.state` | Returns an array of `MachineReading<MachineState>` for this Machine and registered peers with a route. Accepts the same `status` filter as `machine.state`. `lf machine state --json` passes `status: null` and `lf machine ready --json` passes `status: ["ready"]`. |
-| `machine.state` | Returns local `MachineState` with `observed_at`, `works`, `unbound_workspaces`, `unbound_sessions`, and `provider_limits`. The `works` entries are `WorkExecution` records for Work with local activity, a watch, or a hold. A `status` filter retains matching `works`, clears both unbound lists, and passes active provider waits through. |
+| `machine.state` | Returns local `MachineState` with `observed_at`, `works`, `unbound_workspaces`, `unbound_sessions`, `provider_limits`, and `disk` (`null` when healthy, or `{ condition: "warning" | "unknown", sentence }`). The `works` entries are `WorkExecution` records for Work with local activity, a watch, or a hold. A `status` filter retains matching `works`, clears both unbound lists, and passes active provider waits and `disk` through. |
 | `run.get` | Takes `run` and optional `machine`. Returns a Run with `status` (`RunStatus`), its named or frozen ephemeral Flow, and steps whose `stop` is a typed `checkpoint` or `external_wait` (or `null`). |
 | `harness.catalog` | Installed harnesses (`claude`, `codex`, `agy`, `opencode`, `pi`), each harness's `model_switch` capability (`live_model_switch` or `restart_required`), discovered models, and any per-harness `models_error`, cached on the owning Machine. Takes nullable `work` and `machine` selectors. Pass `refresh: false` to use the cache or `refresh: true` to re-probe. |
 | `session.get` | Takes `session` and optional `machine`. Returns a Session with `status` (`SessionStatus`), bind-once `work_id`, nullable `run_id`, `run_step_id`, and `ended_at`, viewers, `usage` (`TokenUsage`), and recorded route. Unrecorded `routed_agent` and `fallback_reason` are `null`. |
@@ -227,8 +230,11 @@ peer for `machines.state` over SSH returns `invalid`.
   reuses peer readings confirmed in the past five seconds. It gives older
   live peers two seconds to confirm in parallel, then marks unconfirmed
   readings `cached` without closing their streams. Idle streams aren't
-  demoted between checks. Active provider waits expire
-  on a live feed at their retry time. Cached checkpoints stay visible with an
+  demoted between checks. Active provider waits expire on a live feed at their
+  retry time. Disk notices (`disk`) travel on each Machine's `MachineState`
+  alongside `provider_limits`, pass through `status` filters, and print under
+  the Machine label in `lf machine state` and `lf machine ready`. Cached
+  checkpoints stay visible with an
   “as of” time. Answering while their owner is offline returns `unavailable`
   and names the Machine.
 
@@ -350,14 +356,15 @@ Laptop
   LOO-14: Checked out at /Users/you/.lf/workspaces/app-30115cfb/loo-14.
 mini: unreachable (Connection refused)
 
-$ lf run status run_00000000000000000000000000000012
+$ lf run show run_00000000000000000000000000000012
 feature ended.
-  1. explore (Succeeded)
+  1. explore (Succeeded)  session_9f2a…
   2. ship-review (Interrupted)
 ```
 
-`run.get`, `lf run status`, and `lf run ls` report `A later Run replaced <flow>.`
-once a newer primary Run supersedes it. Named Projects completed only by their
+`run.get`, `lf run show` (`lf run status`), and `lf run ls` report `A later Run replaced <flow>.`
+once a newer primary Run supersedes it, and surface each step's stored `session_id`,
+`exit_code`, and `error` (plain and `--json`). Named Projects completed only by their
 tracker and Tasks canceled only upstream stay open here.
 
 ## Updates and disabled background access

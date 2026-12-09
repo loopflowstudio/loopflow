@@ -56,12 +56,12 @@ struct AtlasDesktopTests {
             #expect(store.readyCount == 1)
             _ = try sidebar.inspect().find(text: "1")
             _ = try areaPage.inspect().find(text: sentence)
-            try sidebar.inspect().find(button: "Ready").tap()
+            store.show(.ready)
             #expect(store.canvas == .ready)
             #expect(store.selectedOpenWork == nil)
             _ = try ready.inspect().find(text: task.work.title)
             _ = try ready.inspect().find(text: sentence)
-            try sidebar.inspect().find(button: "All Work").tap()
+            AtlasAction.allWork.perform(store)
             #expect(store.canvas == .allWork)
         }
     }
@@ -108,9 +108,8 @@ struct AtlasDesktopTests {
     @Test(.timeLimit(.minutes(1)))
     func readyCanvasKeepsWireSentencesAndProviderReports() async throws {
         try await withFixture { store, fixture in
-            let sidebar = AtlasSidebarView(store: store)
-            _ = try sidebar.inspect().find(text: "1")
-            try sidebar.inspect().find(button: "Ready").tap()
+            #expect(store.readyCount == 1)
+            store.show(.ready)
             #expect(store.canvas == .ready)
             let ready = AtlasOutlinerView(store: store, ready: true, filterFocused: $filterFocused)
             let content = try ready.inspect()
@@ -119,8 +118,10 @@ struct AtlasDesktopTests {
             let labels = content.findAll(ViewType.Text.self).compactMap { try? $0.string() }
             #expect(labels.filter { $0 == "claude: Rate limit. Retrying at 12:25." }.count == 2)
             #expect(!labels.contains { $0.contains("Explore the fixture") || $0.contains("Needs you") })
-            #expect(try AtlasFreshnessStrip(store: store).inspect().findAll(ViewType.Text.self)
-                .compactMap { try? $0.string() }.contains { $0.hasPrefix("Laptop · as of ") })
+            let strip = try AtlasFreshnessStrip(store: store).inspect().findAll(ViewType.Text.self)
+                .compactMap { try? $0.string() }
+            #expect(strip.contains { $0.hasPrefix("Laptop · as of ") })
+            #expect(strip.filter { $0 == "Disk is low: 1.7 GB free." }.count == 2)
 
             try await withThrowingTaskGroup(of: Void.self) { group in
                 group.addTask { await store.observe() }
@@ -208,7 +209,7 @@ struct AtlasDesktopTests {
                 #expect(run.steps.last?.id == run.status.currentStepId)
                 #expect(run.steps[1].id != run.status.currentStepId)
                 let detail = try await store.detail(for: task)
-                let planning = try AtlasPlanningFacets(detail: detail).inspect()
+                let planning = try AtlasPlanningFacets(store: store, detail: detail).inspect()
                 _ = try planning.find(text: "Use the existing checkout.")
                 #expect(planning.findAll(ViewType.Text.self).compactMap { try? $0.string() }.contains { $0.hasSuffix(" · —") })
             }
@@ -304,7 +305,7 @@ struct AtlasDesktopTests {
             let work = try #require(store.projection.ready.keys.first)
             let area = try #require(store.projection.ancestors(of: work).first)
             let line = AtlasInputLineView(store: store, selection: .work(area.id))
-            _ = try line.inspect().find(text: "Steer · Delivery and its subtree")
+            _ = try line.inspect().find(text: "Steer Delivery")
             _ = try line.inspect().find(text: "Laptop (1) · Studio Mac (2)")
             let composer = AtlasComposer()
             composer.edit("Summarize the checked head.", to: .steer(.work(workId: area.id), title: area.title, machine: nil))
@@ -376,6 +377,45 @@ struct AtlasDesktopTests {
             #expect(store.projection.liveSessions(for: .work(work)).count == 1)
             #expect(store.projection.liveSessions(for: workspaceSelection).isEmpty)
             await #expect(throws: (any Error).self) { try await store.openViewer(.herdr, for: address) }
+        }
+    }
+
+    @Test func onlyClosedAndLiveSessionsAreWakeableButUnknownIsNot() throws {
+        func status(_ state: String) throws -> SessionStatus {
+            try JSONDecoder().decode(SessionStatus.self, from: Data(
+                #"{"id":"s","title":"t","state":"\#(state)","availability":null}"#.utf8))
+        }
+        #expect(try AtlasTreeProjection.isWakeable(status("closed")))
+        #expect(try AtlasTreeProjection.isWakeable(status("detached")))
+        #expect(try !AtlasTreeProjection.isWakeable(status("unknown")))
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func openingTheTerminalOfAParkedSessionReachesTheMachine() async throws {
+        try await withLiveFixture { store, fixture in
+            let snapshot = await fixture.snapshot()
+            let laptop = try #require(snapshot.machines.first { $0.value.label == "Laptop" }?.key)
+            let state = try #require(snapshot.machines[laptop]?.state)
+            let id = try #require(state.works.first?.sessions.first?.id)
+            let address = AtlasTreeProjection.SessionAddress(machine: laptop, id: id)
+            var fields = try #require(
+                try JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) as? [String: Any])
+            var works = try #require(fields["works"] as? [[String: Any]])
+            var sessions = try #require(works[0]["sessions"] as? [[String: Any]])
+            sessions[0]["state"] = "closed"
+            works[0]["sessions"] = sessions
+            fields["works"] = works
+            let parked = try JSONDecoder().decode(
+                MachineState.self, from: JSONSerialization.data(withJSONObject: fields))
+            await fixture.publishState(.live(value: parked), to: laptop)
+            try await awaitAtlasChange { store.projection.sessionStatus(at: address)?.value.state == .closed }
+
+            #expect(!store.projection.hasLiveSession(address))
+            let calls = await fixture.attachmentCalls
+            #expect(try await store.attachment(for: address) != nil)
+            #expect(await fixture.attachmentCalls == calls + 1)
+            try await store.openViewer(.herdr, for: address)
+            #expect(await fixture.viewerLaunches.last?.1 == id)
         }
     }
 

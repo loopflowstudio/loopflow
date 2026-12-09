@@ -100,8 +100,8 @@ impl ContextExplanation {
             ("Repository path", &self.repository_path),
             ("Checkout", &self.checkout),
             ("Execution Machine", &self.execution_machine),
-            ("Wave", &self.wave),
-            ("Task", &self.task),
+            ("Work area", &self.wave),
+            ("Work", &self.task),
             ("Session", &self.session),
             ("Process", &self.process),
         ] {

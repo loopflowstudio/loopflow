@@ -402,7 +402,7 @@ mod tests {
             r#"IFS= read -r subscribe
 printf '%s\n' '{"type":"response","id":"task","trace_id":"00000000-0000-0000-0000-000000000001","result":null,"revisions":null}'
 reading() {
-    printf '{"type":"reading","id":"task","resume":"idle","frame":{"answers":%s,"unavailable":null,"body":{"observed_at":42,"works":[],"unbound_workspaces":[],"unbound_sessions":[],"provider_limits":[]}}}\n' "$1"
+    printf '{"type":"reading","id":"task","resume":"idle","frame":{"answers":%s,"unavailable":null,"body":{"observed_at":42,"works":[],"unbound_workspaces":[],"unbound_sessions":[],"provider_limits":[],"disk":null}}}\n' "$1"
 }
 reading null
 while IFS= read -r mark; do

@@ -12,6 +12,7 @@ struct ContractFixtureTests {
         #expect(root.parentId == nil)
         #expect(work.list.works[1].repository?.remoteUrl == "https://example.com/studio.git")
         #expect(work.list.revisions.domains["planning"] == 27)
+        #expect(work.detail.execution == nil)
         #expect(work.detail.lineage == work.list.works)
         #expect(work.detail.lineage.last == work.detail.work)
         #expect(work.detail.work.tracker?.identifier == "LOO-12")
@@ -100,6 +101,9 @@ struct ContractFixtureTests {
         #expect(run.flow == .named(name: "deliver"))
         #expect(run.isPrimary)
         #expect(run.status.state == .waiting)
+        #expect(run.steps.first?.exitCode == 0)
+        #expect(fixture.runs[1].steps.first?.exitCode == nil)
+        #expect(fixture.runs[1].steps.first?.error == "provider stopped before returning an exit code")
         #expect(run.steps.map(\.executionOrdinal) == [1, 2, 3])
         #expect(run.status.currentStepId == stop.runStepId)
         #expect(fixture.answerRequest.generation == stop.generation)
@@ -159,6 +163,8 @@ struct ContractFixtureTests {
         #expect(overlay.unboundWorkspaces.first?.workId == nil)
         #expect(overlay.unboundSessions.first?.state == .active)
         #expect(overlay.providerLimits.first?.provider == "claude")
+        #expect(overlay.disk?.condition == .warning)
+        #expect(overlay.disk?.sentence == "Disk is low: 1.7 GB free.")
     }
 
     @Test func readerDistinguishesLiveCachedAndUnreachable() throws {

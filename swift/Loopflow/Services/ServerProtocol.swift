@@ -5,8 +5,8 @@ import Foundation
 /// carriers add no Work authority.
 public enum ServerProtocol {
     /// Pins Run admissions and creation recovery to their origin.
-    public static let revision = 29
-    public static let minRevision = 29
+    public static let revision = 30
+    public static let minRevision = 30
     static func compatibleRevision(_ revision: Int, minimum: Int) throws -> Int {
         let selected = min(Self.revision, revision)
         guard selected >= minRevision, selected >= minimum else {

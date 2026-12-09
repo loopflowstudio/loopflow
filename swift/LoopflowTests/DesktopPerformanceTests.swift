@@ -1492,7 +1492,7 @@ actor SnapshotReads {
                 // The synthetic conversation remains explicitly discoverable after
                 // client exit. Copied entries and their paging cursor stay intact.
                 if let page = value as? [String: Any], !(page["next"] is NSNull) { return .success(output) }
-                let owned = try await fixture.read(["session", "card", fixture.sessionId, "--json"])
+                let owned = try await fixture.read(["session", "show", fixture.sessionId, "--json"])
                 let card = try #require(JSONSerialization.jsonObject(with: Data(owned.utf8)) as? [String: Any])
                 let extra = [try #require(card["session"])]
                 if var page = value as? [String: Any] {
@@ -1523,7 +1523,7 @@ func snapshotSessionRecords(home: String, read: @Sendable ([String]) async throw
     let decoder = JSONDecoder()
     var records: [SessionRecord] = []
     for id in try snapshotSessionIDs(home: home) {
-        let card = try await read(["session", "card", id, "--json"])
+        let card = try await read(["session", "show", id, "--json"])
         records.append(try decoder.decode(Card.self, from: Data(card.utf8)).session)
     }
     return records
@@ -1555,7 +1555,7 @@ private func snapshotRead(binary: String, home: String, args: [String], cwd: Str
     // Copied launch authority is never exercised. This transport permits only local
     // reads; no network, Session connection, watcher, worker or provider can start.
     let verb = args.prefix(2).joined(separator: " ")
-    guard ["plan list", "task pane", "task detail", "task changes", "task file", "wave show", "wave list", "wave status", "session list", "session card", "session history", "machine self", "task status", "task find", "task files", "task diff", "graph list"].contains(verb) else {
+    guard ["plan list", "task pane", "task detail", "task changes", "task file", "wave show", "wave list", "wave status", "session list", "session show", "session history", "machine self", "task status", "task find", "task files", "task diff", "graph list"].contains(verb) else {
         throw RegistryQueryError("Snapshot does not execute \(verb)")
     }
     let process = Process()

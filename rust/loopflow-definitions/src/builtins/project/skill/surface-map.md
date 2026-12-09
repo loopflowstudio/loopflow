@@ -16,7 +16,7 @@ Corroborate counts with read-only help or registry probes at the same revision. 
 
 ## Write the orientation page
 
-Read `lf help page` and the review-page authoring section of `lf docs orchestration`. Write body HTML to `.lf/scratch/surface-map.page.html` and label the snapshot with the mapped surface names and full head SHA.
+Read `lf help page` and the review-page authoring section of `lf help orchestration --docs`. Write body HTML to `.lf/scratch/surface-map.page.html` and label the snapshot with the mapped surface names and full head SHA.
 
 - Put the `<lf-map>` in `.lf-sticky` inside `.lf-split`, beside a `.lf-pane`. Use stable, distinct node keys and only the edges needed to orient a caller. Use the same nodes and edges in two lenses. Put `structure` (**Surface Structure**) first for namespaces, endpoints, or screens. Arrange `callers` (**Who Calls It**) by actual callers and their entry points, including daily use, automation or integrations, and operator plumbing. Reorder tiers or trim incidental edges if the compiler rejects a route.
 - Pair node `delta` badges with “Show surface badges” and “Hide badges” buttons targeting `delta:on` and `delta:off` and corresponding summary strips in that order. Use measured weight or pressure at `HEAD` for badges, including on batch reviews.

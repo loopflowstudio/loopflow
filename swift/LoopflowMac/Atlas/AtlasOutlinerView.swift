@@ -17,14 +17,15 @@ struct AtlasOutlinerView: View {
                 Text(ready ? "Ready" : "All Work").serif(.display)
                 if !ready {
                     HStack(spacing: Spacing.md) {
-                        Picker("Scope", selection: $filter) {
-                            Text("Whole tree").tag(AtlasFilter.all)
-                            Text("Active only").tag(AtlasFilter.active)
-                            Text("Not started").tag(AtlasFilter.notStarted)
-                        }
-                        .labelsHidden()
-                        .pickerStyle(.segmented)
-                        .fixedSize()
+                        SegmentedSwitch(
+                            items: [
+                                .init(AtlasFilter.all, "Whole tree"),
+                                .init(AtlasFilter.active, "Active only"),
+                                .init(AtlasFilter.notStarted, "Not started"),
+                            ],
+                            selection: filter,
+                            compact: false
+                        ) { filter = $0 }
                         SearchBox {
                             TextField("Filter by title, ID, or Area", text: $query)
                                 .textFieldStyle(.plain)
@@ -134,7 +135,7 @@ struct AtlasOutlinerView: View {
                     Text(subtitle).font(Typography.meta).foregroundStyle(palette.textSecondary)
                 }
                 Spacer()
-                Button("Page") { store.show(.page(selection)) }.buttonStyle(.borderless)
+                Button("Page") { store.show(.page(selection)) }.buttonStyle(LoopflowButtonStyle(.quiet))
             }
             .padding(.vertical, Spacing.sm)
             Rectangle().fill(palette.border).frame(height: 1)
@@ -142,13 +143,29 @@ struct AtlasOutlinerView: View {
     }
 
     private func providerNotice(_ limit: AtlasTreeProjection.Report<ProviderLimit>) -> some View {
+        AtlasNoticeRow(sentence: limit.value.sentence, evidence: atlasEvidence(limit))
+    }
+}
+
+/// One sentence from a Machine with its evidence trailing; `warning` adds a leading spine.
+struct AtlasNoticeRow: View {
+    let sentence: String
+    let evidence: String
+    var warning = false
+    @Environment(\.palette) private var palette
+
+    var body: some View {
         HStack(spacing: Spacing.md) {
-            Text(limit.value.sentence)
+            Text(sentence)
             Spacer(minLength: Spacing.sm)
-            Text(atlasEvidence(limit)).foregroundStyle(palette.textSecondary)
+            Text(evidence).foregroundStyle(palette.textSecondary)
         }
         .font(Typography.meta)
         .padding(.vertical, Spacing.xs)
+        .padding(.leading, warning ? Spacing.md : 0)
+        .overlay(alignment: .leading) {
+            if warning { Rectangle().fill(palette.warning).frame(width: Mark.spine) }
+        }
     }
 }
 
@@ -163,10 +180,10 @@ private struct AtlasWorkColumns<Title: View, State: View, Flow: View, Checkpoint
     var body: some View {
         HStack(alignment: .top, spacing: Spacing.md) {
             title().frame(maxWidth: .infinity, alignment: .leading)
-            state().frame(width: 128, alignment: .leading)
+            state().frame(width: 120, alignment: .leading)
             flow().frame(width: 76, alignment: .leading)
-            checkpoints().frame(width: 120, alignment: .leading)
-            actions().frame(width: 82, alignment: .trailing)
+            checkpoints().frame(width: 112, alignment: .leading)
+            actions().frame(width: 124, alignment: .trailing)
         }
     }
 }
@@ -206,8 +223,10 @@ struct AtlasWorkRow: View {
                 VStack(alignment: .leading, spacing: Spacing.xs) {
                     if reports.isEmpty { Text("—") }
                     ForEach(reports, id: \.machine) { report in
-                        Text(report.value.sentence)
-                            .help(atlasEvidence(report))
+                        let summary = Self.compactSentence(report.value.sentence)
+                        Text(summary)
+                            .lineLimit(2)
+                            .help("\(report.value.sentence) · \(atlasEvidence(report))")
                         if ready {
                             ForEach(report.value.workspaces, id: \.id) { workspace in
                                 if let landing = workspace.landing, landing.state == .blocked {
@@ -248,18 +267,24 @@ struct AtlasWorkRow: View {
                 .font(Typography.meta)
                 .foregroundStyle(palette.textSecondary)
             } actions: {
-                HStack(spacing: Spacing.sm) {
+                HStack(spacing: Spacing.xs) {
                     Button("Page") { store.show(.page(.work(entry.id))) }
+                        .fixedSize()
                     Button(isOpen ? "Close" : "Open") {
                         if isOpen { store.close(entry.id) } else { store.open(entry.id) }
                     }
+                    .fixedSize()
                     .disabled(!store.canSetOpen(entry.id))
                 }
-                .buttonStyle(.borderless)
-                .font(Typography.meta)
+                .buttonStyle(LoopflowButtonStyle(.quiet))
             }
             .padding(.vertical, Spacing.xs)
-            Rectangle().fill(palette.border).frame(height: 1)
+            Rectangle().fill(palette.border).frame(height: Mark.hairline)
         }
+    }
+
+    private static func compactSentence(_ sentence: String) -> String {
+        if sentence.hasPrefix("Checked out at /") { return "Checked out" }
+        return sentence
     }
 }

@@ -390,7 +390,7 @@ fn run_flags(agent: Option<&str>, approve: bool) -> Vec<String> {
 }
 
 pub fn spell_auto_on(issue: &str) -> Vec<String> {
-    ["--task", issue, "task", "auto", "on", "--json"]
+    ["--work", issue, "task", "auto", "on", "--json"]
         .map(str::to_owned)
         .to_vec()
 }

@@ -199,6 +199,14 @@ pub fn repository_path(id: &RepositoryId) -> Result<std::path::PathBuf> {
     Ok(path.into())
 }
 
+/// A repository Work selector can be resolved after CLI entry set up the cwd.
+pub(super) fn selected_directory(cli: &Cli) -> Result<std::path::PathBuf> {
+    match &cli.repository {
+        Some(id) => repository_path(id),
+        None => Ok(std::env::current_dir()?),
+    }
+}
+
 /// Check the peer's Task ID belongs to the repository it addressed.
 pub(crate) fn require_peer_task(repository: &RepositoryId, task: &str) -> Result<()> {
     let missing = || {
@@ -346,6 +354,7 @@ pub(crate) fn resolve_navigation(cli: &mut Cli, directory: &Path) -> Result<()> 
             &cli.command,
             Some(
                 Commands::Open(_)
+                    | Commands::Desktop { .. }
                     | Commands::Context { .. }
                     | Commands::Steer { .. }
                     | Commands::Ws { .. }
@@ -376,7 +385,7 @@ pub(crate) fn resolve_navigation(cli: &mut Cli, directory: &Path) -> Result<()> 
             cli.work = None;
             return Ok(());
         }
-        if cli.explain && connects {
+        if cli.explain {
             cli.task = cli.work.take();
             return Ok(());
         }
@@ -389,7 +398,16 @@ pub(crate) fn resolve_navigation(cli: &mut Cli, directory: &Path) -> Result<()> 
             cli.work = None;
             return Ok(());
         }
-        if execution || (connects && cli.explain) {
+        if cli.selects_repository() {
+            if let Ok(id) = loopflow_model::id::WorkId::parse(address) {
+                anyhow::ensure!(
+                    store.work_by_id(&id)?.is_none(),
+                    "Work {address} does not belong to selected repository {}",
+                    directory.display()
+                );
+            }
+        }
+        if execution || cli.explain {
             cli.task = cli.work.take();
             return Ok(());
         }
@@ -417,7 +435,10 @@ pub(crate) fn resolve_navigation(cli: &mut Cli, directory: &Path) -> Result<()> 
     if !execution
         && work.short_name.is_some()
         && (connects
-            || (matches!(&cli.command, Some(Commands::Open(_))) && !overview)
+            || (matches!(
+                &cli.command,
+                Some(Commands::Open(_) | Commands::Desktop { .. })
+            ) && !overview)
             || loopflow_model::id::WaveId::parse(&id).is_ok())
         && (overview
             || (store.task_checkout(&TaskId::from_raw(&id))?.is_none()
@@ -429,7 +450,7 @@ pub(crate) fn resolve_navigation(cli: &mut Cli, directory: &Path) -> Result<()> 
         cli.wave = Some(id);
     } else {
         anyhow::ensure!(
-            cli.wt.is_none(),
+            cli.ws.is_none(),
             "--work selects a checkout; use --cwd to choose a directory"
         );
         cli.task = Some(id);
@@ -459,7 +480,10 @@ fn launch_task(cli: &Cli) -> Option<&str> {
             cmd:
                 TaskCommand::Run(crate::lf::TaskRunArgs { issue, .. })
                 | TaskCommand::Checkout { issue, .. },
-        }) => issue.as_deref().or(cli.task.as_deref()),
+        }) => issue
+            .as_deref()
+            .or(cli.task.as_deref())
+            .or(cli.work.as_deref()),
         Some(Commands::Task {
             cmd:
                 TaskCommand::Find { issue, .. }
@@ -477,18 +501,26 @@ fn launch_task(cli: &Cli) -> Option<&str> {
                 | TaskCommand::Unassign { issue, .. }
                 | TaskCommand::Pause { issue, .. },
         }) => Some(issue.as_str()),
-        _ => cli.task.as_deref(),
+        _ => cli
+            .task
+            .as_deref()
+            .or(cli.work.as_deref().filter(|_| cli.wave.is_none())),
     }
 }
 
 /// Bare `lf resume` in a Task's worktree acts on that Task, so it routes to
-/// its Machine exactly as `--task` does. A worktree nested inside the Task's
+/// its Machine exactly as `--work` does. A worktree nested inside the Task's
 /// checkout is not the Task's.
 fn worktree_task(cli: &Cli, directory: &Path) -> Result<Option<String>> {
     let bare = match &cli.command {
         Some(Commands::Session {
-            cmd: SessionCommand::Resume { id: None, .. },
-        }) => cli.wave.is_none() && !cli.selects_repository(),
+            cmd:
+                SessionCommand::Resume {
+                    id: None,
+                    connection,
+                    ..
+                },
+        }) => cli.wave.is_none() && !connection.repository && !cli.selects_repository(),
         _ => false,
     };
     if !bare || cli.task.is_some() {
@@ -543,6 +575,7 @@ impl Forward {
             cli,
             &args,
             self.route,
+            self.repository.as_ref(),
             directory,
             Some(io),
         )
@@ -573,6 +606,13 @@ pub fn dispatch(cli: &Cli, args: &[String], placed: Option<&PlacedTask>) -> Resu
         let Some(forward) = forward else {
             return Ok(false);
         };
+        // The captured invocation and its worker belong to the Machine that
+        // admitted the step. Forwarding just the inner argv would run live input.
+        anyhow::ensure!(
+            cli.skill_input.is_none() && cli.output_schema.is_none(),
+            "Cannot forward a captured Flow step. Work now routes to {}",
+            forward.machine
+        );
         machine = Some(forward.machine.clone());
         super::ssh::run(
             forward.machine.as_str(),
@@ -580,6 +620,7 @@ pub fn dispatch(cli: &Cli, args: &[String], placed: Option<&PlacedTask>) -> Resu
             cli,
             &forward.args,
             forward.route,
+            forward.repository.as_ref(),
         )?;
         Ok(true)
     })();
@@ -634,7 +675,7 @@ pub fn forward(cli: &Cli, args: &[String], directory: &Path) -> Result<Option<Fo
         // Ownership needs no checkout on the writer; name the exact Task in place.
         match forwarded.iter().rposition(|arg| arg == selector) {
             Some(position) => forwarded[position] = route.task_id.to_string(),
-            None => forwarded.extend(["--task".into(), route.task_id.to_string()]),
+            None => forwarded.extend(["--work".into(), route.task_id.to_string()]),
         }
         return Ok(Some(Forward {
             machine: route.machine_id.clone(),
@@ -655,12 +696,12 @@ pub fn forward(cli: &Cli, args: &[String], directory: &Path) -> Result<Option<Fo
         let (name, attached) = forwarded[i]
             .split_once('=')
             .map_or((forwarded[i].as_str(), false), |(name, _)| (name, true));
-        if matches!(name, "--work" | "--task") || (name == "--wave" && cli.wave.is_none()) {
+        if name == "--work" {
             if attached {
-                forwarded[i] = format!("--task={}", route.task_id);
+                forwarded[i] = format!("--work={}", route.task_id);
                 found = true;
             } else if i + 1 < forwarded.len() {
-                forwarded[i] = "--task".into();
+                forwarded[i] = "--work".into();
                 forwarded[i + 1] = route.task_id.to_string();
                 found = true;
                 i += 1;
@@ -669,7 +710,7 @@ pub fn forward(cli: &Cli, args: &[String], directory: &Path) -> Result<Option<Fo
         i += 1;
     }
     if !found {
-        forwarded.splice(0..0, ["--task".into(), route.task_id.to_string()]);
+        forwarded.splice(0..0, ["--work".into(), route.task_id.to_string()]);
     }
     if matches!(
         cli.command,
@@ -699,12 +740,12 @@ pub(super) fn resumed_session(cli: &Cli) -> Option<&str> {
     }
 }
 
-/// `lf resume --task X` names the Task rather than one of its Sessions.
+/// `lf resume --work X` names the Task rather than one of its Sessions.
 pub(super) fn resumed_task(cli: &Cli) -> Option<&str> {
     match &cli.command {
         Some(Commands::Session {
             cmd: SessionCommand::Resume { id: None, .. },
-        }) => cli.task.as_deref(),
+        }) => cli.work.as_deref(),
         _ => None,
     }
 }
@@ -788,7 +829,12 @@ fn without_placement(args: Vec<String>) -> Vec<String> {
 fn primary_session(cli: &Cli, args: &[String], directory: &Path) -> Result<Option<Forward>> {
     let (
         Some(Commands::Session {
-            cmd: SessionCommand::Resume { id: None, .. },
+            cmd:
+                SessionCommand::Resume {
+                    id: None,
+                    connection,
+                    ..
+                },
         }),
         None,
     ) = (&cli.command, cli.task.as_deref())
@@ -807,11 +853,7 @@ fn primary_session(cli: &Cli, args: &[String], directory: &Path) -> Result<Optio
     use loopflow_execution::ops::session::{connection_scope, SessionTarget};
     use loopflow_execution::session::PrimaryScope;
 
-    let target = match cli.wave.as_deref() {
-        Some(work) => SessionTarget::Wave(work),
-        None if cli.selects_repository() => SessionTarget::Repository,
-        None => SessionTarget::Context,
-    };
+    let target = connection.target(cli, None)?;
     let scope =
         match loopflow_execution::runtime::block_on(connection_scope(&registry, directory, target))
         {
@@ -858,22 +900,20 @@ fn primary_session(cli: &Cli, args: &[String], directory: &Path) -> Result<Optio
     let mut forwarded = Vec::new();
     let mut iter = args[1..].iter();
     while let Some(arg) = iter.next() {
-        if matches!(
-            arg.as_str(),
-            "--repo" | "--repo-id" | "--work" | "--wave" | "--task"
-        ) {
+        if arg == "--" {
+            forwarded.push(arg.clone());
+            forwarded.extend(iter.cloned());
+            break;
+        }
+        if arg == "--work" {
             iter.next();
-        } else if !["--repo=", "--repo-id=", "--work=", "--wave=", "--task="]
-            .iter()
-            .any(|flag| arg.starts_with(flag))
-        {
+        } else if !arg.starts_with("--work=") {
             forwarded.push(arg.clone());
         }
     }
     if let Some(wave) = &wave {
         forwarded.splice(0..0, ["--work".into(), wave.clone()]);
     }
-    forwarded.splice(0..0, ["--repo-id".into(), repository.to_string()]);
     Ok(Some(Forward {
         machine,
         args: forwarded,
@@ -906,7 +946,7 @@ fn resolve_task(
             Some(store.repository_path(id)?.ok_or_else(|| {
                 anyhow!("repository plan {id} has no local checkout on this Machine")
             })?)
-        } else if cli.repo.is_some() {
+        } else if cli.remote_repo.is_some() {
             Some(
                 loopflow_execution::repository::containing(directory)?
                     .ok_or_else(|| anyhow!("selected repository is unavailable"))?
@@ -1038,7 +1078,10 @@ mod tests {
         let selected = RepositoryId::new();
         loopflow_execution::repository::location::bind_repository(&store, selected_repo, &selected)
             .unwrap();
-        let cli = Cli::try_parse_from(["lf", "--repo-id", prior.as_str()]).unwrap();
+        let cli = Cli {
+            repository: Some(prior.clone()),
+            ..Default::default()
+        };
         assert_eq!(
             resolve_task(&store, &cli, "abcd", Path::new("/")).unwrap(),
             Some(
@@ -1060,7 +1103,10 @@ mod tests {
             .unwrap()
             .is_none());
         let unbound = RepositoryId::new();
-        let cli = Cli::try_parse_from(["lf", "--repo-id", unbound.as_str()]).unwrap();
+        let cli = Cli {
+            repository: Some(unbound.clone()),
+            ..Default::default()
+        };
         assert!(resolve_task(&store, &cli, first.as_str(), Path::new("/"))
             .unwrap_err()
             .to_string()
@@ -1074,7 +1120,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         std::env::set_var("LF_HOME", home.path());
         let path = home.path().join("loopflow.db");
-        let cli = Cli::try_parse_from(["lf", "--task", "UNKNOWN-1"]).unwrap();
+        let cli = Cli::try_parse_from(["lf", "--work", "UNKNOWN-1"]).unwrap();
         let id = RepositoryId::new();
         assert!(resolve(&cli).unwrap().is_none());
         assert!(repository_path(&id).is_err());
@@ -1112,7 +1158,7 @@ mod tests {
     #[test]
     fn presentation_commands_do_not_route_to_the_execution_machine() {
         for argv in [["desktop", "state"].as_slice(), ["open"].as_slice()] {
-            let cli = Cli::try_parse_from(["lf", "--task", "LOO-427"].iter().chain(argv)).unwrap();
+            let cli = Cli::try_parse_from(["lf", "--work", "LOO-427"].iter().chain(argv)).unwrap();
             assert_eq!(launch_task(&cli), None);
         }
     }
@@ -1122,7 +1168,7 @@ mod tests {
         let args = |list: &[&str]| list.iter().map(|arg| arg.to_string()).collect::<Vec<_>>();
         assert_eq!(
             without_placement(args(&[
-                "--task",
+                "--work",
                 "task_1",
                 "task",
                 "run",
@@ -1135,7 +1181,7 @@ mod tests {
                 "--rent",
                 "x"
             ])),
-            args(&["--task", "task_1", "task", "run", "LOO-570", "--", "--rent", "x"])
+            args(&["--work", "task_1", "task", "run", "LOO-570", "--", "--rent", "x"])
         );
     }
 }

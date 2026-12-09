@@ -8,10 +8,10 @@ Loopflow ships reasonable Flows for software engineering, and they are
 templates. Copy one with `lf flow customize feature`, change it, or write down
 the way you work in `.lf/flows/` and share it.
 
-`lf flow` inspects and customizes Flow definitions (`list`, `show`,
-`customize`). `lf flow <name>` is shorthand for `lf flow show <name>` and
-never starts a Run. `lf run` owns every execution verb (`lf run`, `ls`,
-`status`, `pause`, `resume`, `answer`).
+`lf skill` and `lf flow` share the same four verbs (`ls`, `show`,
+`customize`, `run`); bare `lf <name>` also runs any Skill or Flow directly.
+`lf run` owns Task Run lifecycle (`lf run`, `ls`, `show`/`status`, `pause`,
+`resume`, `answer`).
 
 ## Skills
 
@@ -25,7 +25,7 @@ the scratch directory.
 ```bash
 lf skill customize pr-message    # creates .lf/skills/pr-message.md extending lf:pr-message
 lf skill customize qa --full     # copies the full builtin text to replace it
-lf list skill                    # shows which Skills extend or replace others
+lf skill ls                      # shows which Skills extend or replace others
 ```
 
 Extending a builtin lets you add repo-specific instructions while still
@@ -132,15 +132,15 @@ Start a Run from your terminal or on another Machine.
 ```bash
 lf run LOO-12 ship-api                   # run a named Flow on a Task
 lf -b run LOO-12 ship-api                # follow recommendations through checkpoints
-lf --machine mini -b run LOO-12 ship-api # run on a remote Machine
-lf run standalone ship-api --context --json            # preview first step's context without launching
+lf --machine mini -b run LOO-12 ship-api          # run on a remote Machine
+lf --explain run standalone ship-api --json # preview resolved Work, checkout, and target without launching
 ```
 
 **One Flow directory per repository.** New repositories store Flows in
 `.lf/flows/`. While an unmigrated repository still has `.lf/graphs/`, Loopflow
 reads exclusively from `.lf/graphs/` and ignores `.lf/flows/` (never merging
 both). Once `.lf/graphs/` is moved (`git mv .lf/graphs .lf/flows`), `.lf/flows/`
-becomes the Flow directory. `lf flow list` prints which directory it read, and
+becomes the Flow directory. `lf flow ls` prints which directory it read, and
 `lf flow customize` refuses in an unmigrated repository with the `git mv`
 command.
 
@@ -600,7 +600,7 @@ Run the two Skills directly to review a Work without starting a Run.
 
 ```bash
 lf arch-map origin/main~38
-lf skill arch-review
+lf skill run arch-review
 ```
 
 Pass a base to `arch-map`. On a Work with delivered children, it can use the
@@ -742,7 +742,7 @@ steps:
 ```
 
 ```console
-$ lf flow list
+$ lf flow ls
 # reading .lf/flows/
 code       Build and deliver. You review the change before it merges.
 my-flow
@@ -757,7 +757,7 @@ This command shows the compiled step structure, including checkpoints in
 composed Flows and branches:
 
 ```bash
-lf flow list --json | jq '.[] | select(.name=="code") | .workflow'
+lf flow ls --json | jq '.[] | select(.name=="code") | .workflow'
 ```
 
 A Flow whose definition cannot load has a null `workflow`.

@@ -439,6 +439,18 @@ fn run_cli_freezes_a_local_flow_file_and_answers_its_checkpoint_once() {
 
     let checkout = Path::new(&workspace.path);
     work_detail(checkout);
+    let detail = json_cli(checkout, &home, &["work", "show", work, "--json"]);
+    assert_eq!(
+        detail["execution"]["primary_run"]["id"],
+        admitted.run_id.as_str()
+    );
+    assert_eq!(
+        detail["execution"]["workspaces"][0]["id"],
+        workspace.id.as_str()
+    );
+    let plain = read(checkout, &home, &["work", "show", work], None);
+    assert!(plain.contains(admitted.run_id.as_str()), "{plain}");
+    assert!(plain.contains(&workspace.path), "{plain}");
     let run_id = admitted.run_id.as_str();
     let status = || -> Run {
         serde_json::from_value(json_cli(path, &home, &["run", "status", run_id, "--json"])).unwrap()
@@ -459,6 +471,12 @@ fn run_cli_freezes_a_local_flow_file_and_answers_its_checkpoint_once() {
     };
     let waiting = status();
     assert_eq!(waiting.status.state, RunState::Waiting);
+    assert_eq!(
+        json_cli(path, &home, &["run", "show", run_id, "--json"]),
+        serde_json::to_value(&waiting).unwrap()
+    );
+    assert_eq!(waiting.steps[0].exit_code, Some(0));
+    assert_eq!(waiting.steps.last().unwrap().exit_code, None);
     check_listing(&waiting);
 
     let inventory = json_cli(path, &home, &["work", "ls", "--state", "active", "--json"]);
@@ -530,6 +548,38 @@ fn run_cli_freezes_a_local_flow_file_and_answers_its_checkpoint_once() {
         .steps
         .iter()
         .all(|step| step.state == RunStepState::Succeeded));
+
+    // A launch can fail before it has an exit status. An exited tool can
+    // have a code without an explanation. Neither should erase the other.
+    let db = rusqlite::Connection::open(home.join("loopflow.db")).unwrap();
+    let first = &ended.steps[0].id;
+    let last = &ended.steps.last().unwrap().id;
+    let session = LfSessionId::from("session_00000000000040008000000000000042");
+    db.execute(
+        "UPDATE run_steps SET session_id=?1,exit_code=NULL,error='provider did not start' WHERE id=?2",
+        rusqlite::params![session.as_str(), first.as_str()],
+    ).unwrap();
+    db.execute(
+        "UPDATE run_steps SET exit_code=42,error=NULL WHERE id=?1",
+        [last.as_str()],
+    )
+    .unwrap();
+    let failed = status();
+    for step in [&failed.steps[0], failed.steps.last().unwrap()] {
+        assert_eq!(step.state, RunStepState::Failed);
+    }
+    assert_eq!(failed.steps[0].session_id.as_ref(), Some(&session));
+    assert_eq!(failed.steps[0].exit_code, None);
+    assert_eq!(
+        failed.steps[0].error.as_deref(),
+        Some("provider did not start")
+    );
+    assert_eq!(failed.steps.last().unwrap().exit_code, Some(42));
+    assert_eq!(failed.steps.last().unwrap().error, None);
+    let plain = read(path, &home, &["run", "show", run_id], None);
+    assert!(plain.contains(session.as_str()), "{plain}");
+    assert!(plain.contains("provider did not start"), "{plain}");
+    assert!(plain.contains("exit 42"), "{plain}");
 }
 
 #[test]

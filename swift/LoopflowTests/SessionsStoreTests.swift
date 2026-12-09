@@ -125,7 +125,7 @@ struct SessionsStoreTests {
     @Test("A Task workspace reopens its Session by id with the Task beside it, so it resumes managed")
     func taskWorkspaceReopenNamesTheTask() async throws {
         let store = SessionsStore(repoPath: "/tmp/repo", query: RegistryQuery { args, _ in
-            guard args == ["session", "resume", "main", "--task", "task_1", "--prepare", "--json"] else {
+            guard args == ["session", "resume", "main", "--work", "task_1", "--prepare", "--json"] else {
                 throw RegistryQueryError("unexpected argv: \(args)")
             }
             return session(id: "main", state: "closed")
@@ -540,7 +540,7 @@ struct WorkspaceSessionLifecycleTests {
         let reads = RevealReads()
         let response = AsyncStream<Void>.makeStream()
         let store = SessionsStore(repoPath: "/tmp/repo", query: RegistryQuery { args, _ in
-            #expect(args.prefix(3) == ["session", "resume", "--wave"])
+            #expect(args.prefix(3) == ["session", "resume", "--work"])
             let id = args[3]
             await reads.record(id)
             for await _ in response.stream { break }
@@ -566,8 +566,8 @@ struct WorkspaceSessionLifecycleTests {
         workspaces[3].closePane(try #require(workspaces[3].multiplexer.sessionPane?.id))
         response.continuation.finish()
         while registry.preparationCount > 0, ContinuousClock.now < deadline { await Task.yield() }
-        #expect(item(store, "b")?.state == .prepared)
-        #expect(item(store, "c")?.surface == nil)
+        #expect(item(store, "b")?.state == .pending)
+        #expect(item(store, "c") == nil)
         #expect(item(store, "a")?.surface == nil)
         #expect(item(store, "named")?.state == .pending)
         #expect(await reads.ids.sorted() == ["b", "c"])

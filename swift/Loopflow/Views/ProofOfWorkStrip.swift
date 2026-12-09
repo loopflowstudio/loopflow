@@ -41,7 +41,10 @@ public struct ProofOfWorkStrip<Revision: Equatable>: View {
             } else if let report = proof.current {
                 Text(verbatim: Self.summary(report))
             } else if proof.isLoading {
-                ProgressView("Reading verification receipts…").controlSize(.small)
+                HStack(spacing: Spacing.xs) {
+                    ProgressView().controlSize(.mini)
+                    Text("Checking verification receipts…")
+                }
             }
             if let report = proof.value {
                 if case .unavailable(let reason) = report.availability {

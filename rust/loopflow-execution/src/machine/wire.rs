@@ -18,9 +18,9 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 29 pins Run admissions and creation recovery to their origin.
-pub const REVISION: u32 = 29;
-pub const MIN_REVISION: u32 = 29;
+/// Revision 30 pins Run admissions and creation recovery to their origin.
+pub const REVISION: u32 = 30;
+pub const MIN_REVISION: u32 = 30;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);

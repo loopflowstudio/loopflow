@@ -328,10 +328,14 @@ def _python_commands(changed: list[str]) -> list[Command]:
             "python",
         ),
     ]
+    cli_python_tests = {
+        "python/tests/test_checkout_refresh.py",
+        "python/tests/test_disk_cleanup_placement.py",
+    }
     if platform.system() == "Darwin" and (
-        not test_files or touches_source or "python/tests/test_checkout_refresh.py" in test_files
+        not test_files or touches_source or any(path in cli_python_tests for path in test_files)
     ):
-        # The checkout refresh proofs use lf under network isolation. Fetch native
+        # These Python tests invoke lf under network isolation. Fetch native
         # archives and Cargo dependencies before entering that boundary.
         commands.insert(
             1,

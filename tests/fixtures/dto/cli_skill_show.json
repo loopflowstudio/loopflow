@@ -1,0 +1,7 @@
+{
+  "name": "paired",
+  "kind": "skill",
+  "source": ".lf/skills/paired.md",
+  "description": "Skill paired body.",
+  "invocation": "lf skill run paired"
+}

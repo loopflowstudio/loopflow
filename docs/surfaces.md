@@ -154,15 +154,19 @@ Desktop opens the saved Work tree and Machine reports immediately. An
 **as of** time shows when each cached report was current. Desktop then follows
 `work.tree` and `machines.state` on your local server. If a Machine becomes
 unreachable, its last report stays visible with the reason. Controls that
-require that Machine become available again when it reports live.
+require that Machine become available again when it reports live. When any
+Machine reports low disk space or a cleaner issue (including an unreadable
+cleaner receipt), Desktop shows that Machine's one-line notice in the strip
+above All Work, Ready, and Work Pages with the Machine label trailing, and hides
+the strip once every Machine is live and healthy.
 
 ```text
 ┌────────────────────────────────────────────────────────────────────────────────────┐
 │                                                        3 waiting · 2 moving · mini │
 │ Search                ⌘K    ┌──────────────────────────────┐ ┌───────────────────┐ │
-│ All Work               M    │ Wire server  Act▾ Chat│TUI … │ │ All Work/Delivery │ │
-│ Ready                  2    ├──────────────────────────────┤ │ Wire server       │ │
-│ Needs me 3  Any ▾ Machine ▾ │ Added retry backoff and ran  │ │ Brief             │ │
+│ Waiting 3  Working 2        │ Wire server  Act▾ Chat│TUI … │ │ All Work/Delivery │ │
+│                             ├──────────────────────────────┤ │ Wire server       │ │
+│ ▾ platform                  │ Added retry backoff and ran  │ │ Brief             │ │
 │                             │ the transport suite.         │ │ ▸ Proof-of-work   │ │
 │ ▾ platform                  │ ▸ Checkout changes · 3 files │ │   receipts · 4    │ │
 │   ● wire-server     mini    │                              │ │                   │ │
@@ -191,12 +195,11 @@ require that Machine become available again when it reports live.
   Hover any dot for the full status sentence and Machine. Visit any Page to
   inspect it, click **Open** to watch it in the sidebar, or hover its row and
   click **×** to close it.
-- **Sidebar filters.** **Needs me** carries its live waiting count and shows
-  every Work counted in the top bar's **N waiting** telemetry, including Work
-  you aren’t watching. Narrow the list with **Run state** (**Any**, **Running**,
-  **Waiting**, **Stopped** — combining failed and interrupted Runs — **Idle**,
-  or **Done**, which loads ended Work on demand), and **Machine** (hidden when
-  only one Machine is registered).
+- **Sidebar filters.** **Waiting** carries the live waiting count and surfaces
+  every waiting or stopped Work across live reports (including Work you aren't
+  watching yet). **Working** narrows to live running Runs. When multiple
+  Machines are registered, a **Machine** menu filters by Machine (hidden on
+  single-Machine setups). Clearing both filters returns to your open Work tree.
 - **All Work and Ready.** **All Work** (`M`) shows the full Work tree plus
   unbound Sessions and Workspaces; search by title, ID, or Area, or select
   **Active only**. **Not started** requires Work history. You can bind a local
@@ -212,7 +215,7 @@ require that Machine become available again when it reports live.
   and press **Tab** to cycle through recent destinations across Repos and
   Machines, even from a terminal or web view. Release **Control** to open the
   highlighted Page or press **Esc** to cancel.
-- **Needs me.** Click **N waiting** in the top bar, click **Next waiting** in
+- **Next waiting.** Click **N waiting** in the top bar, click **Next waiting** in
   the sidebar footer, or press **⌘⇧U** to visit replies first, then mounted
   terminal prompts, then stopped Work. Each jump focuses the relevant pane or
   composer. Only live reports count. Terminal prompts appear once this window
@@ -246,9 +249,12 @@ require that Machine become available again when it reports live.
   shown. Only the focused pane lifts onto the lit stage sheet. The pane strip
   holds the **Activity ▾** menu (activity mode and **Live tail**), a single **Chat │ TUI** switch, and `…` to choose
   **Page + Session**, **Session**, or **Page**, inspect viewers, or open a
-  terminal in Ghostty, Herdr, or Rex. Switching Work keeps attached terminals
-  warm. Desktop retries a transient attachment failure once. Quitting Desktop
-  leaves Sessions on their Machines.
+  terminal in Ghostty, Herdr, or Rex. Switching Work, choosing **Page**, or
+  returning to **Chat** detaches terminal viewers that are no longer shown.
+  Desktop retries a transient attachment failure once. Quitting Desktop leaves
+  Sessions on their Machines so they enter
+  [idle shutdown](sessions.md#idle-shutdown-and-resident-cap) once unviewed and
+  idle.
 - **Command Bar and Waiting ↔ Working slip.** The focused Session pane's
   Command Bar starts with a one-line **Waiting ↔ Working** slip. Switch between
   **Waiting** and **Working** Work, step through items with `›`, and click the
@@ -264,8 +270,8 @@ require that Machine become available again when it reports live.
   see the answer and keep your draft at its original generation.
 - **Notifications.** Enable notifications in **Settings → General** and allow
   them when macOS asks. The first live report after launch or reconnection
-  establishes a baseline for that Machine. After that, each new **Needs me**
-  item outside the focused Work gets a notification with its status sentence.
+  establishes a baseline for that Machine. After that, each newly waiting Work
+  outside the focused Work gets a notification with its status sentence.
   Click it to open the Work in Desktop.
 
 | Key | Does |
@@ -274,7 +280,7 @@ require that Machine become available again when it reports live.
 | `M` | Switch to **All Work** |
 | **⌘\\** | Toggle the sidebar |
 | **⌃Tab** / **⌃⇧Tab** | Open the hold-release recent switcher across Work, Sessions, and Workspaces |
-| **⌘⇧U** | Jump to the next **Needs me** item (replies → terminal prompts → stopped) |
+| **⌘⇧U** | Jump to the next waiting Work (replies → terminal prompts → stopped) |
 | **⌘[** / **⌘]** | Step Back / Forward across Repos, Machines, panes, and scroll positions |
 | **⌘1–9** | Open the 1st–9th visible sidebar target (works while the sidebar is hidden) |
 | **⌘W** | Close the current open Work (or **Hand back** to its open parent). On All Work, Ready, or a closed Page, close the window. |
@@ -390,18 +396,26 @@ In the primary Desktop window, every Session opens in **Chat** by default
 without attaching a terminal—including prepared or cached-while-waking
 Sessions. Click **TUI** in the pane strip (or press **⌘⇧G**) on a live
 interactive Session to attach its terminal lazily, and click **Chat** to
-return. In repository windows, an interactive Session opens in **Chat** when it
-has no terminal on this Mac, or restores its saved mode (initially **TUI**)
-when a terminal is live, with **⌘⇧G** also working from a companion Shell or
-Browser pane. Selecting a Task whose conversation has never started or is
-dormant shows its brief, PR, Run status, and any saved transcript without
-starting a provider; boards can show existing Task chats without preparing new
-Sessions in the background, and sending a message from Chat (or switching to
-**TUI** in a repository window) starts the provider. Choosing **TUI** connects
-the terminal, hides the composer, and keeps only a slim bottom dock for the
-harness and model switcher (under the **Waiting ↔ Working** slip in the primary
-window). Returning to **Chat** restores your draft and leaves the terminal
-running at the same size, with keyboard input going to Chat.
+return. In repository windows, an interactive Session with no saved mode opens
+in **Chat** when it has no terminal on this Mac (preparing a hidden Work does
+not connect a terminal or change that default), or restores its saved mode
+(initially **TUI**) when a terminal is ready to show, with **⌘⇧G** also working
+from a companion Shell or Browser pane. Selecting a Task whose conversation has
+never started or is dormant shows its brief, PR, Run status, and any saved
+transcript without starting a provider; boards can show existing Task chats
+without preparing new Sessions in the background, and sending a message from
+Chat (or switching to **TUI** in a repository window) starts or wakes the
+provider. Choosing **TUI** connects the terminal, hides the composer, and keeps
+only a slim bottom dock for the harness and model switcher (under the **Waiting
+↔ Working** slip in the primary window). Returning to **Chat** saves **Chat** as
+the pane's mode, restores your draft, syncs your reading place, and detaches
+Desktop's terminal viewer (cancelling any attach still in progress), with
+keyboard input going to Chat.
+
+Leaving a Work or an Atlas terminal deck detaches its viewers. Returning to a
+repository Work in **TUI** mode reattaches automatically. Chat can still read
+the saved transcript after the provider goes idle.
+[Idle shutdown and resident cap](sessions.md#idle-shutdown-and-resident-cap).
 
 In repository windows, the strip shows the Work title and the Chat/TUI switch. Hover to reveal
 **Zoom**, **Close**, and **Hide**. Click the title to switch Sessions,
@@ -411,8 +425,6 @@ On Mac, rest the pointer for about 700 ms over Chat/TUI, a Browser tab with a
 shortcut, or a Chat action such as Copy or Cite to see its keys. Moving the
 pointer or scrolling dismisses the hint immediately.
 
-- Hold backtick while reading to peek at an open terminal. Release it to return
-  to the same scroll position. In the composer, a backtick types normally.
 - **Load earlier** reads previous pages, including earlier provider threads.
   Expanding or collapsing a work summary, thought, tool row, or **Load more**
   preview keeps everything above the tapped trigger pinned in place—expanding
@@ -803,7 +815,7 @@ In the default order, open the second Working Task and send a prompt. Its row
 stays second as the conversation turns Busy and then Available again.
 
 Drag a row in the repository sidebar or the Working Tasks grid to save its
-position on this Machine. Wave views, `lf work list`, and the
+position on this Machine. Wave views, `lf work ls`, and the
 phone feed follow the same relative order. Working Tasks start newest first,
 with canonical Task ID breaking ties. New arrivals appear above rows you’ve
 arranged. Sidebar and phone rows show the current Graph step beside the status
@@ -874,7 +886,7 @@ Project, status, and sync, as on the Portfolio page.
   Abandon…. Abandon lists the Tasks it will remove and names the ones with a
   PR before it writes. The narrowest window drops the position and ↑↓ first.
 - **Order.** Drag rows, press ⌘↑↓, or use Move ▾ › To top. The order is the
-  Task's rank in its area, the same one `lf work list --work product` prints and
+  Task's rank in its area, the same one `lf work ls --work product` prints and
   Linear shows. Over a whole repository, order belongs to each Wave, so
   reordering is off there.
 - **Claim without starting.** Claim makes a Task yours so nobody else takes it;
@@ -1048,7 +1060,7 @@ control. A switch in the results edits the destination shown beside it.
 **Mobile** hold personal preferences. **General** includes Task Files autosave,
 the Chat busy-send default (**Steer** vs **Queue**), **Activity**
 (**Grouped**, **Full**, **Essential**), **Find position**, and **Live tail**.
-Enable macOS **Notifications** for live **Needs me** boundaries. Use **Machines** to
+Enable macOS **Notifications** for live waiting boundaries. Use **Machines** to
 check connections and set the plan hub. **Open ~/.lf/config.yaml** opens the
 global file for settings such as Machine pools and SSH forwarding.
 
@@ -1340,7 +1352,7 @@ cmux's CLI:
 lf desktop run 'cargo test -p loopflow'           # new shell tab in this Task's worktree
 lf desktop wait -p shell:2 --for 5m               # wait and exit with that command's status
 lf desktop capture -p shell:2 --trim | tail -3    # read terminal output
-lf --task LOO-12 desktop send -p session 'also cover the timeout path'   # draft text, not sent
+lf --work LOO-12 desktop send -p session 'also cover the timeout path'   # draft text, not sent
 lf desktop do toggle-chat -p session              # flip an interactive Session pane between TUI and Chat (⌘⇧G)
 lf desktop do chat-find -p session                # open in-thread Find in Chat (⌘F)
 lf desktop browse http://localhost:5173
@@ -1350,7 +1362,8 @@ lf desktop capture -p backlog                     # the Wave's backlog as text: 
 lf desktop zoom --on -p backlog                   # zoom a pane; --off restores
 ```
 
-Without `-p`, commands act on the terminal they ran in. `-p` targets a pane
+Without `--work` or `-p`, commands act on the terminal they ran in. `--work`
+selects the base view. `-p` targets a pane
 (`session`, `shell`, `browser`), Wave view part (`backlog`, `tiles`), tab
 (`shell:2`), or Dashboard tile (`3`, `LOO-12`, `TILE/PANE`). `lf desktop state`
 lists every part. `send` types without submitting; `send-key enter` submits.
@@ -1364,12 +1377,12 @@ closes):
 ```bash
 lf work ls --subscribe --json
 lf work show LOO-12 --subscribe --json
-lf memory list --subscribe --json
+lf memory ls --subscribe --json
 lf session ls --subscribe --json
 lf session history --since 7d --subscribe --json
 lf session transcript <id> --subscribe --json
 lf repo tracker --subscribe --json
-lf desktop view list --subscribe --json
+lf desktop view ls --subscribe --json
 ```
 
 Each line is `{"answers": null, "unavailable": null, "body": {…}}`, where

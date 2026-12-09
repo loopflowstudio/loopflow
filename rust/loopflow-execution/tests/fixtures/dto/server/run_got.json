@@ -22,6 +22,8 @@
         "name": "verify",
         "state": "succeeded",
         "session_id": "session_00000000000000000000000000000001",
+        "exit_code": 0,
+        "error": null,
         "stop": null
       },
       {
@@ -30,6 +32,8 @@
         "name": "review",
         "state": "waiting",
         "session_id": null,
+        "exit_code": null,
+        "error": null,
         "stop": {
           "kind": "checkpoint",
           "stop_id": "stop_00000000000000000000000000000001",

@@ -23,6 +23,8 @@ struct AtlasView: View {
             }
             .background(palette.desk)
         }
+        .background(palette.desk)
+        .ignoresSafeArea(.container, edges: .top)
         .font(Typography.text)
         .foregroundStyle(palette.text)
         .frame(minWidth: 840, minHeight: 480)
@@ -38,7 +40,13 @@ struct AtlasView: View {
         .focusedSceneValue(\.atlasStore, store)
         .task(id: deck.programStatuses) { await store.observeProgramStatuses(deck.programStatuses) }
         .onChange(of: store.searchRequest) { _, _ in filterFocused = true }
-        .onChange(of: store.projection.retainedSessions, initial: true) { _, sessions in deck.retain(sessions) }
+        .onChange(of: store.projection.retainedSessions, initial: true) { _, sessions in
+            deck.pruneStatuses(keeping: sessions)
+        }
+        .onChange(of: store.canvas) { _, canvas in
+            if canvas.selection == nil { deck.retain([]) }
+        }
+        .onDisappear { deck.retain([]) }
     }
 
     @ViewBuilder
@@ -80,6 +88,16 @@ struct AtlasFreshnessStrip: View {
 
     var body: some View {
         let reports = store.machines.filter { !$0.value.stateReach.isLive }
+        let disks = store.projection.diskNotices
+        if !disks.isEmpty {
+            VStack(spacing: 0) {
+                ForEach(disks.indices, id: \.self) { index in
+                    AtlasNoticeRow(sentence: disks[index].value.sentence, evidence: atlasEvidence(disks[index]),
+                                   warning: disks[index].value.condition == .warning)
+                }
+            }
+            .padding(.horizontal, Spacing.xxl)
+        }
         if !reports.isEmpty || store.workListError != nil || store.fleetError != nil {
             ScrollView(.horizontal) {
                 HStack(spacing: Spacing.lg) {

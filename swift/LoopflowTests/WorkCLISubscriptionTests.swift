@@ -145,7 +145,7 @@ struct WorkCLISubscriptionTests {
         let seedID = try #require(seed["id"] as? String)
         let status = try await fixture.json(["task", "pane", seedID, "--json"])
         let waveName = try #require((status["execution"] as? [String: Any])?["wave"] as? String)
-        _ = try await fixture.run(["--wave", waveName, "set", "graph", "proof"])
+        _ = try await fixture.run(["--work", waveName, "config", "set", "graph", "proof"])
         let query = fixture.lf.query
         let model = WorkModel(query: query, repoPath: fixture.repo.path)
         let keeping = Task { await model.keepWorkCurrent() }

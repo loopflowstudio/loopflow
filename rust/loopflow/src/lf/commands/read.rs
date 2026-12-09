@@ -256,7 +256,7 @@ pub enum Read {
     #[serde(rename = "task.status")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::machine::schema::Untyped>()))]
     TaskStatus { directory: PathBuf, issue: String },
-    /// `lf task changes <issue> --base <base> [--head <head>]`: a Task's changed files.
+    /// `lf work diff <issue> --files --base <base> [--head <head>]`: a Task's changed files.
     #[serde(rename = "task.changes")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::TaskChangesSnapshot>()))]
     TaskChanges {
@@ -653,7 +653,7 @@ impl Read {
                 at(directory, &["task", "status", issue, "--json"])
             }
             Self::TaskChanges { issue, base, head } => {
-                let mut argv = words(&["task", "changes", issue, "--base", base, "--json"]);
+                let mut argv = words(&["work", "diff", issue, "--files", "--base", base, "--json"]);
                 argv.extend(optional("--head", head.as_ref()));
                 argv
             }

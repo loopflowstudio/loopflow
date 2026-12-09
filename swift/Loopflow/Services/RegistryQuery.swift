@@ -125,7 +125,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .syncStatus: return ["work", "sync-status", "--json"]
         case .usageReport, .configExplain: return nil
         case .taskChanges(let issue, let base, let head):
-            return ["task", "changes", issue, "--base", base, "--json"] + (head.map { ["--head", $0] } ?? [])
+            return ["work", "diff", issue, "--files", "--base", base, "--json"] + (head.map { ["--head", $0] } ?? [])
         case .taskDiff(let issue, let path, let base, let head, let draft):
             var argv = ["task", "diff", issue] + argument(nil, path)
             argv += ["--base", base, "--json"] + argument("--head", head)

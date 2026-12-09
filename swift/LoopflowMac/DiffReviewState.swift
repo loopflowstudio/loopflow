@@ -150,7 +150,7 @@ final class DiffReviewState {
     /// read from disk would not show.
     func rendering(of file: ReviewFile, in reader: ReviewReader) -> ReviewRendering? {
         if showsDraft(reader) { return nil }
-        // Before its patch reads, a file `lf task changes` counted no lines in may be a picture.
+        // Before its patch reads, a file `lf work diff --files` counted no lines in may be a picture.
         let awaitingPatch = reader == .changes && isReading(file) && reviewReading.filesByPath[file.path]?.changes == 0
         guard let rendering = ReviewRendering.of(file, awaitingPatch: awaitingPatch) else { return nil }
         return rendering.hasSource && sourceFiles.contains(file.path) ? nil : rendering
@@ -169,7 +169,7 @@ final class DiffReviewState {
     /// "12 / 60 viewed" over the files shown.
     var viewedCount: Int { shownReview?.files.count(where: isViewed) ?? 0 }
 
-    /// Read the comparison file by file. `lf task changes` names every
+    /// Read the comparison file by file. `lf work diff --files` names every
     /// changed file at once; each shown file's lines are then read on their
     /// own, in the stream's order, so no file's size cuts another short. A
     /// reload keeps the lines it had until their replacement arrives, and

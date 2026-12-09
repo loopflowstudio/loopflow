@@ -1003,7 +1003,6 @@ impl Commands {
                     | TaskCommand::Location { .. }
                     | TaskCommand::Status { .. }
                     | TaskCommand::Diff { .. }
-                    | TaskCommand::Changes { .. }
                     | TaskCommand::Symbols { .. }
                     | TaskCommand::Grep { .. }
                     | TaskCommand::Find { .. }
@@ -1497,7 +1496,6 @@ impl TaskCommand {
             | Self::Location { .. }
             | Self::Status { .. }
             | Self::Diff { .. }
-            | Self::Changes { .. }
             | Self::Find { .. }
             | Self::Grep { .. }
             | Self::Symbols { .. }
@@ -2841,7 +2839,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         #[command(flatten)]
         selection: crate::lf::Selection,
     },
-    /// Show this Work's patch
+    /// Show this Work's patch, or its changed paths with `--files`
     Diff {
         #[arg(value_name = "WORK")]
         issue: String,
@@ -2857,16 +2855,9 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         /// Open the comparison in Git's configured difftool (tracked files only)
         #[arg(long, conflicts_with = "draft")]
         difftool: bool,
-    },
-    /// List this Work's changed paths and comparison revisions
-    Changes {
-        #[arg(value_name = "WORK")]
-        issue: String,
-        #[arg(long, default_value = "parent")]
-        base: String,
-        /// Compare to this resolved commit instead of the working tree
-        #[arg(long)]
-        head: Option<String>,
+        /// List changed paths and their states instead of the patch
+        #[arg(long, visible_alias = "stat", conflicts_with_all = ["path", "draft", "difftool"])]
+        files: bool,
     },
     /// Find declarations of a name in this Work's checkout
     #[command(hide = true)]
@@ -3055,7 +3046,6 @@ impl TaskCommand {
             | Self::Complete { issue, .. }
             | Self::Reopen { issue, .. }
             | Self::Diff { issue, .. }
-            | Self::Changes { issue, .. }
             | Self::Find { issue, .. }
             | Self::Grep { issue, .. }
             | Self::Symbols { issue, .. }
@@ -3095,7 +3085,6 @@ impl TaskCommand {
             | Self::Complete { issue, .. }
             | Self::Reopen { issue, .. }
             | Self::Diff { issue, .. }
-            | Self::Changes { issue, .. }
             | Self::Find { issue, .. }
             | Self::Grep { issue, .. }
             | Self::Symbols { issue, .. }

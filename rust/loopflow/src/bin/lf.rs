@@ -1161,37 +1161,6 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             json,
             *subscribe,
         ),
-        TaskCommand::Changes { issue, base, head } => {
-            let snapshot: loopflow_execution::ops::task::TaskChangesSnapshot =
-                task_read(Read::TaskChanges {
-                    issue: issue.clone(),
-                    base: base.clone(),
-                    head: head.clone(),
-                })?;
-            if json {
-                println!("{}", serde_json::to_string_pretty(&snapshot)?);
-            } else if snapshot.files.is_empty() {
-                println!("{} has no changes from its recorded base", issue);
-            } else {
-                for file in snapshot.files {
-                    let mut states = Vec::new();
-                    if file.committed {
-                        states.push("committed");
-                    }
-                    if file.staged {
-                        states.push("staged");
-                    }
-                    if file.unstaged {
-                        states.push("unstaged");
-                    }
-                    if file.untracked {
-                        states.push("untracked");
-                    }
-                    println!("{}\t{}", states.join(","), file.path);
-                }
-            }
-            Ok(())
-        }
         TaskCommand::Diff {
             issue,
             path,
@@ -1199,6 +1168,16 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             head,
             draft,
             difftool,
+            files: true,
+        } => task_changes_listing(issue, base, head.as_deref(), json),
+        TaskCommand::Diff {
+            issue,
+            path,
+            base,
+            head,
+            draft,
+            difftool,
+            files: false,
         } => {
             let content = draft.then(read_task_draft).transpose()?;
             loopflow::lf::commands::task_diff::run(
@@ -3254,7 +3233,6 @@ fn execute_command(
         Some(Commands::Task {
             cmd:
                 cmd @ (TaskCommand::Diff { .. }
-                | TaskCommand::Changes { .. }
                 | TaskCommand::Show { .. }
                 | TaskCommand::Pane { .. }
                 | TaskCommand::Detail { .. }
@@ -3785,4 +3763,41 @@ mod tests {
 fn initialize_test_build() {
     loopflow_execution::test_support::isolate_from_the_developers_machine();
     loopflow::build_info::initialize();
+}
+
+fn task_changes_listing(
+    issue: &str,
+    base: &str,
+    head: Option<&str>,
+    json: bool,
+) -> anyhow::Result<()> {
+    let snapshot: loopflow_execution::ops::task::TaskChangesSnapshot =
+        task_read(Read::TaskChanges {
+            issue: issue.to_owned(),
+            base: base.to_owned(),
+            head: head.map(str::to_owned),
+        })?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&snapshot)?);
+    } else if snapshot.files.is_empty() {
+        println!("{} has no changes from its recorded base", issue);
+    } else {
+        for file in snapshot.files {
+            let mut states = Vec::new();
+            if file.committed {
+                states.push("committed");
+            }
+            if file.staged {
+                states.push("staged");
+            }
+            if file.unstaged {
+                states.push("unstaged");
+            }
+            if file.untracked {
+                states.push("untracked");
+            }
+            println!("{}\t{}", states.join(","), file.path);
+        }
+    }
+    Ok(())
 }

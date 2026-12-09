@@ -52,7 +52,9 @@ have compiled it is superseded. The sweep takes Cargo's own build lock for the
 profile (a held lock keeps the profile), removes a unit's fingerprint before its
 outputs, and skips anything a process holds open. The receipt lists each profile
 as a `cargo-superseded` candidate with the reclaimed bytes and a `kept` count
-per reason.
+per reason. Cargo 1.100 keeps units under `build/<package>/<hash>/` with no
+`.fingerprint/`; the sweep does not read that layout yet, so such a target is
+kept whole and logged `retained <path> (unrecognised Cargo layout)`.
 
 Idle builds need two hours without writes, one hour below 64 GiB free, or
 fifteen minutes below 32 GiB. Largest candidates go first; recovering space

@@ -738,11 +738,10 @@ fn session_owns_recorded_reads_and_replay() {
             })
         ));
     }
-    assert!(matches!(
+    // Hidden operator tools take their full spelling.
+    assert!(!matches!(
         parse(&["lf", "replay", "exact-capture"]).command,
-        Some(Commands::Session {
-            cmd: loopflow::lf::SessionCommand::Records(_)
-        })
+        Some(Commands::Session { .. })
     ));
     assert!(matches!(
         parse(&["lf", "usage"]).command,

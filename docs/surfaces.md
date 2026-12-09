@@ -95,7 +95,7 @@ On the page:
   URL hash (`#node:work`, `#lens:ux&node:run`), and relative links to sibling
   pages in the same scratch directory (such as `tech-topics.html#topic:1` and
   `surface-map.html#node:cli`) open in Desktop Files. In a browser, open each
-  page with `lf page open` because a loopback token only serves its own file.
+  page with `lf page show` because a loopback token only serves its own file.
   Notes stay anchored to their enclosing panel even while it is hidden. Line
   notes include the panel heading in `⌘↩` replies (``§ <panel> · <file>:<lines>``).
   Clicking a note in the **Comments** sidebar or a chip in the dock switches

@@ -9488,7 +9488,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf task changes <issue> --base <base> [--head <head>]`: a Task's changed files.",
+          "description": "`lf work diff <issue> --files --base <base> [--head <head>]`: a Task's changed files.",
           "properties": {
             "base": {
               "type": "string"
@@ -9520,7 +9520,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf task diff <issue> [path] --base <base>`, or with `--draft` and the\ndraft on stdin: one Task's patch.",
+          "description": "`lf work diff <issue> [path] --base <base>`, or with `--draft` and the\ndraft on stdin: one Task's patch.",
           "properties": {
             "base": {
               "type": "string"
@@ -10022,7 +10022,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf ws ls --json`: live managed Workspaces on this Machine.",
+          "description": "`lf worktree ls --json`: live managed Workspaces on this Machine.",
           "properties": {
             "kind": {
               "const": "workspace.list",
@@ -10550,7 +10550,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf session usage --context --work <task>`: what each of that Task's Session inputs was\nmade of.",
+          "description": "`lf usage <task> --context`: what each of that Task's Session inputs was\nmade of.",
           "properties": {
             "kind": {
               "const": "task.context",

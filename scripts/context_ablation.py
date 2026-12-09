@@ -485,7 +485,7 @@ def replay(
     with (out / "replay.log").open("w") as log:
         try:
             status: int | str = subprocess.run(
-                [lf, "replay", identity],
+                [lf, "session", "replay", identity],
                 cwd=checkout,
                 env=environment,
                 stdout=log,

@@ -118,6 +118,22 @@ pub(crate) fn write_global(home: &Path, key: &[&str], value: Option<Value>) -> R
     )
 }
 
+/// Appends a Machine's durable ID to the personal `forward.agent` list; true when it was added.
+pub fn forward_agent_to(home: &Path, machine: &MachineId) -> Result<bool> {
+    let mut entries: Vec<Value> = read_at(home, None)?
+        .get("forward")
+        .and_then(|forward| forward.get("agent"))
+        .and_then(Value::as_sequence)
+        .cloned()
+        .unwrap_or_default();
+    let id = Value::from(machine.as_str());
+    if entries.contains(&id) {
+        return Ok(false);
+    }
+    entries.push(id);
+    write_global(home, &["forward", "agent"], Some(Value::Sequence(entries)))
+}
+
 /// Personal Global preferences at this Machine, without checkout overrides.
 /// Bootstrap settings still come from the Machine file.
 pub(crate) fn global_settings_at(home: &Path) -> Result<super::Config> {

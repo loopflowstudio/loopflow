@@ -27,6 +27,7 @@ plumbing commands stay hidden from `lf help` output. See
   - `--work <selector>` selects Work by name, path, ID, or tracker identifier.
   - `--ws <name>` selects a managed Git worktree by name.
   - `--cwd <path>` runs from the given directory.
+  - `--machine <machine>` runs the command on a saved Machine (label or ID).
 - **Launch:**
   - `-a, --agent <harness[:model]>` selects an explicit harness/model for the command.
     Inside Git, headless launches without an explicit pin follow configured `agents`
@@ -54,21 +55,24 @@ before the PR merges.
 ```bash
 lf --machine mini work ls                                   # run in mini's saved repository
 lf --machine mini -b run API-12                             # run a Task on mini
-lf config set forward.agent mini                            # opt in: reach mini with this Machine's SSH agent forwarded
+lf machine add mini --forward-agent                         # opt in at add time: mini gets this Machine's SSH agent
+lf config set --global forward.agent '[mini]'               # or list an existing Machine
 lf --machine mini session show session_675c                 # inspect a Session resident on mini
 ```
 
 `lf --machine <machine> <cmd…>` is the boundary for running a command on a
 saved Machine; the root flag selects the Machine and the command keeps its own
-flags. SSH agent forwarding is off unless `forward.agent` lists the Machine.
+flags. SSH agent forwarding is off unless `forward.agent` lists the Machine
+(by label or ID; `lf machine add --forward-agent` records its durable ID).
 Work-addressed commands (such as `lf run`, `lf steer`, `lf run answer --work`,
 and `lf open --work`) still route to their owning Machine automatically without
 `--machine`. `lf work move --machine` and `lf open --machine` keep their own
 `--machine`: they name a destination, not where the command runs. `lf work show` instead reads the synced plan and local execution on
 the answering Machine. For remote-owned Work the plain output points to
 `lf --machine <machine> work show <id>`. Targeting the local Machine executes locally.
-`lf --machine <machine> session resume <id>` attaches where the conversation
-lives and never silently moves a Session or Task across Machines.
+`lf --machine <machine> session resume <id>` moves the Session and its Task to
+`<machine>` first, then resumes there. Any other Work command aimed at a
+Machine that does not own the Work refuses and points to `lf work move`.
 
 ## Discovery, Skills, and Flows
 

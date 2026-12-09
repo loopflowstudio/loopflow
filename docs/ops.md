@@ -269,8 +269,7 @@ lf machine hub --clear                           # use this Machine as its own h
 ```
 
 `lf --machine <machine> <cmd…>` runs the
-command on the target host in its saved repository (list the Machine in `forward.agent` to forward this Machine's SSH agent) (never silently moving a
-Session or Task across Machines). To open a local tab attached to a Session
+command on the target host in its saved repository (list the Machine in `forward.agent`, or add it with `--forward-agent`, to forward this Machine's SSH agent). Only `session resume` moves a Session and its Task to the target; other Work commands for Work another Machine owns refuse and point to `lf work move`. To open a local tab attached to a Session
 running on another Machine, use `lf open --machine <machine> --session <id>`
 ([Open a Task that runs on another Machine](workspaces.md#open-a-task-that-runs-on-another-machine)).
 A Task that runs on mini needs no `--machine` to inspect or edit its files:

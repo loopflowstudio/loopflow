@@ -3496,6 +3496,9 @@ pub enum MachineCommand {
         /// Maximum unfinished Tasks this machine holds at once (default 1)
         #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
         slots: Option<u32>,
+        /// Forward this Machine's SSH agent whenever `lf --machine` reaches it
+        #[arg(long)]
+        forward_agent: bool,
     },
     /// List saved machines without connecting
     #[command(name = "ls", alias = "list")]

@@ -26,10 +26,27 @@ pub fn local_target(target: &str) -> anyhow::Result<Option<loopflow_model::durab
     Ok((target == local).then_some(local))
 }
 
-/// Whether `forward.agent` names this saved Machine, by label or ID.
+/// Whether `forward.agent` names this saved Machine; entries and target match by durable ID,
+/// so a label, an ID, and a renamed label agree.
 pub fn forwards_agent(target: &str) -> anyhow::Result<bool> {
     let config = loopflow_execution::config::load_config(None)?.unwrap_or_default();
-    Ok(config.forward.agent.iter().any(|entry| entry == target))
+    if config.forward.agent.is_empty() {
+        return Ok(false);
+    }
+    let Some(store) = loopflow_execution::store::read_existing_registry()? else {
+        return Ok(config.forward.agent.iter().any(|entry| entry == target));
+    };
+    let resolve = |name: &str| {
+        loopflow_execution::ops::task_ownership::resolve_machine(&store.sqlite, name).ok()
+    };
+    let Some(target) = resolve(target) else {
+        return Ok(false);
+    };
+    Ok(config
+        .forward
+        .agent
+        .iter()
+        .any(|entry| resolve(entry).as_ref() == Some(&target)))
 }
 
 pub fn run(

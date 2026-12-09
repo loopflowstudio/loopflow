@@ -558,6 +558,43 @@ fn remote_file_input_reaches_the_command_without_replacing_the_transport_script(
     assert_eq!(String::from_utf8(output.stdout).unwrap(), draft);
 }
 
+/// Agent forwarding is opt-in per Machine and keyed by durable ID, so it survives a rename.
+#[test]
+fn forward_agent_follows_the_machine_id_through_renames() {
+    let fixture = Machines::new();
+    let ssh = fixture.root.path().join("bin/ssh");
+    let log = fixture.root.path().join("ssh.log");
+    let original = fs::read_to_string(&ssh).unwrap();
+    executable(
+        &ssh,
+        &original.replacen(
+            "\n",
+            &format!("\nprintf '%s\\n' \"$*\" >> '{}'\n", log.display()),
+            1,
+        ),
+    );
+    let machine = fixture.json(&["machine", "add", "mini", "--forward-agent", "--json"]);
+    let config = fs::read_to_string(fixture.root.path().join("local/config.yaml")).unwrap();
+    assert!(config.contains(machine["id"].as_str().unwrap()), "{config}");
+    assert_success(&fixture.run(&["machine", "rename", "mini", "mini2"]));
+    let used = |name: &str| {
+        fs::write(&log, "").unwrap();
+        assert_success(&fixture.run(&["--machine", name, "work", "ls"]));
+        fs::read_to_string(&log).unwrap()
+    };
+    for name in ["mini2", machine["id"].as_str().unwrap()] {
+        let args = used(name);
+        assert!(args.starts_with("-A "), "{name}: {args:?}");
+    }
+
+    fixture.remote(
+        loopflow::build_info::BUILD_VERSION,
+        "home_22222222222222222222222222222222",
+    );
+    let other = fixture.json(&["machine", "add", "mini3", "--json"]);
+    assert!(used(other["id"].as_str().unwrap()).starts_with("-a "));
+}
+
 #[test]
 fn remote_session_open_returns_a_local_viewer_of_the_owners_session() {
     let fixture = Machines::new();

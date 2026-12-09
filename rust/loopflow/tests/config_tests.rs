@@ -138,7 +138,7 @@ fn load_config_or_default_returns_defaults() {
 
     assert!(config.agent.is_none());
     assert!(config.yolo);
-    assert_eq!(config.chrome, None);
+    assert_eq!(config.chrome, Some(true));
 }
 
 // =============================================================================

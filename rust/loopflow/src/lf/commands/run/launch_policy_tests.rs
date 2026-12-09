@@ -227,6 +227,7 @@ fn launch_bypass_and_chrome_take_the_command_line_then_repository_then_personal_
         ),
         (None, OFF, &["-i"], false, "--no-chrome"),
         // Unset is on.
+        (None, "agent: claude", &["-i"], true, "--chrome"),
         (
             None,
             "agent: claude\nchrome: false",

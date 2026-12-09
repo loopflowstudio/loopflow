@@ -11,7 +11,7 @@ root `--repo`; the destination resolves the checkout from the repository's
 identity, and `--cwd <path>` names a directory there. Locally, use
 `--cwd <path>` to work in another checkout. Replace the root `--task` and
 `--wave` flags with `--work` and `--wt` with `--ws`. Root `--chrome` and
-`--browser` are gone; set `chrome: true` or `chrome: false` in config. Use
+`--browser` are gone; Claude Chrome integration is on by default, and `chrome: false` in config turns it off. Use
 `--explain` to inspect selection without launching. Set invocation preferences
 through `LF_SETTINGS` if a launch needs to override saved preferences.
 

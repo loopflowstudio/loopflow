@@ -393,6 +393,7 @@ async fn run_async(cmd: &MachineCommand, batch: bool, json: bool) -> anyhow::Res
             cost_usd,
             expires_at,
             slots,
+            forward_agent,
         } => {
             let label = label.clone().unwrap_or_else(|| default_label(target));
             if label.trim().is_empty() {
@@ -446,6 +447,12 @@ async fn run_async(cmd: &MachineCommand, batch: bool, json: bool) -> anyhow::Res
                     &store.sqlite,
                     &machine.id,
                     &ownership,
+                )?;
+            }
+            if *forward_agent {
+                loopflow_execution::config::placement::forward_agent_to(
+                    &store.sqlite.home_dir()?,
+                    &machine.id,
                 )?;
             }
             print_machine(&machine, json)?;

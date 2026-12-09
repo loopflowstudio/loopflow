@@ -1102,7 +1102,10 @@ mod tests {
                 .total_cost_usd,
             Some(1.0)
         );
-        let detail = super::super::work_detail::work_detail(&path, REPO, None, repo.as_str())
+        let detail = SqliteStore::open_work_reader(&path, || unreachable!())
+            .unwrap()
+            .unwrap()
+            .work_detail(Some(REPO), None, repo.as_str())
             .unwrap()
             .unwrap();
         let [spend] = detail.spend.machines.as_slice() else {
@@ -1277,7 +1280,10 @@ mod tests {
         reads.push(live_spend_sql());
         reads.push(preserved_spend_sql());
         let id = repo.as_str();
-        let work = super::super::work_detail::work_detail(&store.path().unwrap(), REPO, None, id)
+        let work = SqliteStore::open_work_reader(&store.path().unwrap(), || unreachable!())
+            .unwrap()
+            .unwrap()
+            .work_detail(Some(REPO), None, id)
             .unwrap()
             .unwrap();
         assert_eq!(work.work.id.as_str(), id);

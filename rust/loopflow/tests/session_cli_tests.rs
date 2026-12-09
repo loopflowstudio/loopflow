@@ -147,7 +147,7 @@ fn session_switch_targets_one_identity_without_touching_its_neighbor() {
     assert_eq!(switched["moved"][0]["id"], target, "{switched}");
     assert_eq!(switched["pending"], serde_json::json!([]));
     assert_eq!(switched["skipped"], serde_json::json!([]));
-    let card = |id: &str| invoke(&["session", "card", id, "--json"]);
+    let card = |id: &str| invoke(&["session", "show", id, "--json"]);
     assert_eq!(card(&target)["session"]["provider"], "codex");
     assert_eq!(card(&other)["session"]["provider"], "claude");
 }
@@ -269,7 +269,7 @@ fn prepared_conversation_keeps_captured_input_without_a_run_before_provider_star
     assert_eq!(inspected["artifact_key"], run_id.as_str());
     assert_eq!(inspected["caller_artifact_key"], CALLER);
     assert!(inspected["recorded_outcome"].is_null());
-    let listed = run(home.path(), &["session", "card", &id, "--json"]);
+    let listed = run(home.path(), &["session", "show", &id, "--json"]);
     assert!(
         listed.status.success(),
         "{}",
@@ -410,7 +410,7 @@ fn boundary_launch_and_resume_remain_openable_while_provider_waits() {
         let mut reopened = second.wait_with_output().unwrap();
         reopened.stdout = std::fs::read(metadata_stdout).unwrap();
         reopened.stderr = std::fs::read(metadata_stderr).unwrap();
-        let active = run(home.path(), &["session", "card", id, "--json"]);
+        let active = run(home.path(), &["session", "show", id, "--json"]);
         // Release the owned provider before asserting, including on the failure path.
         first.stdin.take().unwrap().write_all(b"done\n").unwrap();
         let first = first.wait_with_output().unwrap();
@@ -452,7 +452,7 @@ fn boundary_launch_and_resume_remain_openable_while_provider_waits() {
             rows["session"]["state"].clone()
         };
         assert_eq!(state(active), "active");
-        let ended = run(home.path(), &["session", "card", id, "--json"]);
+        let ended = run(home.path(), &["session", "show", id, "--json"]);
         assert_ne!(state(ended), "active");
         if !resume {
             let manifest: serde_json::Value =
@@ -731,7 +731,8 @@ fn explicit_parent_shows_under_parent_and_update_reparents_without_cycles() {
     assert_eq!(status["children"], serde_json::json!([]));
 
     let shown = lf(&["work", "ls", "--work", &parent_name], None);
-    let mut lines = shown.lines();
+    // The first line names the repository; the selected subtree follows.
+    let mut lines = shown.lines().skip(1);
     assert!(
         lines
             .next()
@@ -1345,7 +1346,7 @@ fn available_lists_only_conversations_ready_for_input() {
 }
 
 fn listed(home: &std::path::Path, id: &str) -> serde_json::Value {
-    let output = run(home, &["session", "card", id, "--json"]);
+    let output = run(home, &["session", "show", id, "--json"]);
     assert!(output.status.success(), "{output:?}");
     let card: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     card["session"].clone()
@@ -1644,7 +1645,7 @@ exit 2
                 terminal.contains("latest agent message: done"),
                 "{terminal}"
             );
-            let card = inspect(&["session", "card", &id, "--json"]);
+            let card = inspect(&["session", "show", &id, "--json"]);
             assert_eq!(card["session"]["title"], "Release notes");
         }
     }

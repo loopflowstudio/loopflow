@@ -1858,7 +1858,7 @@ git rev-parse HEAD > "$LF_TEST_REPAIR_PROOF"
         &launcher,
         if failed_startup {
             // The repair's `lf` is admitted, then fails before it opens a Session.
-            "#!/bin/sh\nfor arg do shift; [ \"$prev $arg\" = 'skill ci-fix' ] && arg=absent-ci-fix; set -- \"$@\" \"$arg\"; prev=$arg; done\nexec \"$LF_TEST_BIN\" \"$@\"\n"
+            "#!/bin/sh\nfor arg do shift; [ \"$prev $arg\" = 'run ci-fix' ] && arg=absent-ci-fix; set -- \"$@\" \"$arg\"; prev=$arg; done\nexec \"$LF_TEST_BIN\" \"$@\"\n"
         } else {
             "#!/bin/sh\nexec \"$LF_TEST_BIN\" \"$@\"\n"
         },

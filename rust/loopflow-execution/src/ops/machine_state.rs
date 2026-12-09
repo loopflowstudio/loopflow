@@ -94,13 +94,39 @@ pub fn machine_state(store: &SqliteStore) -> anyhow::Result<MachineState> {
 
 pub(super) fn execution(store: &SqliteStore, work: &WorkId) -> anyhow::Result<WorkExecution> {
     let _snapshot = store.read_snapshot()?;
+    let (facts, sessions) = work_reading(store, work)?;
+    work_execution(facts, sessions)
+}
+
+/// Like Machine state, omit Work with only historical records. The caller
+/// holds the snapshot across this and the planning read.
+pub(super) fn observed_execution(
+    store: &SqliteStore,
+    work: &WorkId,
+) -> anyhow::Result<Option<WorkExecution>> {
+    let (facts, sessions) = work_reading(store, work)?;
+    if !facts.open
+        && !facts.held
+        && !facts.primary_unended
+        && facts.workspaces.is_empty()
+        && sessions.is_empty()
+    {
+        return Ok(None);
+    }
+    work_execution(facts, sessions).map(Some)
+}
+
+fn work_reading(
+    store: &SqliteStore,
+    work: &WorkId,
+) -> anyhow::Result<(WorkFacts, Vec<SessionStatus>)> {
     let task = TaskId::from_raw(work.as_str());
     let facts = store.work_execution_facts(task)?;
     let mut sessions = sessions(store, Some(work), loopflow_storage::rows::now_unix())?;
-    work_execution(
+    Ok((
         facts,
         sessions.remove(&Some(work.to_string())).unwrap_or_default(),
-    )
+    ))
 }
 
 fn sessions(

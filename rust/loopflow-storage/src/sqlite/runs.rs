@@ -273,7 +273,7 @@ pub struct RunStepRecord {
     pub node: Option<u32>,
     pub session_id: Option<LfSessionId>,
     pub ended: bool,
-    pub exit_code: Option<i64>,
+    pub exit_code: Option<i32>,
     pub error: Option<String>,
     pub stop: Option<RecordedStop>,
 }

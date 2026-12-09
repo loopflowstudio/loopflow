@@ -292,7 +292,7 @@ struct WorkCacheTests {
         let (registry, model) = try await loadWorkingTasks(from: source, repository: repository)
         defer { registry.prepareForQuit() }
         let id = Prefetch.newestOwned
-        await source.hold(["session", "resume", "--task", id])
+        await source.hold(["session", "resume", "--work", id])
         model.select(.task(id: id))
         await source.waitForHeldRead()
         let workspace = try #require(registry.retained(WorkWorkspaceKey(repository: repository, kind: .task, id: id)))
@@ -823,8 +823,7 @@ private actor Source {
     private func read(_ args: [String]) async throws -> String {
         reads += 1
         if failed { throw RegistryQueryError("offline") }
-        var command = args.first == "--machine" ? Array(args.dropFirst(4)) : args
-        if command.first == "--repo" { command = Array(command.dropFirst(2)) }
+        let command = args.first == "--machine" ? Array(args.dropFirst(2)) : args
         if let holding, command.starts(with: holding) {
             await withCheckedContinuation { continuation in
                 held = continuation
@@ -835,40 +834,36 @@ private actor Source {
         if command.starts(with: ["session", "resume"]), let preparationFailure {
             throw RegistryQueryError(preparationFailure)
         }
-        let prepares = command.starts(with: ["session", "resume"]) && command.contains("--prepare")
-        if prepares, command.count > 2, !command[2].hasPrefix("--") {
-            exactResumes.append(command[2])
-            throw RegistryQueryError("Selecting a Chat cannot attach a viewer")
-        }
-        if prepares, !command.contains("--task") {
-            // A repository or Wave primary: Rust places it in the scope's own checkout.
-            let wave = command.firstIndex(of: "--wave").map { command[$0 + 1] }
+        if command.starts(with: ["session", "resume"]), command.contains("--prepare") {
+            if command.count > 2, !command[2].hasPrefix("--") {
+                exactResumes.append(command[2])
+                throw RegistryQueryError("Selecting a Chat cannot attach a viewer")
+            }
+            let work = command.firstIndex(of: "--work").map { command[$0 + 1] }
             let snapshot = try RegistryQuery.decode(RoadmapSnapshot.self, from: roadmap)
-            let waveId = try wave.map { name in try #require(snapshot.waves.first { $0.wave.id == name } ?? snapshot.waves.first { $0.wave.name == name }).wave.id }
-            let scope = waveId.map { "wave:" + $0 } ?? "repository"
             let page = try JSONSerialization.jsonObject(with: Data(sessions.utf8)) as! [String: Any]
             var record = (page["entries"] as! [[String: Any]])[0]
-            record["id"] = "primary-" + scope
-            record["primary_scope"] = wave == nil ? "repository" : "wave"
-            record["wave_id"] = waveId ?? NSNull()
-            record["task_ids"] = []
-            record["workspace"] = ["machine_id": "home-a", "worktree": "/src/loopflow." + (wave ?? "repo"), "task_id": NSNull()]
-            record["state"] = "closed"
-            record["action"] = sessionActionFixture(state: "closed")
-            record["open_argv"] = ["lf", "session", "resume", "primary-" + scope]
-            preparedPrimaries.append(scope)
-            return String(decoding: try JSONSerialization.data(withJSONObject: record), as: UTF8.self)
-        }
-        if prepares {
-            let id = command[try #require(command.firstIndex(of: "--task")) + 1]
-            let snapshot = try RegistryQuery.decode(RoadmapSnapshot.self, from: roadmap)
-            let task = try #require(snapshot.tasks.items.first { $0.runtime?.workId == id })
+            guard let id = work, let task = snapshot.tasks.items.first(where: { $0.runtime?.workId == id }) else {
+                // A repository or Wave primary: Rust places it in the scope's own checkout.
+                let waveId = try work.map { name in
+                    try #require(snapshot.waves.first { $0.wave.id == name } ?? snapshot.waves.first { $0.wave.name == name }).wave.id
+                }
+                let scope = waveId.map { "wave:" + $0 } ?? "repository"
+                record["id"] = "primary-" + scope
+                record["primary_scope"] = work == nil ? "repository" : "wave"
+                record["wave_id"] = waveId ?? NSNull()
+                record["task_ids"] = []
+                record["workspace"] = ["machine_id": "home-a", "worktree": "/src/loopflow." + (work ?? "repo"), "task_id": NSNull()]
+                record["state"] = "closed"
+                record["action"] = sessionActionFixture(state: "closed")
+                record["open_argv"] = ["lf", "session", "resume", "primary-" + scope]
+                preparedPrimaries.append(scope)
+                return String(decoding: try JSONSerialization.data(withJSONObject: record), as: UTF8.self)
+            }
             let location = try #require(task.reference.workspace?.identity)
-            let page = try JSONSerialization.jsonObject(with: Data(sessions.utf8)) as! [String: Any]
-            let record = Self.taskConversation(template: (page["entries"] as! [[String: Any]])[0],
-                                               id: id, location: location, dormant: false)
+            let taskRecord = Self.taskConversation(template: record, id: id, location: location, dormant: false)
             resolvedTasks.append(id)
-            return String(decoding: try JSONSerialization.data(withJSONObject: record), as: UTF8.self)
+            return String(decoding: try JSONSerialization.data(withJSONObject: taskRecord), as: UTF8.self)
         }
         switch command.first {
         case "plan" where command.dropFirst().first == "list": return roadmap

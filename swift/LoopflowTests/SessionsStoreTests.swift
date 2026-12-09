@@ -125,7 +125,7 @@ struct SessionsStoreTests {
     @Test("A Task workspace reopens its Session by id with the Task beside it, so it resumes managed")
     func taskWorkspaceReopenNamesTheTask() async throws {
         let store = SessionsStore(repoPath: "/tmp/repo", query: RegistryQuery { args, _ in
-            guard args == ["session", "resume", "main", "--task", "task_1", "--prepare", "--json"] else {
+            guard args == ["session", "resume", "main", "--work", "task_1", "--prepare", "--json"] else {
                 throw RegistryQueryError("unexpected argv: \(args)")
             }
             return session(id: "main", state: "closed")
@@ -540,7 +540,7 @@ struct WorkspaceSessionLifecycleTests {
         let reads = RevealReads()
         let response = AsyncStream<Void>.makeStream()
         let store = SessionsStore(repoPath: "/tmp/repo", query: RegistryQuery { args, _ in
-            #expect(args.prefix(3) == ["session", "resume", "--wave"])
+            #expect(args.prefix(3) == ["session", "resume", "--work"])
             let id = args[3]
             await reads.record(id)
             for await _ in response.stream { break }

@@ -240,7 +240,7 @@ actor LiveAtlasTransport: AtlasTransport {
 
     private func terminalArguments(session: String, machine: String) async throws -> [String] {
         if try await localMachine() == machine { return ["session", "resume", session] }
-        // The global `lf --machine … session resume` moves a Session.
+        // Open a view on the resident Session without moving it.
         return ["open", "--machine", machine, "--session", session, "--here"]
     }
 

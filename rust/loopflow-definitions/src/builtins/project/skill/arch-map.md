@@ -19,7 +19,7 @@ Once the map is grounded, compare existing architecture docs with the seams this
 
 ## Write the orientation page
 
-Read `lf help page` and the review-page authoring section of `lf docs orchestration` for the grammar. Write `.lf/scratch/arch-map.page.html` as body HTML using the built-in theme and layout classes.
+Read `lf help page` and the review-page authoring section of `lf help orchestration --docs` for the grammar. Write `.lf/scratch/arch-map.page.html` as body HTML using the built-in theme and layout classes.
 
 - Put the `<lf-map>` in `.lf-sticky` inside `.lf-split`, beside a `.lf-pane`. Give each node a stable key and a short name. Draw the load-bearing relationships needed to understand this batch.
 - Give the map two lenses with the same nodes and edges. Put `core` (Core → Out) first, starting with the concepts and moving to their consumers. Put `ux` (Experience → In) second, starting at the entry points and following their implementations. Arrange each lens's tiers independently. If the compiler rejects a route, reorder the nodes or simplify the map to the relationships the reader needs.

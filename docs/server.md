@@ -289,14 +289,15 @@ Laptop
   LOO-14: Checked out at /Users/you/.lf/workspaces/app-30115cfb/loo-14.
 mini: unreachable (Connection refused)
 
-$ lf run status run_00000000000000000000000000000012
+$ lf run show run_00000000000000000000000000000012
 feature ended.
-  1. explore (Succeeded)
+  1. explore (Succeeded)  session_9f2a…
   2. ship-review (Interrupted)
 ```
 
-`run.get`, `lf run status`, and `lf run ls` report `A later Run replaced <flow>.`
-once a newer primary Run supersedes it. Named Projects completed only by their
+`run.get`, `lf run show` (`lf run status`), and `lf run ls` report `A later Run replaced <flow>.`
+once a newer primary Run supersedes it, and surface each step's stored `session_id`,
+`exit_code`, and `error` (plain and `--json`). Named Projects completed only by their
 tracker and Tasks canceled only upstream stay open here.
 
 ## Updates and disabled background access

@@ -178,6 +178,7 @@ pub fn create(
     io: &mut CommandIo<'_>,
     approve: bool,
     agent: Option<&str>,
+    json: bool,
 ) -> Result<()> {
     let TaskCommand::Create(crate::lf::TaskCreateArgs {
         session,
@@ -193,7 +194,6 @@ pub fn create(
         run,
         graph,
         request_id,
-        json,
     }) = command
     else {
         bail!("expected work create");
@@ -221,7 +221,7 @@ pub fn create(
             parent.as_deref(),
             *project,
         )?;
-        if *json {
+        if json {
             let id = TaskId::from_raw(work.id.as_str());
             let answer = WorkCreated::read(&id, None, None)?;
             writeln!(io.output, "{}", serde_json::to_string_pretty(&answer)?)?;
@@ -261,7 +261,7 @@ pub fn create(
     } = match created {
         Ok(created) => created,
         Err(error) => {
-            if *json {
+            if json {
                 if let Some(result) = creation::lookup(&id).ok().flatten().and_then(|r| r.result) {
                     writeln!(io.output, "{}", serde_json::to_string_pretty(&result)?)?;
                 }
@@ -280,7 +280,7 @@ pub fn create(
             receipt.task.identifier
         )?;
     }
-    if *json {
+    if json {
         let answer = WorkCreated::read(&receipt.task.id, Some(&receipt), session)?;
         writeln!(io.output, "{}", serde_json::to_string_pretty(&answer)?)?;
     } else {
@@ -339,7 +339,7 @@ pub fn create(
         }
     }
     if *run && !approve && receipt.session_id.is_some() {
-        if !*json && std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
+        if !json && std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
             let status = std::process::Command::new(std::env::current_exe()?)
                 .args(["resume", "--work", &receipt.task.identifier])
                 .current_dir(repo)
@@ -350,7 +350,7 @@ pub fn create(
                     receipt.task.identifier
                 );
             }
-        } else if !*json {
+        } else if !json {
             writeln!(
                 io.output,
                 "Open its conversation: lf resume --work {}",

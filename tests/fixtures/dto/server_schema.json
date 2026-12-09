@@ -9032,7 +9032,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf session card <id>`: a passive reading of one recorded Session.",
+          "description": "`lf session show <id>`: a passive reading of one recorded Session.",
           "properties": {
             "id": {
               "type": "string"
@@ -9110,6 +9110,7 @@
           "x-result-example": {
             "brief": "Keep one recorded Run across Machines.",
             "comments": [],
+            "execution": null,
             "lineage": [
               {
                 "chat": null,
@@ -9188,7 +9189,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf work tree --json`: a scoped, subscribable planning tree.",
+          "description": "Scoped saved planning tree, including ended Work on request.",
           "examples": [
             {
               "depth": 1,
@@ -9908,7 +9909,9 @@
             },
             "steps": [
               {
+                "error": null,
                 "execution_ordinal": 1,
+                "exit_code": 0,
                 "id": "step_00000000000000000000000000000002",
                 "name": "verify",
                 "session_id": "session_00000000000000000000000000000001",
@@ -9916,7 +9919,9 @@
                 "stop": null
               },
               {
+                "error": null,
                 "execution_ordinal": 2,
+                "exit_code": null,
                 "id": "step_00000000000000000000000000000001",
                 "name": "review",
                 "session_id": null,
@@ -10003,7 +10008,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf --cwd <directory> [--wave <wave>] config settings [--skill|--graph\n[--step]] --json`: effective settings and their sources.",
+          "description": "`lf --cwd <directory> [--work <work>] config settings [--skill|--graph\n[--step]] --json`: effective settings and their sources.",
           "properties": {
             "directory": {
               "type": "string"
@@ -10715,7 +10720,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf --repo-id <id> repo path`: a repository plan's\ncheckout on this Machine.",
+          "description": "`lf repo path <id>`: a repository plan's\ncheckout on this Machine.",
           "properties": {
             "id": {
               "type": "string"
@@ -11997,10 +12002,23 @@
     "RunStep": {
       "additionalProperties": false,
       "properties": {
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "execution_ordinal": {
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
+        },
+        "exit_code": {
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "id": {
           "type": "string"
@@ -12038,6 +12056,8 @@
         "name",
         "state",
         "session_id",
+        "exit_code",
+        "error",
         "stop"
       ],
       "type": "object"
@@ -23202,6 +23222,17 @@
           },
           "type": "array"
         },
+        "execution": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkExecution"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Execution as recorded by the answering Machine, not a peer reading."
+        },
         "lineage": {
           "description": "From the root through `work`, inclusive.",
           "items": {
@@ -23235,7 +23266,8 @@
         "memory",
         "settings",
         "comments",
-        "spend"
+        "spend",
+        "execution"
       ],
       "type": "object"
     },

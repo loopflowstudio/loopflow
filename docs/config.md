@@ -208,7 +208,6 @@ lf config set graphs.release.steps.fix-review.agent claude
 ```bash
 lf -a claude design                                  # one conversation
 lf -a codex run LOO-12 release                       # every step in this Run
-lf --setting 'skill.implement.yolo=false' implement  # any typed setting
 LF_SETTINGS='{skill: {design: {agent: claude}}}' lf design
 ```
 
@@ -343,7 +342,7 @@ picker to remove its saved choice and see the inherited value. A picker shows
 Each setting resolves strictly by position in the Work tree, from highest to
 lowest:
 
-1. Command-line flags (`-a`, `--setting`)
+1. Command-line flags (`-a`, `--yolo`, `--docs`, `-c`)
 2. Environment (`LF_SETTINGS`, `LF_AGENT_OVERRIDE`, `LF_YOLO_OVERRIDE`, `LF_CHROME_OVERRIDE`, `LF_USER_NAME`)
 3. Work settings from the selected Work up through its parents to the repository root (plus `.lf/config.local.yaml` at the same depth)
 4. Repository config (`.lf/config.yaml`, Skill frontmatter, Graph step, and legacy Wave declarations before import)
@@ -385,14 +384,14 @@ on the repository or a Work inside it.
 | Tracker | — | `tracker: {linear: {team: "<id>"}}` or `{asana: {team: "<gid>"}}`; the [hub](work.md#share-the-plan-with-your-team) exchanges the plan with it; without one, the plan travels only between your Machines |
 | Run mode | `-i` (interactive) / `-b` (headless) | Interactive on direct TTY; headless in Graphs |
 | Include docs | `--docs README.md,docs/` | `context: {docs: [README.md, docs/]}` |
-| Changed file paths | `--diff files` | `context: {diff_files: true}` |
-| Changed paths, line counts and patch when it fits | `--diff patch` | `context: {diff: true}` |
+| Changed file paths | — | `context: {diff_files: true}` |
+| Changed paths, line counts and patch when it fits | — | `context: {diff: true}` |
 | Exclude from LF context | — | `context: {exclude: ["*.test.ts", dist]}` |
 | Hide from a Task's Diff in Desktop | — | `diff_hidden: [vendor/]` (path substrings; adds across layers, `[]` clears) |
 | Headings of a Task's Diff in Desktop | — | `diff_groups` (replaces as a unit) |
 | Clipboard | `-c, --clipboard` | `context: {paste: true}` |
-| Claude Chrome tool | `--chrome on` / `--chrome off` | `chrome: true` / `false` |
-| Permission prompts | `--yolo` (skip) · `--setting yolo=false` (ask) | `yolo: false` (ask when attended; default skips) |
+| Claude Chrome tool | — | `chrome: false` (on by default) |
+| Permission prompts | `--yolo` (skip) | `yolo: false` (ask when attended; default skips) |
 | Graph build job cap | — | `machine.jobs: 4` (overrides automatic core sharing across Graph steps) |
 | Workspaces directory | — | `workspaces_dir: /path/to/workspaces` (Machine-local in `~/.lf/config.yaml`; defaults to `~/.lf/workspaces`) |
 | Roll over long Sessions | `lf resume --explain` | `rollover_tokens: 150000` (`0` disables) · `rollover_idle_seconds: 1800`; see [Sessions](sessions.md#long-conversations-start-a-fresh-thread-when-the-cache-is-cold) |
@@ -415,7 +414,7 @@ recorded model until resumed with `-a claude`.
 
 ```bash
 lf set --global codex.service_tier default     # default (standard) or priority (fast)
-lf --setting codex.service_tier=priority -a codex implement
+LF_SETTINGS='{codex: {service_tier: priority}}' lf -a codex implement
 ```
 
 Leaves `~/.codex/config.toml` untouched. With no preference set, Codex's own
@@ -512,7 +511,7 @@ keeps its own tool policy.
 
 ```bash
 lf implement                              # no prompts
-lf --setting yolo=false implement         # this conversation asks, as the vendor configures
+LF_SETTINGS='{yolo: false}' lf implement  # this conversation asks, as the vendor configures
 lf set yolo false                         # every conversation you attend in this repository asks
 lf --yolo implement                       # no prompts for one launch, over a configured `yolo: false`
 ```
@@ -574,13 +573,12 @@ What enters a launch:
   pending.
 - `--docs` / `context.docs` enter as complete UTF-8 bodies. `-c` appends the clipboard.
   Documents selected with `lf -b --docs PATH steer SESSION TEXT` enter that turn.
-- `--diff files` lists changed paths in a reference file. `--diff patch`
+- `context.diff_files: true` lists changed paths in a reference file. `context.diff: true`
   puts every changed path, its line counts (or a binary marker), and a Git
   command to read its patch in the first turn. For a rename, the command
   takes both paths. The whole patch follows when it fits under 15,000 tokens.
-  For larger changes, the agent chooses which files to read. `--diff both`
-  includes the reference file and the first-turn block.
-- On a branch with no commits beyond its base, `--diff patch` shows
+  For larger changes (and by default), agents read diffs and files on demand.
+- On a branch with no commits beyond its base, `context.diff: true` shows
   uncommitted changes and lists untracked files for the agent to read directly.
 - Each checkout keeps working notes in `.lf/scratch/`. Loopflow adds
   `/.lf/scratch/` to the clone's `info/exclude`, which covers every linked
@@ -597,9 +595,10 @@ What enters a launch:
 ## Skill and Flow discovery
 
 ```bash
-lf list skill                 # resolved source for every runnable skill
-lf flow list                  # repository and builtin Flows
+lf skill ls                   # resolved source for every runnable skill
+lf flow ls                    # repository and builtin Flows
 lf help qa                    # resolved source and instructions for qa
+lf help --docs                # list embedded documentation guides
 lf self sync-skills --yes     # export Loopflow skills and Flows to harness menus
 # synced skills (3 written, 0 pruned, 0 skipped)
 agy -p "/skills" | cut -f1    # implement, kickoff, code, … beside Antigravity's own
@@ -688,7 +687,7 @@ lf set machine.tasks '<machine-id>'   # default Machine for new Tasks
 Work launched from your laptop onto a remote Machine carries your laptop's
 personal preferences; work started directly on the remote uses the remote's
 saved preferences. Credentials never forward automatically; opt in per
-variable or home file with `forward.env` and `forward.files`
+variable or home file with `forward.env` and `forward.files`; `forward.agent` lists the Machines `lf --machine` reaches with this Machine's SSH agent forwarded
 ([Per-run secrets](subscriptions.md#per-run-secrets)). Sign a Machine in with
 `lf machine login <provider> <machine>`.
 

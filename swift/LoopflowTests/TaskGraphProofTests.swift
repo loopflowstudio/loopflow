@@ -229,7 +229,7 @@ struct TaskGraphTests {
         let query = RegistryQuery(subscribeWork: { await reader.open() }) { args, _ in
             await calls.add(args)
             switch (args.first, args.dropFirst().first) {
-            case ("session", "resume") where args.contains("--task"):
+            case ("session", "resume") where args.contains("--work"):
                 return try await reader.ensure(issue: args[3])
             case ("session", "resume"):
                 return try await reader.ensure(issue: String(args[2].dropFirst("ensured-".count)))
@@ -358,7 +358,7 @@ private final class ScriptedReader {
         }, cancel: { continuation.finish() })
     }
 
-    /// `lf session resume --task --prepare`: the Task gets one conversation, its primary.
+    /// `lf session resume --work --prepare`: the Task gets one conversation, its primary.
     func ensure(issue: String) throws -> String {
         let roadmap = try JSONDecoder().decode(
             RoadmapSnapshot.self, from: JSONSerialization.data(withJSONObject: try #require(planning["roadmap"])))

@@ -728,7 +728,7 @@ pub(crate) async fn task_work_status(store: &Store, task: &Task) -> OpsResult<Wo
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TaskRunStart {
     /// A run of the Task's Graph from this step; the caller starts it as
-    /// `lf --task ISSUE graph run`. With `merges`, the run may merge the PR:
+    /// `lf --work ISSUE flow run`. With `merges`, the run may merge the PR:
     /// Auto is on, or no breakpoint lies ahead, and nobody turned auto off.
     Run {
         step: String,
@@ -1414,7 +1414,7 @@ pub(super) async fn validate_task_target(
         .map_err(task_error)?;
     if destination.machine_id != store.local_machine().await.map_err(task_error)?.id {
         return Err(crate::engine::Error::conflict(format!(
-            "Task {} is owned on Machine {}; launch it through `lf --task {}` so the command reaches its owner",
+            "Task {} is owned on Machine {}; launch it through `lf --work {}` so the command reaches its owner",
             task.identifier, destination.machine_id, task.id,
         )).into());
     }

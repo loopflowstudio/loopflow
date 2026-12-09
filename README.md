@@ -190,7 +190,7 @@ promote it to stable, see the [release guide](release/README.md).
 
 ```bash
 uv run python scripts/install.py local       # build under local-bin/
-LF_HOME="$(mktemp -d)" local-bin/lf work list --json
+LF_HOME="$(mktemp -d)" local-bin/lf work ls --json
 ```
 
 ## License

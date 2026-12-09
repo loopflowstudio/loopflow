@@ -1,5 +1,5 @@
 //! `lf --machine M resume <session>` moves the conversation before resuming
-//! it there; `lf task move X --machine M`, `lf --machine M resume --task X`
+//! it there; `lf work move X --machine M`, `lf --machine M resume --work X`
 //! and resuming a Task's conversation on M move a Task with its conversation.
 //! `send` runs where the work lives and `receive` on M, each locally when that
 //! side is this Machine, otherwise over one SSH request, so laptop → mini,
@@ -426,8 +426,6 @@ async fn send_from(
 ) -> Result<Vec<u8>> {
     let source = crate::machine::connection::find_registered_machine(source.as_str()).await?;
     let mut args = vec![
-        "--repo-id".to_string(),
-        repository.to_string(),
         "session".into(),
         "send".into(),
         "--task".into(),
@@ -436,7 +434,14 @@ async fn send_from(
         to.to_string(),
     ];
     args.extend(last.map(str::to_string));
-    crate::machine::ssh::request(&source, &args, input).await
+    crate::machine::ssh::request_with_env(
+        &source,
+        &args,
+        input,
+        &[(crate::machine::ssh::REPO_ID_ENV, repository.as_str())],
+        false,
+    )
+    .await
 }
 
 /// Before anything is committed, pushed, stopped or handed off, `target`

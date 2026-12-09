@@ -35,6 +35,7 @@ pub struct WorkFacts {
     pub open: bool,
     pub held: bool,
     pub primary: Option<PrimaryPosition>,
+    pub primary_unended: bool,
     /// The primary Run's newest unended step, and whether it is a stop.
     pub current_step: Option<(RunStepId, bool)>,
     pub checkpoints: Vec<Checkpoint>,
@@ -218,6 +219,7 @@ fn work_facts_in(
         "WITH carried(work_id) AS ({carried})
          SELECT {attempt}, {SAVED_GRAPH_COLUMNS}, c.work_id,
                 l.open_at IS NOT NULL AS open,l.paused_at IS NOT NULL AS held,
+                (p.run_id IS NOT NULL AND p.ended_at IS NULL) AS primary_unended,
                 s.id AS step_id,s.stop_kind IS NOT NULL AS step_is_stop,
                 {PRIMARY_EXTERNAL_WAIT}
          FROM carried c
@@ -249,6 +251,7 @@ fn work_facts_in(
             open: row.get("open")?,
             held: row.get("held")?,
             primary,
+            primary_unended: row.get("primary_unended")?,
             current_step,
             checkpoints: Vec::new(),
             workspaces: Vec::new(),

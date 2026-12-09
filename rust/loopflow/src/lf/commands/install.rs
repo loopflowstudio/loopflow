@@ -46,7 +46,7 @@ mod published;
 pub(crate) use published::rental_cli;
 pub use published::Stream;
 
-pub fn run(stream: Option<Stream>, command: Option<&InstallCommand>) -> Result<()> {
+pub fn run(stream: Option<Stream>, command: Option<&InstallCommand>, json: bool) -> Result<()> {
     let private_bin = select_private_bin()?;
     let Some(command) = command else {
         return published::install(stream, private_bin.as_deref());
@@ -55,7 +55,7 @@ pub fn run(stream: Option<Stream>, command: Option<&InstallCommand>) -> Result<(
     match command {
         // Server bootstrap supports private Homes. Preflight observes the main store.
         InstallCommand::Server { profile_stdin } => ensure_server(*profile_stdin),
-        InstallCommand::Preflight { json } => preflight(*json),
+        InstallCommand::Preflight {} => preflight(json),
         InstallCommand::Promote {
             cli_target,
             preview,

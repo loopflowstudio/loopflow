@@ -20,9 +20,6 @@ mod terminal;
 
 #[derive(Debug, clap::Args)]
 pub struct MatrixOptions {
-    /// Print routes and usage as JSON
-    #[arg(long)]
-    json: bool,
     /// Inspect My Work across repositories and Machines
     #[arg(long)]
     global: bool,
@@ -406,8 +403,13 @@ fn columns(cells: [&str; 8], widths: &[usize; 8]) -> String {
         .join(" ")
 }
 
-pub fn matrix(directory: &Path, work: Option<&str>, options: &MatrixOptions) -> Result<()> {
-    let interactive = !options.json && terminal::available();
+pub fn matrix(
+    directory: &Path,
+    work: Option<&str>,
+    options: &MatrixOptions,
+    json: bool,
+) -> Result<()> {
+    let interactive = !json && terminal::available();
     if !interactive {
         journal::mark_effect_free_read();
     }
@@ -434,7 +436,7 @@ pub fn matrix(directory: &Path, work: Option<&str>, options: &MatrixOptions) -> 
         interactive_matrix(repo, scope, options.window, report)
     } else {
         let mut out = io::stdout().lock();
-        if options.json {
+        if json {
             serde_json::to_writer_pretty(&mut out, &report)?;
             writeln!(out)?;
         } else {

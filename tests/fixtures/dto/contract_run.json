@@ -30,6 +30,8 @@
           "name": "verify",
           "state": "succeeded",
           "session_id": "session_00000000000000000000000000000001",
+          "exit_code": 0,
+          "error": null,
           "stop": null
         },
         {
@@ -38,6 +40,8 @@
           "name": "review",
           "state": "succeeded",
           "session_id": null,
+          "exit_code": null,
+          "error": null,
           "stop": {
             "kind": "checkpoint",
             "stop_id": "stop_00000000000000000000000000000001",
@@ -79,6 +83,8 @@
           "name": "review",
           "state": "waiting",
           "session_id": null,
+          "exit_code": null,
+          "error": null,
           "stop": {
             "kind": "checkpoint",
             "stop_id": "stop_00000000000000000000000000000001",
@@ -129,8 +135,10 @@
           "id": "step_00000000000000000000000000000003",
           "execution_ordinal": 1,
           "name": "verify",
-          "state": "succeeded",
+          "state": "failed",
           "session_id": "session_00000000000000000000000000000002",
+          "exit_code": null,
+          "error": "provider stopped before returning an exit code",
           "stop": null
         },
         {
@@ -139,6 +147,8 @@
           "name": "External wait",
           "state": "interrupted",
           "session_id": null,
+          "exit_code": null,
+          "error": null,
           "stop": {
             "kind": "external_wait",
             "run_step_id": "step_00000000000000000000000000000004",

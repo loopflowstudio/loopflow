@@ -119,10 +119,10 @@ fn machine_selector_names_unpushed_source_work_before_connecting_and_keeps_legac
         .unwrap();
     assert_eq!(binding.work.id(), fixture.task.id.as_str());
     repo.create_file("unfinished.txt", "source work");
-    let args = ["--task", "Inf-123", "skill", "implement"].map(str::to_string);
+    let args = ["--work", "Inf-123", "skill", "run", "implement"].map(str::to_string);
     let cli = loopflow::lf::commands::ssh::parse_remote_command(&args).unwrap();
     let invoke = || {
-        loopflow::lf::commands::ssh::run("unreachable.invalid", false, &cli, &args, None)
+        loopflow::lf::commands::ssh::run("unreachable.invalid", false, &cli, &args, None, None)
             .unwrap_err()
             .to_string()
     };

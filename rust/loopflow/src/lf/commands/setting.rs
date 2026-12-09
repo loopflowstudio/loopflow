@@ -8,7 +8,7 @@ use loopflow_execution::engine::config::{
 };
 use loopflow_execution::read_stream::{self, Subscription, Transport, Watch};
 
-/// Which file a setting is declared in; `lf --wave <name>` selects a Wave's.
+/// Which file a setting is declared in; `lf --work <name>` selects a Wave's.
 #[derive(clap::Args, Debug, Clone, Copy)]
 pub struct DestinationArgs {
     /// Every repository
@@ -95,12 +95,9 @@ pub struct ScopeArgs {
     /// The Graph step to resolve
     #[arg(long, requires = "graph")]
     step: Option<String>,
-    /// Print JSON (the only format; required by --subscribe)
-    #[arg(long)]
-    json: bool,
     /// Print a reading whenever a settings file changes, until stdin closes
-    #[arg(short = 's', long, requires = "json")]
-    subscribe: bool,
+    #[arg(short = 's', long)]
+    pub(crate) subscribe: bool,
     #[command(flatten)]
     selection: crate::lf::Selection,
 }

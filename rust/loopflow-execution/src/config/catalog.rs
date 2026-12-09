@@ -281,6 +281,7 @@ definitions! {
     ForwardConfig, FORWARD_DEFINITIONS, "forward.", {};
     env: Vec<String> = "[]", Personal, AppendReset, HostLocal, NextLaunch, Machines, "Environment variables a remote launch carries from this Machine's environment or Doppler; lf does not interpret them";
     files: Vec<String> = "[]", Personal, AppendReset, HostLocal, NextLaunch, Machines, "Home-relative files a remote launch copies to the same path when the destination has none";
+    agent: Vec<String> = "[]", Personal, AppendReset, HostLocal, NextLaunch, Machines, "Saved Machines (label or ID) that `lf --machine` reaches with this Machine's SSH agent forwarded";
 }
 
 definitions! {
@@ -334,7 +335,7 @@ definitions! {
     agents: Vec<String> = "[]", Launch, Replace, Portable, NextLaunch, Agents, "Ordered harness[:model] entries Loopflow may pick; headless work refused by a usage limit moves to the next";
     context: ContextConfig = "{}", Launch, Merge, Portable, NextLaunch, Agents, "Files and other inputs supplied to the agent";
     yolo: bool = "true", Launch, Replace, Portable, NextLaunch, Agents, "Agents act without asking permission; false keeps the vendor's own prompts in conversations you attend. Unattended runs never ask. Pi keeps its own tool policy";
-    chrome: Option<bool> = "null", Launch, Replace, HostLocal, NextLaunch, Agents, "Claude Chrome integration; unset leaves Claude's own setting; Codex, OpenCode, Pi and Antigravity have no equivalent", unset "Claude's own setting";
+    chrome: Option<bool> = "true", Launch, Replace, HostLocal, NextLaunch, Agents, "Claude Chrome integration; on by default, false turns it off; Codex, OpenCode, Pi and Antigravity have no equivalent";
     codex: CodexConfig = "{}", Launch, Merge, Portable, NextLaunch, Agents, "Codex launch preferences; omitted values inherit provider configuration";
     claude: ClaudeConfig = "{}", Launch, Merge, Portable, NextLaunch, Agents, "Claude launch preferences; omitted values inherit provider configuration";
     isolate: bool = "false", Launch, Replace, Portable, Inactive, Agents, "Ignored: every launch runs in the provider's shared home; kept readable for the released lf until Task e1f359";

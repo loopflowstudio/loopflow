@@ -112,16 +112,12 @@ fn execute(cli: &Cli, args: &[String], directory: &Path, io: &mut CommandIo<'_>)
 }
 
 fn local(cli: &Cli, directory: &Path, io: &mut CommandIo<'_>) -> Result<()> {
+    let json = cli.json;
     match cli.command.as_ref().context("missing mutation")? {
         Commands::Task {
             cmd:
                 TaskCommand::Auto {
-                    cmd:
-                        crate::lf::AutoCommand::Off {
-                            issue,
-                            reason,
-                            json,
-                        },
+                    cmd: crate::lf::AutoCommand::Off { issue, reason },
                 },
         } => {
             let issue = issue
@@ -138,7 +134,7 @@ fn local(cli: &Cli, directory: &Path, io: &mut CommandIo<'_>) -> Result<()> {
             else {
                 unreachable!("task.auto.off answers with what it turned off")
             };
-            if *json {
+            if json {
                 writeln!(io.output, "{}", serde_json::to_string(&off)?)?;
             } else {
                 writeln!(io.output, "{}", off.render())?;
@@ -147,17 +143,17 @@ fn local(cli: &Cli, directory: &Path, io: &mut CommandIo<'_>) -> Result<()> {
         }
         Commands::Task { cmd } => {
             let repo = selected_task_repository(cli, directory, cmd.selector())?;
-            task(&repo, cmd, io)
+            task(&repo, cmd, io, json)
         }
         Commands::Session { cmd } => super::session::mutate(cli, directory, cmd, io),
         Commands::Desktop {
-            cmd: crate::lf::DesktopCommand::Portfolio { cmd, json },
-        } => super::desktop::write_portfolio(cmd.as_ref(), *json, directory, io),
+            cmd: crate::lf::DesktopCommand::Portfolio { cmd },
+        } => super::desktop::write_portfolio(cmd.as_ref(), json, directory, io),
         Commands::Flow {
-            cmd: crate::lf::FlowCommand::Customize { name, json },
+            cmd: crate::lf::FlowCommand::Customize { name },
         } => {
             let customized = super::graph::customize(name, directory)?;
-            if *json {
+            if json {
                 writeln!(io.output, "{}", serde_json::to_string(&customized)?)?;
             } else {
                 writeln!(io.output, "{}", customized.path.display())?;
@@ -175,10 +171,10 @@ fn local(cli: &Cli, directory: &Path, io: &mut CommandIo<'_>) -> Result<()> {
     }
 }
 
-fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>) -> Result<()> {
+fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>, json: bool) -> Result<()> {
     match command {
-        TaskCommand::Create(_) => super::task_create::create(repo, command, io, false, None),
-        TaskCommand::Claim { issue, json } | TaskCommand::Unassign { issue, json } => {
+        TaskCommand::Create(_) => super::task_create::create(repo, command, io, false, None, json),
+        TaskCommand::Claim { issue } | TaskCommand::Unassign { issue } => {
             use super::write::{Write, WriteResult};
             use loopflow_execution::ops::task_ownership::render;
             let (directory, issue) = (repo.to_path_buf(), issue.clone());
@@ -192,20 +188,16 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>) -> Result<()
             else {
                 unreachable!("an ownership write answers with ownership")
             };
-            if *json {
+            if json {
                 writeln!(io.output, "{}", serde_json::to_string(&ownership)?)?;
             } else {
                 writeln!(io.output, "{}", render(&ownership))?;
             }
             Ok(())
         }
-        TaskCommand::Reopen {
-            issue,
-            reason,
-            json,
-        } => {
+        TaskCommand::Reopen { issue, reason } => {
             let task = loopflow_execution::ops::task::task_reopen(issue, reason.as_deref())?;
-            if *json {
+            if json {
                 writeln!(io.output, "{}", serde_json::to_string_pretty(&task)?)?;
             } else {
                 writeln!(
@@ -220,7 +212,6 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>) -> Result<()
             issue,
             children,
             reason,
-            json,
         } => {
             let completion = loopflow_execution::ops::task::task_complete(
                 repo,
@@ -228,7 +219,7 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>) -> Result<()
                 reason.as_deref(),
                 *children,
             )?;
-            if *json {
+            if json {
                 let completed = super::waves::task_completed(completion)?;
                 writeln!(io.output, "{}", serde_json::to_string_pretty(&completed)?)?;
             } else {
@@ -251,7 +242,6 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>) -> Result<()
             issue,
             path,
             revision,
-            json,
         } => {
             // Saved on the Machine that runs the Task.
             let saved = match (super::write::Write::TaskSave {
@@ -266,17 +256,17 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>) -> Result<()
                 super::write::WriteResult::TaskSave(saved) => *saved,
                 _ => unreachable!("task.save answers a save"),
             };
-            if *json {
+            if json {
                 writeln!(io.output, "{}", serde_json::to_string_pretty(&saved)?)?;
             } else {
                 writeln!(io.output, "{}", saved.message)?;
             }
             Ok(())
         }
-        TaskCommand::Abandon { issue, force, json } => {
+        TaskCommand::Abandon { issue, force } => {
             let identifier =
                 loopflow_execution::ops::task::task_abandon(repo, issue.as_deref(), *force)?;
-            if *json {
+            if json {
                 writeln!(io.output, "{}", serde_json::to_string(&identifier)?)?;
             } else {
                 writeln!(
@@ -290,38 +280,29 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>) -> Result<()
             issue,
             target,
             project,
-            json,
         } => {
             let work =
                 super::work::change_project_link(repo, issue, target, project.as_deref(), false)?;
-            super::work::print(&work, *json, io)
+            super::work::print(&work, json, io)
         }
-        TaskCommand::Unlink {
-            issue,
-            target,
-            json,
-        } => {
+        TaskCommand::Unlink { issue, target } => {
             let work = super::work::change_project_link(repo, issue, target, None, true)?;
-            super::work::print(&work, *json, io)
+            super::work::print(&work, json, io)
         }
-        TaskCommand::Retire {
-            issue,
-            reason,
-            json,
-        } => super::work::retire(
+        TaskCommand::Retire { issue, reason } => super::work::retire(
             repo,
             issue.as_deref().context("no Work selected")?,
             reason.as_deref(),
-            *json,
+            json,
             io,
         ),
         TaskCommand::Pin { issue } | TaskCommand::Unpin { issue } => {
             super::work::set_open(repo, issue, matches!(command, TaskCommand::Pin { .. })).map(drop)
         }
-        TaskCommand::Open { issue, json } | TaskCommand::Close { issue, json } => {
+        TaskCommand::Open { issue } | TaskCommand::Close { issue } => {
             let watching = matches!(command, TaskCommand::Open { .. });
             let execution = super::work::set_open(repo, issue, watching)?;
-            if *json {
+            if json {
                 writeln!(io.output, "{}", serde_json::to_string(&execution)?)?;
             } else if execution.watching {
                 writeln!(io.output, "Watching {issue}.")?;
@@ -339,7 +320,6 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>) -> Result<()
             rank,
             assignee,
             parent,
-            json,
         } => {
             use loopflow_model::plan::PlanField;
             let selected = super::work::lookup(repo, issue)?;
@@ -382,21 +362,16 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>) -> Result<()
                 fields.push(PlanField::Assignee(Some(assignee.clone())));
             }
             let work = super::work::update(repo, &id, fields, parent.as_deref(), *rank)?;
-            super::work::print(&work, *json, io)
+            super::work::print(&work, json, io)
         }
-        TaskCommand::Move {
-            issue,
-            machine,
-            json,
-            ..
-        } => {
+        TaskCommand::Move { issue, machine, .. } => {
             let ownership = loopflow_execution::ops::work_move::move_task(
                 issue,
                 machine,
                 None,
                 super::write::run_task,
             )?;
-            if *json {
+            if json {
                 writeln!(io.output, "{}", serde_json::to_string(&ownership)?)?;
             }
             Ok(())
@@ -426,7 +401,7 @@ pub fn selected_task_repository(
     selector: Option<&str>,
 ) -> anyhow::Result<std::path::PathBuf> {
     let repo = loopflow_execution::ops::task::task_repository(directory, selector)?;
-    if cli.repo.is_some() || cli.repository.is_some() {
+    if cli.selects_repository() {
         anyhow::ensure!(
             loopflow_execution::repository::discover(directory)?
                 == loopflow_execution::repository::discover(&repo)?,

@@ -415,11 +415,6 @@ public struct RoadmapTask: Decodable, Sendable, Identifiable, Hashable {
     }
 
     public var isCompleted: Bool { lifecycle.isTerminal }
-
-    /// Working Tasks open their conversation without being asked, owned or not:
-    /// opening claims nothing. Unstarted and finished Tasks open one only when a
-    /// person asks, or when Desktop already shows its Session.
-    public var opensConversationAutomatically: Bool { lifecycle.isWorking }
 }
 
 public enum WorkNextMoveOwner: String, Decodable, Sendable, Hashable {

@@ -358,6 +358,7 @@ enum Command {
         idle_before: Option<i64>,
         reply: mpsc::Sender<Option<Entry>>,
     },
+    RetireIdle(TerminalId, u32, mpsc::Sender<bool>),
     Viewers(
         TerminalId,
         mpsc::Sender<Option<loopflow_model::contract::Viewers>>,
@@ -556,6 +557,7 @@ impl std::fmt::Debug for Command {
             Self::ResetDraft(terminal, _, _) => write!(f, "ResetDraft({terminal})"),
             Self::CycleTarget(terminal, _, _) => write!(f, "CycleTarget({terminal})"),
             Self::ClaimIdle { .. } => f.write_str("ClaimIdle"),
+            Self::RetireIdle(terminal, _, _) => write!(f, "RetireIdle({terminal})"),
             Self::Viewers(terminal, _) => write!(f, "Viewers({terminal})"),
             Self::ObserveSession(session, _, _) => write!(f, "ObserveSession({session})"),
             Self::Settled { terminal, .. } => write!(f, "Settled({terminal})"),
@@ -701,6 +703,16 @@ impl Registry {
         Ok(self
             .cycle_target(terminal, Some(pid))?
             .map_or(CycleReadiness::Unavailable, |target| target.input))
+    }
+
+    /// Recheck the viewer, draft and child on the relay before retiring.
+    /// The caller holds the Session launch lock while asking.
+    pub fn retire_if_idle(&self, terminal: &TerminalId, pid: u32) -> Result<bool> {
+        let (reply, retired) = mpsc::channel();
+        self.send(Command::RetireIdle(terminal.clone(), pid, reply))?;
+        retired
+            .recv()
+            .context("held terminal stopped before checking idle retirement")
     }
 
     fn cycle_target(&self, terminal: &TerminalId, pid: Option<u32>) -> Result<Option<CycleTarget>> {
@@ -1558,6 +1570,7 @@ fn run(
         drain(&wake);
         let mut cycle_checks = Vec::new();
         let mut idle_checks = Vec::new();
+        let mut retire_checks = Vec::new();
         for command in commands.try_iter() {
             match command {
                 Command::Add(terminal, entry) => {
@@ -1623,6 +1636,9 @@ fn run(
                     idle_before,
                     reply,
                 } => idle_checks.push((terminal, pid, idle_before, reply)),
+                Command::RetireIdle(terminal, pid, reply) => {
+                    retire_checks.push((terminal, pid, reply));
+                }
                 Command::Viewers(terminal, reply) => {
                     let _ =
                         reply.send(terminals.get(&terminal).map(|entry| entry.hosted.viewers()));
@@ -1705,7 +1721,9 @@ fn run(
                     // kept by a pending holder has ended or was never started.
                     let entry = terminals.get_mut(&terminal);
                     let answer = match &entry {
-                        Some(entry) if entry.hosted.replaying() => Answered::Waiting,
+                        Some(entry) if entry.hosted.replaying() || entry.hosted.retiring() => {
+                            Answered::Waiting
+                        }
                         Some(_) => Answered::Hosted,
                         None if settling.contains(&terminal)
                             || unsettled.iter().any(|exit| exit.terminal == terminal)
@@ -1779,6 +1797,12 @@ fn run(
                     input: entry.hosted.cycle_readiness(),
                 });
             let _ = reply.send(target);
+        }
+        for (terminal, pid, reply) in retire_checks {
+            let retired = terminals.get_mut(&terminal).is_some_and(|entry| {
+                entry.child.pid() == pid && entry.hosted.retire_if_idle(&mut entry.child)
+            });
+            let _ = reply.send(retired);
         }
         for (terminal, code) in ended {
             let session = live

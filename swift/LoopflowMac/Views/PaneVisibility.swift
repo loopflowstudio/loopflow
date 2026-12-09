@@ -171,6 +171,8 @@ struct RatioSplit<First: View, Second: View>: View {
     let axis: SplitAxis
     let ratio: Double
     let update: (Double) -> Void
+    /// A Desk seam draws two register ticks instead of a rule.
+    var showsHairline = true
     @ViewBuilder let first: First
     @ViewBuilder let second: Second
     @Environment(\.palette) private var palette
@@ -188,7 +190,11 @@ struct RatioSplit<First: View, Second: View>: View {
             stack {
                 first.frame(width: vertical ? firstExtent : nil, height: vertical ? nil : firstExtent).clipped()
                 SplitDivider(axis: axis, ratio: shown, sizing: sizing, update: update)
-                    .background(palette.border.frame(width: vertical ? 1 : nil, height: vertical ? nil : 1))
+                    .background {
+                        if showsHairline {
+                            palette.border.frame(width: vertical ? 1 : nil, height: vertical ? nil : 1)
+                        }
+                    }
                     .accessibilityIdentifier("wave-divider-\(vertical ? "band" : "strip")")
                 second.frame(width: vertical ? secondExtent : nil, height: vertical ? nil : secondExtent).clipped()
             }

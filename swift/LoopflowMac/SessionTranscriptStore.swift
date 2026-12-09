@@ -9,6 +9,7 @@ struct SessionTranscriptKey: Hashable {
     let task: String?
 
     var route: String {
+        if let task, let machineId { return "peer-\(Self.routeComponent(machineId))@\(Self.routeComponent(task))" }
         if let task { return "task-" + Self.routeComponent(task) }
         if let machineId { return "machine-" + Self.routeComponent(machineId) }
         return "local"
@@ -18,7 +19,9 @@ struct SessionTranscriptKey: Hashable {
         let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")
         return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
     }
+}
 
+extension SessionTranscriptKey {
     @MainActor
     init?(pane: PaneState, workspace: SessionsWorkspace) {
         guard let sessionId = pane.sessionId else { return nil }
@@ -66,13 +69,17 @@ final class SessionTranscriptRegistry {
 
     @discardableResult
     func open(_ key: SessionTranscriptKey, in sessions: SessionsStore) async -> SessionTranscriptStore {
+        await open(key, directory: sessions.repoPath, query: sessions.query)
+    }
+
+    @discardableResult
+    func open(_ key: SessionTranscriptKey, directory: String, query: RegistryQuery) async -> SessionTranscriptStore {
         if let existing = store(for: key) { return existing }
-        let cache = ChatTranscriptTailCache(directory: directory.appending(path: "session-chat-tails").appending(component: key.route))
+        let cache = ChatTranscriptTailCache(directory: self.directory.appending(path: "session-chat-tails").appending(component: key.route))
         let saved = await Task.detached { cache.load(key.sessionId) }.value
         // Another window may have opened this Session during the disk read.
         if let existing = store(for: key) { return existing }
-        let store = SessionTranscriptStore(sessionID: key.sessionId, task: key.task,
-                                           directory: sessions.repoPath, query: sessions.query,
+        let store = SessionTranscriptStore(key: key, directory: directory, query: query,
                                            state: state(for: key), cache: cache, saved: saved)
         stores[key] = store
         return store
@@ -141,8 +148,7 @@ final class SessionTranscriptStore {
     let model: SessionChatModel
     private(set) var pagingFailure: String?
 
-    private let sessionID: String
-    private let task: String?
+    private let key: SessionTranscriptKey
     private let directory: String
     private let query: RegistryQuery
     @ObservationIgnored private let continuity: SessionContinuityController
@@ -175,20 +181,19 @@ final class SessionTranscriptStore {
     @ObservationIgnored private var paging = false
     @ObservationIgnored private var delivery: SteerDeliverySubscriptions?
 
-    init(sessionID: String, task: String?, directory: String, query: RegistryQuery,
+    init(key: SessionTranscriptKey, directory: String, query: RegistryQuery,
          state: SessionChatStateStore? = nil, cache: ChatTranscriptTailCache? = nil,
          saved: ChatTranscriptTailCache.Tail? = nil) {
         let model = SessionChatModel()
         self.model = model
-        self.sessionID = sessionID
-        self.task = task
+        self.key = key
         self.directory = directory
         self.query = query
         self.state = state
         self.cache = cache
-        self.continuity = SessionContinuityController(model: model, query: query, session: sessionID,
-                                                      task: task, device: "Mac")
-        self.liveTail = SessionLiveTailController(model: model, query: query, session: sessionID, task: task)
+        self.continuity = SessionContinuityController(model: model, query: query, session: key.sessionId,
+                                                      task: key.task, device: "Mac", machine: key.machineId)
+        self.liveTail = SessionLiveTailController(model: model, query: query, session: key.sessionId, task: key.task, machine: key.machineId)
         if let saved {
             window.replaceTail(saved.page)
             model.apply(.unavailable(lastGood: window.transcript, reason: "Waiting for a fresh transcript"),
@@ -213,13 +218,14 @@ final class SessionTranscriptStore {
 
     func activate(_ host: UUID, as presentation: Presentation = .chat, remote: Bool = false) {
         let wasMounted = mounted
+        if self.remote, !remote { model.stopWaitingForMachine() }
         self.remote = remote
         hosts[host] = presentation
         if !wasMounted {
             if remote { model.beginWaking() }
             continuity.start()
             follow()
-            delivery = SteerDeliverySubscriptions(model: model, query: query)
+            delivery = SteerDeliverySubscriptions(model: model, query: query, machine: key.machineId)
         }
         if drawable, let pendingTail {
             self.pendingTail = nil
@@ -291,13 +297,13 @@ final class SessionTranscriptStore {
     }
 
     private func follow() {
-        readingTask = Task { [weak self, query, sessionID, task, generation] in
+        readingTask = Task { [weak self, query, key, generation] in
             guard !Task.isCancelled else { return }
             // RegistryQuery only throws here when live reads aren't implemented
             // by this transport. A failed live link never chooses a new route.
-            guard let stream = try? query.subscribeSessionTranscript(id: sessionID, task: task) else {
+            guard let stream = try? query.subscribeSessionTranscript(id: key.sessionId, task: key.task, machine: key.machineId) else {
                 do {
-                    let page = try await query.sessionTranscript(id: sessionID, task: task)
+                    let page = try await query.sessionTranscript(id: key.sessionId, task: key.task, machine: key.machineId)
                     if !Task.isCancelled { self?.acceptTail(page, anchor: page.liveTailAnchor, readAt: nil) }
                 } catch {
                     if !Task.isCancelled { self?.failed(error.localizedDescription) }
@@ -338,7 +344,7 @@ final class SessionTranscriptStore {
     }
 
     private func acceptTail(_ page: SessionTranscriptPage, anchor: String?, readAt: Revisions?) {
-        guard page.sessionId == sessionID else {
+        guard page.sessionId == key.sessionId else {
             failed("The Machine did not return this Session's transcript")
             return
         }
@@ -385,7 +391,7 @@ final class SessionTranscriptStore {
 
     func loadEarlier() async {
         await loadPage(cursor: { window.older }, read: { cursor in
-            try await query.sessionTranscript(id: sessionID, task: task, before: cursor)
+            try await query.sessionTranscript(id: key.sessionId, task: key.task, before: cursor, machine: key.machineId)
         }) { page, cursor in
             if case .unreadable(let reason, _) = page.conversation?.content {
                 pagingFailure = reason
@@ -396,9 +402,9 @@ final class SessionTranscriptStore {
         }
     }
 
-    func loadMore(_ key: ChatItemKey) async {
-        await loadPage(cursor: { window.nextChunk(for: key) }, read: { request in
-            try await query.sessionTranscriptChunk(id: sessionID, task: task, more: request.token)
+    func loadMore(_ item: ChatItemKey) async {
+        await loadPage(cursor: { window.nextChunk(for: item) }, read: { request in
+            try await query.sessionTranscriptChunk(id: key.sessionId, task: key.task, more: request.token, machine: key.machineId)
         }) { chunk, request in
             guard window.append(chunk, for: request) == .applied, let transcript = window.transcript else { return }
             model.applyExpandedContent(.available(transcript, readAt: model.reading.readAt))
@@ -432,7 +438,7 @@ final class SessionTranscriptStore {
         window.discardHistory()
         let revision = tailRevision
         do {
-            let page = try await query.sessionTranscript(id: sessionID, task: task)
+            let page = try await query.sessionTranscript(id: key.sessionId, task: key.task, machine: key.machineId)
             guard self.generation == generation, tailRevision == revision, !Task.isCancelled else { return }
             acceptTail(page, anchor: page.liveTailAnchor, readAt: nil)
         } catch {
@@ -441,11 +447,11 @@ final class SessionTranscriptStore {
         }
     }
 
-    func steer(body: String, requestID: String, delivery: SteerDeliveryMode) async throws -> ChatSteerReceipt {
+    func steer(body: String, requestID: String, delivery: SteerDeliveryMode, directoryOverride: String? = nil) async throws -> ChatSteerReceipt {
         do {
-            return try await query.steerSession(directory: directory, session: sessionID, task: task,
-                                                message: body, delivery: delivery, requestID: requestID)
-                .chatReceipt(task: task)
+            return try await query.steerSession(directory: directoryOverride ?? directory, session: key.sessionId, task: key.task,
+                                                message: body, delivery: delivery, requestID: requestID, machine: key.machineId)
+                .chatReceipt(task: key.task)
         } catch let error as ServerError where error.code != nil && !error.mayHaveHappened {
             throw SessionChatModel.SteerRejected(error.message)
         }

@@ -364,6 +364,20 @@ pub(super) fn backfill_transcript_origins(
 }
 
 impl SqliteStore {
+    /// Latest turn of the thread this input resumes, by provider time.
+    /// Transcript backfill can insert an older turn after its successors.
+    pub fn latest_input_thread_turn(&self, input: &str) -> StoreResult<Option<Turn>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut query = conn.prepare_cached(&format!(
+            "SELECT {} FROM session_inputs i CROSS JOIN history.turns t
+                 ON t.session_id=i.session_id AND t.provider_thread=i.provider_thread
+             WHERE i.receipt_key=?1
+             ORDER BY COALESCE(t.started_at,t.ended_at,t.usage_at) DESC,t.id DESC LIMIT 1",
+            turn_columns("t")
+        ))?;
+        query.query_row([input], read_turn).optional()?.transpose()
+    }
+
     /// Record a transcript turn atomically, keeping any captured origin and
     /// first completion.
     pub fn record_transcript_turn(
@@ -391,20 +405,6 @@ impl SqliteStore {
             }
             stamp_transcript_origins(tx, id, id)
         });
-    }
-
-    /// Latest turn of the thread this input resumes, by provider time.
-    /// Transcript backfill can insert an older turn after its successors.
-    pub fn latest_input_thread_turn(&self, input: &str) -> StoreResult<Option<Turn>> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        let mut query = conn.prepare_cached(&format!(
-            "SELECT {} FROM session_inputs i CROSS JOIN history.turns t
-                 ON t.session_id=i.session_id AND t.provider_thread=i.provider_thread
-             WHERE i.receipt_key=?1
-             ORDER BY COALESCE(t.started_at,t.ended_at,t.usage_at) DESC,t.id DESC LIMIT 1",
-            turn_columns("t")
-        ))?;
-        query.query_row([input], read_turn).optional()?.transpose()
     }
 
     /// Record that `turn` of `thread` started at `at`.
@@ -1189,27 +1189,37 @@ mod tests {
     fn transcript_reread_fills_a_missing_peak_without_changing_other_usage() {
         let (_home, store) = store();
         let thread = "thread".into();
+        let completion = json!({"status":"completed"});
         let write = |usage| {
-            store.record_turn_usage(
+            let reading = json!({"provider":"agy","final":true,"usage":usage});
+            store.record_transcript_turn(
                 "conversation",
                 &thread,
-                "turn",
-                12,
-                &json!({"provider":"agy","final":true,"usage":usage}),
+                TranscriptTurn {
+                    id: "turn",
+                    started_at: Some(10),
+                    observed_at: 12,
+                    usage: Some(&reading),
+                    completion: Some(&completion),
+                    final_message: None,
+                },
             )
         };
-        assert!(write(json!({"total_input_tokens":15,"output_tokens":5})));
-        assert!(write(
-            json!({"total_input_tokens":15,"output_tokens":5,"peak_input_tokens":8})
-        ));
-        assert!(!write(json!({"total_input_tokens":15,"output_tokens":5})));
+        let without_peak = json!({"total_input_tokens":15,"output_tokens":5});
+        let with_peak =
+            |peak| json!({"total_input_tokens":15,"output_tokens":5,"peak_input_tokens":peak});
+        write(without_peak.clone());
+        assert_eq!(
+            store.session_turns("conversation").unwrap()[0].peak_context(),
+            None
+        );
+        write(with_peak(8));
+        let cursor = store.export_cursor().unwrap().history;
+        write(without_peak);
+        write(with_peak(8));
+        assert_eq!(store.export_cursor().unwrap().history, cursor);
         assert_eq!(store.history.gap(), None);
-        assert!(!write(
-            json!({"total_input_tokens":15,"output_tokens":5,"peak_input_tokens":8})
-        ));
-        assert!(!write(
-            json!({"total_input_tokens":15,"output_tokens":5,"peak_input_tokens":9})
-        ));
+        write(with_peak(9));
         assert!(store.history.gap().is_some());
         let turns = store.session_turns("conversation").unwrap();
         assert_eq!(turns[0].peak_context(), Some(8));

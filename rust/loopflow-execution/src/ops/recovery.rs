@@ -106,7 +106,7 @@ pub fn launch_failure(
 /// outlook from its summary; both ask [`server_start`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DownConversation {
-    /// It is the primary conversation of an open Task checked out here.
+    /// It is eligible for this Machine's automatic recovery.
     pub here: bool,
     /// Its last agent's exit; `None` when nobody saw one.
     pub exit_code: Option<i32>,
@@ -133,7 +133,7 @@ pub enum Left {
     Quit,
     /// It was started [`CONVERSATION_STARTS`] times without finishing a turn.
     OutOfStarts,
-    /// It is not the primary conversation of an open Task checked out here.
+    /// Automatic recovery does not apply here.
     Elsewhere,
     /// Another Machine claims its Task.
     NotClaimedHere,

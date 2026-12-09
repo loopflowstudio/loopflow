@@ -876,8 +876,14 @@ impl Holder<'_> {
         };
         terminal.drain(RING / 16384 + 1);
         let exit = Exit {
-            code: status.code(),
-            signal: status.signal(),
+            // Retire is an intentional end, even when the server that asked
+            // for it is gone by the time another one takes up this receipt.
+            code: if terminal.retiring {
+                Some(0)
+            } else {
+                status.code()
+            },
+            signal: status.signal().filter(|_| !terminal.retiring),
             at: time::OffsetDateTime::now_utc().unix_timestamp(),
             written: terminal.written,
         };

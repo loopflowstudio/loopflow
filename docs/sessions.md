@@ -60,9 +60,13 @@ lf session new                     # fresh provider thread for this scope, seede
 Managed interactive conversations (Task, Wave, and repository) keep their Work
 open, but the Machine server shuts down an unviewed provider process after
 30 minutes idle ([Idle shutdown and resident cap](#idle-shutdown-and-resident-cap)).
-Once a Task completes, its unviewed conversation closes about 15 minutes after
-live work settles (returning later continues from saved history without
-reopening the Task). Abandoning a Task stops unviewed conversations immediately.
+Closing a Task (`lf work close`) or turning on `auto` (`lf work auto on`) also
+shuts down an idle, unviewed Task conversation cleanly once any active turn,
+tool call, or unsent draft clears—leaving it dormant until you message it in
+Chat, switch to **TUI**, or run `lf resume`. Once a Task completes, its unviewed
+conversation closes about 15 minutes after live work settles (returning later
+continues from saved history without reopening the Task). Abandoning a Task
+stops unviewed conversations immediately.
 
 Use `lf resume --work platform/sync` for named Work. A Work with a
 checkout opens its checkout conversation. Named Work without one opens
@@ -162,8 +166,8 @@ newest 2 MiB of output per conversation.
 | Event | Running agents | Open views |
 |---|---|---|
 | `lf install` or server crash | Keep running | Pause, then catch up from buffered output |
-| Agent process killed | That agent ends; a Task's work session restarts automatically | Report exit, then reconnect |
-| Holder killed or reboot | End; Task work sessions and runs restart automatically | Close / reconnect |
+| Agent process killed | That agent ends; watched manual Task conversations restart automatically | Report exit, then reconnect |
+| Holder killed or reboot | End; watched manual Task conversations and recoverable Runs restart automatically | Close / reconnect |
 
 To move a long-running conversation onto a newer `lf` build, quit its agent and
 run `lf resume`.
@@ -215,17 +219,20 @@ lf session card <session>
 
 - **Task work sessions** that die without you quitting them (killed, crashed,
   logout, reboot) are restarted automatically by the server from their saved
-  thread on the same provider and login. Cut-off turns are never replayed;
-  pending steers arrive at the first boundary.
+  thread on the same provider and login, only while watched (`lf work open`)
+  and with `auto` off. Otherwise, reopen the conversation explicitly. Cut-off
+  turns are never replayed. Pending steers arrive at the first boundary.
 - **Task runs** (`lf run`, `lf work auto on`, and their workers) are carried
   again from the step they reached. Checkpoints stay parked, and recovery never
   turns auto on.
-- **Work sessions you quit** (`/exit`, `Ctrl+D`, `Ctrl+C` at the prompt) stay
-  quit until you attach them or steer the Session or its Task.
+- **Work sessions you quit** (`/exit`, `Ctrl+D`, `Ctrl+C` at the prompt) or
+  that shut down cleanly on `lf work close` / `lf work auto on` stay dormant
+  until you message them in Chat, attach them, steer the Session by ID, or steer
+  a watched manual Task with no live Run.
 - **Idle-stopped work sessions** stay [dormant until needed](#idle-shutdown-and-resident-cap).
 - **Paused Tasks** (`lf run pause`) keep an open primary conversation running.
-  Conversation recovery and steers work as usual. Runs and worker retries wait
-  for [`lf run`](work.md#pause-a-task).
+  Watching and auto mode still govern recovery and Work steers. Runs and
+  worker retries wait for [`lf run`](work.md#pause-a-task).
 - **Backoff.** After a reboot, the server brings Tasks back one at a time, most
   recently active first. Repeated deaths back off from 1 minute up to 30
   minutes and stop after 5 attempts without a finished turn or step, printing
@@ -446,6 +453,9 @@ pending until delivery is recorded.
   Session has claimed or received it, retraction is refused.
 - **Idle work sessions** on Claude, Codex, OpenCode, Pi, and Antigravity wake
   for steers and conductor notices, whether or not a pane or viewer is open.
+  A Task steer (`lf steer <task>`) wakes an idle Task conversation only while
+  its Task is watched and manual. Otherwise it waits for the next turn or Run
+  step. A direct `lf steer <session>` still wakes it.
   Task progress (Graph runs that settle, position changes, and Task comments
   that are not direction) waits for the conversation's next prompt or tool
   call and never wakes a dormant Session. Pending updates can also arrive in a
@@ -462,9 +472,9 @@ pending until delivery is recorded.
   tool call or on the next turn. Quit Antigravity, then run `lf resume` to
   enable idle wake. Attaching another viewer keeps the existing terminal.
 - **Idle chats** wake in the terminal they are open in when steered directly
-  (`lf steer <session>`, or `lf steer <ID>` when the chat is a Task's primary
-  conversation), on every harness, while `lf server` is running. Task updates,
-  Wave steers, and repository steers wait for your next turn. Waking an
+  (`lf steer <session>`, or `lf steer <task>` for the primary conversation
+  of a watched manual Task), on every harness, while `lf server` is running.
+  Task updates, Wave steers, and repository steers wait for your next turn. Waking an
   Antigravity chat restarts `agy` in the same terminal and discards any
   unsent draft. Reopen a chat started before the upgrade to enable idle wake.
 - **Reopened work sessions** (`lf resume --work <ID>`) run steers saved while
@@ -489,19 +499,22 @@ pending until delivery is recorded.
   under your own `statusLine` when you have one. Codex, OpenCode and Antigravity
   show steps in Desktop and `lf run status <run-id>` only. The run settling
   does not wake an idle conversation; it shows at the next prompt.
-- **A Task's first open.** `lf work run` prepares the conversation. Open it
-  with `lf resume LOO-12` or by selecting the Task in Desktop; Desktop's load
-  warming skips a conversation that has never run and warms the ones that have. A conversation that has never run
-  reads `not started; \`lf resume --task LOO-12\` opens it`. Its first prompt
-  carries current Task context and takes directions and reviews ahead of updates.
-  Checkpoint reviews wait for the first open. While the Task's Run is live,
-  `lf steer LOO-12` reaches the worker and waits for the conversation's first
-  open. Steering the Session by ID opens it, as does steering the Task with
-  no live Run.
+- **A Task's first open.** `lf run` prepares the conversation without starting
+  its provider. Selecting a never-started or dormant Task opens **Chat** with
+  its saved transcript or an empty composer. A board prepares a missing Session
+  only when you visit the Task. To start the provider, send a Chat message,
+  switch to **TUI**, or run `lf resume LOO-12`, `lf session attach --work LOO-12`,
+  or `lf open --work LOO-12`.
+  A conversation that has never run reads
+  `not started; \`lf resume --task LOO-12\` opens it`. Its first prompt carries
+  current Task context and takes directions and reviews ahead of updates.
+  Checkpoint reviews addressed to the Task wait for its first open. An unwatched
+  child's checkpoint can go directly to its watched ancestor's Session.
 - **Stopped interactive Sessions** start in a held terminal when steered by
-  name. A Task steer restarts its previously opened primary conversation,
-  reaches each running Session on the Task, and waits for the next Graph step
-  if no worker has read it.
+  Session ID (including a Desktop Chat message). A Task steer (`lf steer <ID>`)
+  restarts a stopped primary conversation only when the Task is watched
+  (`lf work open`), `auto` is off, and no Run is live; otherwise it reaches each
+  running Session on the Task and waits for the next Run step.
   Wave and repository steers wait for the next boundary. Several steers saved
   while the server is down arrive together when it returns. Attach with
   `lf resume <session>` to see the reply.
@@ -543,16 +556,17 @@ from anywhere continues it there ([Adopt work already in progress](work.md#adopt
 Work binding is permanent (bind-once): once a Session is bound to a Work, it
 cannot be rebound to a different Work.
 
-When you open a Task, an empty pane shows a centered spinner after a short delay
-so fast opens don't flash. Refreshing over saved output keeps the scrollback
-clear and shows progress in the pane strip. You can type in the terminal once
-it is attached and the provider is ready. When a Work pane returns, Desktop
-restores its saved **Chat** or **TUI** mode. A Session with no saved mode and no
-terminal ready to show starts in **Chat**. Click **TUI** or press **⌘⇧G** to
-connect to its terminal. Switching back to **Chat** detaches
-Desktop's terminal viewer while keeping your draft intact so an idle provider
-can shut down on schedule
+Desktop’s primary window opens Sessions in **Chat**. Choose **TUI** or
+press **⌘⇧G** to attach to a live interactive Session. In a repository window,
+a Session restores its saved **Chat** or **TUI** mode when a Work pane returns;
+a Session with no saved mode and no terminal ready to show opens in **Chat**.
+Switching back to **Chat** detaches Desktop's terminal viewer while keeping your
+draft intact so an idle provider can shut down on schedule
 ([Chat and TUI in a Session pane](surfaces.md#chat-and-tui-in-a-session-pane)).
+
+While a repository window connects, an empty pane shows a spinner after a short
+delay. Refreshing a pane with saved output keeps the scrollback visible and
+shows progress in the strip. You can type when the provider is ready.
 
 If the connection drops, the last screen stays visible. The message over the
 terminal tells you how to continue.

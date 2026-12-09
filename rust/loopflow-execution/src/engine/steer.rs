@@ -282,7 +282,17 @@ impl SteerDeliveryContext<'_> {
             return Ok(Delivery::Starting);
         }
 
-        if reader.interactive && reader.idle {
+        if process == ReaderProcess::Running {
+            if !reader.interactive || !reader.idle {
+                return Ok(Delivery::NextToolOrTurn);
+            }
+            if !reader.can_wake {
+                return Ok(if reader.chat {
+                    Delivery::NextChatTurn
+                } else {
+                    Delivery::NextToolOrTurn
+                });
+            }
             if let Some(idle) = steer::idle_conversations(store, Some(reader.session.as_str()))?
                 .into_iter()
                 .next()
@@ -296,28 +306,16 @@ impl SteerDeliveryContext<'_> {
                     _ => delivery,
                 });
             }
+            return Ok(reader
+                .start_failure
+                .as_deref()
+                .map_or(Delivery::NeedsReopen, Delivery::StartFailed));
         }
 
-        Ok(if process == ReaderProcess::Running {
-            if reader.interactive && reader.idle {
-                if reader.chat && !reader.named() {
-                    Delivery::NextChatTurn
-                } else {
-                    reader
-                        .start_failure
-                        .as_deref()
-                        .map_or(Delivery::NeedsReopen, Delivery::StartFailed)
-                }
-            } else {
-                Delivery::NextToolOrTurn
-            }
-        } else if reader.interactive && reader.named() {
+        Ok(if let Some(queued) = reader.queued_start {
             match (self, reader.start_failure.as_deref()) {
-                (Self::Server(Some(_)), _) if reader.queued_start => Delivery::Start,
+                (Self::Server(Some(_)), _) if queued => Delivery::Start,
                 (_, Some(failure)) => Delivery::StartFailed(failure),
-                (_, None) if !reader.opened && !reader.addressed && !reader.queued_start => {
-                    Delivery::NextOpen
-                }
                 (Self::Server(Some(_)), None) => Delivery::Start,
                 (Self::Server(None), None) => Delivery::NextOpen,
                 (Self::Offline, None) => Delivery::ServerOffline,
@@ -529,6 +527,7 @@ mod tests {
                  INSERT INTO tasks(repository_id,id,issue_identifier,created_at)
                  VALUES('repo_00000000000040008000000000000001','task_00000000000040008000000000000001','T-1',1);
                  INSERT INTO workspaces(work_id,path,repo_id) VALUES('task_00000000000040008000000000000001','/task',(SELECT repository_id FROM tasks WHERE id='task_00000000000040008000000000000001'));
+                 INSERT INTO work_local(work_id,open_at) VALUES('task_00000000000040008000000000000001',1);
                  INSERT INTO task_primary_sessions(task_id,session_id) VALUES('task_00000000000040008000000000000001','primary');
                  INSERT INTO runs(task_id,graph,step,updated_at)
                  VALUES('task_00000000000040008000000000000001','{\"name\":\"code\",\"steps\":[]}','start',1);
@@ -738,6 +737,64 @@ mod tests {
     }
 
     #[test]
+    fn a_dormant_closed_or_auto_conversation_reports_the_next_run_not_a_reopen() {
+        use loopflow_model::contract::SteerTarget;
+        use loopflow_model::id::WorkId;
+
+        let (_home, store) = task();
+        let id = "task_00000000000040008000000000000001";
+        let work = WorkRef::Task(TaskId::from_raw(id));
+        let target = SteerTarget::Work {
+            work_id: WorkId::parse(id).unwrap(),
+        };
+        member(&store, "primary", false);
+        let exec = |sql| store.conn.lock().unwrap().execute_batch(sql).unwrap();
+        exec(
+            "UPDATE agent_sessions SET agent_ended_at=2,start_failure='stale failure' WHERE id='primary';
+             UPDATE work_local SET open_at=NULL;",
+        );
+        for auto in [false, true] {
+            if auto {
+                exec(
+                    "UPDATE work_local SET open_at=1;
+                     INSERT INTO task_auto(task_id,state,set_at,set_by)
+                     SELECT work_id,'on',2,'{\"kind\":\"person\"}' FROM work_local;",
+                );
+            }
+            let steer = store
+                .save_steer(
+                    &work,
+                    &Author::Named("Author".into()),
+                    "For the next worker",
+                )
+                .unwrap();
+            let expected =
+                "Task conversation \"T-1 memory store\" will read it the next time it runs";
+            for delivery in [
+                SteerDeliveryContext::Offline,
+                SteerDeliveryContext::Server(None),
+            ] {
+                assert_eq!(
+                    delivery.preview(&store, &target).unwrap().unwrap().sessions[0].sentence,
+                    expected
+                );
+                assert_eq!(
+                    delivery.read(&store, &steer.id).unwrap().sessions[0].sentence,
+                    expected
+                );
+                assert_eq!(
+                    delivery
+                        .page(&store, &"primary".into(), 0, 8)
+                        .unwrap()
+                        .waiting
+                        .as_deref(),
+                    Some("will read it the next time it runs")
+                );
+            }
+        }
+    }
+
+    #[test]
     fn a_task_steer_receipt_names_the_running_step_first_then_the_task_conversation() {
         let (_home, store) = task();
         member(&store, "worker", true);
@@ -802,8 +859,7 @@ mod tests {
         );
         assert_eq!(
             next(
-                "INSERT INTO work_local(work_id,paused_at,paused_by)
-                 VALUES('task_00000000000040008000000000000001',1,'{\"kind\":\"person\",\"name\":\"Author\"}')"
+                "UPDATE work_local SET paused_at=1,paused_by='{\"kind\":\"person\",\"name\":\"Author\"}'"
             ),
             format!("the code Graph's next step reads it when T-1 runs · {reopens}")
         );

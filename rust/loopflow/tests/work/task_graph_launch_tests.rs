@@ -834,10 +834,10 @@ fn task_run_returns_while_its_graph_keeps_running() {
         .and_then(|rest| rest.split_whitespace().next())
         .unwrap_or_else(|| panic!("no Run named: {printed}"));
     assert!(
-        printed.contains(&format!("follow: lf run status {run_id}")),
+        printed.contains(&format!("follow: lf run show {run_id}")),
         "{printed}"
     );
-    let detail = task.run(&["run", "status", run_id, "--json"]);
+    let detail = task.run(&["run", "show", run_id, "--json"]);
     assert!(detail.status.success(), "{detail:?}");
     let detail: serde_json::Value = serde_json::from_slice(&detail.stdout).unwrap();
     assert_eq!(detail["status"]["id"], run_id);

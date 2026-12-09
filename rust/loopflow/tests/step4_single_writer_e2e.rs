@@ -451,7 +451,7 @@ fn run_cli_freezes_a_local_flow_file_and_answers_its_checkpoint_once() {
     assert!(plain.contains(&workspace.path), "{plain}");
     let run_id = admitted.run_id.as_str();
     let status = || -> Run {
-        serde_json::from_value(json_cli(path, &home, &["run", "status", run_id, "--json"])).unwrap()
+        serde_json::from_value(json_cli(path, &home, &["run", "show", run_id, "--json"])).unwrap()
     };
     let check_listing = |run: &Run| {
         assert_eq!(run.status.id, admitted.run_id);
@@ -460,11 +460,14 @@ fn run_cli_freezes_a_local_flow_file_and_answers_its_checkpoint_once() {
             "state": run.status.state,
             "sentence": run.sentence,
         }]);
-        for args in [&["run", "ls", "--json"][..], &["run", "ls", work, "--json"]] {
+        for args in [
+            &["run", "ls", "--json"][..],
+            &["run", "ls", "--work", work, "--json"],
+        ] {
             let page = json_cli(path, &home, args);
             assert_eq!(page, serde_json::json!({"entries": expected, "next": null}));
         }
-        let list = read(path, &home, &["run", "ls", work], None);
+        let list = read(path, &home, &["run", "ls", "--work", work], None);
         assert_eq!(list.trim_end(), format!("{run_id}  {}", run.sentence));
     };
     let waiting = status();
@@ -502,7 +505,8 @@ fn run_cli_freezes_a_local_flow_file_and_answers_its_checkpoint_once() {
     let generation = checkpoint.generation.to_string();
     assert!(
         read(path, &home, &["machine", "ready"], None).contains(&format!(
-            "lf run answer {step} --generation {generation} continue"
+            "lf answer {}@{generation} continue",
+            checkpoint.run_id
         ))
     );
     let answer = || -> CheckpointReplyResult {
@@ -635,7 +639,7 @@ fn a_final_checkpoint_only_completes_work_for_a_named_flow() {
         );
         assert_eq!(reply["kind"], "accepted");
         let run_id = admitted["run_id"].as_str().unwrap();
-        let run = json_cli(path, home, &["run", "status", run_id, "--json"]);
+        let run = json_cli(path, home, &["run", "show", run_id, "--json"]);
         assert_eq!(run["status"]["state"], "ended");
         // A named Flow's completion request is durable even if its tracker
         // has not settled it yet. Ending the draft must not file that request.
@@ -1228,7 +1232,7 @@ exec {lf} server connect
         "{text}"
     );
     assert!(
-        text.contains("lf run answer") && text.contains(&format!("--work {work}")),
+        text.contains("lf answer run_") && text.contains("@1 continue"),
         "{text}"
     );
     let cli = json_cli(

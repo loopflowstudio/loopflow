@@ -58,7 +58,7 @@ impl TaskRun {
                 log: Some(log),
                 ..
             } => Some(format!(
-                "{issue} · {run} running as Run {run_id}{}\n  follow: lf run status {run_id}\n  log:    {}",
+                "{issue} · {run} running as Run {run_id}{}\n  follow: lf run show {run_id}\n  log:    {}",
                 if *merges {
                     format!("\n  merges: this run may merge the PR; `lf work auto off {issue}` stops it")
                 } else {
@@ -414,7 +414,7 @@ mod tests {
         ));
         let text = running.render().unwrap();
         assert!(text.contains("running as Run run_"));
-        assert!(text.contains("follow: lf run status run_"));
+        assert!(text.contains("follow: lf run show run_"));
         assert!(!text.contains("may merge the PR"));
         let TaskRun::Running {
             issue,

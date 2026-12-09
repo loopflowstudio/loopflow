@@ -795,8 +795,8 @@ fn standalone_review(output: &std::process::Output) -> String {
 
 fn continuation_id(text: &str) -> &str {
     text.lines()
-        .find_map(|line| line.strip_prefix("Continue with `lf run continue "))
-        .and_then(|rest| rest.strip_suffix("`."))
+        .find_map(|line| line.strip_prefix("Continue with `lf answer "))
+        .and_then(|rest| rest.strip_suffix(" continue`."))
         .unwrap_or_else(|| panic!("No continuation in {text}"))
 }
 
@@ -822,7 +822,7 @@ fn standalone_graph_continues_its_capture_once_from_another_directory() {
         lf_json(
             elsewhere.path(),
             home.path(),
-            &["run", "status", id, "--json"],
+            &["run", "show", id, "--json"],
         )
     };
     let listed_run = || {
@@ -833,21 +833,32 @@ fn standalone_graph_continues_its_capture_once_from_another_directory() {
     };
     let listed = listed_run();
     let run_id = listed["run_id"].as_str().unwrap();
-    assert_ne!(run_id, first_id);
-    assert_eq!(status(first_id), status(run_id));
+    assert_eq!(
+        first_id.split_once('@').unwrap().0,
+        run_id,
+        "the notice names the Run"
+    );
     assert_eq!(status(run_id)["status"]["state"], "waiting");
     assert_eq!(listed["sentence"], status(run_id)["sentence"]);
+    let first_attempt = {
+        let all = lf_json(
+            repo.path(),
+            home.path(),
+            &["graph", "list", "--runs", "--json"],
+        );
+        all["entries"][0]["id"].as_str().unwrap().to_owned()
+    };
     let show = |id: &str| {
         let output = run_lf(elsewhere.path(), home.path(), &["graph", "show", id], None);
         assert!(output.status.success(), "{output:?}");
         String::from_utf8_lossy(&output.stdout).into_owned()
     };
-    assert!(show(first_id).contains("Breakpoint"));
-    assert_eq!(continuation_id(&show(first_id)), first_id);
+    assert!(show(&first_attempt).contains("Breakpoint"));
+    assert_eq!(continuation_id(&show(&first_attempt)), first_id);
     let detail = lf_json(
         repo.path(),
         home.path(),
-        &["graph", "show", first_id, "--json"],
+        &["graph", "show", &first_attempt, "--json"],
     );
     assert_eq!(detail["entry"]["state"], "breakpoint");
     assert_eq!(detail["entry"]["continued_by"], serde_json::Value::Null);
@@ -874,21 +885,21 @@ fn standalone_graph_continues_its_capture_once_from_another_directory() {
         assert_eq!(filtered["entries"], serde_json::json!(displayed));
         filtered
     };
-    assert_eq!(waiting()["entries"][0]["id"], first_id);
+    assert_eq!(waiting()["entries"][0]["id"], first_attempt.as_str());
 
     // A bad request leaves the review available, and edits to the authored
     // Graph cannot move a run's saved cursor.
     let bad_move = run_lf(
         elsewhere.path(),
         home.path(),
-        &["graph", "continue", first_id, "--decision", "iterate"],
+        &["answer", first_id, "iterate"],
         None,
     );
     assert!(!bad_move.status.success());
     assert!(String::from_utf8_lossy(&bad_move.stderr).contains("no loop decision"));
     write_graph(repo.path(), "conversation", "- cmd: graph show missing\n");
 
-    let args = ["graph", "continue", first_id];
+    let args = ["answer", first_id, "continue"];
     let winner = std::thread::scope(|scope| {
         let a = scope.spawn(|| run_lf(elsewhere.path(), home.path(), &args, None));
         let b = run_lf(elsewhere.path(), home.path(), &args, None);
@@ -905,14 +916,14 @@ fn standalone_graph_continues_its_capture_once_from_another_directory() {
     assert!(!second.contains("op: graph show code"), "{second}");
     let second_id = continuation_id(&second);
     assert_ne!(first_id, second_id);
+    let second_attempt = waiting()["entries"][0]["id"].as_str().unwrap().to_owned();
     let retry = run_lf(elsewhere.path(), home.path(), &args, None);
     assert!(!retry.status.success());
-    assert!(String::from_utf8_lossy(&retry.stderr)
-        .contains(&format!("has already been continued by {second_id}")));
-    let shown = show(first_id);
+    assert!(String::from_utf8_lossy(&retry.stderr).contains("was already answered or has moved on"));
+    let shown = show(&first_attempt);
     assert!(
         shown.contains(&format!(
-            "{first_id}  Completed  conversation · continued by {second_id}"
+            "{first_attempt}  Completed  conversation · continued by {second_attempt}"
         )),
         "{shown}"
     );
@@ -920,26 +931,25 @@ fn standalone_graph_continues_its_capture_once_from_another_directory() {
     let detail = lf_json(
         repo.path(),
         home.path(),
-        &["graph", "show", first_id, "--json"],
+        &["graph", "show", &first_attempt, "--json"],
     );
     assert_eq!(detail["entry"]["state"], "completed");
-    assert_eq!(detail["entry"]["continued_by"], second_id);
+    assert_eq!(detail["entry"]["continued_by"], second_attempt.as_str());
     assert_eq!(detail["current"], 1);
     assert_eq!(detail["completed"], serde_json::json!([0]));
     assert_eq!(waiting()["entries"].as_array().unwrap().len(), 1);
-    assert_eq!(waiting()["entries"][0]["id"], second_id);
+    assert_eq!(waiting()["entries"][0]["id"], second_attempt.as_str());
 
     let end = run_lf(
         elsewhere.path(),
         home.path(),
-        &["-b", "graph", "continue", second_id],
+        &["-b", "answer", second_id, "continue"],
         None,
     );
     let end = standalone_review(&end);
     assert!(end.contains("op: graph show code"), "{end}");
     assert!(!end.contains("Continue with"), "{end}");
     assert!(waiting()["entries"].as_array().unwrap().is_empty());
-    assert_eq!(status(second_id), status(run_id));
     assert_eq!(status(run_id)["status"]["state"], "ended");
     assert_eq!(listed_run()["run_id"], run_id);
 }
@@ -961,10 +971,8 @@ fn standalone_graph_continues_with_the_requested_loop_direction() {
     let second = standalone_review(&run(&[
         "-a",
         "codex",
-        "graph",
-        "continue",
+        "answer",
         continuation_id(&first),
-        "--decision",
         "iterate",
         "--reason",
         "Compare keyboard use",
@@ -979,7 +987,7 @@ fn standalone_graph_continues_with_the_requested_loop_direction() {
         "{}",
         contexts[1]
     );
-    let completed = standalone_review(&run(&["graph", "continue", continuation_id(&second)]));
+    let completed = standalone_review(&run(&["answer", continuation_id(&second), "continue"]));
     assert!(!completed.contains("Continue with"), "{completed}");
     assert_eq!(received_contexts(home.path()).len(), 2);
 }
@@ -2757,16 +2765,26 @@ fn breakpoint_direct_graph_in_task_checkout_leaves_task_alone() {
         // Run a direct Graph with a breakpoint inside the Task checkout.
         let direct = run_lf(checkout, home, &["graph", "research"], Some(&path));
         let review = standalone_review(&direct);
-        let run = continuation_id(&review);
+        let fence = continuation_id(&review);
+        let listed = lf_json(checkout, home, &["graph", "list", "--runs", "--json"]);
+        let attempt = listed["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["name"] == "research")
+            .and_then(|entry| entry["id"].as_str())
+            .unwrap()
+            .to_owned();
+        let run = attempt.as_str();
         let detail = lf_json(checkout, home, &["graph", "show", run, "--json"]);
         assert_eq!(detail["entry"]["task_id"], task.task.id.as_str());
         let shown = run_lf(checkout, home, &["graph", "show", run], Some(&path));
         assert!(shown.status.success(), "{shown:?}");
         assert_eq!(
             continuation_id(&String::from_utf8_lossy(&shown.stdout)),
-            run
+            fence
         );
-        let direct = run_lf(checkout, home, &["graph", "continue", run], Some(&path));
+        let direct = run_lf(checkout, home, &["answer", fence, "continue"], Some(&path));
         assert!(
             direct.status.success(),
             "{}",

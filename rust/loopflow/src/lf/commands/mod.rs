@@ -27,6 +27,7 @@ pub mod read;
 pub mod rental;
 pub mod replay;
 pub mod run;
+pub mod run_target;
 pub mod screens;
 pub mod server;
 pub mod session;

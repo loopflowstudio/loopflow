@@ -23,7 +23,7 @@ Bring a joy to the work — a quiet, humorous, radiant positive energy, never sy
 |---|---|
 | Focused research, review, second opinion, or scoped edit in this checkout (optionally on another harness or model) | Headless subagent: `lf -b [-a codex] <skill> '<brief>'` or `lf -b : '<prompt>'` |
 | Independent change that should end in its own Workspace and pull request | Task via `lf work create` then `lf run <ID>` |
-| Multi-step Flow in this checkout without creating a Task | `lf run standalone <flow>` |
+| Multi-step Flow in this checkout without creating a Task | `lf flow run <name>` |
 | Interactive conversation here or resuming an existing one | `lf`, `lf <skill>`, `lf : '<prompt>'`, or `lf session attach` |
 | Run on a saved remote host or rented Machine | Use `lf --machine <machine> <command>` (see `lf help ops --docs`) |
 

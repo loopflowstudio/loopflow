@@ -1134,12 +1134,6 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             unreachable!("shared mutation dispatch precedes this command")
         }
         TaskCommand::Context { issue } => loopflow::lf::commands::usage::task_context(issue, json),
-        TaskCommand::Runs { issue, after } => loopflow::lf::commands::graph_inventory::list_runs(
-            repo,
-            Some(issue),
-            after.as_deref(),
-            json,
-        ),
         TaskCommand::Reopen { .. } | TaskCommand::Complete { .. } => {
             unreachable!("shared mutation dispatch precedes this command")
         }
@@ -2687,18 +2681,25 @@ fn dispatch_here(
         return loopflow::lf::commands::eval::run(&cli, cmd, &repo);
     }
 
-    if let Some(Commands::Graph {
-        cmd:
-            GraphCommand::Continue {
-                run,
-                decision,
-                reason,
-            },
-    }) = &cli.command
-    {
+    let standalone = match &cli.command {
+        Some(Commands::Graph {
+            cmd:
+                GraphCommand::Continue {
+                    run,
+                    decision,
+                    reason,
+                },
+        }) => Some((run.clone(), *decision, reason.clone())),
+        Some(Commands::Task {
+            cmd: TaskCommand::Reply(args),
+        }) => loopflow::lf::commands::run_target::standalone_attempt(args)?
+            .map(|(attempt, decision)| (attempt, decision, args.reason.clone())),
+        _ => None,
+    };
+    if let Some((run, decision, reason)) = standalone {
         let continuation = loopflow::lf::commands::graph::StandaloneContinuation::read(
-            run,
-            *decision,
+            &run,
+            decision,
             reason.as_deref(),
         )?;
         let _cwd = CwdGuard::enter(&continuation.cwd)?;
@@ -3327,7 +3328,6 @@ fn execute_command(
                 | TaskCommand::Pane { .. }
                 | TaskCommand::Detail { .. }
                 | TaskCommand::Context { .. }
-                | TaskCommand::Runs { .. }
                 | TaskCommand::File { .. }
                 | TaskCommand::Find { .. }
                 | TaskCommand::Grep { .. }

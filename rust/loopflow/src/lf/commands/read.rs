@@ -350,7 +350,7 @@ pub enum Read {
     #[serde(rename = "workspace.list")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::WorkspaceList>()))]
     WorkspaceList,
-    /// `lf run status <run_id> --json`: one Run and every step it took or stopped at.
+    /// `lf run show <run_id> --json`: one Run and every step it took or stopped at.
     #[serde(rename = "run.get")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::Run>()))]
     RunGet {
@@ -740,9 +740,7 @@ impl Read {
             Self::MachinesState { status: None } => words(&["machine", "state", "--json"]),
             Self::MachinesState { .. } => return None,
             Self::WorkspaceList => words(&["ws", "ls", "--json"]),
-            Self::RunGet { run: run_id, .. } => {
-                words(&["run", "status", run_id.as_str(), "--json"])
-            }
+            Self::RunGet { run: run_id, .. } => words(&["run", "show", run_id.as_str(), "--json"]),
             Self::DesktopPortfolio => words(&["desktop", "portfolio", "--json"]),
             Self::ConfigCatalog => words(&["config", "catalog", "--json"]),
             Self::ConfigScope {

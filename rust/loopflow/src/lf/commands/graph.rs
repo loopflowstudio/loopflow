@@ -501,25 +501,58 @@ pub fn reply_checkpoint(
     use loopflow_execution::{engine::launch, ops::task};
     use loopflow_model::{contract::CheckpointReplyRequest, durable::MachineId, id::WorkId};
 
-    let request = CheckpointReplyRequest {
-        run_step_id: args.step.clone(),
-        generation: args.generation,
-        value: args.value.clone(),
+    if args.reason.is_some() {
+        return Err(clap::Error::raw(
+            clap::error::ErrorKind::ArgumentConflict,
+            "--reason steers a parked standalone Run; steer a Work's Run with `lf steer <WORK>`\n",
+        )
+        .into());
+    }
+    let interactive = super::run_target::interactive();
+    let super::run_target::Resolved::Checkpoint {
+        step,
+        generation,
+        work: resolved_work,
+        waiting,
+    } = super::run_target::resolve(directory, &args.target, args.generation, interactive)?
+    else {
+        unreachable!("a parked standalone Run continues before dispatch")
     };
-    let work = args
-        .work
-        .as_deref()
-        .map(|address| -> Result<WorkId> {
-            if let Ok(id) = WorkId::parse(address) {
-                return Ok(id);
+    let value = match (&args.value, &waiting) {
+        (Some(value), _) if args.generation.is_some() || args.target.contains('@') => value.clone(),
+        (value, Some(checkpoint)) => match super::run_target::confirm(checkpoint, value.clone())? {
+            Some(value) => value,
+            None => {
+                eprintln!("Not answered.");
+                return Ok(());
             }
+        },
+        (Some(value), None) => value.clone(),
+        (None, None) => {
+            return Err(clap::Error::raw(
+                clap::error::ErrorKind::MissingRequiredArgument,
+                "name the answer: `continue`, or a loop decision\n",
+            )
+            .into())
+        }
+    };
+    let request = CheckpointReplyRequest {
+        run_step_id: step,
+        generation,
+        value,
+    };
+    let work = match args.work.as_deref() {
+        Some(address) => Some(if let Ok(id) = WorkId::parse(address) {
+            id
+        } else {
             let store =
                 loopflow_execution::store::read_existing_registry()?.context("no saved Work")?;
-            let work = super::work::select(&store.sqlite, directory, address, true)?
-                .with_context(|| format!("unknown Work {address:?}"))?;
-            Ok(work.id)
-        })
-        .transpose()?;
+            super::work::select(&store.sqlite, directory, address, true)?
+                .with_context(|| format!("unknown Work {address:?}"))?
+                .id
+        }),
+        None => resolved_work,
+    };
     let session = args.session.clone();
     if !launch::expected() {
         // Asked from inside an agent's conversation, that Session answers.
@@ -1683,14 +1716,24 @@ impl SkillExecutor for &RunningGraph<'_> {
             .sqlite
             .park_graph(&self.process, &serde_json::to_string(&checkpoint)?)?;
         eprintln!("{review}");
-        eprintln!("Continue with `lf run continue {}`.", self.process);
+        let run = self
+            .store
+            .sqlite
+            .run_id_for_attempt(&self.process)?
+            .context("a parked attempt belongs to a Run")?;
+        let (_, stop) = self
+            .store
+            .sqlite
+            .parked_attempt_for_run(&run)?
+            .context("a parked attempt is waiting")?;
+        eprintln!("Continue with `lf answer {run}@{stop} continue`.");
         let (body, leaf) = cursor.current_body(self.steps);
         if return_target(body, leaf.index).is_some() {
             eprintln!(
-                "Use `--decision advance` or `--decision iterate` to change the loop decision."
+                "Answer `advance` or `iterate` in place of `continue` to change the loop decision."
             );
         }
-        eprintln!("Use `--reason <direction>` to pass feedback.");
+        eprintln!("Add `--reason <direction>` to pass feedback.");
         Ok(false)
     }
 

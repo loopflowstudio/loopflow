@@ -130,8 +130,8 @@ fn print_state(state: MachineState, ready: bool) -> anyhow::Result<()> {
             );
             for option in &checkpoint.options {
                 println!(
-                    "    lf run answer {} --generation {} {} --work {}",
-                    checkpoint.run_step_id, checkpoint.generation, option.value, work.work_id
+                    "    lf answer {}@{} {}",
+                    checkpoint.run_id, checkpoint.generation, option.value
                 );
             }
         }
@@ -353,11 +353,18 @@ async fn run_async(cmd: &MachineCommand, batch: bool, json: bool) -> anyhow::Res
             }
             return Ok(());
         }
-        MachineCommand::Runs { issue, after } => {
+        MachineCommand::Runs {
+            issue,
+            current,
+            limit,
+            after,
+        } => {
             return super::graph_inventory::list_runs(
                 &std::env::current_dir()?,
                 issue.as_deref(),
                 after.as_deref(),
+                *limit,
+                *current,
                 json,
             );
         }

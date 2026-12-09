@@ -363,6 +363,7 @@ pub struct SessionSummary {
     /// When its current agent's end was recorded, and how; `None` while it
     /// runs, before the first, or when nobody recorded the end.
     pub agent_end: Option<AgentEnd>,
+    pub idle_stopped_at: Option<i64>,
     /// Starts by the server's recovery pass since it last finished a turn.
     pub starts_since_turn: u32,
     /// When the pass last started it.

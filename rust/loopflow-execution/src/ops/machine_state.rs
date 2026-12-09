@@ -43,7 +43,8 @@ pub(super) fn local_store() -> anyhow::Result<SqliteStore> {
 }
 
 /// Every Work with a live primary Run, a live Workspace, a live Session or
-/// a person's open view here. A closed Session is history, not state.
+/// a person's open view here. A closed Session is history, not state, except
+/// a dormant one, which reads `Closed` so a client can still wake it.
 pub fn machine_state(store: &SqliteStore) -> anyhow::Result<MachineState> {
     let observed_at = loopflow_storage::rows::now_unix();
     let mut sessions = sessions(store, None, observed_at)?;
@@ -136,6 +137,16 @@ fn sessions(
 ) -> anyhow::Result<BTreeMap<Option<String>, Vec<SessionStatus>>> {
     let mut sessions: BTreeMap<Option<String>, Vec<SessionStatus>> = BTreeMap::new();
     for session in store.machine_sessions(work)? {
+        if session.dormant {
+            let work = session.work.map(|work| work.to_string());
+            sessions.entry(work).or_default().push(SessionStatus {
+                availability: None,
+                id: session.id,
+                title: session.title,
+                state: SessionState::Closed,
+            });
+            continue;
+        }
         let evidence = session.agent.as_ref().map_or(
             ProcessIdentityEvidence::Unknown,
             session_projection::agent_evidence,
@@ -349,6 +360,82 @@ mod tests {
         assert_eq!(
             rows(&machine.unbound_sessions),
             [("unbound".into(), SessionState::Unknown)],
+        );
+    }
+
+    #[test]
+    fn machine_state_keeps_only_wanted_dormant_sessions() {
+        let (_home, store, task) = loopflow_storage::test_fixture::unowned_task();
+        let work = WorkId::parse(task.as_str()).unwrap();
+        let conn = Connection::open(store.path().unwrap()).unwrap();
+        conn.execute_batch(&format!(
+            "INSERT INTO work_local(work_id,open_at) VALUES('{task}',1);
+             INSERT INTO agent_sessions(
+                 id,title,title_source,created_at,cwd,task_id,interactive,input_published,
+                 primary_scope,agent_ended_at,idle_stopped_at,completed_at)
+             VALUES
+                 ('task-primary','A task primary','human',1,'/repo','{task}',1,0,NULL,5,5,NULL),
+                 ('wave-primary','B wave primary','human',1,'/repo','{task}',1,0,'wave',5,5,NULL),
+                 ('ended-not-parked','C ended','human',1,'/repo','{task}',1,0,'wave',5,NULL,NULL),
+                 ('completed','D completed','human',1,'/repo','{task}',1,0,'wave',5,5,6),
+                 ('headless','E headless','human',1,'/repo','{task}',0,0,'wave',5,5,NULL);
+             INSERT INTO task_primary_sessions(task_id,session_id) VALUES('{task}','task-primary');"
+        ))
+        .unwrap();
+
+        let visible = || {
+            let machine = machine_state(&store).unwrap();
+            let on_machine = machine
+                .works
+                .iter()
+                .find(|entry| entry.work_id == work)
+                .expect("work appears in machine state");
+            assert_eq!(
+                on_machine.sessions,
+                execution(&store, &work).unwrap().sessions
+            );
+            on_machine
+                .sessions
+                .iter()
+                .map(|row| (row.id.to_string(), row.state, row.availability))
+                .collect::<Vec<_>>()
+        };
+
+        assert_eq!(
+            visible(),
+            [
+                ("task-primary".into(), SessionState::Closed, None),
+                ("wave-primary".into(), SessionState::Closed, None),
+            ]
+        );
+
+        // Closing the Task drops its parked primary conversation, while the Wave primary stays.
+        conn.execute(
+            "UPDATE work_local SET open_at=NULL WHERE work_id=?1",
+            [task.as_str()],
+        )
+        .unwrap();
+        assert_eq!(
+            visible(),
+            [("wave-primary".into(), SessionState::Closed, None)],
+            "closed Task's parked conversation is history"
+        );
+
+        // Reopening with auto enabled also treats the Task's parked primary as history.
+        conn.execute(
+            "UPDATE work_local SET open_at=2 WHERE work_id=?1",
+            [task.as_str()],
+        )
+        .unwrap();
+        conn.execute(
+            r#"INSERT INTO task_auto(task_id,state,set_at,set_by) VALUES(?1,'on',2,'{"kind":"person"}')"#,
+            [task.as_str()],
+        )
+        .unwrap();
+        assert_eq!(
+            visible(),
+            [("wave-primary".into(), SessionState::Closed, None)],
+            "auto Task's parked conversation is history"
         );
     }
 

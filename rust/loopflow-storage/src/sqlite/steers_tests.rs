@@ -912,6 +912,131 @@ fn woken(store: &SqliteStore) -> Vec<(String, bool)> {
 }
 
 #[test]
+fn a_child_notice_names_dormant_task_and_wave_conductors() {
+    let (_home, store, _) = fixture();
+    use loopflow_model::durable::TaskId;
+    let [parent, child] = [TaskId::new(), TaskId::new()];
+    for session in ["parent", "wave", "secondary", "child"] {
+        crate::test_fixture::start_steer_session(&store, session);
+    }
+    let save = |owner, source| {
+        save_in(
+            &store.conn.lock().unwrap(),
+            ("task", owner),
+            source,
+            "1",
+            &Author::Named("Loopflow".into()),
+            source,
+            SteerDeliveryMode::Immediate,
+        )
+        .unwrap()
+    };
+    store
+        .conn
+        .lock()
+        .unwrap()
+        .execute_batch(&format!(
+            "INSERT INTO repository_plans(id,repo,selected) VALUES('repo_00000000000040008000000000000001','/repo',1);
+         INSERT INTO tasks(id,repository_id,issue_identifier,created_at)
+            VALUES('{parent}','repo_00000000000040008000000000000001','T-1',1);
+         INSERT INTO tasks(id,repository_id,parent_task_id,issue_identifier,created_at)
+            SELECT '{child}',repository_id,id,'T-2',2 FROM tasks WHERE id='{parent}';
+         INSERT INTO task_primary_sessions(task_id,session_id) VALUES('{parent}','parent'),('{child}','child');
+         INSERT INTO work_local(work_id,open_at) VALUES('{parent}',1);
+         UPDATE agent_sessions SET task_id='{parent}' WHERE id IN ('parent','wave','secondary');
+         UPDATE agent_sessions SET primary_scope='wave' WHERE id='wave';
+         UPDATE agent_sessions SET task_id='{child}' WHERE id='child';
+         UPDATE agent_sessions SET agent_pid=NULL,agent_os_started_at=NULL,
+            agent_ended_at=2,idle_stopped_at=2 WHERE id IN ('parent','wave','secondary','child');",
+        ))
+        .unwrap();
+    let passive = save(parent.as_str(), "update:-:parent-progress");
+    assert!(woken(&store).is_empty());
+    let notice = save(child.as_str(), "notice:child:settled");
+    let reads = crate::query_plans::statements(&store, || {
+        assert_eq!(store.dormant_conducted_tasks().unwrap(), [(child, None),]);
+        let mut starts = woken(&store);
+        starts.sort();
+        assert_eq!(starts, [("parent".into(), false), ("wave".into(), false)]);
+    });
+    let scans = crate::query_plans::growing_scans(&store, &reads);
+    // The only inventory walk is over the partial index of currently dormant Sessions.
+    assert!(
+        scans
+            .iter()
+            .all(|scan| scan.contains("USING INDEX agent_sessions_dormant")),
+        "{scans:#?}"
+    );
+    assert_eq!(
+        store
+            .steer_recipients(&notice.id)
+            .unwrap()
+            .readers
+            .into_iter()
+            .map(|reader| (reader.session, reader.task_conversation))
+            .collect::<Vec<_>>(),
+        [("parent".into(), true), ("wave".into(), true)]
+    );
+    assert!(store.take_steers_to_start("child").unwrap().is_empty());
+    assert!(store.take_steers_to_start("secondary").unwrap().is_empty());
+    assert_eq!(
+        store.take_steers_to_start("parent").unwrap(),
+        [passive, notice.clone()]
+    );
+    assert_eq!(store.take_steers_to_start("wave").unwrap(), [notice]);
+    assert!(woken(&store).is_empty());
+}
+
+#[test]
+fn a_child_notice_leaves_closed_and_auto_parents_asleep() {
+    use loopflow_model::durable::TaskId;
+    for (open, auto) in [(false, false), (true, true)] {
+        let (_home, store, _) = fixture();
+        let [parent, child] = [TaskId::new(), TaskId::new()];
+        for session in ["parent", "child"] {
+            crate::test_fixture::start_steer_session(&store, session);
+        }
+        let mut sql = format!(
+            "INSERT INTO repository_plans(id,repo,selected) VALUES('repo_00000000000040008000000000000001','/repo',1);
+             INSERT INTO tasks(id,repository_id,issue_identifier,created_at)
+                VALUES('{parent}','repo_00000000000040008000000000000001','T-1',1);
+             INSERT INTO tasks(id,repository_id,parent_task_id,issue_identifier,created_at)
+                SELECT '{child}',repository_id,id,'T-2',2 FROM tasks WHERE id='{parent}';
+             INSERT INTO task_primary_sessions(task_id,session_id) VALUES('{parent}','parent'),('{child}','child');
+             UPDATE agent_sessions SET task_id='{parent}' WHERE id='parent';
+             UPDATE agent_sessions SET task_id='{child}' WHERE id='child';
+             UPDATE agent_sessions SET agent_pid=NULL,agent_os_started_at=NULL,
+                agent_ended_at=2,idle_stopped_at=2 WHERE id IN ('parent','child');"
+        );
+        if open {
+            sql += &format!("INSERT INTO work_local(work_id,open_at) VALUES('{parent}',1);");
+        }
+        if auto {
+            sql += &format!(
+                "INSERT INTO task_auto(task_id,state,set_at,set_by)
+                 VALUES('{parent}','on',1,'{{\"kind\":\"person\"}}');"
+            );
+        }
+        store.conn.lock().unwrap().execute_batch(&sql).unwrap();
+        save_in(
+            &store.conn.lock().unwrap(),
+            ("task", child.as_str()),
+            "notice:child:settled",
+            "1",
+            &Author::Named("Loopflow".into()),
+            "settled",
+            SteerDeliveryMode::Immediate,
+        )
+        .unwrap();
+        assert!(woken(&store).is_empty(), "open={open} auto={auto}");
+        assert!(
+            store.dormant_conducted_tasks().unwrap().is_empty(),
+            "open={open} auto={auto}"
+        );
+    }
+}
+
+#[test]
 fn a_passive_update_needs_an_actionable_steer_to_wake_work_sessions() {
     let (_home, store, adapter) = fixture();
     let session = &adapter.session;

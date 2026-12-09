@@ -13,6 +13,9 @@ use loopflow_model::durable::TaskId;
 use super::{graph_inventory::WAITING_AT_BREAKPOINT, SqliteStore};
 use loopflow_model::id::{LfProcessId, TerminalId};
 
+pub(super) const DORMANT_SESSION: &str = "s.idle_stopped_at IS NOT NULL
+    AND s.completed_at IS NULL AND s.moved_to_machine_id IS NULL AND s.interactive=1";
+
 /// Caller observations acquired before a Session command enters storage.
 #[derive(Debug, Clone)]
 pub struct SessionCaller {
@@ -379,7 +382,8 @@ fn available_sql(session: &str, now_param: &str) -> String {
 }
 
 /// The saved fields Machine state needs from an open Session with no recorded
-/// agent exit. Reservations and Sessions with no agent still need a reading.
+/// agent exit, or a parked interactive Session whose Work still wants it back.
+/// Reservations and Sessions with no agent still need a reading.
 #[derive(Debug)]
 pub struct MachineSession {
     pub id: LfSessionId,
@@ -387,6 +391,7 @@ pub struct MachineSession {
     pub work: Option<WorkId>,
     pub interactive: bool,
     pub unviewed: bool,
+    pub dormant: bool,
     pub agent: Option<SessionProcessIdentity>,
     pub available_at: Option<i64>,
 }
@@ -400,13 +405,23 @@ impl SqliteStore {
             ""
         };
         let mut query = conn.prepare_cached(&format!(
-            "SELECT {SESSION_PROCESS_IDENTITY},s.id,s.title,COALESCE(s.task_id,s.wave_id),s.interactive,
-                    {unviewed},{available_at}
+            "SELECT {SESSION_PROCESS_IDENTITY},s.id AS id,s.title AS title,
+                    COALESCE(s.task_id,s.wave_id),s.interactive,{unviewed},{available_at},0
              FROM agent_sessions s INDEXED BY machine_session_candidates
              WHERE s.completed_at IS NULL AND s.agent_ended_at IS NULL {scope}
-             ORDER BY s.title,s.id",
+             UNION ALL
+             SELECT NULL,NULL,NULL,NULL,0,NULL,NULL,s.id,s.title,
+                    COALESCE(s.task_id,s.wave_id),s.interactive,0,NULL,1
+             FROM agent_sessions s INDEXED BY agent_sessions_dormant
+             LEFT JOIN tasks t ON t.id=s.task_id
+             WHERE {DORMANT_SESSION} AND s.agent_ended_at IS NOT NULL
+               AND ({attended} OR {scope_kind} IS NOT 'task')
+               {scope}
+             ORDER BY title,id",
             unviewed = unviewed_sql("s"),
             available_at = availability_at_sql("s"),
+            attended = super::session_recovery::attended_task_conversation_sql("s", "t"),
+            scope_kind = primary_scope_sql("s"),
         ))?;
         let rows = query.query_map(rusqlite::params_from_iter(work), |row| {
             Ok((|| {
@@ -423,6 +438,7 @@ impl SqliteStore {
                     interactive: row.get(10)?,
                     unviewed: row.get(11)?,
                     available_at: row.get(12)?,
+                    dormant: row.get(13)?,
                 })
             })())
         })?;
@@ -557,7 +573,7 @@ const SUMMARY_SELECT: &str = "SELECT s.id,s.title,s.title_source,s.completed_at,
     s.primary_scope,s.agent_process_id,s.agent_ended_at,s.attachment_token,
     s.attached_lf_process_id,s.attached_terminal_id,s.provider_thread,s.held_terminal_id,
     s.agent_exit_code,s.starts_since_turn,s.last_started_at,s.start_failure,s.agent_pid,
-    s.routed_agent,s.fallback_reason,s.moved_to_machine_id
+    s.routed_agent,s.fallback_reason,s.moved_to_machine_id,s.idle_stopped_at
     FROM agent_sessions s";
 
 fn summary_query(page: &str, by_id: bool, now_param: &str) -> String {
@@ -590,7 +606,7 @@ fn summary_query(page: &str, by_id: bool, now_param: &str) -> String {
         a.agent_pid IS NULL AND a.agent_ended_at IS NULL
          AND EXISTS(SELECT 1 FROM held_terminals t WHERE t.id=a.held_terminal_id AND t.ended_at IS NULL),
         ({WAITING_AT_BREAKPOINT}),g.continued_by,a.routed_agent,a.fallback_reason,
-        {attended}
+        {attended},a.idle_stopped_at
         FROM page a
         LEFT JOIN session_inputs captured ON captured.seq=a.current_capture
         LEFT JOIN run_steps gs ON gs.lf_process_id=captured.lf_process_id
@@ -699,6 +715,7 @@ fn read_summary(
                         .map(|exit_code| crate::session::AgentEnd { at, exit_code })
                 })
                 .transpose()?,
+            idle_stopped_at: row.get(52)?,
             starts_since_turn: row.get(42)?,
             last_started_at: row.get(43)?,
             start_failure: row.get(44)?,

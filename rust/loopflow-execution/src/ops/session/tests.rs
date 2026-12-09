@@ -224,6 +224,7 @@ fn summary_fixture() -> crate::session::SessionSummary {
         primary_scope: None,
         agent_process_evidence: crate::store::ProcessIdentityEvidence::Unknown,
         agent_end: None,
+        idle_stopped_at: None,
         starts_since_turn: 0,
         last_started_at: None,
         start_failure: None,
@@ -290,6 +291,49 @@ fn outlook(summary: &crate::session::SessionSummary) -> Option<super::SessionOut
 
 fn line(row: &super::SessionRecord) -> &str {
     row.status_line.as_deref().unwrap()
+}
+
+#[test]
+fn a_dormant_task_conversation_reports_failed_wakes_without_promising_recovery() {
+    let mut summary = summary_fixture();
+    summary.primary_scope = Some("task".into());
+    summary.task_checked_out_here = true;
+    summary.agent_process_id = Some(loopflow_model::id::AgentProcessId::new());
+    summary.agent_process_evidence = crate::store::ProcessIdentityEvidence::Dead;
+    summary.agent_end = Some(crate::session::AgentEnd {
+        at: 1_000,
+        exit_code: None,
+    });
+    summary.idle_stopped_at = Some(1_000);
+    let command = "lf resume --work INF-123";
+
+    let row = surfaced(&summary);
+    assert_eq!(row.outlook, None);
+    assert_eq!(line(&row), format!("closed; `{command}` opens it"));
+
+    for (prefix, reason) in [
+        ("", "no PTY left"),
+        (
+            crate::ops::recovery::WAITING_FOR_HARNESS,
+            "Codex is not signed in",
+        ),
+    ] {
+        summary.start_failure = Some(format!("{prefix}{reason}"));
+        let row = surfaced(&summary);
+        assert_eq!(
+            line(&row),
+            format!("could not start: {reason}; `{command}` opens it")
+        );
+        assert_eq!(
+            row.outlook,
+            Some(super::SessionOutlook {
+                kind: super::SessionOutlookKind::CouldNotStart,
+                reason: Some(reason.into()),
+                command: Some(command.into()),
+                at: None,
+            })
+        );
+    }
 }
 
 /// A Task conversation that is down says once whether it comes back, when,

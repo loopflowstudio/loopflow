@@ -688,18 +688,18 @@ final class AtlasStore {
     }
 
     func attachment(for address: AtlasTreeProjection.SessionAddress) async throws -> AtlasTerminalAttachment? {
-        guard projection.hasLiveSession(address) else { throw AtlasMachineUnavailable() }
+        guard projection.hasWakeableSession(address) else { throw AtlasMachineUnavailable() }
         do {
             return try await transport.attachment(for: address.id, on: address.machine)
         } catch where ServerLink.lostLink(error) || (error as? ServerError)?.code == .unavailable {
             try await Task.sleep(for: .milliseconds(250))
-            guard projection.hasLiveSession(address) else { throw AtlasMachineUnavailable() }
+            guard projection.hasWakeableSession(address) else { throw AtlasMachineUnavailable() }
             return try await transport.attachment(for: address.id, on: address.machine)
         }
     }
 
     func openViewer(_ viewer: AtlasTerminalViewer, for address: AtlasTreeProjection.SessionAddress) async throws {
-        guard projection.hasLiveSession(address) else { throw AtlasMachineUnavailable() }
+        guard projection.hasWakeableSession(address) else { throw AtlasMachineUnavailable() }
         try await transport.openViewer(viewer, session: address.id, on: address.machine)
     }
 

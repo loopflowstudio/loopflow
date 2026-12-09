@@ -173,7 +173,7 @@ synced on its own. Editing `skill.implement.agent` on one offline Machine and
 removal reaches offline Machines and falls through to the next lower layer.
 
 Machine-local keys (`hub`, `repo_root`, `chrome`, `context.paste`,
-`scratch.backup`, `machine.jobs`, `logs.*`, `stream`, `session.terminal`,
+`scratch.backup`, `machine.jobs`, `logs.*`, `stream`, `session.*`,
 `approvers`, `ondemands`, `pools`) never sync through the hub. Setting one on a
 Work is refused and points you to `--global` (`~/.lf/config.yaml`) or `--local`
 (`.lf/config.local.yaml`).
@@ -394,6 +394,8 @@ on the repository or a Work inside it.
 | Permission prompts | `--yolo` (skip) | `yolo: false` (ask when attended; default skips) |
 | Graph build job cap | — | `machine.jobs: 4` (overrides automatic core sharing across Graph steps) |
 | Workspaces directory | — | `workspaces_dir: /path/to/workspaces` (Machine-local in `~/.lf/config.yaml`; defaults to `~/.lf/workspaces`) |
+| Idle Session shutdown | — | `session.idle_shutdown_seconds: 1800` (`0` disables; Machine-local in `~/.lf/config.yaml`) |
+| Resident Session cap | — | `session.max_resident: 12` (`null` uncapped; Machine-local in `~/.lf/config.yaml`) |
 | Roll over long Sessions | `lf resume --explain` | `rollover_tokens: 150000` (`0` disables) · `rollover_idle_seconds: 1800`; see [Sessions](sessions.md#long-conversations-start-a-fresh-thread-when-the-cache-is-cold) |
 | Merge method | — | `merge_method: squash` (`merge`, `squash`, `rebase`) |
 | Display name | — | `user.name` (defaults to Git `user.name`) |
@@ -667,6 +669,19 @@ host-local (it never forwards to remote Machines or rentals) and sits beside
 existing `machine: mini` shorthand by expanding it to `tasks` and `session`).
 Interactive conversations opened in a terminal or Desktop are not throttled.
 
+## Idle Session shutdown and resident cap
+
+```bash
+lf set --global session.idle_shutdown_seconds 1800   # shut down unviewed idle Sessions after 30m (0 disables)
+lf set --global session.max_resident 12              # cap resident managed Sessions on this Machine
+lf unset --global session.max_resident               # return to uncapped
+```
+
+Both settings live in `~/.lf/config.yaml` and take effect on the next sweep.
+The timer defaults to 1800 seconds. Set it to `0` to use the cap alone.
+The cap defaults to `null` (uncapped). For eviction order and wake conditions,
+see [Idle shutdown and resident cap](sessions.md#idle-shutdown-and-resident-cap).
+
 ## Workspaces directory
 
 ```bash
@@ -735,7 +750,7 @@ defaults on `My Work` and Work settings) live in SQLite (`work_settings` in
 `~/.lf/loopflow.db`) and sync through your hub. YAML files hold committed
 repository defaults (`.lf/config.yaml`) and Machine-local settings
 (`~/.lf/config.yaml`, `.lf/config.local.yaml` — hub, paths, Chrome, `machine.jobs`,
-pools, rentals, approvers). SQLite (`~/.lf/loopflow.db`, `~/.lf/history.db`)
+`session.*`, pools, rentals, approvers). SQLite (`~/.lf/loopflow.db`, `~/.lf/history.db`)
 also holds live state, Tasks, work memory, Sessions, turns, and usage rollups.
 Desktop pane layouts live locally on each Mac.
 

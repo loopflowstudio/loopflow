@@ -1173,46 +1173,6 @@ read next",
 }
 
 #[test]
-fn idle_retirement_waits_for_the_view_and_its_draft() {
-    let _ledger = TestLedgerGuard::new();
-    let place = holder();
-    let store = crate::journal::process_ledger().unwrap();
-    let registry = Registry::open(BUILD, Default::default()).unwrap();
-    let session = LfSessionId::from("session_idle_retirement");
-    let terminal = registry
-        .start(shell(
-            Some(&session),
-            "retire-idle",
-            "stty raw -echo; printf ready; exec cat",
-        ))
-        .unwrap();
-    let pid = crate::terminal_holder::client::Client::connect(&place)
-        .unwrap()
-        .list()
-        .unwrap()[0]
-        .child
-        .pid;
-    let retire = || registry.retire_if_idle(&terminal, pid).unwrap();
-
-    let mut view = View::attach(&terminal);
-    view.wait_for("ready");
-    assert!(!retire(), "an attached viewer keeps its child");
-    view.type_in(b"my draft");
-    view.wait_for("my draft");
-    drop(view);
-    assert!(!retire(), "the draft survives the viewer leaving");
-    registry
-        .reset_draft(&terminal, Some(pid), Instant::now())
-        .unwrap();
-    assert!(!registry.retire_if_idle(&terminal, pid + 1).unwrap());
-    assert!(retire());
-    wait_until("a clean exit in the terminal ledger", || {
-        store.terminal_exit(&terminal).unwrap() == Some((0, None))
-    });
-    registry.close();
-}
-
-#[test]
 fn editing_after_a_turn_blocks_a_cycle_until_the_next_boundary() {
     let _ledger = TestLedgerGuard::new();
     let place = holder();
@@ -1357,7 +1317,28 @@ fn editing_after_a_turn_blocks_a_cycle_until_the_next_boundary() {
             .as_deref(),
         Some("is idle and needs to be reopened to wake on its own")
     );
+    view.type_in(b"a detached draft");
+    view.wait_for("a detached draft");
     drop(view);
+    wait_until("the old viewer to leave", || {
+        registry.viewers(&session.id).unwrap().unwrap().viewer_count == 0
+    });
+    let candidate = loopflow_storage::sqlite::session_idle::ResidentSession {
+        session: session.id.clone(),
+        terminal: terminal.clone(),
+        agent: claim.agent_process_id,
+        attached_pid: Some(pid),
+        observed_at: Some(1),
+        viewer_absent_at: 0,
+    };
+    assert!(!registry.end_for_idle(&candidate, None).unwrap());
+    registry
+        .reset_draft(&terminal, Some(pid), Instant::now())
+        .unwrap();
+    assert_eq!(readiness(), Ready);
+    let arriving = connect(&terminal).unwrap();
+    assert!(!registry.end_for_idle(&candidate, None).unwrap());
+    drop(arriving);
     registry.close();
     kill(&place, &terminal);
 }

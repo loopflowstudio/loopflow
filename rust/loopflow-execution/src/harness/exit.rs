@@ -128,6 +128,42 @@ pub fn settle_exit(exit: &ExitSettlement, status: ExitStatus) -> Settled {
     settled
 }
 
+/// The holder confirmed its foreground child exited for idle shutdown. A
+/// native client can leave a separate provider behind, which we also stop
+/// under the same attachment fence before recording dormancy.
+pub(crate) fn settle_idle_exit(
+    store: &SqliteStore,
+    exit: &ExitSettlement,
+    terminal: &loopflow_model::id::TerminalId,
+) -> Result<()> {
+    let Some(current) = store.session_attachment(&exit.session)?.filter(|current| {
+        current.agent_process_id == exit.attachment.agent_process_id
+            && (current == &exit.attachment || current.lf_process_id.is_none())
+    }) else {
+        // Another agent has already taken over. Only the old terminal ends.
+        return Ok(store.end_terminal(terminal, Some(0))?);
+    };
+    let transfer = store.begin_session_transfer(&exit.session, Some(&current))?;
+    if exit.client {
+        if let Some(agent) = store
+            .agent_state(&exit.attachment.agent_process_id)?
+            .filter(|agent| agent.ended_at.is_none())
+        {
+            super::agent_process::stop_exact_agent(&agent)?;
+        }
+    }
+    transfer.finish_idle(terminal)?;
+    if let Some(key) = &exit.capture_key {
+        finish_capture(key, "completed");
+    }
+    crate::transcript::facts::record_session(
+        store,
+        &exit.session,
+        crate::transcript::facts::Moment::Exit,
+    );
+    Ok(())
+}
+
 /// Judge a waited exit under the attachment before either launch path releases it.
 pub(crate) fn observe_exit(
     owner: Option<&Recording>,

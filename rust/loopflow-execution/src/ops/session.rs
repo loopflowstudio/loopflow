@@ -582,13 +582,14 @@ fn session_ending(
         (Some(task), true) => format!("lf resume --work {task}"),
         _ => format!("lf resume {}", session.id),
     };
+    let idle_stopped = session.idle_stopped_at.is_some();
     // Any stopped interactive Session's last start can fail: the recovery
     // pass's, a steer's wakeup or a provider restart. A finished Task's
     // conversation is not started again, so its last failure is history.
     let failure = session
         .start_failure
         .as_deref()
-        .filter(|_| conversation || !task_primary);
+        .filter(|_| idle_stopped || conversation || !task_primary);
     // One that never had an agent has no liveness to read: it is not Closed.
     let never_ran = session.agent_process_id.is_none() && ended.is_none();
     let can_recover =
@@ -605,7 +606,7 @@ fn session_ending(
         None if never_ran => "not started".to_string(),
         None => "closed".to_string(),
     };
-    if ended.is_none() && failure.is_none() {
+    if ended.is_none() && failure.is_none() && !idle_stopped {
         let status_line = match state {
             SessionState::Unknown if !never_ran => "unknown".to_string(),
             _ => format!("{ending}; `{command}` opens it"),
@@ -620,9 +621,9 @@ fn session_ending(
     if let Some(reason) =
         failure.and_then(|failure| failure.strip_prefix(crate::ops::recovery::WAITING_FOR_HARNESS))
     {
-        // Recovery retries an opened Task's conversation once the harness
-        // is ready. Other Sessions can start on the next steer or command.
-        let command = (!can_recover).then_some(command);
+        // Recovery retries an opened Task's conversation once the harness is
+        // ready, unless idle shutdown parked it. Other Sessions wait for a steer or command.
+        let command = (!can_recover || idle_stopped).then_some(command);
         let status_line = match &command {
             Some(command) => format!("could not start: {reason}; `{command}` opens it"),
             None => format!("could not start: {reason}"),
@@ -642,6 +643,7 @@ fn session_ending(
     let facts = crate::ops::recovery::DownConversation {
         here: can_recover,
         exit_code: end.and_then(|end| end.exit_code),
+        idle_stopped,
         starts_since_turn: attempts,
         last_started_at: session.last_started_at,
     };
@@ -656,6 +658,15 @@ fn session_ending(
             .map_or(String::new(), |reason| format!(" · {reason}"))
     };
     let verdict = crate::ops::recovery::server_start(&facts, claimed_here, server_runs);
+    let dormant = verdict == ServerStart::Left(Left::Idle);
+    if dormant && failure.is_none() {
+        return SessionEnding {
+            ended,
+            start: None,
+            outlook: None,
+            status_line: Some(format!("closed; `{command}` opens it")),
+        };
+    }
     let at = match verdict {
         // A start counted after the agent ended is the one under way: it was
         // due then. The backoff names the start after the next death.
@@ -668,7 +679,7 @@ fn session_ending(
             .or(end.map(|end| end.at)),
         ServerStart::Left(_) => None,
     };
-    let (kind, at, reason, mut line) = match (verdict, failure.filter(|_| never_ran)) {
+    let (kind, at, reason, mut line) = match (verdict, failure.filter(|_| never_ran || dormant)) {
         (ServerStart::Left(Left::Quit), _) => (
             SessionOutlookKind::Quit,
             None,
@@ -754,7 +765,7 @@ pub(crate) fn left_reason(
         Left::Elsewhere if missing_task_checkout => {
             Some("its Task is not checked out here".to_string())
         }
-        Left::Elsewhere | Left::Quit => None,
+        Left::Elsewhere | Left::Quit | Left::Idle => None,
         Left::NotClaimedHere => Some("its Task is not claimed on this Machine".to_string()),
         Left::NoServer => Some("no server runs here to start it".to_string()),
     }
@@ -2241,11 +2252,22 @@ pub(crate) fn session_argv(id: &str) -> Result<Vec<String>> {
 
 const PRIMARY_MESSAGE: &str = "<lf:primary-session>\nThis is the one ongoing primary conversation of its repository, Wave or Task, and nobody has asked for anything yet. Read its current state, report where it stands and change no Work: launch no Graph, claim or start no Task and replay no earlier input, even for a stopped run. Steers delivered with this turn are recorded direction: report them and act when the user asks here. Operate once the user asks.\n</lf:primary-session>";
 
-pub fn lock_session_process(id: &str) -> Result<File> {
+fn session_process_lock_path(id: &str) -> Result<std::path::PathBuf> {
     let directory = crate::store::lf_home_dir().join(LAUNCH_LOCK_DIRECTORY);
     fs::create_dir_all(&directory).context("create Session directory")?;
     let name = hex::encode(&Sha256::digest(id.as_bytes())[..16]);
-    let path = directory.join(format!(".{name}.launch.lock"));
+    Ok(directory.join(format!(".{name}.launch.lock")))
+}
+
+/// Background idle shutdown yields to a launch already in progress.
+pub fn try_lock_session_process(id: &str) -> Result<Option<File>> {
+    Ok(loopflow_storage::lock_file::try_lock_exclusive_verified(
+        &session_process_lock_path(id)?,
+    )?)
+}
+
+pub fn lock_session_process(id: &str) -> Result<File> {
+    let path = session_process_lock_path(id)?;
     loopflow_storage::lock_file::lock_with_timeout_verified(
         &path,
         true,

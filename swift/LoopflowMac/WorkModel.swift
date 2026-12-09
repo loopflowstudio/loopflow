@@ -767,6 +767,9 @@ final class WorkModel {
             taskOpening = taskOpening.map { DesktopOpening(revision: UUID().uuidString, url: $0.url, status: .failed, reason: "Opening panes are no longer available.") }
             return
         }
+        if let key = SessionTranscriptKey(pane: sessionPane, workspace: workspace) {
+            SessionTranscriptRegistry.shared.setMode(.tui, for: key)
+        }
         if destination.prepared { store.adoptPreparation(destination.record) }
         else { await store.select(destination.record.id) }
         guard !Task.isCancelled, destination.generation == destinationGeneration, taskOpening?.status == .opening else { return }

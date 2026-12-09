@@ -19,7 +19,7 @@ use super::HostedSessions;
 use crate::lf::commands::read::Read;
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::machine::{client, wire::Sender};
-use loopflow_execution::read_stream::Subscription;
+use loopflow_execution::read_stream::{ReadingClock, Subscription};
 use loopflow_model::contract::{MachineReading, MachineState, WorkExecutionStatus};
 use loopflow_model::durable::{Machine, MachineId, RepositoryId};
 use loopflow_model::id::LfSessionId;
@@ -29,6 +29,7 @@ use loopflow_storage::sqlite::StoreRevisions;
 struct Key {
     origin: SubscriptionOrigin,
     read: Vec<u8>,
+    clock: ReadingClock,
     database: PathBuf,
     directory: PathBuf,
 }
@@ -264,6 +265,7 @@ impl Key {
         Ok(Self {
             origin,
             read: serde_json::to_vec(&(read, select))?,
+            clock: read.reading_clock(),
             database: loopflow_execution::store::database_path_from_env()?,
             directory: std::env::current_dir()?,
         })
@@ -384,10 +386,8 @@ impl Delivery {
                             None => filtered,
                         };
                     }
-                    loopflow_execution::read_stream::identity(
-                        reading.frame["unavailable"].as_str(),
-                        projected.as_ref(),
-                    )?
+                    ReadingClock::Fleet
+                        .identity(reading.frame["unavailable"].as_str(), projected.as_ref())?
                 } else {
                     reading.identity
                 };
@@ -407,7 +407,7 @@ impl Delivery {
                     } else {
                         Value::Null
                     };
-                    let checkpoint = reading_checkpoint(scope, &frame)?;
+                    let checkpoint = reading_checkpoint(scope, identity);
                     let unchanged = resume.take().as_ref() == Some(&checkpoint)
                         && frame["answers"].is_null()
                         && frame["unavailable"].is_null();
@@ -559,6 +559,7 @@ impl Producer {
         use tokio::time::{interval_at, Instant, MissedTickBehavior};
 
         let mut last_planning = revisions.borrow_and_update().map(|rev| rev.planning);
+        let local_wake = Arc::new(Notify::new());
         let mut refresh = interval_at(Instant::now() + RECONNECT, RECONNECT);
         refresh.set_missed_tick_behavior(MissedTickBehavior::Skip);
         let Roster {
@@ -582,78 +583,93 @@ impl Producer {
         let mut subscription = None;
         let mut retry_local = true;
         let mut applied = 0;
+        let mut pull_local = true;
         let mut roster_changed = true;
         loop {
-            let room = Materializing::reserve().await?;
             let (generation, marked) = {
                 let requested = lock(&self.requested);
                 (requested.generation, requested.marked)
             };
             let force = generation > applied;
-            let mut local_changed = false;
-            if retry_local || force || subscription.is_some() {
-                let wake = self.wake.clone();
-                let pull = subscription.take();
-                let job = tokio::task::spawn_blocking(move || {
-                    let pull = match pull {
-                        Some(pull) => pull,
-                        None => Held(Some(Read::MachineStateGet { status: None }.subscribe(
-                            None,
-                            None,
-                            move || wake.notify_one(),
-                        )?)),
+            let should_pull_local = force
+                || (pull_local && subscription.is_some())
+                || (retry_local && subscription.is_none());
+            let peers_changed = peers.values().any(PeerWatch::changed);
+            if should_pull_local || roster_changed || peers_changed {
+                let room = Materializing::reserve().await?;
+                let mut local_changed = false;
+                if should_pull_local {
+                    let wake = local_wake.clone();
+                    let pull = subscription.take();
+                    let job = tokio::task::spawn_blocking(move || {
+                        let pull = match pull {
+                            Some(pull) => pull,
+                            None => Held(Some(Read::MachineStateGet { status: None }.subscribe(
+                                None,
+                                None,
+                                move || wake.notify_one(),
+                            )?)),
+                        };
+                        let update = if force {
+                            pull.refresh(generation)
+                        } else {
+                            pull.pull()
+                        };
+                        anyhow::Ok(((!pull.ended()).then_some(pull), update.frame))
+                    });
+                    let confirm = async {
+                        if marked > applied {
+                            futures_util::future::join_all(
+                                peers.values().map(|peer| peer.confirm(marked)),
+                            )
+                            .await;
+                        }
                     };
-                    if force {
-                        pull.checkpoint(generation);
+                    let (result, ()) = tokio::join!(AbortOnDropHandle::new(job), confirm);
+                    let answer = match result? {
+                        Ok((pull, update)) => {
+                            subscription = pull;
+                            update.map(|update| {
+                                frame = serde_json::from_slice(&update)?;
+                                if let Some(reason) = frame["unavailable"].take().as_str() {
+                                    anyhow::bail!("{reason}");
+                                }
+                                Ok(serde_json::from_value(frame["body"].take())?)
+                            })
+                        }
+                        Err(error) => Some(Err(error)),
+                    };
+                    if let Some(answer) = answer {
+                        local = Some(resolve(&local_machine, answer, || {
+                            local.as_ref().and_then(held)
+                        }));
+                        local_changed = true;
                     }
-                    let update = pull.pull();
-                    anyhow::Ok(((!pull.ended()).then_some(pull), update.frame))
-                });
-                let confirm = async {
-                    if marked > applied {
-                        futures_util::future::join_all(
-                            peers.values().map(|peer| peer.confirm(marked)),
-                        )
-                        .await;
-                    }
-                };
-                let (result, ()) = tokio::join!(AbortOnDropHandle::new(job), confirm);
-                let answer = match result? {
-                    Ok((pull, update)) => {
-                        subscription = pull;
-                        update.map(|update| {
-                            frame = serde_json::from_slice(&update)?;
-                            if let Some(reason) = frame["unavailable"].take().as_str() {
-                                anyhow::bail!("{reason}");
-                            }
-                            Ok(serde_json::from_value(frame["body"].take())?)
-                        })
-                    }
-                    Err(error) => Some(Err(error)),
-                };
-                if let Some(answer) = answer {
-                    local = Some(resolve(&local_machine, answer, || {
-                        local.as_ref().and_then(held)
-                    }));
-                    local_changed = true;
+                }
+                retry_local = false;
+                applied = generation;
+                let peers_changed = peers_changed || peers.values().any(PeerWatch::changed);
+                if let Some(local) = local
+                    .as_ref()
+                    .filter(|_| force || local_changed || roster_changed || peers_changed)
+                {
+                    let readings = std::iter::once(named(&local_machine, local.clone()))
+                        .chain(peers.values_mut().map(PeerWatch::reading))
+                        .collect::<Vec<_>>();
+                    let mut fleet = frame.clone();
+                    fleet["body"] = serde_json::to_value(readings)?;
+                    self.publish(Some(fleet), Vec::new(), applied, room)?;
+                } else {
+                    drop(room);
                 }
             }
-            retry_local = false;
-            applied = generation;
-            if let Some(local) = local.as_ref().filter(|_| {
-                force || local_changed || roster_changed || peers.values().any(PeerWatch::changed)
-            }) {
-                let readings = std::iter::once(named(&local_machine, local.clone()))
-                    .chain(peers.values_mut().map(PeerWatch::reading))
-                    .collect::<Vec<_>>();
-                let mut fleet = frame.clone();
-                fleet["body"] = serde_json::to_value(readings)?;
-                self.publish(Some(fleet), Vec::new(), generation, room)?;
-            } else {
-                drop(room);
-            }
+            pull_local = false;
             roster_changed = false;
             tokio::select! {
+                _ = local_wake.notified() => {
+                    pull_local = true;
+                    continue;
+                }
                 _ = self.wake.notified() => continue,
                 changed = wait_planning_change(&mut revisions, &mut last_planning) => changed?,
                 // Machine preferences can change outside the store revision stream.
@@ -1007,6 +1023,12 @@ impl Producer {
             .registry
             .upgrade()
             .and_then(|registry| registry.hosted.terminals.clone());
+        let mut viewers = match (&query, &terminals) {
+            (Read::SessionGet { session, .. }, Some(terminals)) => {
+                Some(terminals.observe_viewers(session).await?)
+            }
+            _ => None,
+        };
         #[cfg(test)]
         let mut pause = super::service::subscription_measurement::take_pause(_id, "setup");
         let notify = wake.clone();
@@ -1034,14 +1056,26 @@ impl Producer {
         latest.send_modify(|latest| latest.ready = true);
         let mut applied = 0;
         loop {
+            let mut viewers_changed = false;
             if lock(requested).generation <= applied {
-                wake.notified().await;
+                tokio::select! {
+                    _ = wake.notified() => {}
+                    result = async {
+                        match &mut viewers {
+                            Some(viewers) => viewers.changed().await,
+                            None => std::future::pending().await,
+                        }
+                    } => {
+                        result?;
+                        viewers_changed = true;
+                    }
+                }
             }
             if cancelled.load(Ordering::Acquire) {
                 return Ok(());
             }
             let generation = lock(requested).generation;
-            let force = generation > applied;
+            let force = generation > applied || viewers_changed;
             let pull = subscription.clone();
             let cancel = cancelled.clone();
             #[cfg(test)]
@@ -1065,9 +1099,10 @@ impl Producer {
                 let (update, work) = loopflow_storage::instrumentation::capture(|| {
                     loopflow_execution::journal::request::isolate(|| {
                         if force {
-                            pull.checkpoint(generation);
+                            pull.refresh(generation)
+                        } else {
+                            pull.pull()
                         }
-                        pull.pull()
                     })
                 });
                 (update, headroom, work)
@@ -1092,7 +1127,7 @@ impl Producer {
                     rows: 0,
                 };
                 reason = frame["unavailable"].as_str().map(str::to_owned);
-                last = ends.ends_after(&frame["body"]);
+                last = reason.is_none() && ends.ends_after(&frame["body"]);
             }
             self.publish(frame, update.events, generation, headroom)?;
             if subscription.ended() {
@@ -1131,7 +1166,7 @@ impl Producer {
         if let Some(mut frame) = frame {
             let reason = frame["unavailable"].as_str();
             // Internal generations never appear in a consumer's envelope.
-            let identity = loopflow_execution::read_stream::identity(reason, frame.get("body"))?;
+            let identity = self.key.clock.identity(reason, frame.get("body"))?;
             frame["answers"] = Value::Null;
             reading = Some(Arc::new(Reading {
                 generation,
@@ -1180,7 +1215,7 @@ mod tests {
     use tokio::sync::mpsc;
     use tokio::task::JoinHandle;
 
-    use super::{Delivery, Member, SubscriptionOrigin, Subscriptions};
+    use super::{Delivery, Member, ReadingClock, SubscriptionOrigin, Subscriptions};
     use crate::lf::commands::read::Read;
     use crate::server::outbox::Outbox;
     use crate::server::service::subscription_measurement::pause;
@@ -1379,7 +1414,8 @@ mod tests {
             });
             Arc::new(Reading {
                 generation,
-                identity: loopflow_execution::read_stream::identity(None, frame.get("body"))
+                identity: ReadingClock::Default
+                    .identity(None, frame.get("body"))
                     .unwrap(),
                 frame,
                 _retained: Arc::new(Retained::empty()),
@@ -1486,8 +1522,9 @@ mod tests {
                 "generated_at": at, "evidence_age_secs": at,
                 "condition": { "observed_at": at, "state": "ready" }, "title": "same"
             }});
-            let identity =
-                loopflow_execution::read_stream::identity(None, frame.get("body")).unwrap();
+            let identity = ReadingClock::Default
+                .identity(None, frame.get("body"))
+                .unwrap();
             Arc::new(Reading {
                 generation,
                 frame,
@@ -1529,8 +1566,9 @@ mod tests {
         use std::sync::Mutex;
         let frame =
             serde_json::json!({"answers": null, "unavailable": "snapshot failed", "body": null});
-        let identity =
-            loopflow_execution::read_stream::identity(Some("snapshot failed"), None).unwrap();
+        let identity = ReadingClock::Default
+            .identity(Some("snapshot failed"), None)
+            .unwrap();
         let (latest, receiver) = tokio::sync::watch::channel(Latest {
             ready: true,
             events: 0,
@@ -1581,7 +1619,9 @@ mod tests {
         use std::sync::Mutex;
 
         let reason = Some("snapshot failed".to_owned());
-        let identity = loopflow_execution::read_stream::identity(reason.as_deref(), None).unwrap();
+        let identity = ReadingClock::Default
+            .identity(reason.as_deref(), None)
+            .unwrap();
         let (latest, receiver) = tokio::sync::watch::channel(Latest {
             ready: true,
             events: 0,

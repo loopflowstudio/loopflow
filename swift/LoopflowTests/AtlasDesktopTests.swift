@@ -203,8 +203,9 @@ struct AtlasDesktopTests {
                 _ = try taskPage.inspect().find(text: workspace.value.path)
 
                 let state = try #require(store.projection.states[task]?.first { $0.machine == machine })
-                let runId = try #require(state.value.primaryRun?.id)
-                let run = try await store.run(runId, on: machine)
+                let position = AtlasTreeProjection.RunPosition(machine: machine, status: try #require(state.value.primaryRun))
+                await store.readRun(at: position)
+                let run = try #require(store.runReading(at: position)?.value)
                 #expect(run.steps.map(\.name) == ["verify", "review", "review"])
                 #expect(run.steps.last?.id == run.status.currentStepId)
                 #expect(run.steps[1].id != run.status.currentStepId)
@@ -213,6 +214,65 @@ struct AtlasDesktopTests {
                 _ = try planning.find(text: "Use the existing checkout.")
                 #expect(planning.findAll(ViewType.Text.self).compactMap { try? $0.string() }.contains { $0.hasSuffix(" · —") })
             }
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func remountingRunRowReusesItsReadUntilTheRunAdvances() async throws {
+        try await withLiveFixture { store, fixture in
+            let work = try #require(store.projection.ready.keys.first)
+            let checkpoint = try #require(store.projection.checkpoint(for: work))
+            let machine = checkpoint.machine
+            @MainActor func report() throws -> AtlasTreeProjection.Report<WorkExecution> {
+                try #require(store.projection.states[work]?.first { $0.machine == machine })
+            }
+            @MainActor @ViewBuilder
+            func row(_ report: AtlasTreeProjection.Report<WorkExecution>?) -> some View {
+                if let report {
+                    AtlasRunRead(store: store, report: report) { run in
+                        Text(run?.steps.last?.state.rawValue ?? "Not read")
+                    }
+                }
+            }
+            let before = try report()
+            let waiting = AtlasTreeProjection.RunPosition(machine: machine, status: try #require(before.value.primaryRun))
+            #expect(try row(before).inspect().find(text: "Not read").string() == "Not read")
+            let host = NSHostingView(rootView: row(before))
+            host.frame.size = CGSize(width: 240, height: 48)
+            host.layoutSubtreeIfNeeded()
+            try await awaitAtlasChange { store.runReading(at: waiting)?.value != nil }
+            #expect(await fixture.runReadCount == 1)
+            #expect(store.runReadCounts.requests == 1)
+
+            host.rootView = row(nil)
+            host.layoutSubtreeIfNeeded()
+            host.rootView = row(before)
+            host.layoutSubtreeIfNeeded()
+            #expect(try host.rootView.inspect().find(text: "waiting").string() == "waiting")
+            // Check the request path even if SwiftUI has yet to schedule the new row's task.
+            let cacheHits = store.runReadCounts.cacheHits
+            await store.readRun(at: waiting)
+            #expect(store.runReadCounts.cacheHits == cacheHits + 1)
+            #expect(await fixture.runReadCount == 1)
+            #expect(store.runReadCounts.requests == 1)
+
+            let stop = checkpoint.value
+            _ = try await store.reply(CheckpointReplyRequest(runStepId: stop.runStepId,
+                generation: stop.generation, value: "hold"), work: work, machine: machine)
+            try await awaitAtlasChange {
+                store.projection.states[work]?.first { $0.machine == machine }?.value.primaryRun?.state == .ended
+            }
+            let after = try report()
+            let ended = AtlasTreeProjection.RunPosition(machine: machine, status: try #require(after.value.primaryRun))
+            #expect(ended.status.id == waiting.status.id)
+            #expect(store.runReading(at: waiting) == nil)
+            #expect(try row(after).inspect().find(text: "Not read").string() == "Not read")
+            host.rootView = row(after)
+            host.layoutSubtreeIfNeeded()
+            try await awaitAtlasChange { store.runReading(at: ended)?.value != nil }
+            #expect(try host.rootView.inspect().find(text: "succeeded").string() == "succeeded")
+            #expect(await fixture.runReadCount == 2)
+            #expect(store.runReadCounts.requests == 2)
         }
     }
 

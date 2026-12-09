@@ -192,7 +192,7 @@ public struct ListedRun: Codable, Equatable, Sendable {
     }
 }
 
-public struct RunStatus: Codable, Equatable, Sendable {
+public struct RunStatus: Codable, Hashable, Sendable {
     public let id: RunId
     public let state: RunState
     public let currentStepId: RunStepId?
@@ -217,7 +217,7 @@ public struct RunStatus: Codable, Equatable, Sendable {
     }
 }
 
-public enum RunState: String, Codable, Sendable, Equatable {
+public enum RunState: String, Codable, Hashable, Sendable {
     case running, waiting, ended, failed, interrupted
 }
 

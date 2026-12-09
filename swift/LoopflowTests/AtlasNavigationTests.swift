@@ -177,6 +177,7 @@ struct AtlasNavigationTests {
             let parent = try #require(ended.work.parentId)
             store.toggleSidebarBranch(parent)
             #expect(store.navigationTargets.last == .work(parent))
+            await store.flushPreferences()
             let relaunched = AtlasStore(transport: fixture, directory: directory)
             #expect(relaunched.preferences == store.preferences)
 
@@ -233,6 +234,7 @@ struct AtlasNavigationTests {
         store.show(.page(checkout))
         #expect(!store.canStep(.forward))
         #expect(store.recent == [checkout, local, remote])
+        await store.flushPreferences()
         let relaunched = AtlasStore(transport: fixture, directory: directory)
         #expect(relaunched.canvas == .page(checkout))
         #expect(relaunched.recent == store.recent)

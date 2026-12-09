@@ -12,7 +12,7 @@ use super::creation::{self, CreationIdentity};
 use super::task_ownership::OwnershipFacts;
 use super::task_work::{self, END, START};
 use super::{Auto, AutoState, SqliteStore};
-use crate::graph_process::{Execution, ExecutionStart};
+use crate::graph_process::ExecutionStart;
 use crate::work::task::TaskPr;
 use crate::{StoreError, StoreResult};
 
@@ -118,29 +118,6 @@ pub struct AdmittedWorkspace {
     pub run: super::runs::RunHeader,
 }
 
-/// The newest Graph attempt of the carrier now holding `task`'s Run.
-pub(super) fn latest_attempt_in(
-    conn: &Connection,
-    task: &TaskId,
-    graph: &task_work::SavedTaskGraphRow,
-) -> StoreResult<Option<Execution>> {
-    use super::graph_inventory::{read_run, run_columns};
-    let Some((_, carrier)) = &graph.run else {
-        return Ok(None);
-    };
-    Ok(conn
-        .query_row(
-            &format!(
-                "SELECT {} FROM run_attempts g WHERE task_carrier_id=?1 AND task_id=?2
-                 ORDER BY started_at DESC, lf_process_id DESC LIMIT 1",
-                run_columns("g")
-            ),
-            params![carrier.id, task.as_str()],
-            read_run,
-        )
-        .optional()?)
-}
-
 impl SqliteStore {
     pub fn require_new_run(&self, task: &TaskId) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store mutex poisoned");
@@ -165,7 +142,9 @@ impl SqliteStore {
         else {
             return Ok(None);
         };
-        let workspace = super::machine_state::workspace_facts_in(&conn, workspace)?;
+        let workspace = super::machine_state::workspace_facts_in(&conn, vec![workspace])?
+            .pop()
+            .expect("one reading for the admitted Workspace");
         Ok(Some(AdmittedWorkspace { workspace, run }))
     }
 

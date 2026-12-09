@@ -903,6 +903,7 @@ impl Start {
                     | Read::WorkProof { .. }
                     | Read::SessionContinuity { .. }
                     | Read::SessionLiveTail { .. }
+                    | Read::SessionGet { .. }
                     | Read::SteerGet { .. }
                     | Read::CreationGet { .. }
                     | Read::CheckpointGet { .. }
@@ -938,7 +939,6 @@ impl Start {
                             | ServerOperation::SessionDraftClaim { .. }
                             | ServerOperation::SessionReadingHandoff { .. }
                             | ServerOperation::SteerPreview { .. }
-                            | ServerOperation::SessionGet { .. }
                             | ServerOperation::SessionSteers { .. }
                     ),
                     ..,
@@ -2565,7 +2565,6 @@ async fn operate(
 fn take_server_target_machine(operation: &mut ServerOperation) -> Option<MachineId> {
     match operation {
         ServerOperation::SteerPreview { machine, .. }
-        | ServerOperation::SessionGet { machine, .. }
         | ServerOperation::SessionSteers { machine, .. } => machine.take(),
         _ => None,
     }
@@ -2827,18 +2826,6 @@ async fn served(
                 }
                 let context = hosted.steering();
                 Ok(serde_json::to_value(context.preview(store, &target)?)?)
-            })
-            .await
-        }
-        Operation::Server(ServerOperation::SessionGet { session, .. }) => {
-            with_machine_store(reservation, move |store| {
-                Ok(serde_json::to_value(
-                    loopflow_execution::ops::session::session_get(
-                        store,
-                        session.as_str(),
-                        hosted.terminals.as_deref(),
-                    )?,
-                )?)
             })
             .await
         }
@@ -3298,16 +3285,12 @@ fn busy(id: &str, limit: &str, max: usize) -> ServerMessage {
 
 /// A checkpoint identifies the selected reading in this server incarnation.
 /// Recomputing it needs no retained payloads or disconnected subscriptions.
-pub(super) fn reading_checkpoint(scope: &[u8], frame: &serde_json::Value) -> Result<String> {
+pub(super) fn reading_checkpoint(scope: &[u8], identity: [u8; 32]) -> String {
     use sha2::{Digest, Sha256};
-    let reading = loopflow_execution::read_stream::identity(
-        frame["unavailable"].as_str(),
-        frame.get("body"),
-    )?;
     let mut hash = Sha256::new();
     hash.update(scope);
-    hash.update(reading);
-    Ok(format!("{:x}", hash.finalize()))
+    hash.update(identity);
+    format!("{:x}", hash.finalize())
 }
 
 fn error(id: Option<String>, code: ErrorCode, message: impl Into<String>) -> ServerMessage {
@@ -4549,16 +4532,15 @@ mod tests {
                 "unavailable": null, "answers": answers,
             })
         };
-        let baseline =
-            super::reading_checkpoint(&original, &frame("first", 1, None::<u64>)).unwrap();
-        assert_eq!(
-            baseline,
-            super::reading_checkpoint(&original, &frame("first", 2, Some(7))).unwrap()
-        );
-        assert_ne!(
-            baseline,
-            super::reading_checkpoint(&original, &frame("changed", 1, None)).unwrap()
-        );
+        let checkpoint = |scope: &[u8], frame: &serde_json::Value| {
+            let identity = loopflow_execution::read_stream::ReadingClock::Default
+                .identity(frame["unavailable"].as_str(), frame.get("body"))
+                .unwrap();
+            super::reading_checkpoint(scope, identity)
+        };
+        let baseline = checkpoint(&original, &frame("first", 1, None::<u64>));
+        assert_eq!(baseline, checkpoint(&original, &frame("first", 2, Some(7))));
+        assert_ne!(baseline, checkpoint(&original, &frame("changed", 1, None)));
         for changed in [
             scope("restarted-server", &query, None),
             scope("first-server", &history(), None),
@@ -4575,10 +4557,7 @@ mod tests {
             ),
             scope("first-server", &query, Some(vec!["title"])),
         ] {
-            assert_ne!(
-                baseline,
-                super::reading_checkpoint(&changed, &frame("first", 1, None)).unwrap()
-            );
+            assert_ne!(baseline, checkpoint(&changed, &frame("first", 1, None)));
         }
     }
 

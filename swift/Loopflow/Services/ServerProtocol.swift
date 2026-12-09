@@ -242,7 +242,6 @@ public enum ServerOperation: Encodable, Sendable {
     /// expires_in_ms}`. Naming the Task attaches wherever it runs.
     case sessionAttach(session: String, task: String?, machine: String? = nil)
     case steerPreview(target: SteerTarget, machine: String? = nil)
-    case sessionGet(session: String, machine: String? = nil)
     case requestUpload(bytes: Int)
     /// Open an existing Session in its Machine's environment, answered
     /// `{terminal_id}`. Repeating `request` starts nothing. Naming the Task
@@ -304,8 +303,6 @@ public enum ServerOperation: Encodable, Sendable {
             ]).encode(to: encoder, tag: "kind")
         case .steerPreview(let target, let machine):
             try TaggedFields("steer.preview", ["target": target, "machine": machine]).encode(to: encoder, tag: "kind")
-        case .sessionGet(let session, let machine):
-            try TaggedFields("session.get", ["session": session, "machine": machine]).encode(to: encoder, tag: "kind")
         case .sessionAttach(let session, let task, let machine):
             var box = encoder.container(keyedBy: Keys.self)
             try box.encode("session.attach", forKey: .kind)

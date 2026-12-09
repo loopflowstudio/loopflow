@@ -13,6 +13,7 @@ import json
 import math
 import os
 import platform
+import re
 import selectors
 import shutil
 import signal
@@ -23,7 +24,7 @@ import sys
 import tempfile
 import time
 from collections import Counter, defaultdict
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from types import FrameType
@@ -721,13 +722,19 @@ def _prepare_native_fixture(output: Path, cli: Path) -> Path:
     return fixture
 
 
+def _backup_database(source: Path, destination: Path) -> None:
+    with (
+        closing(sqlite3.connect(source.resolve().as_uri() + "?mode=ro", uri=True)) as source_db,
+        closing(sqlite3.connect(destination)) as target,
+    ):
+        source_db.backup(target)
+    destination.chmod(0o600)
+
+
 def _snapshot(source: Path, output: Path) -> None:
     output.mkdir(parents=True, exist_ok=False, mode=0o700)
     database = output / "loopflow.db"
-    with sqlite3.connect(source.resolve().as_uri() + "?mode=ro", uri=True) as source_db:
-        with sqlite3.connect(database) as target:
-            source_db.backup(target)
-    database.chmod(0o600)
+    _backup_database(source, database)
     with sqlite3.connect(database) as target:
         tables = [
             row[0] for row in target.execute("SELECT name FROM sqlite_master WHERE type='table'")
@@ -738,11 +745,13 @@ def _snapshot(source: Path, output: Path) -> None:
             ).fetchone()[0]
             for name in tables
         }
+    with database.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
     _write(
         output / "snapshot.json",
         {
             "captured_at": datetime.now(timezone.utc).isoformat(),
-            "sha256": hashlib.sha256(database.read_bytes()).hexdigest(),
+            "sha256": digest,
             "counts": counts,
         },
     )
@@ -1083,7 +1092,13 @@ def _transport_directory(lf_home: Path) -> Path:
 
 
 def _native_command(
-    test_filter: str, environment: dict[str, str], output: Path, optimized: bool = False
+    test_filter: str,
+    environment: dict[str, str],
+    output: Path,
+    optimized: bool = False,
+    *,
+    transport: Path | None = None,
+    atomic_temp_prefix: Path | None = None,
 ) -> list[str]:
     command = _test_command(test_filter, environment, optimized)
     fixture_path = environment.get("LOOPFLOW_TEST_NATIVE_FIXTURE")
@@ -1101,20 +1116,32 @@ def _native_command(
         "DISPLAY": "deny" if test_filter == "DesktopNativeSessionTests" else "allow",
         "GIT": environment["LOOPFLOW_TEST_GIT"],
         "PROVIDER": str(Path(fixture["home"]) / "bin/claude") if fixture else "/bin/cat",
-        "TRANSPORT": str(_transport_directory(Path(fixture["environment"]["LF_HOME"])))
-        if fixture
-        else str(app_home),
+        "TRANSPORT": str(
+            transport
+            or (
+                _transport_directory(Path(fixture["environment"]["LF_HOME"]))
+                if fixture
+                else app_home
+            )
+        ),
     }
     policy = REPO / "scripts/desktop-performance.sb"
-    if snapshot := environment.get("LF_DESKTOP_TASK_SNAPSHOT"):
-        configs = _repository_configs(Path(snapshot) / "loopflow.db")
+    snapshot = environment.get("LF_DESKTOP_TASK_SNAPSHOT")
+    if snapshot or atomic_temp_prefix:
         policy_text = policy.read_text()
-        if configs:
+        if snapshot:
+            configs = _repository_configs(Path(snapshot) / "loopflow.db")
             rules = "".join(
                 "    (literal " + json.dumps(config["path"]) + ")\n" for config in configs
             )
-            policy_text += "\n(allow file-read-data\n" + rules + ")\n"
-        policy = output / "snapshot-policy.sb"
+            if rules:
+                policy_text += "\n(allow file-read-data\n" + rules + ")\n"
+        if atomic_temp_prefix:
+            prefix = re.escape(str(atomic_temp_prefix))
+            policy_text += (
+                f'\n(allow file-read-data file-write* (regex #"^{prefix}[A-Za-z0-9]+(/|$)"))\n'
+            )
+        policy = output / ("snapshot-policy.sb" if snapshot else "native-policy.sb")
         policy.write_text(policy_text)
     sandbox = ["/usr/bin/sandbox-exec"]
     for name, value in sorted(parameters.items()):

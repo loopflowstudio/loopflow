@@ -171,8 +171,7 @@ public struct SessionChatView: View {
     @AppStorage(UserDefaults.chatActivityKey) private var activity = ChatActivity.grouped
     @AppStorage(UserDefaults.chatLiveTailKey) private var liveTailEnabled = true
     @State private var position = ScrollPosition(idType: ChatTimelineProjection.Row.ID.self)
-    @State private var visible: Set<ChatTimelineProjection.Row.ID> = []
-    @State private var visibleWorkItems: Set<ChatItemKey> = []
+    @State private var visible = ChatVisibleRows()
     @State private var turnDiffs: [SessionTurnDiff] = []
     @State private var turnDiffFailure: String?
     @State private var turnHover = ChatTurnHover()
@@ -263,7 +262,7 @@ public struct SessionChatView: View {
             position.scrollTo(id: match.row, anchor: .center)
         }
         .onChange(of: model.focusedTurn) { _, key in
-            guard let key, let row = model.timeline.anchor(for: key), !visible.contains(row.id) else { return }
+            guard let key, let row = model.timeline.anchor(for: key), !visible.rows.contains(row.id) else { return }
             position.scrollTo(id: row.id, anchor: .center)
         }
         .onChange(of: model.latestJump) {
@@ -402,7 +401,7 @@ public struct SessionChatView: View {
     private func timeline(hasOlder: Bool) -> some View {
         // A remounted lazy stack reports its visible rows after laying out its
         // document. Wait for that before comparing its size to the saved one.
-        let target = model.chatViewport != nil && visible.isEmpty ? nil : model.continuityScrollTarget
+        let target = model.chatViewport != nil && visible.rows.isEmpty ? nil : model.continuityScrollTarget
         let timeline = model.timeline
         let intervals = timeline.placing(turnDiffs, hasOlder: hasOlder)
         return ScrollView {
@@ -420,7 +419,7 @@ public struct SessionChatView: View {
                                         referencePrefixes: referencePrefixes, loadMore: loadMore,
                                         willToggleDisclosure: willToggleDisclosure, model: model, hover: turnHover,
                                         copyShortcut: copyShortcut, citeShortcut: citeShortcut,
-                                        workItemVisibility: updateWorkItemVisibility)
+                                        workItemVisibility: visible.updateWorkItemVisibility)
                         .id(row.id)
                     if let comments = actions.reviewComments, let read = actions.readPage, let open = actions.openPage {
                         ForEach(model.timeline.reviewPages[row.id] ?? [], id: \.self) { path in
@@ -455,9 +454,8 @@ public struct SessionChatView: View {
         .defaultScrollAnchor(.bottom, for: .initialOffset)
         .scrollPosition($position, anchor: .top)
         .onScrollTargetVisibilityChange(idType: ChatTimelineProjection.Row.ID.self, threshold: 0.01) {
-            visible = Set($0)
+            visible.rows = Set($0)
         }
-        .onChange(of: bottomVisibleKey) { _, key in model.lastVisibleKey = key }
         .task(id: target) {
             // The rule and its target are installed by the same view update.
             // Scroll after that update, not from its synchronous change callback.
@@ -519,7 +517,10 @@ public struct SessionChatView: View {
                 }
             }
         }
-        .overlay(alignment: .topLeading) { answering(hasOlder: hasOlder) }
+        .overlay(alignment: .topLeading) {
+            ChatReadingOverlay(model: model, visible: visible, hasOlder: hasOlder, loadEarlier: loadEarlierPage,
+                               revealPrompt: { position.scrollTo(id: $0, anchor: .top) })
+        }
         .overlay(alignment: .bottomTrailing) {
             if let label = model.latestLabel {
                 Button(action: model.jumpToLatest) {
@@ -545,68 +546,11 @@ public struct SessionChatView: View {
         }
     }
 
-    private var bottomVisibleKey: ChatItemKey? {
-        visible.compactMap { model.timeline.indexByID[$0] }.sorted(by: >).lazy.compactMap { index in
-            let row = model.timeline.rows[index]
-            if case .work(let burst) = row.content, model.isExpanded(burst) {
-                return burst.items.last { visibleWorkItems.contains($0.key) }?.key ?? burst.id
-            }
-            return row.lastItemKey
-        }.first
-    }
-
-    private func updateWorkItemVisibility(_ key: ChatItemKey, _ isVisible: Bool) {
-        if isVisible { visibleWorkItems.insert(key) } else { visibleWorkItems.remove(key) }
-    }
-
     private func jumpToQuote(_ key: ChatItemKey) {
         guard model.canJumpToQuote(key) else { return }
         model.setFollowingLatest(false)
         position.scrollTo(id: ChatTimelineProjection.Row.ID.item(key), anchor: .center)
         if !reduceMotion && model.reading.failure == nil { model.flashQuote(key) }
-    }
-
-    @ViewBuilder
-    private func answering(hasOlder: Bool) -> some View {
-        if let first = visible.compactMap({ model.timeline.indexByID[$0] }).min() {
-            let turn = model.timeline.turns[model.timeline.rows[first].turnIndex]
-            if let prompt = turn.answeringPrompt,
-               case .request(_, let body) = prompt.content {
-                let target = ChatTimelineProjection.Row.ID.item(prompt.key)
-                if !visible.contains(target) {
-                    let title = body.text.split(maxSplits: 1, whereSeparator: \.isNewline).first.map(String.init) ?? ""
-                    Button {
-                        model.setFollowingLatest(false)
-                        position.scrollTo(id: target, anchor: .top)
-                    } label: {
-                        answeringHeader(title.isEmpty ? "Prompt" : title)
-                    }
-                    .buttonStyle(.plain)
-                }
-            } else if turn.key == nil && hasOlder {
-                Button(action: loadEarlierPage) {
-                    answeringHeader("Load earlier")
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
-
-    private func answeringHeader(_ title: String) -> some View {
-        HStack(spacing: Spacing.sm) {
-            Text("Answering").contentStrongFont()
-            Text(verbatim: title)
-                .lineLimit(1)
-                .foregroundStyle(palette.textSecondary)
-            Spacer(minLength: 0)
-        }
-        .contentFont()
-        .padding(.horizontal, density.textInset)
-        .readingColumn(density)
-        .frame(minHeight: HitTarget.control)
-        .background(palette.stage)
-        .overlay(alignment: .bottom) { Rectangle().fill(palette.stageEdge).frame(height: Mark.hairline) }
-        .contentShape(Rectangle())
     }
 
     private var loadEarlier: some View {
@@ -712,5 +656,88 @@ public struct SessionChatView: View {
         let query: String?
         let revision: UUID
         let prefixes: Set<String>
+    }
+}
+
+@MainActor @Observable
+private final class ChatVisibleRows {
+    var rows: Set<ChatTimelineProjection.Row.ID> = []
+    private var workItems: Set<ChatItemKey> = []
+
+    func updateWorkItemVisibility(_ key: ChatItemKey, _ isVisible: Bool) {
+        if isVisible { workItems.insert(key) } else { workItems.remove(key) }
+    }
+
+    func bottomItem(in model: SessionChatModel) -> ChatItemKey? {
+        rows.compactMap { model.timeline.indexByID[$0] }.sorted(by: >).lazy.compactMap { index in
+            let row = model.timeline.rows[index]
+            if case .work(let burst) = row.content, model.isExpanded(burst) {
+                return burst.items.last { self.workItems.contains($0.key) }?.key ?? burst.id
+            }
+            return row.lastItemKey
+        }.first
+    }
+}
+
+/// Keep the answering header and handoff cursor out of the transcript body.
+/// Only a pending offset restore needs to observe row visibility there.
+private struct ChatReadingOverlay: View {
+    let model: SessionChatModel
+    let visible: ChatVisibleRows
+    let hasOlder: Bool
+    let loadEarlier: () -> Void
+    let revealPrompt: (ChatTimelineProjection.Row.ID) -> Void
+
+    @Environment(\.interfaceDensity) private var density
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        answering(rows: visible.rows)
+            .onChange(of: visible.bottomItem(in: model)) { _, key in
+                model.lastVisibleKey = key
+            }
+    }
+
+    @ViewBuilder
+    private func answering(rows: Set<ChatTimelineProjection.Row.ID>) -> some View {
+        if let first = rows.compactMap({ model.timeline.indexByID[$0] }).min() {
+            let turn = model.timeline.turns[model.timeline.rows[first].turnIndex]
+            if let prompt = turn.answeringPrompt,
+               case .request(_, let body) = prompt.content {
+                let target = ChatTimelineProjection.Row.ID.item(prompt.key)
+                if !rows.contains(target) {
+                    let title = body.text.split(maxSplits: 1, whereSeparator: \.isNewline).first.map(String.init) ?? ""
+                    Button {
+                        model.setFollowingLatest(false)
+                        revealPrompt(target)
+                    } label: {
+                        answeringHeader(title.isEmpty ? "Prompt" : title)
+                    }
+                    .buttonStyle(.plain)
+                }
+            } else if turn.key == nil && hasOlder {
+                Button(action: loadEarlier) {
+                    answeringHeader("Load earlier")
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func answeringHeader(_ title: String) -> some View {
+        HStack(spacing: Spacing.sm) {
+            Text("Answering").contentStrongFont()
+            Text(verbatim: title)
+                .lineLimit(1)
+                .foregroundStyle(palette.textSecondary)
+            Spacer(minLength: 0)
+        }
+        .contentFont()
+        .padding(.horizontal, density.textInset)
+        .readingColumn(density)
+        .frame(minHeight: HitTarget.control)
+        .background(palette.stage)
+        .overlay(alignment: .bottom) { Rectangle().fill(palette.stageEdge).frame(height: Mark.hairline) }
+        .contentShape(Rectangle())
     }
 }

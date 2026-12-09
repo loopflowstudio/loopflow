@@ -2716,6 +2716,7 @@ fn server_operations_match_their_lf_commands() {
         // The transcript's stateful CLI comparison is above.
         Read::SessionTranscript { .. } | Read::SessionTranscriptChunk { .. } => unreachable!(),
         Read::SessionHistoryGet { .. }
+        | Read::SessionGet { .. }
         | Read::CreationGet { .. }
         | Read::CheckpointGet { .. }
         | Read::DesktopViewList { .. }

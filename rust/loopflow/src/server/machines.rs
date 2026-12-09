@@ -151,10 +151,7 @@ pub(super) fn held(reading: &MachineReadingValue<MachineState>) -> Option<Machin
     }
 }
 
-pub(super) fn named(
-    machine: &Machine,
-    reading: MachineReadingValue<MachineState>,
-) -> MachineReading<MachineState> {
+pub(super) fn named<T>(machine: &Machine, reading: MachineReadingValue<T>) -> MachineReading<T> {
     let label = machine
         .label
         .as_ref()

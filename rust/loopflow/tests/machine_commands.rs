@@ -7269,14 +7269,37 @@ fn session_continuity_reads_and_mutations_follow_the_task_to_its_machine() {
     assert_eq!(reading(&mut laptop, &followed), initial);
     assert_eq!(reading(&mut laptop, &pinned), initial);
     assert_eq!(laptop.query(&pinned_query).unwrap().result, initial);
-    let found = laptop
-        .query(ServerOperation::SessionGet {
-            session: session.clone(),
-            machine: Some(mini_id.clone()),
-        })
-        .unwrap()
-        .result;
+    let detail = Read::SessionGet {
+        session: session.clone(),
+        machine: Some(mini_id.clone()),
+    };
+    let found = laptop.query(&detail).unwrap().result;
     assert_eq!(found["status"]["id"], session.as_str());
+    let details = laptop.subscribe(&detail, None).unwrap();
+    assert_eq!(reading(&mut laptop, &details), found);
+    rusqlite::Connection::open(plan.remote.path().unwrap())
+        .unwrap()
+        .execute(
+            "UPDATE agent_sessions SET title='Renamed on the holder' WHERE id=?1",
+            [session.as_str()],
+        )
+        .unwrap();
+    assert_eq!(
+        reading(&mut laptop, &details)["status"]["title"],
+        "Renamed on the holder"
+    );
+    let missing = laptop
+        .subscribe(
+            Read::SessionGet {
+                session: session.clone(),
+                machine: None,
+            },
+            Some(vec!["status".to_string()]),
+        )
+        .unwrap();
+    let absent = laptop.reading(&missing).unwrap().unwrap();
+    assert!(absent["body"].is_null() && absent["unavailable"].is_null());
+    assert!(laptop.reading(&missing).unwrap().is_none());
     assert_eq!(
         laptop
             .query(query(None))

@@ -26,6 +26,10 @@ pub(crate) struct HostedSessions {
 }
 
 impl HostedSessions {
+    pub(crate) fn terminals(&self) -> Option<&Registry> {
+        self.terminals.as_deref()
+    }
+
     pub(crate) fn steering(&self) -> SteerDeliveryContext<'_> {
         SteerDeliveryContext::Server(self.terminals.as_deref())
     }

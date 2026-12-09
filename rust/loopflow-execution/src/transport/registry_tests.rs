@@ -1515,7 +1515,9 @@ async fn passive_live_tail_observes_held_output_without_becoming_a_viewer() {
     holder();
     let session = LfSessionId::from("session_observed");
     let mut watch = registry.observe_session(&session).await.unwrap();
+    let mut viewer_watch = registry.observe_viewers(&session).await.unwrap();
     assert!(watch.snapshot().is_none());
+    assert!(viewer_watch.borrow().is_none());
 
     for harness in HarnessKind::ALL {
         let name = harness.as_str();
@@ -1557,6 +1559,13 @@ while [ ! -f finish ]; do sleep 0.02; done"#,
         let viewers = registry.viewers(&session).unwrap().unwrap();
         assert_eq!(viewers.viewer_count, 0);
         assert_eq!(viewers.size_owner, None);
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            viewer_watch.wait_for(|current| current.as_ref() == Some(&viewers)),
+        )
+        .await
+        .unwrap()
+        .unwrap();
         wait_until("the detached screen's normal query reply", || {
             read("input").ends_with(b"R")
         });
@@ -1585,8 +1594,35 @@ while [ ! -f finish ]; do sleep 0.02; done"#,
         let owned = registry.viewers(&session).unwrap().unwrap();
         assert_eq!(owned.viewer_count, 1);
         assert!(owned.size_owner.is_some());
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            viewer_watch.wait_for(|current| current.as_ref() == Some(&owned)),
+        )
+        .await
+        .unwrap()
+        .unwrap();
         drop(registry.observe_session(&session).await.unwrap());
         assert_eq!(registry.viewers(&session).unwrap(), Some(owned));
+
+        let mut second = View::attach_sized(&terminal, None, 96);
+        second.wait_for("tail");
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            viewer_watch
+                .wait_for(|current| current.as_ref().is_some_and(|view| view.viewer_count == 2)),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        drop(second);
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            viewer_watch
+                .wait_for(|current| current.as_ref().is_some_and(|view| view.viewer_count == 1)),
+        )
+        .await
+        .unwrap()
+        .unwrap();
 
         std::fs::write(dir.join("finish"), []).unwrap();
         screen_matching(&mut watch, |screen| screen.is_none()).await;
@@ -1594,6 +1630,13 @@ while [ ! -f finish ]; do sleep 0.02; done"#,
         wait_until("the hosted terminal to end", || {
             registry.session_terminal(&session).is_none()
         });
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            viewer_watch.wait_for(Option::is_none),
+        )
+        .await
+        .unwrap()
+        .unwrap();
     }
     drop(watch);
     registry.close();

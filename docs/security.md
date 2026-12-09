@@ -110,8 +110,11 @@ loopback browser pages receive a per-page scoped capability instead.
   content using `lf page open`. Each per-page grant restricts HTTP file reads
   (`/<token>/f/<path>`) strictly to the canonical minted HTML file (`404` for
   any other path or changed file) and restricts WebSocket requests (`/<token>/machine`)
-  to the page's stamped dock steer target and the exact non-privileged
-  `data-lf` operations compiled into its `#lf-page` stamp by `lf page build`.
+  to the page's stamped dock steer target and the exact `data-lf` operations
+  compiled into its `#lf-page` stamp by `lf page build`, limited to filing and
+  steering Work and editing memory (`task.create`, `task.update`, `task.steer`,
+  `task.report`, `session.steer`, `memory.*`); reads, configuration, Run
+  launches, and everything else are refused.
   Subscriptions, local-socket operations, terminal or shell operations,
   uploads, and undeclared requests return `invalid`; HTML files without
   `#lf-page` receive zero WebSocket operations. Inline `lf page` cards in Chat

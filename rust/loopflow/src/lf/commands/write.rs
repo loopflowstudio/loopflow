@@ -2004,7 +2004,7 @@ mod tests {
         let readback = Read::CheckpointGet {
             run_step_id: checkpoint.run_step_id,
             generation: checkpoint.generation,
-            work: Some(work.to_string()),
+            work: Some(loopflow_model::id::WorkId::parse(work.as_str()).unwrap()),
             machine: Some(origin.clone()),
         };
         let waiting = json!({"kind": "waiting"});

@@ -184,8 +184,9 @@ pub enum Read {
     CheckpointGet {
         run_step_id: RunStepId,
         generation: u64,
+        /// The Work the checkpoint belongs to; null reads without a Work check.
         #[serde(deserialize_with = "Option::deserialize")]
-        work: Option<String>,
+        work: Option<WorkId>,
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<MachineId>,
     },
@@ -1147,9 +1148,6 @@ impl Read {
             | Self::CreationGet {
                 work: Some(issue), ..
             }
-            | Self::CheckpointGet {
-                work: Some(issue), ..
-            }
             | Self::TaskChanges { issue, .. }
             | Self::TaskDiff { issue, .. }
             | Self::TaskFile { issue, .. }
@@ -1278,7 +1276,6 @@ impl Read {
                 ..
             } => {
                 use loopflow_storage::{sqlite::runs::CheckpointReading, StoreError};
-                let work = work.as_deref().map(WorkId::parse).transpose()?;
                 let outcome = match loopflow_execution::store::read_existing_registry()? {
                     Some(store) => {
                         match store
@@ -1956,11 +1953,11 @@ mod tests {
             ],
         )
         .unwrap();
-        let read = |step: &RunStepId, generation, work: String| {
+        let read = |step: &RunStepId, generation, work: &str| {
             Read::CheckpointGet {
                 run_step_id: step.clone(),
                 generation,
-                work: Some(work),
+                work: Some(loopflow_model::id::WorkId::parse(work).unwrap()),
                 machine: Some(machine.clone()),
             }
             .read_with(None, &|| false, |_, _, _| {
@@ -1968,18 +1965,18 @@ mod tests {
             })
             .unwrap()
         };
-        assert_eq!(read(&step, 2, work.to_string()), json!({"kind": "waiting"}));
-        assert_eq!(read(&step, 1, work.to_string()), json!({"kind": "stale"}));
+        assert_eq!(read(&step, 2, work.as_str()), json!({"kind": "waiting"}));
+        assert_eq!(read(&step, 1, work.as_str()), json!({"kind": "stale"}));
         assert_eq!(
-            read(&step, u64::MAX, work.to_string()),
+            read(&step, u64::MAX, work.as_str()),
             json!({"kind": "stale"})
         );
         assert_eq!(
-            read(&RunStepId::new(), 2, work.to_string()),
+            read(&RunStepId::new(), 2, work.as_str()),
             json!({"kind": "not_found"})
         );
         assert_eq!(
-            read(&step, 2, loopflow_model::id::WorkId::new().to_string()),
+            read(&step, 2, loopflow_model::id::WorkId::new().as_str()),
             json!({"kind": "not_found"})
         );
 
@@ -1989,12 +1986,12 @@ mod tests {
             params![step.as_str(), winner.as_str()],
         )
         .unwrap();
-        let recorded = read(&step, 2, work.to_string());
+        let recorded = read(&step, 2, work.as_str());
         assert_eq!(recorded["kind"], "answered");
         assert_eq!(recorded["answer"]["run_step_id"], step.as_str());
         assert_eq!(recorded["answer"]["generation"], 2);
         assert_eq!(recorded["answer"]["answered_from"], winner.as_str());
-        assert_eq!(read(&step, 1, work.to_string()), json!({"kind": "stale"}));
+        assert_eq!(read(&step, 1, work.as_str()), json!({"kind": "stale"}));
     }
 
     #[test]

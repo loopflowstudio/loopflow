@@ -8833,10 +8833,15 @@
               "type": "string"
             },
             "work": {
-              "type": [
-                "string",
-                "null"
-              ]
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The Work the checkpoint belongs to; null reads without a Work check."
             }
           },
           "required": [

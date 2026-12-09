@@ -7,7 +7,7 @@ use serde_json::Value;
 
 use crate::lf::commands::write::Write;
 
-use super::wire::{Operation, ServerOperation};
+use super::wire::{MeasuredOperation, Operation, ServerOperation};
 
 pub(crate) const REQUEST_ID_SENTINEL: &str = "__LF_REQUEST_ID__";
 
@@ -117,8 +117,9 @@ impl PageActions {
     }
 }
 
-/// Keep native-only operations in the HTML for native clients to handle, but
-/// never grant them on the browser carrier. Recheck even a hand-written stamp.
+/// A review page may file and steer Work and edit memory, nothing else. Native
+/// clients still read the stamped Session operations; the browser carrier never
+/// grants them. Recheck even a hand-written stamp.
 pub(crate) fn declared(directory: &Path, operation: &Operation) -> Option<Value> {
     match operation {
         Operation::Server(
@@ -129,18 +130,16 @@ pub(crate) fn declared(directory: &Path, operation: &Operation) -> Option<Value>
             | ServerOperation::SessionGet { .. }
             | ServerOperation::SessionSteers { .. },
         ) => {}
-        Operation::Server(_) => return None,
-        _ if matches!(
-            operation.write(),
-            Some(Write::CheckpointReply {
-                session: Some(_),
-                ..
-            })
-        ) =>
-        {
+        Operation::Server(_)
+        | Operation::Read(_)
+        | Operation::Measured(MeasuredOperation::Read { .. }) => {
             return None;
         }
-        _ => {}
+        Operation::Write(change) | Operation::Measured(MeasuredOperation::Write { change }) => {
+            if !reviewable(change) {
+                return None;
+            }
+        }
     }
     let value = serde_json::to_value(operation).ok()?;
     let scoped = match operation {
@@ -155,4 +154,19 @@ pub(crate) fn declared(directory: &Path, operation: &Operation) -> Option<Value>
         return None;
     }
     Some(value)
+}
+
+fn reviewable(change: &Write) -> bool {
+    match change {
+        Write::TaskCreate { .. }
+        | Write::TaskUpdate { .. }
+        | Write::TaskSteer { .. }
+        | Write::TaskReport { .. }
+        | Write::SessionSteer { .. }
+        | Write::MemoryAdd { .. }
+        | Write::MemoryEdit { .. }
+        | Write::MemoryPromote { .. }
+        | Write::MemoryRetire { .. } => true,
+        _ => false,
+    }
 }

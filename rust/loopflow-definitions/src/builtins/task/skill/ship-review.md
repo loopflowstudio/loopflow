@@ -1,6 +1,6 @@
 ---
 requires: a built change with a published PR, and what the run wrote about it
-produces: one page that says what ships and what was left outside it, proposed finding dispositions, and a recommended next action
+produces: one page that says what ships, what was fixed and what was left outside it, and a recommended next action
 action_style: conversational
 ---
 Make what ships understood, and decide what happens to everything the run left outside it.
@@ -16,11 +16,11 @@ Read `.lf/scratch/plan.md` (including `## Deferred findings`), `.lf/scratch/conc
 - **Ask** only for a real call: a bigger follow-up, an irreversible contract or schema choice, a surprising behavior change.
 - **Drop** what is clearly not worth doing, in one line.
 
-After fixing, verify narrowly, commit, delete those entries from `## Deferred findings`, and run `lf publish`; read the PR copy it wrote. No fixes, no new commit or publish.
+After fixing, verify narrowly, commit, and delete those entries from `## Deferred findings`. Update `.lf/scratch/tour.yaml` (`lf help tour`) if missing or stale. If you fixed anything, run `lf publish` and read the PR copy it wrote.
 
 ## Build the Page
 
-Update `.lf/scratch/tour.yaml` (`lf help tour`) if missing or stale. Write `.lf/scratch/ship-review.page.html` (`lf help page`) covering what matters for this change (omit routine passing test counts and empty sections):
+Write `.lf/scratch/ship-review.page.html` (`lf help page`) covering what matters for this change (omit routine passing test counts and empty sections):
 - **What changes for the person** — real output and a one-line command to try it when helpful.
 - **How it works** — real `<lf-diff>` / `<lf-file>` hunks with `<lf-note>` callouts, plus key types, schemas, wire formats, or tables future work builds on; use `<lf-map>` or `data-show`/`data-panel` when the change spans several interacting subsystems.
 - **Trade-offs & security** — explain the alternatives passed over and intentional behavior changes. Suggest `lf security-review` for security-relevant areas, `lf arch-map` or `lf run <parent> arch-review` for core contract or schema changes, `lf surface-map` for a public interface audit, and `lf run <parent> tech-review` when a batch changes both the internal seams and the public interfaces.

@@ -190,7 +190,8 @@ case is a note, not a fix. A finding goes under `## Review targets` only when it
 blocks the intended outcome, contradicts recorded direction, or shows the model
 wrong in the area; everything else goes under `## Deferred findings`, where
 `review-and-publish` and `ship-review` fix clear small items in place (typos,
-missed callsites, formatting) and surface larger follow-ups as decision cards.
+missed callsites, formatting). `ship-review` surfaces larger follow-ups as
+decision cards.
 The outer loop advances once the intended outcome and all `## Review targets`
 hold.
 

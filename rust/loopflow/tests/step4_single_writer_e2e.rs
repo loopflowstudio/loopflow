@@ -37,6 +37,53 @@ fn wait_for<T>(mut read: impl FnMut() -> Option<T>) -> T {
     }
 }
 
+/// `lf run pause RUN_ID` holds the Work whose current Run it names, through the
+/// real binary (the rewrite from Run to Work happens in `main`, not in a unit).
+#[test]
+fn run_pause_names_the_run_and_holds_its_work() {
+    let home = tempfile::tempdir().unwrap();
+    let _env = support::EnvGuard::with_home(&[], Some(home.path()));
+    let home = home.path().canonicalize().unwrap();
+    std::env::set_var("LF_HOME", &home);
+    support::seed_store(&home);
+    let repo = TestRepo::new();
+    repo.create_file(
+        ".lf/graphs/proof.yaml",
+        "- cmd: graph show proof\n- breakpoint: review\n",
+    );
+    repo.stage_all();
+    repo.commit("A Graph which runs one command then waits");
+    repo.push();
+    let path = repo.path();
+    let created = json_cli(path, &home, &["work", "create", "Pause proof", "--json"]);
+    let work = created["task"]["id"].as_str().unwrap().to_owned();
+    let _server = Server::start(path, &home);
+    json_cli(
+        path,
+        &home,
+        &[
+            "work",
+            "admit",
+            &work,
+            "proof",
+            "--request-id",
+            "req-1",
+            "--json",
+        ],
+    );
+    let db = rusqlite::Connection::open(home.join("loopflow.db")).unwrap();
+    let run_id: String = wait_for(|| {
+        db.query_row(
+            "SELECT run_id FROM primary_runs WHERE task_id=?1",
+            [work.as_str()],
+            |r| r.get(0),
+        )
+        .ok()
+    });
+    let paused = read(path, &home, &["run", "pause", &run_id], None);
+    assert!(paused.contains("paused"), "{paused}");
+}
+
 /// Demo step 2: of two devices replying to one waiting checkpoint, exactly
 /// one advances the Run; the other reads the winner's answer, and a stale
 /// generation is a conflict. Opening the Work writes one Machine-local fact.

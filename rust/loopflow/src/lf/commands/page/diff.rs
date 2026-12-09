@@ -599,16 +599,14 @@ fn wrap_codeblock(
     has_notes: bool,
     rows: &str,
 ) -> String {
-    let range_suffix = range
-        .map(|(a, b)| {
-            if a == b {
-                format!(":{a}")
-            } else {
-                format!(":{a}-{b}")
-            }
-        })
-        .unwrap_or_default();
-    let base_suffix = if at_base { " at base" } else { "" };
+    let mut suffix = match range {
+        Some((a, b)) if a == b => format!(":{a}"),
+        Some((a, b)) => format!(":{a}-{b}"),
+        None => String::new(),
+    };
+    if at_base {
+        suffix.push_str(" at base");
+    }
     let toggle = if has_notes {
         "<button type=\"button\" class=\"lf-btn-quiet\" data-notes-toggle>Hide line notes</button>"
     } else {
@@ -616,7 +614,7 @@ fn wrap_codeblock(
     };
     let escaped = escape_html(path);
     format!(
-        "<div class=\"lf-codeblock\" data-path=\"{escaped}\"><div class=\"lf-codeblock-header\"><span class=\"lf-codeblock-path\">{escaped}{range_suffix}{base_suffix}</span>{toggle}</div><div class=\"lf-codeblock-scroll\"><table class=\"lf-code-table\"><tbody>\n{rows}</tbody></table></div></div>"
+        "<div class=\"lf-codeblock\" data-path=\"{escaped}\"><div class=\"lf-codeblock-header\"><span class=\"lf-codeblock-name\"><span class=\"lf-codeblock-path\">{escaped}</span><span class=\"lf-codeblock-range\">{suffix}</span></span>{toggle}</div><div class=\"lf-codeblock-scroll\"><table class=\"lf-code-table\"><tbody>\n{rows}</tbody></table></div></div>"
     )
 }
 

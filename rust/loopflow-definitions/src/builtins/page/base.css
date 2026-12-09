@@ -358,13 +358,17 @@ main.lf-page:has([data-show="delta:off"].is-selected) :is(.lf-map-node, .lf-map-
   font-size: 12.5px;
 }
 
-.lf-codeblock-path {
+/* A long path truncates; the line range and "at base" beside it never do. */
+.lf-codeblock-name {
+  display: flex;
+  min-width: 0;
   font-family: var(--lf-font-mono);
   color: var(--lf-text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: pre;
 }
+.lf-codeblock-path { overflow: hidden; text-overflow: ellipsis; }
+.lf-codeblock-range { flex-shrink: 0; }
+.lf-codeblock-header button { flex-shrink: 0; }
 
 .lf-codeblock-scroll { overflow-x: auto; }
 

@@ -502,7 +502,12 @@ fn page_build_shows_a_file_as_it_was_at_the_base() {
         html.contains(r#"data-old-line="1""#),
         "base rows carry old-side numbers"
     );
-    assert!(html.contains("old.rs:1 at base") && html.contains("kept.rs at base"));
+    for header in [
+        "old.rs</span><span class=\"lf-codeblock-range\">:1 at base<",
+        "kept.rs</span><span class=\"lf-codeblock-range\"> at base<",
+    ] {
+        assert!(html.contains(header), "missing {header}");
+    }
     assert!(
         html.contains(r#"<tr class="lf-code-row" data-line="1">"#),
         "the working-tree block keeps data-line"
@@ -527,6 +532,60 @@ fn page_build_shows_a_file_as_it_was_at_the_base() {
         let error = String::from_utf8_lossy(&result.stderr);
         assert!(error.contains(expected), "{error}");
     }
+}
+
+#[test]
+fn page_build_marks_changes_without_a_local_default_branch_and_refuses_a_non_commit_base() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    let git = |args: &[&str]| {
+        let status = Command::new("git")
+            .current_dir(repo.path())
+            .args(args)
+            .status()
+            .unwrap();
+        assert!(status.success(), "git {args:?}");
+    };
+    git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    git(&[
+        "symbolic-ref",
+        "refs/remotes/origin/HEAD",
+        "refs/remotes/origin/main",
+    ]);
+    git(&["checkout", "-q", "-b", "feature"]);
+    git(&["branch", "-q", "-D", "main"]);
+    repo.create_file("new.rs", "pub struct New;\n");
+    repo.stage_all();
+    repo.commit("Add a contract");
+    repo.create_file(
+        ".lf/scratch/m.page.html",
+        "<h1>M</h1><lf-file path=\"new.rs\" changes=\"inline\"/>",
+    );
+    let build = |extra: &[&str]| {
+        lf_cmd(repo.path(), home.path())
+            .args(["page", "build", ".lf/scratch/m.page.html"])
+            .args(extra)
+            .output()
+            .unwrap()
+    };
+
+    let result = build(&[]);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let html = fs::read_to_string(repo.path().join(".lf/scratch/m.html")).unwrap();
+    assert!(
+        html.contains("lf-add lf-code-row"),
+        "the branch's line is marked"
+    );
+
+    let written = home.path().join("written");
+    let result = build(&[&format!("--base=--output={}", written.display())]);
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("is not a commit"));
+    assert!(!written.exists());
 }
 
 #[test]

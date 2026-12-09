@@ -203,13 +203,22 @@ fn load_theme_css(repo_root: &Path) -> String {
 
 fn resolve_diff_base(repo_root: &Path, override_base: Option<&str>) -> Result<String> {
     if let Some(base) = override_base {
+        // Later Git calls take the base as an argument, where `--output=…` would write a file.
+        if !loopflow_execution::git::commit_exists(repo_root, base)? {
+            bail!("--base `{base}` is not a commit in this repository");
+        }
         return Ok(base.to_owned());
     }
     if let Ok(Some(base)) = task_diff_base(repo_root) {
         return Ok(base);
     }
     if let Ok(branch) = loopflow_execution::git::get_default_branch(repo_root) {
-        if let Ok(sha) = loopflow_execution::git::merge_base(repo_root, "HEAD", &branch) {
+        use loopflow_execution::git::{integration_base, merge_base};
+        // A clone checked out on a feature branch can lack the local default branch.
+        let forked = merge_base(repo_root, "HEAD", &branch).or_else(|_| {
+            integration_base(repo_root).and_then(|base| merge_base(repo_root, "HEAD", &base))
+        });
+        if let Ok(sha) = forked {
             if !sha.is_empty() {
                 return Ok(sha);
             }

@@ -237,6 +237,58 @@ struct SessionPaneChatTests {
         #expect(try view.inspect().findAll(HarnessModelSwitcherView.self).count == 1)
     }
 
+    @Test(arguments: [false, true])
+    func taskChatReadsBeforeSendingAnExplicitSessionSteer(dormant: Bool) async throws {
+        let workspace = SessionsWorkspace(key: .init(repository: "repo", kind: .task, id: "task"),
+            title: dormant ? "Auto Task" : "Closed child", location: location, localMachineId: location.machineId)
+        let closed = try session("chat-\(UUID())", at: location, state: .closed)
+        let task = workspace.key.taskId
+        let pages = try #require(try loadFixture("session_transcript.json")["pages"] as? [[String: Any]])
+        var page = pages[dormant ? 1 : 0]
+        page["session_id"] = closed.id
+        let tail = RawJSON(try JSONSerialization.data(withJSONObject: page))
+        let receipt = RawJSON(try loadFixtureData("task_steer_receipt.json"))
+        let writes = Mutex<[ServedWrite]>([])
+        let query = RegistryQuery(serve: { read in
+            guard read == .sessionTranscript(id: closed.id, task: task, before: nil) else {
+                throw CancellationError()
+            }
+            return ReadOutput(tail)
+        }, change: { write, _ in
+            writes.withLock { $0.append(write) }
+            return ServerAnswer(result: receipt, revisions: nil)
+        }) { argv, _ in
+            Issue.record("Chat tried to launch a terminal: \(argv)")
+            throw CancellationError()
+        }
+        let sessions = SessionsStore(repoPath: location.worktree, query: query)
+        sessions.reconcile([closed])
+        workspace.multiplexer.load(sessionId: closed.id, location: location)
+        let pane = try #require(workspace.multiplexer.sessionPane)
+        let key = try #require(SessionTranscriptKey(pane: pane, workspace: workspace))
+        let transcript = await SessionTranscriptRegistry.shared.open(key, in: sessions)
+        let host = UUID()
+        transcript.activate(host)
+        defer { transcript.deactivate(host) }
+        try await eventually { transcript.model.reading.current != nil }
+        #expect(transcript.model.reading.value?.source == (dormant ? .read : .noConversation))
+        #expect(transcript.model.latestKey != nil || !dormant)
+        let notices = NoticeCenter()
+        let view = SessionPaneView(pane: pane, isFocused: true, sessions: sessions, workspace: workspace,
+            context: PaneContext(notices: { notices }), onFocus: { _, _ in })
+        let chat = try view.inspect().find(SessionChatView.self).actualView()
+        _ = try chat.inspect().find(ChatComposerControls.self)
+        #expect(writes.withLock { $0 }.isEmpty)
+        #expect(try view.inspect().findAll(GhosttyTerminalView.self).isEmpty)
+
+        chat.model.draft = "Check the retry budget"
+        await chat.model.submit(using: chat.actions.steer)
+        #expect(writes.withLock { $0 } == [.sessionSteer(directory: location.worktree, session: closed.id,
+            wave: nil, task: task, message: "Check the retry budget", delivery: .immediate)])
+        #expect(sessions.sessions.first?.state == .pending)
+        #expect(sessions.localTerminal(for: closed) == nil)
+    }
+
     @Test func waitingInTerminalOpensTUIAndKeepsConnectionFailureVisible() async throws {
         let workspace = SessionsWorkspace(key: .init(repository: "repo", kind: .task, id: "task"),
             title: "Task", location: location, localMachineId: location.machineId)

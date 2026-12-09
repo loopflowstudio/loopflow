@@ -1288,6 +1288,13 @@ fn an_unviewed_antigravity_task_conversation_takes_its_steer_in_the_same_termina
             .output()
             .unwrap(),
     );
+    success(
+        &fixture
+            .command()
+            .args(["work", "open", task.task.id.as_str()])
+            .output()
+            .unwrap(),
+    );
     let receipt = fixture
         .command()
         .args([

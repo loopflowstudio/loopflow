@@ -211,6 +211,12 @@ fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
         })
         .unwrap();
     crate::store::ownership::claim_task(&store, &task).unwrap();
+    store
+        .set_work_open(
+            &loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
+            true,
+        )
+        .unwrap();
     {
         let conn = store.conn.lock().unwrap();
         conn.execute(
@@ -1164,6 +1170,46 @@ read next",
     );
     registry.close();
     kill(&place, &terminal);
+}
+
+#[test]
+fn idle_retirement_waits_for_the_view_and_its_draft() {
+    let _ledger = TestLedgerGuard::new();
+    let place = holder();
+    let store = crate::journal::process_ledger().unwrap();
+    let registry = Registry::open(BUILD, Default::default()).unwrap();
+    let session = LfSessionId::from("session_idle_retirement");
+    let terminal = registry
+        .start(shell(
+            Some(&session),
+            "retire-idle",
+            "stty raw -echo; printf ready; exec cat",
+        ))
+        .unwrap();
+    let pid = crate::terminal_holder::client::Client::connect(&place)
+        .unwrap()
+        .list()
+        .unwrap()[0]
+        .child
+        .pid;
+    let retire = || registry.retire_if_idle(&terminal, pid).unwrap();
+
+    let mut view = View::attach(&terminal);
+    view.wait_for("ready");
+    assert!(!retire(), "an attached viewer keeps its child");
+    view.type_in(b"my draft");
+    view.wait_for("my draft");
+    drop(view);
+    assert!(!retire(), "the draft survives the viewer leaving");
+    registry
+        .reset_draft(&terminal, Some(pid), Instant::now())
+        .unwrap();
+    assert!(!registry.retire_if_idle(&terminal, pid + 1).unwrap());
+    assert!(retire());
+    wait_until("a clean exit in the terminal ledger", || {
+        store.terminal_exit(&terminal).unwrap() == Some((0, None))
+    });
+    registry.close();
 }
 
 #[test]

@@ -106,7 +106,7 @@ struct WorkCacheTests {
         registry.prepareForQuit()
     }
 
-    @Test("Fresh restart prepares the saved conversations and honors saved Close", arguments: [false, true])
+    @Test("Fresh restart reveals the selected Chat and honors saved Close", arguments: [false, true])
     func restartRevealsSelectedFirst(closed: Bool) async throws {
         let directory = try temporaryDirectory()
         let source = try Source()
@@ -134,23 +134,23 @@ struct WorkCacheTests {
         returning.bindWorkspaces(registry, repository: repository)
         await returning.refresh()
         let store = registry.sessionStore(repository: repository, repoPath: Self.repo, query: source.query)
-        let expected = closed ? 1 : 2
-        await spin { store.preparedTaskConversations.count < expected }
+        await spin { registry.preparationCount > 0 }
         #expect(registry.selectedWork == selected)
-        #expect(store.preparedTaskConversations.count == expected)
-        // boundedSelectedFirstPreparation proves admission order; these two reads then race.
-        #expect(Set(await source.preparedTasks) == (closed ? [other.id] : [selected.id, other.id]))
+        #expect(await source.resolvedTasks == (closed ? [] : [selected.id]))
+        let item = store.sessions.first { $0.record.taskPrimary }
+        #expect(item?.state == (closed ? nil : .pending))
+        #expect(registry.retained(selected)?.multiplexer.sessionPane?.sessionId == item?.id)
+        #expect(registry.retained(other)?.multiplexer.sessionPane?.sessionId == nil)
         #expect(registry.retained(selected)?.conversationClosed == closed)
         #expect(registry.retained(selected)?.presented == !closed)
         #expect(registry.retained(other)?.presented == true)
         registry.prepareForQuit()
     }
 
-    @Test("Fresh repository load prefetches working Tasks without saved visits and honors Close", arguments: [false, true])
+    @Test("Fresh repository load retains working Workspaces without preparing Task Sessions", arguments: [false, true])
     func loadPrefetchesWorkingTasks(closed: Bool) async throws {
         let source = try Source()
         try await source.populateWorkingTasks(owned: Prefetch.owned)
-        await source.holdPreparations()
         let repository = "repo_" + UUID().uuidString
         defer { UserDefaults.standard.removeObject(forKey: "warm-conversations-home-a-\(repository.lowercased())") }
         let closedKey = WorkWorkspaceKey(repository: repository, kind: .task, id: Prefetch.newestOwned)
@@ -168,29 +168,21 @@ struct WorkCacheTests {
         #expect(registry.restoreCandidates.isEmpty)
         #expect(registry.recentTasks.isEmpty)
         await model.refresh()
-        await spin { await source.preparedTasks.count < 2 }
+        await spin { registry.preparationCount > 0 }
         #expect(model.selection == nil)
         #expect(model.workStatus == .current) // Rendering is not held by preparation.
-        #expect(registry.preparationCount == 2)
-        // The newest row is the started Task nobody owns; it opens like any working Task.
+        // The newest row is the started Task nobody owns.
         let limit = SessionsWorkspaceRegistry.warmConversationLimit
         let newest = Prefetch.owned - (closed ? 2 : 1)
         let expected = [Prefetch.unowned] + stride(from: newest, through: newest - (limit - 2), by: -1).map { "prefetch-\($0)" }
         #expect(registry.recentTasks.map(\.id) == expected)
-        #expect(Set(await source.preparedTasks) == Set(expected.prefix(2)))
-        await source.releasePreparations()
-        let store = registry.sessionStore(repository: repository, repoPath: Self.repo, query: source.query)
-        await spin { store.preparedTaskConversations.count < limit }
-        #expect(store.preparedTaskConversations.count == limit)
-        #expect(Set(await source.preparedTasks) == Set(expected))
-        #expect(store.sessions.filter { $0.state == .prepared }.allSatisfy { $0.record.openArgv == ["lf", "session", "resume", $0.id] })
-        model.openWarmConversations()
-        #expect(registry.recentTasks.count == SessionsWorkspaceRegistry.warmConversationLimit)
+        #expect(await source.resolvedTasks.isEmpty)
+        #expect(registry.recentTasks.allSatisfy { registry.retained($0)?.multiplexer.sessionPane?.sessionId == nil })
         if closed { #expect(registry.retained(closedKey) == nil) }
         registry.prepareForQuit()
     }
 
-    @Test("Restoring Dev Work waits for a visit, then prepares only that Task")
+    @Test("Restoring Dev Work waits for a visit, then reads only that Task in Chat")
     func devRestoresWithoutOpeningTerminals() async throws {
         let source = try Source()
         let cache = WorkCache(directory: try temporaryDirectory())
@@ -215,235 +207,103 @@ struct WorkCacheTests {
         #expect(registry.warmPrimaries.count > 1)
         #expect(!model.conversationIsOpening(workspace))
         #expect(registry.preparationCount == 0)
-        #expect(await source.preparedTasks.isEmpty)
+        #expect(await source.resolvedTasks.isEmpty)
         #expect(await source.preparedPrimaries.isEmpty)
 
         model.select(.task(id: "issue-review"))
         let store = registry.sessionStore(repository: repository, repoPath: Self.repo, query: source.query)
         await spin { registry.preparationCount > 0 }
-        #expect(await source.preparedTasks == [selected.id])
+        #expect(await source.resolvedTasks == [selected.id])
         #expect(await source.preparedPrimaries.isEmpty)
-        #expect(store.sessions.filter { $0.state == .prepared }.map(\.record.openArgv) ==
-                [["lf", "session", "resume", "conversation-" + selected.id]])
+        #expect(store.sessions.first { $0.id == workspace.multiplexer.sessionPane?.sessionId }?.state == .pending)
     }
 
-    @Test("Load prefetch leaves a Task conversation that never ran closed until it is selected")
-    func prefetchSkipsConversationsThatNeverRan() async throws {
+    @Test("Selecting a never-started or dormant Task reveals only Chat", arguments: [false, true])
+    func taskSelectionDoesNotAttach(dormant: Bool) async throws {
         let source = try Source()
-        await source.leaveConversationsUnopened()
         let repository = "repo_" + UUID().uuidString
         defer { UserDefaults.standard.removeObject(forKey: "warm-conversations-home-a-\(repository.lowercased())") }
+        let taskID = dormant ? Prefetch.unowned : Prefetch.newestOwned
+        if dormant { try await source.addDormantConversation(taskID) }
         let (registry, model) = try await loadWorkingTasks(from: source, repository: repository)
-        await spin { registry.preparationCount > 0 }
+        defer { registry.prepareForQuit() }
         let store = registry.sessionStore(repository: repository, repoPath: Self.repo, query: source.query)
-        #expect(store.sessions.filter { $0.state == .prepared && $0.record.taskPrimary }.isEmpty)
-        let before = await source.preparedTasks.count
-        model.openWarmConversations()
-        await spin { registry.preparationCount > 0 }
-        #expect(await source.preparedTasks.count == before)
-
-        let target = try #require(registry.recentTasks.first)
-        model.select(.task(id: target.id))
-        await spin { store.sessions.filter { $0.state == .prepared && $0.record.taskPrimary }.isEmpty }
-        let opened = store.sessions.filter { $0.state == .prepared && $0.record.taskPrimary }
-        #expect(opened.count == 1)
-        #expect(opened.first?.record.openArgv == ["lf", "session", "resume", "conversation-" + target.id])
-        registry.prepareForQuit()
-    }
-
-    @Test("A failed load opening shows its failure")
-    func failedPrefetchKeepsItsReason() async throws {
-        let source = try Source()
-        await source.setPreparationFailure("Claude account unavailable")
-        let repository = "repo_" + UUID().uuidString
-        defer { UserDefaults.standard.removeObject(forKey: "warm-conversations-home-a-\(repository.lowercased())") }
-        let (registry, _) = try await loadWorkingTasks(from: source, repository: repository)
-        let key = WorkWorkspaceKey(repository: repository, kind: .task, id: Prefetch.newestOwned)
-        await spin { registry.retained(key)?.conversationError == nil }
+        let key = WorkWorkspaceKey(repository: repository, kind: .task, id: taskID)
         let workspace = try #require(registry.retained(key))
-        #expect(workspace.conversationError == "Claude account unavailable")
-        registry.prepareForQuit()
-    }
+        let id = "conversation-" + taskID
+        #expect(await source.resolvedTasks.isEmpty)
+        #expect(workspace.multiplexer.sessionPane?.sessionId == (dormant ? id : nil))
 
-    @Test("A working Task behind both preparation slots shows opening, never Open conversation")
-    func queuedWorkingTaskShowsOpening() async throws {
-        let source = try Source()
-        await source.holdPreparations()
-        let repository = "repo_" + UUID().uuidString
-        defer { UserDefaults.standard.removeObject(forKey: "warm-conversations-home-a-\(repository.lowercased())") }
-        let (registry, model) = try await loadWorkingTasks(from: source, repository: repository)
-        await spin { await source.preparedTasks.count < 2 }
-        #expect(registry.preparationCount == 2)
-        let prepared = await source.preparedTasks
-        let queued = try #require(registry.recentTasks.first { !prepared.contains($0.id) })
-        let workspace = try #require(registry.retained(queued))
-        #expect(!workspace.openingConversation)
-        let store = registry.sessionStore(repository: repository, repoPath: Self.repo, query: source.query)
-        let view = WorkspacePanesView(workspace: workspace, isFocused: true, sessions: store,
-            context: model.paneContext(in: workspace, sessions: store),
-            onFocus: { id, _ in workspace.multiplexer.setFocusedPane(id) })
-        #expect(throws: (any Error).self) {
-            try view.inspect().find(viewWithAccessibilityIdentifier: "open-conversation")
-        }
-        _ = try view.inspect().find(SessionOpeningView.self)
-
-        await source.releasePreparations()
-        await spin { await source.releasePreparations(); return await !source.preparedTasks.contains(queued.id) }
-        #expect(await source.preparedTasks.contains(queued.id))
-        registry.prepareForQuit()
-    }
-
-    @Test("Close and a failure keep a person's next action")
-    func closedOrFailedTaskStopsAwaitingOpening() async throws {
-        let source = try Source()
-        await source.holdPreparations()
-        let repository = "repo_" + UUID().uuidString
-        defer { UserDefaults.standard.removeObject(forKey: "warm-conversations-home-a-\(repository.lowercased())") }
-        let (registry, model) = try await loadWorkingTasks(from: source, repository: repository)
-        await spin { await source.preparedTasks.count < 2 }
-        let prepared = await source.preparedTasks
-        let queued = try #require(registry.recentTasks.first { !prepared.contains($0.id) })
-        let workspace = try #require(registry.retained(queued))
-        #expect(model.conversationIsOpening(workspace))
-        workspace.conversationError = "Machine unavailable"
-        #expect(!model.conversationIsOpening(workspace))
-        workspace.conversationError = nil
-        workspace.conversationClosed = true
-        #expect(!model.conversationIsOpening(workspace))
-        await source.releasePreparations()
-        registry.prepareForQuit()
-    }
-
-    @Test("A board past the bound opens its page; a turn opens the arriving tile and no other")
-    func pageTurnOpensArrivingTiles() async throws {
-        let source = try Source()
-        let repository = "repo_" + UUID().uuidString
-        defer { UserDefaults.standard.removeObject(forKey: "warm-conversations-home-a-\(repository.lowercased())") }
-        let (registry, model) = try await loadWorkingTasks(from: source, repository: repository)
-        let limit = SessionsWorkspaceRegistry.warmConversationLimit
-        await spin { await source.preparedTasks.count < limit }
+        model.select(.task(id: taskID))
         await spin { registry.preparationCount > 0 }
+        let item = try #require(store.sessions.first { $0.id == id })
+        #expect(await source.resolvedTasks == (dormant ? [] : [taskID]))
+        let pane = try #require(workspace.multiplexer.pane(forSessionId: id))
+        let chat = try #require(SessionTranscriptKey(pane: pane, workspace: workspace))
+        #expect(store.sessionMode(chat, in: pane) == .chat)
+        #expect(item.state == .pending)
+        #expect(!item.record.openArgv.isEmpty, "Resolving the address returned a resume command that was not adopted")
+        #expect(store.localTerminal(for: item.record) == nil)
 
-        func key(_ id: String) -> WorkWorkspaceKey { WorkWorkspaceKey(repository: repository, kind: .task, id: id) }
+        // The sidebar can also open the exact Session. It must not attach either.
+        model.select(nil)
+        model.openSession(item.record, store: store)
+        await model.refreshSessions()
+        #expect(workspace.multiplexer.pane(forSessionId: id)?.id == pane.id)
+        #expect(store.sessions.first { $0.id == id }?.state == .pending)
+        #expect(await source.exactResumes.isEmpty)
+    }
+
+    @Test("Paging a board never prepares a Task Session until a tile is visited")
+    func boardPagesDoNotPrepareTasks() async throws {
+        let source = try Source()
+        let repository = "repo_" + UUID().uuidString
+        defer { UserDefaults.standard.removeObject(forKey: "warm-conversations-home-a-\(repository.lowercased())") }
+        let (registry, model) = try await loadWorkingTasks(from: source, repository: repository)
+        defer { registry.prepareForQuit() }
+        func key(_ id: String) -> WorkWorkspaceKey { .init(repository: repository, kind: .task, id: id) }
         model.applySelectionPlans([fixtureViewPlan(
             owner: .init(repository: repository, kind: .repository, id: repository),
             members: Prefetch.working.map { fixtureViewContent(work: key($0), title: $0) })], reason: "")
         model.selectWorkingTasksDashboard()
+        model.turnPage(.workingTasks, to: Prefetch.working.count - 1)
         await spin { registry.preparationCount > 0 }
-        let atLoad = await source.preparedTasks
-        #expect(atLoad.count <= limit + 1) // Sixteen and a one-slot page, not the whole board.
         #expect(registry.openWork.count == Prefetch.working.count)
+        #expect(await source.resolvedTasks.isEmpty)
+        let tile = try #require(registry.visibleWork.last { $0 != registry.selectedWork })
+        let workspace = try #require(registry.retained(tile))
+        #expect(!model.conversationIsOpening(workspace))
 
-        let tiles = model.boardTiles(.workingTasks).map(\.work.id)
-        let page = try #require(tiles.firstIndex { !atLoad.contains($0) })
-        model.turnPage(.workingTasks, to: page)
-        await spin { await !source.preparedTasks.contains(tiles[page]) }
-        await spin { registry.preparationCount > 0 }
-        #expect(await source.preparedTasks.count == atLoad.count + 1)
-        registry.prepareForQuit()
-    }
-
-    @Test("Focusing a tile past the bound starts its conversation, as selection does")
-    func focusedOffPageTileStarts() async throws {
-        let source = try Source()
-        let repository = "repo_" + UUID().uuidString
-        defer { UserDefaults.standard.removeObject(forKey: "warm-conversations-home-a-\(repository.lowercased())") }
-        let (registry, model) = try await loadWorkingTasks(from: source, repository: repository)
-        let limit = SessionsWorkspaceRegistry.warmConversationLimit
-        await spin { await source.preparedTasks.count < limit }
-        await spin { registry.preparationCount > 0 }
-
-        func key(_ id: String) -> WorkWorkspaceKey { WorkWorkspaceKey(repository: repository, kind: .task, id: id) }
-        model.applySelectionPlans([fixtureViewPlan(
-            owner: .init(repository: repository, kind: .repository, id: repository),
-            members: Prefetch.working.map { fixtureViewContent(work: key($0), title: $0) })], reason: "")
-        model.selectWorkingTasksDashboard()
-        await spin { registry.preparationCount > 0 }
-        let prepared = await source.preparedTasks
-        let cold = try #require(model.boardTiles(.workingTasks).map(\.work.id).first { !prepared.contains($0) })
-
-        let pane = try #require(registry.retained(key(cold))).multiplexer.focusedPane
-        let target = DesktopPaneTarget(repository: key(cold).repository, window: UUID().uuidString, work: key(cold),
+        let pane = workspace.multiplexer.focusedPane
+        let target = DesktopPaneTarget(repository: tile.repository, window: UUID().uuidString, work: tile,
                                        pane: pane.id, incarnation: pane.incarnation, tab: nil)
         _ = try DesktopAction.perform(DesktopActionRequest("focus", at: target), model: model, workspaces: registry)
-        await spin { await !source.preparedTasks.contains(cold) }
-        #expect(await source.preparedTasks.contains(cold))
-        registry.prepareForQuit()
+        await spin { registry.preparationCount > 0 }
+        #expect(await source.resolvedTasks == [tile.id])
+        let store = registry.sessionStore(repository: repository, repoPath: Self.repo, query: source.query)
+        #expect(store.sessions.first { $0.id == workspace.multiplexer.sessionPane?.sessionId }?.state == .pending)
     }
 
-    @Test("Every working tile on the page opens with no click, two preparations at a time")
-    func visibleTilesOpenWithoutSavedVisits() async throws {
+    @Test("A selected Task's late Chat address leaves the person's pane focus alone")
+    func latePreparationKeepsFocus() async throws {
         let source = try Source()
         let repository = "repo_" + UUID().uuidString
         defer { UserDefaults.standard.removeObject(forKey: "warm-conversations-home-a-\(repository.lowercased())") }
         let (registry, model) = try await loadWorkingTasks(from: source, repository: repository)
-        let limit = SessionsWorkspaceRegistry.warmConversationLimit
-        await spin { await source.preparedTasks.count < limit }
-        await spin { registry.preparationCount > 0 }
-        #expect(await source.preparedTasks.count == limit) // Warm prefetch stops; five working Tasks remain.
-
-        await source.holdPreparations()
-        let working = Prefetch.working, unstarted = Prefetch.unstarted
-        func key(_ id: String) -> WorkWorkspaceKey { WorkWorkspaceKey(repository: repository, kind: .task, id: id) }
-        let tiles = working + [unstarted]
-        model.applySelectionPlans([fixtureViewPlan(
-            owner: .init(repository: repository, kind: .repository, id: repository),
-            members: tiles.map { fixtureViewContent(work: key($0), title: $0) },
-            slots: DashboardSlotLayout(root: .split(.vertical, tiles.map { _ in 1 }, tiles.indices.map { .slot($0) })))], reason: "")
-        model.selectWorkingTasksDashboard()
-        await spin { await source.preparedTasks.count < limit + 2 }
-        #expect(registry.preparationCount == 2)
-        let prepared = await source.preparedTasks
-        let queued = try #require(working.first { !prepared.contains($0) })
-        let tile = try #require(registry.retained(key(queued)))
-        #expect(registry.visibleWork.contains(key(queued)))
-        #expect(!tile.openingConversation)
-        // The tile shows the pane's placeholder: a queued working Task is opening, never a gate.
-        let store = registry.sessionStore(repository: repository, repoPath: Self.repo, query: source.query)
-        let offer = ConversationPlaceholder(workspace: tile, context: model.paneContext(in: tile, sessions: store))
-        #expect(throws: (any Error).self) {
-            try offer.inspect().find(viewWithAccessibilityIdentifier: "open-conversation")
-        }
-        _ = try offer.inspect().find(SessionOpeningView.self)
-
-        await source.releasePreparations()
-        for id in working {
-            let tile = try #require(registry.retained(key(id)))
-            await spin { tile.multiplexer.pane(forSessionId: "conversation-" + id) == nil }
-            #expect(tile.multiplexer.pane(forSessionId: "conversation-" + id) != nil)
-            #expect(tile.opensConversationAutomatically)
-        }
-        // An unstarted Task has no conversation to open; its tile offers Start instead.
-        let unstartedTile = try #require(registry.retained(key(unstarted)))
-        let unstartedTask = try #require(model.task(id: unstarted)?.task)
-        #expect(await !source.preparedTasks.contains(unstarted))
-        #expect(unstartedTile.conversationError == nil)
-        #expect(unstartedTask.awaitsStart)
-        _ = try TaskStartOffer(model: model, task: unstartedTask).inspect()
-            .find(viewWithAccessibilityIdentifier: "task-start-\(unstartedTask.id)")
-        registry.prepareForQuit()
-    }
-
-    @Test("A preparation reply behind its Session frame leaves the person's focus alone")
-    func latePreparationKeepsFocus() async throws {
-        let source = try Source()
-        await source.holdPreparations()
-        let repository = "repo_" + UUID().uuidString
-        defer { UserDefaults.standard.removeObject(forKey: "warm-conversations-home-a-\(repository.lowercased())") }
-        let (registry, _) = try await loadWorkingTasks(from: source, repository: repository)
-        await spin { await source.preparedTasks.count < 2 }
-        let id = try #require(await source.preparedTasks.first)
+        defer { registry.prepareForQuit() }
+        let id = Prefetch.newestOwned
+        await source.hold(["session", "resume", "--task", id])
+        model.select(.task(id: id))
+        await source.waitForHeldRead()
         let workspace = try #require(registry.retained(WorkWorkspaceKey(repository: repository, kind: .task, id: id)))
         workspace.multiplexer.reveal(sessionId: "conversation-" + id, location: workspace.location)
         workspace.multiplexer.showBrowser(.files)
         let focus = workspace.multiplexer.focusedPaneId
-        await source.releasePreparations()
+        await source.release()
+        await spin { registry.preparationCount > 0 }
         let store = registry.sessionStore(repository: repository, repoPath: Self.repo, query: source.query)
-        await spin { store.sessions.first(where: { $0.id == "conversation-" + id })?.state != .prepared }
-        await spin { workspace.openingConversation }
-        #expect(store.sessions.first { $0.id == "conversation-" + id }?.state == .prepared)
+        #expect(store.sessions.first { $0.id == "conversation-" + id }?.state == .pending)
         #expect(workspace.multiplexer.focusedPaneId == focus)
-        registry.prepareForQuit()
     }
 
     @Test("A Wave named after another Wave's ID keeps its own primary without repeated preparation")
@@ -491,7 +351,6 @@ struct WorkCacheTests {
         #expect(store.sessions.filter { primaries.contains($0.id) }.allSatisfy { $0.state == .prepared && $0.record.openArgv == ["lf", "session", "resume", $0.id] })
         for key in [repositoryKey, wave] {
             let workspace = try #require(registry.retained(key))
-            #expect(workspace.opensConversationAutomatically)
             #expect(workspace.conversationError == nil)
             #expect(workspace.multiplexer.sessionPane?.sessionId?.hasPrefix("primary-") == true)
         }
@@ -823,11 +682,6 @@ struct WorkCacheTests {
     }
 }
 
-private extension SessionsStore {
-    /// Task conversations lf prepared, apart from the repository and Wave primaries a load also opens.
-    var preparedTaskConversations: [SessionItem] { sessions.filter { $0.state == .prepared && $0.record.taskPrimary } }
-}
-
 /// `populateWorkingTasks` rows: `owned` working Tasks, oldest first, then done,
 /// abandoned and unstarted Tasks, then a started Task nobody owns.
 @MainActor
@@ -835,26 +689,23 @@ private enum Prefetch {
     /// Five more working Tasks than the warm bound.
     static let owned = SessionsWorkspaceRegistry.warmConversationLimit + 4
     static let newestOwned = "prefetch-\(owned - 1)"
-    static let unstarted = "prefetch-\(owned + 2)"
     static let unowned = "prefetch-\(owned + 3)"
     static let working = (0..<owned).map { "prefetch-\($0)" } + [unowned]
 }
 
 private actor Source {
     private var roadmap: String
-    private let sessions: String
+    private var sessions: String
     private var failed = false
     private var preparationFailure: String?
-    private(set) var preparedTasks: [String] = []
+    private(set) var resolvedTasks: [String] = []
+    private(set) var exactResumes: [String] = []
     /// Repository and Wave primaries prepared on load: "repository" or "wave:<id>".
     private(set) var preparedPrimaries: [String] = []
     private var holding: [String]?
     private(set) var reads = 0
     private var held: CheckedContinuation<Void, Never>?
     private var arrived: CheckedContinuation<Void, Never>?
-    private var preparationsHeld = false
-    private var neverRan = false
-    private var preparationWaiters: [CheckedContinuation<Void, Never>] = []
 
     init() throws {
         let fixtures = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
@@ -865,16 +716,27 @@ private actor Source {
 
     nonisolated var query: RegistryQuery { RegistryQuery { args, _ in try await self.read(args) } }
 
-    func holdPreparations() { preparationsHeld = true }
+    func addDormantConversation(_ id: String) throws {
+        var page = try JSONSerialization.jsonObject(with: Data(sessions.utf8)) as! [String: Any]
+        var entries = page["entries"] as! [[String: Any]]
+        entries.append(Self.taskConversation(template: entries[0], id: id,
+            location: .init(machineId: "home-a", worktree: "/src/loopflow.task"), dormant: true))
+        page["entries"] = entries
+        sessions = String(decoding: try JSONSerialization.data(withJSONObject: page), as: UTF8.self)
+    }
 
-    /// Prepared Task conversations carry no agent process, as one nobody opened.
-    func leaveConversationsUnopened() { neverRan = true }
-
-    func releasePreparations() {
-        preparationsHeld = false
-        let waiters = preparationWaiters
-        preparationWaiters = []
-        for waiter in waiters { waiter.resume() }
+    private static func taskConversation(template: [String: Any], id: String,
+                                         location: WorkspaceIdentity, dormant: Bool) -> [String: Any] {
+        var record = template
+        record["id"] = "conversation-" + id
+        record["task_ids"] = [id]
+        record["primary_scope"] = "task"
+        if !dormant { record["agent_process_id"] = NSNull() }
+        record["state"] = "closed"
+        record["action"] = sessionActionFixture(state: "closed")
+        record["open_argv"] = ["lf", "session", "resume", "conversation-" + id]
+        record["workspace"] = ["machine_id": location.machineId, "worktree": location.worktree, "task_id": id]
+        return record
     }
 
     func addWaveNamedAfterExistingID() throws {
@@ -901,6 +763,10 @@ private actor Source {
             var task = row["task"] as! [String: Any]
             task["id"] = "prefetch-\(index)"
             task["identifier"] = "PREFETCH-\(index)"
+            if index == owned - 1 {
+                task["parent_id"] = "prefetch-0"
+                row["selection_states"] = [state, "backlog"]
+            }
             row["task"] = task
             var runtime = row["runtime"] as! [String: Any]
             runtime["work_id"] = "prefetch-\(index)"
@@ -919,23 +785,6 @@ private actor Source {
     }
 
     func setPreparationFailure(_ reason: String?) { preparationFailure = reason }
-
-    /// The Task's checkout was placed: it is now idle, a working Task.
-    func startTask(_ id: String) throws {
-        var wire = try JSONSerialization.jsonObject(with: Data(roadmap.utf8)) as! [String: Any]
-        var inventory = wire["tasks"] as! [String: Any]
-        inventory["items"] = (inventory["items"] as! [[String: Any]]).map { item in
-            guard (item["task"] as? [String: Any])?["id"] as? String == id else { return item }
-            var item = item
-            var runtime = item["runtime"] as! [String: Any]
-            runtime["status"] = "idle"
-            item["runtime"] = runtime
-            item["lifecycle"] = "idle"
-            return item
-        }
-        wire["tasks"] = inventory
-        roadmap = String(decoding: try JSONSerialization.data(withJSONObject: wire), as: UTF8.self)
-    }
 
     func completeTask(_ id: String) throws {
         var wire = try JSONSerialization.jsonObject(with: Data(roadmap.utf8)) as! [String: Any]
@@ -987,6 +836,10 @@ private actor Source {
             throw RegistryQueryError(preparationFailure)
         }
         let prepares = command.starts(with: ["session", "resume"]) && command.contains("--prepare")
+        if prepares, command.count > 2, !command[2].hasPrefix("--") {
+            exactResumes.append(command[2])
+            throw RegistryQueryError("Selecting a Chat cannot attach a viewer")
+        }
         if prepares, !command.contains("--task") {
             // A repository or Wave primary: Rust places it in the scope's own checkout.
             let wave = command.firstIndex(of: "--wave").map { command[$0 + 1] }
@@ -1012,19 +865,9 @@ private actor Source {
             let task = try #require(snapshot.tasks.items.first { $0.runtime?.workId == id })
             let location = try #require(task.reference.workspace?.identity)
             let page = try JSONSerialization.jsonObject(with: Data(sessions.utf8)) as! [String: Any]
-            var record = (page["entries"] as! [[String: Any]])[0]
-            record["id"] = "conversation-" + id
-            record["task_ids"] = [id]
-            record["primary_scope"] = "task"
-            if neverRan { record["agent_process_id"] = NSNull() }
-            record["workspace"] = ["machine_id": location.machineId, "worktree": location.worktree, "task_id": id]
-            record["state"] = "closed"
-            record["action"] = sessionActionFixture(state: "closed")
-            record["open_argv"] = ["lf", "session", "resume", "conversation-" + id]
-            preparedTasks.append(id)
-            if preparationsHeld {
-                await withCheckedContinuation { preparationWaiters.append($0) }
-            }
+            let record = Self.taskConversation(template: (page["entries"] as! [[String: Any]])[0],
+                                               id: id, location: location, dormant: false)
+            resolvedTasks.append(id)
             return String(decoding: try JSONSerialization.data(withJSONObject: record), as: UTF8.self)
         }
         switch command.first {

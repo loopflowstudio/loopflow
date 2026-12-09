@@ -588,7 +588,8 @@ fn session_ending(
         .filter(|_| conversation || !task_primary);
     // One that never had an agent has no liveness to read: it is not Closed.
     let never_ran = session.agent_process_id.is_none() && ended.is_none();
-    let can_recover = conversation && !never_ran;
+    let can_recover =
+        !never_ran && session.attended_task_conversation && session.task_checked_out_here;
     let ending = match end {
         Some(end) => format!(
             "died {} ({})",
@@ -636,7 +637,7 @@ fn session_ending(
         };
     }
     let facts = crate::ops::recovery::DownConversation {
-        here: can_recover && session.task_checked_out_here,
+        here: can_recover,
         exit_code: end.and_then(|end| end.exit_code),
         starts_since_turn: attempts,
         last_started_at: session.last_started_at,
@@ -678,7 +679,11 @@ fn session_ending(
             format!("could not start: {failure}"),
         ),
         (ServerStart::Left(left), None) => {
-            let left = left_reason(left, attempts, conversation);
+            let left = left_reason(
+                left,
+                attempts,
+                conversation && !session.task_checked_out_here,
+            );
             let reason = match (left, failure) {
                 (Some(left), Some(failure)) => {
                     Some(format!("{left}; last start failed: {failure}"))
@@ -738,13 +743,14 @@ fn ending_here(
 pub(crate) fn left_reason(
     left: crate::ops::recovery::Left,
     starts: u32,
-    of_task: bool,
+    missing_task_checkout: bool,
 ) -> Option<String> {
     use crate::ops::recovery::Left;
     match left {
         Left::OutOfStarts => Some(format!("started {starts} times")),
-        Left::Elsewhere if of_task => Some("its Task is not checked out here".to_string()),
-        // Not a Task's: nothing here ever starts it.
+        Left::Elsewhere if missing_task_checkout => {
+            Some("its Task is not checked out here".to_string())
+        }
         Left::Elsewhere | Left::Quit => None,
         Left::NotClaimedHere => Some("its Task is not claimed on this Machine".to_string()),
         Left::NoServer => Some("no server runs here to start it".to_string()),

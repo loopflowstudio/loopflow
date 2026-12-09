@@ -48,11 +48,13 @@ blocker in front of you; resolve that inline.
 create` always files top-level work. The parent's interactive conversations
 conduct its direct children: when a child is `closed` on this Machine under an
 `open` parent with a live Session, its checkpoints route to that parent Session
-via a single notice steer (and opening the child with `lf work open <ID>`
-redirects any waiting checkpoint to the person). The parent also hears when a
-child's run fails or stops, its PR merges, or it is completed or abandoned.
-Acting on that notice is in scope. Steers saved for a child are not delivered
-to its parent.
+via a single notice steer without starting or waking the child's own Session
+(and opening the child with `lf work open <ID>` redirects any waiting checkpoint
+to the person). The parent also hears when a child's run fails or stops, its PR
+merges, or it is completed or abandoned. Acting on that notice is in scope.
+Steers saved for a child are not delivered to its parent, and pre-Run
+`lf steer <child>` persists for the child's next Run step without booting a
+child Session.
 
 **Stacking rule:** always use `lf run --stack-on <ID>`, `lf ws place --work <ID> --stack-on <ID>`,
 or `lf sync <ID>` (and `lf sync main` to detach). Never `git merge` another
@@ -93,20 +95,22 @@ lf machine ready --json                               # list checkpoints waiting
 lf run answer STEP_ID --generation 1 continue --work INF-123 --json  # answer a parked checkpoint atomically
 ```
 
-Running Sessions read steers after a tool call or on their next turn. Idle
-work sessions wake automatically, and steering an idle chat directly
-(`lf steer SESSION`) wakes it in its terminal while `lf server` is running.
-Area and repository steers wait for a chat's next turn. The line `lf steer`
-prints is available in `delivery.sentence` with `--json`. It gives counts
-when three or more Sessions are reached. `delivery.sessions` has every
-Session's line. `lf session steers SESSION --json` has a `waiting` field
-that explains why the Session's pending steers are waiting. Its value is
-`null` when there are none. A steer naming a stopped interactive Session
-starts it in a held terminal. A Task steer also starts its stopped primary conversation once it has
-run, or when the Task has no live Run; a conversation nobody opened
-stays closed while the Run works and reads steers itself. This holds while the Run is [paused](work.md#pause-a-task). If the harness
-is missing or has no login here, `lf session steers SESSION` and
-`lf session ls` show why. The next steer queues another start.
+Running Sessions read steers after a tool call or on their next turn.
+With `lf server` running, `lf steer SESSION` wakes an idle conversation in
+its terminal or starts a stopped interactive Session in a held terminal.
+Area and repository steers wake idle work sessions and wait for a chat's
+next turn. With `lf steer --json`, `delivery.sentence` holds the printed
+summary, including counts for three or more Sessions. `delivery.sessions`
+has each Session's line. In `lf session steers SESSION --json`, `waiting`
+explains pending delivery and is `null` when nothing is pending.
+
+`lf steer INF-123` saves direction for the Task's running or future Run steps.
+It also wakes an idle primary conversation if the Task is watched
+(`lf work open INF-123`) and `auto` is off. Starting a stopped conversation
+requires the same conditions and no live Run. These rules also apply while the
+Run is [paused](work.md#pause-a-task). If the harness is missing or has no
+login here, `lf session steers SESSION` and `lf session ls` show why.
+The next eligible steer queues another start.
 
 Once pause cleanup settles, `lf run` and `lf work auto on` lift the hold.
 Use `lf -b steer SESSION TEXT` to run a stopped conversation’s turn here. Use `lf work report` for progress notes so they are not

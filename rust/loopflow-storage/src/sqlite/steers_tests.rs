@@ -896,6 +896,7 @@ fn task_with_primary(store: &SqliteStore, primary: &str, worker: &str) {
             VALUES('repo_00000000000040008000000000000001','task','T-1',1);
             INSERT INTO workspaces(work_id,path,repo_id) VALUES('task','/task',(SELECT repository_id FROM tasks WHERE id='task'));
             INSERT INTO task_primary_sessions(task_id,session_id) VALUES('task','{primary}');
+            INSERT INTO work_local(work_id,open_at) VALUES('task',1);
             UPDATE agent_sessions SET cwd='/task',task_id='task',interactive=1 WHERE id IN ('{primary}','{worker}');"
         ))
         .unwrap();
@@ -986,6 +987,12 @@ fn work_steer_preview_matches_wave_and_repository_delivery() {
             params![child.as_str(), wave],
         )
         .unwrap();
+        conn.execute(
+            "INSERT INTO task_auto(task_id,state,set_at,set_by)
+             VALUES(?1,'on',1,'{\"kind\":\"person\"}')",
+            [child.as_str()],
+        )
+        .unwrap();
         conn.query_row(
             "SELECT id FROM repository_plans WHERE repo='/repo' AND selected=1",
             [],
@@ -1020,6 +1027,7 @@ fn work_steer_preview_matches_wave_and_repository_delivery() {
         let expected = ids(preview);
         assert_eq!(expected, ["session"]);
         assert_eq!(ids(store.steer_recipients(&steer.id).unwrap()), expected);
+        assert!(store.has_steers_to_wake("session", false).unwrap());
         assert!(read(&store, &unrelated, "native-unrelated").is_empty());
         assert_eq!(read(&store, &adapter, "native"), [steer]);
     }
@@ -1126,8 +1134,11 @@ fn an_unopened_primary_leaves_task_direction_to_a_live_run() {
     let during = direction("While the Run is live");
     let queued = |steer: &Steer| store.steer_recipients(&steer.id).unwrap().readers[0].queued_start;
     let traced = crate::query_plans::statements(&store, || {
-        assert!(!queued(&during));
-        assert!(!store.session_steer_waiter("primary").unwrap().queued_start);
+        assert_eq!(queued(&during), None);
+        assert_eq!(
+            store.session_steer_waiter("primary").unwrap().queued_start,
+            None
+        );
         assert!(woken(&store).is_empty());
     });
     assert_eq!(
@@ -1143,24 +1154,93 @@ fn an_unopened_primary_leaves_task_direction_to_a_live_run() {
             SteerDeliveryMode::Immediate,
         )
         .unwrap();
-    assert!(queued(&direct));
-    assert!(store.session_steer_waiter("primary").unwrap().queued_start);
+    assert_eq!(queued(&direct), Some(true));
+    assert_eq!(
+        store.session_steer_waiter("primary").unwrap().queued_start,
+        Some(true)
+    );
     assert_eq!(woken(&store), [("primary".to_string(), false)]);
 
     exec("UPDATE run_attempts SET ended_at=2 WHERE lf_process_id='fixture-run';");
     assert!(woken(&store).is_empty(), "ending the Run is not a steer");
-    assert!(
-        !queued(&during),
+    assert_eq!(
+        queued(&during),
+        Some(false),
         "the watcher already considered this steer"
     );
     let after = direction("After the Run ended");
-    assert!(queued(&after));
+    assert_eq!(queued(&after), Some(true));
     assert_eq!(woken(&store), [("primary".to_string(), false)]);
     assert_eq!(
         store.take_steers_to_start("primary").unwrap(),
         [during, direct, after],
         "all three stay unread for the opening"
     );
+}
+
+#[test]
+fn unwatched_and_auto_steers_wait_for_a_boundary_or_explicit_open() {
+    let (_home, store, adapter) = fixture();
+    task_with_primary(&store, &adapter.session, "worker");
+    store.test_session("parent", &crate::session_record::new_artifact_key());
+    let exec = |sql| store.conn.lock().unwrap().execute_batch(sql).unwrap();
+    exec(
+        "INSERT INTO tasks(id,issue_identifier,created_at) VALUES('parent','T-2',1);
+         UPDATE tasks SET parent_task_id='parent' WHERE id='task';
+         INSERT INTO task_primary_sessions(task_id,session_id) VALUES('parent','parent');
+         UPDATE agent_sessions SET interactive=1 WHERE id='parent';
+         UPDATE agent_sessions SET interactive=0 WHERE id='worker';
+         UPDATE work_local SET open_at=NULL WHERE work_id='task';",
+    );
+    let direction = |source| {
+        save_in(
+            &store.conn.lock().unwrap(),
+            ("task", "task"),
+            source,
+            "1",
+            &Author::Named("Author".into()),
+            source,
+            SteerDeliveryMode::Immediate,
+        )
+        .unwrap()
+    };
+    let check = |direction: Steer| {
+        let session = &adapter.session;
+        let traced = crate::query_plans::statements(&store, || {
+            let readers = store.steer_recipients(&direction.id).unwrap().readers;
+            assert_eq!(readers.len(), 1, "the parent doesn't read child directions");
+            assert!(readers[0].queued_start.is_none() && !readers[0].can_wake);
+            let waiter = store.session_steer_waiter(session).unwrap();
+            assert!(waiter.queued_start.is_none() && !waiter.can_wake);
+            assert!(store.has_undelivered_steers(session).unwrap());
+            assert!(store.has_undelivered_steers("worker").unwrap());
+            assert!(!store.has_steers_to_wake(session, false).unwrap());
+            assert!(woken(&store).is_empty());
+        });
+        let scans = crate::query_plans::growing_scans(&store, &traced);
+        assert!(scans.is_empty(), "{scans:#?}");
+    };
+
+    check(direction("Closed standalone"));
+    exec("INSERT INTO work_local(work_id,open_at) VALUES('parent',1);");
+    check(direction("Closed child"));
+    exec(
+        "UPDATE work_local SET open_at=1 WHERE work_id='task';
+         INSERT INTO task_auto(task_id,state,set_at,set_by)
+         VALUES('task','on',1,'{\"kind\":\"person\"}');",
+    );
+    check(direction("On auto"));
+
+    store
+        .save_session_steer(
+            &adapter.session,
+            "Author",
+            "Open now",
+            SteerDeliveryMode::Immediate,
+        )
+        .unwrap();
+    assert!(store.has_steers_to_wake(&adapter.session, true).unwrap());
+    assert_eq!(woken(&store), [(adapter.session, true)]);
 }
 
 /// The server starts a Session only for a steer its start would take: not a

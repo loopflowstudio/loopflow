@@ -225,8 +225,9 @@ require that Machine become available again when it reports live.
 - **Batch triage and scoped Undo.** **⌘-click** to toggle rows or **⇧-click**
   to select a range in the sidebar. A quiet bottom bar offers **Close**,
   **Pause**, **Complete**, and **Clear**. **Close** stops watching each
-  selected Work on its Machine (`work.open(watching: false)`) and removes it
-  from the sidebar without abandoning its branch or PR. Press **⌘Z** to undo
+  selected Work on its Machine (`work.open(watching: false)`), lets any idle
+  unviewed Task conversation shut down cleanly, and removes the Work from the
+  sidebar without abandoning its branch or PR. Press **⌘Z** to undo
   the most recent **Close** or **Complete** batch when focus is not inside a
   text field, terminal, or web view. Undo Complete reopens the Task's planning
   state. Loopflow manages its checkout and execution separately.
@@ -292,7 +293,8 @@ Open a repository window for the Task workspace and Dashboards.
   Opening an active Task whose local checkout is missing recreates the checkout
   automatically (posting a Notice only if checkout fails; completed Tasks keep
   a read-only note).
-- **Paused Tasks:** opening a paused Task on Mac or iPhone opens its conversation.
+- **Paused Tasks.** Selecting a paused Task on Mac or iPhone shows its conversation
+  without starting a provider.
   Tap ▶ to resume the interrupted step. At review, at a landing stop with Auto off,
   or at the end, ▶ lifts the hold and keeps the Task there. At **Waiting: land**,
   turn on Auto to land or choose a step from **Start from**.
@@ -391,11 +393,15 @@ interactive Session to attach its terminal lazily, and click **Chat** to
 return. In repository windows, an interactive Session opens in **Chat** when it
 has no terminal on this Mac, or restores its saved mode (initially **TUI**)
 when a terminal is live, with **⌘⇧G** also working from a companion Shell or
-Browser pane. Choosing **TUI** connects the terminal, hides the composer, and
-keeps only a slim bottom dock for the harness and model switcher (under the
-**Waiting ↔ Working** slip in the primary window). Returning to **Chat**
-restores your draft and leaves the terminal running at the same size, with
-keyboard input going to Chat.
+Browser pane. Selecting a Task whose conversation has never started or is
+dormant shows its brief, PR, Run status, and any saved transcript without
+starting a provider; boards can show existing Task chats without preparing new
+Sessions in the background, and sending a message from Chat (or switching to
+**TUI** in a repository window) starts the provider. Choosing **TUI** connects
+the terminal, hides the composer, and keeps only a slim bottom dock for the
+harness and model switcher (under the **Waiting ↔ Working** slip in the primary
+window). Returning to **Chat** restores your draft and leaves the terminal
+running at the same size, with keyboard input going to Chat.
 
 In repository windows, the strip shows the Work title and the Chat/TUI switch. Hover to reveal
 **Zoom**, **Close**, and **Hide**. Click the title to switch Sessions,

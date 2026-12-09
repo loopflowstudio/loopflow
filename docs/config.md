@@ -126,7 +126,7 @@ on that provider. Each move prints the provider's error and the next agent. See
   logins and stop once the list is exhausted (commit message generation falls
   back to a default title).
 - **Interactive Sessions** keep refusals visible and wait for you to retry or
-  switch with `lf session switch <session> -a codex`.
+  switch with `lf restart <session> -a codex` (or `lf -b restart <session> -a codex`).
 - **Single-entry bare `claude`** (`agents: [claude]` or `default_agent: claude`)
   tries Claude's other models (Opus → Sonnet → Haiku). Pinning a model
   (`claude:opus`) stays on that model.
@@ -250,7 +250,7 @@ lf config show --graph release --step write-code --json
 lf config catalog --json                            # every supported key, type, and scope
 lf config scope --json                              # checkout settings and editable declarations
 lf --work frontend config scope --skill design --json
-lf context --json                                   # context budgets and current usage
+lf memory budget --json                             # active memory and scratch against authoring budgets
 ```
 
 `lf config explain` uses the exact same positional resolver as launches, showing
@@ -517,7 +517,7 @@ lf --yolo implement                       # no prompts for one launch, over a co
 ```
 
 `yolo: false` brings back each vendor's own config and prompts in a
-conversation you attend: `lf`, `lf <skill>`, `lf work open`, `lf resume`.
+conversation you attend: `lf`, `lf <skill>`, `lf attend`, `lf resume`.
 Unattended runs (`lf -b`, Task steps, `lf work auto on`, commit and PR text)
 never ask, whatever `yolo` says, because nobody is there to answer. A
 `yolo: false` on a skill or Graph step applies when someone opens that step.
@@ -541,9 +541,9 @@ Git commands work under `yolo: false` too.
 ## Context budgets and assembly
 
 ```bash
-lf context                         # budgets, sources, and current usage
-lf context --work billing          # measure one area's memory
-lf context --work LOO-14           # measure inherited memory (reads LOO-14's live worktree)
+lf memory budget                   # budgets, sources, and current usage
+lf memory budget --work billing    # measure one area's memory
+lf memory budget --work LOO-14     # measure inherited memory (reads LOO-14's live worktree)
 ```
 
 ```yaml
@@ -553,8 +553,8 @@ context:
     memory_tokens: 10000           # default: 16,000 tokens / 128 KiB (memory_bytes)
 ```
 
-`lf context` compares all active memory to the authoring targets for tokens
-and bytes. Run from another checkout, `lf context --work LOO-14` reads
+`lf memory budget` compares all active memory to the authoring targets for
+tokens and bytes. Run from another checkout, `lf memory budget --work LOO-14` reads
 `.lf/config.yaml`, `MEMORY.md`, and `.lf/scratch/` from LOO-14's live worktree
 (falling back to the current checkout when the Work has no live worktree).
 Launches proceed at any size.
@@ -569,7 +569,7 @@ What enters a launch:
   with Markdown from the launch checkout's `.lf/scratch/`.
 - When active memory fits in the 10,000-byte hook, Loopflow includes it inline.
   The context manifest lists the complete entries with their IDs, owners and
-  original sources. Hook memory accounting in `lf session usage --context` is
+  original sources. Hook memory accounting in `lf usage --context` is
   pending.
 - `--docs` / `context.docs` enter as complete UTF-8 bodies. `-c` appends the clipboard.
   Documents selected with `lf -b --docs PATH steer SESSION TEXT` enter that turn.
@@ -583,7 +583,7 @@ What enters a launch:
 - Each checkout keeps working notes in `.lf/scratch/`. Loopflow adds
   `/.lf/scratch/` to the clone's `info/exclude`, which covers every linked
   worktree. Git continues tracking files already in its index. Notes stay visible to agents, `lf work files`, `lf work find`,
-  `lf work grep`, `lf page open`, and Desktop. Name `.lf/scratch/` in skill
+  `lf work grep`, `lf page show`, and Desktop. Name `.lf/scratch/` in skill
   instructions. Untracked notes travel with the checkout through
   `lf work move`, `lf session send` and `lf session receive`, and rented runs.
   Remote backup is off by default. Use `lf set --local scratch.backup true` to opt in

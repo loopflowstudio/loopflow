@@ -28,7 +28,7 @@ tracker.
 ```bash
 lf work create "fix the flaky retry test" --run       # files it, admits its Flow, opens its conversation
 lf -b run <ID>                                        # follow recommendations through checkpoints
-lf session attach --work <ID>                         # pick up its conversation from any terminal
+lf resume <ID>                                        # pick up its conversation from any terminal
 ```
 
 Each Task carries:
@@ -39,17 +39,17 @@ Each Task carries:
   windows, `lf install` updates, crashes, and reboots.
 - **A Flow and its Runs.** Steps like `design`, `implement`, `qa`, `ship-review`,
   and `deliver`, each running on its configured agent in the Task's Workspace.
-  At a `- checkpoint`, the Run parks until you answer it (`lf machine ready` →
-  `lf run answer`) or reply in the Task conversation.
+  At a `- checkpoint`, the Run parks until you answer it (`lf ready` →
+  `lf answer`) or reply in the Task conversation.
 - **Its own pull request, branch, and tracker issue,** kept together through
   stacked Tasks (`lf sync <parent-ID>`) and CI repair (`lf land`).
 - **Its history and spend.** Every conversation, Run, step, and rollup cost
-  (`lf work spend <ID>`, `lf config`).
+  (`lf usage <ID>`, `lf config`).
 
 ```bash
 lf steer <ID> "keep the retry budget at 3"   # redirects running work at its next turn or step
 lf work show <ID>                            # where it stands and what it needs from you
-lf machine ready                             # checkpoints waiting for your answer
+lf ready                                     # checkpoints waiting for your answer
 lf land                                      # merge when CI passes; repair failures if not
 ```
 
@@ -80,7 +80,7 @@ Audit auth changes on this branch. Fix missing validation and untested paths.
 lf design                                             # work on a design together in this terminal
 lf run <ID> ship-api                                  # run a named Flow on a Task
 lf run <ID> --flow .lf/scratch/custom-flow.yaml       # freeze an ephemeral Flow for one Run
-lf run answer <step-id> --generation <n> continue     # answer a parked checkpoint
+lf answer <run-id>@<n> continue                       # answer a parked checkpoint (or `lf answer <ID>` interactively)
 ```
 
 Built-in Flows (`feature`, `code`, `quick`, `research`, `optimize`) work out of
@@ -108,7 +108,7 @@ directly:
 lf : "fix the flaky retry test"            # launch your default agent (works outside Git too)
 lf -a codex : "fix the flaky retry test"   # run the same prompt on Codex
 lf debug -c                                # paste an error from clipboard, find and fix the cause
-lf session attach                          # return to this Workspace's conversation
+lf resume                                  # return to this Workspace's conversation
 ```
 
 Outside a Git repository, bare `lf`, `lf <skill>`, and `lf : <prompt>` skip the
@@ -121,16 +121,16 @@ whenever you want.
 | You want to… | Command |
 |---|---|
 | Run Tasks in parallel, each in its own Workspace and branch | `lf work create "…" --run` |
-| Place, list, or clean up managed Workspaces | `lf ws place spike` · `lf ws ls` · `lf ws prune` |
+| Place, list, or clean up managed worktrees | `lf worktree create spike` · `lf worktree ls` · `lf worktree prune` |
 | Mix Claude Code, Codex, OpenCode, Pi, and Antigravity, or fail over on rate limits | `lf config set --global agents claude,codex` |
 | Inspect Skill→Agent routing, spend, and fallback counts | `lf config` · `lf config explain agent` |
 | Run an agent-authored ephemeral Flow from a scratch file | `lf run <ID> --flow .lf/scratch/flow.yaml` |
-| Answer a parked checkpoint from the CLI | `lf machine ready` · `lf run answer <step-id> --generation <n> continue` |
+| Answer a parked checkpoint from the CLI | `lf ready` · `lf answer <run-id>@<n> continue` |
 | Stack a dependent Task on an open Task's branch | `lf sync <parent-ID>` |
 | Adopt a dirty checkout or existing conversation as a Task | `lf work create --worktree . --title "…"` |
-| Open a Task conversation here, or in a sibling tab | `lf open --work <ID>` |
+| Open a Task conversation here, or in a sibling tab | `lf open <ID>` |
 | Merge when checks pass, repairing CI failures automatically | `lf land` |
-| Check subtree spend for a Task or area | `lf work spend <ID>` |
+| Check subtree spend for a Task or area | `lf usage <ID>` |
 | Run Tasks on your own machine over SSH | `lf --machine mini -b run <ID>` |
 | Rent a machine from Daytona, Modal, RunPod, or AWS for one Task | `lf run <ID> --rent <template>` |
 | Keep your Machines' plans the same through your own hub Machine, which also talks to Linear or Asana | `lf machine hub mini` |
@@ -160,7 +160,7 @@ whenever you want.
 - Your native provider logins. Nothing is hosted: conversations stay local, and
   only planning state, work memory, and daily usage rollups sync.
 
-Uninstall by removing any Workspaces you no longer need with `lf ws prune` or
+Uninstall by removing any worktrees you no longer need with `lf worktree prune` or
 `git worktree remove` (clearing `~/.lf/workspaces/` deletes managed worktrees
 and any uncommitted edits inside them), then `rm ~/.local/bin/lf && rm -rf ~/.lf`
 and `git worktree prune` in your repositories.

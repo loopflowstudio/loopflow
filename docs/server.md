@@ -34,7 +34,7 @@ same revision.
 
 Machine commands choose **where work runs**. The client server lets local
 clients (Desktop, `lf open`, `lf resume`, browser review pages from
-`lf page open`, the phone) reach Work and held
+`lf page show`, the phone) reach Work and held
 conversations on this Machine, and the Tasks that run on your other Machines:
 it opens a Task's files, changes, shells and Sessions on the Machine that owns
 it, over SSH connections it keeps open for a minute after use. Work trees and the board read this Machine's store (`work.tree`);
@@ -99,16 +99,18 @@ generation, and `session: null`. Opening a reported Session's transcript pins
 the read to the reporting Machine.
 
 ```text
-$ lf machine ready
+$ lf ready
 Laptop
-  LOO-12 (watching): ship-review is waiting for your answer.
-    lf run answer step_00000000000000000000000000000001 --generation 2 continue --work task_00000000000040008000000000000012
+  LOO-12 (attended): ship-review is waiting for your answer.
+    lf answer run_00000000000000000000000000000012@2 continue
+    lf work show LOO-12
 mini
   LOO-15: explore is waiting for your answer.
-    lf run answer step_00000000000000000000000000000009 --generation 1 continue --work task_00000000000040008000000000000015
+    lf answer run_00000000000000000000000000000015@1 continue
+    lf work show LOO-15
 gpu-box: unreachable (Connection refused)
 
-$ lf machine ready --json
+$ lf ready --json
 [
   {
     "machine": "home_00000000000000000000000000000001",
@@ -120,7 +122,7 @@ $ lf machine ready --json
         "works": [
           {
             "work_id": "task_00000000000040008000000000000012",
-            "watching": true,
+            "attended": true,
             "status": "ready",
             "primary_run": { "...": "..." },
             "checkpoints": [ { "run_step_id": "step_00000000000000000000000000000001", "generation": 2, "...": "..." } ],
@@ -146,7 +148,7 @@ $ lf machine ready --json
   }
 ]
 
-$ lf run answer step_00000000000000000000000000000009 --generation 1 continue --work task_00000000000040008000000000000015 --json
+$ lf answer run_00000000000000000000000000000015@1 continue --json
 {
   "kind": "accepted",
   "answer": {
@@ -180,7 +182,7 @@ $ lf run answer step_00000000000000000000000000000009 --generation 1 continue --
 | `steer.preview` | The Sessions delivery would reach, with their receipt sentences. Wave and repository targets cover their subtree on the saving Machine (or an explicit `machine`). A Work preview follows its owner. An absent target returns `null`. An unreachable owner returns `unavailable`. |
 | `checkpoint.reply` | Atomically answers a step at its waiting generation and starts its continuation. The winner gets `accepted`. Repeat replies get `already_answered` with the winning answer. A stale step or generation returns `conflict`. |
 | `steer.retract` | Atomically retracts a steer before any Session claims it (accepts an optional `machine`). |
-| `work.open` | Sets `watching` (`true` or `false`) on the owning Machine and returns the updated `WorkExecution`. When the bit changes, the Machine advances its planning revision. |
+| `work.open` | Sets `WorkExecution.attended` (`true` or `false`; wire request key stays `watching` until Protocol v2) on the owning Machine and returns the updated `WorkExecution`. When the bit changes, the Machine advances its planning revision. |
 
 An explicit `machine` pins an operation to that Machine. With `machine: null`,
 operations that accept `work` can follow the Work to its owner.
@@ -211,7 +213,7 @@ delivery. These reads watch the `planning`, `sessions`, `graphs`, and
 Rust derives `WorkExecution.status` in order of precedence. A local pause gives
 `held` (`"Held here."`). An unanswered checkpoint addressed to you or a blocked
 PR landing on one of the Work's live Workspaces gives `ready`, including when
-you are watching that Work; `WorkExecution.sentence` states the cause
+you are attending that Work; `WorkExecution.sentence` states the cause
 (`"Waiting for your reply at <question>."`, `"Landing blocked: <landing.sentence>"`,
 or both joined with `"; "`). A running or waiting primary Run gives `running` or
 `waiting`. Everything else is `idle`.
@@ -238,7 +240,7 @@ values return `invalid`.
 name an addressed Session. Mobile, browser and forwarded SSH clients get
 `invalid` if they supply a Session. The answer records the party in
 `answered_by` and the Machine that first received the reply in `answered_from`.
-Inside an agent conversation, `lf run answer` answers as that Session.
+Inside an agent conversation, `lf answer` (`lf run answer`) answers as that Session.
 
 For `session.image.save`, the owning Machine sanitizes the `name` hint, adds
 eight random hex digits, and picks the extension from the image bytes. It
@@ -263,9 +265,9 @@ excluded from Git across the clone.
 }
 ```
 
-Completing, abandoning, or deleting Work closes any waiting stop, ends its live
-primary Run, and clears `watching` on its Machine, so its waiting checkpoints
-leave `lf machine ready` (`machines.state` with `status: ["ready"]`) immediately.
+Completing or abandoning Work closes any waiting stop, ends its live
+primary Run, and clears `attended` on its Machine, so its waiting checkpoints
+leave `lf ready` (`machines.state` with `status: ["ready"]`) immediately.
 Reopening restores a paused Run by opening a fresh waiting step with a new
 `run_step_id`, so a delayed reply naming the pre-completion step returns
 `conflict`. A Workspace or Session can still keep it in `machine.state` /
@@ -275,10 +277,10 @@ Workspace at once.
 ```text
 $ lf machine state
 Laptop
-  LOO-12 (watching): Waiting for your reply at ship-review.
+  LOO-12 (attended): Waiting for your reply at ship-review.
   LOO-14: Checked out at /Users/you/.lf/workspaces/app-30115cfb/loo-14.
 mini: as of 14:22
-  LOO-15 (watching): Waiting for your reply at explore.
+  LOO-15 (attended): Waiting for your reply at explore.
 
 $ lf work abandon LOO-12
 $ lf machine state
@@ -292,7 +294,7 @@ feature ended.
   2. ship-review (Interrupted)
 ```
 
-`run.get`, `lf run show` (`lf run status`), and `lf run ls` report `A later Run replaced <flow>.`
+`run.get`, `lf run show`, and `lf run ls` report `A later Run replaced <flow>.`
 once a newer primary Run supersedes it, and surface each step's stored `session_id`,
 `exit_code`, and `error` (plain and `--json`). Named Projects completed only by their
 tracker and Tasks canceled only upstream stay open here.
@@ -352,7 +354,7 @@ lf server diagnostics --json
 Beside the private Unix socket, `lf server` listens on a loopback-only TCP port
 (`127.0.0.1`, the same port each start when it is free) with a 32-byte random
 token held only in memory. Running
-`lf page open .lf/scratch/ship-review.html` outside Desktop asks the server over
+`lf page show .lf/scratch/ship-review.html` outside Desktop asks the server over
 the local Unix socket for a capability URL
 (`http://127.0.0.1:<port>/<token>/f/<path>`) and opens it in your browser so
 `⌘↩` and action buttons speak directly to `lf server` over WebSocket.
@@ -361,7 +363,7 @@ the local Unix socket for a capability URL
   disk.
 - Restarting or stopping `lf server` (including during `lf install`) rotates
   the token. Any open browser tab shows a banner
-  (`Loopflow server disconnected — run lf page open <path>`) and falls back to
+  (`Loopflow server disconnected — run lf page show <path>`) and falls back to
   copying replies to the clipboard until reopened. The port stays the same, so
   the reopened page keeps your unsent notes and the receipts of actions it ran.
 - Loopback serving covers checkouts on this Machine. For a Task owned by

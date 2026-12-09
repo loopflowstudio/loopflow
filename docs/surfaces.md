@@ -38,7 +38,7 @@ lf open --work LOO-12 --host desktop          # open in Loopflow Desktop
   links through the paired Machine).
 
 The Desktop presentation command opens a source file or selects lines for review
-(for review pages, use [`lf page open`](#review-pages)):
+(for review pages, use [`lf page show`](#review-pages)):
 
 ```bash
 lf desktop files src/parser.rs
@@ -65,15 +65,15 @@ example, `surface-map` opens a public interface map, and `surface-review` and
 answer from any host.
 
 ```bash
-lf page open .lf/scratch/ship-review.html                  # opens in your browser or Desktop Files
-lf page open .lf/scratch/ship-review.html --print          # print the local URL without opening a window
-lf page open .lf/scratch/ship-review.html --host browser   # force browser (or --host desktop)
+lf page show .lf/scratch/ship-review.html                  # shows in your browser or Desktop Files
+lf page show .lf/scratch/ship-review.html --print          # print the local URL without opening a window
+lf page show .lf/scratch/ship-review.html --host browser   # force browser (or --host desktop)
 ```
 
-| Where you work | `lf page open` does | `⌘↩` sends |
+| Where you work | `lf page show` does | `⌘↩` sends |
 |---|---|---|
 | Browser beside Rex or any terminal | Opens `http://127.0.0.1:<port>/<token>/f/<path>` and prints it | `task.steer` (Task pages) or `session.steer` (Wave, standalone Session, repo) through `lf server`; the dock prints the server's delivery line |
-| Loopflow Desktop | Opens the page in **Files** quietly (`lf desktop files`), and renders pages referenced by `lf page build` / `lf page open` as inline selectable cards in **Chat** | Notes, choices, and answers from either the inline card or the full page join **Diff** line comments in Desktop's shared pending notes and go with your next message |
+| Loopflow Desktop | Opens the page in **Files** quietly (`lf desktop files`), and renders pages referenced by `lf page build` / `lf page show` (and historical `lf page open`) as inline selectable cards in **Chat** | Notes, choices, and answers from either the inline card or the full page join **Diff** line comments in Desktop's shared pending notes and go with your next message |
 | Headless Graph step (`lf -b` / auto) | Prints the local URL and exits without popping a browser window | Desktop's file watcher shows a quiet **Updated** notice if the Task is open; open the URL or file when ready |
 | Offline (`file://` or stopped server) | Double-click the file | Copies the same one-line message to the clipboard |
 
@@ -128,7 +128,8 @@ On the page:
 
 Drafts are keyed by file path and build hash: reloading the page keeps them,
 and rebuilding the page starts clean. In **Chat** on Mac and iPhone, a compiled
-page referenced by a turn's `lf page build` or `lf page open` call renders as an
+page referenced by a turn's `lf page build` or `lf page show` (or historical
+`lf page open`) call renders as an
 inline card built from the page's `#lf-page` stamp (`controls`) without parsing
 HTML. Picking an option in the card writes to the same saved selection state as
 the full page—so choices made inline appear selected when you click **Open full
@@ -136,11 +137,11 @@ page**, and the reverse—and adds the note to your next message. Pages built
 without `controls` in their stamp, missing files, or files larger than 256 KiB
 appear as plain links. If `lf server` stops or restarts while a
 page is open in a browser (or a stale URL fails to reconnect), the page shows a
-banner (`Loopflow server disconnected — run lf page open <path>`) and `⌘↩`
+banner (`Loopflow server disconnected — run lf page show <path>`) and `⌘↩`
 falls back to copying. Browser loopback serves checkouts
 on this Machine; for peer-owned Tasks, open the page in Desktop. Hand-written
 `.lf/scratch/*.html` files without the page kit keep opening as plain pages with no
-dock. Passing a raw `*.page.html` source to `lf page open` exits with the
+dock. Passing a raw `*.page.html` source to `lf page show` exits with the
 `lf page build` command instead of serving uncompiled tags.
 
 To author or customize review pages and components, see
@@ -192,7 +193,7 @@ require that Machine become available again when it reports live.
   click **×** to close it.
 - **Sidebar filters.** **Needs me** carries its live waiting count and shows
   every Work counted in the top bar's **N waiting** telemetry, including Work
-  you aren’t watching. Narrow the list with **Run state** (**Any**, **Running**,
+  you aren’t attending. Narrow the list with **Run state** (**Any**, **Running**,
   **Waiting**, **Stopped** — combining failed and interrupted Runs — **Idle**,
   or **Done**, which loads ended Work on demand), and **Machine** (hidden when
   only one Machine is registered).
@@ -223,8 +224,8 @@ require that Machine become available again when it reports live.
   direction.
 - **Batch triage and scoped Undo.** **⌘-click** to toggle rows or **⇧-click**
   to select a range in the sidebar. A quiet bottom bar offers **Close**,
-  **Pause**, **Complete**, and **Clear**. **Close** stops watching each
-  selected Work on its Machine (`work.open(watching: false)`), lets any idle
+  **Pause**, **Complete**, and **Clear**. **Close** stops attending each
+  selected Work on its Machine (`WorkExecution.attended: false`, via `work.open`), lets any idle
   unviewed Task conversation shut down cleanly, and removes the Work from the
   sidebar without abandoning its branch or PR. Press **⌘Z** to undo
   the most recent **Close** or **Complete** batch when focus is not inside a
@@ -515,7 +516,7 @@ pointer or scrolling dismisses the hint immediately.
   An unconfirmed reply shows **Reply unconfirmed** and never retries
   automatically.
 - **Inline `lf page` cards.** When a turn runs `lf page build` or
-  `lf page open` on a compiled `.lf/scratch/*.html` page whose `#lf-page` stamp
+  `lf page show` (or historical `lf page open`) on a compiled `.lf/scratch/*.html` page whose `#lf-page` stamp
   includes `controls`, Chat shows its choices inline as flat selectable rows
   beside **Open full page** (opening an offline review sheet in the primary
   Desktop window and on iPhone, or **Files** in a repository window). Picking an
@@ -759,7 +760,7 @@ New held terminals drop the launching shell's
 `TERM_PROGRAM=ghostty` so programs detect hyperlink support without claiming
 the pane that started them. Each attaching viewer records its own host
 placement so `lf open --focus` can find the view and agents can open sibling
-tabs in the viewing multiplexer. `lf page open` from the conversation opens
+tabs in the viewing multiplexer. `lf page show` from the conversation opens
 Files in the Desktop app viewing it. Reattach from a terminal such as tmux and
 pages open in the browser.
 
@@ -1353,7 +1354,6 @@ lf work ls --subscribe --json
 lf work show LOO-12 --subscribe --json
 lf memory ls --subscribe --json
 lf session ls --subscribe --json
-lf session history --since 7d --subscribe --json
 lf session transcript <id> --subscribe --json
 lf repo tracker --subscribe --json
 lf desktop view ls --subscribe --json

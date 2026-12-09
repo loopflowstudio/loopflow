@@ -9,21 +9,21 @@ A crash, a reboot or a closed terminal loses less than it looks like.
 
 | Survives | Where it lives | Resume with |
 |---|---|---|
-| Conversations (interactive & headless) | `~/.lf/loopflow.db`, `~/.lf/history.db`, and native provider transcripts | `lf resume --work <ID>` or `lf resume <SESSION>` |
+| Conversations (interactive & headless) | `~/.lf/loopflow.db`, `~/.lf/history.db`, and native provider transcripts | `lf resume <ID>` or `lf resume <SESSION>` |
 | Task worktree, branch, PR, and thread | Under `~/.lf/workspaces/` (or `workspaces_dir`, and existing paths) and on GitHub/tracker | `lf run <ID>` |
-| Task work sessions and runs | The server restarts conversations of watched manual Tasks after crashes. Interrupted or paused runs stay stopped. | `lf work show <ID>` |
-| Stopped Runs | Recorded as history with per-step outcomes, exit codes, and errors | `lf run ls <ID>` · `lf run show <RUN_ID>` |
-| Uncommitted files | In the worktree (`lf ws prune` saves unpushed work to `refs/lf/pruned/…` first) | `lf ws ls` |
-| Working notes (`.lf/scratch/`) | In the worktree and, with backup enabled, in `refs/lf/scratch/<branch>` on `origin` after an `lf` branch push | `lf ws place --work <ID>` or `lf ws place <name>` |
+| Task work sessions and runs | The server restarts conversations of attended manual Tasks after crashes. Interrupted or paused runs stay stopped. | `lf work show <ID>` |
+| Stopped Runs | Recorded as history with per-step outcomes, exit codes, and errors | `lf run ls --work <ID>` · `lf run show <RUN_ID>` |
+| Uncommitted files | In the worktree (`lf worktree prune` saves unpushed work to `refs/lf/pruned/…` first) | `lf worktree ls` |
+| Working notes (`.lf/scratch/`) | In the worktree and, with backup enabled, in `refs/lf/scratch/<branch>` on `origin` after an `lf` branch push | `lf worktree create --work <ID>` or `lf worktree create <name>` |
 
 ## 2. Diagnose what happened
 
 ```bash
-lf doctor                                    # installation, store, lock contention, PTYs, stray processes
+lf doctor                                    # installation, store, lock contention, PTYs, provider retention, stray processes
 lf server diagnostics --json                 # server threads, SQLite opens, spawns, and held facts
-lf work show <ID>                            # saved plan and local execution
-lf run show <RUN_ID>                         # per-step outcomes, session_id, exit_code, and error (`status` also works)
-lf session history show <SESSION_ID> --final # agent's final output
+lf work show <ID>                            # saved plan and local execution (with active run_id)
+lf run show <RUN_ID>                         # per-step outcomes, session_id, exit_code, and error
+lf session show <SESSION_ID> --final         # agent's final output
 lf session ls                                # live conversations
 lf machine state --json                      # primary Runs and Workspaces across registered Machines
 ```
@@ -32,10 +32,10 @@ lf machine state --json                      # primary Runs and Workspaces acros
 
 | Symptom | Command |
 |---|---|
-| Task is waiting for your input | `lf resume --work <ID>` |
+| Task is waiting for your input | `lf resume <ID>` |
 | Run is heading the wrong way | `lf steer <ID> "address the latest feedback"` |
-| Need to stop it right now | `lf run pause <ID> --stop` |
-| Need to hold the Graph and keep talking to the Task | `lf run pause <ID>` (`lf run <ID>` to resume) |
+| Need to stop it right now | `lf run pause <RUN_ID> --stop` |
+| Need to hold the Flow and keep talking to the Task | `lf run pause <RUN_ID>` (`lf run <ID>` to resume) |
 | Stopped at a failed step, ready to retry | `lf run <ID>` |
 | Need to redo an earlier step | `lf run <ID> --from <step>` |
 
@@ -46,7 +46,7 @@ exited.
 
 ```bash
 lf work show <ID>
-lf session usage --days 0 --work <ID> --json   # every Session input the Task ever made
+lf usage <ID> --days 0 --json                  # every local Session input the Task ever made
 lf session ls --work <ID>
 ```
 
@@ -54,11 +54,11 @@ Dirty files under a live Graph are ongoing progress. An idle Task Graph does not
 prove helper Sessions are idle, and a finished launcher does not prove its
 interactive Session closed: check Sessions separately.
 
-`lf run pause <ID> --stop` stops a running Graph. An agent step and jobs in its
-worker’s OS session exit. A command already in progress finishes, then the run
-exits 130. If nothing is running, interrupt reports that.
+`lf run pause <RUN_ID> --stop` stops a running Flow. An agent step and jobs in
+its worker’s OS session exit. A command already in progress finishes, then the
+run exits 130. If nothing is running, stop reports that.
 
-`lf run pause <ID>` holds off new Runs and worker recovery until the next
+`lf run pause <RUN_ID>` holds off new Runs and worker recovery until the next
 explicit run. The conversation stays available. If status still reads `Pausing`
 after an interrupted cleanup, repeat the pause command. See
 [Pause a Task](work.md#pause-a-task).
@@ -244,7 +244,7 @@ run `lf resume`.
 ## Setup failed or unconfirmed Task creation
 
 - **Setup failed in a new Task's conversation** (`Setup stopped: checkout failed`):
-  fix the reported Git/worktree error and run `lf resume --work <ID>` to retry
+  fix the reported Git/worktree error and run `lf resume <ID>` to retry
   setup.
 - **Lost reply on creation / `outcome_unknown`:** inspect before retrying so
   you don't duplicate work:
@@ -252,15 +252,15 @@ run `lf resume`.
 ```bash
 lf server receipt REQUEST_ID --json
 lf work show <ID> --json
-lf run ls <ID>
+lf run ls --work <ID>
 ```
 
 ## Context too large
 
 ```bash
 lf --explain qa --docs src/small/            # preview resolved scope and settings without launching
-lf context                                   # memory and scratch budgets
-lf session usage --context --work <ID>       # breakdown by source against budgets
+lf memory budget                             # memory and scratch budgets
+lf usage <ID> --context                      # breakdown by source against budgets
 ```
 
 Narrow `--docs` or `context.docs` in `.lf/config.yaml`, retire stale memory
@@ -269,13 +269,13 @@ entries with `lf memory retire <id>`, or trim the scratch directory.
 ## Disk filling up, stale worktrees, and branches
 
 ```bash
-lf ws prune --dry-run                        # preview finished worktree cleanup
-lf ws prune                                  # remove finished worktrees and branches
-lf ws prune --branches --dry-run             # preview merged branch cleanup
+lf worktree prune --dry-run                  # preview finished worktree cleanup (`lf wt prune`)
+lf worktree prune                            # remove finished worktrees and branches
+lf worktree prune --branches --dry-run       # preview merged branch cleanup
 lf machine prune                             # prune expired history (>90 days) and compact DBs
 ```
 
-`lf ws prune` never removes unfinished Tasks, active processes, or open PRs,
+`lf worktree prune` never removes unfinished Tasks, active processes, or open PRs,
 and saves unpushed commits under `refs/lf/pruned/<branch>/<commit>` first.
 `scripts/disk-cleanup.sh` also reclaims idle build caches (`target`,
 `node_modules`, `.venv`, `DerivedData`) not held by any running process.

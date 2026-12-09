@@ -103,7 +103,7 @@ authority.
 - **Page isolation.** Browser review pages connect only to their own origin.
   The server blocks framing and form submissions and sends
   `Referrer-Policy: no-referrer` and `Cache-Control: no-store`. Open trusted
-  content using `lf page open`. Scripts on a served page have its Machine
+  content using `lf page show`. Scripts on a served page have its Machine
   capability. Inline `lf page` cards in Chat render only the `#lf-page` stamp's
   `controls` JSON as plain text without executing or interpreting HTML, while
   full pages in Desktop and iPhone stay offline and ask for approval in a native

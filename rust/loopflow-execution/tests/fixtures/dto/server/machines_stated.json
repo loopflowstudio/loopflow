@@ -13,7 +13,8 @@
           "works": [],
           "unbound_workspaces": [],
           "unbound_sessions": [],
-          "provider_limits": []
+          "provider_limits": [],
+          "disk": null
         }
       }
     },
@@ -28,7 +29,8 @@
           "works": [],
           "unbound_workspaces": [],
           "unbound_sessions": [],
-          "provider_limits": []
+          "provider_limits": [],
+          "disk": null
         }
       }
     },

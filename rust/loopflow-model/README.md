@@ -19,7 +19,7 @@ Machine placement, Task execution state, and compiled Graph views.
 (`Work`, `Workspace`, `Run`, `RunStep`, `Session`, `Steer`, `PullRequest`,
 `Landing`, `CiIncident`, `Viewers`, `Usage`, `Checkpoint`, `MemoryNote`,
 `Setting`, `Comment`, `WorkSpend`, `MachineSpend`, `WorkExecution`,
-`ProviderLimit`), `*Status` (`RunStatus`, `SessionStatus`, `SyncStatus`,
+`ProviderLimit`, `DiskNotice`), `*Status` (`RunStatus`, `SessionStatus`, `SyncStatus`,
 `WorkExecutionStatus`), `*List`/`*Detail` (`WorkList`, `WorkDetail`,
 `WorkspaceList`), and `*Request`/`*Result` (`RunAdmitRequest`,
 `RunAdmitResult`, `CheckpointReplyRequest`, `CheckpointReplyResult`).
@@ -31,8 +31,11 @@ labels come from `MachineReading.label`. `WorkSpend` holds a flat
 `machines: Vec<MachineSpend>` with `completeness` and `synced_at`.
 
 A Machine reports its `MachineState` (`observed_at`, `works: Vec<WorkExecution>`,
-`unbound_workspaces`, `unbound_sessions`, and `provider_limits: Vec<ProviderLimit>`
-for active rate-limit waits in force on that Machine). Each `WorkExecution`
+`unbound_workspaces`, `unbound_sessions`, `provider_limits: Vec<ProviderLimit>`
+for active rate-limit waits in force on that Machine, and required-nullable
+`disk: Option<DiskNotice>` carrying `{ condition: DiskCondition, sentence }`
+with `warning` or `unknown` when disk space is low or the opt-in cleaner needs
+attention, or `null` when healthy). Each `WorkExecution`
 carries `watching` and one canonical Rust-derived `status: WorkExecutionStatus`
 (`held`, `ready`, `running`, `waiting`, `idle` in order of precedence). `ready`
 covers unanswered checkpoints addressed to a person and blocked PR landings
@@ -42,14 +45,14 @@ on the Work's live Workspaces. All-Machines reads wrap per-Machine payloads in
 an unreachable Machine with no payload:
 
 ```json
-{"machine": "home_…", "label": "Laptop", "reading": {"kind": "live", "value": {"observed_at": 1796507000, "works": [], "unbound_workspaces": [], "unbound_sessions": [], "provider_limits": []}}}
+{"machine": "home_…", "label": "Laptop", "reading": {"kind": "live", "value": {"observed_at": 1796507000, "works": [], "unbound_workspaces": [], "unbound_sessions": [], "provider_limits": [], "disk": null}}}
 {"machine": "home_…", "label": "Field kit", "reading": {"kind": "unreachable", "last_seen_at": null, "reason": "Machine did not answer"}}
 ```
 
 `work.tree`, `work.get`, `work.open`, `machine.state`, `machines.state`, and
 `run.admit` produce these target shapes (`Work`, `WorkList`, `WorkDetail`,
 `WorkExecution`, `MachineState`, `MachineReading<T>`, `ProviderLimit`,
-`WorkSpend`, `MachineSpend`, `Workspace`, `RunAdmitRequest`, `RunAdmitResult`).
+`DiskNotice`, `DiskCondition`, `WorkSpend`, `MachineSpend`, `Workspace`, `RunAdmitRequest`, `RunAdmitResult`).
 Types that are not yet produced stay in `UNPRODUCED_CONTRACTS` until their
 producers land.
 

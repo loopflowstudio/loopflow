@@ -19,7 +19,7 @@ A crash, a reboot or a closed terminal loses less than it looks like.
 ## 2. Diagnose what happened
 
 ```bash
-lf doctor                                    # installation, store, lock contention, PTYs, stray processes
+lf doctor                                    # installation, store, lock contention, PTYs, stray processes, disk
 lf server diagnostics --json                 # server threads, SQLite opens, spawns, and held facts
 lf work show <ID>                            # saved plan and local execution
 lf run show <RUN_ID>                         # per-step outcomes, session_id, exit_code, and error (`status` also works)
@@ -87,9 +87,11 @@ merge. There is no run slot or PR-limit counter to clear.
 lf doctor --json
 ```
 
-Doctor checks installation selection, store compatibility and stray processes
-separately. It reads storage without initializing it or applying migrations, so
-an incompatible store still reports which Sessions and runs it can read.
+Doctor checks installation selection, store compatibility, stray processes, and
+disk health separately. It reads storage without initializing it or applying
+migrations, so an incompatible store still reports which Sessions and runs it
+can read. The `disk` check still runs when the store cannot open and warns
+without failing the command.
 
 Binary freshness compares against locally cached `origin/main`, without
 fetching. That reference may be stale, and merged source may be newer than the
@@ -268,6 +270,29 @@ entries with `lf memory retire <id>`, or trim the scratch directory.
 
 ## Disk filling up, stale worktrees, and branches
 
+```text
+$ lf machine doctor
+...
+warn  disk          Disk is low: 1.7 GB free; disk cleaner removed nothing against a 66.8 GB shortfall.
+
+$ lf machine state
+mini
+  Disk is low: 1.7 GB free; disk cleaner removed nothing against a 66.8 GB shortfall.
+  LOO-14: Checked out at /Users/you/.lf/workspaces/app-30115cfb/loo-14.
+```
+
+`lf machine doctor` (`lf doctor`), `lf machine state`, `lf machine ready`, and
+Loopflow Desktop report a `disk` notice whenever free space on the volume
+holding `LF_HOME` drops below 50 GB (`50,000,000,000` bytes). On a Machine with
+the opt-in hourly cleaner
+(`~/Library/LaunchAgents/com.loopflow.disk-cleanup.plist`) installed, they also
+warn when its last real run (`~/Library/Logs/loopflow-disk-cleanup.json`)
+removed nothing against a positive shortfall or no run has finished in 4 hours.
+Where the cleaner is not installed, only free space is checked; Docker being off
+is never a warning. A missing, unreadable, older-format, or fresh `--dry-run`
+receipt surfaces as an `unknown` notice rather than healthy or an error
+(`lf doctor` warns and exits `0`).
+
 ```bash
 lf ws prune --dry-run                        # preview finished worktree cleanup
 lf ws prune                                  # remove finished worktrees and branches
@@ -278,7 +303,9 @@ lf machine prune                             # prune expired history (>90 days) 
 `lf ws prune` never removes unfinished Tasks, active processes, or open PRs,
 and saves unpushed commits under `refs/lf/pruned/<branch>/<commit>` first.
 `scripts/disk-cleanup.sh` also reclaims idle build caches (`target`,
-`node_modules`, `.venv`, `DerivedData`) not held by any running process.
+`node_modules`, `.venv`, `DerivedData`) not held by any running process; when a
+cleaner warning fires, inspect `~/Library/Logs/loopflow-disk-cleanup.json` or
+run `scripts/disk-cleanup.sh` directly.
 
 The server's hourly maintenance rotates `~/.lf/logs/lf.log` at 32 MB (keeping 4
 files) and removes finished `terminal-*.log` and `graph-*.log` files untouched

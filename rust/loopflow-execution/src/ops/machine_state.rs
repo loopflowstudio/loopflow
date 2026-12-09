@@ -88,6 +88,7 @@ pub fn machine_state(store: &SqliteStore) -> anyhow::Result<MachineState> {
                 retry_at: UnixSeconds(wait.retry_at),
             })
             .collect(),
+        disk: crate::disk::notice(&crate::store::lf_home_dir(), dirs::home_dir().as_deref()),
     })
 }
 

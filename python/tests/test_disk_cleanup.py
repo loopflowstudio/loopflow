@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 import disk_cleanup as cleanup
 import pytest
+from test_cargo_sweep import Project
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "disk-cleanup.sh"
 
@@ -1563,8 +1564,6 @@ def test_reserved_docker_storage_is_not_pruned(cleaner, monkeypatch):
 
 @pytest.mark.skipif(shutil.which("cargo") is None, reason="needs cargo")
 def test_busy_target_loses_superseded_generations_and_dry_run_only_reports_them(cleaner) -> None:
-    from test_cargo_sweep import Project
-
     repo = cleaner.src / "kata"
     repo.mkdir(parents=True)
     _git(repo, "init", "-q")
@@ -1692,3 +1691,38 @@ def test_a_retained_target_with_an_unrecognised_layout_says_so(cleaner, capsys) 
         ("retained", "unrecognised Cargo layout: no .fingerprint/ and deps/ together")
     ]
     assert f"retained {odd} (unrecognised Cargo layout" in capsys.readouterr().out
+
+
+def test_receipt_keeps_expected_field_names(cleaner) -> None:
+    # Downstream readers depend on these receipt and candidate keys staying stable.
+    _build_fixture(cleaner, 5)
+    assert cleaner.run() == 0
+    receipt = json.loads(cleaner.log.with_suffix(".json").read_text())
+    expected_top = {
+        "started_free_bytes",
+        "finished_free_bytes",
+        "free_delta_bytes",
+        "target_shortfall_bytes",
+        "removed_allocated_bytes",
+        "dry_run",
+        "failures",
+        "candidates",
+        "stopped_processes",
+        "maintenance",
+        "usage",
+        "started_at",
+        "finished_at",
+        "exit_code",
+    }
+    assert expected_top <= receipt.keys()
+    assert receipt["candidates"]
+    expected_candidate = {
+        "path",
+        "category",
+        "bytes",
+        "status",
+        "reason",
+        "owner_pids",
+        "evidence_outcome",
+    }
+    assert expected_candidate <= receipt["candidates"][0].keys()

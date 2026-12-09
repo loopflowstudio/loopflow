@@ -181,6 +181,8 @@ struct OffscreenSnapshotHarnessTests {
         let fixtures = try await Fixtures()
         let cache = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: cache) }
+        var observing: Task<Void, Never>?
+        defer { observing?.cancel() }
         let atlas: AtlasStore?
         if surfaces.contains(where: { $0.scene == .atlas }) {
             let fixture = try AtlasFixtureTransport()
@@ -194,11 +196,18 @@ struct OffscreenSnapshotHarnessTests {
             let store = AtlasStore(transport: fixture, directory: cache)
             store.show(.page(.work(area.id)))
             store.show(.page(.work(task.id)))
+            // Live Machines drive the top-bar telemetry, the slip and the Session panes.
+            observing = Task { await store.observe() }
+            for _ in 0..<100 where !(store.machines.count == 2 && store.machines.keys.allSatisfy(store.isLive)) {
+                try await Task.sleep(for: .milliseconds(50))
+            }
             atlas = store
         } else {
             atlas = nil
         }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let deck = AtlasTerminalDeckStore(transcripts: SessionTranscriptRegistry(directory: cache))
+        if let atlas { await fixtures.openAtlasTranscripts(atlas, deck: deck) }
         var snapshots: [Snapshot] = []
         for surface in surfaces {
             for viewport in surface.viewports {
@@ -210,7 +219,7 @@ struct OffscreenSnapshotHarnessTests {
                     if let card = try Fixtures.card(for: surface.scene) {
                         bitmap = try await renderCard(card, size: size, theme: theme, density: density)
                     } else {
-                        bitmap = try render(fixtures.view(for: surface.scene, atlas: atlas), size: size,
+                        bitmap = try render(fixtures.view(for: surface.scene, atlas: atlas, deck: deck), size: size,
                                             theme: theme, density: density)
                     }
                     let png = try #require(bitmap.representation(using: .png, properties: [:]))
@@ -394,10 +403,22 @@ struct OffscreenSnapshotHarnessTests {
             tui = view(tuiWorkspace, tuiSessions)
         }
 
+        // The offscreen render samples the Session panes before SwiftUI's view task runs.
+        func openAtlasTranscripts(_ atlas: AtlasStore, deck: AtlasTerminalDeckStore) async {
+            for address in atlas.projection.retainedSessions {
+                let work = atlas.projection.work(for: address)
+                let owner = work.flatMap { atlas.projection.work($0)?.owner?.machineId }
+                let key = SessionTranscriptKey(machineId: owner == address.machine ? nil : address.machine,
+                                               sessionId: address.id, task: work?.rawValue)
+                await deck.transcripts.open(key, directory: "/", query: deck.query).model
+                    .apply(.available(Self.chatTranscript(running: false)))
+            }
+        }
+
         @ViewBuilder
-        func view(for scene: Scene, atlas: AtlasStore?) throws -> some View {
+        func view(for scene: Scene, atlas: AtlasStore?, deck: AtlasTerminalDeckStore) throws -> some View {
             switch scene {
-            case .atlas: AtlasView(store: try #require(atlas), deck: AtlasTerminalDeckStore())
+            case .atlas: AtlasView(store: try #require(atlas), deck: deck)
             case .navigator: desktopNavigator()
             case .chat: try chat()
             case .picker: try picker()

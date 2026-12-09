@@ -606,13 +606,14 @@ pub fn seconds(at: &Option<String>) -> Option<i64> {
     unix_seconds(&Value::String(at.clone()?))
 }
 
-/// One turn's model calls as Pi and OpenCode report each: input apart from
-/// cache, cache reads, cache writes, output and reasoning tokens, and cost.
+/// One turn's model calls: input apart from cache, cache reads, cache writes,
+/// output and reasoning tokens, and cost.
 #[derive(Debug, Default)]
 struct Calls {
     /// Which turn the calls belong to, by its position.
     turn: usize,
     counts: [u64; 5],
+    peak_input_tokens: Option<u64>,
     metered: bool,
     /// Absent once a call reports none.
     cost: Option<f64>,
@@ -640,6 +641,12 @@ impl Calls {
             };
         }
         self.counts = [0, 1, 2, 3, 4].map(|i| self.counts[i] + counts[i].unwrap_or(0));
+        let input = counts[..3]
+            .iter()
+            .flatten()
+            .copied()
+            .reduce(u64::saturating_add);
+        self.peak_input_tokens = self.peak_input_tokens.max(input);
         self.metered |= counts.iter().any(Option::is_some);
         self.cost = match self.calls {
             0 => cost,
@@ -663,6 +670,7 @@ impl Calls {
             input_tokens: self.metered.then_some(input),
             output_tokens: self.metered.then_some(output),
             total_input_tokens: self.metered.then_some(total),
+            peak_input_tokens: self.peak_input_tokens,
             reasoning_tokens: self.metered.then_some(reasoning),
             cache_read_tokens: self.metered.then_some(cache_read),
             cache_write_tokens: self.metered.then_some(cache_write),

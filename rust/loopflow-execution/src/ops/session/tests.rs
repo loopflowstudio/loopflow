@@ -1238,7 +1238,11 @@ fn opening_reads_as_what_resume_does_there() {
         Some("Start conversation")
     );
     assert_eq!(label(View, &summary).as_deref(), Some("Open here"));
-    assert_eq!(label(NewThread, &summary), None);
+    let fresh = super::opening(NewThread, &summary).expect("fresh thread can open here");
+    assert_eq!(fresh.label, "Open here");
+    assert!(fresh
+        .help
+        .contains("fresh thread seeded from its conversation log"));
     summary.unviewed = true;
     assert_eq!(label(View, &summary).as_deref(), Some("Reconnect"));
     // A captured launch whose marker the launcher consumed.
@@ -1427,6 +1431,7 @@ fn resuming_an_ended_conversation_launches_its_provider_as_the_session() {
                 super::invocation_intent(
                     &session,
                     &super::current_summary(&store, &session.id).unwrap(),
+                    false,
                     false,
                     false,
                 ),

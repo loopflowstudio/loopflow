@@ -1330,7 +1330,8 @@ async fn open_native(
         .unwrap_or_else(|| "Loopflow".to_string());
     let thread = codex_connection::open_thread(&endpoint, params, &title).await?;
     store.record_session_connection(session, attachment, &endpoint.to_string_lossy(), &thread)?;
-    let opening = !input.is_empty() && (turns == 0 || launch.kind == super::LaunchKind::Chat);
+    let opening = !input.is_empty()
+        && (turns == 0 || launch.kind == super::LaunchKind::Chat || context.steers.is_some());
     if let Some(context) = &launch.config.conversation_context {
         // Hooks run on the app-server, which never inherits the terminal's
         // launch file. Bind before the client can send a turn.
@@ -1355,6 +1356,9 @@ async fn open_native(
         )
         .await
         .context("Codex first turn was not sent")?;
+        if let Some(steers) = &context.steers {
+            crate::steer::delivered(store, session, steers);
+        }
     }
     Ok(OpenedCodex {
         thread,

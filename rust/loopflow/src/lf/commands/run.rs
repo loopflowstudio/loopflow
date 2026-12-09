@@ -739,6 +739,7 @@ fn build_prompt_at(
 pub(crate) fn prepare_held_first_turn(
     store: &loopflow_execution::store::SharedStore,
     session: &loopflow_execution::session::LfSession,
+    opening: Option<&str>,
 ) -> Result<(AgentConfig, String)> {
     use loopflow_execution::ops::session;
 
@@ -756,7 +757,7 @@ pub(crate) fn prepare_held_first_turn(
         cwd: Some(session.cwd.clone()),
         ..Cli::default()
     };
-    let message = session::first_turn(session.request.as_deref());
+    let message = opening.unwrap_or_else(|| session::first_turn(session.request.as_deref()));
     let skill = session.skill.as_deref();
     let mut built = match work.as_ref() {
         Some(binding) => {

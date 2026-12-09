@@ -7,6 +7,7 @@ public struct StateView<Actions: View>: View {
     let sentence: String?
     let actions: Actions
     @Environment(\.palette) private var palette
+    @Environment(\.stateTitleUsesSerif) private var usesSerif
 
     public init(_ title: String, sentence: String? = nil, @ViewBuilder actions: () -> Actions) {
         self.title = title
@@ -17,7 +18,7 @@ public struct StateView<Actions: View>: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: Spacing.md) {
             Text(verbatim: title)
-                .serif(.title)
+                .modifier(StateTitleFont(usesSerif: usesSerif))
                 .foregroundStyle(palette.text)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
@@ -32,6 +33,18 @@ public struct StateView<Actions: View>: View {
         }
         .padding(Spacing.xl)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
+public extension EnvironmentValues {
+    /// One serif title per screen: a Session pane beside Detail sets this to `false`.
+    @Entry var stateTitleUsesSerif = true
+}
+
+private struct StateTitleFont: ViewModifier {
+    let usesSerif: Bool
+    func body(content: Content) -> some View {
+        if usesSerif { content.serif(.title) } else { content.font(Typography.lede) }
     }
 }
 

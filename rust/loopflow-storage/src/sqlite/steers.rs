@@ -323,7 +323,7 @@ impl SqliteStore {
         let mut statement = conn.prepare_cached(&format!(
             "SELECT s.id,s.agent_process_id,a.capability,s.provider_thread,s.cwd,
                 s.provider,s.agent_endpoint,s.agent_inbox,s.agent_socket,t.id,
-                s.agent_pid,s.agent_os_started_at
+                s.agent_pid,s.agent_os_started_at,s.attached_pid
              FROM agent_sessions s {index}
              JOIN steer_adapters a ON a.agent_process_id=s.agent_process_id
              JOIN session_activity act ON act.session_id=s.id AND act.agent_process_id=s.agent_process_id
@@ -355,6 +355,7 @@ impl SqliteStore {
                     held_terminal: row.get(9)?,
                 },
                 identity: row.get::<_, Option<u32>>(10)?.zip(row.get(11)?),
+                attached_pid: row.get(12)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)

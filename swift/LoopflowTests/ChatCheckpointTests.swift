@@ -33,6 +33,23 @@ struct ChatCheckpointTests {
         #expect(try ended.inspect().findAll(ChatCheckpointCard.self).isEmpty)
     }
 
+    @Test func aStagedDropRevealsTheDraftWithoutAnsweringTheCheckpoint() throws {
+        let checkpoint = try stop()
+        let model = SessionChatModel()
+        model.apply(.available(ChatTranscript(source: .read, session: try page().session)))
+        model.draft = "Unsent"
+        let chat = SessionChatView(model: model, actions: actions(), checkpoint: checkpoint)
+        _ = try chat.inspect().find(ChatCheckpointCard.self)
+
+        model.stageDraft("Dropped text", beside: checkpoint)
+        _ = try chat.inspect().find(ChatComposerControls.self)
+        #expect(model.draft == "Unsent\n\nDropped text")
+        #expect(model.heldCheckpoint == nil)
+        try chat.inspect().find(button: "Answer Checkpoint").tap()
+        _ = try chat.inspect().find(ChatCheckpointCard.self)
+        #expect(model.draft == "Unsent\n\nDropped text")
+    }
+
     @Test(.timeLimit(.minutes(1)))
     func aHeldAnswerUsesItsOriginalGenerationOnceAndShowsTheWinner() async throws {
         let model = SessionChatModel()

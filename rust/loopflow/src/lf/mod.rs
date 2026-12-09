@@ -1012,9 +1012,7 @@ impl Commands {
                     | TaskCommand::Save { .. }
                     | TaskCommand::Abandon { .. }
                     | TaskCommand::Update { .. }
-                    | TaskCommand::Links { .. }
                     | TaskCommand::Link { .. }
-                    | TaskCommand::Unlink { .. }
                     | TaskCommand::Move { .. }
                     | TaskCommand::Pause { .. }
                     | TaskCommand::Interrupt { .. }
@@ -1506,9 +1504,10 @@ impl TaskCommand {
             | Self::Files { .. }
             | Self::File { .. }
             | Self::Wait { .. }
-            | Self::Links { .. } => false,
-            Self::Sync { .. }
-            | Self::Checkout { .. }
+            | Self::Link {
+                cmd: LinkCommand::Ls { .. },
+            } => false,
+            Self::Checkout { .. }
             | Self::Run(_)
             | Self::Complete { .. }
             | Self::Reopen { .. }
@@ -1520,8 +1519,9 @@ impl TaskCommand {
             | Self::Update { .. }
             | Self::Attend { .. }
             | Self::Unattend { .. }
-            | Self::Link { .. }
-            | Self::Unlink { .. }
+            | Self::Link {
+                cmd: LinkCommand::Add { .. } | LinkCommand::Rm { .. } | LinkCommand::Sync { .. },
+            }
             | Self::Move { .. }
             | Self::Auto { .. }
             | Self::Pause { .. }
@@ -1839,7 +1839,11 @@ impl MachineCommand {
                 | OndemandCommand::Rent { .. }
                 | OndemandCommand::Remove { .. } => true,
             },
-            Self::Hub { machine, clear } => machine.is_some() || *clear,
+            Self::Hub {
+                machine,
+                clear,
+                cmd,
+            } => machine.is_some() || *clear || cmd.is_some(),
             Self::Prune { .. }
             | Self::Cleanup { .. }
             | Self::Forward { .. }
@@ -2361,6 +2365,61 @@ step that merges, and auto-merge Loopflow armed is disarmed. With no ISSUE, the 
     },
 }
 
+#[derive(Subcommand, Debug)]
+pub enum HubCommand {
+    /// Exchange the repository plan with the hub
+    Sync,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum LinkCommand {
+    /// Show tracker links on Work and its ancestors
+    Ls {
+        #[arg(value_name = "WORK")]
+        issue: String,
+    },
+    /// Link a tracker Project. Omit the Project to create one.
+    Add {
+        #[arg(value_name = "WORK")]
+        issue: String,
+        #[arg(value_parser = ["linear:project", "asana:project"])]
+        target: String,
+        project: Option<String>,
+    },
+    /// Remove the Project link directly on this Work
+    Rm {
+        #[arg(value_name = "WORK")]
+        issue: String,
+        #[arg(value_parser = ["linear:project", "asana:project"])]
+        target: String,
+    },
+    /// Sync a selected Work with its tracker
+    Sync {
+        #[arg(value_name = "WORK")]
+        issue: String,
+    },
+}
+
+impl LinkCommand {
+    fn issue(&self) -> &String {
+        match self {
+            Self::Ls { issue }
+            | Self::Add { issue, .. }
+            | Self::Rm { issue, .. }
+            | Self::Sync { issue } => issue,
+        }
+    }
+
+    fn issue_mut(&mut self) -> &mut String {
+        match self {
+            Self::Ls { issue }
+            | Self::Add { issue, .. }
+            | Self::Rm { issue, .. }
+            | Self::Sync { issue } => issue,
+        }
+    }
+}
+
 impl AutoCommand {
     fn issue(&self) -> &Option<String> {
         match self {
@@ -2669,11 +2728,6 @@ pub enum TaskCommand {
         issue: String,
     },
 
-    /// Exchange the repository plan with its hub, or sync a selected Work with its tracker
-    Sync {
-        #[arg(value_name = "WORK")]
-        issue: Option<String>,
-    },
     /// Prepare a Work checkout without launching a Run
     #[command(hide = true)]
     Checkout {
@@ -2923,25 +2977,10 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         #[arg(long, value_name = "WORK")]
         parent: Option<String>,
     },
-    /// Show tracker links on Work and its ancestors
-    Links {
-        #[arg(value_name = "WORK")]
-        issue: String,
-    },
-    /// Link a tracker Project. Omit the Project to create one.
+    /// Tracker links on Work: list, add, remove, or sync
     Link {
-        #[arg(value_name = "WORK")]
-        issue: String,
-        #[arg(value_parser = ["linear:project", "asana:project"])]
-        target: String,
-        project: Option<String>,
-    },
-    /// Remove the Project link directly on this Work
-    Unlink {
-        #[arg(value_name = "WORK")]
-        issue: String,
-        #[arg(value_parser = ["linear:project", "asana:project"])]
-        target: String,
+        #[command(subcommand)]
+        cmd: LinkCommand,
     },
     /// Move Work to another Machine, preserving its checkout and recorded work
     #[command(
@@ -3000,16 +3039,13 @@ impl TaskCommand {
             | Self::SyncStatus { .. } => None,
             Self::Status { issue, .. }
             | Self::Run(TaskRunArgs { issue, .. })
-            | Self::Checkout { issue, .. }
-            | Self::Sync { issue, .. } => issue.as_deref(),
+            | Self::Checkout { issue, .. } => issue.as_deref(),
             Self::Auto { cmd } => cmd.issue().as_deref(),
+            Self::Link { cmd } => Some(cmd.issue()),
             Self::Admit { issue, .. }
             | Self::Pane { issue, .. }
             | Self::Attend { issue, .. }
             | Self::Unattend { issue, .. }
-            | Self::Links { issue, .. }
-            | Self::Link { issue, .. }
-            | Self::Unlink { issue, .. }
             | Self::Detail { issue, .. }
             | Self::Show { issue, .. }
             | Self::Location { issue, .. }
@@ -3043,16 +3079,13 @@ impl TaskCommand {
             | Self::SyncStatus { .. } => None,
             Self::Status { issue, .. }
             | Self::Run(TaskRunArgs { issue, .. })
-            | Self::Checkout { issue, .. }
-            | Self::Sync { issue, .. } => issue.as_mut(),
+            | Self::Checkout { issue, .. } => issue.as_mut(),
             Self::Auto { cmd } => cmd.issue_mut().as_mut(),
+            Self::Link { cmd } => Some(cmd.issue_mut()),
             Self::Admit { issue, .. }
             | Self::Pane { issue, .. }
             | Self::Attend { issue, .. }
             | Self::Unattend { issue, .. }
-            | Self::Links { issue, .. }
-            | Self::Link { issue, .. }
-            | Self::Unlink { issue, .. }
             | Self::Detail { issue, .. }
             | Self::Show { issue, .. }
             | Self::Location { issue, .. }
@@ -3435,12 +3468,15 @@ pub enum MachineCommand {
     List { label: Option<String> },
     /// Check reachability and version without prompting
     Status { label: Option<String> },
-    /// Show this Machine's hub, or select an added Machine as its hub
+    /// Show this Machine's hub, select an added Machine as its hub, or sync the plan with it
+    #[command(args_conflicts_with_subcommands = true)]
     Hub {
         machine: Option<String>,
         /// Use this Machine as its own hub
         #[arg(long, conflicts_with = "machine")]
         clear: bool,
+        #[command(subcommand)]
+        cmd: Option<HubCommand>,
     },
     /// Change a saved machine's label
     Rename { label: String, name: String },

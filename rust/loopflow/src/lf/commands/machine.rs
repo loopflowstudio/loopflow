@@ -464,7 +464,14 @@ async fn run_async(cmd: &MachineCommand, batch: bool, json: bool) -> anyhow::Res
             }
             print_machine(&machine, json)?;
         }
-        MachineCommand::Hub { machine, clear } => {
+        MachineCommand::Hub {
+            cmd: Some(crate::lf::HubCommand::Sync),
+            ..
+        } => {
+            let repo = std::env::current_dir()?;
+            println!("{}", loopflow_execution::ops::task::sync_plan(&repo)?);
+        }
+        MachineCommand::Hub { machine, clear, .. } => {
             if let Some(machine) = machine {
                 let selected = find_machine(&store, machine).await?;
                 plan_hub::set_hub(&store.sqlite, Some(&selected.id))?;

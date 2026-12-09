@@ -23,8 +23,9 @@ pub fn accepts(cli: &Cli) -> bool {
                 | TaskCommand::Update { .. }
                 | TaskCommand::Attend { .. }
                 | TaskCommand::Unattend { .. }
-                | TaskCommand::Link { .. }
-                | TaskCommand::Unlink { .. }
+                | TaskCommand::Link {
+                    cmd: crate::lf::LinkCommand::Add { .. } | crate::lf::LinkCommand::Rm { .. }
+                }
                 | TaskCommand::Move { .. }
                 | TaskCommand::Auto {
                     cmd: crate::lf::AutoCommand::Off { .. }
@@ -286,15 +287,20 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>, json: bool) 
             Ok(())
         }
         TaskCommand::Link {
-            issue,
-            target,
-            project,
+            cmd:
+                crate::lf::LinkCommand::Add {
+                    issue,
+                    target,
+                    project,
+                },
         } => {
             let work =
                 super::work::change_project_link(repo, issue, target, project.as_deref(), false)?;
             super::work::print(&work, json, io)
         }
-        TaskCommand::Unlink { issue, target } => {
+        TaskCommand::Link {
+            cmd: crate::lf::LinkCommand::Rm { issue, target },
+        } => {
             let work = super::work::change_project_link(repo, issue, target, None, true)?;
             super::work::print(&work, json, io)
         }

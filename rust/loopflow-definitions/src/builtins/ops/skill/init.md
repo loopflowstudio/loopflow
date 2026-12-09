@@ -31,7 +31,7 @@ Summarize what's present (repo, Machine, installed agents, connected accounts, W
 
 Offer only missing accounts (`lf machine login github`, `linear`, `claude`, or `codex`); a connection counts only after its flow completes.
 
-- **Existing area:** read its brief with `lf work show <area> --json` and links with `lf work links <area> --json`. Link a tracker Project on request with `lf work link <area> linear:project <project>`.
+- **Existing area:** read its brief with `lf work show <area> --json` and links with `lf work link ls <area> --json`. Link a tracker Project on request with `lf work link add <area> linear:project <project>`.
 - **New area:** establish its outcome and short name. Run `lf work create --name <area> --description -` with its brief on stdin.
 - **Existing deliverable:** use `lf work show <id> --json` and `lf run <id>`.
 - **Skills & Graphs only:** offer (don't run) `lf debug -c`, `lf design`, `lf skill ls`.

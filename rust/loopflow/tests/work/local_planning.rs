@@ -2374,7 +2374,7 @@ fn wave_sync_makes_no_project_and_work_link_makes_only_its_own() {
             .block_on(fixture.store.create_wave(&billing))
             .unwrap();
         runtime.block_on(state.lock()).export_mode = true;
-        let args = ["lf", "work", "link", "billing", "linear:project"].map(str::to_owned);
+        let args = ["lf", "work", "link", "add", "billing", "linear:project"].map(str::to_owned);
         let cli = crate::lf::Cli::try_parse_from(&args).unwrap();
         let create = || {
             crate::lf::commands::mutation::run(
@@ -2404,7 +2404,7 @@ fn wave_sync_makes_no_project_and_work_link_makes_only_its_own() {
         );
         assert_eq!(
             status["project"]["value"]["unbound"],
-            "not in Linear yet; `lf work link billing linear:project` makes it"
+            "not in Linear yet; `lf work link add billing linear:project` makes it"
         );
         assert!(runtime.block_on(state.lock()).extra_projects.is_empty());
 

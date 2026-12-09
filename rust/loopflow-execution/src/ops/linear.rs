@@ -910,7 +910,7 @@ pub(crate) async fn fetch_task(
             .is_none()
         {
             return Err(OpsError::Message(format!(
-                "Linear Project {project} is linked by no Work; run `lf work link <work> linear:project {project}`"
+                "Linear Project {project} is linked by no Work; run `lf work link add <work> linear:project {project}`"
             )));
         }
         if issue_state.project_team_ids.as_slice() != [team.as_str()] {

@@ -1658,7 +1658,7 @@ fn tracker_status_reads_retirements_locally_while_task_sync_uses_the_hub() {
         &root.join("local"),
         &format!("{}:/usr/bin:/bin", root.join("bin").display()),
     );
-    laptop(&["task", "sync"]);
+    laptop(&["machine", "hub", "sync"]);
     let mismatch = laptop(&["repo", "tracker"]);
     assert!(
         mismatch.contains("This checkout uses Linear, and mini reports no tracker."),
@@ -1668,7 +1668,7 @@ fn tracker_status_reads_retirements_locally_while_task_sync_uses_the_hub() {
 
     fs::create_dir_all(remote_config.parent().unwrap()).unwrap();
     fs::write(&remote_config, tracker_config).unwrap();
-    laptop(&["task", "sync"]);
+    laptop(&["machine", "hub", "sync"]);
     let connected = read();
     assert_eq!(connected["tracker"], "linear", "{connected}");
     assert!(connected["hub"]["line"]
@@ -1745,7 +1745,7 @@ fn tracker_status_reads_retirements_locally_while_task_sync_uses_the_hub() {
         "task_description",
         WorkValue::TaskDescription(Some("Re-rendered description".into())),
     );
-    laptop(&["task", "sync"]);
+    laptop(&["machine", "hub", "sync"]);
     let reading = read();
     assert_eq!(reading["actions"][0]["id"], description);
     assert_eq!(reading["actions"][0]["phase"], "retired");
@@ -1802,7 +1802,7 @@ fn tracker_status_reads_retirements_locally_while_task_sync_uses_the_hub() {
     fs::remove_file(flags.join("down")).unwrap();
     // A previously printed temporary identifier may already have changed by
     // the time the command starts; address the saved Task in that case.
-    let status = laptop(&["task", "sync", task.as_str()]);
+    let status = laptop(&["work", "link", "sync", task.as_str()]);
     assert!(status.contains("description · retired"), "{status}");
     assert_eq!(
         plan.remote
@@ -1841,7 +1841,7 @@ fn tracker_status_reads_retirements_locally_while_task_sync_uses_the_hub() {
         delivery.unwrap().first,
         vec![("tasks".into(), queued_id.into())]
     );
-    laptop(&["task", "sync"]);
+    laptop(&["machine", "hub", "sync"]);
     let reading = read();
     assert_eq!(reading["actions"][0]["owner_id"], queued_id, "{reading}");
     assert_eq!(reading["actions"][0]["phase"], "queued", "{reading}");
@@ -2591,7 +2591,7 @@ fn named_work_reaches_a_fresh_hub_without_setup_there() {
     // This Machine already holds its writes. Sync works with both servers off.
     laptop(&["work", "create", "--name", "local-first"]);
     assert_hub(local_id.as_str(), "this Machine");
-    assert_eq!(laptop(&["work", "sync"]).trim(), "nothing unsent");
+    assert_eq!(laptop(&["machine", "hub", "sync"]).trim(), "nothing unsent");
     assert!(!flags.join("dialed").exists());
 
     let lf = env!("CARGO_BIN_EXE_lf");
@@ -2641,7 +2641,7 @@ fn named_work_reaches_a_fresh_hub_without_setup_there() {
     );
     assert!(git(repo.bare_path(), &["for-each-ref", "refs/loopflow/plan"]).is_empty());
     assert!(flags.join("dialed").exists());
-    laptop(&["work", "sync"]);
+    laptop(&["machine", "hub", "sync"]);
     assert_hub(mini_id.as_str(), "mini");
 
     assert_eq!(
@@ -2661,7 +2661,7 @@ fn named_work_reaches_a_fresh_hub_without_setup_there() {
     sync_server();
     fs::remove_file(flags.join("dialed")).unwrap();
     let local_only = create("stays-here");
-    assert_eq!(laptop(&["work", "sync"]).trim(), "nothing unsent");
+    assert_eq!(laptop(&["machine", "hub", "sync"]).trim(), "nothing unsent");
     sync_server();
     assert!(!flags.join("dialed").exists());
     assert!(remote.work_by_id(&local_only).unwrap().is_none());
@@ -2699,7 +2699,7 @@ fn a_published_pull_request_reaches_the_laptop_through_the_hub() {
         ),
     );
     laptop(&["machine", "hub", "mini"]);
-    laptop(&["task", "sync"]);
+    laptop(&["machine", "hub", "sync"]);
 
     let worktree = fixture.root.path().canonicalize().unwrap().join("hub-pr");
     git(
@@ -2763,7 +2763,7 @@ fn a_published_pull_request_reaches_the_laptop_through_the_hub() {
         );
         assert!(laptop(&["task", "list"]).contains(&format!(" · #42 {phase}")));
     };
-    laptop(&["task", "sync"]);
+    laptop(&["machine", "hub", "sync"]);
     shown("open");
 
     fs::write(flags.join("down"), "").unwrap();
@@ -2774,7 +2774,7 @@ fn a_published_pull_request_reaches_the_laptop_through_the_hub() {
 
     let _mini = MachineServer::start(lf, &mini_home);
     fs::remove_file(flags.join("down")).unwrap();
-    laptop(&["task", "sync"]);
+    laptop(&["machine", "hub", "sync"]);
     shown("merged");
     assert!(plan.local.active_task_pr(&task).unwrap().is_none());
 }
@@ -2928,7 +2928,7 @@ fn the_last_publication_survives_pairing_with_a_hub_and_changes_on_reconnect() {
 
     shown(41, "merged");
     laptop(&["machine", "hub", "mini"]);
-    laptop(&["task", "sync"]);
+    laptop(&["machine", "hub", "sync"]);
     shown(41, "merged");
     on_mini(41);
 
@@ -2941,7 +2941,7 @@ fn the_last_publication_survives_pairing_with_a_hub_and_changes_on_reconnect() {
 
     let _mini = MachineServer::start(lf, &mini_home);
     fs::remove_file(flags.join("down")).unwrap();
-    laptop(&["task", "sync"]);
+    laptop(&["machine", "hub", "sync"]);
     shown(42, "open");
     on_mini(42);
     assert!(plan.remote.active_task_pr(&task).unwrap().is_none());
@@ -2981,7 +2981,7 @@ fn hub_checkout_failures_appear_in_tracker_and_keep_existing_bindings() {
     };
     assert_success(&laptop(&["work", "create", "--name", "billing"]));
     let sync = || {
-        let result = laptop(&["task", "sync"]);
+        let result = laptop(&["machine", "hub", "sync"]);
         assert!(
             !result.status.success(),
             "{}",
@@ -3072,7 +3072,7 @@ cat >/dev/null
         }
         let task = plan.local_task();
         if hub.is_some() {
-            run(&["task", "sync"]);
+            run(&["machine", "hub", "sync"]);
             assert!(plan.remote.task(&task).unwrap().is_some());
         }
         assert_eq!(placement::task_capacity(&plan.local, &task).unwrap(), None);
@@ -3203,7 +3203,7 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
     let mini_server = loopflow_test_support::MachineServer::start(lf, &mini_home);
     assert_success(&fixture.run(&["machine", "hub", "mini"]));
     fs::write(flags.join("down"), "").unwrap();
-    for sync in [["task", "sync"], ["work", "sync"]] {
+    for sync in [["machine", "hub", "sync"]] {
         let stopped = laptop(&sync);
         assert!(!stopped.status.success());
         assert!(
@@ -3242,7 +3242,7 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
         ),
     );
     let hub_line = |status: &str| status[status.find("Hub ").expect(status)..].to_owned();
-    ok(&["work", "sync"]);
+    ok(&["machine", "hub", "sync"]);
     assert_eq!(title(&plan.remote).as_deref(), Some("hub smoke"));
     assert_eq!(
         plan.local
@@ -3297,7 +3297,9 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
         )
         .unwrap();
     ok(&["task", "update", &identifier, "--title", "two"]);
-    assert!(!laptop(&["task", "sync", &identifier]).status.success());
+    assert!(!laptop(&["work", "link", "sync", &identifier])
+        .status
+        .success());
     let offline = hub_line(&ok(&["repo", "tracker"]));
     assert!(offline.starts_with("Hub mini, failing since "), "{offline}");
     assert!(offline.contains(", 1 unsent.\n"), "{offline}");
@@ -3334,7 +3336,9 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
     // The worker retries when mini answers again. Mini writes the page, but
     // the relay drops the reply and holds reconnects until we read the write.
     // An explicit failed exchange begins the retry window after the Graph.
-    assert!(!laptop(&["task", "sync", &identifier]).status.success());
+    assert!(!laptop(&["work", "link", "sync", &identifier])
+        .status
+        .success());
     let _mini = loopflow_test_support::MachineServer::start(lf, &mini_home);
     fs::write(flags.join("drop-apply"), "Sum after rounding").unwrap();
     fs::remove_file(flags.join("down")).unwrap();
@@ -3481,7 +3485,7 @@ fn of_two_claims_made_apart_the_first_holds_on_both_machines() {
         &root.join("local"),
         &format!("{}:/usr/bin:/bin", root.join("bin").display()),
     );
-    grace(&["task", "sync", &identifier]);
+    grace(&["work", "link", "sync", &identifier]);
     assert_eq!(owner(&plan.remote).as_deref(), Some("ada@test.com"));
     assert_eq!(owner(&plan.local).as_deref(), Some("ada@test.com"));
     let interrupted = |store: &loopflow_execution::store::sqlite::SqliteStore| {
@@ -3496,7 +3500,7 @@ fn of_two_claims_made_apart_the_first_holds_on_both_machines() {
 
     // Grace has seen Ada's claim now: claiming again takes the Task over.
     grace(&["task", "claim", &identifier]);
-    grace(&["task", "sync", &identifier]);
+    grace(&["work", "link", "sync", &identifier]);
     assert_eq!(owner(&plan.local).as_deref(), Some("grace@test.com"));
     let superseded = loopflow_execution::store::ownership::task_ownership(&plan.remote, &task)
         .unwrap()

@@ -1066,14 +1066,6 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             unreachable!("workspace commands dispatch before repository binding")
         }
         TaskCommand::Checkout { .. } => unreachable!("checkout is dispatched before Work binding"),
-        TaskCommand::Sync { issue } => {
-            let status = match issue {
-                Some(issue) => loopflow::lf::commands::tracker::sync_task(repo, issue)?,
-                None => loopflow_execution::ops::task::sync_plan(repo)?,
-            };
-            println!("{status}");
-            Ok(())
-        }
         TaskCommand::List(args) => loopflow::lf::commands::work::list(repo, args, json),
         TaskCommand::ClosedTasks { work, after, .. } => {
             loopflow::lf::commands::screens::print(Read::TaskList {
@@ -1122,11 +1114,19 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
         TaskCommand::Show {
             issue, subscribe, ..
         } => loopflow::lf::commands::work::show(repo, issue, json, *subscribe),
-        TaskCommand::Links { issue } => loopflow::lf::commands::work::links(repo, issue, json),
-        TaskCommand::Attend { .. }
-        | TaskCommand::Unattend { .. }
-        | TaskCommand::Link { .. }
-        | TaskCommand::Unlink { .. } => {
+        TaskCommand::Link {
+            cmd: loopflow::lf::LinkCommand::Ls { issue },
+        } => loopflow::lf::commands::work::links(repo, issue, json),
+        TaskCommand::Link {
+            cmd: loopflow::lf::LinkCommand::Sync { issue },
+        } => {
+            println!(
+                "{}",
+                loopflow::lf::commands::tracker::sync_task(repo, issue)?
+            );
+            Ok(())
+        }
+        TaskCommand::Attend { .. } | TaskCommand::Unattend { .. } | TaskCommand::Link { .. } => {
             unreachable!("shared mutation dispatch precedes this command")
         }
         TaskCommand::Reopen { .. } | TaskCommand::Complete { .. } => {

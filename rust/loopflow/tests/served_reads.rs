@@ -4001,7 +4001,9 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             }
             (path(directory), spelled)
         }
-        Write::TaskSync { directory, issue } => (path(directory), words(&["task", "sync", issue])),
+        Write::TaskSync { directory, issue } => {
+            (path(directory), words(&["work", "link", "sync", issue]))
+        }
         Write::RunAdmit(request) => {
             use loopflow_model::contract::FlowSelector;
 

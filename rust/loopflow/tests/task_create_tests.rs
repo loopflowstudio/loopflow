@@ -1582,7 +1582,7 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
         "--json",
     ]);
     assert_eq!(lifted["task"]["parent_id"], platform["task"]["parent_id"]);
-    let unconfigured = fixture.run(&["work", "link", "work-tree", "linear:project"]);
+    let unconfigured = fixture.run(&["work", "link", "add", "work-tree", "linear:project"]);
     assert!(!unconfigured.status.success());
     assert!(String::from_utf8_lossy(&unconfigured.stderr).contains("configure Linear"));
     assert!(

@@ -287,7 +287,6 @@ struct ChatTimelineRowView: View {
                 }
             }
             .foregroundStyle(palette.textSecondary)
-            .padding(.horizontal, density.textInset)
         case .tool(let name, let effect, let status, let subject, let input, let output, let duration):
             tool(item.key, presentation: ChatToolPresentation(name: name, effect: effect, status: status,
                                                              subject: subject, duration: duration),
@@ -300,6 +299,7 @@ struct ChatTimelineRowView: View {
                     .font(Typography.meta)
             }
             .foregroundStyle(palette.textSecondary)
+            .padding(.horizontal, density.textInset)
         }
     }
 
@@ -435,6 +435,9 @@ struct ChatTimelineRowView: View {
             Text(highlighted(body.text, key: key, field: field))
                 .font(Typography.mono)
                 .textSelection(.enabled)
+                .padding(Spacing.xs)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(palette.codeWell, in: RoundedRectangle(cornerRadius: CornerRadius.row))
             if body.hasMore { previewFooter(body, key: key, canLoadMore: canLoadMore) }
         }
     }

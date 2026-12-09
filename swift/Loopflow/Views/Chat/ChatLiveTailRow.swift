@@ -4,6 +4,7 @@ struct ChatLiveTailRow: View {
     let lines: [String]
 
     @Environment(\.palette) private var palette
+    @Environment(\.interfaceDensity) private var density
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var target = ""
     @State private var shown: String?
@@ -22,7 +23,9 @@ struct ChatLiveTailRow: View {
                 .codeFont()
         }
         .foregroundStyle(palette.textSecondary)
+        .padding(.horizontal, density.textInset)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .leading) { Rectangle().fill(palette.borderStrong).frame(width: Mark.hairline) }
         .task(id: text) {
             let previous = target
             target = text

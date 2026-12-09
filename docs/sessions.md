@@ -505,11 +505,11 @@ from anywhere continues it there ([Adopt work already in progress](work.md#adopt
 Work binding is permanent (bind-once): once a Session is bound to a Work, it
 cannot be rebound to a different Work.
 
-Desktop’s primary window opens Sessions in **Chat**. Choose **Terminal** or
+Desktop’s primary window opens Sessions in **Chat**. Choose **TUI** or
 press **⌘⇧G** to attach to a live interactive Session. In a repository window,
-a Session without a live terminal on this Mac also opens in **Chat**, and the
-terminal tab is called **TUI**. Switching back to Chat leaves the terminal
-running. [Chat and TUI in a Session pane](surfaces.md#chat-and-tui-in-a-session-pane).
+a Session without a live terminal on this Mac also opens in **Chat**. Switching
+back to Chat leaves the terminal running.
+[Chat and TUI in a Session pane](surfaces.md#chat-and-tui-in-a-session-pane).
 
 While a repository window connects, an empty pane shows a spinner after a short
 delay. Refreshing a pane with saved output keeps the scrollback visible and

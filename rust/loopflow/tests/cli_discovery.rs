@@ -1809,13 +1809,31 @@ fn skill_and_loopflow_cli_examples_resolve_against_command_tree() {
         commands
     };
 
-    for rel in [
-        "skills/loopflow/SKILL.md",
-        "rust/loopflow-definitions/src/builtins/LOOPFLOW.md",
-    ] {
+    let mut documents = vec![
+        "skills/loopflow/SKILL.md".to_string(),
+        "rust/loopflow-definitions/src/builtins/LOOPFLOW.md".to_string(),
+    ];
+    let mut pending = vec![workspace_root.join("rust/loopflow-definitions/src/builtins")];
+    while let Some(dir) = pending.pop() {
+        for entry in fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                pending.push(path);
+            } else if path.extension().is_some_and(|ext| ext == "md")
+                && path.parent().and_then(Path::file_name).is_some_and(|n| n == "skill")
+            {
+                let rel = path.strip_prefix(&workspace_root).unwrap();
+                documents.push(rel.to_string_lossy().into_owned());
+            }
+        }
+    }
+    for rel in documents.iter().map(String::as_str) {
         let text = fs::read_to_string(workspace_root.join(rel)).unwrap();
         let invocations = extract_lf_commands(&text);
-        assert!(!invocations.is_empty(), "{rel} has no lf examples");
+        assert!(
+            !invocations.is_empty() || rel.contains("builtins/") && rel.contains("/skill/"),
+            "{rel} has no lf examples"
+        );
         for tokens in invocations {
             // Skip root flags before the command or skill name.
             let mut index = 0;

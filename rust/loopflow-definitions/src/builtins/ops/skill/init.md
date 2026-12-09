@@ -20,7 +20,7 @@ lf work list --named --json
 command -v claude codex opencode pi agy
 ```
 
-Summarize what's present (repo, Machine, installed agents, connected accounts, Work/planning). For plain launcher, Skills, Graphs, worktrees, or PRs, check the needed accounts, offer one next command (`lf : "fix the failing test"` or `lf graph pursue`), and stop — don't run a coding job as a test.
+Summarize what's present (repo, Machine, installed agents, connected accounts, Work/planning). For plain launcher, Skills, Graphs, worktrees, or PRs, check the needed accounts, offer one next command (`lf : "fix the failing test"` or `lf pursue`), and stop — don't run a coding job as a test.
 
 ## 2. Name and agent
 

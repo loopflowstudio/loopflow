@@ -97,7 +97,7 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
 
     let built = lf_cmd(repo.path(), home.path())
         .args([
-            "--task",
+            "--work",
             &issue,
             "page",
             "build",

@@ -8867,10 +8867,20 @@ fn answering_entry(fixture: &Machines, record: &Path, result: &Value) {
 }
 
 fn reply_from_mini(fixture: &Machines, record: &Path, mut response: Value) {
-    let welcome: Value = serde_json::from_str(include_str!(
+    let mut welcome: Value = serde_json::from_str(include_str!(
         "../../loopflow-execution/tests/fixtures/dto/server/welcome.json"
     ))
     .unwrap();
+    let local_store =
+        loopflow_execution::store::open_sqlite(&fixture.root.path().join("local/loopflow.db"))
+            .unwrap();
+    let mini = loopflow_execution::store::machines::machines(&local_store)
+        .unwrap()
+        .into_iter()
+        .find(|machine| machine.label.as_deref() == Some("mini"))
+        .expect("mini registered on local");
+    welcome["machine"]["id"] = mini.id.as_str().into();
+    welcome["machine"]["label"] = "mini".into();
     response["id"] = "@ID@".into();
     let remote_lf = fixture.root.path().join("remote/.local/bin/lf");
     let working = fs::read_to_string(&remote_lf).unwrap();

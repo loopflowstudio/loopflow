@@ -1027,7 +1027,6 @@ impl Commands {
                             | Some(
                                 HistoryCommand::Show { .. }
                                     | HistoryCommand::Search { .. }
-                                    | HistoryCommand::Linear { .. }
                                     | HistoryCommand::Export { .. }
                             ),
                         ..
@@ -1118,10 +1117,19 @@ fn parse_hook_harness(name: &str) -> Result<loopflow_harness::HarnessKind, Strin
 #[derive(Subcommand, Debug)]
 pub enum RepoCommand {
     /// Show the repository's hub, tracker, and pending changes
+    #[command(
+        after_help = "--requests reads where this Machine's Linear requests went. They are recorded only on a Machine whose ~/.lf/config.yaml sets\n\n  logs:\n    linear_requests: true"
+    )]
     Tracker {
         /// Print a JSON line now and each time the status changes, until stdin closes
-        #[arg(short = 's', long)]
+        #[arg(short = 's', long, conflicts_with = "requests")]
         subscribe: bool,
+        /// Show where this Machine's Linear requests went, by hour, command and operation
+        #[arg(long)]
+        requests: bool,
+        /// With --requests, the window: relative (7d, 24h, 30m) or RFC3339 start
+        #[arg(long, default_value = "1h", requires = "requests")]
+        since: String,
         #[command(flatten)]
         selection: crate::lf::Selection,
     },

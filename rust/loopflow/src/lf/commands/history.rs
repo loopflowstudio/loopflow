@@ -91,15 +91,6 @@ pub enum HistoryCommand {
         #[arg(long, default_value_t = 50)]
         limit: usize,
     },
-    /// Show where this Machine's Linear requests went, by hour, command and operation
-    #[command(
-        after_help = "Requests are recorded only on a Machine whose ~/.lf/config.yaml sets\n\n  logs:\n    linear_requests: true"
-    )]
-    Linear {
-        /// Relative window (7d, 24h, 30m) or RFC3339 start
-        #[arg(long, default_value = "1h")]
-        since: String,
-    },
     /// Launch a new execution from a captured provider request, while this Machine retains its capture
     Replay {
         /// Captured input identity or an unambiguous displayed prefix
@@ -120,7 +111,7 @@ impl HistoryCommand {
     /// Whether this command changes state, and so writes a journal trace.
     pub fn changes_work(&self) -> bool {
         match self {
-            Self::Show { .. } | Self::Search { .. } | Self::Linear { .. } | Self::Export { .. } => {
+            Self::Show { .. } | Self::Search { .. } | Self::Export { .. } => {
                 false
             }
             Self::Replay { .. } => true,
@@ -175,7 +166,6 @@ pub fn usage(args: &UsageArgs, work: Option<&str>, json: bool) -> anyhow::Result
 pub fn run(command: &HistoryCommand, json: bool) -> anyhow::Result<()> {
     match command {
         HistoryCommand::Replay { run } => super::replay::run(run),
-        HistoryCommand::Linear { since } => super::linear_requests::run(since, json),
         HistoryCommand::Export { since, after } => export(since, after.as_deref()),
         HistoryCommand::Search {
             text,

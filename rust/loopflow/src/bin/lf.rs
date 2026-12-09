@@ -870,6 +870,11 @@ fn dispatch_repository(
 ) -> anyhow::Result<()> {
     use loopflow::lf::RepoCommand;
     match cmd {
+        RepoCommand::Tracker {
+            requests: true,
+            since,
+            ..
+        } => loopflow::lf::commands::linear_requests::run(since, json),
         RepoCommand::Tracker { subscribe, .. } => in_directory_runtime(args, |_| {
             loopflow::lf::commands::tracker::run(json, *subscribe)
         }),

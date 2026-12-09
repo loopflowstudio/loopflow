@@ -2272,8 +2272,8 @@ impl Fixture {
             .id;
         self.sql()
             .execute(
-                "INSERT INTO tasks(id,repository_id,issue_identifier,created_at)
-             VALUES(?1,?2,'SHELL-1',1)",
+                "INSERT INTO tasks(id,repository_id,issue_identifier,issue_title,issue_description,created_at,updated_at)
+             VALUES(?1,?2,'SHELL-1','Shell task','',1,1)",
                 rusqlite::params![task, repo.as_str()],
             )
             .unwrap();

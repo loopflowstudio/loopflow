@@ -450,7 +450,7 @@ struct WorkDestinationTests {
         let launches = DestinationReadCounter()
         let query = RegistryQuery { args, _ in
             if args.starts(with: ["plan", "list"]) { return planning }
-            if args.prefix(2) == ["session", "resume"] {
+            if args.prefix(2) == ["session", "resume"], args.contains("--work") {
                 if await launches.next() > 1 { return encoded }
                 throw RegistryQueryError("Conversation launcher unavailable")
             }

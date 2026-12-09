@@ -10,8 +10,8 @@ pub enum TargetKind {
 
 /// A Session ID is `session_` plus 32 hex digits, or those digits alone.
 pub fn classify(target: &str) -> TargetKind {
-    let canonical = loopflow_model::id::canonical_session(target);
-    if canonical != target || canonical.starts_with("session_") {
+    let hex = target.strip_prefix("session_").unwrap_or(target);
+    if hex.len() == 32 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         TargetKind::Session
     } else {
         TargetKind::Work

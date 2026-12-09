@@ -980,7 +980,7 @@ mod landing_tests {
     fn landing_semantics_keep_shortcuts_flags_and_explicit_definition_kinds() {
         for (words, merges) in [
             ("lf land --no-wait", true),
-            ("lf wt land --strict", true),
+            ("lf ws land --strict", true),
             ("lf land --local", false),
             ("lf task pr land", false),
             ("lf pr arm", false),

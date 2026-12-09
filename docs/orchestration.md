@@ -312,8 +312,11 @@ checkpoint's addressee when it reads or answers the stop.
 - Watched Work addresses checkpoints to you. `lf machine ready` includes those
   checkpoints when the Work's status is `ready`.
 - With `watching: false`, the Machine looks for the nearest watched ancestor
-  with an unfinished primary Session here and sends it a single notice steer.
+  with an unfinished primary Session here and sends it a single notice steer,
+  without starting or waking the child's own conversation.
   The checkpoint falls back to you when there is no such Session.
+- Closing Work (`lf work close <ID>`) also makes any idle, unviewed Task
+  conversation eligible for clean dormant shutdown once its turn settles.
 - Opening a child redirects any waiting checkpoint to you immediately. A late
   reply from the previously addressed Session receives `conflict`.
 
@@ -780,6 +783,12 @@ lf work auto off LOO-12             # LOO-12: auto off
 - Never set, a Run that reaches a merging step lands; `lf run` says so on
   its `merges:` line. A failing Run leaves auto alone.
 - Reopening a Task clears auto.
+- Turning `auto` on never starts a Task conversation, lets any existing idle,
+  unviewed Task conversation shut down cleanly once its turn settles, and keeps
+  `lf steer <ID>` from booting or waking one. To start a conversation on an
+  `auto` Task anyway, message it in Desktop **Chat**, switch to **TUI**, or run
+  `lf steer <session>` / `lf resume <ID>` (an explicit Chat conversation stays
+  warm across turns).
 
 ### Failure and retries
 

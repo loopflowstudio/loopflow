@@ -1461,6 +1461,13 @@ mod tests {
             )
             .unwrap();
 
+        store
+            .sqlite
+            .set_work_open(
+                &loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
+                true,
+            )
+            .unwrap();
         let cli = crate::lf::Cli::try_parse_from([
             "lf",
             "--agent",

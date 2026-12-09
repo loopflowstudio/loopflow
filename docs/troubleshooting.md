@@ -11,7 +11,7 @@ A crash, a reboot or a closed terminal loses less than it looks like.
 |---|---|---|
 | Conversations (interactive & headless) | `~/.lf/loopflow.db`, `~/.lf/history.db`, and native provider transcripts | `lf resume --work <ID>` or `lf resume <SESSION>` |
 | Task worktree, branch, PR, and thread | Under `~/.lf/workspaces/` (or `workspaces_dir`, and existing paths) and on GitHub/tracker | `lf run <ID>` |
-| Task work sessions and runs | The server restarts conversations after crashes. Interrupted or paused runs stay stopped. | `lf work show <ID>` |
+| Task work sessions and runs | The server restarts conversations of watched manual Tasks after crashes. Interrupted or paused runs stay stopped. | `lf work show <ID>` |
 | Stopped Runs | Recorded as history with per-step outcomes | `lf run ls <ID>` · `lf run status <RUN_ID>` |
 | Uncommitted files | In the worktree (`lf ws prune` saves unpushed work to `refs/lf/pruned/…` first) | `lf ws ls` |
 | Working notes (`.lf/scratch/`) | In the worktree and, with backup enabled, in `refs/lf/scratch/<branch>` on `origin` after an `lf` branch push | `lf ws place --work <ID>` or `lf ws place <name>` |

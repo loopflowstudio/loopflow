@@ -156,7 +156,7 @@ struct WorkNavigationProofTests {
         let query = RegistryQuery(waveInventory: { "[]" }) { args, _ in
             switch (args.first, args.dropFirst().first) {
             case ("plan", "list"): return await planning.read()
-            case ("session", "history"): return #"{"truncated":false,"items":[]}"#
+            case ("session", "ls"): return #"{"truncated":false,"items":[]}"#
             case ("session", "list"): return try await named.page(args)
             case ("session", "rename"): return try await named.rename(args)
             case ("session", "bind"): return try await named.bind(args, task: task)

@@ -73,16 +73,16 @@ impl HistoryWindow {
     pub(crate) fn argv(&self) -> Vec<String> {
         let mut argv = vec![
             "session".into(),
-            "history".into(),
+            "ls".into(),
+            "--finished".into(),
             "--since".into(),
             self.since.clone(),
             "--limit".into(),
             self.limit.to_string(),
         ];
         for (flag, value) in [
-            ("--wave", &self.wave),
-            ("--project", &self.project),
-            ("--task", &self.task),
+            ("--work", self.wave.as_ref().or(self.task.as_ref())),
+            ("--project", self.project.as_ref()),
         ] {
             if let Some(value) = value {
                 argv.extend([flag.into(), value.clone()]);
@@ -125,16 +125,9 @@ fn subscribe_window(
     )
 }
 
-pub fn run(options: &super::history::HistoryFeed, work: Option<&str>, json: bool) -> Result<()> {
-    let work = options.work.as_deref().or(work);
-    let window = HistoryWindow {
-        since: options.since.clone(),
-        limit: options.limit,
-        wave: None,
-        project: options.project.clone(),
-        task: None,
-    };
-    if options.subscribe {
+/// `lf session ls --finished`: what Sessions did, tagged with their Work.
+pub fn run(window: HistoryWindow, subscribe: bool, work: Option<&str>, json: bool) -> Result<()> {
+    if subscribe {
         return subscribe_window(
             window,
             loopflow_execution::read_stream::Transport::Stdio,

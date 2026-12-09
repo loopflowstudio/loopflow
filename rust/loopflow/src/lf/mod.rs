@@ -205,10 +205,7 @@ impl Cli {
                 } | SessionCommand::New {
                     connection: SessionConnectionArgs { prepare: false, .. },
                     ..
-                } | SessionCommand::History {
-                    cmd: Some(commands::history::HistoryCommand::Replay { .. }),
-                    ..
-                }
+                } | SessionCommand::Records(commands::history::HistoryCommand::Replay { .. })
             ),
             Some(Commands::Ws { cmd }) => match cmd {
                 WsCommand::Commit { message, .. } => message.is_none(),
@@ -323,17 +320,14 @@ impl Cli {
             Some(Commands::Session { cmd }) => match cmd {
                 SessionCommand::Resume { connection, .. }
                 | SessionCommand::New { connection, .. } => Some((&mut connection.work, false)),
-                SessionCommand::List(args) => Some((&mut args.work, args.orphan)),
-                SessionCommand::History {
-                    id: None,
-                    feed,
-                    cmd: None,
+                SessionCommand::List(args) => {
+                    Some((&mut args.work, args.orphan || args.project.is_some()))
+                }
+                SessionCommand::Records(commands::history::HistoryCommand::Search {
+                    work,
+                    project,
                     ..
-                } => Some((&mut feed.work, feed.project.is_some())),
-                SessionCommand::History {
-                    cmd: Some(commands::history::HistoryCommand::Search { work, project, .. }),
-                    ..
-                } => Some((work, project.is_some())),
+                }) => Some((work, project.is_some())),
                 _ => None,
             },
             _ => None,
@@ -517,7 +511,7 @@ impl Cli {
 
     fn check_json(&self) -> Result<(), clap::Error> {
         use clap::error::ErrorKind;
-        use commands::{history::HistoryCommand, memory::MemoryCommand};
+        use commands::memory::MemoryCommand;
 
         let (requires_json, conflicts_with_json) = match &self.command {
             Some(
@@ -536,14 +530,9 @@ impl Cli {
                 }
                 | Commands::Session {
                     cmd:
-                        SessionCommand::History {
-                            cmd: None,
-                            feed:
-                                commands::history::HistoryFeed {
-                                    subscribe: true, ..
-                                },
-                            ..
-                        },
+                        SessionCommand::List(SessionListArgs {
+                            subscribe: true, ..
+                        }),
                 }
                 | Commands::Config {
                     cmd:
@@ -582,11 +571,11 @@ impl Cli {
             }) => (None, Some("--receipt conflicts with --json")),
             Some(Commands::Session {
                 cmd:
-                    SessionCommand::History {
-                        cmd:
-                            Some(HistoryCommand::Show {
+                    SessionCommand::Show {
+                        views:
+                            commands::history::ShowViews {
                                 final_answer: true, ..
-                            }),
+                            },
                         ..
                     },
             }) => (None, Some("--final conflicts with --json")),
@@ -1017,20 +1006,13 @@ impl Commands {
                     | SessionCommand::ObserveStatus { .. }
                     | SessionCommand::Transcript { .. }
                     | SessionCommand::Show { .. }
-                    | SessionCommand::Retention { .. }
                     | SessionCommand::Rename { .. }
                     | SessionCommand::Bind { .. }
                     | SessionCommand::Receive { .. }
                     | SessionCommand::List(_)
-                    | SessionCommand::History {
-                        cmd: None
-                            | Some(
-                                HistoryCommand::Show { .. }
-                                    | HistoryCommand::Search { .. }
-                                    | HistoryCommand::Export { .. }
-                            ),
-                        ..
-                    }
+                    | SessionCommand::Records(
+                        HistoryCommand::Search { .. } | HistoryCommand::Export { .. }
+                    )
             ),
             Self::Task { cmd } => matches!(
                 cmd,
@@ -1604,9 +1586,8 @@ impl SessionCommand {
             Self::ObserveStatus { .. }
             | Self::Show { .. }
             | Self::List { .. }
-            | Self::Transcript { .. }
-            | Self::Retention { .. } => false,
-            Self::History { cmd, .. } => cmd.as_ref().is_some_and(|cmd| cmd.changes_work()),
+            | Self::Transcript { .. } => false,
+            Self::Records(cmd) => cmd.changes_work(),
             Self::Steers { .. } => false,
             Self::Bind { dry_run, .. } => !dry_run,
             Self::Resume { .. }
@@ -2081,6 +2062,15 @@ pub struct SessionListArgs {
     /// Include Sessions from every repository on this machine
     #[arg(long)]
     pub all: bool,
+    /// List what finished instead, newest first, tagged with its Work
+    #[arg(long, conflicts_with_all = ["headless", "available", "no_raw", "page", "primary", "orphan", "search", "on"])]
+    pub finished: bool,
+    /// With --finished: relative window (7d, 24h, 30m) or RFC3339 start
+    #[arg(long, default_value = "7d", requires = "finished")]
+    pub since: String,
+    /// With --finished: scope to a linked Project by slug
+    #[arg(long, hide = true, requires = "finished", conflicts_with = "work")]
+    pub project: Option<String>,
     /// Include headless Sessions alongside interactive conversations
     #[arg(long)]
     pub headless: bool,
@@ -2127,7 +2117,7 @@ pub struct SessionSelectorArgs {
 }
 
 #[derive(Subcommand, Debug)]
-// History carries its feed filters and its own commands; Clap owns the layout.
+// Clap owns the layout of the flattened history commands.
 #[allow(clippy::large_enum_variant)]
 pub enum SessionCommand {
     /// See which steers a Session has read and which wait
@@ -2158,20 +2148,9 @@ pub enum SessionCommand {
         #[arg(long)]
         sequence: i64,
     },
-    /// Read what Sessions did, tagged with their Work; with an ID, one
-    /// conversation's native start, usage and completion receipts
-    #[command(args_conflicts_with_subcommands = true)]
-    History {
-        /// Session ID or provider conversation ID
-        id: Option<String>,
-        #[command(flatten)]
-        feed: commands::history::HistoryFeed,
-        /// With an ID, continue after an observed event sequence
-        #[arg(long, default_value_t = 0)]
-        after: i64,
-        #[command(subcommand)]
-        cmd: Option<commands::history::HistoryCommand>,
-    },
+    /// Search, replay and export recorded Session history
+    #[command(flatten)]
+    Records(commands::history::HistoryCommand),
     /// Read a tracked Session's recent conversation without attaching
     Transcript {
         /// Loopflow Session ID, read on the Task's Machine when --work is given
@@ -2188,15 +2167,16 @@ pub enum SessionCommand {
     },
     /// Show a recorded Session without attaching or taking input control
     Show {
+        /// Session ID or provider conversation ID
         id: String,
+        #[command(flatten)]
+        views: commands::history::ShowViews,
         #[command(flatten)]
         selection: crate::lf::Selection,
     },
-    /// List unfinished Sessions; use `lf history` for finished conversations
+    /// List unfinished Sessions; `--finished` lists what ended, newest first
     #[command(name = "ls", alias = "list")]
     List(SessionListArgs),
-    /// Show how much Session history providers still keep, and what they remove next
-    Retention {},
     /// Get back to a conversation: this scope's, a Task's, or an exact one
     #[command(
         name = "resume",
@@ -2220,7 +2200,7 @@ pub enum SessionCommand {
     /// what the last thread knew; `-a` switches harness
     #[command(
         name = "restart",
-        after_help = "The conversation keeps its name, Work and history; the old thread stays in `lf session history`. A busy Session switches after its turn.\n  lf session restart -a claude      continue this scope's conversation on Claude\n  lf session ls --on claude         preview a bulk switch\n  lf session restart --on claude -a codex   continue every Claude Session on Codex"
+        after_help = "The conversation keeps its name, Work and history; the old thread stays in `lf session ls --finished`. A busy Session switches after its turn.\n  lf session restart -a claude      continue this scope's conversation on Claude\n  lf session ls --on claude         preview a bulk switch\n  lf session restart --on claude -a codex   continue every Claude Session on Codex"
     )]
     New {
         /// Retry a submitted new thread with the same identity and content
@@ -3415,6 +3395,9 @@ pub enum MachineCommand {
         /// Diagnose repository planning without changing it
         #[arg(long = "plan")]
         planning: bool,
+        /// Show how much Session history providers still keep, and what they remove next
+        #[arg(long, conflicts_with = "planning")]
+        retention: bool,
     },
     /// Apply store retention: end runs and agents nobody saw exit, expire
     /// Session history past 90 days and reclaim the space

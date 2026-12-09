@@ -185,8 +185,8 @@ fn canonical_ids_commands_read_the_upgraded_work_and_native_history() {
             "FFFFFFFF-FFFF-4FFF-8FFF-FFFFFFFFFFFF",
             "--json",
         ],
-        vec!["session", "history", SESSION, "--json"],
-        vec!["history", "show", SESSION, "--json"],
+        vec!["session", "show", SESSION, "--receipts", "--json"],
+        vec!["session", "show", SESSION, "--history", "--json"],
     ] {
         let output = lf(&args);
         assert!(

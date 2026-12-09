@@ -2836,7 +2836,7 @@ fn pi_native_failed_start_reopens_without_replacing_the_loopflow_session() {
 fn pi_final_answer(fixture: &Fixture, session: &str) -> String {
     let output = fixture
         .command()
-        .args(["history", "show", session, "--final"])
+        .args(["session", "show", session, "--final"])
         .output()
         .unwrap();
     success(&output);

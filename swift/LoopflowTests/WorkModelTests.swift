@@ -240,21 +240,21 @@ struct WorkModelTests {
         model.select(.wave(id: "wave-1"))
         await model.refreshWorkActivity()
         #expect(await fixture.activityArguments.last == [
-            "session", "history", "--since", "7d", "--limit", "50",
+            "session", "ls", "--finished", "--since", "7d", "--limit", "50",
             "--wave", "product", "--json",
         ])
 
         model.select(.project(id: "project-1"))
         await model.refreshWorkActivity()
         #expect(await fixture.activityArguments.last == [
-            "session", "history", "--since", "7d", "--limit", "50",
+            "session", "ls", "--finished", "--since", "7d", "--limit", "50",
             "--wave", "product", "--json",
         ])
 
         model.select(.task(id: "issue-now"))
         await model.refreshWorkActivity()
         #expect(await fixture.activityArguments.last == [
-            "session", "history", "--since", "7d", "--limit", "50",
+            "session", "ls", "--finished", "--since", "7d", "--limit", "50",
             "--wave", "product",
             "--task", "W2-144", "--json",
         ])
@@ -267,7 +267,7 @@ struct WorkModelTests {
         let selectedJSON = try fixture.workActivityJSON(replacingFirstSubjectWith: "W2-144")
         let deferred = DeferredActivityResponse()
         let query = RegistryQuery { args, _ in
-            guard args.prefix(2) == ["session", "history"] else {
+            guard args.prefix(2) == ["session", "ls"] else {
                 throw RegistryQueryError("unexpected command \(args.joined(separator: " "))")
             }
             if args.contains("W2-144") { return selectedJSON }

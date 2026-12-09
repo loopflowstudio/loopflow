@@ -1,6 +1,6 @@
 //! Sessions collected from a rental while it runs and before give-back.
 //!
-//! `lf session history export` writes Session state, history, provider turns and
+//! `lf session export` writes Session state, history, provider turns and
 //! capture files as JSON lines, origin first. The Machine
 //! that rented it imports them into `machine_records` and
 //! `<home>/machines/<origin>/runs`, apart from its own rows and captures, so a

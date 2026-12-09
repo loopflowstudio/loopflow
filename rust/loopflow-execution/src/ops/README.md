@@ -70,4 +70,4 @@ given); freshness belongs to work boundaries (`tracker_events::sync_scope`,
 `team_current`).
 
 Request accounting lives in `logs/linear-requests.jsonl` when
-`logs.linear_requests` is on (`lf history linear`).
+`logs.linear_requests` is on (`lf repo tracker --requests`).

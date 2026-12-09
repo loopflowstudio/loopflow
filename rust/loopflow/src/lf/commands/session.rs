@@ -89,7 +89,7 @@ fn show(id: &str, json: bool) -> anyhow::Result<()> {
         println!("last line: {line}");
     }
     if session.raw {
-        println!("next: lf session history show {id}");
+        println!("next: lf session show {id} --history");
     } else {
         println!("next: lf session transcript {id} · lf session steers {id}");
     }
@@ -149,9 +149,26 @@ fn restart_selected(
 fn run_command(command: &SessionCommand, cli: &crate::lf::Cli) -> anyhow::Result<()> {
     let json = cli.json;
     match command {
+        SessionCommand::Show { id, views, .. } if views.receipts => {
+            loopflow_execution::runtime::block_on(events(id, views.after, views.limit, json))
+        }
+        SessionCommand::Show { id, views, .. } if views.any() => {
+            super::history::show_view(id, json, views)
+        }
         SessionCommand::Show { id, .. } => show(id, json),
+        SessionCommand::List(args) if args.finished => super::activity::run(
+            super::activity::HistoryWindow {
+                since: args.since.clone(),
+                limit: args.limit,
+                wave: None,
+                project: args.project.clone(),
+                task: None,
+            },
+            args.subscribe,
+            cli.work.as_deref().or(args.work.as_deref()),
+            json,
+        ),
         SessionCommand::List(args) => list_sessions(args, json),
-        SessionCommand::Retention {} => super::history_transcript::retention(json),
         SessionCommand::Transcript {
             id,
             before,
@@ -165,15 +182,53 @@ fn run_command(command: &SessionCommand, cli: &crate::lf::Cli) -> anyhow::Result
             json,
             *subscribe,
         ),
-        SessionCommand::History { cmd: Some(cmd), .. } => super::history::run(cmd, json),
-        SessionCommand::History {
-            id: None,
-            feed,
-            cmd: None,
-            ..
-        } => super::activity::run(feed, cli.work.as_deref(), json),
+        SessionCommand::Records(cmd) => super::history::run(cmd, json),
         _ => loopflow_execution::runtime::block_on(run_async(command, json)),
     }
+}
+
+/// `lf session show <ID> --receipts`: a Session's turns beside its observation
+/// feed. Turns change once, when they end, so they are a list beside the
+/// receipts, not entries in them.
+async fn events(id: &str, after: i64, limit: usize, json: bool) -> anyhow::Result<()> {
+    let store = open_shared_store().await?;
+    let Some(session) = loopflow_execution::ops::session::session_by_id(&store, id).await? else {
+        bail!("Session {id} was not found");
+    };
+    let turns = store.sqlite.session_turns(&session.id)?;
+    let events = store.sqlite.session_history(&session.id, after, limit)?;
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string(&serde_json::json!({"turns": turns, "events": events}))?
+        );
+        return Ok(());
+    }
+    for turn in turns {
+        let usage = turn.usage.as_ref().map(|usage| &usage.usage);
+        println!(
+            "turn {} {} {} input={} output={}",
+            turn.thread,
+            turn.turn,
+            turn.status.as_deref().unwrap_or("running"),
+            usage
+                .and_then(|usage| usage.total_input_tokens)
+                .map_or("-".into(), |tokens| tokens.to_string()),
+            usage
+                .and_then(|usage| usage.output_tokens)
+                .map_or("-".into(), |tokens| tokens.to_string()),
+        );
+    }
+    for event in events {
+        println!(
+            "{} {} {} {}",
+            event.seq,
+            event.provider_turn.as_deref().unwrap_or("unknown-turn"),
+            event.kind.as_str(),
+            event.payload
+        );
+    }
+    Ok(())
 }
 
 /// `lf steer`: save `message` for a Session or a Task named by `target`, or
@@ -382,63 +437,10 @@ async fn run_async(command: &SessionCommand, json: bool) -> anyhow::Result<()> {
             }
             Ok(())
         }
-        SessionCommand::History { id: None, .. } => {
-            unreachable!("the history feed and its commands return before any runtime")
-        }
-        SessionCommand::History {
-            id: Some(id),
-            feed,
-            after,
-            ..
-        } => {
-            let store = open_shared_store().await?;
-            let Some(session) = loopflow_execution::ops::session::session_by_id(&store, id).await?
-            else {
-                bail!("Session {id} was not found");
-            };
-            // Turns change once, when they end, so they are a list beside
-            // the observation feed, not entries in it.
-            let turns = store.sqlite.session_turns(&session.id)?;
-            let events = store
-                .sqlite
-                .session_history(&session.id, *after, feed.limit)?;
-            if json {
-                println!(
-                    "{}",
-                    serde_json::to_string(&serde_json::json!({"turns": turns, "events": events}))?
-                );
-            } else {
-                for turn in turns {
-                    let usage = turn.usage.as_ref().map(|usage| &usage.usage);
-                    println!(
-                        "turn {} {} {} input={} output={}",
-                        turn.thread,
-                        turn.turn,
-                        turn.status.as_deref().unwrap_or("running"),
-                        usage
-                            .and_then(|usage| usage.total_input_tokens)
-                            .map_or("-".into(), |tokens| tokens.to_string()),
-                        usage
-                            .and_then(|usage| usage.output_tokens)
-                            .map_or("-".into(), |tokens| tokens.to_string()),
-                    );
-                }
-                for event in events {
-                    println!(
-                        "{} {} {} {}",
-                        event.seq,
-                        event.provider_turn.as_deref().unwrap_or("unknown-turn"),
-                        event.kind.as_str(),
-                        event.payload
-                    );
-                }
-            }
-            Ok(())
-        }
         SessionCommand::Show { .. }
         | SessionCommand::List(_)
         | SessionCommand::Transcript { .. }
-        | SessionCommand::Retention { .. } => {
+        | SessionCommand::Records(_) => {
             unreachable!("reads return before any runtime")
         }
         SessionCommand::Resume { .. } | SessionCommand::New { .. } => {

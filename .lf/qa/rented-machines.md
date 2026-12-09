@@ -36,7 +36,7 @@ from `~/.local/libexec/lf` behind a `~/.local/bin/lf` wrapper with
 
 From the caller, `lf --machine modal-1 -b <skill> '<message>'` records a batch
 Session on the rental with the forwarded login. With the caller's
-`lf server run` up, `lf session history show <id> --transcript` and
+`lf server run` up, `lf session show <id> --transcript` and
 `lf session usage --session <id>` read it within about a minute. To lose the
 sandbox, terminate it behind lf's back:
 `uv run --with modal python -I -c "import modal; modal.Sandbox.from_id('<provider_id>').terminate()"`;
@@ -44,7 +44,7 @@ sandbox, terminate it behind lf's back:
 Run `lf --machine modal-1 steer <id> …` from a directory outside any
 repository: from inside a caller repository the rental resolves that
 repository and refuses ("repository plan … has no local checkout").
-A copied Session's own views (`lf session history show <id> --context`,
+A copied Session's own views (`lf session show <id> --context`,
 `--instructions`, `--input <key>`) read its capture under
 `machines/<origin>/runs`; `--final` has no copy to read.
 

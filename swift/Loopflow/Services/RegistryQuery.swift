@@ -93,7 +93,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     /// The equivalent `lf` command where one exists, `--json` included.
     public var argv: [String]? {
         switch self {
-        case .sessionHistoryGet(let id): return ["session", "history", "show", id]
+        case .sessionHistoryGet(let id): return ["session", "show", id, "--history"]
         case .sessionTranscript(let id, let task, let before, let machine):
             return (machine.map { ["--machine", $0] } ?? []) + argument("--work", task) + ["session", "transcript", id, "--json"] + argument("--before", before)
         case .sessionTranscriptChunk(let id, let task, let more, let machine):
@@ -173,7 +173,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .machineList:
             return ["machine", "list", "--json"]
         case .sessionHistory(let since, let limit, let wave, let project, let task):
-            return ["session", "history", "--since", since, "--limit", String(limit)]
+            return ["session", "ls", "--finished", "--since", since, "--limit", String(limit)]
                 + Self.work(wave: wave, project: project, task: task) + ["--json"]
         case .planList(_, let wave, let task, let all):
             var argv = ["plan", "list"] + argument(nil, wave) + argument("--task", task)
@@ -189,7 +189,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .repoPath(let id):
             return ["repo", "path", id]
         case .sessionRetention:
-            return ["session", "retention", "--json"]
+            return ["machine", "doctor", "--retention", "--json"]
         case .machineDoctor:
             return ["machine", "doctor", "--json"]
         case .skillList:

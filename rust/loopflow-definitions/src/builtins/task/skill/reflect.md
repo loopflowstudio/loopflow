@@ -10,7 +10,7 @@ Turn what people had to say during this Task into durable improvements so nobody
 lf work show <ID> --json            # brief and comments
 lf work show <ID>                   # local Workspace, PR and Sessions
 lf run ls <ID> --json               # Run attempts
-lf session history --work <ID>      # the Task's conversations
+lf session ls --finished --work <ID>  # the Task's conversations
 gh pr view --comments
 ```
 

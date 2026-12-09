@@ -84,7 +84,7 @@ fn session_cli_uses_one_truthful_resolution_contract() {
     assert!(!help.contains("send-back"));
 
     for flag in ["--resume", "--events"] {
-        let removed = run(home.path(), &["history", "show", "historical-input", flag]);
+        let removed = run(home.path(), &["session", "show", "historical-input", flag]);
         assert_eq!(removed.status.code(), Some(2));
         assert!(String::from_utf8_lossy(&removed.stderr)
             .contains(&format!("unexpected argument '{flag}'")));

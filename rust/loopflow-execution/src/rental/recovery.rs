@@ -300,7 +300,6 @@ fn copy_up(
     let mut args = vec![
         "lf".into(),
         "session".into(),
-        "history".into(),
         "export".into(),
         "--since".into(),
         since,

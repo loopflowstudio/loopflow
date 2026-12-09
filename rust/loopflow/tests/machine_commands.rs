@@ -10935,17 +10935,17 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
     let offline = ssh.with_extension("offline");
     fs::write(&offline, "").unwrap();
     let (server, socket) = served(&fixture);
-    let history = fixture.json(&["session", "history", "show", id, "--json"]);
+    let history = fixture.json(&["session", "show", id, "--history", "--json"]);
     assert_eq!(history["session"]["origin"], origin.as_str());
     assert_eq!(history["turns"].as_array().unwrap().len(), 3);
     assert!(history["events"]
         .to_string()
         .contains("waiting for the count"));
-    let text = fixture.run(&["session", "history", "show", id, "--transcript"]);
+    let text = fixture.run(&["session", "show", id, "--transcript"]);
     assert_success(&text);
     assert!(String::from_utf8_lossy(&text.stdout).contains("Count the marbles"));
     let search = |options: &[&str]| {
-        let mut args = vec!["session", "history", "search", "MARBLES", "--json"];
+        let mut args = vec!["session", "search", "MARBLES", "--json"];
         args.extend_from_slice(options);
         fixture.json(&args)["hits"].clone()
     };
@@ -10973,14 +10973,7 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
     ] {
         assert_eq!(search(&scope), json!([]), "{scope:?}");
     }
-    let unknown = fixture.run(&[
-        "session",
-        "history",
-        "search",
-        "MARBLES",
-        "--work",
-        "unrelated",
-    ]);
+    let unknown = fixture.run(&["session", "search", "MARBLES", "--work", "unrelated"]);
     assert!(!unknown.status.success());
     assert!(String::from_utf8_lossy(&unknown.stderr).contains("unknown Work"));
     assert_eq!(
@@ -10988,7 +10981,7 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
         json!([]),
         "collecting an hour-old input now must not move it into the last half hour"
     );
-    let result = fixture.run(&["session", "history", "search", r#""JAR A""#]);
+    let result = fixture.run(&["session", "search", r#""JAR A""#]);
     assert_success(&result);
     assert!(String::from_utf8_lossy(&result.stdout).contains("from mini"));
     let scoped_usage = |scope: &[&str]| {
@@ -11079,7 +11072,7 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
     assert_eq!(step["first_request_tokens"], 13);
     assert_eq!(step["peak_request_tokens"], 13);
     // The Session's own history view reads the same copied step.
-    let shown = fixture.json(&["session", "history", "show", id, "--context", "--json"]);
+    let shown = fixture.json(&["session", "show", id, "--context", "--json"]);
     assert_eq!(shown, *step);
     // Why the rental could not start it outlives the rental.
     let listed = fixture.run(&["session", "list"]);
@@ -11129,7 +11122,7 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
     assert!(String::from_utf8_lossy(&ended.stdout).contains("Returned mini"));
     assert_eq!(local.rental(&rental).unwrap().state, RentalState::Ended);
     assert_eq!(usage()["usage"], before["usage"]);
-    let transcript = fixture.json(&["session", "history", "show", id, "--transcript", "--json"]);
+    let transcript = fixture.json(&["session", "show", id, "--transcript", "--json"]);
     assert_eq!(transcript["turns"].as_array().unwrap().len(), 1);
     assert_eq!(transcript["origin_machine_id"], origin.as_str());
 

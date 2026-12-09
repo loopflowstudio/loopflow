@@ -167,7 +167,7 @@ fn claude_startup_preserves_large_combined_seed_and_correlated_answer() {
         .env("HOME", home.path())
         .env("LF_HOME", home.path())
         .env("CLAUDE_CONFIG_DIR", home.path().join(".claude"))
-        .args(["history", "show", &session, "--final"])
+        .args(["session", "show", &session, "--final"])
         .stdin(Stdio::null())
         .output()
         .unwrap();

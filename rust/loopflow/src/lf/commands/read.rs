@@ -104,7 +104,7 @@ pub enum Read {
         machine: Option<MachineId>,
         refresh: bool,
     },
-    /// `lf session history show <id>`: one Session's history, as display text.
+    /// `lf session show <id> --history`: one Session's history, as display text.
     #[serde(rename = "session.history.get")]
     #[schemars(extend("x-result" = generator.subschema_for::<String>()))]
     SessionHistoryGet { id: String },
@@ -483,7 +483,7 @@ pub enum Read {
     MachineStatus {
         machine: loopflow_model::durable::MachineId,
     },
-    /// `lf session history`: what Sessions did, by Work.
+    /// `lf session ls --finished`: what Sessions did, by Work.
     #[serde(rename = "session.history")]
     #[schemars(extend("x-result" = generator.subschema_for::<crate::lf::commands::activity::WorkActivitySnapshot>()))]
     SessionHistory(HistoryWindow),
@@ -523,7 +523,7 @@ pub enum Read {
         directory: PathBuf,
         wave: Option<String>,
     },
-    /// `lf session retention`: how much Session history providers keep.
+    /// `lf machine doctor --retention`: how much Session history providers keep.
     #[serde(rename = "session.retention")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::transcript::summary::RetentionSummary>()))]
     SessionRetention,
@@ -575,7 +575,7 @@ impl Read {
             | Self::WorkProof { .. }
             | Self::SkillList { .. }
             | Self::SessionLiveTail { .. } => return None,
-            Self::SessionHistoryGet { id } => words(&["session", "history", "show", id]),
+            Self::SessionHistoryGet { id } => words(&["session", "show", id, "--history"]),
             Self::SessionTranscript {
                 session: id,
                 work: task,
@@ -870,7 +870,7 @@ impl Read {
             }
             Self::WorkLink { directory, url } => at(directory, &["open", url, "--link", "--json"]),
             Self::RepoPath { id } => words(&["repo", "path", &id.to_string()]),
-            Self::SessionRetention => words(&["session", "retention", "--json"]),
+            Self::SessionRetention => words(&["machine", "doctor", "--retention", "--json"]),
             Self::MachineDoctor => words(&["machine", "doctor", "--json"]),
             Self::RepoCi { since, wave, repo } => {
                 let mut argv = words(&["repo", "ci", "--since", since]);
@@ -1905,7 +1905,8 @@ mod tests {
             ),
             [
                 "session",
-                "history",
+                "ls",
+                "--finished",
                 "--since",
                 "7d",
                 "--limit",

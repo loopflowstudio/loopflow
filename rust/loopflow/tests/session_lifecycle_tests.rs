@@ -873,7 +873,7 @@ fn sigint_records_session_interruption_and_retires_the_orphan() {
     }
     assert!(fixture.sessions().is_empty());
     assert!(fixture.session_row(&input).3);
-    let history = fixture.json(&["session", "history", &id, "--json"]);
+    let history = fixture.json(&["session", "show", &id, "--receipts", "--json"]);
     assert!(history["events"]
         .as_array()
         .unwrap()

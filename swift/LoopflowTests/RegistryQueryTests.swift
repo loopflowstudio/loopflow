@@ -580,7 +580,7 @@ struct RegistryQueryTests {
         let json = try String(contentsOf: workActivityFixtureURL(), encoding: .utf8)
         let query = RegistryQuery { args, cwd in
             #expect(args == [
-                "session", "history", "--since", "7d", "--limit", "50",
+                "session", "ls", "--finished", "--since", "7d", "--limit", "50",
                 "--wave", "product", "--project", "mac-surface-ux",
                 "--task", "W2-144", "--json",
             ])

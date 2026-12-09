@@ -112,12 +112,12 @@ def _record(captures: Path, capture: str) -> Path:
 
 
 def _history(directory: Path, lf: str, *args: str) -> Any:
-    """`lf history show` JSON or text for a record, read from the Machine that holds it."""
+    """`lf session show` JSON or text for a record, read from the Machine that holds it."""
     environment = {name: value for name, value in os.environ.items() if not name.startswith("LF_")}
     # A record lives at <home>/runs/<ab>/<capture>.
     environment["LF_HOME"] = str(directory.parents[2])
     shown = subprocess.run(
-        [lf, "history", "show", *args], env=environment, capture_output=True, text=True
+        [lf, "session", "show", *args], env=environment, capture_output=True, text=True
     )
     if shown.returncode != 0:
         return None
@@ -145,7 +145,7 @@ def observe(directory: Path, lf: str = "lf") -> dict[str, Any]:
     manifest = json.loads((directory / "manifest.json").read_text())
     terminal = directory / "terminal.json"
     receipt = json.loads(terminal.read_text()) if terminal.exists() else None
-    snapshot = _history(directory, lf, directory.name, "--json")
+    snapshot = _history(directory, lf, directory.name, "--history", "--json")
     usage = snapshot["usage"] if snapshot else {}
     session = snapshot["session_id"] if snapshot else None
     transcript = _history(directory, lf, session, "--transcript", "--json") if session else None

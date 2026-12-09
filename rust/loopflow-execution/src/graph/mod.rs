@@ -182,21 +182,27 @@ impl Command {
         } else if self.command == "activity" {
             self.command = "history".into();
         }
+        // Finished history lives on `lf session`: the feed is `ls --finished`.
+        if matches!(self.command.as_str(), "history" | "activity") {
+            let named = self.args.first().is_some_and(|name| {
+                matches!(name.as_str(), "show" | "search" | "replay" | "export")
+            });
+            if !named {
+                self.args
+                    .splice(0..0, ["ls".to_owned(), "--finished".to_owned()]);
+            }
+            self.command = "session".into();
+        }
         let owner = match self.command.as_str() {
             "doctor" => Some("machine"),
             "install" => Some("self"),
-            "replay" => Some("history"),
+            "replay" => Some("session"),
             "ci" | "tokens" => Some("repo"),
             _ => None,
         };
         if let Some(owner) = owner {
             self.args.insert(0, self.command);
             self.command = owner.into();
-        }
-        // History reads Sessions, so `lf history` is `lf session history`.
-        if self.command == "history" {
-            self.args.insert(0, self.command);
-            self.command = "session".into();
         }
         self
     }

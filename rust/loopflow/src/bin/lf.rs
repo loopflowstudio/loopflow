@@ -2057,10 +2057,18 @@ fn run() -> anyhow::Result<()> {
     // Machine diagnosis must reach incompatible or uninitialized Machines without
     // ordinary admission creating or migrating the database first.
     if let Some(Commands::Machine {
-        cmd: loopflow::lf::MachineCommand::Doctor { planning: false },
+        cmd:
+            loopflow::lf::MachineCommand::Doctor {
+                planning: false,
+                retention,
+            },
     }) = &cli.command
     {
-        return loopflow::lf::commands::doctor::run(cli.json);
+        return if *retention {
+            loopflow::lf::commands::history_transcript::retention(cli.json)
+        } else {
+            loopflow::lf::commands::doctor::run(cli.json)
+        };
     }
 
     // Availability and bootstrap are observational; no Work admission or repair.
@@ -2328,11 +2336,7 @@ fn preview_invocation(cli: &Cli) -> anyhow::Result<()> {
     match &cli.command {
         Some(Commands::Task { .. } | Commands::Inline { .. }) | None => {}
         Some(Commands::Session {
-            cmd:
-                loopflow::lf::SessionCommand::History {
-                    cmd: Some(loopflow::lf::commands::history::HistoryCommand::Show { id, .. }),
-                    ..
-                },
+            cmd: loopflow::lf::SessionCommand::Show { id, .. },
         }) => session = Some(id.as_str()),
         _ if invocation.is_some() => {}
         _ => anyhow::bail!(
@@ -2486,10 +2490,9 @@ fn dispatch(cli: Cli, args: &[String]) -> anyhow::Result<()> {
                 cmd: GraphCommand::External(_)
             })
             | Some(Commands::Session {
-                cmd: loopflow::lf::SessionCommand::History {
-                    cmd: Some(loopflow::lf::commands::history::HistoryCommand::Replay { .. }),
-                    ..
-                },
+                cmd: loopflow::lf::SessionCommand::Records(
+                    loopflow::lf::commands::history::HistoryCommand::Replay { .. }
+                ),
             })
     );
     if (matches!(
@@ -3180,7 +3183,7 @@ fn execute_command(
             unreachable!("Session dispatch precedes Work binding")
         }
         Some(Commands::Machine {
-            cmd: loopflow::lf::MachineCommand::Doctor { planning },
+            cmd: loopflow::lf::MachineCommand::Doctor { planning, .. },
         }) => {
             if *planning {
                 let repo = loopflow_execution::repo::working_directory()?;
@@ -3695,7 +3698,7 @@ mod tests {
             ("open --cwd -c", "--cwd"),
             ("implement --cwd --", "--cwd"),
             ("task --wave --title x create", "task create --wave"),
-            ("session history show id --after", "session history --after"),
+            ("session show id --after", "session show --after"),
         ] {
             let reordered = reorder_args(argv(input));
             assert_eq!(reordered, argv(expected), "{input}");

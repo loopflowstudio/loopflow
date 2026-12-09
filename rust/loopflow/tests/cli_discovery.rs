@@ -134,11 +134,11 @@ fn global_json_validates_the_selected_command_before_effects() {
         ),
         (&["session", "ls", "--page"][..], "--page requires --json"),
         (
-            &["--json", "session", "history", "show", "missing", "--final"][..],
+            &["--json", "session", "show", "missing", "--final"][..],
             "--final conflicts with --json",
         ),
         (
-            &["session", "history", "show", "missing", "--final", "--json"][..],
+            &["session", "show", "missing", "--final", "--json"][..],
             "--final conflicts with --json",
         ),
     ] {
@@ -585,7 +585,15 @@ fn help_preserves_location_without_promoting_query_filters() {
             Some("selected"),
         ),
         (
-            vec!["lf", "history", "list", "--task", "LOO-123", "--help"],
+            vec![
+                "lf",
+                "session",
+                "ls",
+                "--finished",
+                "--task",
+                "LOO-123",
+                "--help",
+            ],
             None,
         ),
     ] {
@@ -659,47 +667,46 @@ fn desktop_state_uses_the_retained_reader_without_an_inspect_alias() {
 }
 
 #[test]
-fn history_owns_recorded_reads_and_replay() {
+fn session_owns_recorded_reads_and_replay() {
     let parse = |args: &[&str]| {
         Cli::try_parse_from(normalize_args(args.iter().map(|s| s.to_string()).collect()).unwrap())
             .unwrap()
     };
     let cli = parse(&[
-        "lf", "history", "--task", "LOO-123", "--since", "24h", "--json",
+        "lf",
+        "session",
+        "ls",
+        "--finished",
+        "--work",
+        "LOO-123",
+        "--since",
+        "24h",
+        "--json",
     ]);
-    assert!(
-        cli.task.is_none(),
-        "history filters must not launch Task work"
-    );
     let Some(Commands::Session {
-        cmd:
-            loopflow::lf::SessionCommand::History {
-                id: None,
-                feed,
-                cmd: None,
-                ..
-            },
+        cmd: loopflow::lf::SessionCommand::List(args),
     }) = cli.command
     else {
-        panic!("expected the default history feed");
+        panic!("expected the finished Session list");
     };
-    assert_eq!(feed.work.as_deref(), Some("LOO-123"));
-    assert_eq!(feed.since, "24h");
+    assert!(args.finished);
+    assert_eq!(args.work.as_deref(), Some("LOO-123"));
+    assert_eq!(args.since, "24h");
     assert!(cli.json);
 
-    for verb in ["show", "replay"] {
-        let args = ["lf", "history", verb, "exact-capture"];
+    for verb in ["search", "replay"] {
+        let args = ["lf", "session", verb, "exact-capture"];
         assert!(matches!(
             parse(&args).command,
             Some(Commands::Session {
-                cmd: loopflow::lf::SessionCommand::History { cmd: Some(_), .. }
+                cmd: loopflow::lf::SessionCommand::Records(_)
             })
         ));
     }
     assert!(matches!(
         parse(&["lf", "replay", "exact-capture"]).command,
         Some(Commands::Session {
-            cmd: loopflow::lf::SessionCommand::History { cmd: Some(_), .. }
+            cmd: loopflow::lf::SessionCommand::Records(_)
         })
     ));
     assert!(matches!(
@@ -719,10 +726,10 @@ fn history_help_is_passive_and_saved_commands_keep_their_evidence_selectors() {
     let repo = fixture();
     let home = tempfile::tempdir().unwrap();
     for verb in ["show", "replay"] {
-        let help = success(run(repo.path(), home.path(), &["history", verb, "--help"]));
+        let help = success(run(repo.path(), home.path(), &["session", verb, "--help"]));
         assert_eq!(
             help,
-            success(run(repo.path(), home.path(), &["help", "history", verb]))
+            success(run(repo.path(), home.path(), &["help", "session", verb]))
         );
     }
     assert!(!home.path().join(".lf").exists());
@@ -736,23 +743,19 @@ fn history_help_is_passive_and_saved_commands_keep_their_evidence_selectors() {
         (
             "monitor",
             vec!["activity", "--since", "24h"],
-            vec!["--since", "24h"],
+            vec!["ls", "--finished", "--since", "24h"],
         ),
         (
             "activity",
             vec!["--task", "LOO-123"],
-            vec!["--task", "LOO-123"],
+            vec!["ls", "--finished", "--task", "LOO-123"],
         ),
         ("replay", vec!["capture-id"], vec!["replay", "capture-id"]),
     ] {
         let saved = serde_json::json!({"command": command, "args": args});
         let restored: loopflow_execution::graph::Command = serde_json::from_value(saved).unwrap();
         assert_eq!(restored.command, "session");
-        assert_eq!(
-            restored.args,
-            [vec!["history"], expected.clone()].concat(),
-            "{command} {args:?}"
-        );
+        assert_eq!(restored.args, expected.clone(), "{command} {args:?}");
     }
     let usage: loopflow_execution::graph::Command =
         serde_json::from_value(serde_json::json!({"command": "usage", "args": ["--days", "0"]}))

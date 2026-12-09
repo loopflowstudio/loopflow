@@ -17,10 +17,35 @@ use crate::{StoreError, StoreResult};
 pub(super) fn park_in(tx: &Transaction<'_>, task: &TaskId, payload: &str) -> StoreResult<()> {
     tx.execute(
         "INSERT INTO run_steps(run_id,started_at,stop_kind,stop_generation,stop_payload)
-         SELECT run_id,updated_at,'checkpoint',1,?2 FROM primary_runs WHERE task_id=?1",
+         SELECT p.run_id,p.updated_at,'checkpoint',
+                COALESCE((SELECT MAX(s.stop_generation) FROM run_steps s
+                          WHERE s.run_id=p.run_id AND s.stop_kind='checkpoint'),0)+1,?2
+         FROM primary_runs p WHERE p.task_id=?1",
         params![task.as_str(), payload],
     )?;
     Ok(())
+}
+
+/// The Run Step holding checkpoint `generation` of `run`. Generations count
+/// up per Run, so the pair names one stop however many checkpoints it parks at.
+pub(super) fn run_checkpoint_step_in(
+    conn: &Connection,
+    run: &RunId,
+    generation: u64,
+) -> StoreResult<Option<RunStepId>> {
+    let Ok(generation) = i64::try_from(generation) else {
+        return Ok(None);
+    };
+    let id: Option<String> = conn
+        .query_row(
+            "SELECT id FROM run_steps
+             WHERE run_id=?1 AND stop_kind='checkpoint' AND stop_generation=?2",
+            params![run.as_str(), generation],
+            |row| row.get(0),
+        )
+        .optional()?;
+    id.map(|id| RunStepId::parse(&id).map_err(|e| StoreError::InvalidData(e.to_string())))
+        .transpose()
 }
 
 pub(super) fn close_stop_in(tx: &Connection, task: &TaskId) -> StoreResult<()> {
@@ -114,6 +139,15 @@ impl SqliteStore {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.savepoint()?;
         waiting_checkpoints_in(&tx, None)
+    }
+
+    pub fn run_checkpoint_step(
+        &self,
+        run: &RunId,
+        generation: u64,
+    ) -> StoreResult<Option<RunStepId>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        run_checkpoint_step_in(&conn, run, generation)
     }
 
     /// `Stale` unless `work`'s checkpoint is addressed to `session` now.
@@ -1039,6 +1073,28 @@ mod tests {
         assert!(scans.is_empty(), "{scans:#?}");
         assert!(store.waiting_checkpoints().unwrap().is_empty());
         assert_eq!(store.task_graph_row(&work).unwrap().unwrap().step, "next");
+    }
+
+    #[test]
+    fn checkpoint_generations_count_up_within_one_run() {
+        let (_home, store, work) = test_fixture::unowned_task();
+        let run = RunId::new();
+        let mut conn = store.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO runs(run_id,task_id,graph,step,updated_at) VALUES(?1,?2,'{}','review',1)",
+            params![run.as_str(), work.as_str()],
+        )
+        .unwrap();
+        for _ in 0..2 {
+            let tx = conn.transaction().unwrap();
+            park_in(&tx, &work, "{}").unwrap();
+            close_stop_in(&tx, &work).unwrap();
+            tx.commit().unwrap();
+        }
+        let first = run_checkpoint_step_in(&conn, &run, 1).unwrap().unwrap();
+        let second = run_checkpoint_step_in(&conn, &run, 2).unwrap().unwrap();
+        assert_ne!(first, second);
+        assert_eq!(run_checkpoint_step_in(&conn, &run, 3).unwrap(), None);
     }
 
     #[test]

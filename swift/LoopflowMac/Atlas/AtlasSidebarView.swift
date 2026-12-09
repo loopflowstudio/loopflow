@@ -5,6 +5,7 @@ import SwiftUI
 struct AtlasSidebarView: View {
     let store: AtlasStore
     @Environment(\.palette) private var palette
+    @Environment(\.interfaceDensity) private var density
 
     var body: some View {
         @Bindable var store = store
@@ -23,10 +24,21 @@ struct AtlasSidebarView: View {
                 store.show(.ready)
             }
             HStack(spacing: Spacing.xs) {
-                Toggle("Needs me", isOn: $store.preferences.sidebarFilter.needsMe)
-                    .toggleStyle(.button)
-                    .controlSize(.small)
-                    .fixedSize()
+                let needsMe = store.preferences.sidebarFilter.needsMe
+                let waiting = store.projection.attention.count
+                Button { store.preferences.sidebarFilter.needsMe.toggle() } label: {
+                    HStack(spacing: Spacing.xs) {
+                        Text("Needs me")
+                        if waiting > 0 {
+                            Text("\(waiting)").font(Typography.metaMono).foregroundStyle(palette.warning)
+                        }
+                    }
+                }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, Spacing.xs)
+                    .frame(height: density.slipHeight)
+                    .tabSelection(needsMe, palette: palette)
+                    .accessibilityAddTraits(needsMe ? .isSelected : [])
                 let run = store.preferences.sidebarFilter.run.title
                 Menu(run) {
                     Picker("Run state", selection: $store.preferences.sidebarFilter.run) {
@@ -64,7 +76,6 @@ struct AtlasSidebarView: View {
             .font(Typography.meta)
             .padding(.horizontal, Spacing.sm)
             .padding(.vertical, Spacing.sm)
-            Rectangle().fill(palette.stageEdge).frame(height: Mark.hairline)
 
             ScrollView {
                 LazyVStack(spacing: 0) {
@@ -77,6 +88,14 @@ struct AtlasSidebarView: View {
                     }
                 }
             }
+            HStack(spacing: Spacing.sm) {
+                footerLink("Recent", AtlasAction.recent)
+                footerLink("Next waiting", AtlasAction.needsMe)
+                Spacer(minLength: 0)
+            }
+            .font(Typography.meta)
+            .padding(.horizontal, Spacing.sm)
+            .padding(.vertical, Spacing.xs)
             if !selection.isEmpty || store.triaging {
                 Rectangle().fill(palette.stageEdge).frame(height: Mark.hairline)
                 HStack(spacing: Spacing.sm) {
@@ -97,6 +116,18 @@ struct AtlasSidebarView: View {
         .background(palette.desk)
     }
 
+    private func footerLink(_ title: String, _ action: AtlasAction) -> some View {
+        Button { action.perform(store) } label: {
+            HStack(spacing: Spacing.xxs) {
+                Text(title)
+                Text(action.key.display).font(Typography.metaMono)
+            }
+            .foregroundStyle(palette.textTertiary)
+        }
+        .buttonStyle(.plain)
+        .disabled(!action.enabled(store))
+    }
+
     private func nav(
         _ title: String, icon: String, hint: String?, selected: Bool = false, action: @escaping () -> Void
     ) -> some View {
@@ -114,7 +145,7 @@ struct AtlasSidebarView: View {
                 }
             }
             .padding(.horizontal, Spacing.md)
-            .frame(height: 26)
+            .frame(height: density.rowHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -163,7 +194,7 @@ private struct AtlasSidebarRow: View {
                     }
                 }
                 .padding(.vertical, density == .compact ? Spacing.xs : Spacing.sm)
-                .frame(minHeight: density.stripHeight)
+                .frame(minHeight: density.rowHeight)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

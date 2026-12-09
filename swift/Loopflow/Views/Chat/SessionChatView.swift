@@ -158,6 +158,8 @@ public struct SessionChatView: View {
     let checkpoint: Checkpoint?
     let readyCheckpoint: ReadyCheckpointTarget?
     let checkpointShortcuts: Bool
+    let commandBarHeader: AnyView?
+    let stageFocused: Bool
 
     @Environment(\.hardwareKeyboardConnected) private var hardwareKeyboardConnected
     @Environment(\.palette) private var palette
@@ -188,7 +190,9 @@ public struct SessionChatView: View {
         showsComposer: Bool = true,
         checkpoint: Checkpoint? = nil,
         readyCheckpoint: ReadyCheckpointTarget? = nil,
-        checkpointShortcuts: Bool = true
+        checkpointShortcuts: Bool = true,
+        commandBarHeader: AnyView? = nil,
+        stageFocused: Bool = true
     ) {
         self.model = model
         self.actions = actions
@@ -200,6 +204,8 @@ public struct SessionChatView: View {
         self.checkpoint = checkpoint
         self.readyCheckpoint = readyCheckpoint
         self.checkpointShortcuts = checkpointShortcuts
+        self.commandBarHeader = commandBarHeader
+        self.stageFocused = stageFocused
     }
 
     public var body: some View {
@@ -231,7 +237,9 @@ public struct SessionChatView: View {
             if showsComposer {
                 ChatComposerView(model: model, session: session,
                                  actions: actions, jumpToQuote: jumpToQuote, canSend: link == .connected,
-                                 checkpoint: checkpoint, readyCheckpoint: readyCheckpoint, checkpointShortcuts: checkpointShortcuts)
+                                 checkpoint: checkpoint, readyCheckpoint: readyCheckpoint,
+                                 checkpointShortcuts: checkpointShortcuts,
+                                 commandBarHeader: commandBarHeader, stageFocused: stageFocused)
             }
         }
         .allowsHitTesting(!model.commandListOpen)
@@ -432,7 +440,6 @@ public struct SessionChatView: View {
                 if link == .connected, model.reading.current?.turns.last?.state == .running,
                    let lines = model.liveTail {
                     ChatLiveTailRow(lines: lines)
-                        .padding(.horizontal, density.textInset)
                         .padding(.top, Spacing.md)
                 }
             }
@@ -597,8 +604,8 @@ public struct SessionChatView: View {
         .padding(.horizontal, density.textInset)
         .readingColumn(density)
         .frame(minHeight: HitTarget.control)
-        .background(palette.surface)
-        .overlay(alignment: .bottom) { Divider() }
+        .background(palette.stage)
+        .overlay(alignment: .bottom) { Rectangle().fill(palette.stageEdge).frame(height: Mark.hairline) }
         .contentShape(Rectangle())
     }
 
@@ -675,7 +682,7 @@ public struct SessionChatView: View {
         .padding(.horizontal, Spacing.md)
         .padding(.vertical, Spacing.xs)
         .background(palette.surfaceMuted)
-        .overlay(alignment: .bottom) { Divider() }
+        .overlay(alignment: .bottom) { Rectangle().fill(palette.stageEdge).frame(height: Mark.hairline) }
     }
 
     private func bannerText(_ title: String, sentence: String?) -> some View {

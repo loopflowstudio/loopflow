@@ -15,6 +15,7 @@ struct ChatCheckpointCard: View {
     let answer: (CheckpointOption) async -> Void
 
     @Environment(\.palette) private var palette
+    @Environment(\.interfaceDensity) private var density
 
     private var holding: Bool { !connected || model.awaitingFirstLive != nil }
 
@@ -34,18 +35,19 @@ struct ChatCheckpointCard: View {
             } else if model.checkpointSending {
                 Text("Sending answer…").font(Typography.meta).foregroundStyle(palette.textSecondary)
             } else {
+                #if os(iOS)
+                VStack(alignment: .leading, spacing: Spacing.xs) { options }
+                #else
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: Spacing.xs) { options }.fixedSize(horizontal: true, vertical: false)
                     VStack(alignment: .leading, spacing: Spacing.xs) { options }
                 }
+                #endif
             }
         }
+        .padding(.horizontal, density.textInset)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(Spacing.md)
-        .background(palette.surface)
-        .overlay(alignment: .leading) { Rectangle().fill(palette.accentInk).frame(width: Mark.spine) }
-        .overlay { RoundedRectangle(cornerRadius: CornerRadius.container).strokeBorder(palette.border) }
-        .clipShape(RoundedRectangle(cornerRadius: CornerRadius.container))
+        .overlay(alignment: .leading) { Rectangle().fill(palette.warning).frame(width: Mark.spine) }
         .accessibilityIdentifier("chat-checkpoint")
     }
 
@@ -57,7 +59,16 @@ struct ChatCheckpointCard: View {
             let button = Button(prefix + label) {
                 Task { await answer(option) }
             }
+            #if os(iOS)
+            .buttonStyle(.plain)
+            .font(Typography.text)
+            .foregroundStyle(palette.text)
+            .frame(maxWidth: .infinity, minHeight: HitTarget.touch, alignment: .leading)
+            .contentShape(Rectangle())
+            #else
             .buttonStyle(LoopflowButtonStyle())
+            .keycapBase(palette.borderStrong)
+            #endif
             .disabled(holding && !allowOfflineHold)
             if shortcuts, let key {
                 button.keyboardShortcut(key, modifiers: [])

@@ -21,7 +21,8 @@ public final class SessionContinuityController {
     private weak var model: SessionChatModel?
     private let query: RegistryQuery
     private let session: String
-    private let route: String?
+    private let task: String?
+    private let machine: String?
     @ObservationIgnored private var reader: Task<Void, Never>?
     @ObservationIgnored private var scheduled: Task<Void, Never>?
     @ObservationIgnored private var saving: Task<Void, any Error>?
@@ -33,15 +34,16 @@ public final class SessionContinuityController {
     @ObservationIgnored private var heldDraft = false
     @ObservationIgnored private var recoveryAttempted = false
 
-    public convenience init(model: SessionChatModel, query: RegistryQuery, session: String, task: String?, device: String) {
-        self.init(model: model, query: query, session: session, task: task, seat: .installation(device: device))
+    public convenience init(model: SessionChatModel, query: RegistryQuery, session: String, task: String?, device: String, machine: String? = nil) {
+        self.init(model: model, query: query, session: session, task: task, seat: .installation(device: device), machine: machine)
     }
 
-    public init(model: SessionChatModel, query: RegistryQuery, session: String, task: String?, seat: ContinuitySeat) {
+    public init(model: SessionChatModel, query: RegistryQuery, session: String, task: String?, seat: ContinuitySeat, machine: String? = nil) {
         self.model = model
         self.query = query
         self.session = session
-        self.route = task
+        self.task = task
+        self.machine = machine
         self.seat = seat
         self.dirty = !model.draft.isEmpty
         model.continuityController = self
@@ -53,7 +55,7 @@ public final class SessionContinuityController {
     }
 
     public func start() {
-        guard reader == nil, let stream = try? query.subscribeSessionContinuity(session: session, task: route) else { return }
+        guard reader == nil, let stream = try? query.subscribeSessionContinuity(session: session, task: task, machine: machine) else { return }
         // Start before the host applies its first fresh tail. The two watches
         // may deliver in either order, so their current timestamps can't race.
         transcriptBeforeWatch = model?.receivedAt
@@ -94,10 +96,10 @@ public final class SessionContinuityController {
         let text = model.draft
         let edit = editRevision
         let reading = readingRevision
-        let owner = continuity?.machineId
-        let save = Task { [weak self, query, session, route, seat] in
+        let owner = continuity?.machineId ?? machine
+        let save = Task { [weak self, query, session, task, seat] in
             defer { self?.saving = nil }
-            let reply = try await query.setSessionDraft(session: session, task: route, seat: seat, text: text, machine: owner)
+            let reply = try await query.setSessionDraft(session: session, task: task, seat: seat, text: text, machine: owner)
             self?.applySavedDraft(reply, edit: edit, reading: reading)
         }
         saving = save
@@ -130,7 +132,7 @@ public final class SessionContinuityController {
         let reading = readingRevision
         let observed = continuity.flatMap { $0.machineId == origin.machineId ? $0 : nil } ?? origin
         let reply = try await query.handoffSessionReading(
-            session: session, task: route, seat: seat, lastReadKey: key, machine: origin.machineId,
+            session: session, task: task, seat: seat, lastReadKey: key, machine: origin.machineId ?? machine,
             draft: text, expectedDraftRevision: observed.draft?.revision)
         if text != nil {
             applySavedDraft(reply, edit: edit, reading: reading)
@@ -235,7 +237,7 @@ public final class SessionContinuityController {
         try requireAvailable()
         let edit = editRevision
         let reading = readingRevision
-        let reply = try await query.claimSessionDraft(session: session, task: route, seat: seat, machine: continuity?.machineId)
+        let reply = try await query.claimSessionDraft(session: session, task: task, seat: seat, machine: continuity?.machineId ?? machine)
         if readingRevision == reading { receive(reply.continuity) }
         // Don't clobber typing that happened after Continue here, or install
         // the reply after a newer observation shows another seat took it.

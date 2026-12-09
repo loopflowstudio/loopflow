@@ -25,10 +25,15 @@ then subscribes to `work.tree` and `machines.state`. The tree projection indexes
 the Machines watching each Work. `AtlasStore` overlays pending Open and Close
 requests until the owning Machine reports back.
 
-Each Page keeps its composer across navigation. The window's
-`AtlasTerminalDeckStore` owns the pane layouts and shared Ghostty surfaces.
-The test target uses `AtlasFixtureTransport` for offline scenarios and
-offscreen snapshots.
+Each Page keeps its draft across navigation. A visible, editable Chat pane
+reserves the composer while its transcript opens; an active TUI pane keeps its
+slim model dock without mounting the bottom input line, which returns when a
+receipt is active or no live interactive Session pane is visible.
+`AtlasTerminalDeckStore` retains pane layouts, Chat/TUI mode, review
+comments, and Ghostty surfaces. Sessions open in Chat and attach a terminal
+on demand. `SessionTranscriptRegistry` shares transcripts across mounts.
+Executable Work pages read `work.proof` through `AtlasTransport`.
+Tests use `AtlasFixtureTransport` for offline scenarios and offscreen snapshots.
 
 ```bash
 swift test --package-path swift \

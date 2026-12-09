@@ -9,6 +9,8 @@ struct ChatComposerView: View {
     var checkpoint: Checkpoint?
     var readyCheckpoint: ReadyCheckpointTarget?
     var checkpointShortcuts = true
+    var commandBarHeader: AnyView?
+    var stageFocused = true
 
     @Environment(\.palette) private var palette
     @Environment(\.interfaceDensity) private var density
@@ -22,75 +24,139 @@ struct ChatComposerView: View {
                                        connected: canSend && model.awaitingFirstLive == nil, compact: compactSwitcher)
     }
 
+    private enum OpenCheckpoint {
+        case ready(ReadyCheckpointTarget, Checkpoint, MobileCheckpointReply.Submit)
+        case local(Checkpoint, SessionChatActions.CheckpointReply)
+    }
+
+    private var openCheckpoint: OpenCheckpoint? {
+        guard !isReadOnly else { return nil }
+        if canSend, let target = readyCheckpoint, let mobile = actions.mobileCheckpoint,
+           let checkpoint = model.openReadyCheckpoint(target), !model.isSteeringInstead(of: checkpoint) {
+            return .ready(target, checkpoint, mobile.submit)
+        }
+        if let checkpoint = model.openCheckpoint(checkpoint), let reply = actions.checkpointReply,
+           !model.isSteeringInstead(of: checkpoint) {
+            return .local(checkpoint, reply)
+        }
+        return nil
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.xs) {
-            if !isReadOnly, let draft = model.remoteDraft {
-                ChatDraftStrip(model: model, draft: draft)
-                    .id(draft.holder.id)
-            }
-            if !model.submissions.isEmpty {
-                ViewThatFits(in: .vertical) {
-                    VStack(alignment: .leading, spacing: Spacing.sm) { receipts }
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: Spacing.sm) { receipts }
-                    }
-                }
-                .frame(maxHeight: Spacing.xxxl * 4, alignment: .top)
-            }
-            if let notice = model.checkpointNotices.current {
-                HStack {
-                    Text(verbatim: notice.text)
-                    Button("Dismiss", action: model.checkpointNotices.dismiss).buttonStyle(.borderless)
-                }
-                .font(Typography.meta)
-                .foregroundStyle(palette.textSecondary)
-                .padding(.horizontal, Spacing.sm)
-            }
-            if let reply = model.mobileCheckpointReply, let mobile = actions.mobileCheckpoint {
-                MobileCheckpointReceiptView(reply: reply, connected: canSend, notices: model.checkpointNotices, read: mobile.read)
-                    .padding(.horizontal, Spacing.sm)
-            }
-            if isReadOnly {
-                Text("Ended · read-only")
-                    .font(Typography.meta)
-                    .foregroundStyle(palette.textSecondary)
-            } else if canSend, let target = readyCheckpoint, let mobile = actions.mobileCheckpoint,
-                      let checkpoint = model.openReadyCheckpoint(target), !model.isSteeringInstead(of: checkpoint) {
-                ChatCheckpointCard(checkpoint: checkpoint, model: model, connected: model.lastReadSucceeded,
-                                   shortcuts: checkpointShortcuts && !model.hasReadingOverlay, allowOfflineHold: false) { option in
-                    await model.answerReadyCheckpoint(target, option: option, connected: canSend, using: mobile.submit)
-                }
-            } else if let checkpoint = model.openCheckpoint(checkpoint), let reply = actions.checkpointReply,
-                      !model.isSteeringInstead(of: checkpoint) {
-                ChatCheckpointCard(checkpoint: checkpoint, model: model, connected: canSend && model.lastReadSucceeded,
-                                   shortcuts: checkpointShortcuts && !model.hasReadingOverlay) { option in
-                    await model.answerCheckpoint(checkpoint, option: option, connected: canSend && model.lastReadSucceeded, using: reply)
-                }
-            } else {
-                if let held = model.heldCheckpoint {
-                    HeldCheckpointRow(held: held, cancel: model.cancelHeldCheckpoint)
-                }
-                if let comments = actions.reviewComments, !comments.items.isEmpty {
-                    Text(verbatim: ReviewComment.message(comments.items))
-                        .lineLimit(2)
-                        .font(Typography.meta)
-                        .foregroundStyle(palette.textSecondary)
-                        .accessibilityLabel("Goes with your next message")
-                        .padding(.horizontal, Spacing.sm)
-                }
-                if !model.composerDraft.attachments.isEmpty {
-                    attachments
-                }
-                HarnessModelSwitchFeedback(model: model)
-                    .padding(.horizontal, Spacing.sm)
-                ChatComposerControls(model: model, actions: actions, canSend: canSend, modelSwitcher: modelSwitcher,
-                                     canReturnToCheckpoint: canReturnToCheckpoint)
-            }
+        VStack(spacing: 0) {
+            stageSection
+            commandBar
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, isReadOnly ? Spacing.md : 0)
-        .readingColumn(density)
         .onGeometryChange(for: Bool.self) { $0.size.width < 640 } action: { compactSwitcher = $0 }
+    }
+
+    /// Drafts, receipts, notices and the open Checkpoint stay on the Stage above the Command Bar.
+    @ViewBuilder private var stageSection: some View {
+        let hasMobileReceipt = model.mobileCheckpointReply != nil && actions.mobileCheckpoint != nil
+        let hasContent = (!isReadOnly && model.remoteDraft != nil) || !model.submissions.isEmpty
+            || model.checkpointNotices.current != nil || hasMobileReceipt || isReadOnly
+            || openCheckpoint != nil || hasComposerAnnex
+        if hasContent {
+            VStack(alignment: .leading, spacing: Spacing.xs) {
+                if !isReadOnly, let draft = model.remoteDraft {
+                    ChatDraftStrip(model: model, draft: draft)
+                        .id(draft.holder.id)
+                }
+                if !model.submissions.isEmpty {
+                    ViewThatFits(in: .vertical) {
+                        VStack(alignment: .leading, spacing: Spacing.sm) { receipts }
+                        ScrollView {
+                            LazyVStack(alignment: .leading, spacing: Spacing.sm) { receipts }
+                        }
+                    }
+                    .frame(maxHeight: Spacing.xxxl * 4, alignment: .top)
+                }
+                if let notice = model.checkpointNotices.current {
+                    HStack {
+                        Text(verbatim: notice.text)
+                        Button("Dismiss", action: model.checkpointNotices.dismiss).buttonStyle(.borderless)
+                    }
+                    .font(Typography.meta)
+                    .foregroundStyle(palette.textSecondary)
+                    .padding(.horizontal, Spacing.sm)
+                }
+                if let reply = model.mobileCheckpointReply, let mobile = actions.mobileCheckpoint {
+                    MobileCheckpointReceiptView(reply: reply, connected: canSend, notices: model.checkpointNotices, read: mobile.read)
+                        .padding(.horizontal, Spacing.sm)
+                }
+                if isReadOnly {
+                    Text("Ended · read-only")
+                        .font(Typography.meta)
+                        .foregroundStyle(palette.textSecondary)
+                } else if let open = openCheckpoint {
+                    switch open {
+                    case .ready(let target, let checkpoint, let submit):
+                        ChatCheckpointCard(checkpoint: checkpoint, model: model, connected: model.lastReadSucceeded,
+                                           shortcuts: checkpointShortcuts && !model.hasReadingOverlay, allowOfflineHold: false) { option in
+                            await model.answerReadyCheckpoint(target, option: option, connected: canSend, using: submit)
+                        }
+                    case .local(let checkpoint, let reply):
+                        ChatCheckpointCard(checkpoint: checkpoint, model: model, connected: canSend && model.lastReadSucceeded,
+                                           shortcuts: checkpointShortcuts && !model.hasReadingOverlay) { option in
+                            await model.answerCheckpoint(checkpoint, option: option, connected: canSend && model.lastReadSucceeded, using: reply)
+                        }
+                    }
+                } else {
+                    composerAnnex
+                }
+            }
+            .padding(.vertical, isReadOnly ? Spacing.md : Spacing.xs)
+            .readingColumn(density)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(stageFocused ? palette.stage : Color.clear)
+        }
+    }
+
+    private var hasComposerAnnex: Bool {
+        guard !isReadOnly, openCheckpoint == nil else { return false }
+        return model.heldCheckpoint != nil || !(actions.reviewComments?.items.isEmpty ?? true)
+            || !model.composerDraft.attachments.isEmpty || model.switchFeedback != nil
+    }
+
+    /// Things that ride with the next message sit on the Stage, above the Command Bar hairline.
+    @ViewBuilder private var composerAnnex: some View {
+        if let held = model.heldCheckpoint {
+            HeldCheckpointRow(held: held, cancel: model.cancelHeldCheckpoint)
+        }
+        if let comments = actions.reviewComments, !comments.items.isEmpty {
+            Text(verbatim: ReviewComment.message(comments.items))
+                .lineLimit(2)
+                .font(Typography.meta)
+                .foregroundStyle(palette.textSecondary)
+                .accessibilityLabel("Goes with your next message")
+                .padding(.horizontal, Spacing.sm)
+        }
+        if !model.composerDraft.attachments.isEmpty {
+            attachments
+        }
+        HarnessModelSwitchFeedback(model: model)
+            .padding(.horizontal, Spacing.sm)
+    }
+
+    /// One edge-to-edge base: the slip above the composer, a `stageEdge` hairline on top.
+    @ViewBuilder private var commandBar: some View {
+        if !isReadOnly {
+            VStack(alignment: .leading, spacing: Spacing.xs) {
+                if let commandBarHeader { commandBarHeader }
+                if openCheckpoint == nil {
+                    ChatComposerControls(model: model, actions: actions, canSend: canSend, modelSwitcher: modelSwitcher,
+                                         canReturnToCheckpoint: canReturnToCheckpoint)
+                }
+            }
+            .readingColumn(density)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.bottom, Spacing.sm)
+            .background(stageFocused ? palette.commandBarBase : Color.clear)
+            .overlay(alignment: .top) {
+                Rectangle().fill(stageFocused ? palette.stageEdge : Color.clear).frame(height: Mark.hairline)
+            }
+        }
     }
 
     private var canReturnToCheckpoint: Bool {
@@ -237,12 +303,12 @@ struct ChatComposerCard<Input: View>: View {
                 .padding(.horizontal, density.textInset)
             HStack(spacing: Spacing.xs) {
                 insertMenu
-                modelSwitcher
                 Spacer(minLength: 0)
                 feedback
                     .font(Typography.meta)
                     .foregroundStyle(palette.textSecondary)
                     .multilineTextAlignment(.trailing)
+                modelSwitcher
                 if let delivery { deliveryPicker(delivery) }
                 Button(action: submit) {
                     if title == "Hold" { Text("Hold").padding(.horizontal, Spacing.xs) }
@@ -359,6 +425,12 @@ struct ChatComposerCard<Input: View>: View {
                 .background(enabled ? (configuration.isPressed ? palette.accentPressed : palette.accent)
                             : .clear, in: shape)
                 .overlay { if !enabled { shape.strokeBorder(palette.borderStrong) } }
+                .overlay(alignment: .bottom) {
+                    if enabled {
+                        Rectangle().fill(palette.accentPressed).frame(height: Mark.keycapBase)
+                            .clipShape(shape)
+                    }
+                }
                 .keyboardFocusRing(focused, cornerRadius: CornerRadius.control)
                 .frame(minWidth: target, minHeight: target)
                 .contentShape(Rectangle())

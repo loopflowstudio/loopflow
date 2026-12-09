@@ -247,6 +247,8 @@ pub struct IdleConversation {
     /// The Session's working directory, where rendered steers are saved.
     pub cwd: std::path::PathBuf,
     pub reach: Reach,
+    pub held_terminal: Option<loopflow_model::id::TerminalId>,
+    /// The terminal child if held. A remote provider has its own PID.
     pub pid: u32,
     pub chat: bool,
 }
@@ -314,8 +316,9 @@ pub fn idle_conversations(
                 thread: candidate.thread,
                 cwd: candidate.cwd,
                 reach,
-                pid,
+                pid: candidate.attached_pid.unwrap_or(pid),
                 chat: candidate.endpoints.held_terminal.is_none(),
+                held_terminal: candidate.endpoints.held_terminal,
             })
         })
         .collect())

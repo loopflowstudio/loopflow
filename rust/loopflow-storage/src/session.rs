@@ -61,6 +61,16 @@ pub struct Turn {
     pub context: Option<TurnContext>,
 }
 
+impl Turn {
+    /// Input tokens in the turn's largest request, including cached input.
+    pub fn peak_context(&self) -> Option<u64> {
+        self.usage
+            .as_ref()
+            .and_then(|usage| usage.usage.peak_input_tokens)
+            .or_else(|| self.context.as_ref()?.peak_request_tokens)
+    }
+}
+
 /// One turn's tokens, resolved from its provider's reading before they are
 /// kept: a sum over turns needs no counter logic.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

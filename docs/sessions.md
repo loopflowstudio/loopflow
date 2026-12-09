@@ -263,6 +263,48 @@ cannot tell whether an active turn is paused on a permission prompt or question
 (providers write that only after you answer), so those read as `turn running`
 unless the agent reports status directly.
 
+## Long conversations start a fresh thread when the cache is cold
+
+```console
+$ lf resume LOO-12
+Earlier claude thread set aside: 210k tokens at its largest, idle 1h10m.
+Starting a fresh thread from the conversation log.
+```
+
+A provider's prompt cache goes cold once a thread sits idle. After that, the
+next turn on a big thread pays to read all of it again. When a Session's last
+turn peaked at **150k tokens or more** and ended **30 minutes or more** ago,
+`lf resume` and wake start a fresh thread on the same harness instead. The Session keeps its ID, title, Task, skill, and terminal. The new thread
+opens with the last messages from `conversation.md`, its full path (the agent
+reads more with its own tools), and the usual plan and memory. Opened with no
+message, the agent says what it picked up and waits for you.
+
+The same Session five minutes after its turn, or at 60k tokens, continues its
+native thread untouched. If Loopflow cannot read the thread's size or end time,
+or the log, it continues the native thread; unknown is never treated as cold.
+
+```bash
+lf resume LOO-12 --explain         # says when the open would start a fresh thread, and why
+lf set --global rollover_tokens 0  # never roll over
+lf set --global rollover_idle_seconds 3600   # wait a full hour
+```
+
+Opening a running held terminal adds a view. Running clients are not
+restarted on a timer. When `lf steer` or a Task update reaches a cold, large
+held Session with no unsent draft, its client restarts in the same pane on a
+fresh thread with the steer as its first request.
+A Session with a draft in its terminal keeps its live client. The steer arrives
+in place through an available inbox. In Antigravity, it waits for the next turn.
+A pane or foreground conversation you type into after a long break replays
+its full context for that turn. Loopflow checks the idle time when a steer
+wakes a held terminal or `lf resume` needs to launch a client.
+Reopening a Session whose fresh thread has yet to finish a turn reuses that
+thread.
+
+`lf usage --weekly` bands turns by the largest single request in the turn for
+`claude`, `codex`, `agy`, `pi`, and `opencode`; a turn without usage reads
+`unknown`, never zero.
+
 ## Switch agents mid-conversation
 
 ```bash
@@ -461,14 +503,15 @@ from anywhere continues it there ([Adopt work already in progress](work.md#adopt
 Work binding is permanent (bind-once): once a Session is bound to a Work, it
 cannot be rebound to a different Work.
 
-When you open a Task, an empty pane shows a centered spinner after a short delay
-so fast opens don't flash; refreshing over saved output keeps the scrollback
-clear and shows progress in the pane strip. The terminal opens directly below
-the pane strip. You can type once the terminal is attached and
-the provider is ready. After a Desktop restart, a Session with no live
-terminal on this Mac opens directly in **Chat**. Click **TUI** or press
-**⌘⇧G** to connect to its terminal. Switching back to **Chat** leaves the terminal running
-([Chat and TUI in a Session pane](surfaces.md#chat-and-tui-in-a-session-pane)).
+Desktop’s primary window opens Sessions in **Chat**. Choose **TUI** or
+press **⌘⇧G** to attach to a live interactive Session. In a repository window,
+a Session without a live terminal on this Mac also opens in **Chat**. Switching
+back to Chat leaves the terminal running.
+[Chat and TUI in a Session pane](surfaces.md#chat-and-tui-in-a-session-pane).
+
+While a repository window connects, an empty pane shows a spinner after a short
+delay. Refreshing a pane with saved output keeps the scrollback visible and
+shows progress in the strip. You can type when the provider is ready.
 
 If the connection drops, the last screen stays visible. The message over the
 terminal tells you how to continue.

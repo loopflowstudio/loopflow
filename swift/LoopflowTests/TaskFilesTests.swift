@@ -2897,6 +2897,20 @@ struct TaskFilesTests {
         #expect(passed["delivery"]["sessions"] == .array([]))
     }
 
+    @Test func reviewPageBridgeSharesChatSelectionsWithoutAFileStore() async throws {
+        let comments = ReviewComments()
+        let path = ".lf/scratch/ship-review.html"
+        let bridge = TaskHTMLBridge(comments: comments, path: path)
+        _ = await bridge.handle([
+            "type": "sync", "build_id": "b1",
+            "state": Self.sampleReviewPageState, "items": Self.sampleReviewPageItems,
+        ])
+        #expect(comments.savedPageState(path: path) == bridge.savedState)
+        #expect(comments.items.count == Self.sampleReviewPageItems.count)
+        let reopened = TaskHTMLBridge(comments: comments, path: path)
+        #expect(reopened.savedState != nil)
+    }
+
     @Test func reviewPageBridgeAttachesOnlyToFileReaderNotRenderedDiff() async throws {
         let files = try twoFileStore()
         let pagePath = "scratch/ship-review.html"

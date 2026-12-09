@@ -740,7 +740,10 @@ public struct RegistryQuery: Sendable {
             let output = try await run(argv, query.cwd)
             // These CLI commands print bare text. Their served reads return JSON strings.
             switch query {
-            case .sessionHistoryGet, .repoPath:
+            case .repoPath:
+                let path = output.hasSuffix("\n") ? String(output.dropLast()) : output
+                return ReadOutput(RawJSON(try JSONEncoder().encode(path)))
+            case .sessionHistoryGet:
                 return ReadOutput(RawJSON(try JSONEncoder().encode(output)))
             default:
                 return ReadOutput(output)
@@ -836,7 +839,7 @@ public struct RegistryQuery: Sendable {
     }
 
     public func repositoryPath(id: String) async throws -> String {
-        try await serve(.repoPath(id: id)).decode(String.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        try await serve(.repoPath(id: id)).decode(String.self)
     }
 
     /// Current Waves across the machine. The shared
@@ -1004,16 +1007,16 @@ public struct RegistryQuery: Sendable {
     }
 
     /// Replacement tail pages as `SubscriptionFrame<SessionTranscriptPage>` lines.
-    public func subscribeSessionTranscript(id: String, task: String?) throws -> LineSubscription {
-        try subscribe(.sessionTranscript(id: id, task: task, before: nil))
+    public func subscribeSessionTranscript(id: String, task: String?, machine: String? = nil) throws -> LineSubscription {
+        try subscribe(.sessionTranscript(id: id, task: task, before: nil, machine: machine))
     }
 
     public func sessionContinuity(session: String, task: String?) async throws -> SessionContinuity {
         try await serve(.sessionContinuity(session: session, task: task)).decode(SessionContinuity.self)
     }
 
-    public func subscribeSessionContinuity(session: String, task: String?) throws -> LineSubscription {
-        try subscribe(.sessionContinuity(session: session, task: task))
+    public func subscribeSessionContinuity(session: String, task: String?, machine: String? = nil) throws -> LineSubscription {
+        try subscribe(.sessionContinuity(session: session, task: task, machine: machine))
     }
 
     public func subscribeSessionLiveTail(session: String, task: String?, machine: String? = nil) throws -> LineSubscription {
@@ -1021,7 +1024,7 @@ public struct RegistryQuery: Sendable {
     }
 
     public func setSessionDraft(session: String, task: String?, seat: ContinuitySeat, text: String,
-                                 machine: String? = nil) async throws -> SessionContinuity {
+                                machine: String? = nil) async throws -> SessionContinuity {
         try await operate(.sessionDraftSet(session: session, task: task, seat: seat, text: text, machine: machine)).decode()
     }
 
@@ -1031,8 +1034,8 @@ public struct RegistryQuery: Sendable {
     }
 
     public func handoffSessionReading(session: String, task: String?, seat: ContinuitySeat,
-                                      lastReadKey: TranscriptItemKey, machine: String?, draft: String?,
-                                      expectedDraftRevision: String?) async throws -> SessionContinuity {
+                                      lastReadKey: TranscriptItemKey, machine: String? = nil, draft: String? = nil,
+                                      expectedDraftRevision: String? = nil) async throws -> SessionContinuity {
         try await operate(.sessionReadingHandoff(session: session, task: task, seat: seat, lastReadKey: lastReadKey,
                                                  machine: machine, draft: draft, expectedDraftRevision: expectedDraftRevision)).decode()
     }
@@ -1100,9 +1103,9 @@ public struct RegistryQuery: Sendable {
     }
 
     public func steerSession(directory: String, session: String, task: String?, message: String,
-                             delivery: SteerDeliveryMode, requestID: String) async throws -> SteerReceipt {
+                             delivery: SteerDeliveryMode, requestID: String, machine: String? = nil) async throws -> SteerReceipt {
         try await change(.sessionSteer(directory: directory, session: session, wave: nil, task: task,
-                                       message: message, delivery: delivery), requestID)
+                                       message: message, delivery: delivery, machine: machine), requestID)
             .result.decode()
     }
 
@@ -1111,8 +1114,8 @@ public struct RegistryQuery: Sendable {
     }
 
     /// The saved steer as `SubscriptionFrame<Steer>` lines.
-    public func subscribeSteer(steerID: String, task: String?) throws -> LineSubscription {
-        try subscribe(.steerGet(steer: steerID, task: task))
+    public func subscribeSteer(steerID: String, task: String?, machine: String? = nil) throws -> LineSubscription {
+        try subscribe(.steerGet(steer: steerID, task: task, machine: machine))
     }
 
     /// Your registered Machines. This Machine appears only when a default names it.

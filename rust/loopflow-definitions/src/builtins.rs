@@ -273,6 +273,10 @@ mod tests {
             "s5-assess",
             "review-design",
             "pr-review",
+            "arch-map",
+            "arch-review",
+            "surface-map",
+            "surface-review",
         ] {
             assert!(get_builtin_skill(name).is_none(), "{name}");
         }
@@ -291,6 +295,8 @@ mod tests {
             "govern-coordination",
             "govern-intelligence",
             "govern-identity",
+            "arch-review",
+            "surface-review",
         ] {
             assert!(get_builtin_graph(name).is_none(), "{name}");
         }

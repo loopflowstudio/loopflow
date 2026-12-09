@@ -1,6 +1,12 @@
 ---
-extends: lf:surface-map
+extends: lf:tech-map
 ---
+## Contract and schema paths
+
+- `tests/fixtures/dto/server_schema.json`
+- `rust/loopflow-storage/SCHEMA.md`
+- `rust/loopflow-model/src/contract/`
+
 ## Public surfaces
 
 - **CLI (`cli`).** Count commands in `rust/loopflow/src/lf/mod.rs`, routing in `rust/loopflow/src/lf/navigation.rs`, and aliases in `rust/loopflow/src/lf/aliases.rs`. Probe with `lf help --all --json`. Check scripts, Swift callers, and `docs/lf-reference.md`.

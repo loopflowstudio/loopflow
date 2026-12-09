@@ -1,0 +1,43 @@
+---
+description: Map internal seams and public surfaces at HEAD and mark what changed since one base revision.
+produces: .lf/scratch/tech-map.page.html and .lf/scratch/tech-map.md
+---
+Draw the living map of the code's seams and interfaces at `HEAD`, and mark on it what changed since one base. A snapshot is the same page with the base at `HEAD`.
+
+## Choose scope and base
+
+Scope and base are independent choices.
+
+**Scope** is which maps to draw: internal seams, named public surfaces (`cli`, `api`, `desktop`, or what the repo extension declares), or both. Match it to the request or the Work. With no request, map the seams and surfaces the changed paths touch; name what you left out in the companion file.
+
+**Base** is one revision; everything on the page is marked against it. Never stop for a missing base. Take the first that applies and say which rule picked it:
+
+1. A revision in the message or `--reason`.
+2. On a Work with delivered children, the first parent of the earliest child's integration commit (squash merges included).
+3. The base `lf page build` resolves for this checkout.
+4. `HEAD`.
+
+A request for a snapshot sets the base to `HEAD`. When base equals head there are no `diff` marks, no `delta` badges, and no toggle. Resolve both revisions to full commit IDs. Page builds read the working tree, so excerpts must agree with `HEAD`; name any essential evidence that needs another checkout, and leave local edits intact.
+
+## Find the seams and surfaces
+
+Start from the repo extension's contract, schema, and surface lists; otherwise discover them from the changed paths, command definitions, endpoint schemas, and screen or action registries. Trace each to its callers, storage, and entry points. Derive the map from code and schema, and verify generated surfaces against what produces them.
+
+Count from committed definitions with reproducible queries, stating units and denominator: canonical commands versus aliases, hidden entries and flags for a CLI; operations and shared payloads for an API; screens, actions, and alternate entry points for a GUI. Corroborate with read-only help or registry probes; when an installed binary lags `HEAD`, the committed definitions win. Compare docs and help with the definitions and record drift with both sides cited.
+
+## Write the page
+
+Read `lf help page` and the review-page authoring section of `lf help orchestration --docs`. Write `.lf/scratch/tech-map.page.html` as body HTML with the built-in theme and layout classes.
+
+- Put each `<lf-map>` in `.lf-sticky` inside `.lf-split`, beside a `.lf-pane`. Give nodes stable keys and short names; draw only the relationships a reader needs.
+- Spanning several domains, draw one focused map each with `<lf-map group="<id>" lens-group="<id>-lens">`, in `view:<id>` tabs or stacked `.lf-split` sections. Internal maps take `core` (Core → Out) and `ux` (Experience → In) lenses; a public-surface map takes `structure` and `callers`. Reorder tiers or trim edges if the compiler rejects a route.
+- Mark change on the map itself: `diff="added|changed|removed"` on nodes and edges. Any map can carry marks.
+- Badges have one name each. `delta` states what changed since the base (`+3 RPC`) and goes only on nodes that also carry `diff`; pair `delta:on` and `delta:off` buttons with two summary strips. Measured size or pressure at `HEAD` (`31 verbs`) goes in `kicker`, which always shows.
+- One `<section data-panel="node:<key>">` per node: its heading, a line on what it owns or exposes, and the contracts that define it. Show data structures, schemas, and API contracts only, never implementation bodies. Use `<lf-file path="…" lines="…" changes="inline">` for every contract that exists at `HEAD`, changed or not; use `<lf-diff>` only for a contract the range deleted. Use `.lf-tabs` with a distinct group per node for several excerpts, and verified drift where found.
+- Link the few non-obvious decisions worth testing to their node or excerpt with `data-show`. Topic links come later, from `tech-review`.
+
+## Write the companion
+
+Write `.lf/scratch/tech-map.md` with the literal first line `> Scope: <scope> | Base: <base-sha> | Head: <head-sha>` (full SHAs, no backticks; base equals head for a snapshot). Follow with only the sections the scope calls for: structural diff and cutovers, surface counts and their queries, verified doc and help drift, and omissions.
+
+Build with `lf page build .lf/scratch/tech-map.page.html --base <base-sha>` in every case. Fix build errors in the source and, when a browser is available, check each lens at wide and narrow widths. Open `.lf/scratch/tech-map.html` with `lf page open` and give the companion's path. Keep generated files in scratch.

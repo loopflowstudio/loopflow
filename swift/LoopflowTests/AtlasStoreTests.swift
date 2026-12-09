@@ -222,7 +222,7 @@ struct AtlasStoreTests {
             #expect(!store.openWork.contains(work))
 
             // The owner reports Open again before this client ever reads Closed.
-            let reopened = try state(opened, open: true, at: opened.observedAt, sentence: "Owner reopened the Work.")
+            let reopened = try state(opened, open: true, at: UnixSeconds(rawValue: opened.observedAt.rawValue + 1), sentence: "Owner reopened the Work.")
             await fixture.publishState(.live(value: reopened), to: owner)
             try await awaitAtlasChange { store.machines[owner]?.state == reopened }
             #expect(store.openWork.contains(work))

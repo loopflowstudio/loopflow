@@ -264,7 +264,7 @@ pub enum Read {
         base: String,
         head: Option<String>,
     },
-    /// `lf task diff <issue> [path] --base <base>`, or with `--draft` and the
+    /// `lf work diff <issue> [path] --base <base>`, or with `--draft` and the
     /// draft on stdin: one Task's patch.
     #[serde(rename = "task.diff")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::TaskDiffSnapshot>()))]
@@ -664,7 +664,7 @@ impl Read {
                 head,
                 draft,
             } => {
-                let mut argv: Vec<String> = words(&["task", "diff", issue]);
+                let mut argv: Vec<String> = words(&["work", "diff", issue]);
                 argv.extend(path.clone());
                 argv.extend(["--base".into(), base.clone(), "--json".into()]);
                 argv.extend(optional("--head", head.as_ref()));
@@ -1935,7 +1935,7 @@ mod tests {
             read(
                 r#"{"kind":"task.diff","issue":"FIX-1","path":null,"base":"parent","draft":null}"#
             ),
-            ["task", "diff", "FIX-1", "--base", "parent", "--json"]
+            ["work", "diff", "FIX-1", "--base", "parent", "--json"]
         );
         assert_eq!(
             read(r#"{"kind":"desktop.view.get","directory":"/r","expression":"state:backlog"}"#),

@@ -406,6 +406,41 @@ fn removed_options_and_aliases_report_usage_errors_without_effects() {
 }
 
 #[test]
+fn removed_core_noun_spellings_are_unrecognized() {
+    let repo = fixture();
+    let home = tempfile::tempdir().unwrap();
+    for args in [
+        &["work", "open", "X-1"][..],
+        &["work", "close", "X-1"],
+        &["work", "pin", "X-1"],
+        &["work", "unpin", "X-1"],
+        &["work", "retire", "X-1"],
+        &["work", "delete", "X-1"],
+        &["work", "report", "X-1"],
+        &["work", "spend", "X-1"],
+        &["work", "context", "X-1"],
+        &["work", "changes", "X-1"],
+        &["ws", "place", "x"],
+        &["ws", "switch", "x"],
+        &["session", "attach", "S"],
+        &["session", "new", "S"],
+        &["session", "switch", "S"],
+        &["session", "history", "S"],
+        &["session", "retention"],
+        &["session", "usage"],
+    ] {
+        let result = run(repo.path(), home.path(), args);
+        assert_eq!(result.status.code(), Some(2), "{args:?}: {result:?}");
+        assert!(result.stdout.is_empty(), "{args:?}");
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains("unrecognized"),
+            "{args:?}: {result:?}"
+        );
+    }
+    assert!(!home.path().join(".lf").exists());
+}
+
+#[test]
 fn skill_and_flow_catalogs_keep_same_named_definitions_separate() {
     let repo = fixture();
     let home = tempfile::tempdir().unwrap();

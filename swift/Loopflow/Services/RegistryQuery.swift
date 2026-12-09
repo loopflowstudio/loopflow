@@ -127,7 +127,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .taskChanges(let issue, let base, let head):
             return ["work", "diff", issue, "--files", "--base", base, "--json"] + (head.map { ["--head", $0] } ?? [])
         case .taskDiff(let issue, let path, let base, let head, let draft):
-            var argv = ["task", "diff", issue] + argument(nil, path)
+            var argv = ["work", "diff", issue] + argument(nil, path)
             argv += ["--base", base, "--json"] + argument("--head", head)
             if draft != nil { argv.append("--draft") }
             return argv

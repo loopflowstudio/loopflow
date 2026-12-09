@@ -14,7 +14,7 @@ Scope and base are independent choices.
 
 **Base** is one revision; everything on the page is marked against it. Never stop for a missing base. Take the first that applies and say which rule picked it:
 
-1. A revision in the message or `--reason`.
+1. A revision named in the request.
 2. On a Work with delivered children, the first parent of the earliest child's integration commit (squash merges included).
 3. The base `lf page build` resolves for this checkout.
 4. `HEAD`.
@@ -40,13 +40,13 @@ Read `lf help page` and the review-page authoring section of `lf help orchestrat
 
 ### Write the companion
 
-Write `.lf/scratch/tech-map.md` with the literal first line `> Scope: <scope> | Base: <base-sha> | Head: <head-sha>` (full SHAs, no backticks; base equals head for a snapshot). Follow with only the sections the scope calls for: structural diff and cutovers, surface counts and their queries, verified doc and help drift, and omissions.
+Write `.lf/scratch/tech-map.md`: scope, base and head first (base equals head for a snapshot), then only the sections the scope calls for: structural diff and cutovers, surface counts and their queries, verified doc and help drift, and omissions.
 
 Build with `lf page build .lf/scratch/tech-map.page.html --base <base-sha>` in every case. Fix build errors in the source and, when a browser is available, check each map at wide and narrow widths. Open `.lf/scratch/tech-map.html` with `lf page open` and give the companion's path. Keep generated files in scratch.
 
 # Review
 
-Review the actual code and schema alongside the map you just wrote; no handoff check is needed, since the map and its `Base:` are yours.
+Review the actual code and schema alongside the map you just wrote.
 
 ### Choose angles
 

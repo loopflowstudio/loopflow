@@ -110,16 +110,10 @@ impl<'a> DiffExpander<'a> {
 
     /// The file as the build base had it, so rewritten and deleted files can still be shown.
     fn base_content(&self, path: &str, line: usize) -> Result<String> {
-        if self.base.starts_with('-') {
-            bail!(
-                "line {line}: <lf-file rev=\"base\"> base `{}` is not a revision",
-                self.base
-            );
-        }
         let output = std::process::Command::new("git")
             .arg("-C")
             .arg(self.repo_root)
-            .arg("show")
+            .args(["show", "--end-of-options"])
             .arg(format!("{}:{path}", self.base))
             .output()
             .with_context(|| {
@@ -565,16 +559,15 @@ fn inline_changes(parsed: &ParsedDiff) -> (BTreeSet<usize>, BTreeMap<usize, Vec<
             .find_map(|line| line.new_line)
             .map_or(header_start, |first| first - 1);
         for line in &hunk.lines {
-            match line.kind {
-                DiffLineKind::Del => deleted.entry(after).or_default().push(&line.text),
-                DiffLineKind::Add => {
-                    added.insert(line.new_line.expect("added line has a new number"));
-                    after = line.new_line.expect("added line has a new number");
-                }
-                DiffLineKind::Context => {
-                    after = line.new_line.expect("context line has a new number")
-                }
+            // Only deleted lines lack a new-side number.
+            let Some(number) = line.new_line else {
+                deleted.entry(after).or_default().push(&line.text);
+                continue;
+            };
+            if line.kind == DiffLineKind::Add {
+                added.insert(number);
             }
+            after = number;
         }
     }
     (added, deleted)

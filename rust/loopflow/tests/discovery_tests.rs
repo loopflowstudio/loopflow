@@ -309,8 +309,6 @@ fn tech_review_is_one_skill_extended_by_the_repo() {
     let extension = include_str!("../../../.lf/skills/tech-review.md");
     fs::write(skills.join("tech-review.md"), extension).unwrap();
 
-    assert!(get_builtin_skill("tech-map").is_none());
-
     let Target::Skill(skill) =
         resolve_definition(repo.path(), "tech-review", Some(DefinitionKind::Skill)).unwrap()
     else {

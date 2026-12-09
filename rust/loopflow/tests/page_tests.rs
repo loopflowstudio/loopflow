@@ -380,36 +380,19 @@ fn page_build_compiles_tech_map_groups_and_topic_cross_links() {
     repo.stage_all();
     repo.commit("Expose status through the CLI and API");
     let head = repo.head_sha();
-    let build = |name: &str, source: &str, base: Option<&str>| {
+    let build = |name: &str, source: &str, base: &str| {
         let path = format!(".lf/scratch/{name}.page.html");
         repo.create_file(&path, source);
-        let mut cmd = lf_cmd(repo.path(), home.path());
-        cmd.args(["page", "build", &path]);
-        if let Some(base) = base {
-            cmd.args(["--base", base]);
-        }
-        let result = cmd.output().unwrap();
+        let result = lf_cmd(repo.path(), home.path())
+            .args(["page", "build", &path, "--base", base])
+            .output()
+            .unwrap();
         assert!(
             result.status.success(),
             "{path}: {}",
             String::from_utf8_lossy(&result.stderr)
         );
         fs::read_to_string(repo.path().join(format!(".lf/scratch/{name}.html"))).unwrap()
-    };
-    let topics = |arch_evidence: &str| {
-        format!(
-            r#"<div class="lf-rail-layout">
-  <nav class="lf-rail-list"><button data-show="topic:1">1. Status naming</button></nav>
-  <section class="lf-pane" data-panel="topic:1">
-    <a href="tech-map.html#node:cli">CLI</a>
-    <lf-file path="cli.rs" lines="1-1"/>
-    {arch_evidence}
-    <div class="lf-perspectives">Grammarian: both names describe one concept.</div>
-    <div data-choice="status"><button data-value="align">Align the verbs</button></div>
-    <div data-question="compatibility"><textarea></textarea></div>
-  </section>
-</div>"#
-        )
     };
     let assert_link = |from: &str, to: &str, file: &str, panel: &str| {
         assert!(from.contains(&format!(r#"href="{file}#{panel}""#)));
@@ -440,13 +423,13 @@ fn page_build_compiles_tech_map_groups_and_topic_cross_links() {
   <ul class="lf-topic-links"><li><a href="tech-topics.html#topic:1">Status naming</a></li></ul>
 </section>"#
     );
-    let tech = build("tech-map", &tech_map, Some(&base));
+    let tech = build("tech-map", &tech_map, &base);
     assert!(tech.contains(r#"data-lf-diff="added""#));
     assert!(tech.contains(r#""diff""#));
     assert_eq!(tech.matches(r#"class="lf-map""#).count(), 2);
     assert!(!tech.contains("lens"));
     assert!(tech.contains(r#"class="lf-add lf-code-row""#));
-    let snapshot = build("tech-map", &tech_map, Some(&head));
+    let snapshot = build("tech-map", &tech_map, &head);
     assert!(!snapshot.contains("lf-add lf-code-row"));
     assert!(!snapshot.contains("lf-del lf-code-row"));
     for html in [&tech, &snapshot] {
@@ -456,10 +439,18 @@ fn page_build_compiles_tech_map_groups_and_topic_cross_links() {
     }
     let tech_topics = build(
         "tech-topics",
-        &topics(
-            r#"<a href="tech-map.html#seams:contract">Status contract</a><lf-diff path="api.rs"/>"#,
-        ),
-        Some(&base),
+        r#"<div class="lf-rail-layout">
+  <nav class="lf-rail-list"><button data-show="topic:1">1. Status naming</button></nav>
+  <section class="lf-pane" data-panel="topic:1">
+    <a href="tech-map.html#seams:contract">Status contract</a>
+    <lf-file path="cli.rs" lines="1-1"/>
+    <lf-diff path="api.rs"/>
+    <div class="lf-perspectives">Grammarian: both names describe one concept.</div>
+    <div data-choice="status"><button data-value="align">Align the verbs</button></div>
+    <div data-question="compatibility"><textarea></textarea></div>
+  </section>
+</div>"#,
+        &base,
     );
     assert!(tech_topics.contains("pub fn read_status() {}"));
     assert_link(&tech, &tech_topics, "tech-topics.html", "topic:1");

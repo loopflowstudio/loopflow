@@ -486,14 +486,15 @@ and expands:
 - `<lf-map [group="node"]>`: compiler-drawn clickable architecture map with
   wrapping HTML nodes and SVG wires. Each `<lf-node>` holds content (`key`,
   `title`, optional `kicker`, `delta`, and `diff="added|changed|removed"`),
-  `<lf-tier>` rows arrange every node key left to right, and `<lf-edge from="…" to="…">` declares connections (`style="dashed"`,
+  `<lf-tier>` rows arrange every node key left to right, and
+  `<lf-edge from="…" to="…">` declares connections (`style="dashed"`,
   `dir="forward|both|none"`, optional `diff="added|changed|removed"`). `kicker`
   shows current size or pressure and stays visible; `delta` states what changed
   since the base and hides when `delta:off` is selected, which also neutralizes
   `added`/`changed` highlights and dims `removed` nodes and wires. Give each
   `<lf-map>` its own `group` to place multiple focused maps on one page (for
-  example, inside `view:<id>` tabs or stacked `.lf-split` sections). Cyclic or hub topologies that do not fit tiers
-  can use hand-drawn SVG elements with `data-show` and get the same controller
+  example, inside `view:<id>` tabs or stacked `.lf-split` sections). Cyclic or
+  hub topologies that do not fit tiers can use hand-drawn SVG elements with `data-show` and get the same controller
   and build checks.
 - `data-panel="group:key"` and `data-show="group:key [group2:key2 …]"`:
   declarative mutually exclusive focus panels. The first `data-panel` in source
@@ -619,7 +620,7 @@ on nodes and edges.
 Base is one revision that marks changes across the whole page. `tech-review`
 always picks a base without stopping to ask:
 
-1. A revision in the message or `--reason`.
+1. A revision named in the request.
 2. On a Work with delivered children, the first parent of their earliest
    integration commit (including squash merges).
 3. The checkout's default diff base (the Task diff base, or merge-base with the
@@ -629,8 +630,8 @@ always picks a base without stopping to ask:
 
 Because page builds read the working tree, the map always ends at the
 checkout's `HEAD`; to review an older range, use a Workspace at that revision.
-`.lf/scratch/tech-map.md` records the resolved scope, base SHA, and head SHA on
-its first line alongside structural changes, surface counts, reproducible
+`.lf/scratch/tech-map.md` records the resolved scope, base SHA, and head SHA
+alongside structural changes, surface counts, reproducible
 queries, and verified doc or help drift.
 
 The review chooses angles to fit the mapped scope (internal write/recovery

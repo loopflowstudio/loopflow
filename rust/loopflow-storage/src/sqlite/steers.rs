@@ -687,7 +687,8 @@ const SHARED_SOURCE: &str = "(p.source NOT LIKE 'update:%' AND p.source NOT LIKE
 // A Task direction may open a watched manual primary only when no Run is
 // carrying it. The carrier covers startup before a Graph registers.
 // Checkpoint reviews and child conductor notices reopen previously started
-// conversations (including dormant conductors).
+// conversations (including dormant conductors). A Task primary hears its
+// children only while its own Work is attended; a Wave primary always does.
 fn can_start() -> String {
     format!(
         "(s.interactive=1 AND s.completed_at IS NULL AND s.moved_to_machine_id IS NULL
@@ -696,7 +697,7 @@ fn can_start() -> String {
             OR (p.source LIKE 'notice:%' AND s.agent_process_id IS NOT NULL
                 AND (s.primary_scope='wave'
                      OR EXISTS(SELECT 1 FROM tasks c JOIN task_primary_sessions t ON t.task_id=c.parent_task_id
-                               WHERE c.id=p.task_id AND t.session_id=s.id)))
+                               WHERE c.id=p.task_id AND t.session_id=s.id AND {parent_attended})))
             OR (p.task_id=(SELECT task_id FROM task_primary_sessions WHERE session_id=s.id)
                 AND (({SHARED_SOURCE}
                       AND NOT EXISTS(SELECT 1 FROM primary_runs g
@@ -705,6 +706,7 @@ fn can_start() -> String {
                         WHERE g.ended_at IS NULL AND g.task_id=p.task_id AND g.parked IS NULL))
                      OR (p.source LIKE 'breakpoint:%' AND s.agent_process_id IS NOT NULL)))))",
         can_wake = can_wake(),
+        parent_attended = work_attended_sql("t.task_id"),
     )
 }
 

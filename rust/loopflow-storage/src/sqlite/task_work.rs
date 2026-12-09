@@ -732,15 +732,16 @@ impl SqliteStore {
     }
 
     /// Children whose conductor is dormant. The Work of a Task primary must
-    /// still be open here. A named Work primary owns its own lifetime.
+    /// still be attended (open, not on auto) here. A named Work primary owns its own lifetime.
     pub fn dormant_conducted_tasks(&self) -> StoreResult<Vec<(TaskId, Option<String>)>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         conducted_tasks_in(
             &conn,
             &format!(
                 "{DORMANT_SESSION} AND (s.primary_scope='wave' OR EXISTS(
-                    SELECT 1 FROM task_primary_sessions p JOIN work_local l ON l.work_id=p.task_id
-                    WHERE p.task_id=s.task_id AND p.session_id=s.id AND l.open_at IS NOT NULL))"
+                    SELECT 1 FROM task_primary_sessions p
+                    WHERE p.task_id=s.task_id AND p.session_id=s.id AND {attended}))",
+                attended = super::work_local::work_attended_sql("p.task_id"),
             ),
             [],
         )

@@ -1,20 +1,23 @@
 ---
-requires: a Task that people steered, corrected or reviewed
+requires: a Task with human feedback or completed Run attempts
 produces: default/template updates, executable checks, or minimal skill/guide edits, or nothing
 ---
-Turn what people had to say during this Task into durable improvements so nobody has to say it twice.
+Turn what this Task taught into durable improvements so nobody hits the same issue twice.
 
-**Read what people said, not what agents said.** The Task's conversations, review comments on the PR, direction sent while steps ran:
+**Read primary signals, not agent commentary.** Two sources matter:
+
+- **Human feedback:** conversations, PR review comments, and direction sent while steps ran.
+- **Avoidable agent work and friction:** detours, rediscovery, workarounds, failed or retried steps, broken fixtures or setup, silent tool failures, or anything the agent had to piece together that better process, tools, defaults, or docs would have made clear. Ignore generic agent prose or speculation.
 
 ```bash
 lf work show <ID> --json            # brief and comments
 lf work show <ID>                   # local Workspace, PR and Sessions
-lf run ls <ID> --json               # Run attempts
+lf run ls <ID> --json               # Run attempts and failed/retried steps
 lf session history --work <ID>      # the Task's conversations
 gh pr view --comments
 ```
 
-**Leave most of it.** Most feedback is specific to this change and teaches nothing general. Act only when the same miss would recur on future Tasks.
+**Leave most of it.** Most feedback and snags are specific to this change and teach nothing general. Act only when the same miss or friction would recur on future Tasks.
 
 **Promote in strict order — prose is the last resort:**
 
@@ -30,4 +33,4 @@ gh pr view --comments
 
 **Remove as much as you add.** Before adding prose, delete what it replaces, what is now enforced by code/tests, and what agents already infer from neighboring code. Instructions that only grow stop working.
 
-With nothing said by a person, or nothing general in it, change nothing and say so in one line. Otherwise list each edit with the words that prompted it.
+With no recurring lesson from human feedback or avoidable agent work, change nothing and say so in one line. Otherwise list each edit with the feedback or friction that prompted it.

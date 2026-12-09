@@ -26017,7 +26017,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf ws place <name> [--plan] [--persistent] [--stack] --json`.",
+          "description": "`lf worktree create <name> [--plan] [--persistent] [--stack] --json`.",
           "examples": [
             {
               "directory": "/repo",

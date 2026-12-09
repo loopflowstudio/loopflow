@@ -24,6 +24,6 @@ needed, and "keep coding" doesn't ask for one. Only when managed work is asked
 for, use `launch-plan`.
 
 Check `lf help <command>` before relying on a command you're unsure of, and
-never upgrade the installation along the way. After launching, read `lf run status <run-id>`
+never upgrade the installation along the way. After launching, read `lf run show <run-id>`
 and `lf work show <issue>`, and report the step actually running or waiting and what
 needs a person next.

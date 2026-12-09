@@ -83,7 +83,7 @@ lf work complete <ID>                 # mark delivered after merge
 
 - Read `lf work show <ID>` before starting more work. Check Machine state on
   the Machine that runs it and leave a live Run alone.
-- A stopped Run is history. Inspect `lf run status <RUN_ID> --json`, fix the
+- A stopped Run is history. Inspect `lf run show <RUN_ID> --json`, fix the
   cause, and continue with `lf run <ID>`.
 - Publishing (`lf publish`), submitting (`lf submit`), merging
   (`lf land`), and completing (`lf work complete`) are separate facts;

@@ -64,7 +64,7 @@ Put reusable definitions in `.lf/flows/` and read `lf help orchestration --docs`
 
 **Lifecycle invariants:**
 - Read fresh Work and Machine state before acting. Match the Work ID from `lf work show` to `machine state` on the Machine that runs it. A failed read is unknown, never an empty plan or idle state.
-- **Never start a second live Run.** Leave a running primary Run alone. If it stopped, check `lf run status <run-id>` and its step log, fix the cause, and launch only what remains (`--reason '<what changed>'`).
+- **Never start a second live Run.** Leave a running primary Run alone. If it stopped, check `lf run show <run-id>` and its step log, fix the cause, and launch only what remains (`--reason '<what changed>'`).
 - **Publishing, merging, and completing are separate facts.** A merged PR does not complete a Task; verify the outcome holds and run `lf work complete <ID>`.
 - **Auto & landing:** `lf work auto on` and `lf -b run` follow the worker’s proposed continuation at checkpoints and may merge the PR. Use them only when asked to ship or land, and never turn `auto` back on after someone turned it off.
 - **Stacking & syncing:** `lf sync <other-ID>` builds on another open Task; `lf sync main` undoes it. Never `git merge` a Task branch or run `gh pr edit --base`.

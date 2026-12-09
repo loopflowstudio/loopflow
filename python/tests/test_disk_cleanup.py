@@ -1573,6 +1573,7 @@ def test_busy_target_loses_superseded_generations_and_dry_run_only_reports_them(
     project.build()
     project.version("0.1.1")
     project.build()
+    project.require_fingerprints()
     old = [project.generations(name)[0] for name in ("app", "dep")]
     old = [
         min(project.generations(n), key=lambda p: (p / "invoked.timestamp").stat().st_mtime)

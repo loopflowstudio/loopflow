@@ -298,6 +298,7 @@ mod tests {
             "arch-review",
             "surface-map",
             "surface-review",
+            "tech-map",
         ] {
             assert!(get_builtin_skill(name).is_none(), "{name}");
         }
@@ -318,6 +319,7 @@ mod tests {
             "govern-identity",
             "arch-review",
             "surface-review",
+            "tech-review",
         ] {
             assert!(get_builtin_graph(name).is_none(), "{name}");
         }

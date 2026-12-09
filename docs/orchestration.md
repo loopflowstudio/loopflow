@@ -586,45 +586,37 @@ Desktop, and offline.
 
 ### Technical maps and reviews (`tech-review`)
 
-Map internal seams, public interfaces, or both at `HEAD`—with in-place diff
-highlights against a base revision—then turn the map into ranked discussion
-topics.
+One Skill maps internal seams, public interfaces, or both at `HEAD`—with
+in-place diff highlights against a base revision—then turns the map into ranked
+discussion topics. It is a Skill, not a Flow, so it runs in your conversation
+with nothing to park at.
 
 ```bash
-lf run LOO-42 tech-review                                # map, park at after-tech-map, then review into topics
-lf run LOO-42 tech-review --reason "base origin/main~38" # pin an explicit diff base
+lf tech-review                       # map changes on this checkout, then review them into topics
+lf tech-review origin/main~38        # pin an explicit diff base
+lf tech-review cli snapshot          # snapshot the CLI surface at HEAD with no diff marks
+lf tech-review map only              # stop after tech-map.html
 ```
 
-The Run parks at `after-tech-map` with `.lf/scratch/tech-map.html` open and
-`.lf/scratch/tech-map.md` written beside it, then parks at `after-tech-review`
-with `.lf/scratch/tech-topics.html` open so you can answer the ranked decisions
-in one `⌘↩` reply. Continuing past `after-tech-review` ends the Flow and
-requests completion of the Work.
-
-Run the two Skills directly without starting a Run:
-
-```bash
-lf tech-map origin/main~38      # map changes since origin/main~38
-lf tech-map cli snapshot        # snapshot the CLI surface at HEAD with no diff marks
-lf skill run tech-review        # review the map into ranked topics in tech-topics.html
-```
+It opens `.lf/scratch/tech-map.html` with `.lf/scratch/tech-map.md` beside it,
+then `.lf/scratch/tech-topics.html`, where you answer the ranked decisions in
+one `⌘↩` reply.
 
 **Scope and base are independent.** Scope chooses which maps to draw—internal
 seams, named public surfaces, or both—matched to the request or Work. When a
-review spans multiple domains, `tech-map` builds focused `<lf-map>` views on
-one page, one `<lf-map group="<id>">` per slice (internal seams, `cli`, `api`,
-`desktop`). Node
-panels show defining data structures, schemas, and API contracts—omitting
-implementation bodies—using `<lf-file changes="inline">` for contracts at
-`HEAD`. When new files or types replace an earlier concept, pair the new
-contract against the one that served the closest role at base in
+review spans multiple domains, it builds focused `<lf-map>` views on one page,
+one `<lf-map group="<id>">` per slice (internal seams, `cli`, `api`,
+`desktop`). Node panels show defining data structures, schemas, and API
+contracts—omitting implementation bodies—using `<lf-file changes="inline">` for
+contracts at `HEAD`. When new files or types replace an earlier concept, pair
+the new contract against the one that served the closest role at base in
 `<lf-component name="before-after">` (`<lf-file rev="base">` before,
 `<lf-file>` after) instead of a wall of added lines, and show replaced nodes
 on the map with `diff="removed"`. Measured size or pressure stays
 in `kicker`; change since the base goes in `delta` alongside `diff` highlights
 on nodes and edges.
 
-Base is one revision that marks changes across the whole page. `tech-map`
+Base is one revision that marks changes across the whole page. `tech-review`
 always picks a base without stopping to ask:
 
 1. A revision in the message or `--reason`.
@@ -641,27 +633,23 @@ checkout's `HEAD`; to review an older range, use a Workspace at that revision.
 its first line alongside structural changes, surface counts, reproducible
 queries, and verified doc or help drift.
 
-`tech-review` verifies that `tech-map.md` ends at `git rev-parse HEAD` and
-reuses its `Base:` revision for every page build. If the map is missing or
-stale, it stops with the exact `lf tech-map` or `lf run <ID> --from tech-map`
-command to rebuild it. It chooses review angles to fit the mapped scope
-(internal write/recovery seams, naming and concepts, caller journeys, or public
-boundaries and doc drift), reading directly when scope fits in one window or
-fanning out parallel headless `lf -b` sessions into
-`.lf/scratch/tech-review/<angle>.md` when breadth warrants it. It spot-checks
-uncertain or conflicting claims, shows contrasting perspectives only on genuine
-disagreement, opens the ranked decisions in `.lf/scratch/tech-topics.html`, and
-links each topic to its map nodes in both directions. Rebuilding the map clears
-its topic links until the next review.
+The review chooses angles to fit the mapped scope (internal write/recovery
+seams, naming and concepts, caller journeys, or public boundaries and doc
+drift), reading directly when scope fits in one window or fanning out parallel
+headless `lf -b` sessions into `.lf/scratch/tech-review/<angle>.md` when
+breadth warrants it. It spot-checks uncertain or conflicting claims, shows
+contrasting perspectives only on genuine disagreement, opens the ranked
+decisions in `.lf/scratch/tech-topics.html`, and links each topic to its map
+nodes in both directions.
 
 Declare core contract files and public surfaces once in
-`.lf/skills/tech-map.md`:
+`.lf/skills/tech-review.md`:
 
 ```markdown
 ---
-extends: lf:tech-map
+extends: lf:tech-review
 ---
-## Surface files
+## Contract and schema paths
 
 - `api/schema.json`
 - `db/SCHEMA.md`
@@ -687,7 +675,6 @@ lf run LOO-13 quick         # builds from the brief, runs qa, and lands when CI 
 | `pursue` | `plan` then `build` from request to published PR |
 | `research` | Review the findings after each research pass and decide whether to investigate further |
 | `optimize` | Iterative measure → change → keep/revert loop |
-| `tech-review` | Park at the technical map (`tech-map`), then park again at ranked discussion topics (`tech-review`). Continuing past the final checkpoint requests Work completion. |
 
 `quick` takes a small, clear change straight from the brief to a merged PR with
 no checkpoint. Desktop's Start menu marks it **merges without asking**, and

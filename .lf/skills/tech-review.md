@@ -1,5 +1,5 @@
 ---
-extends: lf:tech-map
+extends: lf:tech-review
 ---
 ## Contract and schema paths
 

@@ -180,7 +180,7 @@ pub(super) fn wires<'a>(tiers: &[Tier<'_>], edges: &'a [Edge]) -> Result<Vec<Wir
         }
     }
 
-    assign_gutters(tiers, edges, &mut skips, &mut wires)?;
+    assign_gutters(edges, &mut skips, &mut wires)?;
     assign_ports(&positions, &mut wires);
     for row in rows.values() {
         // With ordered endpoints, overlapping horizontal runs point the same
@@ -249,12 +249,7 @@ struct Skip {
 
 type Lanes = [[Option<usize>; 2]; 2];
 
-fn assign_gutters(
-    tiers: &[Tier<'_>],
-    edges: &[Edge],
-    skips: &mut [Skip],
-    wires: &mut [Wire<'_>],
-) -> Result<()> {
+fn assign_gutters(edges: &[Edge], skips: &mut [Skip], wires: &mut [Wire<'_>]) -> Result<()> {
     skips.sort_unstable_by_key(|skip| (skip.start, Reverse(skip.end), skip.index));
     let mut rejected = HashSet::new();
     let mut placements = Vec::with_capacity(skips.len());

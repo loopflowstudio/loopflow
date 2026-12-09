@@ -928,7 +928,6 @@ pub(crate) mod tests {
             ("feature", &["after-explore", "after-ship-review"][..]),
             ("code", &["after-ship-review"]),
             ("research", &["after-research"]),
-            ("tech-review", &["after-tech-map", "after-tech-review"]),
             ("redesign", &["after-design"]),
             ("task-design", &[]),
             ("pursue", &[]),

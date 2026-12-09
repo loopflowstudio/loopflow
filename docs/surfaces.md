@@ -60,8 +60,8 @@ own settings.
 ## Review pages
 
 Review skills compile self-contained HTML pages under `.lf/scratch/`. For
-example, `tech-map` opens a map of internal seams and public interfaces, and
-`tech-review` links ranked decisions back to the map nodes they cover. You can
+example, `tech-review` opens a map of internal seams and public interfaces and
+links ranked decisions back to the map nodes they cover. You can
 annotate and answer from any host.
 
 ```bash

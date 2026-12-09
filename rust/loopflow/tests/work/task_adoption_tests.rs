@@ -185,7 +185,7 @@ fn task_adopts_linear_checkout_and_preserves_graph_history() {
         let run = |cwd: &Path, args: &[&str]| command(cwd, args).output().unwrap();
         let invoke = |op: &str| {
             let args = if op == "start" {
-                vec!["--task", "FIX-1", "graph", "start", "--json"]
+                vec!["--work", "FIX-1", "graph", "start", "--json"]
             } else {
                 vec!["task", op, "FIX-1", "--json"]
             };
@@ -291,7 +291,7 @@ fn task_adopts_linear_checkout_and_preserves_graph_history() {
                 "agent: claude\nplanning:\n  provider: linear\n  team: another-team\n",
             )
             .unwrap();
-            let output = run(repo.path(), &["-b", "--task", "FIX-1", "graph", "adoption"]);
+            let output = run(repo.path(), &["-b", "--work", "FIX-1", "graph", "adoption"]);
             assert!(
                 output.status.success(),
                 "{}",

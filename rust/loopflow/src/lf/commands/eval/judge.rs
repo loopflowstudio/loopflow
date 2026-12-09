@@ -287,7 +287,11 @@ fn run_judge_skill(
     if let Some(ref agent) = experiment.judge_agent {
         cmd.args(["-a", agent]);
     }
-    cmd.args(["skill", &judge_skill, &message]);
+    cmd.args(loopflow_execution::engine::graph::run_argv(
+        loopflow_execution::definition::DefinitionKind::Skill,
+        &judge_skill,
+        Some(&message),
+    ));
     clean_command(&mut cmd, &[("LF_HOME", &home_str)]);
 
     let stdout_path = td.path().join("judge.stdout");

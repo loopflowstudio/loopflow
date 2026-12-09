@@ -1,7 +1,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::{ConfigValue, ProviderTimestamp, TokenUsage, UnixSeconds};
+use super::{ConfigValue, ProviderTimestamp, TokenUsage, UnixSeconds, WorkExecution};
 use crate::comment::TaskCommentAuthor;
 use crate::durable::{MachineId, MemoryId};
 use crate::id::WorkId;
@@ -125,6 +125,9 @@ pub struct WorkDetail {
     pub settings: Vec<Setting>,
     pub comments: Vec<Comment>,
     pub spend: WorkSpend,
+    /// Execution as recorded by the answering Machine, not a peer reading.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub execution: Option<WorkExecution>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

@@ -5,8 +5,9 @@ from there: handing off several at once and stacking them, steering one while
 it runs, seeing where everything stands, sharing the plan with teammates, and
 grouping related work into named areas.
 
-Running `lf work` outside a Git repository prints a short diversion suggesting
-`git init`, `cd <repo>`, or bare `lf` for a standalone chat.
+`lf work ls` lists the repository’s Work from a Git checkout and shows the
+saved **My Work** plan outside Git. Use `lf work ls --all` for that plan from
+a checkout, or `lf work show <ID>` to read a saved brief from anywhere.
 
 ## Run Tasks in parallel
 
@@ -184,7 +185,8 @@ Use `lf run pause --stop LOO-12` to stop the current Run and allow another to st
 ## See where everything stands
 
 ```bash
-lf work ls                                     # the repository Work tree (`list` also works)
+lf work ls                                     # open Work in this repository
+lf work ls --all                               # saved My Work tree across repositories (also works outside Git)
 lf work show LOO-12                            # saved brief and live execution here
 lf machine state --json                        # live, cached, or unreachable execution state across registered Machines
 lf work spend LOO-12                           # rollup tokens and cost across LOO-12 and its descendants
@@ -199,10 +201,19 @@ Filter the Work inventory:
 ```bash
 lf work ls                                     # open Tasks in this repository
 lf work ls loo-60                              # filter by identifier or title
+lf work ls --work platform --depth 2           # limit tree depth under platform
 lf work ls --work platform --state idle        # includes all descendants of platform
+lf work ls --all --work studio --depth 1       # My Work planning tree scoped to studio
 lf work ls --closed --work platform --since 7d # closed in the last week
 lf work ls --subscribe --json                  # stream a JSON line on every change
 ```
+
+Inside a Git repository without `--all`, `lf work ls` prints the repository's
+open Work under a `<repo>` heading (`--json` returns the inventory array or
+closed page). With `--all`, or from any directory outside Git, `lf work ls`
+prints a plain indented `My Work · saved plan` tree (`--json` returns
+`WorkList`). Repo-only filters (`--named`, `--pinned`, `--project`, `--state`,
+`--since`, `--after`) require a repository checkout.
 
 `lf machine ready` shows Work with a checkpoint you can answer or a blocked
 PR landing on one of its live Workspaces. Watched Work appears too. Paused Work
@@ -211,13 +222,17 @@ that reported them. Open the Task's conversation to read the finished step's
 result, or run the `lf run answer` command printed by `lf machine ready`.
 Pass `--work <ID>` to route the reply to the Machine running the Work.
 
-`lf work show --json` returns the same `work` record as `lf work tree --json`,
-its root-to-leaf `lineage`, `brief`, inherited `memory` and
-`settings` (each with a typed `ConfigValue`: `set`, `cleared`, or `inherited`),
-saved `comments`, and `spend` (a flat per-Machine list with `usage: TokenUsage`,
-`synced_at`, and `completeness`). For execution, find the Work ID in
-`lf machine state --json`. Use `lf run status <run-id> --json` for the frozen
-Flow's steps and Run state.
+`lf work show --json` returns the `work` record, its root-to-leaf `lineage`,
+`brief`, inherited `memory` and `settings` (each with a typed `ConfigValue`:
+`set`, `cleared`, or `inherited`), saved `comments`, `spend` (a flat
+per-Machine list with `usage: TokenUsage`, `synced_at`, and `completeness`),
+and local active `execution` (`null` when unstarted here, personal, or owned by
+another Machine). Plain `lf work show` renders from the same reading and
+distinguishes remote-owned Work (`Runs on <machine> (execution unobserved here;
+run lf --machine <machine> work show <ID>)`) from unstarted local Work. For live
+execution across all registered Machines, use `lf machine state --json`. Use
+`lf run show <run-id> --json` (or `lf run status <run-id> --json`) for the
+frozen Flow's steps, `session_id`, `exit_code`, and `error`.
 
 Subtree spend (`lf work spend <ID>`) rolls up across your Machines (laptop,
 hub, and drained rentals) from `usage_daily_rollups` over the Personal sync
@@ -231,14 +246,14 @@ Planning reads query this Machine's local store, so they answer instantly and
 work offline. `lf machine state` and `lf machine ready` add live registered
 peers (bounded to 3 seconds per unreachable peer).
 
-`--subscribe --json` also works on `lf work show <id>`, `lf memory list`, `lf session ls`, `lf session history`,
+`--subscribe --json` also works on `lf work show <id>`, `lf memory ls`, `lf session ls`, `lf session history`,
 `lf repo tracker`, and `lf desktop` reads. Each line is `{"answers", "unavailable", "body"}`,
 where `body` matches `--json`. Write `{"id": 1, "args": {"query": "parser"}}`
 to stdin to change parameters or `{"id": 2}` to request a refresh; close stdin
 to stop.
 
 A Run that stopped or crashed stays as history; nothing resumes it in place.
-Inspect `lf work show LOO-12` and `lf run status <run-id>`, fix the cause, and
+Inspect `lf work show LOO-12` and `lf run show <run-id>`, fix the cause, and
 run `lf run LOO-12` to continue from the step it stopped on. The Task keeps its
 Workspace, branch, and PR throughout.
 
@@ -341,7 +356,7 @@ after ship-review. lf work show LOO-15
 A merge is news once Loopflow has seen it: `lf land` and auto mode see their
 own, and a PR merged by hand on GitHub is picked up fresh at `lf work complete`.
 
-`lf work list` lists children under their parent, with an ended parent shown above its open children.
+`lf work ls` lists children under their parent, with an ended parent shown above its open children.
 
 ## Finish
 
@@ -469,7 +484,7 @@ the laptop if the clone fails or the checkout already has a different ID.
 If the checkouts have different IDs, run `lf config repo` in the checkout
 holding the Tasks and `lf config repo --bind <id>` in the empty checkout.
 When both already hold Tasks, reconcile the IDs before binding. Earlier Tasks
-in a rebound checkout keep their old ID and disappear from `lf work list`
+in a rebound checkout keep their old ID and disappear from `lf work ls`
 and the Desktop dashboard. Rebinding a checkout to another repository ID starts
 its hub exchange over from the beginning for the new repository.
 For a repository without an origin, read the ID with `lf config repo` on the
@@ -493,27 +508,35 @@ nothing unsent
 laptop$ lf repo tracker
 Hub mini.
 
-mini$ lf work list --work billing
+mini$ lf work ls --work billing
 3e1c9a · Meter usage events
-mini$ lf memory list --work billing
+mini$ lf memory ls --work billing
 mem_4d8b10e7  local  billing  Round line items before summing taxes.
 mini$ lf repo tracker
 Hub this Machine.
 ```
 
-`lf work list` shows a published PR's number and state, with its URL in JSON.
+`lf work ls` shows a published PR's number and state, with its URL in JSON.
 The hub carries that PR line for Tasks in the shared plan. The line stays
 visible when new work starts and changes when the Task next publishes.
 
-Use `lf work tree --json` to inspect the saved planning tree from `My Work`
-down. The tree prunes ended subtrees by default and includes an explicitly
-requested root even if it has ended. Use `--root` with a Work ID and `--depth`
-to limit the number of levels below it. The default and maximum depth are 64.
+Use `lf work ls --all` (or plain `lf work ls` outside Git) to inspect the saved
+planning tree from `My Work` down. The tree prunes ended subtrees by default
+and includes an explicitly requested `--work` root even if it has ended. Use
+`--work <selector>` and `--depth <n>` to limit scope and depth (default and
+maximum depth are 64). Add `--json` for `WorkList` JSON (the `work.tree` server
+RPC also supports `include_ended` for Desktop and Mobile clients).
+
+```text
+$ lf work ls --all --depth 2
+My Work · saved plan
+  studio
+    loopflow
+    website
+```
 
 ```bash
-lf work tree --root <work-id> --depth 1 --json          # one Work and its open direct children
-lf work tree --root <work-id> --include-ended --json    # include ended subtrees (with ended: { at, reason })
-lf work tree --subscribe --json                         # stream updates as the planning tree changes
+lf work ls --all --work <selector> --depth 1 --json    # one Work and its open direct children as WorkList JSON
 ```
 
 Each entry is a `Work` carrying optional typed modalities (`repository`,
@@ -542,7 +565,7 @@ disagrees with yours about which tracker to use, the hub line tells you what to
 run there. The hub is reached over SSH as you, and a teammate who can SSH to
 the same Machine can name it as their hub too.
 `lf machine hub` shows the current hub, any outage, and the unsent record count
-across repositories. `lf machine list` marks the hub.
+across repositories. `lf machine ls` marks the hub.
 `lf machine hub --clear` makes this Machine its own hub again and keeps its
 local plan. It reports tracker edits last seen queued on the previous hub.
 
@@ -650,7 +673,7 @@ tracker:
 
 | A coworker in Linear or Asana… | Loopflow… |
 |---|---|
-| Creates an issue | Adds it to `lf work list` |
+| Creates an issue | Adds it to `lf work ls` |
 | Edits the title or description | Updates the Task and notifies running agents |
 | Leaves a comment | Delivers it to the Task's agents as a steer |
 | Completes, cancels, or reopens it | Updates the Task to match |
@@ -761,9 +784,9 @@ lf --work platform config set agent codex
 lf memory add --work platform "Sync transport stays independent of SSH."
 lf work create --name sync --parent platform
 lf --work platform/sync config explain agent --json
-lf memory list --work platform/sync
+lf memory ls --work platform/sync
 lf work create "Unify Work tree" --parent platform/sync
-lf work list --work platform
+lf work ls --work platform
 ```
 
 Settings and memory inherit through every parent up through the repository, any
@@ -785,14 +808,14 @@ Outside a checkout, `lf work show` also reads the title and brief of an Org
 Area such as `studio`, or looks up repository Work by its exact ID or a
 unique tracker identifier or prefix.
 
-`lf work list --json` marks named backlog Work with `section: "area"`.
+`lf work ls --json` marks named backlog Work with `section: "area"`.
 Checked-out Work stays in Working. The list shows children under their parent,
 including open children of ended Work. Combine `--named`, `--pinned`, `--state`, and
 `--work` to narrow the list. Use `--closed` to page ended Work.
 
-Use `lf work list --named` for areas, and `lf work links platform/sync` to see
+Use `lf work ls --named` for areas, and `lf work links platform/sync` to see
 the nearest tracker link of each kind. A pin opens the Work on this Machine. Use
-`lf work pin platform/sync`, `lf work list --pinned`, and
+`lf work pin platform/sync`, `lf work ls --pinned`, and
 `lf work unpin platform/sync` to manage it.
 
 ### Tracker links
@@ -837,11 +860,11 @@ Record decisions, constraints, and dead ends on any Work with `lf memory`.
 ```bash
 lf memory add --work billing "Round line items to minor units before summing taxes."
 lf memory add --work LOO-14 "Stripe webhook retries use the same idempotency key for 24h."
-lf memory list --work LOO-14
+lf memory ls --work LOO-14
 ```
 
 ```text
-$ lf memory list --work LOO-14
+$ lf memory ls --work LOO-14
 mem_9a1c4f02  local  LOO-14  Stripe webhook retries use the same idempotency key for 24h.
 mem_4d8b10e7  inherited  billing  Round line items to minor units before summing taxes.
 mem_2f0e6b11  inherited  repository  Run payment fixtures against the local mock port.
@@ -856,8 +879,8 @@ lf memory edit mem_4d8b "Round each line item before summing taxes."
 lf memory promote mem_9a1c                  # move one level up, keeping ID and source
 lf memory promote mem_9a1c --repository     # jump straight to an ancestor scope
 lf memory retire mem_9a1c                   # stop including in default reads and launches
-lf memory list --work billing --local       # only entries owned directly by billing
-lf memory list --work billing --retired     # include retired entries
+lf memory ls --work billing --local       # only entries owned directly by billing
+lf memory ls --work billing --retired     # include retired entries
 ```
 
 `lf memory add` and `lf memory edit` also read from `--file <path>` or piped
@@ -872,12 +895,12 @@ then in Personal Work. They never look up a note in another repository.
 
 Select a note's scope with `--work <selector>` or `--repository`. Without a flag, `lf memory` uses the current checkout, Session owner, or repository.
 
-With no scope selected, `lf memory list` shows active notes across the
+With no scope selected, `lf memory ls` shows active notes across the
 repository. `--local` in that context shows only
 repository notes.
 
 Memory reads walk from the selected Work through each parent to the repository.
-For selected Work, `lf memory list` shows local and inherited active entries, one line each,
+For selected Work, `lf memory ls` shows local and inherited active entries, one line each,
 labelled with its owning Work (`--local` shows only the selected node). A
 multi-line note ends in `…`; `lf memory show <id>` prints the whole note. At startup and
 after compaction, agents receive the same active notes ordered root to leaf
@@ -887,7 +910,7 @@ manifest, which holds the full text and source for each entry
 ([Context budgets and assembly](config.md#context-budgets-and-assembly)).
 
 With a scope flag, search reads the same local and inherited entries as
-`lf memory list`. Use `--retired` to include retired matches.
+`lf memory ls`. Use `--retired` to include retired matches.
 
 Completing a Task leaves its memory on that Task until you promote what lasts.
 `lf memory promote <id>` moves an entry one step up the chain (or directly to an
@@ -896,7 +919,7 @@ ancestor with `--work` or `--repository`), keeping its
 non-ancestor returns an error.
 
 Open **Memory** from a Repository, Wave, or Task in Loopflow Desktop to curate
-the same notes. Use `lf memory list --subscribe --json` to watch that list from
+the same notes. Use `lf memory ls --subscribe --json` to watch that list from
 a terminal or another client. The JSON reading identifies `selected` and each
 entry's `owner` as a Work ID string (a UUID or an existing `"repo_…"` or
 `"task_…"` ID),

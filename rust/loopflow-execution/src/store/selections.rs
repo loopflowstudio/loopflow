@@ -189,15 +189,7 @@ fn prepare_plan(store: &SqliteStore, mut plan: ViewPlan) -> StoreResult<ViewPlan
                 Ok(mut argv) => {
                     // Keep the existing resume command and data-selection fences.
                     let at = argv.len() - 3;
-                    argv.splice(
-                        at..at,
-                        [
-                            "--machine".into(),
-                            location.machine_id.clone(),
-                            "--repo-id".into(),
-                            plan.repository.clone(),
-                        ],
-                    );
+                    argv.splice(at..at, ["on".into(), location.machine_id.clone()]);
                     content.argv = Some(argv);
                 }
                 Err(error) => content.unavailable.push(error.to_string()),

@@ -74,7 +74,7 @@ pub(crate) fn destination_argv(
         None => words(command),
     };
     if let Some(wave) = wave {
-        argv.splice(0..0, ["--wave".to_owned(), wave.to_owned()]);
+        argv.splice(0..0, ["--work".to_owned(), wave.to_owned()]);
     }
     argv.push(flag.to_owned());
     argv
@@ -224,7 +224,7 @@ pub enum Read {
     #[serde(rename = "task.detail")]
     #[schemars(extend("x-result" = generator.subschema_for::<super::screens::TaskDetail>()))]
     TaskDetail { directory: PathBuf, issue: String },
-    /// `lf session card <id>`: a passive reading of one recorded Session.
+    /// `lf session show <id>`: a passive reading of one recorded Session.
     #[serde(rename = "session.card")]
     #[schemars(extend("x-result" = generator.subschema_for::<super::screens::SessionCard>()))]
     SessionCard { id: String },
@@ -237,7 +237,7 @@ pub enum Read {
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::WorkDetail>()))]
     WorkGet { directory: PathBuf, work: String },
 
-    /// `lf work tree --json`: a scoped, subscribable planning tree.
+    /// Scoped saved planning tree, including ended Work on request.
     #[serde(rename = "work.tree")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::WorkList>()))]
     WorkTree {
@@ -370,7 +370,7 @@ pub enum Read {
     #[serde(rename = "config.catalog")]
     #[schemars(extend("x-result" = generator.subschema_for::<Vec<loopflow_execution::config::catalog::Definition>>()))]
     ConfigCatalog,
-    /// `lf --cwd <directory> [--wave <wave>] config settings [--skill|--graph
+    /// `lf --cwd <directory> [--work <work>] config settings [--skill|--graph
     /// [--step]] --json`: effective settings and their sources.
     #[serde(rename = "config.settings")]
     #[schemars(extend("x-result" = generator.subschema_for::<Vec<loopflow_execution::engine::config::Inspection>>()))]
@@ -511,7 +511,7 @@ pub enum Read {
     #[serde(rename = "work.link")]
     #[schemars(extend("x-result" = generator.subschema_for::<Vec<crate::lf::commands::open::WorkLink>>()))]
     WorkLink { directory: PathBuf, url: String },
-    /// `lf --repo-id <id> repo path`: a repository plan's
+    /// `lf repo path <id>`: a repository plan's
     /// checkout on this Machine.
     #[serde(rename = "repo.path")]
     #[schemars(extend("x-result" = generator.subschema_for::<String>()))]
@@ -573,6 +573,7 @@ impl Read {
             | Self::SessionContinuity { .. }
             | Self::SessionTurnDiffs { .. }
             | Self::WorkProof { .. }
+            | Self::SkillList { .. }
             | Self::SessionLiveTail { .. } => return None,
             Self::SessionHistoryGet { id } => words(&["session", "history", "show", id]),
             Self::SessionTranscript {
@@ -620,29 +621,15 @@ impl Read {
                 argv.extend(optional("--expression", expression.as_ref()));
                 argv
             }
-            Self::SessionList {
-                directory,
-                headless,
-                after,
-                limit,
-                task,
-            } => {
-                let mut argv = at(directory, &["session", "list"]);
-                argv.extend(words(session_flags(*headless)));
-                argv.push("--json".into());
-                if let Some(limit) = limit {
-                    argv.extend(words(&["--page", "--limit", &limit.to_string()]));
-                    argv.extend(optional("--after", after.as_ref()));
-                } else {
-                    argv.extend(words(&["--limit", "0"]));
-                }
-                argv.extend(optional("--task", task.as_ref()));
+            Self::SessionList { directory, .. } => {
+                let mut argv = at(directory, &["session", "list", "--json"]);
+                argv.extend(self.session_list_flags());
                 argv
             }
             Self::TaskDetail { directory, issue } => {
                 at(directory, &["task", "detail", issue, "--json"])
             }
-            Self::SessionCard { id } => words(&["session", "card", id, "--json"]),
+            Self::SessionCard { id } => words(&["session", "show", id, "--json"]),
             Self::PlanBoard {
                 directory,
                 wave,
@@ -660,19 +647,7 @@ impl Read {
             }
             Self::TaskGet { directory, issue } => at(directory, &["task", "pane", issue, "--json"]),
             Self::WorkGet { directory, work } => at(directory, &["work", "show", work, "--json"]),
-            Self::WorkTree {
-                root,
-                depth,
-                include_ended,
-            } => {
-                let mut argv = words(&["work", "tree", "--json"]);
-                argv.extend(optional("--root", root.as_ref()));
-                argv.extend(optional("--depth", *depth));
-                if *include_ended {
-                    argv.push("--include-ended".into());
-                }
-                argv
-            }
+            Self::WorkTree { .. } => return None,
             Self::SyncStatus => words(&["work", "sync-status", "--json"]),
             Self::TaskStatus { directory, issue } => {
                 at(directory, &["task", "status", issue, "--json"])
@@ -775,11 +750,11 @@ impl Read {
                 wave,
                 target,
             } => {
-                let mut argv = directory.as_ref().map_or_else(
+                let mut argv = optional("--work", wave.as_ref());
+                argv.extend(directory.as_ref().map_or_else(
                     || words(&["config", "scope", "--global", "--json"]),
                     |dir| at(dir, &["config", "scope", "--json"]),
-                );
-                argv.extend(optional("--wave", wave.as_ref()));
+                ));
                 use loopflow_execution::engine::config::ScopeTarget;
                 match target {
                     ScopeTarget::General => {}
@@ -803,8 +778,8 @@ impl Read {
                 flow: graph,
                 step,
             } => {
-                let mut argv = at(directory, &["config", "settings", "--json"]);
-                argv.extend(optional("--wave", wave.as_ref()));
+                let mut argv = optional("--work", wave.as_ref());
+                argv.extend(at(directory, &["config", "settings", "--json"]));
                 argv.extend(optional("--skill", skill.as_ref()));
                 argv.extend(optional("--graph", graph.as_ref()));
                 argv.extend(optional("--step", step.as_ref()));
@@ -894,7 +869,7 @@ impl Read {
                 argv
             }
             Self::WorkLink { directory, url } => at(directory, &["open", url, "--link", "--json"]),
-            Self::RepoPath { id } => words(&["--repo-id", &id.to_string(), "repo", "path"]),
+            Self::RepoPath { id } => words(&["repo", "path", &id.to_string()]),
             Self::SessionRetention => words(&["session", "retention", "--json"]),
             Self::MachineDoctor => words(&["machine", "doctor", "--json"]),
             Self::RepoCi { since, wave, repo } => {
@@ -905,12 +880,6 @@ impl Read {
                 if let Some(repo) = repo {
                     argv.extend(words(&["--repo", repo]));
                 }
-                argv.push("--json".into());
-                argv
-            }
-            Self::SkillList { directory, path } => {
-                let mut argv = at(directory, &["list"]);
-                argv.extend(path.iter().cloned());
                 argv.push("--json".into());
                 argv
             }
@@ -1366,8 +1335,8 @@ impl Read {
                 target,
             } => value(&loopflow_execution::engine::config::scope(
                 directory.as_deref(),
-                wave.as_deref(),
                 None,
+                wave.as_deref(),
                 target,
             )?),
             Self::ConfigCatalog => value(&loopflow_execution::engine::config::catalog()),
@@ -1772,16 +1741,31 @@ impl Read {
         }
     }
 
-    /// The Sessions a `session list` read lists, its argv's flags parsed
-    /// as the command parses them, defaults included.
+    // The RPC and CLI select the same Sessions. Output format is not a filter.
+    fn session_list_flags(&self) -> Vec<String> {
+        let Self::SessionList {
+            headless,
+            after,
+            limit,
+            task,
+            ..
+        } = self
+        else {
+            unreachable!("session list read")
+        };
+        let mut flags = words(session_flags(*headless));
+        if let Some(limit) = limit {
+            flags.extend(words(&["--page", "--limit", &limit.to_string()]));
+            flags.extend(optional("--after", after.as_ref()));
+        } else {
+            flags.extend(words(&["--limit", "0"]));
+        }
+        flags.extend(optional("--task", task.as_ref()));
+        flags
+    }
+
     fn session_filter(&self, directory: &Path) -> anyhow::Result<SessionFilter> {
-        // Past `--cwd <directory> session list`.
-        let flags = std::iter::once("sessions".to_owned()).chain(
-            self.argv()
-                .expect("session list has a CLI spelling")
-                .into_iter()
-                .skip(4),
-        );
+        let flags = std::iter::once("sessions".to_owned()).chain(self.session_list_flags());
         let command = SessionListArgs::augment_args(clap::Command::new("sessions"));
         let args = SessionListArgs::from_arg_matches(&command.try_get_matches_from(flags)?)?;
         super::session::list_filter(&args, directory)
@@ -1940,8 +1924,8 @@ mod tests {
                 "/r",
                 "session",
                 "list",
-                "--headless",
                 "--json",
+                "--headless",
                 "--limit",
                 "0"
             ]
@@ -2153,7 +2137,7 @@ mod tests {
                 argv[1..],
                 [
                     "open",
-                    "--task",
+                    "--work",
                     route.task_id.as_str(),
                     "--session",
                     "abc123",
@@ -2163,7 +2147,7 @@ mod tests {
             assert_eq!(
                 receipt["result"]["action"]["help"],
                 format!(
-                    "Continue with: lf open --task {} --session abc123",
+                    "Continue with: lf open --work {} --session abc123",
                     route.task_id
                 )
             );
@@ -2193,7 +2177,7 @@ mod tests {
                 "current_session": {
                     "id": "session_1",
                     "task_ids": [route.task_id.as_str()],
-                    "outlook": { "command": "lf resume --task LOO-7" },
+                    "outlook": { "command": "lf resume --work LOO-7" },
                 },
             });
             Read::TaskDetail {
@@ -2206,7 +2190,7 @@ mod tests {
             assert_eq!(detail["task"]["id"], local.as_str());
             assert_eq!(
                 detail["current_session"]["outlook"]["command"],
-                format!("lf open --task {}", route.task_id)
+                format!("lf open --work {}", route.task_id)
             );
             assert_eq!(detail["current_session"]["task_ids"][0], local.as_str());
         }

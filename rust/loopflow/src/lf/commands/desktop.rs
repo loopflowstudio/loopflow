@@ -516,7 +516,7 @@ pub(crate) fn result_schema(path: &[String]) -> Option<schemars::Schema> {
 
 pub fn require_supported() -> Result<()> {
     if !cfg!(target_os = "macos") {
-        return Err(DesktopError::Unreachable("Loopflow Desktop launching and control require macOS; use `lf work show <task>` or `lf --task <task>` in this terminal instead".into()).into());
+        return Err(DesktopError::Unreachable("Loopflow Desktop launching and control require macOS; use `lf work show <task>` or `lf --work <task>` in this terminal instead".into()).into());
     }
 
     Ok(())
@@ -635,7 +635,7 @@ fn repository_in(
         return Ok(repository.clone());
     }
     let repo = loopflow_execution::repository::containing(directory)?
-        .context("select a repository with --repo or --repository")?;
+        .context("select a repository with --cwd or --repository")?;
     store
         .repository_id(&repo.to_string())?
         .ok_or(StoreError::NotFound)
@@ -875,12 +875,7 @@ pub fn plan_view(
     )?)
 }
 
-fn view_plan(
-    cli: &crate::lf::Cli,
-    expression: Option<&str>,
-    passive: bool,
-    json: bool,
-) -> Result<()> {
+fn view_plan(cli: &crate::lf::Cli, expression: Option<&str>, passive: bool) -> Result<()> {
     if !passive && expression.is_none() {
         require_supported()?;
         // Default Work displays its arrangement, like `lf open --workspace`.
@@ -891,7 +886,6 @@ fn view_plan(
             session: None,
             link: false,
             format: None,
-            json,
             server: None,
         });
         return super::open::run_workspace(cli, &args);
@@ -948,7 +942,7 @@ fn view_plan(
         url.query_pairs_mut()
             .append_pair("repo", repo)
             .append_pair("view", expression);
-        return open_url(url, json);
+        return open_url(url, cli.json);
     }
     Ok(())
 }
@@ -1389,6 +1383,7 @@ pub fn shell(args: &crate::lf::desktop_inputs::ShellArgs) -> Result<()> {
 
 fn dispatch(cli: &crate::lf::Cli, command: &crate::lf::DesktopCommand) -> Result<()> {
     use crate::lf::{DesktopCommand, DesktopViewCommand};
+    let json = cli.json;
     match command {
         DesktopCommand::Shell { .. } => {
             unreachable!("shell runtime dispatch precedes Desktop control")
@@ -1423,14 +1418,13 @@ fn dispatch(cli: &crate::lf::Cli, command: &crate::lf::DesktopCommand) -> Result
             return Ok(());
         }
         DesktopCommand::View {
-            cmd: Some(DesktopViewCommand::Show { expression, json }),
+            cmd: Some(DesktopViewCommand::Show { expression }),
             ..
-        } => return view_plan(cli, expression.as_deref(), true, *json || cli.json),
+        } => return view_plan(cli, expression.as_deref(), true),
         DesktopCommand::View {
             expression,
-            json,
             cmd: None,
-        } => return view_plan(cli, expression.as_deref(), false, *json || cli.json),
+        } => return view_plan(cli, expression.as_deref(), false),
         DesktopCommand::Dashboard { .. } | DesktopCommand::Portfolio { .. } => {
             unreachable!("shared mutation dispatch precedes this command")
         }
@@ -1439,7 +1433,6 @@ fn dispatch(cli: &crate::lf::Cli, command: &crate::lf::DesktopCommand) -> Result
     // Arguments are checked before Desktop is contacted.
     let verb = Verb::parse(command)?;
     require_supported()?;
-    let json = cli.json || verb.target.json;
     let (bundle, caller) = super::open::desktop_context();
     let mut desktop = DesktopConnection::open(super::open::named_bundle(bundle.as_deref()))?;
     match verb.kind {
@@ -1705,26 +1698,21 @@ impl Verb {
                 .map(|(key, value)| (key.to_owned(), value))
                 .collect(),
         };
-        let bare = |json: bool| DesktopTargetArgs {
-            json,
-            ..Default::default()
-        };
         let window = |args: &DesktopWindowArgs| DesktopTargetArgs {
             pane: None,
             window: args.window.clone(),
-            json: args.json,
         };
         let (kind, target) = match command {
-            DesktopCommand::State { json } => (VerbKind::State, bare(*json)),
-            DesktopCommand::Ls { window, json } => (
+            DesktopCommand::State {} => (VerbKind::State, DesktopTargetArgs::default()),
+            DesktopCommand::Ls { window } => (
                 VerbKind::Ls,
                 DesktopTargetArgs {
                     window: window.clone(),
-                    ..bare(*json)
+                    ..DesktopTargetArgs::default()
                 },
             ),
-            DesktopCommand::Actions { json } => (VerbKind::Actions, bare(*json)),
-            DesktopCommand::Events { json } => (VerbKind::Events, bare(*json)),
+            DesktopCommand::Actions {} => (VerbKind::Actions, DesktopTargetArgs::default()),
+            DesktopCommand::Events {} => (VerbKind::Events, DesktopTargetArgs::default()),
             DesktopCommand::Wait { timeout, target } => {
                 (VerbKind::Wait { timeout: *timeout }, target.clone())
             }
@@ -1899,7 +1887,7 @@ pub enum DesktopTargetRule {
     Window,
     /// `-p` named it.
     Pane,
-    /// Root `--task`/`--wave` chose the view; the pane was the only eligible one.
+    /// Root `--work` chose the view; the pane was the only eligible one.
     Work,
     /// The terminal the command ran in (`LF_TERMINAL_ID`).
     Caller,
@@ -2560,7 +2548,7 @@ impl ResolvedPane<'_> {
 struct Scope<'a> {
     inspection: &'a DesktopInspection,
     resolution: &'a loopflow_execution::ops::context::ContextExplanation,
-    /// Root `--task`/`--wave` were given; they outrank the caller's own pane.
+    /// Root `--work` was given and outranks the caller's own pane.
     explicit_work: bool,
     /// The caller's Desktop pane marker.
     caller: Option<String>,
@@ -2698,13 +2686,13 @@ impl<'a> Scope<'a> {
         if let Some(id) = &self.caller {
             return match self.caller() {
                 Some((caller, pane)) if caller.window == window.window => Ok((pane.workspace, DesktopTargetRule::Caller)),
-                Some(_) => bail!("This terminal belongs to another Desktop window; pass --task or -p TILE/PANE. Nothing changed."),
-                None => bail!("This terminal ({id}) is no longer in Desktop; pass --task or -p TILE/PANE. Nothing changed."),
+                Some(_) => bail!("This terminal belongs to another Desktop window; pass --work or -p TILE/PANE. Nothing changed."),
+                None => bail!("This terminal ({id}) is no longer in Desktop; pass --work or -p TILE/PANE. Nothing changed."),
             };
         }
         match selected() {
             Some(selection) => Ok((by_selection(selection)?, DesktopTargetRule::Binding)),
-            None => bail!("No Task selected: pass --task or -p TILE/PANE, or run from a Task's checkout or Desktop terminal. Nothing changed."),
+            None => bail!("No Task selected: pass --work or -p TILE/PANE, or run from a Task's checkout or Desktop terminal. Nothing changed."),
         }
     }
 
@@ -3018,7 +3006,9 @@ fn bound<'a>(
     use loopflow_execution::ops::context::ContextFact;
     match fact {
         ContextFact::Bound { value, .. } => Ok(value),
-        ContextFact::Unbound => bail!("{name} is unbound; select Work with --repo/--task."),
+        ContextFact::Unbound => bail!(
+            "{name} is unbound; use --work to select Work or --cwd to choose a local checkout."
+        ),
         ContextFact::Unavailable { reason } => bail!("{name} unavailable: {reason}."),
     }
 }

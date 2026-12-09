@@ -2309,7 +2309,7 @@ struct TaskFilesTests {
         await store.diffReview.loadReview()
         store.diffReview.orderingChoice = .path
         await store.diffReview.writeTour()
-        #expect(launches.withLock { $0 } == [["--batch", "skill", "tour", "/fixture"]])
+        #expect(launches.withLock { $0 } == [["--batch", "skill", "run", "tour", "/fixture"]])
         #expect(store.diffReview.tourStatus == "Writing the tour… · its output: /logs/tour.log")
 
         tour.withLock { $0 = "at: \(String(repeating: "b", count: 40))\nfirst:\n  - path: z.swift\n    why: Now here\n" }

@@ -125,7 +125,7 @@ fn subscribe_window(
     )
 }
 
-pub fn run(options: &super::history::HistoryFeed, work: Option<&str>) -> Result<()> {
+pub fn run(options: &super::history::HistoryFeed, work: Option<&str>, json: bool) -> Result<()> {
     let work = options.work.as_deref().or(work);
     let window = HistoryWindow {
         since: options.since.clone(),
@@ -144,7 +144,7 @@ pub fn run(options: &super::history::HistoryFeed, work: Option<&str>) -> Result<
         .map(drop);
     }
     let snapshot = read_snapshot(&window, work, true)?;
-    if options.json {
+    if json {
         println!(
             "{}",
             serde_json::to_string(&loopflow_execution::read_stream::selected_answer(

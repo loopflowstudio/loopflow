@@ -24,13 +24,62 @@ pub fn detail(
     checkout: Option<&Path>,
     address: &str,
 ) -> anyhow::Result<Option<WorkDetail>> {
+    let Some(store) = work_reader()? else {
+        return Ok(None);
+    };
+    let _snapshot = store.read_snapshot()?;
+    let repo = repo.map(Path::to_string_lossy);
+    let Some(mut detail) = store.work_detail(repo.as_deref(), checkout, address)? else {
+        return Ok(None);
+    };
+    if detail.lineage.iter().any(|work| work.is_repository())
+        && (match detail
+            .work
+            .owner
+            .as_ref()
+            .and_then(|owner| owner.machine_id.as_ref())
+        {
+            Some(owner) => *owner == store.saved_local_machine()?.id,
+            None => true,
+        })
+    {
+        detail.execution = super::machine_state::observed_execution(&store, &detail.work.id)?;
+    }
+    Ok(Some(detail))
+}
+
+fn work_reader() -> anyhow::Result<Option<SqliteStore>> {
     let path = crate::store::database_path_from_env()?;
-    Ok(loopflow_storage::sqlite::work_detail::work_detail(
+    Ok(SqliteStore::open_work_reader(
         &path,
-        &repo.map(Path::to_string_lossy).unwrap_or_default(),
-        checkout,
-        address,
+        crate::store::token_key::encryption_key,
     )?)
+}
+
+pub fn select(
+    repo: Option<&Path>,
+    checkout: Option<&Path>,
+    address: &str,
+) -> anyhow::Result<Option<WorkId>> {
+    let Some(store) = work_reader()? else {
+        return Ok(None);
+    };
+    let repo = repo.map(Path::to_string_lossy);
+    Ok(store.select_work_anywhere(repo.as_deref(), checkout, address)?)
+}
+
+pub fn remote_owner(id: &loopflow_model::durable::MachineId) -> anyhow::Result<Option<String>> {
+    let Some(store) = work_reader()? else {
+        return Ok(None);
+    };
+    if store.saved_local_machine()?.id == *id {
+        return Ok(None);
+    }
+    Ok(Some(
+        crate::store::machines::machine_by_id(&store, id)?
+            .and_then(|machine| machine.label)
+            .unwrap_or_else(|| id.to_string()),
+    ))
 }
 
 pub fn spend(

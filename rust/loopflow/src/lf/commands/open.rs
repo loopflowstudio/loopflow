@@ -249,7 +249,7 @@ impl Resolved {
             let mut argv = vec![
                 "lf".into(),
                 "open".into(),
-                "--task".into(),
+                "--work".into(),
                 task.id.to_string(),
             ];
             if let Some(session) = &self.url.session {
@@ -348,12 +348,12 @@ impl Resolved {
     }
 }
 
-/// Root selectors as opening context, validated against an explicit --repo.
+/// Root selectors as opening context, validated against an explicitly selected repository.
 pub(crate) fn selected_context(
     cli: &crate::lf::Cli,
     session: Option<&str>,
 ) -> Result<ContextExplanation> {
-    let directory = std::env::current_dir()?;
+    let directory = super::work_route::selected_directory(cli)?;
     let named = if matches!(&cli.command, Some(crate::lf::Commands::Open(args)) if !args.opens_workspace())
         && cli.task.is_none()
         && cli.wave.is_none()
@@ -373,7 +373,7 @@ pub(crate) fn selected_context(
     if cli.selects_repository() {
         if let ContextFact::Bound { value, .. } = &resolution.repository_path {
             anyhow::ensure!(
-                loopflow_execution::repository::current()?.as_ref()
+                loopflow_execution::repository::containing(&directory)?.as_ref()
                     == Some(&loopflow_execution::repository::discover(Path::new(value))?),
                 "Work does not belong to the selected repository. Nothing was opened."
             );
@@ -419,7 +419,7 @@ fn work_context(
         && loopflow_execution::store::read_existing_registry()?.is_none()
     {
         let repo = loopflow_execution::repository::containing(directory)?
-            .context("select a Git repository with --repo before opening it")?;
+            .context("select a Git repository with --cwd before opening it")?;
         let mut resolution = ContextExplanation::empty();
         resolution.repository_path = ContextFact::bound(repo, "local_locator");
         return Ok(resolution);
@@ -486,7 +486,7 @@ fn describe(
         bail!("Task resolution unavailable: {reason}. Nothing was opened.");
     }
     let ContextFact::Bound { value: repo, .. } = &context.repository_path else {
-        bail!("Repository location is unavailable; select a local repository with --repo. Nothing was opened.");
+        bail!("Repository location is unavailable; select a local checkout with --cwd. Nothing was opened.");
     };
     let repository_path = PathBuf::from(repo);
     let task = match &context.task {
@@ -756,7 +756,8 @@ fn available(cli: &crate::lf::Cli) -> Result<(Vec<Resolved>, Vec<String>)> {
         &loopflow_execution::session::SessionFilter {
             work,
             repo: if scoped {
-                loopflow_execution::repository::current()?.map(|repo| repo.to_string())
+                let directory = super::work_route::selected_directory(cli)?;
+                loopflow_execution::repository::containing(&directory)?.map(|repo| repo.to_string())
             } else {
                 None
             },
@@ -1180,8 +1181,6 @@ pub struct OpenSelection {
     pub link: bool,
     #[arg(long, value_enum, requires = "link")]
     pub format: Option<LinkFormat>,
-    #[arg(long)]
-    pub json: bool,
     /// Rex Unix socket endpoint
     #[arg(long)]
     pub server: Option<String>,
@@ -1378,19 +1377,18 @@ pub fn url_links(directory: &Path, url: &str) -> Result<Vec<WorkLink>> {
     Ok(vec![target.link(presentation)])
 }
 
-pub fn explain(cli: &crate::lf::Cli, args: &OpenArgs, json: bool) -> Result<()> {
+pub fn explain(cli: &crate::lf::Cli, args: &OpenArgs) -> Result<()> {
     if args.opens_workspace() {
-        let mut selection = args.selection.clone();
-        selection.json = json;
+        let selection = &args.selection;
         return print_links(
             cli,
             workspace_targets(cli, args)?,
-            &selection,
+            selection,
             route(selection.host),
         );
     }
     let link = target(cli, &args.selection)?.link(conversation::presentation(args)?);
-    if json {
+    if cli.json {
         println!(
             "{}",
             serde_json::to_string_pretty(&serde_json::json!({"links": [link], "unknown": []}))?
@@ -1421,7 +1419,7 @@ pub fn run(cli: &crate::lf::Cli, args: &OpenArgs) -> Result<()> {
             receipts: vec![receipt],
             unknown: Vec::new(),
         },
-        args.selection.json || cli.json,
+        cli.json,
     )
 }
 
@@ -1469,7 +1467,7 @@ pub(crate) fn run_workspace(cli: &crate::lf::Cli, args: &OpenArgs) -> Result<()>
                 receipts: vec![receipt],
                 unknown: Vec::new(),
             },
-            args.selection.json || cli.json,
+            cli.json,
         );
     }
     anyhow::ensure!(
@@ -1487,7 +1485,7 @@ pub(crate) fn run_workspace(cli: &crate::lf::Cli, args: &OpenArgs) -> Result<()>
 /// Every available conversation, each opened as one conversation.
 fn open_available(cli: &crate::lf::Cli, args: &OpenArgs) -> Result<()> {
     let (targets, unknown) = available(cli)?;
-    let json = args.selection.json || cli.json;
+    let json = cli.json;
     if targets.is_empty() && !json {
         println!("No available conversations.");
     }
@@ -1558,7 +1556,7 @@ fn print_links(
         .iter()
         .map(|target| target.link(presentation.clone()))
         .collect();
-    if args.json || cli.json {
+    if cli.json {
         println!("{}", serde_json::to_string_pretty(&links)?);
     } else {
         if links.is_empty() {

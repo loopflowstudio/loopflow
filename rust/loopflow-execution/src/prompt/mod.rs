@@ -1956,7 +1956,7 @@ mod tests {
                 procedures.contains("lf run") || procedures.contains("lf task-operate");
             assert_eq!(advances_tasks, orchestrates, "{name}");
             assert_eq!(
-                prompt.contains("--repo <repo> config set machine.tasks"),
+                prompt.contains("--cwd <repo> config set machine.tasks"),
                 scope == Some("repo"),
                 "{name}: lf set machine"
             );

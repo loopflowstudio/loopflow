@@ -37,11 +37,9 @@ async fn observe_peer(
     request: &str,
 ) -> TaskLocationObservation {
     let result = async {
-        let bytes = crate::machine::ssh::request(
+        let bytes = crate::machine::ssh::request_with_env(
             machine,
             &[
-                "--repo-id".into(),
-                repository.to_string(),
                 "task".into(),
                 "location".into(),
                 task.to_string(),
@@ -50,6 +48,8 @@ async fn observe_peer(
                 "--json".into(),
             ],
             None,
+            &[(crate::machine::ssh::REPO_ID_ENV, repository.as_str())],
+            false,
         )
         .await?;
         let [reading]: [TaskLocationObservation; 1] = serde_json::from_slice(&bytes)

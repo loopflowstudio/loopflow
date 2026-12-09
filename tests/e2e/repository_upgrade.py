@@ -105,13 +105,13 @@ def main() -> None:
         assert after["execution"]["worktree"] == str(checkout)
         invoke(entry, "session", "list", "--json", cwd=cwd)
         link = json.loads(
-            invoke(entry, "--task", task["id"], "open", "--link", "--json", cwd=cwd)
+            invoke(entry, "--work", task["id"], "open", "--link", "--json", cwd=cwd)
         )[0]["url"]
         assert urlparse(link).path.startswith("/task/")
         # The upgraded store resolves the Work address back to the same Work.
         again = json.loads(invoke(entry, "open", link, "--link", "--json", cwd=cwd))
         assert again[0]["url"] == link
-    resumed = json.loads(invoke(entry, "resume", "--prepare", "--task", task["id"], "--json"))
+    resumed = json.loads(invoke(entry, "--work", task["id"], "resume", "--prepare", "--json"))
     for field in ["id", "workspace", "provider", "title", "cwd"]:
         assert resumed[field] == session[field], field
     assert resumed["work"] == session["work"]["id"] == task["id"]

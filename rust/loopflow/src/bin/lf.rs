@@ -1584,7 +1584,21 @@ fn run() -> anyhow::Result<()> {
     };
     if let Ok(normalized) = loopflow::lf::navigation::normalize_args(raw_args.clone()) {
         if let Ok(mut cli) = Cli::try_parse_from(reorder_args(normalized)).and_then(Cli::checked) {
-            select_repository(&mut cli);
+            if let Some(Commands::Task {
+        cmd: TaskCommand::PauseRun { run_id, stop },
+    }) = &cli.command
+    {
+        let stop = *stop;
+        let issue = loopflow::lf::commands::run_target::work_of_run(run_id, stop)?;
+        cli.command = Some(Commands::Task {
+            cmd: if stop {
+                TaskCommand::Interrupt { issue }
+            } else {
+                TaskCommand::Pause { issue }
+            },
+        });
+    }
+    select_repository(&mut cli);
             match &cli.command {
                 Some(Commands::Config { cmd: None, matrix }) => {
                     let _settings = loopflow_execution::config::settings::select_invocation(

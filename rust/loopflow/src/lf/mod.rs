@@ -268,16 +268,14 @@ impl Cli {
                         issue: place.work,
                         name: place.branch_name,
                         stack_on: place.stack_on,
-                        directive: place.directive,
-                        design: place.design,
+                        directive: None,
+                        design: None,
                         recover_from: place.recover_from,
                     },
                 });
             } else if place.name.is_none()
                 || place.stack_on.is_some()
-                || place.design.is_some()
                 || place.recover_from.is_some()
-                || place.directive.is_some()
                 || place.branch_name.is_some()
             {
                 return Err(clap::Error::raw(
@@ -1532,6 +1530,7 @@ impl TaskCommand {
             | Self::Move { .. }
             | Self::Auto { .. }
             | Self::Pause { .. }
+            | Self::PauseRun { .. }
             | Self::Admit { .. }
             | Self::Reply(_)
             | Self::Interrupt { .. } => true,
@@ -2468,16 +2467,7 @@ impl RunArgs {
             None => TaskCommand::Run(self.start),
             Some(RunCommand::Start(args)) => TaskCommand::Run(*args),
             Some(RunCommand::Answer(args)) => TaskCommand::Reply(args),
-            Some(RunCommand::Pause { run_id, stop }) => {
-                let issue = commands::run_target::work_of_run(&run_id).map_err(|error| {
-                    clap::Error::raw(clap::error::ErrorKind::InvalidValue, format!("{error:#}"))
-                })?;
-                if stop {
-                    TaskCommand::Interrupt { issue }
-                } else {
-                    TaskCommand::Pause { issue }
-                }
-            }
+            Some(RunCommand::Pause { run_id, stop }) => TaskCommand::PauseRun { run_id, stop },
             Some(RunCommand::Ls {
                 work,
                 current,
@@ -2987,6 +2977,13 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         #[arg(value_name = "WORK")]
         issue: String,
     },
+    /// `lf run pause RUN_ID`, resolved to its Work's pause or interrupt at dispatch
+    #[command(hide = true)]
+    PauseRun {
+        run_id: String,
+        #[arg(long)]
+        stop: bool,
+    },
     /// Stop the Task's running Graph or Task run and its scheduled automation
     #[command(hide = true)]
     Interrupt {
@@ -3018,6 +3015,7 @@ impl TaskCommand {
             | Self::ClosedTasks { .. }
             | Self::Create(_)
             | Self::Reply(_)
+            | Self::PauseRun { .. }
             | Self::SyncStatus { .. } => None,
             Self::Status { issue, .. }
             | Self::Run(TaskRunArgs { issue, .. })
@@ -3057,6 +3055,7 @@ impl TaskCommand {
             | Self::ClosedTasks { .. }
             | Self::Create(_)
             | Self::Reply(_)
+            | Self::PauseRun { .. }
             | Self::SyncStatus { .. } => None,
             Self::Status { issue, .. }
             | Self::Run(TaskRunArgs { issue, .. })
@@ -3703,14 +3702,8 @@ pub struct WorkspacePlaceArgs {
     /// Stack Work on another Work's branch
     #[arg(long, value_name = "PARENT")]
     pub stack_on: Option<String>,
-    /// Carry a directive to the Work's checkout
-    #[arg(long)]
-    pub directive: Option<String>,
-    /// Hand off the design from the caller's checkout
-    #[arg(long, value_name = "PATH")]
-    pub design: Option<PathBuf>,
     /// Restore a missing Work branch from a deliberately recovered commit
-    #[arg(long, value_name = "COMMIT", conflicts_with_all = ["stack_on", "branch_name", "directive", "design"])]
+    #[arg(long, value_name = "COMMIT", conflicts_with_all = ["stack_on", "branch_name"])]
     pub recover_from: Option<String>,
 }
 

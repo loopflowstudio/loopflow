@@ -44,14 +44,26 @@ fn works() -> Result<Vec<WorkExecution>> {
         .collect())
 }
 
-/// The Work whose primary Run is `run_id`, wherever it runs. A standalone Run
-/// has no Work to hold, so it is refused by name.
-pub fn work_of_run(run_id: &str) -> Result<String> {
+/// The Work `lf run pause RUN_ID` holds or stops. Only a Work's current Run
+/// is paused by its id: an older Run is refused naming the live one, and a
+/// standalone Run has no Work to hold.
+pub fn work_of_run(run_id: &str, stop: bool) -> Result<String> {
     let id = RunId::parse(run_id).with_context(|| format!("{run_id:?} is not a Run id"))?;
     if let Ok(run) = loopflow_execution::ops::run::status_for_selector(id.as_str()) {
-        return match run.work_id {
-            Some(work) => Ok(work.to_string()),
-            None => bail!("Run {id} is standalone: it has no Work to pause or stop"),
+        let Some(work) = run.work_id else {
+            if stop {
+                bail!(
+                    "Run {id} is standalone: stop it with Ctrl-C in the terminal that runs it"
+                );
+            }
+            bail!("Run {id} is standalone: it has no Work to pause; `--stop` ends it");
+        };
+        return match current_run(&work.to_string())? {
+            Some(current) if current != id => bail!(
+                "Run {id} is not {work}'s current Run; {current} is. Name that Run to {}",
+                if stop { "stop it" } else { "pause the Work" }
+            ),
+            _ => Ok(work.to_string()),
         };
     }
     works()?
@@ -59,6 +71,15 @@ pub fn work_of_run(run_id: &str) -> Result<String> {
         .find(|work| work.primary_run.as_ref().is_some_and(|run| run.id == id))
         .map(|work| work.work_id.to_string())
         .with_context(|| format!("Run {id} was not found on any Machine"))
+}
+
+/// The Run a Work's pause or stop would reach, as the Machines report it.
+fn current_run(work: &str) -> Result<Option<RunId>> {
+    Ok(works()?
+        .into_iter()
+        .find(|execution| execution.work_id.to_string() == work)
+        .and_then(|execution| execution.primary_run)
+        .map(|run| run.id))
 }
 
 /// The parked standalone attempt `lf run answer` continues, and the loop
@@ -85,10 +106,12 @@ pub fn standalone_attempt(
     let Some((attempt, generation)) = store.parked_attempt_for_run(&run)? else {
         return Ok(None);
     };
-    if let Some(asked) = fenced.or(args.generation).filter(|n| *n != generation) {
-        bail!(
+    match fenced.or(args.generation) {
+        Some(asked) if asked != generation => bail!(
             "Run {run} is at stop {generation}, not {asked}: it was already answered or has moved on"
-        );
+        ),
+        Some(_) => {}
+        None => confirm_standalone(&run, generation, args.value.as_deref())?,
     }
     let decision = match args.value.as_deref() {
         None | Some("continue") => None,
@@ -103,6 +126,26 @@ pub fn standalone_attempt(
         ),
     };
     Ok(Some((attempt, decision)))
+}
+
+/// A parked standalone Run answered without its fence: only a person at a
+/// terminal who confirms the exact stop may answer it.
+fn confirm_standalone(run: &RunId, generation: u64, value: Option<&str>) -> Result<()> {
+    let value = value.unwrap_or("continue");
+    if !interactive() {
+        return Err(usage(format!(
+            "Run {run} waits at stop {generation}: name it so the answer lands on this stop\n  lf answer {run}@{generation} {value}"
+        )));
+    }
+    let mut err = std::io::stderr().lock();
+    write!(err, "Run {run} waits at stop {generation}. Answer {value:?}? [y/N] ")?;
+    err.flush()?;
+    let mut line = String::new();
+    std::io::stdin().lock().read_line(&mut line)?;
+    if !matches!(line.trim(), "y" | "Y" | "yes") {
+        bail!("not answered");
+    }
+    Ok(())
 }
 
 fn local_store() -> Result<loopflow_storage::sqlite::SqliteStore> {
@@ -203,7 +246,8 @@ fn of_run(run: &RunId, generation: Option<u64>, prompt: bool) -> Result<Resolved
                 return Ok(Resolved::Standalone(attempt));
             }
         }
-    } else if let Some((attempt, _)) = store.parked_attempt_for_run(run)? {
+    } else if let Some((attempt, parked)) = store.parked_attempt_for_run(run)? {
+        confirm_standalone(run, parked, None)?;
         return Ok(Resolved::Standalone(attempt));
     }
     let waiting: Vec<Checkpoint> = works()?

@@ -2014,3 +2014,24 @@ fn skill_show_and_customize_report_resolved_content_and_path() {
     let skill = fs::read_to_string(repo.path().join(".lf/skills/qa.md")).unwrap();
     assert!(skill.contains("extends: lf:qa"), "{skill}");
 }
+
+#[test]
+fn work_diff_files_parses_through_the_task_alias_and_worktree_create_drops_handoff_flags() {
+    let parse = |args: &[&str]| {
+        let args = args.iter().map(|arg| arg.to_string()).collect();
+        Cli::try_parse_from(normalize_args(args).unwrap())
+    };
+    for args in [
+        ["lf", "task", "diff", "W-1", "--files"],
+        ["lf", "work", "diff", "W-1", "--files"],
+        ["lf", "work", "diff", "W-1", "--stat"],
+    ] {
+        parse(&args).unwrap_or_else(|error| panic!("{args:?}: {error}"));
+    }
+    for flag in ["--directive", "--design"] {
+        assert!(
+            parse(&["lf", "worktree", "create", "scratch", flag, "x"]).is_err(),
+            "{flag}"
+        );
+    }
+}

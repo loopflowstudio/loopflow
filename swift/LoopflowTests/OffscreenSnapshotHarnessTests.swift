@@ -181,6 +181,8 @@ struct OffscreenSnapshotHarnessTests {
         let fixtures = try await Fixtures()
         let cache = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: cache) }
+        var observing: Task<Void, Never>?
+        defer { observing?.cancel() }
         let atlas: AtlasStore?
         if surfaces.contains(where: { $0.scene == .atlas }) {
             let fixture = try AtlasFixtureTransport()
@@ -194,6 +196,11 @@ struct OffscreenSnapshotHarnessTests {
             let store = AtlasStore(transport: fixture, directory: cache)
             store.show(.page(.work(area.id)))
             store.show(.page(.work(task.id)))
+            // Live Machines drive the top-bar telemetry, the slip and the Session panes.
+            observing = Task { await store.observe() }
+            for _ in 0..<100 where !(store.machines.count == 2 && store.machines.keys.allSatisfy(store.isLive)) {
+                try await Task.sleep(for: .milliseconds(50))
+            }
             atlas = store
         } else {
             atlas = nil

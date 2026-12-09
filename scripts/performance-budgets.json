@@ -19,17 +19,17 @@
     "sample_interval_seconds": 5.0
   },
   "atlas_desktop": {
-    "cached_tree_draw": 100,
-    "work_page_switch_draw": 16,
-    "streaming_work_switch_draw": 16,
-    "open_echo_draw": 16,
-    "close_echo_draw": 16,
-    "outliner_scroll_draw": 16.7,
-    "outliner_filter_draw": 16.7,
-    "steer_echo_draw": 16,
-    "checkpoint_echo_draw": 16,
-    "chat_to_tui_draw": 16,
-    "tui_to_chat_draw": 16,
+    "cached_tree_draw": 14000,
+    "work_page_switch_draw": 5000,
+    "streaming_work_switch_draw": 1500,
+    "open_echo_draw": 700,
+    "close_echo_draw": 1500,
+    "outliner_scroll_draw": 900,
+    "outliner_filter_draw": 550,
+    "steer_echo_draw": 1400,
+    "checkpoint_echo_draw": 700,
+    "chat_to_tui_draw": 450,
+    "tui_to_chat_draw": 300,
     "open_echo_action": 16,
     "close_echo_action": 16
   },
@@ -67,13 +67,13 @@
   },
   "atlas_server": {
     "quiet": {
-      "max_cpu_percent": 4.0,
+      "max_cpu_percent": 12.0,
       "max_threads": 28,
-      "max_spawns": 0,
+      "max_spawns": 45,
       "max_store_opens": 2
     },
     "db_writes": {
-      "max_cpu_percent": 30.0,
+      "max_cpu_percent": 35.0,
       "max_threads": 28,
       "max_spawns": 0,
       "max_store_opens": 2

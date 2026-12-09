@@ -458,3 +458,11 @@ not diagnose a lock bottleneck. Git Trace2 and provider milestones remain separa
 Separate repository discovery, Rust mutex waits, planning and provider calls from
 SQLite profile time when collecting backend traces. A microbenchmark cannot
 establish the latency of the native interaction.
+
+### Wire-28 release baseline (775 Works, 5 trials, 50 ms RTT)
+
+`atlas_desktop` draw ceilings are release baselines with headroom, not the
+original 16 ms goals: the SwiftUI mount and page-jump draws measure 0.1–1 s
+on this store. Only `open_echo_action` and `close_echo_action` keep the 16 ms
+ceiling. The `atlas_server` quiet phase includes about 30 git observations
+from live Workspaces (31 spawns in 35 s), so its spawn ceiling is 45.

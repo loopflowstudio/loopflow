@@ -1122,7 +1122,6 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
         TaskCommand::Show {
             issue, subscribe, ..
         } => loopflow::lf::commands::work::show(repo, issue, json, *subscribe),
-        TaskCommand::Spend { issue } => loopflow::lf::commands::work::spend(repo, issue, json),
         TaskCommand::Links { issue } => loopflow::lf::commands::work::links(repo, issue, json),
         TaskCommand::Attend { .. }
         | TaskCommand::Unattend { .. }
@@ -1130,7 +1129,6 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
         | TaskCommand::Unlink { .. } => {
             unreachable!("shared mutation dispatch precedes this command")
         }
-        TaskCommand::Context { issue } => loopflow::lf::commands::usage::task_context(issue, json),
         TaskCommand::Reopen { .. } | TaskCommand::Complete { .. } => {
             unreachable!("shared mutation dispatch precedes this command")
         }
@@ -1844,7 +1842,6 @@ fn run() -> anyhow::Result<()> {
                 Commands::Memory { .. }
                     | Commands::Task {
                         cmd: TaskCommand::Show { .. }
-                            | TaskCommand::Spend { .. }
                             | TaskCommand::List(_)
                     }
                     | Commands::Ws {
@@ -1997,7 +1994,6 @@ fn run() -> anyhow::Result<()> {
         if let Some(Commands::Task {
             cmd:
                 command @ (TaskCommand::Show { .. }
-                | TaskCommand::Spend { .. }
                 | TaskCommand::List(_)
                 | TaskCommand::ClosedTasks { .. }
                 | TaskCommand::SyncStatus { .. }),
@@ -3310,10 +3306,8 @@ fn execute_command(
                 cmd @ (TaskCommand::Diff { .. }
                 | TaskCommand::Changes { .. }
                 | TaskCommand::Show { .. }
-                | TaskCommand::Spend { .. }
                 | TaskCommand::Pane { .. }
                 | TaskCommand::Detail { .. }
-                | TaskCommand::Context { .. }
                 | TaskCommand::File { .. }
                 | TaskCommand::Find { .. }
                 | TaskCommand::Grep { .. }

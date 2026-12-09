@@ -453,37 +453,6 @@ fn print_tree(rows: &[work::InventoryRow]) {
     }
 }
 
-pub fn spend(directory: &Path, address: &str, json: bool) -> Result<()> {
-    let spend = read_saved(directory, address, work::spend)?;
-    if json {
-        println!(
-            "{}",
-            loopflow_execution::read_stream::selected_answer(&spend)?
-        );
-        return Ok(());
-    }
-    if spend.machines.is_empty() {
-        println!("No recorded spend.");
-    }
-    for value in spend.machines {
-        let cost = value
-            .usage
-            .cost_usd
-            .map_or_else(|| "unpriced".to_owned(), |cost| format!("${cost:.2}"));
-        let tokens = |count: Option<u64>| {
-            count.map_or_else(|| "unknown".to_owned(), |count| count.to_string())
-        };
-        println!(
-            "{} · {:?} · {cost} · {} in / {} out",
-            value.machine_id,
-            value.completeness,
-            tokens(value.usage.input_tokens),
-            tokens(value.usage.output_tokens)
-        );
-    }
-    Ok(())
-}
-
 pub fn lookup(directory: &Path, address: &str) -> Result<Option<WorkRow>> {
     let Some(store) = read_existing_registry()? else {
         return Ok(None);

@@ -10303,7 +10303,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf task context <task>`: what each of that Task's Session inputs was\nmade of.",
+          "description": "`lf session usage --context --work <task>`: what each of that Task's Session inputs was\nmade of.",
           "properties": {
             "kind": {
               "const": "task.context",

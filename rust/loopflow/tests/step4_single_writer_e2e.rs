@@ -373,10 +373,6 @@ fn run_cli_freezes_a_local_flow_file_and_answers_its_checkpoint_once() {
     let work_detail = |directory: &Path| {
         let detail = json_cli(directory, &home, &["work", "show", work, "--json"]);
         assert_eq!(detail["work"]["id"], work);
-        assert_eq!(
-            json_cli(directory, &home, &["work", "spend", work, "--json"]),
-            detail["spend"]
-        );
     };
     work_detail(path); // An unplaced Work is readable from the repository.
     let _server = Server::start(path, &home);

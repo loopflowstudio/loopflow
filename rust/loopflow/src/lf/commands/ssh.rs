@@ -110,7 +110,6 @@ pub(super) fn run_with_io(
                 | crate::lf::TaskCommand::Diff { .. }
                 | crate::lf::TaskCommand::Changes { .. }
                 | crate::lf::TaskCommand::Show { .. }
-                | crate::lf::TaskCommand::Spend { .. }
                 | crate::lf::TaskCommand::Pane { .. }
                 | crate::lf::TaskCommand::Detail { .. }
                 | crate::lf::TaskCommand::Save { .. }

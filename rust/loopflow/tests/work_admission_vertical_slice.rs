@@ -123,10 +123,9 @@ fn work_show_matches_work_get_without_local_history() {
     let history = home.join("history.db");
     fs::remove_file(&history).unwrap();
     let cli = read(path, &home, &["work", "show", work, "--json"], None);
-    let spend = json_cli(path, &home, &["work", "spend", work, "--json"]);
     assert!(
         !history.exists(),
-        "reading Work or spend must not create history"
+        "reading Work must not create history"
     );
     // The server's startup maintenance legitimately initializes absent history.
     // Keep it unavailable without racing that worker against this read.
@@ -140,7 +139,6 @@ fn work_show_matches_work_get_without_local_history() {
         })
     };
     let served = peer.request(operation(work)).unwrap().result;
-    assert_eq!(spend, served["spend"]);
     assert_eq!(cli.strip_suffix('\n').unwrap(), served.to_string());
     let detail: WorkDetail = serde_json::from_value(served.clone()).unwrap();
     assert_eq!(detail.work.id.as_str(), work);
@@ -203,10 +201,6 @@ fn work_attend_unattend_and_spend_use_the_saved_machine_facts() {
     let show = || json_cli(path, home, &["work", "show", "viewer", "--json"]);
     let detail = show();
     assert_eq!(&detail["work"]["id"], id);
-    assert_eq!(
-        json_cli(path, home, &["work", "spend", "viewer", "--json"]),
-        detail["spend"],
-    );
     let watched = json_cli(
         path,
         home,

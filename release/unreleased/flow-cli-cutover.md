@@ -46,8 +46,8 @@ old bare array even if they still invoke `lf wt list --json`.
 Work is in `work`, its parent is in `work.parent_id`, and its thread is in
 `comments`. The nullable `execution` field shows what this Machine observes
 locally. Use `lf machine state --json` for execution across Machines and
-`lf run show RUN_ID --json` for steps, including stored exit codes and errors. `lf work spend WORK`
-prints the same spend breakdown as the `spend` field in `work show`.
+`lf run show RUN_ID --json` for steps, including stored exit codes and errors. The spend
+breakdown is the `spend` field in `work show`.
 
 Use `lf session show ID --json` in place of `lf session card ID --json`.
 Without `--json`, the new command summarizes the Session in plain text.

@@ -117,14 +117,6 @@ pub(super) fn session(id: &str, json: bool) -> Result<()> {
     Ok(())
 }
 
-pub fn task_context(issue: &str, json: bool) -> Result<()> {
-    let filter = WorkFilter {
-        task: Some(issue),
-        ..Default::default()
-    };
-    run(true, json, 0, filter, None)
-}
-
 /// Print Session input usage without inventing completeness or provider finality.
 pub(crate) fn run(
     context: bool,

@@ -992,7 +992,6 @@ impl Commands {
                     | TaskCommand::ClosedTasks { .. }
                     | TaskCommand::Show { .. }
                     | TaskCommand::Pane { .. }
-                    | TaskCommand::Spend { .. }
                     | TaskCommand::Attend { .. }
                     | TaskCommand::Unattend { .. }
                     | TaskCommand::Checkout { .. }
@@ -1005,7 +1004,6 @@ impl Commands {
                     | TaskCommand::Status { .. }
                     | TaskCommand::Diff { .. }
                     | TaskCommand::Changes { .. }
-                    | TaskCommand::Context { .. }
                     | TaskCommand::Symbols { .. }
                     | TaskCommand::Grep { .. }
                     | TaskCommand::Find { .. }
@@ -1496,7 +1494,6 @@ impl TaskCommand {
             Self::SyncStatus { .. }
             | Self::Detail { .. }
             | Self::Pane { .. }
-            | Self::Spend { .. }
             | Self::List(_)
             | Self::ClosedTasks { .. }
             | Self::Show { .. }
@@ -1504,7 +1501,6 @@ impl TaskCommand {
             | Self::Status { .. }
             | Self::Diff { .. }
             | Self::Changes { .. }
-            | Self::Context { .. }
             | Self::Find { .. }
             | Self::Grep { .. }
             | Self::Symbols { .. }
@@ -2664,11 +2660,6 @@ pub enum TaskCommand {
         #[command(flatten)]
         selection: crate::lf::Selection,
     },
-    /// Show recorded spend across a Work subtree
-    Spend {
-        #[arg(value_name = "WORK")]
-        issue: String,
-    },
     /// Address this Work's checkpoints to the person on this Machine
     Attend {
         #[arg(value_name = "WORK")]
@@ -2824,11 +2815,6 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         /// Compare to this resolved commit instead of the working tree
         #[arg(long)]
         head: Option<String>,
-    },
-    /// What each of this Work's Session inputs was made of
-    Context {
-        #[arg(value_name = "WORK")]
-        issue: String,
     },
     /// Find declarations of a name in this Work's checkout
     #[command(hide = true)]
@@ -3029,7 +3015,6 @@ impl TaskCommand {
             Self::Auto { cmd } => cmd.issue().as_deref(),
             Self::Admit { issue, .. }
             | Self::Pane { issue, .. }
-            | Self::Spend { issue, .. }
             | Self::Attend { issue, .. }
             | Self::Unattend { issue, .. }
             | Self::Links { issue, .. }
@@ -3045,7 +3030,6 @@ impl TaskCommand {
             | Self::Reopen { issue, .. }
             | Self::Diff { issue, .. }
             | Self::Changes { issue, .. }
-            | Self::Context { issue, .. }
             | Self::Find { issue, .. }
             | Self::Grep { issue, .. }
             | Self::Symbols { issue, .. }
@@ -3075,7 +3059,6 @@ impl TaskCommand {
             Self::Auto { cmd } => cmd.issue_mut().as_mut(),
             Self::Admit { issue, .. }
             | Self::Pane { issue, .. }
-            | Self::Spend { issue, .. }
             | Self::Attend { issue, .. }
             | Self::Unattend { issue, .. }
             | Self::Links { issue, .. }
@@ -3091,7 +3074,6 @@ impl TaskCommand {
             | Self::Reopen { issue, .. }
             | Self::Diff { issue, .. }
             | Self::Changes { issue, .. }
-            | Self::Context { issue, .. }
             | Self::Find { issue, .. }
             | Self::Grep { issue, .. }
             | Self::Symbols { issue, .. }

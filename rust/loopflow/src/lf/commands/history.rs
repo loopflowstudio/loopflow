@@ -113,6 +113,11 @@ pub fn usage(args: &UsageArgs, work: Option<&str>, json: bool) -> anyhow::Result
     if args.weekly {
         return super::context_cost::run(json, filter);
     }
+    if let (Some(work), false, false) = (work, json, args.context) {
+        println!("SPEND (all Machines)");
+        super::work::print_spend(&std::env::current_dir()?, work)?;
+        println!();
+    }
     super::usage::run(
         args.context,
         json,

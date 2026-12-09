@@ -453,6 +453,31 @@ fn print_tree(rows: &[work::InventoryRow]) {
     }
 }
 
+/// Print a Work subtree's recorded spend, one line per Machine.
+pub fn print_spend(directory: &Path, address: &str) -> Result<()> {
+    let spend = read_saved(directory, address, work::spend)?;
+    if spend.machines.is_empty() {
+        println!("No recorded spend.");
+    }
+    for value in spend.machines {
+        let cost = value
+            .usage
+            .cost_usd
+            .map_or_else(|| "unpriced".to_owned(), |cost| format!("${cost:.2}"));
+        let tokens = |count: Option<u64>| {
+            count.map_or_else(|| "unknown".to_owned(), |count| count.to_string())
+        };
+        println!(
+            "{} · {:?} · {cost} · {} in / {} out",
+            value.machine_id,
+            value.completeness,
+            tokens(value.usage.input_tokens),
+            tokens(value.usage.output_tokens)
+        );
+    }
+    Ok(())
+}
+
 pub fn lookup(directory: &Path, address: &str) -> Result<Option<WorkRow>> {
     let Some(store) = read_existing_registry()? else {
         return Ok(None);

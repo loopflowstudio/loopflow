@@ -19,8 +19,8 @@
     "sample_interval_seconds": 5.0
   },
   "atlas_desktop": {
-    "cached_tree_draw": 14000,
-    "work_page_switch_draw": 5000,
+    "cached_tree_draw": 2500,
+    "work_page_switch_draw": 1500,
     "streaming_work_switch_draw": 1500,
     "open_echo_draw": 700,
     "close_echo_draw": 1500,

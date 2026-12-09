@@ -519,12 +519,13 @@ impl SqliteStore {
                 machines: Vec::new(),
             });
         };
-        self.history.with_spend_reader(&path, super::open_unmigrated, |conn| {
-            let snapshot = conn.savepoint()?;
-            Ok(WorkSpend {
-                machines: subtree_spend(&snapshot, &path, id)?,
+        self.history
+            .with_spend_reader(&path, super::open_unmigrated, |conn| {
+                let snapshot = conn.savepoint()?;
+                Ok(WorkSpend {
+                    machines: subtree_spend(&snapshot, &path, id)?,
+                })
             })
-        })
     }
 
     /// A Session's reported usage from history.db. Every count is null when

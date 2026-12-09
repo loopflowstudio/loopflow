@@ -112,8 +112,8 @@ loopback browser pages receive a per-page scoped capability instead.
   any other path or changed file) and restricts WebSocket requests (`/<token>/machine`)
   to the page's stamped dock steer target and the exact `data-lf` operations
   compiled into its `#lf-page` stamp by `lf page build`, limited to filing and
-  steering Work and editing memory (`task.create`, `task.update`, `task.steer`,
-  `task.report`, `session.steer`, `memory.*`); reads, configuration, Run
+  steering Work and editing memory (`work.create`, `work.update`, `steer.send`,
+  `memory.*`); reads, configuration, Run
   launches, and everything else are refused.
   Subscriptions, local-socket operations, terminal or shell operations,
   uploads, and undeclared requests return `invalid`; HTML files without
@@ -122,13 +122,17 @@ loopback browser pages receive a per-page scoped capability instead.
   executing or interpreting HTML, while full pages in Desktop and iPhone stay
   offline and ask for approval in a native sheet before a page's `data-lf`
   operation reaches the Machine server.
-- **Local-socket-only operations:** minting a page URL (`page.url`), reading
-  runtime counters (`server.diagnostics`), and managing phone access
-  (`mobile.*`) are permitted only over the local Unix socket and refused on
-  Tailscale or loopback connections. Treat a printed loopback URL like a
+- **Local-socket and peer-only operations:** minting a page URL (`page.url`),
+  reading runtime counters (`server.diagnostics`), managing phone access
+  (`server.mobile.*`), and triggering local sync or Session hooks (`plan.sync`,
+  `session.boundary`, `session.status`) are permitted only over the local Unix
+  socket; hub replication (`plan.{apply,changes,tracker,watch,replica}`,
+  `repo.checkout`) is permitted only over SSH peer connections; and `rental.*`
+  requires a local or peer connection. Tailscale and loopback connections
+  receive `invalid`. Treat a printed loopback URL like a
   capability for that page's declared actions until it is evicted or the
   server restarts.
-- **Checkpoint reply boundaries:** `checkpoint.reply` accepts `session` only
+- **Checkpoint reply boundaries:** `run.answer` accepts `session_id` only
   over the local Unix socket (for a live Session addressed by that checkpoint).
   Tailscale mobile, loopback review pages, and forwarded SSH peer connections
   cannot claim a Session (`invalid`). For a reply sent through Tailscale or

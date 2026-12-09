@@ -305,13 +305,13 @@ An answer's `value` (`continue`, or a loop decision: `advance`, `iterate`,
 `blocked`) is recorded on the step. It does not select an `xor:` branch.
 
 **Who receives a checkpoint.** `lf work open <ID>` and `lf work close <ID>`
-set `WorkExecution.watching` on the Machine running the Work. With `--json`,
+set `WorkExecution.attended` on the Machine running the Work. With `--json`,
 both commands return the updated `WorkExecution`. The Machine determines the
 checkpoint's addressee when it reads or answers the stop.
 
-- Watched Work addresses checkpoints to you. `lf machine ready` includes those
+- Attended Work addresses checkpoints to you. `lf machine ready` includes those
   checkpoints when the Work's status is `ready`.
-- With `watching: false`, the Machine looks for the nearest watched ancestor
+- With `attended: false`, the Machine looks for the nearest attended ancestor
   with an unfinished primary Session here and sends it a single notice steer,
   without starting or waking the child's own conversation.
   The checkpoint falls back to you when there is no such Session.
@@ -324,7 +324,7 @@ Replies check `(run_step_id, generation)` atomically so two clients racing on
 the same checkpoint cannot advance the Run twice: one receives `accepted` and
 advances the cursor; the other receives `already_answered` with the winning
 `answer` (`answered_at`, `answered_value`, `answered_from` naming the Machine
-that answered, and `answered_by`). In `run.get`, each `RunStep.stop` is typed
+that answered, and `answered_by`). In `run.show`, each `RunStep.stop` is typed
 (`{"kind": "checkpoint", ...}` or `{"kind": "external_wait", ...}`). In Run detail
 and `machine.state`, a `Checkpoint` carries `run_id`, `work_id`, and a nullable
 `answer`. Completing or abandoning Work
@@ -406,13 +406,14 @@ an existing YAML file path or parses inline YAML directly through the same Flow
 compiler, resolves its Skills in the Workspace checkout, and freezes the
 compiled definition onto the Run at admission — so recovery and Machine moves
 never re-read `.lf/scratch/migrate-flow.yaml`. `lf run status <run-id> --json`
-(`run.get`) shows it as `{"kind": "ephemeral", "compiled": …}`. Reaching the end
+(`run.show`) shows it as `{"kind": "ephemeral", "compiled": …}`. Reaching the end
 of an ephemeral Flow finishes the Run without completing the Work. A primary
 Run of a named Flow still requests Work completion when it reaches the end.
 Pass `--request-id` to retry admission and recover the same Run ID (on the
-socket, `run.admit` carries `request_id` in the operation body with a `null`
-envelope `request_id` and selects Flows through `flow: {"kind": "named", ...} |
-{"kind": "inline", ...}`). Replaying a completed `request_id` after the Run was
+socket, `run.admit` carries `creation_id` in the operation body with a `null`
+envelope `idempotency_key`, takes `work_id` with no `directory`, and selects
+Flows through `flow: {"kind": "named", ...} | {"kind": "inline", ...}`).
+Replaying a completed `creation_id` after the Run was
 replaced or its Workspace retired returns the live `Ended` reading (with
 `workspace.ended_at` when retired) instead of `outcome_unknown`. A second answer
 for an already answered checkpoint returns `already_answered` with the winning
@@ -446,7 +447,7 @@ compile it into a self-contained page with `lf page build`.
   <p>Long-running Tasks append one row per backoff tick without pruning.</p>
 </lf-component>
 
-<button data-lf='{"kind":"task.create","title":"Prune retry log rows"}'>File Task now</button>
+<button data-lf='{"kind":"work.create","title":"Prune retry log rows"}'>File Task now</button>
 
 <div data-question="q1" data-label="Rented Machine retry default">
   <p>1. Keep the 3-attempt default for rented Machines?</p>
@@ -503,10 +504,10 @@ and expands:
 - `data-choice`, `data-multiselect`, `data-question`: interactive controls
   included in the `⌘↩` reply.
 - `data-lf='<partial JSON>'`: expands partial JSON into a strict Machine
-  `Operation` using the build checkout (injecting `directory` and per-click
-  `request_id` where needed), validates it at build time, and records only
-  filing and steering Work and memory edits (`task.create` without `run`,
-  `task.update`, `task.steer`, `task.report`, `session.steer`, `memory.*`) in
+  `Operation` using the build checkout (injecting `work_id` / `parent_id` and
+  per-click `creation_id` where needed), validates it at build time, and records
+  only filing and steering Work and memory edits (`work.create` without `run`,
+  `work.update`, `steer.send`, `memory.*`) in
   `#lf-page` (`operations`), so browser loopback grants authorize only those
   compiled actions.
 

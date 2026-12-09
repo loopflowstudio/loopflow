@@ -4377,16 +4377,25 @@ mod tests {
     }
 
     #[test]
-    fn bare_verbs_parse_as_their_noun_spelling() {
+    fn bare_verbs_normalize_to_their_noun_spelling() {
         for (bare, nested) in [
-            (vec!["lf", "attend", "LOO-42"], vec!["lf", "work", "attend", "LOO-42"]),
-            (vec!["lf", "unattend", "LOO-42"], vec!["lf", "work", "unattend", "LOO-42"]),
+            (
+                vec!["lf", "attend", "LOO-42"],
+                vec!["lf", "work", "attend", "LOO-42"],
+            ),
+            (
+                vec!["lf", "unattend", "LOO-42"],
+                vec!["lf", "work", "unattend", "LOO-42"],
+            ),
             (vec!["lf", "land"], vec!["lf", "ws", "land"]),
-            (vec!["lf", "answer", "run_1@2", "continue"], vec!["lf", "run", "answer", "run_1@2", "continue"]),
+            (
+                vec!["lf", "answer", "run_1@2", "continue"],
+                vec!["lf", "run", "answer", "run_1@2", "continue"],
+            ),
         ] {
-            let bare = Cli::try_parse_from(bare).unwrap();
-            let nested = Cli::try_parse_from(nested).unwrap();
-            assert_eq!(format!("{:?}", bare.command), format!("{:?}", nested.command));
+            let bare =
+                navigation::normalize_args(bare.into_iter().map(String::from).collect()).unwrap();
+            assert_eq!(bare, nested);
         }
     }
 

@@ -1820,7 +1820,10 @@ fn skill_and_loopflow_cli_examples_resolve_against_command_tree() {
             if path.is_dir() {
                 pending.push(path);
             } else if path.extension().is_some_and(|ext| ext == "md")
-                && path.parent().and_then(Path::file_name).is_some_and(|n| n == "skill")
+                && path
+                    .parent()
+                    .and_then(Path::file_name)
+                    .is_some_and(|n| n == "skill")
             {
                 let rel = path.strip_prefix(&workspace_root).unwrap();
                 documents.push(rel.to_string_lossy().into_owned());

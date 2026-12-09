@@ -62,6 +62,7 @@ impl DiedRun {
         let facts = DownConversation {
             here,
             exit_code: None,
+            idle_stopped: false,
             starts_since_turn: self.restarts.count,
             last_started_at: self.restarts.at,
         };

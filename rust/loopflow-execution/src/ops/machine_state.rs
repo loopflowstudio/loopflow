@@ -41,7 +41,8 @@ pub(super) fn local_store() -> anyhow::Result<SqliteStore> {
 }
 
 /// Every Work with a live primary Run, a live Workspace, a live Session or
-/// a person's open view here. A closed Session is history, not state.
+/// a person's open view here. A closed Session is history, not state, except
+/// a dormant one, which reads `Closed` so a client can still wake it.
 pub fn machine_state(store: &SqliteStore) -> anyhow::Result<MachineState> {
     let observed_at = loopflow_storage::rows::now_unix();
     let mut sessions = sessions(store, None, observed_at)?;
@@ -143,7 +144,7 @@ fn sessions(
     for summary in crate::store::session_projection::session_summaries(store, &filter, observed_at)?
     {
         let state = super::session::session_state(&summary);
-        if state == SessionState::Closed {
+        if state == SessionState::Closed && !super::session::is_dormant(&summary) {
             continue;
         }
         let work = summary

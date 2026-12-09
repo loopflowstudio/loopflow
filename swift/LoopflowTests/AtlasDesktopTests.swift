@@ -379,6 +379,45 @@ struct AtlasDesktopTests {
         }
     }
 
+    @Test func onlyClosedAndLiveSessionsAreWakeableButUnknownIsNot() throws {
+        func status(_ state: String) throws -> SessionStatus {
+            try JSONDecoder().decode(SessionStatus.self, from: Data(
+                #"{"id":"s","title":"t","state":"\#(state)","availability":null}"#.utf8))
+        }
+        #expect(try AtlasTreeProjection.isWakeable(status("closed")))
+        #expect(try AtlasTreeProjection.isWakeable(status("detached")))
+        #expect(try !AtlasTreeProjection.isWakeable(status("unknown")))
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func openingTheTerminalOfAParkedSessionReachesTheMachine() async throws {
+        try await withLiveFixture { store, fixture in
+            let snapshot = await fixture.snapshot()
+            let laptop = try #require(snapshot.machines.first { $0.value.label == "Laptop" }?.key)
+            let state = try #require(snapshot.machines[laptop]?.state)
+            let id = try #require(state.works.first?.sessions.first?.id)
+            let address = AtlasTreeProjection.SessionAddress(machine: laptop, id: id)
+            var fields = try #require(
+                try JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) as? [String: Any])
+            var works = try #require(fields["works"] as? [[String: Any]])
+            var sessions = try #require(works[0]["sessions"] as? [[String: Any]])
+            sessions[0]["state"] = "closed"
+            works[0]["sessions"] = sessions
+            fields["works"] = works
+            let parked = try JSONDecoder().decode(
+                MachineState.self, from: JSONSerialization.data(withJSONObject: fields))
+            await fixture.publishState(.live(value: parked), to: laptop)
+            try await awaitAtlasChange { store.projection.sessionStatus(at: address)?.value.state == .closed }
+
+            #expect(!store.projection.hasLiveSession(address))
+            let calls = await fixture.attachmentCalls
+            #expect(try await store.attachment(for: address) != nil)
+            #expect(await fixture.attachmentCalls == calls + 1)
+            try await store.openViewer(.herdr, for: address)
+            #expect(await fixture.viewerLaunches.last?.1 == id)
+        }
+    }
+
     @Test(.timeLimit(.minutes(1)))
     func chatModeLeavesTheTerminalUnattachedAndRetainsItAcrossToggles() async throws {
         try await withLiveFixture { store, fixture in

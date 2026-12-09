@@ -246,9 +246,12 @@ require that Machine become available again when it reports live.
   shown. Only the focused pane lifts onto the lit stage sheet. The pane strip
   holds the **Activity ▾** menu (activity mode and **Live tail**), a single **Chat │ TUI** switch, and `…` to choose
   **Page + Session**, **Session**, or **Page**, inspect viewers, or open a
-  terminal in Ghostty, Herdr, or Rex. Switching Work keeps attached terminals
-  warm. Desktop retries a transient attachment failure once. Quitting Desktop
-  leaves Sessions on their Machines.
+  terminal in Ghostty, Herdr, or Rex. Switching Work, choosing **Page**, or
+  returning to **Chat** detaches terminal viewers that are no longer shown.
+  Desktop retries a transient attachment failure once. Quitting Desktop leaves
+  Sessions on their Machines so they enter
+  [idle shutdown](sessions.md#idle-shutdown-and-resident-cap) once unviewed and
+  idle.
 - **Command Bar and Waiting ↔ Working slip.** The focused Session pane's
   Command Bar starts with a one-line **Waiting ↔ Working** slip. Switch between
   **Waiting** and **Working** Work, step through items with `›`, and click the
@@ -390,18 +393,26 @@ In the primary Desktop window, every Session opens in **Chat** by default
 without attaching a terminal—including prepared or cached-while-waking
 Sessions. Click **TUI** in the pane strip (or press **⌘⇧G**) on a live
 interactive Session to attach its terminal lazily, and click **Chat** to
-return. In repository windows, an interactive Session opens in **Chat** when it
-has no terminal on this Mac, or restores its saved mode (initially **TUI**)
-when a terminal is live, with **⌘⇧G** also working from a companion Shell or
-Browser pane. Selecting a Task whose conversation has never started or is
-dormant shows its brief, PR, Run status, and any saved transcript without
-starting a provider; boards can show existing Task chats without preparing new
-Sessions in the background, and sending a message from Chat (or switching to
-**TUI** in a repository window) starts the provider. Choosing **TUI** connects
-the terminal, hides the composer, and keeps only a slim bottom dock for the
-harness and model switcher (under the **Waiting ↔ Working** slip in the primary
-window). Returning to **Chat** restores your draft and leaves the terminal
-running at the same size, with keyboard input going to Chat.
+return. In repository windows, an interactive Session with no saved mode opens
+in **Chat** when it has no terminal on this Mac (preparing a hidden Work does
+not connect a terminal or change that default), or restores its saved mode
+(initially **TUI**) when a terminal is ready to show, with **⌘⇧G** also working
+from a companion Shell or Browser pane. Selecting a Task whose conversation has
+never started or is dormant shows its brief, PR, Run status, and any saved
+transcript without starting a provider; boards can show existing Task chats
+without preparing new Sessions in the background, and sending a message from
+Chat (or switching to **TUI** in a repository window) starts or wakes the
+provider. Choosing **TUI** connects the terminal, hides the composer, and keeps
+only a slim bottom dock for the harness and model switcher (under the **Waiting
+↔ Working** slip in the primary window). Returning to **Chat** saves **Chat** as
+the pane's mode, restores your draft, syncs your reading place, and detaches
+Desktop's terminal viewer (cancelling any attach still in progress), with
+keyboard input going to Chat.
+
+Leaving a Work or an Atlas terminal deck detaches its viewers. Returning to a
+repository Work in **TUI** mode reattaches automatically. Chat can still read
+the saved transcript after the provider goes idle.
+[Idle shutdown and resident cap](sessions.md#idle-shutdown-and-resident-cap).
 
 In repository windows, the strip shows the Work title and the Chat/TUI switch. Hover to reveal
 **Zoom**, **Close**, and **Hide**. Click the title to switch Sessions,
@@ -411,8 +422,6 @@ On Mac, rest the pointer for about 700 ms over Chat/TUI, a Browser tab with a
 shortcut, or a Chat action such as Copy or Cite to see its keys. Moving the
 pointer or scrolling dismisses the hint immediately.
 
-- Hold backtick while reading to peek at an open terminal. Release it to return
-  to the same scroll position. In the composer, a backtick types normally.
 - **Load earlier** reads previous pages, including earlier provider threads.
   Expanding or collapsing a work summary, thought, tool row, or **Load more**
   preview keeps everything above the tapped trigger pinned in place—expanding

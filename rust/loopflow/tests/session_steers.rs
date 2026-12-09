@@ -1187,8 +1187,11 @@ fn close_and_auto_on_retire_idle_task_conversations_without_completing_them() {
         conn.busy_timeout(Duration::from_secs(5)).unwrap();
         let state = || {
             conn.query_row(
-                "SELECT agent_process_id,agent_ended_at,agent_exit_code,completed_at
-                 FROM agent_sessions WHERE id=?1",
+                "SELECT s.agent_process_id,s.agent_ended_at,s.agent_exit_code,s.completed_at,
+                        s.idle_stopped_at,h.ended_at
+                 FROM agent_sessions s
+                 LEFT JOIN held_terminals h ON h.id=s.held_terminal_id
+                 WHERE s.id=?1",
                 [&session],
                 |row| {
                     Ok((
@@ -1196,23 +1199,35 @@ fn close_and_auto_on_retire_idle_task_conversations_without_completing_them() {
                         row.get::<_, Option<i64>>(1)?,
                         row.get::<_, Option<i64>>(2)?,
                         row.get::<_, Option<i64>>(3)?,
+                        row.get::<_, Option<i64>>(4)?,
+                        row.get::<_, Option<i64>>(5)?,
                     ))
                 },
             )
             .unwrap()
         };
-        let wait_for_exit = |agent: &str| {
+        let wait_for_exit = |agent: &str, parked: bool| {
             let deadline = Instant::now() + Duration::from_secs(10);
             loop {
-                let (current, ended, code, completed) = state();
+                let (current, ended, code, completed, idle, terminal_ended) = state();
                 assert_eq!(current, agent, "{mode}: unexpectedly restarted");
                 assert_eq!(completed, None, "{mode}: completed the Session");
-                if ended.is_some() && code == Some(0) {
+                if ended.is_some() && terminal_ended.is_some() {
+                    // A parked conversation is asleep, not quit: no exit banner.
+                    assert_eq!(
+                        (idle.is_some(), code),
+                        if parked {
+                            (true, None)
+                        } else {
+                            (false, Some(0))
+                        },
+                        "{mode}"
+                    );
                     break;
                 }
                 assert!(
                     Instant::now() < deadline,
-                    "{mode}: {ended:?}, {code:?}\n{}",
+                    "{mode}: {ended:?}, {code:?}, terminal={terminal_ended:?}\n{}",
                     fs::read_to_string(home.join("logs/lf.log")).unwrap_or_default()
                 );
                 std::thread::sleep(Duration::from_millis(25));
@@ -1255,16 +1270,16 @@ fn close_and_auto_on_retire_idle_task_conversations_without_completing_them() {
                 "{run:?}"
             );
         }
-        wait_for_exit(&first);
+        wait_for_exit(&first, true);
 
         ok(&["steer", &session, "RETURN_MESSAGE"]);
         assert!(support::first_inputs(home, 2).contains("RETURN_MESSAGE"));
         let second = state().0;
         assert_ne!(first, second);
         yield_turn();
-        assert_eq!(state(), (second.clone(), None, None, None));
+        assert_eq!(state(), (second.clone(), None, None, None, None, None));
         fs::remove_file(home.join("keep-provider")).unwrap();
-        wait_for_exit(&second);
+        wait_for_exit(&second, false);
         assert!(
             home.join("provider-quit").exists(),
             "{mode}: retired the explicit return"

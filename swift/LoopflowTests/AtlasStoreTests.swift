@@ -32,6 +32,8 @@ struct AtlasStoreTests {
         #expect(store.projection.states[task]?.first { $0.machine == laptop }?.value.sentence == "Waiting for review.")
         #expect(store.projection.ready[task]?.count == 1)
         #expect(store.projection.providerLimits.map(\.label).sorted() == ["Laptop", "Studio Mac"])
+        #expect(store.projection.diskNotices.map(\.label).sorted() == ["Laptop", "Studio Mac"])
+        #expect(store.projection.diskNotices.allSatisfy { $0.value.sentence == "Disk is low: 1.7 GB free." })
         let unbound = try #require(store.projection.unboundWorkspaces.first { $0.machine == studio })
         #expect(unbound.value.landing?.state == .blocked)
         #expect(store.projection.unboundSessions.first?.machine == laptop)

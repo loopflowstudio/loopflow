@@ -80,6 +80,16 @@ struct AtlasFreshnessStrip: View {
 
     var body: some View {
         let reports = store.machines.filter { !$0.value.stateReach.isLive }
+        let disks = store.projection.diskNotices
+        if !disks.isEmpty {
+            VStack(spacing: 0) {
+                ForEach(disks.indices, id: \.self) { index in
+                    AtlasNoticeRow(sentence: disks[index].value.sentence, evidence: atlasEvidence(disks[index]),
+                                   warning: disks[index].value.condition == .warning)
+                }
+            }
+            .padding(.horizontal, Spacing.xxl)
+        }
         if !reports.isEmpty || store.workListError != nil || store.fleetError != nil {
             ScrollView(.horizontal) {
                 HStack(spacing: Spacing.lg) {

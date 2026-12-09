@@ -201,7 +201,10 @@ to the terminal. Preview text stays in memory.
 
 ## Client contract invariants
 
-- Protocol revision 28 (`MIN_REVISION = 28`) carries turn provenance and
+- Protocol revision 29 (`MIN_REVISION = 29`) adds required-nullable `disk` to
+  `MachineState`: one sentence when a Machine's free space is low or its disk
+  cleaner has stopped, `null` when healthy.
+- Revision 28 carries turn provenance and
   command exit evidence and serves `session.turn_diffs`, `work.proof`, and
   `work.link`. A Work link's target carries nullable `path` and `line` fields.
 - Revision 27 introduced `session.image.save`. The owning Machine publishes a

@@ -14,7 +14,9 @@ running build as JSON without installing or modifying anything. `ready` means
 the server answers at a protocol revision this `lf` speaks, whichever build is
 asking; `executable_sha256` names the server's own executable.
 
-Server protocol revision 28 adds `session.turn_diffs`, `work.proof`, and
+Server protocol revision 29 adds required-nullable `disk` to `MachineState`, so
+Desktop and `lf machine state` can show a low-disk or stalled-cleaner sentence
+for each Machine. Revision 28 added `session.turn_diffs`, `work.proof`, and
 required-nullable `provenance` on `TranscriptTurn` (replacing `continuation`).
 Transcript tool items carry a nullable `exit_code` when the harness records the
 shell process's status. Revision 27 introduced `session.image.save` for uploading

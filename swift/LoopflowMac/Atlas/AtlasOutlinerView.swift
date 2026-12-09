@@ -142,10 +142,23 @@ struct AtlasOutlinerView: View {
     }
 
     private func providerNotice(_ limit: AtlasTreeProjection.Report<ProviderLimit>) -> some View {
+        AtlasNoticeRow(sentence: limit.value.sentence, evidence: atlasEvidence(limit))
+    }
+}
+
+/// One sentence from a Machine with its evidence trailing; `warning` adds a leading spine.
+struct AtlasNoticeRow: View {
+    let sentence: String
+    let evidence: String
+    var warning = false
+    @Environment(\.palette) private var palette
+
+    var body: some View {
         HStack(spacing: Spacing.md) {
-            Text(limit.value.sentence)
+            if warning { Rectangle().fill(palette.warning).frame(width: Mark.spine) }
+            Text(sentence)
             Spacer(minLength: Spacing.sm)
-            Text(atlasEvidence(limit)).foregroundStyle(palette.textSecondary)
+            Text(evidence).foregroundStyle(palette.textSecondary)
         }
         .font(Typography.meta)
         .padding(.vertical, Spacing.xs)

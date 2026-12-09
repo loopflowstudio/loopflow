@@ -119,8 +119,10 @@ struct AtlasDesktopTests {
             let labels = content.findAll(ViewType.Text.self).compactMap { try? $0.string() }
             #expect(labels.filter { $0 == "claude: Rate limit. Retrying at 12:25." }.count == 2)
             #expect(!labels.contains { $0.contains("Explore the fixture") || $0.contains("Needs you") })
-            #expect(try AtlasFreshnessStrip(store: store).inspect().findAll(ViewType.Text.self)
-                .compactMap { try? $0.string() }.contains { $0.hasPrefix("Laptop · as of ") })
+            let strip = try AtlasFreshnessStrip(store: store).inspect().findAll(ViewType.Text.self)
+                .compactMap { try? $0.string() }
+            #expect(strip.contains { $0.hasPrefix("Laptop · as of ") })
+            #expect(strip.filter { $0 == "Disk is low: 1.7 GB free." }.count == 2)
 
             try await withThrowingTaskGroup(of: Void.self) { group in
                 group.addTask { await store.observe() }

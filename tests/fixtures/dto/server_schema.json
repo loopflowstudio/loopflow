@@ -26744,8 +26744,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 28,
-  "x-revision": 28,
+  "x-min-revision": 29,
+  "x-revision": 29,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

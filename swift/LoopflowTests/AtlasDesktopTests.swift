@@ -207,7 +207,7 @@ struct AtlasDesktopTests {
             #expect(losingDraft.draftTarget == target)
             let invalidGeneration = CheckpointReplyRequest(runStepId: report.value.runStepId,
                 generation: report.value.generation + 1, value: "land")
-            await #expect(throws: (any Error).self) { try await store.reply(invalidGeneration, work: work) }
+            await #expect(throws: (any Error).self) { try await store.reply(invalidGeneration, work: work, machine: machine) }
         }
     }
 

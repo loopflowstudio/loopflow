@@ -48,8 +48,8 @@ actor LiveAtlasTransport: AtlasTransport {
         _ = try await operation(.sessionDraftSet(session: session, task: work.rawValue, seat: seat, text: text, machine: machine))
     }
 
-    func reply(_ request: CheckpointReplyRequest, work: WorkId, requestID: String) async throws -> CheckpointReplyResult {
-        let change = ServedWrite.checkpointReply(directory: "/", work: work, reply: request)
+    func reply(_ request: CheckpointReplyRequest, work: WorkId, machine: String, requestID: String) async throws -> CheckpointReplyResult {
+        let change = ServedWrite.checkpointReply(directory: "/", work: work, reply: request, machine: machine)
         return try await ReplySend.checkpoint { [location] in
             try await ServerClient.change(change, requestID: requestID, location: location)
         }

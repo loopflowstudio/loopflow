@@ -178,7 +178,7 @@ actor ServerLocation {
                 let result: String
                 do {
                     result = try await query(prepare ? ["install", "server"] : ["server", "status"])
-                } catch where prepare && !(error is CancellationError) {
+                } catch where !(error is CancellationError) {
                     // Discovery can recover after setup failed. Malformed
                     // status JSON below remains a terminal client error.
                     throw ServerWatchUnavailable(error.localizedDescription)

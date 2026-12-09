@@ -1020,12 +1020,14 @@ public struct RegistryQuery: Sendable {
         try subscribe(.sessionLiveTail(session: session, task: task, machine: machine))
     }
 
-    public func setSessionDraft(session: String, task: String?, seat: ContinuitySeat, text: String) async throws -> SessionContinuity {
-        try await operate(.sessionDraftSet(session: session, task: task, seat: seat, text: text)).decode()
+    public func setSessionDraft(session: String, task: String?, seat: ContinuitySeat, text: String,
+                                 machine: String? = nil) async throws -> SessionContinuity {
+        try await operate(.sessionDraftSet(session: session, task: task, seat: seat, text: text, machine: machine)).decode()
     }
 
-    public func claimSessionDraft(session: String, task: String?, seat: ContinuitySeat) async throws -> SessionDraftClaim {
-        try await operate(.sessionDraftClaim(session: session, task: task, seat: seat)).decode()
+    public func claimSessionDraft(session: String, task: String?, seat: ContinuitySeat,
+                                  machine: String? = nil) async throws -> SessionDraftClaim {
+        try await operate(.sessionDraftClaim(session: session, task: task, seat: seat, machine: machine)).decode()
     }
 
     public func handoffSessionReading(session: String, task: String?, seat: ContinuitySeat,

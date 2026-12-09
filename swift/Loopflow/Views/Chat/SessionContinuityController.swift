@@ -94,9 +94,10 @@ public final class SessionContinuityController {
         let text = model.draft
         let edit = editRevision
         let reading = readingRevision
+        let owner = continuity?.machineId
         let save = Task { [weak self, query, session, route, seat] in
             defer { self?.saving = nil }
-            let reply = try await query.setSessionDraft(session: session, task: route, seat: seat, text: text)
+            let reply = try await query.setSessionDraft(session: session, task: route, seat: seat, text: text, machine: owner)
             self?.applySavedDraft(reply, edit: edit, reading: reading)
         }
         saving = save
@@ -234,7 +235,7 @@ public final class SessionContinuityController {
         try requireAvailable()
         let edit = editRevision
         let reading = readingRevision
-        let reply = try await query.claimSessionDraft(session: session, task: route, seat: seat)
+        let reply = try await query.claimSessionDraft(session: session, task: route, seat: seat, machine: continuity?.machineId)
         if readingRevision == reading { receive(reply.continuity) }
         // Don't clobber typing that happened after Continue here, or install
         // the reply after a newer observation shows another seat took it.

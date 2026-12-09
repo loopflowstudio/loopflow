@@ -508,10 +508,10 @@ final class AtlasStore {
         machines[id]?.stateReach.isLive == true
     }
 
-    func reply(_ request: CheckpointReplyRequest, work: WorkId, requestID: String = UUID().uuidString) async throws -> CheckpointReplyResult {
+    func reply(_ request: CheckpointReplyRequest, work: WorkId, machine: String, requestID: String = UUID().uuidString) async throws -> CheckpointReplyResult {
         // Send the exact previewed generation, even if another answer is
         // already visible. The holder decides the CAS and names the winner.
-        return try await transport.reply(request, work: work, requestID: requestID)
+        return try await transport.reply(request, work: work, machine: machine, requestID: requestID)
     }
 
     func machineName(_ id: String) -> String {

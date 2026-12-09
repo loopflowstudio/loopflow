@@ -153,7 +153,7 @@ actor HeldServer: ServerCarrier {
                          "data": NSNull(), "revisions": NSNull()])
             }
         case "request" where kind == "session.attach" && terminalTicket:
-            answer(id, result: ["ticket": "fixture-attachment"])
+            answer(id, result: ["ticket": "fixture-attachment", "expires_in_ms": 60_000])
         case "request" where kind == "work.link":
             let url = try XCTUnwrap(operation?["url"] as? String)
             guard let link = workLinks[url] else { notFound(id); return }

@@ -2556,9 +2556,7 @@ async fn operate(
 
 fn take_server_target_machine(operation: &mut ServerOperation) -> Option<MachineId> {
     match operation {
-        ServerOperation::SessionDraftSet { machine, .. }
-        | ServerOperation::SessionDraftClaim { machine, .. }
-        | ServerOperation::SteerPreview { machine, .. }
+        ServerOperation::SteerPreview { machine, .. }
         | ServerOperation::SessionGet { machine, .. }
         | ServerOperation::SessionSteers { machine, .. } => machine.take(),
         _ => None,
@@ -2590,13 +2588,8 @@ async fn served(
                 };
                 return tokio::task::spawn_blocking(move || {
                     let _held = reservation;
-                    let response = match operation {
-                        ServerOperation::SessionDraftSet { .. }
-                        | ServerOperation::SessionDraftClaim { .. } => {
-                            peers.operate(&peer, None, &operation, None, &mut |_| {})
-                        }
-                        _ => peers.query_resident(&peer, &operation, super::peers::READ_TIME),
-                    }?;
+                    let response =
+                        peers.query_resident(&peer, &operation, super::peers::READ_TIME)?;
                     anyhow::Ok(response.result)
                 })
                 .await
@@ -3105,7 +3098,17 @@ fn continuity_operation(
 ) -> Result<serde_json::Value> {
     use crate::lf::commands::{read::peer_of, work_route};
 
-    if let ServerOperation::SessionReadingHandoff {
+    if let ServerOperation::SessionDraftSet {
+        machine: Some(expected),
+        work,
+        ..
+    }
+    | ServerOperation::SessionDraftClaim {
+        machine: Some(expected),
+        work,
+        ..
+    }
+    | ServerOperation::SessionReadingHandoff {
         machine: Some(expected),
         work,
         ..
@@ -5834,6 +5837,29 @@ mod tests {
             assert_eq!(moved.data.unwrap()["reason"], "moved");
             assert_eq!(continuity.read(&session).unwrap(), state);
             assert!(!watch.has_changed().unwrap());
+            for operation in [
+                ServerOperation::SessionDraftSet {
+                    session: session.clone(),
+                    work: Some(task.id.to_string()),
+                    seat: seat.clone(),
+                    text: DraftText("late".into()),
+                    machine: Some(here.clone()),
+                },
+                ServerOperation::SessionDraftClaim {
+                    session: session.clone(),
+                    work: Some(task.id.to_string()),
+                    seat: seat.clone(),
+                    machine: Some(here.clone()),
+                },
+            ] {
+                let moved = continuity_operation(operation, origin.clone(), false, continuity)
+                    .unwrap_err()
+                    .downcast::<super::Error>()
+                    .unwrap();
+                assert_eq!(moved.code, ErrorCode::Conflict);
+                assert_eq!(moved.data.unwrap()["reason"], "moved");
+            }
+            assert_eq!(continuity.read(&session).unwrap(), state);
             let kept = continuity.claim(session, seat).unwrap();
             assert_eq!(kept.text.0, "both together");
         });

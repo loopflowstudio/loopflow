@@ -289,6 +289,10 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
             request(declared("Changed title", repository.to_str().unwrap(), "create-1")),
             request(declared("Commented action", repository.to_str().unwrap(), "create-1")),
             request(declared("Different repository", "/other", "create-1")),
+            request(serde_json::json!({"kind": "session.get", "session": "session_fixture", "machine": null})),
+            request(serde_json::json!({"kind": "task.create", "directory": repository, "request_id": "run-1", "title": "Run it",
+                "request": null, "wave": null, "parent": null, "graph": null, "session": null, "run": true})),
+            request(serde_json::json!({"kind": "performance.write", "change": declared("Measured", repository.to_str().unwrap(), "create-1")})),
             serde_json::json!({
                 "type": "subscribe", "id": "page-action", "operation": {"kind": "machine.self"},
                 "select": null, "sender": null, "resume": null,

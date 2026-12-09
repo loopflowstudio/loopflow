@@ -7,7 +7,7 @@ use serde_json::Value;
 
 use crate::lf::commands::write::Write;
 
-use super::wire::{MeasuredOperation, Operation, ServerOperation};
+use super::wire::Operation;
 
 pub(crate) const REQUEST_ID_SENTINEL: &str = "__LF_REQUEST_ID__";
 
@@ -121,33 +121,14 @@ impl PageActions {
 /// clients still read the stamped Session operations; the browser carrier never
 /// grants them. Recheck even a hand-written stamp.
 pub(crate) fn declared(directory: &Path, operation: &Operation) -> Option<Value> {
-    match operation {
-        Operation::Server(
-            ServerOperation::SessionDraftSet { .. }
-            | ServerOperation::SessionDraftClaim { .. }
-            | ServerOperation::SessionReadingHandoff { .. }
-            | ServerOperation::SteerPreview { .. }
-            | ServerOperation::SessionGet { .. }
-            | ServerOperation::SessionSteers { .. },
-        ) => {}
-        Operation::Server(_)
-        | Operation::Read(_)
-        | Operation::Measured(MeasuredOperation::Read { .. }) => {
-            return None;
-        }
-        Operation::Write(change) | Operation::Measured(MeasuredOperation::Write { change }) => {
-            if !reviewable(change) {
-                return None;
-            }
-        }
+    let Operation::Write(change) = operation else {
+        return None;
+    };
+    if !reviewable(change) {
+        return None;
     }
     let value = serde_json::to_value(operation).ok()?;
-    let scoped = match operation {
-        Operation::Measured(super::wire::MeasuredOperation::Read { .. }) => &value["query"],
-        Operation::Measured(super::wire::MeasuredOperation::Write { .. }) => &value["change"],
-        _ => &value,
-    };
-    if scoped["directory"]
+    if value["directory"]
         .as_str()
         .is_some_and(|path| Path::new(path) != directory)
     {
@@ -158,7 +139,7 @@ pub(crate) fn declared(directory: &Path, operation: &Operation) -> Option<Value>
 
 fn reviewable(change: &Write) -> bool {
     match change {
-        Write::TaskCreate { .. }
+        Write::TaskCreate { run: false, .. }
         | Write::TaskUpdate { .. }
         | Write::TaskSteer { .. }
         | Write::TaskReport { .. }

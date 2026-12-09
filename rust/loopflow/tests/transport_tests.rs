@@ -4523,7 +4523,7 @@ fn idle_shutdown_stops_both_codex_processes_only_after_the_viewer_leaves() {
         .unwrap();
     assert!(dormant);
     let card = fixture
-        .command(&["session", "card", &session, "--json"])
+        .command(&["session", "show", &session, "--json"])
         .output()
         .unwrap();
     assert!(card.status.success(), "{card:?}");

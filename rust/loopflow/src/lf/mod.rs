@@ -2237,7 +2237,7 @@ pub enum SessionCommand {
     /// Hand a Session to another Machine: commit and push its branch, stop it
     /// here and print the move for `lf session receive` there
     #[command(
-        after_help = "`lf task move <task> --machine <machine>` moves a Task with its Session; run it again to deliver a Task that was sent but did not arrive. Run send and receive by hand to retry a Session whose receive failed:\n  lf session send <session> --to <machine> | lf --machine <machine> session receive"
+        after_help = "`lf work move <task> --to <machine>` moves a Task with its Session; run it again to deliver a Task that was sent but did not arrive. Run send and receive by hand to retry a Session whose receive failed:\n  lf session send <session> --to <machine> | lf --machine <machine> session receive"
     )]
     #[command(hide = true)]
     Send {
@@ -2975,14 +2975,14 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
     },
     /// Move Work to another Machine, preserving its checkout and recorded work
     #[command(
-        after_help = "`--machine` stops the Graph, commits and pushes the checkout, transfers Work and its Session, and continues the Graph at its saved step. A checkout mid-merge or mid-rebase refuses to move. If a transfer fails to arrive, rerun the command to deliver it. Use `lf work update --parent` to change tree placement.
-  lf work move LOO-12 --machine mini"
+        after_help = "`--to` stops the Graph, commits and pushes the checkout, transfers Work and its Session, and continues the Graph at its saved step. A checkout mid-merge or mid-rebase refuses to move. If a transfer fails to arrive, rerun the command to deliver it. Use `lf work update --parent` to change tree placement.
+  lf work move LOO-12 --to mini"
     )]
     Move {
         #[arg(value_name = "WORK")]
         issue: String,
         /// Destination Machine label or ID
-        #[arg(long, value_name = "LABEL_OR_ID")]
+        #[arg(long = "to", visible_alias = "machine", value_name = "LABEL_OR_ID")]
         machine: String,
     },
     /// Turn the Work's auto setting on or off: whether runs continue through breakpoints

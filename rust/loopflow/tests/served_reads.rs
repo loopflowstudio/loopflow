@@ -4062,7 +4062,7 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
         } => (
             path(directory),
             match machine {
-                Some(machine) => words(&["work", "move", issue, "--machine", machine, "--json"]),
+                Some(machine) => words(&["work", "move", issue, "--to", machine, "--json"]),
                 None => words(&[
                     "work",
                     "update",

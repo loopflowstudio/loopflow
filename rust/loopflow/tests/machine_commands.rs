@@ -4422,7 +4422,7 @@ fn a_move_that_did_not_arrive_shows_in_status_and_the_same_command_delivers_it()
     assert!(!failed.status.success());
     let stderr = String::from_utf8_lossy(&failed.stderr);
     let name = plan.local.task(&task).unwrap().unwrap().identifier;
-    let retry = format!("lf task move {name} --machine mini");
+    let retry = format!("lf work move {name} --to mini");
     assert!(stderr.contains(&retry), "{stderr}");
     let take_back = format!("take back: lf task claim {name}");
     assert!(stderr.contains(&take_back), "{stderr}");
@@ -5588,7 +5588,7 @@ fn a_move_killed_while_leaving_shows_in_status_and_the_same_command_carries_it_o
     fs::write(worktree.join("step-edit.txt"), "halfway\n").unwrap();
 
     let name = plan.local.task(&task).unwrap().unwrap().identifier;
-    let retry = format!("lf task move {name} --machine mini");
+    let retry = format!("lf work move {name} --to mini");
     let status = fixture
         .command(&["task", "status", task.as_str()])
         .current_dir(&plan.local_path)

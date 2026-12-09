@@ -111,7 +111,7 @@ pub fn show(directory: &Path, address: &str, json: bool, subscribe: bool) -> Res
     {
         let id = &detail.work.id;
         println!(
-            "Runs on {machine} (execution unobserved here; run lf on {machine} work show {id})"
+            "Runs on {machine} (execution unobserved here; run lf --machine {machine} work show {id})"
         );
     } else {
         println!("No live execution recorded here.");

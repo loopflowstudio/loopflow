@@ -248,7 +248,7 @@ impl Pipe {
             Ok(Some(code)) => format!(
                 "{}; check `ssh {} lf server status`",
                 destination(format!(
-                    "lf on {name} exited with status {code} before answering"
+                    "lf --machine {name} exited with status {code} before answering"
                 )),
                 self.machine.route
             ),

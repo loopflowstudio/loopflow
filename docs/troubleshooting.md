@@ -126,7 +126,7 @@ lf server status
 
 Task/Wave launches and Desktop shells require the local server (plain `lf`,
 `lf <skill>`, and `lf graph` do not). For a remote Machine, run
-`lf on <machine> install server`.
+`lf --machine <machine> install server`.
 
 If `lf install` reports that Loopflow was updated but its server is
 unavailable, the new build is already selected. Check `lf server status`,

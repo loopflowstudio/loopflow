@@ -4,14 +4,16 @@ If an open conversation has a native Flow recipe that still calls root
 `--skill-input` or `--output-schema`, reload the recipe before starting another
 step.
 
-Upgrade both ends of an SSH route together. Replace root
-`lf --machine <machine> …` with `lf on <machine> …`, and put
-`--repo <name-or-path>` after the Machine when selecting its checkout.
-Locally, use `--cwd <path>` to work in another checkout. Replace the root
-`--task` and `--wave` flags with `--work`, `--wt` with `--ws`, and
-`--chrome` with `--browser`. Use `--explain` to inspect selection
-without launching. Set invocation preferences through `LF_SETTINGS` if a
-launch needs to override saved preferences.
+Upgrade both ends of an SSH route together. Run a command on a saved Machine
+with the root `lf --machine <machine> …`. SSH agent forwarding is no longer a
+flag: list the Machine in `forward.agent` in your personal config. There is no
+root `--repo`; the destination resolves the checkout from the repository's
+identity, and `--cwd <path>` names a directory there. Locally, use
+`--cwd <path>` to work in another checkout. Replace the root `--task` and
+`--wave` flags with `--work` and `--wt` with `--ws`. Root `--chrome` and
+`--browser` are gone; set `chrome: true` or `chrome: false` in config. Use
+`--explain` to inspect selection without launching. Set invocation preferences
+through `LF_SETTINGS` if a launch needs to override saved preferences.
 
 Find commands, Skills, Flows, and offline guides through `lf help`. Use
 `lf help --docs` to list the guides and `lf help <topic> --docs` to read

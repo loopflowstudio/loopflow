@@ -26,7 +26,7 @@ same revision.
 
 | You want to… | Use |
 |---|---|
-| Run work on another computer | `lf machine add mini`, then `lf on mini …` |
+| Run work on another computer | `lf machine add mini`, then `lf --machine mini …` |
 | Check Desktop's connection to Loopflow | `lf server status` |
 | Check server threads, store opens, and spawns | `lf server diagnostics --json` |
 | Install or update Loopflow and its server | `lf install` |

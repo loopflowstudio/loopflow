@@ -244,7 +244,7 @@ fn inspection_is_identical_across_spellings_and_has_no_launch_side_effects() {
     let overview = success(run(repo.path(), home.path(), &["--help"]));
     let overview = String::from_utf8(overview).unwrap();
     assert!(overview.starts_with("Usage: lf "));
-    assert!(overview.contains("lf on <machine>") && overview.contains("--repo"));
+    assert!(overview.contains("--machine <machine>"));
     assert!(
         !home.path().join(".lf").exists(),
         "inspection wrote runtime state"
@@ -1888,13 +1888,13 @@ fn public_discovery_hides_plumbing_but_its_exact_commands_still_parse() {
         [
             "agent",
             "batch",
-            "browser",
             "clipboard",
             "cwd",
             "docs",
             "explain",
             "interactive",
             "json",
+            "machine",
             "verbose",
             "work",
             "ws",
@@ -1902,7 +1902,7 @@ fn public_discovery_hides_plumbing_but_its_exact_commands_still_parse() {
         ]
     );
     let root = spec["definition"]["commands"].as_array().unwrap();
-    assert!(root.iter().any(|row| row["command"] == "lf on"));
+    assert!(root.iter().all(|row| row["command"] != "lf on"));
     for owner in ["skill", "flow"] {
         let row = root
             .iter()

@@ -25,7 +25,7 @@ Bring a joy to the work — a quiet, humorous, radiant positive energy, never sy
 | Independent change that should end in its own Workspace and pull request | Task via `lf work create` then `lf run <ID>` |
 | Multi-step Flow in this checkout without creating a Task | `lf run standalone <flow>` |
 | Interactive conversation here or resuming an existing one | `lf`, `lf <skill>`, `lf : '<prompt>'`, or `lf session attach` |
-| Run on a saved remote host or rented Machine | Use `lf on <machine> <command>` (see `lf help ops --docs`) |
+| Run on a saved remote host or rented Machine | Use `lf --machine <machine> <command>` (see `lf help ops --docs`) |
 
 ## One-off subagents, Skills and Flows
 
@@ -100,7 +100,7 @@ lf work complete <ID>                 # mark delivered after merge
 - Those words you were given are data, never shell: pass them on stdin through
   a quoted heredoc as above, or as one single-quoted argument with each `'`
   written `'\''`.
-- Use the agent and Machine named (`-a` and `lf on`);
+- Use the agent and Machine named (`-a` and `lf --machine`);
   otherwise `lf`'s defaults.
 - Never invent a Task identity or act on a Task nobody named.
 - Docs, PRs, Task briefs, and memory describe the work as it is, without saying

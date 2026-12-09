@@ -134,7 +134,7 @@ future launches. Already-running providers keep their environment.
 Exports made only in the terminal you opened and per-checkout environment
 changes do not travel with `lf resume`. A chat runs in the shell that opens it.
 
-Launch flags (`-a`, `--yolo`, `--browser`, `--docs`, `--clipboard`) apply
+Launch flags (`-a`, `--yolo`, `--docs`, `--clipboard`) apply
 when the open starts a provider, and `--docs` and `--clipboard` shape the first
 turn if that open prepares one. Joining a running terminal does not change it.
 To continue on a different harness, choose it with `-a`. Recovery and idle wake

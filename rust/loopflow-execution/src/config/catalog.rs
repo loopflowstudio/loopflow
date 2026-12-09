@@ -281,6 +281,7 @@ definitions! {
     ForwardConfig, FORWARD_DEFINITIONS, "forward.", {};
     env: Vec<String> = "[]", Personal, AppendReset, HostLocal, NextLaunch, Machines, "Environment variables a remote launch carries from this Machine's environment or Doppler; lf does not interpret them";
     files: Vec<String> = "[]", Personal, AppendReset, HostLocal, NextLaunch, Machines, "Home-relative files a remote launch copies to the same path when the destination has none";
+    agent: Vec<String> = "[]", Personal, AppendReset, HostLocal, NextLaunch, Machines, "Saved Machines (label or ID) that `lf --machine` reaches with this Machine's SSH agent forwarded";
 }
 
 definitions! {

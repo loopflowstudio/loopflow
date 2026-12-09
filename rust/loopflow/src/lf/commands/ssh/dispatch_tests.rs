@@ -3,15 +3,16 @@
 use clap::{CommandFactory, Parser};
 
 use super::parse_remote_command;
-use crate::lf::{Cli, OnArgs};
+use crate::lf::navigation::machine_invocation;
+use crate::lf::Cli;
 use loopflow_execution::machine::connection::transport_failure;
 
-fn invoke(args: &[&str]) -> Result<Option<OnArgs>, clap::Error> {
+fn invoke(args: &[&str]) -> Result<Option<(String, Vec<String>)>, clap::Error> {
     let argv = std::iter::once("lf")
         .chain(args.iter().copied())
         .map(str::to_owned)
         .collect::<Vec<_>>();
-    OnArgs::parse_argv(&argv)
+    machine_invocation(&argv)
 }
 
 #[test]
@@ -20,56 +21,29 @@ fn machine_dispatch_preserves_the_command_payload() {
         &["--work", "remote-only-task", "implement"][..],
         &["--ws", "remote-only-worktree", "status"],
         &["--help"],
-        &["--version"],
         &["task", "move", "LOO-12", "--machine", "mini", "--json"],
-        &["repo", "ci", "--repo", "owner/checkout", "--json"],
-        &[
-            "-i",
-            "--browser",
-            "on",
-            "-a",
-            "claude",
-            ":",
-            "--",
-            "--forward-agent",
-        ],
+        &["-i", "-a", "claude", ":", "--", "--machine"],
     ] {
-        let args = [
-            "on",
-            "worker",
-            "--forward-agent",
-            "--repo",
-            "other checkout",
-        ]
-        .into_iter()
-        .chain(payload.iter().copied())
-        .collect::<Vec<_>>();
-        let on = invoke(&args).unwrap().unwrap();
-        assert_eq!(on.machine, "worker");
-        assert!(on.forward_agent);
-        assert_eq!(on.repo.as_deref(), Some("other checkout"));
-        assert_eq!(on.argv, payload, "{args:?}");
+        for selector in [&["--machine", "worker"][..], &["--machine=worker"]] {
+            let args = selector.iter().chain(payload).copied().collect::<Vec<_>>();
+            let (machine, command) = invoke(&args).unwrap().unwrap();
+            assert_eq!(machine, "worker");
+            assert_eq!(command, payload, "{args:?}");
+        }
     }
 }
 
 #[test]
-fn machine_dispatch_requires_a_machine_and_payload() {
+fn machine_dispatch_requires_a_machine_selector() {
     assert!(invoke(&["status"]).unwrap().is_none());
     assert!(invoke(&["task", "move", "LOO-12", "--machine", "mini"])
         .unwrap()
         .is_none());
-    assert!(invoke(&["on"]).is_err());
-    assert!(invoke(&["on", "mini"]).is_err());
-    assert!(
-        !invoke(&["on", "mini", "status"])
-            .unwrap()
-            .unwrap()
-            .forward_agent
-    );
-    assert_eq!(
-        invoke(&["on", "--help"]).unwrap_err().kind(),
-        clap::error::ErrorKind::DisplayHelp
-    );
+    assert!(invoke(&["--machine", ""]).is_err());
+    // `open` presents on the caller; it keeps its own --machine.
+    assert!(invoke(&["--machine", "mini", "open", "x"])
+        .unwrap()
+        .is_none());
     let error = parse_remote_command(&["lf".into(), "status".into()])
         .unwrap_err()
         .to_string();
@@ -90,13 +64,13 @@ fn machine_dispatch_exposes_exactly_the_public_root_flags() {
         [
             "agent",
             "batch",
-            "browser",
             "clipboard",
             "cwd",
             "docs",
             "explain",
             "interactive",
             "json",
+            "machine",
             "verbose",
             "work",
             "ws",
@@ -104,7 +78,6 @@ fn machine_dispatch_exposes_exactly_the_public_root_flags() {
         ]
     );
     for flag in [
-        "--machine",
         "--repo-id",
         "--task",
         "--wave",
@@ -114,6 +87,7 @@ fn machine_dispatch_exposes_exactly_the_public_root_flags() {
         "--context",
         "--diff",
         "--chrome",
+        "--browser",
         "--forward-agent",
     ] {
         let error = Cli::try_parse_from(["lf", flag, "x", "help"]).unwrap_err();

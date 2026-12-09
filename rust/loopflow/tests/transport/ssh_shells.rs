@@ -136,7 +136,7 @@ impl Ssh {
 
     fn command(&self, id: &str, action: &str) -> Command {
         self.source_command(&[
-            "on",
+            "--machine",
             &self.machine,
             "desktop",
             "shell",
@@ -598,9 +598,9 @@ fn ssh_prepared_viewer_reuses_held_terminal_without_an_extra_pty_and_releases_on
     script(&fixture.destination.home.path().join(".cargo/bin/claude"),
         "#!/bin/sh\nif [ \"$1\" = --version ]; then echo '2.1.302'; exit; fi\nprintf 'provider-ready\\n'\nexec /bin/bash --noprofile --norc -i < /dev/tty\n");
     let record: serde_json::Value = serde_json::from_str(&success(fixture.source_command(&[
-        "on",
+        "--machine",
         &fixture.machine,
-        "--repo",
+        "--cwd",
         fixture.destination.repo.path().to_str().unwrap(),
         "--agent",
         "claude",
@@ -702,8 +702,13 @@ fn ssh_prepared_viewer_reuses_held_terminal_without_an_extra_pty_and_releases_on
     wait_hold(&terminal, "absent");
     fixture.destination.assert_held_hosted(&terminal);
 
-    let mut returning =
-        Pane::spawn(fixture.source_command(&["on", &fixture.machine, "resume", session, "--json"]));
+    let mut returning = Pane::spawn(fixture.source_command(&[
+        "--machine",
+        &fixture.machine,
+        "resume",
+        session,
+        "--json",
+    ]));
     fixture.destination.wait_held_viewed(&terminal);
     returning.input("printf 'retained:%s:%s\\n' \"$RETAINED\" $$\r");
     returning.until(&format!("retained:original:{shell_pid}"));

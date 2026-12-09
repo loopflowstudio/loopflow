@@ -204,7 +204,7 @@ per-Machine list with `usage: TokenUsage`, `synced_at`, and `completeness`),
 and local active `execution` (`null` when unstarted here, personal, or owned by
 another Machine). Plain `lf work show` renders from the same reading and
 distinguishes remote-owned Work (`Runs on <machine> (execution unobserved here;
-run lf on <machine> work show <ID>)`) from unstarted local Work. For live
+run lf --machine <machine> work show <ID>)`) from unstarted local Work. For live
 execution across all registered Machines, use `lf machine state --json`. Use
 `lf run show <run-id> --json` (or `lf run status <run-id> --json`) for the
 frozen Flow's steps, `session_id`, `exit_code`, and `error`.

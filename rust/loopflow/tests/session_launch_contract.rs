@@ -618,20 +618,13 @@ fn headless_launch_and_graph_keep_current_options() {
     let first = fixture.run(&["-b", "--work", "fixture", "probe", "first turn"]);
     pair(&first, "--input-format", "stream-json");
     assert!(first["input"].to_string().contains("INITIAL_SKILL_ONLY"));
-    fixture.settings("claude:haiku", false, false);
+    fixture.settings("claude:haiku", false, true);
     fixture
         .repo
         .create_file(".lf/graphs/launch-probe.yaml", "- probe\n");
     fixture.repo.stage_all();
     fixture.repo.commit("Define the probe Graph");
-    let flowed = fixture.run(&[
-        "--verbose",
-        "--yolo",
-        "--browser",
-        "on",
-        "graph",
-        "launch-probe",
-    ]);
+    let flowed = fixture.run(&["--verbose", "--yolo", "graph", "launch-probe"]);
     bypass(&flowed, "claude", true);
     assert!(args(&flowed).contains(&"--chrome"));
 }
@@ -810,7 +803,7 @@ fn machine_dispatch_resolves_destination_policy_and_forwards_launch_and_resume_o
         success(
             &local
                 .command()
-                .args(["on", "fixture", "--repo"])
+                .args(["--machine", "fixture", "--cwd"])
                 .arg(remote.repo.path())
                 .args(arguments)
                 .output()
@@ -845,8 +838,6 @@ fn machine_dispatch_resolves_destination_policy_and_forwards_launch_and_resume_o
     assert!(args(&resumed).contains(&"--no-chrome"));
     let explicit = dispatch(&[
         "--yolo",
-        "--browser",
-        "on",
         "-a",
         "claude:haiku",
         "session",
@@ -856,7 +847,7 @@ fn machine_dispatch_resolves_destination_policy_and_forwards_launch_and_resume_o
     bypass(&explicit, "claude", true);
     pair(&explicit, "--resume", native);
     pair(&explicit, "--model", "haiku");
-    assert!(args(&explicit).contains(&"--chrome"));
+    assert!(args(&explicit).contains(&"--no-chrome"));
     assert_eq!(remote.session(), session);
 }
 
@@ -918,7 +909,7 @@ fn forwarded_secrets_reach_a_remote_launch_only_by_name() {
             command.env("DEPLOY_TOKEN", token);
         }
         command
-            .args(["on", "fixture", "-b", ":", "say done"])
+            .args(["--machine", "fixture", "-b", ":", "say done"])
             .output()
             .unwrap()
     };
@@ -1014,7 +1005,7 @@ fn forwarded_secrets_reach_a_remote_launch_only_by_name() {
     // A command that launches no agent carries nothing, so it needs no value.
     let output = local
         .command()
-        .args(["on", "fixture", "machine", "self", "--json"])
+        .args(["--machine", "fixture", "machine", "self", "--json"])
         .output()
         .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -1032,7 +1023,7 @@ fn a_signed_out_machine_refuses_the_launch_with_the_command_that_signs_it_in() {
     fs::write(remote.home.path().join("signed-out"), "").unwrap();
     let output = local
         .command()
-        .args(["on", "fixture", "-b", "-a", "codex", ":", "say done"])
+        .args(["--machine", "fixture", "-b", "-a", "codex", ":", "say done"])
         .output()
         .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -1055,7 +1046,15 @@ fn a_signed_out_machine_refuses_the_launch_with_the_command_that_signs_it_in() {
         local
             .command()
             .env("CLAUDE_CODE_OAUTH_TOKEN", token)
-            .args(["on", "fixture", "-b", "-a", "claude", ":", "say done"])
+            .args([
+                "--machine",
+                "fixture",
+                "-b",
+                "-a",
+                "claude",
+                ":",
+                "say done",
+            ])
             .output()
             .unwrap()
     };
@@ -1081,7 +1080,7 @@ fn a_signed_out_machine_refuses_the_launch_with_the_command_that_signs_it_in() {
         &local
             .command()
             .env("CLAUDE_CODE_OAUTH_TOKEN", "")
-            .args(["on", "fixture", "-b", "-a", "codex", ":", "say done"])
+            .args(["--machine", "fixture", "-b", "-a", "codex", ":", "say done"])
             .output()
             .unwrap(),
     );

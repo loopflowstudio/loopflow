@@ -342,7 +342,7 @@ picker to remove its saved choice and see the inherited value. A picker shows
 Each setting resolves strictly by position in the Work tree, from highest to
 lowest:
 
-1. Command-line flags (`-a`, `--yolo`, `--browser`, `--docs`, `-c`)
+1. Command-line flags (`-a`, `--yolo`, `--docs`, `-c`)
 2. Environment (`LF_SETTINGS`, `LF_AGENT_OVERRIDE`, `LF_YOLO_OVERRIDE`, `LF_CHROME_OVERRIDE`, `LF_USER_NAME`)
 3. Work settings from the selected Work up through its parents to the repository root (plus `.lf/config.local.yaml` at the same depth)
 4. Repository config (`.lf/config.yaml`, Skill frontmatter, Graph step, and legacy Wave declarations before import)
@@ -390,7 +390,7 @@ on the repository or a Work inside it.
 | Hide from a Task's Diff in Desktop | — | `diff_hidden: [vendor/]` (path substrings; adds across layers, `[]` clears) |
 | Headings of a Task's Diff in Desktop | — | `diff_groups` (replaces as a unit) |
 | Clipboard | `-c, --clipboard` | `context: {paste: true}` |
-| Claude Chrome tool | `--browser on` / `--browser off` | `chrome: true` / `false` |
+| Claude Chrome tool | — | `chrome: true` / `false` |
 | Permission prompts | `--yolo` (skip) | `yolo: false` (ask when attended; default skips) |
 | Graph build job cap | — | `machine.jobs: 4` (overrides automatic core sharing across Graph steps) |
 | Workspaces directory | — | `workspaces_dir: /path/to/workspaces` (Machine-local in `~/.lf/config.yaml`; defaults to `~/.lf/workspaces`) |
@@ -687,7 +687,7 @@ lf set machine.tasks '<machine-id>'   # default Machine for new Tasks
 Work launched from your laptop onto a remote Machine carries your laptop's
 personal preferences; work started directly on the remote uses the remote's
 saved preferences. Credentials never forward automatically; opt in per
-variable or home file with `forward.env` and `forward.files`
+variable or home file with `forward.env` and `forward.files`; `forward.agent` lists the Machines `lf --machine` reaches with this Machine's SSH agent forwarded
 ([Per-run secrets](subscriptions.md#per-run-secrets)). Sign a Machine in with
 `lf machine login <provider> <machine>`.
 

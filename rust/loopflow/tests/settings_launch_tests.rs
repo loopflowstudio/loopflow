@@ -192,6 +192,7 @@ for line in sys.stdin:
     support::seed_store(home.path());
 
     for (path, content) in [
+        (".lf/config.yaml", "chrome: true\n"),
         (".lf/skills/first.md", "---\nagent: codex\n---\nFirst step."),
         (
             ".lf/skills/second.md",
@@ -230,8 +231,6 @@ for line in sys.stdin:
         vec![
             "-b",
             "--yolo",
-            "--browser",
-            "on",
             "--work",
             "INF-123",
             "skill",
@@ -243,8 +242,6 @@ for line in sys.stdin:
         vec![
             "-b",
             "--yolo",
-            "--browser",
-            "on",
             "-a",
             "claude:sonnet",
             "--work",

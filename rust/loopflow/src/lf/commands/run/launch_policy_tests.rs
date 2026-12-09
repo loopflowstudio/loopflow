@@ -225,13 +225,6 @@ fn launch_bypass_and_chrome_take_the_command_line_then_repository_then_personal_
             false,
             "--no-chrome",
         ),
-        (
-            Some("yolo: true\nchrome: true\n"),
-            OFF,
-            &["-i", "--browser", "off"],
-            false,
-            "--no-chrome",
-        ),
         (None, OFF, &["-i"], false, "--no-chrome"),
         // Unset is on.
         (
@@ -243,8 +236,8 @@ fn launch_bypass_and_chrome_take_the_command_line_then_repository_then_personal_
         ),
         (
             None,
-            OFF,
-            &["-i", "--yolo", "--browser", "on"],
+            "agent: claude\nyolo: false\nchrome: true",
+            &["-i", "--yolo"],
             true,
             "--chrome",
         ),
@@ -295,17 +288,18 @@ fn launch_bypass_and_chrome_take_the_command_line_then_repository_then_personal_
 #[test]
 fn unset_chrome_sends_claude_nothing_until_a_choice_is_explicit() {
     let table = Table::new();
-    table.config(None, "agent: claude");
-    for (flags, expected) in [
-        (&["-i"][..], &[][..]),
-        (&["-b"], &[]),
-        (&["-i", "--browser", "off"], &["--no-chrome"]),
-        (&["-i", "--browser", "on"], &["--chrome"]),
-        (&["-b", "--browser", "on"], &["--chrome"]),
+    for (repository, flags, expected) in [
+        ("agent: claude", &["-i"][..], &[][..]),
+        ("agent: claude", &["-b"], &[]),
+        ("agent: claude\nchrome: false", &["-i"], &["--no-chrome"]),
+        ("agent: claude\nchrome: true", &["-i"], &["--chrome"]),
+        ("agent: claude\nchrome: true", &["-b"], &["--chrome"]),
     ] {
+        table.config(None, repository);
         let launch = table.launch(flags).unwrap();
-        assert_eq!(launch.chrome(), expected, "{flags:?}");
+        assert_eq!(launch.chrome(), expected, "{repository:?} {flags:?}");
     }
+    table.config(None, "agent: claude");
     let session = table.conversation("claude", None);
     assert!(table.resume(&session, &[]).unwrap().chrome().is_empty());
 }
@@ -360,7 +354,7 @@ fn resume_applies_current_policy_and_command_line_overrides() {
         );
         for (flags, bypass, chrome) in [
             (&[][..], false, "--no-chrome"),
-            (&["--yolo", "--browser", "on"], true, "--chrome"),
+            (&["--yolo"], true, "--no-chrome"),
         ] {
             let resumed = table.resume(&session, flags).unwrap();
             let row = format!("{provider} {flags:?}: {:?}", resumed.args);

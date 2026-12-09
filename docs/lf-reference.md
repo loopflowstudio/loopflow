@@ -6,14 +6,14 @@ lf help --docs                                 # list embedded guides (`lf help 
 lf help land                                   # help for one command, Skill, Flow, or guide
 lf work ls                                     # open Work in this repo (`--all` or outside Git shows My Work)
 lf session show <session-id>                   # concise summary for a live, dormant, or finished Session
-lf on mini work ls --json                      # run any lf command on a saved remote Machine
+lf --machine mini work ls --json               # run any lf command on a saved remote Machine
 ```
 
 The command tree below is generated from the released `lf` binary when the
 website builds; run `lf help --all` for the exact same tree locally (or
 `lf help --all --json` for the machine-readable schema). The CLI is organized
 around four core nouns — `lf work`, `lf ws` (Workspaces), `lf flow` / `lf run`,
-and `lf session` — alongside `lf skill`, `lf on`, `lf config`, `lf machine`,
+and `lf session` — alongside `lf skill`, `lf config`, `lf machine`,
 and unique top-level shortcuts (such as `lf land`, `lf sync`, `lf publish`,
 `lf steer`, and `lf open`). Every owner noun uses `ls` to list items. Internal
 plumbing commands stay hidden from `lf help` output. See
@@ -34,7 +34,6 @@ plumbing commands stay hidden from `lf help` output. See
     exit status.
   - `-b, --batch` runs headless and exits when finished; `-i, --interactive` runs interactively.
   - `--yolo` skips vendor permission prompts for this launch.
-  - `--browser <on|off>` overrides browser integration for this launch.
   - `--docs <paths>` attaches extra files, globs, or directories to a launch.
   - `-c, --clipboard` appends clipboard contents to a launch.
 - **Inspect:**
@@ -50,24 +49,26 @@ Exit codes: `0` success, `1` operational failure, `2` syntax/lookup error,
 `130` interrupted. `lf land --no-wait` exits `0` once auto-merge is armed,
 before the PR merges.
 
-## Remote execution (`lf on`)
+## Remote execution (`--machine`)
 
 ```bash
-lf on mini work ls                                   # run in mini's saved repository
-lf on mini --repo api -b run API-12                  # target a specific repo on mini
-lf on mini --forward-agent land                      # opt in to SSH agent forwarding
-lf on mini session show session_675c                 # inspect a Session resident on mini
+lf --machine mini work ls                                   # run in mini's saved repository
+lf --machine mini -b run API-12                             # run a Task on mini
+lf config set forward.agent mini                            # opt in: reach mini with this Machine's SSH agent forwarded
+lf --machine mini session show session_675c                 # inspect a Session resident on mini
 ```
 
-`lf on <machine> [--forward-agent] [--repo <name-or-path>] <cmd…>` is the
-unified boundary for running a command on a saved Machine. Work-addressed
-commands (such as `lf run`, `lf steer`, `lf run answer --work`, and
-`lf open --work`) still route to their owning Machine automatically without
-`lf on`. `lf work show` instead reads the synced plan and local execution on
+`lf --machine <machine> <cmd…>` is the boundary for running a command on a
+saved Machine; the root flag selects the Machine and the command keeps its own
+flags. SSH agent forwarding is off unless `forward.agent` lists the Machine.
+Work-addressed commands (such as `lf run`, `lf steer`, `lf run answer --work`,
+and `lf open --work`) still route to their owning Machine automatically without
+`--machine`. `lf work move --machine` and `lf open --machine` keep their own
+`--machine`: they name a destination, not where the command runs. `lf work show` instead reads the synced plan and local execution on
 the answering Machine. For remote-owned Work the plain output points to
-`lf on <machine> work show <id>`. Targeting the local Machine executes locally
-(resolving `--repo` if given). `lf on` never silently moves a Session or Task
-across Machines.
+`lf --machine <machine> work show <id>`. Targeting the local Machine executes locally.
+`lf --machine <machine> session resume <id>` attaches where the conversation
+lives and never silently moves a Session or Task across Machines.
 
 ## Discovery, Skills, and Flows
 

@@ -1,6 +1,6 @@
 # Clients, Servers & Execution Destinations
 
-Machine routing (`lf on`), client access (`lf server`), installation (`lf install`), and Desktop presentation (`lf desktop`) have separate ownership.
+Machine routing (`lf --machine`), client access (`lf server`), installation (`lf install`), and Desktop presentation (`lf desktop`) have separate ownership.
 
 - A Machine's identity, credentials, Work, and history survive server replacement; a paired phone is a client credential, not a Machine.
 - If the server restarts mid-draft, Desktop keeps the screen, pauses input until the server acknowledges the same held terminal, and never replays unacknowledged input; **Retry** repairs connection only.

@@ -95,9 +95,9 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         switch self {
         case .sessionHistoryGet(let id): return ["session", "history", "show", id]
         case .sessionTranscript(let id, let task, let before, let machine):
-            return (machine.map { ["on", $0] } ?? []) + argument("--work", task) + ["session", "transcript", id, "--json"] + argument("--before", before)
+            return (machine.map { ["--machine", $0] } ?? []) + argument("--work", task) + ["session", "transcript", id, "--json"] + argument("--before", before)
         case .sessionTranscriptChunk(let id, let task, let more, let machine):
-            return (machine.map { ["on", $0] } ?? []) + argument("--work", task) + ["session", "transcript", id, "--json", "--more", more]
+            return (machine.map { ["--machine", $0] } ?? []) + argument("--work", task) + ["session", "transcript", id, "--json", "--more", more]
         case .creationGet(let requestID, let task):
             return ["server", "receipt", requestID] + (task.map { ["--task", $0] } ?? []) + ["--json"]
         case .desktopViewList:
@@ -121,7 +121,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .machinesState(nil): return ["machine", "state", "--json"]
         case .machinesState: return nil
         case .workspaceList: return ["ws", "ls", "--json"]
-        case .runGet(let id, let machine): return (machine.map { ["on", $0] } ?? []) + ["run", "status", id.rawValue, "--json"]
+        case .runGet(let id, let machine): return (machine.map { ["--machine", $0] } ?? []) + ["run", "status", id.rawValue, "--json"]
         case .syncStatus: return ["work", "sync-status", "--json"]
         case .usageReport, .configExplain: return nil
         case .taskChanges(let issue, let base, let head):

@@ -118,7 +118,7 @@ final class TwoMachines {
 
     /// Mini makes the Task's checkout, cloning the shared origin.
     func miniCheckout(_ task: String) async throws -> URL {
-        URL(fileURLWithPath: try await laptop.json(["on", "mini", "task", "checkout", task, "--json"],
+        URL(fileURLWithPath: try await laptop.json(["--machine", "mini", "task", "checkout", task, "--json"],
                                                    cwd: repo, as: Checkout.self).worktree)
     }
 

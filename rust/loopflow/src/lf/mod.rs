@@ -11,12 +11,6 @@ pub use desktop_inputs::{PortfolioArgs, ShellArgs};
 pub mod commands;
 pub mod navigation;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
-pub enum BrowserMode {
-    On,
-    Off,
-}
-
 /// `--select` on a read that takes `--subscribe`: the dotted paths its JSON
 /// answer and frames keep. Only those reads declare it, so no other command
 /// accepts a flag it would ignore.
@@ -91,9 +85,9 @@ pub struct Cli {
     #[arg(short = 'v', long, global = true)]
     pub verbose: bool,
 
-    /// Override Chrome integration; omission inherits configuration
-    #[arg(long, value_enum)]
-    pub browser: Option<BrowserMode>,
+    /// Run the command on this saved Machine (label or ID); `forward.agent` lists Machines that also get this Machine's SSH agent
+    #[arg(long, value_name = "MACHINE")]
+    pub machine: Option<String>,
 
     /// Select Work by ID, name, path, or tracker identifier
     #[arg(long, value_name = "SELECTOR")]
@@ -131,7 +125,6 @@ impl Cli {
         for (key, enabled) in [
             ("yolo", self.yolo.then_some(true)),
             ("context.paste", self.clipboard.then_some(true)),
-            ("chrome", self.browser.map(|mode| mode == BrowserMode::On)),
         ] {
             if let Some(enabled) = enabled {
                 loopflow_execution::config::settings::insert(
@@ -453,12 +446,16 @@ impl Cli {
                 "--work is unavailable for this command",
             ));
         }
-        if !self.may_launch_agent()
-            && (self.yolo || self.browser.is_some() || !self.docs.is_empty() || self.clipboard)
-        {
+        if self.machine.is_some() {
             return Err(clap::Error::raw(
                 clap::error::ErrorKind::ArgumentConflict,
-                "--yolo, --browser, --docs, and --clipboard require an agent launch\n",
+                "--machine addresses another Machine and cannot run here; `lf open` takes its own --machine\n",
+            ));
+        }
+        if !self.may_launch_agent() && (self.yolo || !self.docs.is_empty() || self.clipboard) {
+            return Err(clap::Error::raw(
+                clap::error::ErrorKind::ArgumentConflict,
+                "--yolo, --docs, and --clipboard require an agent launch\n",
             ));
         }
         if matches!(&self.command, Some(Commands::Help { docs: true, path, .. }) if path.len() > 1)
@@ -606,9 +603,6 @@ impl Cli {
         for value in &self.docs {
             args.extend(["--docs".to_string(), value.clone()]);
         }
-        if let Some(value) = self.browser.and_then(|mode| mode.to_possible_value()) {
-            args.extend(["--browser".to_string(), value.get_name().to_string()]);
-        }
         if let Some(agent) = &self.agent {
             args.extend(["--agent".to_owned(), agent.clone()]);
         }
@@ -630,7 +624,7 @@ impl Cli {
             interactive: self.interactive,
             batch: self.batch,
             verbose: self.verbose,
-            browser: self.browser,
+            machine: self.machine.clone(),
             repository: self.repository.clone(),
             remote_repo: self.remote_repo.clone(),
             wave: self.wave.clone(),
@@ -670,53 +664,8 @@ pub struct StepArgs {
     pub argv: Vec<String>,
 }
 
-#[derive(Args, Debug)]
-pub struct OnArgs {
-    /// Saved Machine label or ID
-    #[arg(value_name = "MACHINE")]
-    pub machine: String,
-    /// Forward the SSH agent to the addressed Machine
-    #[arg(long)]
-    pub forward_agent: bool,
-    /// Select a repository by name or path on that Machine
-    #[arg(long, value_name = "NAME_OR_PATH")]
-    pub repo: Option<String>,
-    /// The lf command and its arguments
-    #[arg(
-        trailing_var_arg = true,
-        allow_hyphen_values = true,
-        required = true,
-        value_name = "CMD"
-    )]
-    pub argv: Vec<String>,
-}
-
-impl OnArgs {
-    /// Parse the transport before command normalization can inspect the payload.
-    pub fn parse_argv(args: &[String]) -> Result<Option<Self>, clap::Error> {
-        use clap::FromArgMatches;
-        if args.get(1).is_none_or(|arg| arg != "on") {
-            return Ok(None);
-        }
-        let command = Self::augment_args(
-            clap::Command::new("on")
-                .bin_name("lf on")
-                .about("Run an lf command on a saved Machine")
-                .disable_help_flag(
-                    args.get(2)
-                        .is_some_and(|arg| !matches!(arg.as_str(), "-h" | "--help")),
-                ),
-        );
-        let matches = command.try_get_matches_from(&args[1..])?;
-        Self::from_arg_matches(&matches).map(Some)
-    }
-}
-
 #[derive(Subcommand, Debug)]
 pub enum Commands {
-    /// Run an lf command on a saved Machine
-    On(OnArgs),
-
     #[command(name = "__step", hide = true)]
     Step(StepArgs),
     /// Create and inspect Work in the repository tree
@@ -1517,7 +1466,6 @@ impl Commands {
     pub fn changes_work(&self) -> bool {
         match self {
             Self::Run(_) => unreachable!("Run syntax is resolved by Cli::checked"),
-            Self::On(_) => unreachable!("Machine commands are unpacked before dispatch"),
             Self::Step(_) => unreachable!("Graph steps are unpacked before dispatch"),
             Self::Task { cmd } => cmd.changes_work(),
             Self::Memory { cmd } => cmd.changes_work(),
@@ -2240,7 +2188,7 @@ pub enum SessionCommand {
     #[command(
         name = "attach",
         alias = "resume",
-        after_help = "Opens the conversation in this terminal. With none for this scope, it starts one and says so. A conversation running in an lf terminal gains one more view here, and every view types. An ended or crashed one continues its provider thread from history. One running in a client lf can't share is taken over: that client ends, unsent text there is lost, and resume says so. If attachment fails, resume reports the failure, leaves that work intact and resends no input.\n\nOther harness:\n  lf resume -a codex                       continue on Codex, seeded with what the last thread knew\nMoves:\n  lf session switch --on claude -a codex      continue Claude Sessions on Codex\n  lf on <machine> session resume <session>  attach where this conversation lives\n  lf task move <task> --machine <machine>  move a Task with its Workflow and Session"
+        after_help = "Opens the conversation in this terminal. With none for this scope, it starts one and says so. A conversation running in an lf terminal gains one more view here, and every view types. An ended or crashed one continues its provider thread from history. One running in a client lf can't share is taken over: that client ends, unsent text there is lost, and resume says so. If attachment fails, resume reports the failure, leaves that work intact and resends no input.\n\nOther harness:\n  lf resume -a codex                       continue on Codex, seeded with what the last thread knew\nMoves:\n  lf session switch --on claude -a codex      continue Claude Sessions on Codex\n  lf --machine <machine> session resume <session>  attach where this conversation lives\n  lf task move <task> --machine <machine>  move a Task with its Workflow and Session"
     )]
     Resume {
         /// Session ID, Task identifier, or provider conversation ID; beside
@@ -2298,7 +2246,7 @@ pub enum SessionCommand {
     /// Hand a Session to another Machine: commit and push its branch, stop it
     /// here and print the move for `lf session receive` there
     #[command(
-        after_help = "`lf task move <task> --machine <machine>` moves a Task with its Session; run it again to deliver a Task that was sent but did not arrive. Run send and receive by hand to retry a Session whose receive failed:\n  lf session send <session> --to <machine> | lf on <machine> session receive"
+        after_help = "`lf task move <task> --machine <machine>` moves a Task with its Session; run it again to deliver a Task that was sent but did not arrive. Run send and receive by hand to retry a Session whose receive failed:\n  lf session send <session> --to <machine> | lf --machine <machine> session receive"
     )]
     #[command(hide = true)]
     Send {
@@ -4152,11 +4100,13 @@ mod tests {
             .find_subcommand("install")
             .unwrap();
         assert!(install.find_subcommand("server").unwrap().is_hide_set());
-        let remote =
-            OnArgs::parse_argv(&["lf", "on", "worker", "server", "status"].map(str::to_owned))
-                .unwrap()
-                .unwrap();
-        assert_eq!(remote.argv, ["server", "status"]);
+        let (machine, remote) = crate::lf::navigation::machine_invocation(
+            &["lf", "--machine", "worker", "server", "status"].map(str::to_owned),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(machine, "worker");
+        assert_eq!(remote, ["server", "status"]);
     }
 
     #[test]

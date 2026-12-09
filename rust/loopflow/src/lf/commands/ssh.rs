@@ -26,6 +26,12 @@ pub fn local_target(target: &str) -> anyhow::Result<Option<loopflow_model::durab
     Ok((target == local).then_some(local))
 }
 
+/// Whether `forward.agent` names this saved Machine, by label or ID.
+pub fn forwards_agent(target: &str) -> anyhow::Result<bool> {
+    let config = loopflow_execution::config::load_config(None)?.unwrap_or_default();
+    Ok(config.forward.agent.iter().any(|entry| entry == target))
+}
+
 pub fn run(
     target: &str,
     forward_agent: bool,
@@ -105,6 +111,10 @@ pub(super) fn run_with_io(
     let mut forwarded = (!preview && launching)
         .then(|| loopflow_execution::machine::forward::read(directory))
         .transpose()?;
+    if let Some(id) = super::work_route::resumed_session(cli).filter(|_| !preview) {
+        // Resuming a Session that lives here, or moved elsewhere, moves it (or its Task) there first.
+        loopflow_execution::ops::work_move::move_session(id, target, super::write::run_task)?;
+    }
     // Automatic routing already chose both Machine and plan. Keep that reading
     // together rather than combining its Machine with a second plan reading.
     let routed = task_route.is_some();
@@ -163,11 +173,20 @@ pub(super) fn run_with_io(
         .as_ref()
         .filter(|route| route.machine_id != target.id)
     {
-        return Err(anyhow!(
-            "Work is owned on Machine {}, not {}; use `lf work move <work> --machine <machine>` to move it",
-            route.machine_id,
-            target.id
-        ));
+        // `resume --work X` continues the Task on M, so the Task moves there first.
+        let Some(task) = super::work_route::resumed_task(cli).filter(|_| !preview) else {
+            return Err(anyhow!(
+                "Work is owned on Machine {}, not {}; use `lf work move <work> --machine <machine>` to move it",
+                route.machine_id,
+                target.id
+            ));
+        };
+        loopflow_execution::ops::work_move::move_task(
+            task,
+            target.id.as_str(),
+            None,
+            super::write::run_task,
+        )?;
     }
     // A Machine names no checkout: the destination resolves the repository's
     // own checkout from its identity. A path/name stays the caller's selection.
@@ -577,7 +596,7 @@ fn output(
 pub fn parse_remote_command(lf_args: &[String]) -> anyhow::Result<Cli> {
     if lf_args.first().is_some_and(|arg| arg == "lf") {
         return Err(anyhow!(
-            "the remote `lf` is implicit; use `lf on <target> <args...>` without `-- lf`"
+            "the remote `lf` is implicit; use `lf --machine <target> <args...>` without `-- lf`"
         ));
     }
     let args = std::iter::once("lf".to_string())

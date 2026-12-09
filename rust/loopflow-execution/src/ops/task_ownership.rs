@@ -1,5 +1,5 @@
 //! Claim, move and unassign a Task. Commands already run on the Task's
-//! writer: entry dispatch forwards them over `lf on` before they arrive.
+//! writer: entry dispatch forwards them over `lf --machine` before they arrive.
 use std::path::Path;
 
 use crate::ops::{OpsError, OpsResult};

@@ -974,7 +974,7 @@ private actor Source {
     private func read(_ args: [String]) async throws -> String {
         reads += 1
         if failed { throw RegistryQueryError("offline") }
-        let command = args.first == "on" ? Array(args.dropFirst(2)) : args
+        let command = args.first == "--machine" ? Array(args.dropFirst(2)) : args
         if let holding, command.starts(with: holding) {
             await withCheckedContinuation { continuation in
                 held = continuation

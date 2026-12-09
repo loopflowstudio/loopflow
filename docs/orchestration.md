@@ -132,7 +132,7 @@ Start a Run from your terminal or on another Machine.
 ```bash
 lf run LOO-12 ship-api                   # run a named Flow on a Task
 lf -b run LOO-12 ship-api                # follow recommendations through checkpoints
-lf on mini -b run LOO-12 ship-api          # run on a remote Machine
+lf --machine mini -b run LOO-12 ship-api          # run on a remote Machine
 lf --explain run standalone ship-api --json # preview resolved Work, checkout, and target without launching
 ```
 

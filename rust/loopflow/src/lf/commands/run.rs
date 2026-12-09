@@ -1016,7 +1016,7 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     #[test]
-    fn prompt_diff_inherits_config_and_browser_can_override() {
+    fn prompt_diff_and_chrome_inherit_config() {
         let _lock = loopflow_execution::journal::test_env_lock();
         let _restore = EnvGuard::clear(&["LF_HOME"]);
         let home = tempfile::tempdir().unwrap();
@@ -1031,43 +1031,34 @@ mod tests {
                 ".lf/config.yaml",
                 &format!("diff: {configured}\ndiff_files: {configured}\nchrome: {configured}\npaste: false\n"),
             );
-            for browser in [None, Some("on"), Some("off")] {
-                let mut args = vec!["lf", "--batch", "-a", "claude"];
-                if let Some(browser) = browser {
-                    args.extend(["--browser", browser]);
-                }
-                let cli = Cli::parse_from(args);
-                let built = build_bound_prompt_at(
-                    Mode::Headless,
-                    None,
-                    "inspect changes",
-                    "",
-                    &cli,
-                    repo.path(),
-                )
-                .unwrap();
-                assert_eq!(
-                    built
-                        .components
-                        .diff_files
-                        .iter()
-                        .any(|file| file.content.contains("changed file body")),
-                    configured
-                );
-                assert_eq!(
-                    built
-                        .components
-                        .change
-                        .as_ref()
-                        .and_then(|change| change.patch.as_deref())
-                        .is_some_and(|patch| patch.contains("+changed file body")),
-                    configured
-                );
-                assert_eq!(
-                    built.agent_config.chrome,
-                    Some(browser.map_or(configured, |value| value == "on"))
-                );
-            }
+            let cli = Cli::parse_from(["lf", "--batch", "-a", "claude"]);
+            let built = build_bound_prompt_at(
+                Mode::Headless,
+                None,
+                "inspect changes",
+                "",
+                &cli,
+                repo.path(),
+            )
+            .unwrap();
+            assert_eq!(
+                built
+                    .components
+                    .diff_files
+                    .iter()
+                    .any(|file| file.content.contains("changed file body")),
+                configured
+            );
+            assert_eq!(
+                built
+                    .components
+                    .change
+                    .as_ref()
+                    .and_then(|change| change.patch.as_deref())
+                    .is_some_and(|patch| patch.contains("+changed file body")),
+                configured
+            );
+            assert_eq!(built.agent_config.chrome, Some(configured));
         }
     }
 

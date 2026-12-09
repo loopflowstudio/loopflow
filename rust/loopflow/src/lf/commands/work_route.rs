@@ -685,6 +685,16 @@ pub(super) fn resumed_session(cli: &Cli) -> Option<&str> {
     }
 }
 
+/// `lf resume --work X` names the Task rather than one of its Sessions.
+pub(super) fn resumed_task(cli: &Cli) -> Option<&str> {
+    match &cli.command {
+        Some(Commands::Session {
+            cmd: SessionCommand::Resume { id: None, .. },
+        }) => cli.work.as_deref(),
+        _ => None,
+    }
+}
+
 /// A Session resumes where it is: a Task's conversation where its Task runs
 /// (the ownership log), any other Session on the Machine it moved to.
 fn moved_session(cli: &Cli, args: &[String]) -> Result<Option<Forward>> {

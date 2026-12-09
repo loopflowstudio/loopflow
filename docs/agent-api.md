@@ -140,7 +140,7 @@ someone asks to open it in a browser.
 ## Observe (`--json` and `--subscribe`)
 
 Every read surface emits concise plain text by default and structured JSON with
-`--json`, and works remotely with `lf on <machine>`:
+`--json`, and works remotely with `lf --machine <machine>`:
 
 ```bash
 lf work ls --all --work <work-id> --depth 1 --json    # scoped My Work planning tree (`WorkList`)
@@ -175,7 +175,7 @@ Add `--subscribe` to `lf work ls`, `lf work show`,
 updates until stdin closes.
 
 Use `lf server status` for local client server health, `lf desktop` for Desktop
-pane automation, and `lf on <machine>` to run any command on a remote
+pane automation, and `lf --machine <machine>` to run any command on a remote
 Machine. See [Telemetry](telemetry.md) and [Surfaces](surfaces.md) for full
 schemas.
 

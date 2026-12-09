@@ -1618,30 +1618,32 @@ fn run() -> anyhow::Result<()> {
     let repository = repository?
         .map(|id| loopflow_model::durable::RepositoryId::parse(&id))
         .transpose()?;
-    let mut remote_repo = remote_repo?;
+    let remote_repo = remote_repo?;
     anyhow::ensure!(
         repository.is_none() || remote_repo.is_none(),
         "select one destination repository"
     );
     let mut local_address = None;
-    if let Some(on) = loopflow::lf::OnArgs::parse_argv(&raw_args).map_err(usage_exit)? {
+    if let Some((machine, command)) =
+        loopflow::lf::navigation::machine_invocation(&raw_args).map_err(usage_exit)?
+    {
         anyhow::ensure!(
             std::env::var_os(EXPECTED_MACHINE_ID_ENV).is_none(),
             "an addressed Machine command cannot select a second Machine"
         );
         let args: Vec<_> = std::iter::once(raw_args[0].clone())
-            .chain(on.argv.iter().cloned())
+            .chain(command)
             .collect();
-        if let Some(machine) = loopflow::lf::commands::ssh::local_target(&on.machine)? {
-            local_address = Some(EnvGuard::set(EXPECTED_MACHINE_ID_ENV, machine.as_str()));
+        if let Some(id) = loopflow::lf::commands::ssh::local_target(&machine)? {
+            local_address = Some(EnvGuard::set(EXPECTED_MACHINE_ID_ENV, id.as_str()));
             raw_args = args;
-            remote_repo = on.repo;
         } else {
-            let normalized = loopflow::lf::navigation::normalize_args(args).map_err(usage_exit)?;
+            let normalized =
+                loopflow::lf::navigation::normalize_args(args.clone()).map_err(usage_exit)?;
             let mut cli = finish_command(loopflow::lf::commands::ssh::parse_remote_command(
                 &reorder_args(normalized)[1..],
             ))?;
-            cli.remote_repo = on.repo;
+            cli.remote_repo.clone_from(&remote_repo);
             init_tracing(false); // The target owns --verbose.
             if !desktop_intent_read(&cli) && !cli.explain && !reads_task_checkout(&cli) {
                 loopflow_execution::installation::canonicalize_selected_home()?;
@@ -1649,11 +1651,12 @@ fn run() -> anyhow::Result<()> {
             }
             ctrlc::set_handler(|| loopflow_execution::agent::exit_on_interrupt())
                 .expect("failed to set Ctrl+C handler");
+            let forward_agent = loopflow::lf::commands::ssh::forwards_agent(&machine)?;
             return loopflow::lf::commands::ssh::run(
-                &on.machine,
-                on.forward_agent,
+                &machine,
+                forward_agent,
                 &cli,
-                &on.argv,
+                &args[1..],
                 None,
                 None,
             );
@@ -1834,13 +1837,6 @@ fn run() -> anyhow::Result<()> {
         inner.skill_input = step.skill_input.take();
         inner.output_schema = step.output_schema.take();
         cli = inner;
-    }
-    if matches!(cli.command, Some(Commands::On(_))) {
-        return Err(usage_exit(clap::Error::raw(
-            clap::error::ErrorKind::ArgumentConflict,
-            "`lf on MACHINE CMD` must precede any command flags",
-        ))
-        .into());
     }
     select_repository(&mut cli);
     // Read an ephemeral Flow at the caller before --ws or the Run
@@ -3239,7 +3235,6 @@ fn execute_command(
             harness,
         }) => loopflow::lf::commands::context::emit_block(delivery.as_deref(), *moment, *harness),
         Some(Commands::Holder { .. }) => unreachable!("the holder dispatches before any store"),
-        Some(Commands::On(_)) => anyhow::bail!("use `lf on MACHINE CMD` before any command flags"),
         Some(Commands::Step(_)) => unreachable!("Graph steps are unpacked before dispatch"),
         Some(Commands::Session { .. } | Commands::Steer { .. }) => {
             unreachable!("Session dispatch precedes Work binding")
@@ -3622,7 +3617,7 @@ mod tests {
         for invocation in [
             vec!["--work", "LOO-438", "skill", "run", "task/session"],
             vec!["--ws", "feature", "skill", "run", "debug"],
-            vec!["-b", "-c", "--browser", "off", "graph", "ship-api"],
+            vec!["-b", "-c", "--yolo", "graph", "ship-api"],
             vec!["task", "run", "LOO-438", "pursue"],
             vec!["publish"],
             vec!["audit"],
@@ -3630,9 +3625,7 @@ mod tests {
             for flag in ["-a", "--agent"] {
                 for position in 0..=invocation.len() {
                     // Do not split another option from its value.
-                    if position > 0
-                        && matches!(invocation[position - 1], "--work" | "--ws" | "--browser")
-                    {
+                    if position > 0 && matches!(invocation[position - 1], "--work" | "--ws") {
                         continue;
                     }
                     let mut args = invocation.clone();

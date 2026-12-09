@@ -201,7 +201,7 @@ first-time Desktop setup. An existing Loopflow.app updates with the CLI.
 | `--docs PATH,…` | Include files, globs, or directories |
 | `-a HARNESS[:MODEL]` | Run on `claude`, `codex`, `opencode`, `pi`, or `agy` (Antigravity) |
 | `-i` / `-b` | Interactive / headless (waits until finished) |
-| `--browser on\|off` | Override browser integration for this launch |
+| `--machine MACHINE` | Run the command on a saved Machine |
 | `--explain` | Preview resolved Machine, Work, checkout, and Session without launching |
 | `--json` | Emit structured JSON matching the plain output |
 

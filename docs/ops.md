@@ -260,20 +260,20 @@ rental. See [Connect clients](server.md) for server lifecycle and phone access.
 ```bash
 lf machine add mini                              # register an SSH host; offers to install lf
 lf machine login codex mini                      # approve here; mini keeps its own login
-lf on mini work ls                               # run any lf command on mini
-lf on mini --repo api -b run API-12              # target a specific repository on mini
+lf --machine mini work ls                               # run any lf command on mini
+lf --machine mini -b run API-12                         # run a Task on mini
 lf work move LOO-12 --machine mini               # move a Task, its Session, and working notes to mini
 lf --work product config set machine.tasks mini               # default new Tasks in `product` to mini
 lf machine hub mini                              # exchange this Machine's plan with mini
 lf machine hub --clear                           # use this Machine as its own hub
 ```
 
-`lf on <machine> [--forward-agent] [--repo <name-or-path>] <cmd…>` runs the
-command on the target host in its saved repository (never silently moving a
+`lf --machine <machine> <cmd…>` runs the
+command on the target host in its saved repository (list the Machine in `forward.agent` to forward this Machine's SSH agent) (never silently moving a
 Session or Task across Machines). To open a local tab attached to a Session
 running on another Machine, use `lf open --machine <machine> --session <id>`
 ([Open a Task that runs on another Machine](workspaces.md#open-a-task-that-runs-on-another-machine)).
-A Task that runs on mini needs no `lf on` to inspect or edit its files:
+A Task that runs on mini needs no `--machine` to inspect or edit its files:
 `lf work files`, `file`, `changes`, `diff` and `save` read
 and write mini's checkout, and Desktop and the phone read its files, changes,
 shells and Sessions from mini through your local server. `lf work show` reads

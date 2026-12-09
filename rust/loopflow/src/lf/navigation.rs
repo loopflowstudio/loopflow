@@ -171,6 +171,75 @@ fn takes_separate_value(tree: &Command, current: &Command, value: &str, boundary
         .is_some_and(|arg| arg.get_action().takes_values())
 }
 
+/// Split the root `--machine MACHINE` transport from the command it addresses.
+/// A command that names its own `--machine` (`lf work move`) keeps it. The
+/// target owns every other flag and the command's placement.
+pub fn machine_invocation(args: &[String]) -> Result<Option<(String, Vec<String>)>, clap::Error> {
+    let tree = &*COMMAND_TREE;
+    let mut current = tree;
+    let mut path = Vec::new();
+    let mut boundary = false;
+    let mut machine = None;
+    let mut remote = Vec::new();
+    let mut index = 1;
+    while index < args.len() {
+        let value = &args[index];
+        if value == "--" {
+            remote.extend_from_slice(&args[index..]);
+            break;
+        }
+        if value.starts_with('-') {
+            let name = value.split('=').next().expect("split has a first item");
+            let transport =
+                name == "--machine" && (path.is_empty() || flag(current, name).is_none());
+            let start = index;
+            if takes_separate_value(tree, current, value, boundary) && index + 1 < args.len() {
+                index += 1;
+            }
+            let tokens = &args[start..=index];
+            if transport {
+                let selected = match tokens {
+                    [one] => one.strip_prefix("--machine=").map(str::to_owned),
+                    [_, value] => Some(value.clone()),
+                    _ => None,
+                };
+                let selected = selected.filter(|value| !value.is_empty()).ok_or_else(|| {
+                    clap::Error::raw(
+                        clap::error::ErrorKind::InvalidValue,
+                        "--machine needs a saved Machine label or ID\n",
+                    )
+                })?;
+                machine = Some(selected);
+            } else {
+                remote.extend_from_slice(tokens);
+            }
+        } else {
+            if !boundary {
+                if let Some(expansion) = resolve_child(current, value, &path).ok().flatten() {
+                    for owner in &expansion {
+                        current = current
+                            .find_subcommand(owner)
+                            .expect("resolved child exists");
+                    }
+                    remote.extend(expansion.clone());
+                    path.extend(expansion);
+                    index += 1;
+                    continue;
+                } else {
+                    boundary = true;
+                }
+            }
+            remote.push(value.clone());
+        }
+        index += 1;
+    }
+    // Open always presents on the caller. Its Machine selects the Session.
+    if path.first().is_some_and(|command| command == "open") {
+        return Ok(None);
+    }
+    Ok(machine.map(|machine| (machine, remote)))
+}
+
 /// Expand command owners and route help before execution or account selection.
 pub fn normalize_args(args: Vec<String>) -> Result<Vec<String>, clap::Error> {
     if args.len() < 2 {
@@ -597,7 +666,7 @@ fn render_command_help(tree: &Command, path: &[String], all: bool) -> Result<Str
                     .trim_end()
             ));
         }
-        output.push_str("\nSelect: --work <selector>, --ws <name>, --cwd <path>\nTarget a Machine: lf on <machine> [--forward-agent] [--repo <name-or-path>] <cmd…>\nAgent selection: -a, --agent <harness[:model]> selects this invocation and its Graph steps; unrelated child work keeps its own preferences\n");
+        output.push_str("\nSelect: --work <selector>, --ws <name>, --cwd <path>\nTarget a Machine: lf --machine <machine> <cmd…> (forward.agent in config forwards the SSH agent)\nAgent selection: -a, --agent <harness[:model]> selects this invocation and its Graph steps; unrelated child work keeps its own preferences\n");
         output.push_str("\nOmit owners when a command is unique: lf land → lf ws land.\nCommands take precedence over bare Skill and Flow names.\n");
         return Ok(output);
     }

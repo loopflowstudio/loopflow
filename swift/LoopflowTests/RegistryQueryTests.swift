@@ -41,7 +41,7 @@ struct RegistryQueryTests {
         let wire = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(pinned))
         #expect(wire == .object(["kind": .string("session.transcript"), "session": .string(id),
                                  "work": .string(task), "before": .null, "machine": .string("home_studio")]))
-        #expect(pinned.argv == ["on", "home_studio", "--work", task, "session", "transcript", id, "--json"])
+        #expect(pinned.argv == ["--machine", "home_studio", "--work", task, "session", "transcript", id, "--json"])
         let earlier = ServedRead.sessionTranscript(id: id, task: task, before: "v1:older")
         let more = ServedRead.sessionTranscriptChunk(id: id, task: task, more: "v1:next")
         #expect(tail.argv == ["--work", task, "session", "transcript", id, "--json"])

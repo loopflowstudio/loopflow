@@ -1633,6 +1633,17 @@ mod tests {
     }
 
     #[test]
+    fn a_healthy_volume_never_moves_the_revision() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = Arc::new(Cache::default());
+        let low = || super::volume_low_free(dir.path(), 0).unwrap();
+        let (first, dependencies) = cache.capture(low);
+        assert_eq!(first, None);
+        cache.refresh_all();
+        assert!(!dependencies.changed());
+    }
+
+    #[test]
     fn checkout_inventory_observes_ignore_membership_and_scratch_changes() {
         let repo = loopflow_test_support::TestRepo::new();
         let cache = Arc::new(Cache::default());

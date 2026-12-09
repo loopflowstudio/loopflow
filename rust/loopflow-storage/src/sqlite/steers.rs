@@ -691,20 +691,21 @@ const SHARED_SOURCE: &str = "(p.source NOT LIKE 'update:%' AND p.source NOT LIKE
 // children only while its own Work is attended; a Wave primary always does.
 fn can_start() -> String {
     format!(
-        "(s.interactive=1 AND s.completed_at IS NULL AND s.moved_to_machine_id IS NULL
+        "(s.interactive=1 AND s.moved_to_machine_id IS NULL
           AND {can_wake}
           AND (p.session_id=s.id
-            OR (p.source LIKE 'notice:%' AND s.agent_process_id IS NOT NULL
-                AND (s.primary_scope='wave'
-                     OR EXISTS(SELECT 1 FROM tasks c JOIN task_primary_sessions t ON t.task_id=c.parent_task_id
-                               WHERE c.id=p.task_id AND t.session_id=s.id AND {parent_attended})))
-            OR (p.task_id=(SELECT task_id FROM task_primary_sessions WHERE session_id=s.id)
-                AND (({SHARED_SOURCE}
-                      AND NOT EXISTS(SELECT 1 FROM primary_runs g
-                        WHERE g.task_id=p.task_id AND g.run_pid IS NOT NULL)
-                      AND NOT EXISTS(SELECT 1 FROM run_attempts g INDEXED BY run_attempts_unended
-                        WHERE g.ended_at IS NULL AND g.task_id=p.task_id AND g.parked IS NULL))
-                     OR (p.source LIKE 'breakpoint:%' AND s.agent_process_id IS NOT NULL)))))",
+            OR (s.completed_at IS NULL
+                AND ((p.source LIKE 'notice:%' AND s.agent_process_id IS NOT NULL
+                      AND (s.primary_scope='wave'
+                           OR EXISTS(SELECT 1 FROM tasks c JOIN task_primary_sessions t ON t.task_id=c.parent_task_id
+                                     WHERE c.id=p.task_id AND t.session_id=s.id AND {parent_attended})))
+                     OR (p.task_id=(SELECT task_id FROM task_primary_sessions WHERE session_id=s.id)
+                         AND (({SHARED_SOURCE}
+                               AND NOT EXISTS(SELECT 1 FROM primary_runs g
+                                 WHERE g.task_id=p.task_id AND g.run_pid IS NOT NULL)
+                               AND NOT EXISTS(SELECT 1 FROM run_attempts g INDEXED BY run_attempts_unended
+                                 WHERE g.ended_at IS NULL AND g.task_id=p.task_id AND g.parked IS NULL))
+                              OR (p.source LIKE 'breakpoint:%' AND s.agent_process_id IS NOT NULL)))))))",
         can_wake = can_wake(),
         parent_attended = work_attended_sql("t.task_id"),
     )

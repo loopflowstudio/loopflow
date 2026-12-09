@@ -276,7 +276,7 @@ struct SessionPaneChatTests {
             if args == ["session", "resume", record.id, "--prepare", "--json"] {
                 resumes.withLock { $0 += 1 }
             } else {
-                #expect(args == ["session", "resume", "--wave", key.id, "--prepare", "--json"])
+                #expect(args == ["session", "resume", "--work", key.id, "--prepare", "--json"])
             }
             return String(decoding: try JSONEncoder().encode(record), as: UTF8.self)
         }

@@ -325,7 +325,7 @@ fn a_dormant_task_conversation_reports_failed_wakes_without_promising_recovery()
         exit_code: None,
     });
     summary.idle_stopped_at = Some(1_000);
-    let command = "lf resume --task INF-123";
+    let command = "lf resume --work INF-123";
 
     let row = surfaced(&summary);
     assert_eq!(row.outlook, None);

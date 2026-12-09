@@ -287,9 +287,9 @@ fn start_locked(
                                 Some(with_opening_steers(&session, &steers.text))
                             }
                             Some(steers) => Some(steers.text.clone()),
-                            None => {
-                                // Waiting direction belongs in the opening
-                                // turn, regardless of what ended the last one.
+                            None if rolls_over => {
+                                // Waiting direction belongs in the rolled-over
+                                // opening turn, regardless of what ended the last one.
                                 let queued = store.sqlite.take_steers_to_start(&session.id)?;
                                 (!queued.is_empty()).then(|| {
                                     with_opening_steers(
@@ -298,6 +298,7 @@ fn start_locked(
                                     )
                                 })
                             }
+                            None => None,
                         };
                         let (config, capture) = crate::lf::commands::run::prepare_held_first_turn(
                             &store,

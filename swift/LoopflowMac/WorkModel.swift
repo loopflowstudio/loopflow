@@ -732,10 +732,6 @@ final class WorkModel {
         } else {
             workspace = target
             registry.revealSession(record, in: workspace)
-            if let pane = workspace.multiplexer.pane(forSessionId: record.id),
-               let key = SessionTranscriptKey(pane: pane, workspace: workspace) {
-                SessionTranscriptRegistry.shared.setMode(.tui, for: key)
-            }
             if let machine = record.workspace?.machineId {
                 store.surfaces.focus(.session(record.id, machineId: machine))
             }
@@ -770,6 +766,9 @@ final class WorkModel {
         guard let sessionPane else {
             taskOpening = taskOpening.map { DesktopOpening(revision: UUID().uuidString, url: $0.url, status: .failed, reason: "Opening panes are no longer available.") }
             return
+        }
+        if let key = SessionTranscriptKey(pane: sessionPane, workspace: workspace) {
+            SessionTranscriptRegistry.shared.setMode(.tui, for: key)
         }
         if destination.prepared { store.adoptPreparation(destination.record) }
         else { await store.select(destination.record.id) }

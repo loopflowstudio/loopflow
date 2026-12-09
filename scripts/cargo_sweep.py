@@ -77,6 +77,18 @@ def profiles(target: Path) -> list[Path]:
     return found
 
 
+def unrecognized(target: Path) -> list[Path]:
+    """Directories that carry Cargo build locks or `deps/` but not the records `profiles` reads."""
+    found = []
+    for first in sorted(_directories(target)):
+        for path in (first, *sorted(_directories(first))):
+            if _is_profile(path):
+                break
+            if (path / "deps").is_dir() or any((path / name).exists() for name in LOCK_NAMES):
+                found.append(path)
+    return found
+
+
 def _directories(path: Path) -> list[Path]:
     try:
         with os.scandir(path) as entries:

@@ -1676,3 +1676,18 @@ def test_a_profile_kept_for_its_lock_says_whether_a_build_holds_it(cleaner, caps
     output = capsys.readouterr().out
     assert f"retained {held} (Cargo build lock held)" in output
     assert f"retained {bare} (no Cargo lock file here)" in output
+
+
+def test_a_retained_target_with_an_unrecognised_layout_says_so(cleaner, capsys) -> None:
+    repo = _build_fixture(cleaner, 5)
+    odd = repo / "target/debug"
+    (odd / "deps").mkdir(parents=True, exist_ok=True)
+    (odd / ".cargo-build-lock").write_text("")
+    cleaner._sweep(
+        cleanup.Candidate(repo / "target", "build", repo), "written in the last 120 minutes"
+    )
+    entries = [e for e in cleaner.entries if e["path"] == str(odd)]
+    assert [(e["status"], e["reason"]) for e in entries] == [
+        ("retained", "unrecognised Cargo layout: no .fingerprint/ and deps/ together")
+    ]
+    assert f"retained {odd} (unrecognised Cargo layout" in capsys.readouterr().out

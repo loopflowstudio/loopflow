@@ -84,6 +84,11 @@ def project(tmp_path: Path) -> Project:
     project.build()
     project.version("0.1.1")
     project.build()
+    assert project.generations("app"), (
+        "cargo wrote no .fingerprint/ generations; the sweep reads that layout.\n"
+        f"{subprocess.run([shutil.which('cargo', path=TOOLS), '--version'], capture_output=True, text=True).stdout}"
+        + "\n".join(sorted(str(p.relative_to(project.target)) for p in project.target.glob("*/*")))
+    )
     return project
 
 

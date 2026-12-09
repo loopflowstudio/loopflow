@@ -386,16 +386,6 @@ pub enum ServerOperation {
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<loopflow_model::durable::MachineId>,
     },
-    /// One Session: its status, owner Work and Workspace, current provider
-    /// thread, live views here, and reported usage. Null when this Machine
-    /// never recorded it.
-    #[serde(rename = "session.get")]
-    #[schemars(extend("x-result" = generator.subschema_for::<Option<loopflow_model::contract::Session>>()))]
-    SessionGet {
-        session: loopflow_model::id::LfSessionId,
-        #[serde(deserialize_with = "Option::deserialize")]
-        machine: Option<loopflow_model::durable::MachineId>,
-    },
     /// A page of the steers a Session can read or has read, with why any are waiting.
     #[serde(rename = "session.steers")]
     #[schemars(extend("x-result" = generator.subschema_for::<crate::steer::SessionSteerPage>()))]

@@ -33,7 +33,7 @@ use loopflow_execution::ops::machine_state;
 use loopflow_execution::ops::task::{
     task_changes, task_diff, task_file, task_files, task_find, task_grep, task_symbols,
 };
-use loopflow_execution::read_stream::{Subscription, Transport};
+use loopflow_execution::read_stream::{ReadingClock, Subscription, Transport};
 use loopflow_execution::session::SessionFilter;
 use loopflow_execution::transport::registry::Registry;
 use loopflow_model::contract::{
@@ -164,6 +164,14 @@ pub enum Read {
         session: LfSessionId,
         #[serde(deserialize_with = "Option::deserialize")]
         work: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
+    },
+    /// One Session's status, owner, current provider thread, live viewers and usage.
+    #[serde(rename = "session.get")]
+    #[schemars(extend("x-result" = generator.subschema_for::<Option<loopflow_model::contract::Session>>()))]
+    SessionGet {
+        session: LfSessionId,
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<MachineId>,
     },
@@ -560,6 +568,14 @@ pub enum Read {
 }
 
 impl Read {
+    pub(crate) fn reading_clock(&self) -> ReadingClock {
+        match self {
+            Self::MachineStateGet { .. } => ReadingClock::Machine,
+            Self::MachinesState { .. } => ReadingClock::Fleet,
+            _ => ReadingClock::Default,
+        }
+    }
+
     /// The equivalent CLI read where one exists, including `--json`.
     pub fn argv(&self) -> Option<Vec<String>> {
         Some(match self {
@@ -574,7 +590,8 @@ impl Read {
             | Self::SessionTurnDiffs { .. }
             | Self::WorkProof { .. }
             | Self::SkillList { .. }
-            | Self::SessionLiveTail { .. } => return None,
+            | Self::SessionLiveTail { .. }
+            | Self::SessionGet { .. } => return None,
             Self::SessionHistoryGet { id } => words(&["session", "history", "show", id]),
             Self::SessionTranscript {
                 session: id,
@@ -1012,6 +1029,7 @@ impl Read {
             | Self::SessionContinuity { machine, .. }
             | Self::SessionTurnDiffs { machine, .. }
             | Self::SessionLiveTail { machine, .. }
+            | Self::SessionGet { machine, .. }
             | Self::SteerGet { machine, .. } => machine.take(),
             _ => None,
         }
@@ -1197,6 +1215,16 @@ impl Read {
                 let hosted = hosted
                     .ok_or_else(|| invalid("Session live tail requires the Machine server"))?;
                 value(&hosted.read_live_tail(session)?)
+            }
+            Self::SessionGet { session, .. } => {
+                let store = loopflow_execution::store::read_existing_registry()?
+                    .ok_or_else(|| anyhow::anyhow!("no Loopflow store exists on this Machine"))?;
+                let _snapshot = store.sqlite.read_snapshot()?;
+                value(&loopflow_execution::ops::session::session_get(
+                    &store.sqlite,
+                    session.as_str(),
+                    hosted.and_then(HostedSessions::terminals),
+                )?)
             }
             Self::CreationGet { request_id, .. } => {
                 value(&loopflow_execution::engine::creation::lookup(request_id)?)
@@ -1549,6 +1577,7 @@ impl Read {
             | Self::SessionTurnDiffs { .. }
             | Self::WorkProof { .. }
             | Self::SessionLiveTail { .. }
+            | Self::SessionGet { .. }
             | Self::SteerGet { .. }
             | Self::CreationGet { .. }
             | Self::ViewSelect { .. }
@@ -1615,6 +1644,7 @@ impl Read {
             wake: Box::new(wake),
             select,
             events,
+            clock: self.reading_clock(),
         };
         let subscription = match self {
             Self::ConfigScope {
@@ -1689,10 +1719,29 @@ impl Read {
             Self::MemoryList { directory, args } => {
                 memory::subscribe_list(directory, args, transport)
             }
+            Self::SessionGet { session, .. } => {
+                use loopflow_execution::read_stream::{self, Watch};
+                read_stream::start(
+                    Watch::History,
+                    session,
+                    move |store, session| {
+                        let terminals = terminals.clone();
+                        async move {
+                            let store = read_stream::require_store(store)?;
+                            loopflow_execution::ops::session::session_get(
+                                &store.sqlite,
+                                session.as_str(),
+                                terminals.as_deref(),
+                            )
+                        }
+                    },
+                    transport,
+                )
+            }
             Self::MachineStateGet { status } => {
                 use loopflow_execution::read_stream::{self, Watch};
                 read_stream::start(
-                    Watch::State,
+                    Watch::Machine,
                     status,
                     |store, status| async move {
                         let mut state = machine_state::machine_state(
@@ -1727,10 +1776,13 @@ impl Read {
         Ok(subscription.expect("a pulled subscription returns its handle"))
     }
 
-    /// Whether a subscription to this read ends after `body`, a reading's
-    /// body: `task.wait` ends once the Task reached what it waits for.
+    /// Whether a successful subscription reading ends this read.
     pub fn ends_after(&self, body: &serde_json::Value) -> bool {
-        matches!(self, Self::TaskWait { .. }) && body["reached"] == serde_json::Value::Bool(true)
+        match self {
+            Self::TaskWait { .. } => body["reached"] == serde_json::Value::Bool(true),
+            Self::SessionGet { .. } => body.is_null(),
+            _ => false,
+        }
     }
 
     /// The body paths [`Self::ends_after`] reads.

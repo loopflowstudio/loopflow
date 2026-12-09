@@ -170,7 +170,7 @@ $ lf run answer step_00000000000000000000000000000009 --generation 1 continue --
 | `machine.state` | Returns local `MachineState` with `observed_at`, `works`, `unbound_workspaces`, `unbound_sessions`, `provider_limits`, and `disk` (`null` when healthy, or `{ condition: "warning" | "unknown", sentence }`). The `works` entries are `WorkExecution` records for Work with local activity, a watch, or a hold. A `status` filter retains matching `works`, clears both unbound lists, and passes active provider waits and `disk` through. |
 | `run.get` | Takes `run` and optional `machine`. Returns a Run with `status` (`RunStatus`), its named or frozen ephemeral Flow, and steps whose `stop` is a typed `checkpoint` or `external_wait` (or `null`). |
 | `harness.catalog` | Installed harnesses (`claude`, `codex`, `agy`, `opencode`, `pi`), each harness's `model_switch` capability (`live_model_switch` or `restart_required`), discovered models, and any per-harness `models_error`, cached on the owning Machine. Takes nullable `work` and `machine` selectors. Pass `refresh: false` to use the cache or `refresh: true` to re-probe. |
-| `session.get` | Takes `session` and optional `machine`. Returns a Session with `status` (`SessionStatus`), bind-once `work_id`, nullable `run_id`, `run_step_id`, and `ended_at`, viewers, `usage` (`TokenUsage`), and recorded route. Unrecorded `routed_agent` and `fallback_reason` are `null`. |
+| `session.get` | Takes `session` and optional `machine`. Returns a Session with `status` (`SessionStatus`), bind-once `work_id`, nullable `run_id`, `run_step_id`, and `ended_at`, viewers, `usage` (`TokenUsage`), and recorded route. Unrecorded `routed_agent` and `fallback_reason` are `null`. A subscription follows this Session, including viewer changes from its held terminal. If the Session is absent, it reads `null` and ends. |
 | `session.image.save` | Saves a PNG or JPEG of up to 20 MiB decoded in the Session’s checkout. An explicit `machine` takes precedence over the `work` owner. With both selectors null, the server uses the local Session. Requests over 1 MiB use an upload ticket. Completed or moved Sessions return `conflict`, and symlinked scratch directories return `invalid`. |
 | `session.live_tail` | Reads or subscribes to new screen rows from a held interactive Session. Takes `session`, nullable `work`, and nullable `machine`. With both selectors null, the operation reads locally. |
 | `session.turn_diffs` | Lists up to 64 checkout-snapshot intervals (`before_oid`, `after_oid`, `recorded_at`, file counts, `missed_reason`, and joined transcript `turn` key) for a Session, bounded under 32 KiB. Patch hunks for an interval come from `task.diff` with `base` and `head` set to those OIDs. |
@@ -206,13 +206,15 @@ delivery. These reads watch the `planning`, `sessions`, `graphs`, and
 - `--subscribe` watches local store revisions and shares one unfiltered
   `machine.state` stream per peer across all subscribers (including filtered
   `lf machine ready` and unfiltered `lf machine state` consumers). Disconnected
-  streams retry every five seconds. Active provider waits expire on a live
-  feed at their retry time. Disk notices (`disk`) travel on each Machine's
-  `MachineState` alongside `provider_limits`, pass through `status` filters,
-  and print under the Machine label in `lf machine state` and
-  `lf machine ready`. Cached checkpoints stay visible with an
-  “as of” time. Answering while their owner is offline returns `unavailable`
-  and names the Machine.
+  streams retry every five seconds. Under steady writes, the Machine feed groups
+  changes into one snapshot with a cooldown of up to one second. An explicit
+  subscription checkpoint requests a fresh snapshot immediately. A newer
+  `observed_at` alone does not emit a reading. Active provider waits expire on a
+  live feed. Disk notices (`disk`) travel on each Machine's `MachineState`
+  alongside `provider_limits`, pass through `status` filters, and print under
+  the Machine label in `lf machine state` and `lf machine ready`. Cached
+  checkpoints stay visible with an “as of” time. Answering while their owner is
+  offline returns `unavailable` and names the Machine.
 
 Rust derives `WorkExecution.status` in order of precedence. A local pause gives
 `held` (`"Held here."`). An unanswered checkpoint addressed to you or a blocked

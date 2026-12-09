@@ -82,6 +82,8 @@ struct SessionChatViewTests {
 
     @Test func terminalRoundTripRestoresTheExactChatOffset() async throws {
         let model = SessionChatModel()
+        var readingPlace: ChatItemKey?
+        model.restoreReadingPlace(nil, savedAt: .distantPast) { readingPlace = $0 }
         let rows = (1...75).map { item($0, .message(body: ChatText("Reading passage \($0)"))) }
         model.apply(.available(ChatTranscript(source: .read, turns: rows.map { turn([$0]) })))
         let first = host(SessionChatView(model: model, actions: actions()))
@@ -91,6 +93,7 @@ struct SessionChatViewTests {
         let scroll = try #require(model.transcriptScroll.scrollView(in: first))
         try await settle(first, "earlier reading place") {
             model.lastVisibleKey != nil && model.lastVisibleKey != rows.last?.key
+                && readingPlace == model.lastVisibleKey
         }
         model.saveChatViewport()
         let saved = try #require(model.chatViewport?.offset)

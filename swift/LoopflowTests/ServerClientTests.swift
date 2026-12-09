@@ -7,6 +7,87 @@ import Testing
 
 @Suite(.serialized)
 struct ServerClientTests {
+    @Test(.timeLimit(.minutes(1))) @MainActor
+    func sixAtlasPanesUseOneFleetSubscription() async throws {
+        let peer = try ServerPeer()
+        let fleet = try loadFixtureData("contract_machine_reading.json")
+        let machine = try #require(try JSONDecoder().decode([MachineReading<MachineState>].self, from: fleet).first?.machine)
+        let work = try JSONSerialization.data(withJSONObject: #require(loadFixture("contract_work.json")["list"]))
+        let sessions = try loadFixture("contract_session.json")["sessions"] as? [[String: Any]]
+        let session = try JSONSerialization.data(withJSONObject: #require(sessions?.first))
+        let fleetReads = Mutex(0)
+        let sessionReads = Mutex(0)
+        let cancellations = Mutex(0)
+        peer.serve { message, respond in
+            switch message["type"] as? String {
+            case "cancel":
+                return cancellations.increment() < 8
+            case "subscribe":
+                let id = message["id"]!
+                let operation = message["operation"] as? [String: Any]
+                let body: Any
+                switch operation?["kind"] as? String {
+                case "machines.state":
+                    _ = fleetReads.increment()
+                    body = try! JSONSerialization.jsonObject(with: fleet)
+                case "session.get":
+                    _ = sessionReads.increment()
+                    var detail = try! JSONSerialization.jsonObject(with: session) as! [String: Any]
+                    var status = detail["status"] as! [String: Any]
+                    status["id"] = operation?["session"]
+                    detail["status"] = status
+                    body = detail
+                case "work.tree":
+                    body = try! JSONSerialization.jsonObject(with: work)
+                default:
+                    Issue.record("Unexpected Atlas subscription")
+                    return false
+                }
+                respond(["type": "response", "revisions": NSNull(), "id": id, "trace_id": "trace", "result": NSNull()])
+                respond(["type": "reading", "id": id, "resume": "baseline",
+                         "frame": ["answers": NSNull(), "unavailable": NSNull(), "body": body, "read_at": NSNull()]])
+            case "request":
+                let operation = message["operation"] as? [String: Any]
+                guard operation?["kind"] as? String == "machine.self" else {
+                    Issue.record("A mounted Atlas pane issued a one-shot read")
+                    return false
+                }
+                respond(["type": "response", "revisions": NSNull(), "id": message["id"]!,
+                         "trace_id": "trace", "result": ["id": machine]])
+            default: break
+            }
+            return true
+        }
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = AtlasStore(transport: LiveAtlasTransport(location: peer.location), directory: directory)
+        let ids = (1...6).map { "session_atlas_\($0)" }
+        let (read, received) = AsyncStream<String>.makeStream()
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask { await store.observe() }
+            for id in ids {
+                group.addTask {
+                    do {
+                        for try await session in await store.observeSession(.init(machine: machine, id: id)) {
+                            received.yield(session.status.id)
+                        }
+                    } catch {
+                        received.finish()
+                        throw error
+                    }
+                }
+            }
+            defer { group.cancelAll() }
+            try await awaitAtlasChange { store.isLive(machine) && store.localMachineId == machine }
+            var responses = read.makeAsyncIterator()
+            var mounted: Set<String> = []
+            for _ in ids { mounted.insert(try #require(await responses.next())) }
+            #expect(mounted == Set(ids))
+            #expect(fleetReads.get() == 1)
+            #expect(sessionReads.get() == 6)
+        }
+    }
+
     @Test(arguments: ["read", "write", "creation"]) @MainActor
     func interactionReceivesItsReadResultAndSQLReceiptTogether(operation: String) async throws {
         let peer = try ServerPeer()

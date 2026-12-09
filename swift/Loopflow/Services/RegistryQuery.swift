@@ -37,6 +37,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case workProof(work: String)
     case sessionContinuity(session: String, task: String?, machine: String? = nil)
     case sessionLiveTail(session: String, task: String?, machine: String? = nil)
+    case sessionGet(session: String, machine: String? = nil)
     case steerGet(steer: String, task: String?, machine: String? = nil)
     case creationGet(requestID: String, task: String?)
     case desktopViewList(directory: String)
@@ -144,7 +145,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .taskFiles(let issue, let path, let cursor, let showIgnored):
             return ["task", "files", issue, path, "--json"] + argument("--cursor", cursor)
                 + (showIgnored ? ["--show-ignored"] : [])
-        case .waveList, .wavePlan, .waveGraph, .steerGet, .sessionContinuity, .sessionTurnDiffs, .sessionLiveTail, .harnessCatalog, .workProof:
+        case .waveList, .wavePlan, .waveGraph, .steerGet, .sessionContinuity,
+             .sessionTurnDiffs, .sessionLiveTail, .sessionGet, .harnessCatalog, .workProof:
             return nil
         case .machineSelf:
             return ["machine", "self", "--json"]
@@ -231,6 +233,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             TaggedFields("session.continuity", ["session": session, "work": task, "machine": machine])
         case .sessionLiveTail(let session, let task, let machine):
             TaggedFields("session.live_tail", ["session": session, "work": task, "machine": machine])
+        case .sessionGet(let session, let machine):
+            TaggedFields("session.get", ["session": session, "machine": machine])
         case .steerGet(let steer, let task, let machine):
             TaggedFields("steer.get", ["steer": steer, "work": task, "machine": machine])
         case .creationGet(let requestID, let task): TaggedFields("creation.get", ["request_id": requestID, "work": task])

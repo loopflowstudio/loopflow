@@ -124,15 +124,15 @@ pub(super) fn live_workspace_in(
         .optional()?)
 }
 
-/// Live Workspaces of `work`, or the unowned ones when `work` is `None`.
+/// Live Workspaces of a single Work.
 pub(super) fn live_workspaces_in(
     conn: &Connection,
-    work: Option<&TaskId>,
+    work: &TaskId,
 ) -> StoreResult<Vec<WorkspaceRecord>> {
     let mut query = conn.prepare_cached(&format!(
-        "SELECT {COLUMNS} FROM workspaces WHERE ended_at IS NULL AND work_id IS ?1 ORDER BY id"
+        "SELECT {COLUMNS} FROM workspaces WHERE ended_at IS NULL AND work_id=?1 ORDER BY id"
     ))?;
-    let rows = query.query_map([work.map(TaskId::as_str)], row)?;
+    let rows = query.query_map([work.as_str()], row)?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
@@ -854,7 +854,7 @@ pub(super) const TASK_PR_COLUMNS: &str = "SELECT
     github_head_sha, ci_observation, parent_pr_id, github_observation,
     linear_attachment_id, linear_comment_id, linear_link_error,
     merge_mode, merge_requested_at, merge_head_sha,
-    pr_title, pr_body, pr_copy_head_sha
+    pr_title, pr_body, pr_copy_head_sha, workspace_id
     FROM pull_requests";
 pub(super) fn next_task_pr_sequence_in(conn: &Connection, task: &TaskId) -> StoreResult<u32> {
     Ok(conn.query_row(
@@ -1050,15 +1050,21 @@ pub(super) fn task_pr_on(conn: &Connection, pr_id: &TaskPrId) -> StoreResult<Opt
     .map_err(StoreError::from)
 }
 
-pub(super) fn workspace_task_pr_in(
+pub(super) fn workspace_task_prs_in(
     conn: &Connection,
-    id: &WorkspaceId,
-) -> StoreResult<Option<TaskPr>> {
+    ids: &str,
+) -> StoreResult<std::collections::HashMap<WorkspaceId, TaskPr>> {
     let columns = TASK_PR_COLUMNS.replacen("task_id", "COALESCE(task_id,workspace_id)", 1);
-    Ok(conn
-        .prepare_cached(&format!("{columns} WHERE workspace_id=?1 AND historical=0"))?
-        .query_row([id.as_str()], map_task_pr_row)
-        .optional()?)
+    let mut query = conn.prepare_cached(&format!(
+        "{columns} WHERE workspace_id IN (SELECT value FROM json_each(?1)) AND historical=0"
+    ))?;
+    let rows = query.query_map([ids], |row| {
+        Ok((
+            WorkspaceId::from_raw(row.get::<_, String>("workspace_id")?),
+            map_task_pr_row(row)?,
+        ))
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 pub(super) fn active_task_pr_on(

@@ -8,6 +8,57 @@ import Testing
 @MainActor
 struct AtlasStoreTests {
     @Test(.timeLimit(.minutes(1)))
+    func entryListsWalkOncePerQueryAndRepeatReadsAreFree() async throws {
+        let fixture = try AtlasFixtureTransport()
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try seedAtlasCache(await fixture.snapshot(), in: directory)
+        let projection = AtlasStore(transport: fixture, directory: directory).projection
+
+        for _ in 0..<5 { _ = projection.entries(.all) }
+        #expect(projection.entryWalks == 1)
+        _ = projection.entries(.all, search: "Delivery")
+        #expect(projection.entryWalks == 2)
+        for _ in 0..<5 { _ = projection.entries(.all, search: "Delivery") }
+        #expect(projection.entryWalks == 2)
+        let work = try #require(projection.entries(.all).last?.id)
+        _ = projection.entries(.all, open: [work], search: "Delivery")
+        #expect(projection.entryWalks == 2)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func machineFrameCarriesWorkTreeEntryListsButRewalksStateFilters() async throws {
+        let fixture = try AtlasFixtureTransport()
+        let snapshot = await fixture.snapshot()
+        let works = try #require(snapshot.work?.works)
+        let studio = try #require(snapshot.machines.first { $0.value.label == "Studio Mac" })
+        let running = try #require(studio.value.state?.works.first)
+        let session = try #require(running.sessions.first)
+        let address = AtlasTreeProjection.SessionAddress(machine: studio.key, id: session.id)
+        let filter = AtlasSidebarFilter(run: .running, needsMe: true)
+        let first = AtlasTreeProjection(works: works, machines: snapshot.machines)
+        #expect(first.entries(.active).isEmpty)
+        for _ in 0..<3 {
+            #expect(first.sidebarTree(open: [], filter: filter, collapsed: [], active: nil).isEmpty)
+        }
+        #expect(first.entryWalks == 3) // All, Active, and the repeated Sidebar read.
+
+        var machines = snapshot.machines
+        machines[studio.key]?.stateReach = .live
+        let next = AtlasTreeProjection(works: works, machines: machines,
+                                       programStatuses: [address: .blocked], carrying: first)
+        _ = next.entries(.all)
+        #expect(next.entryWalks == 0)
+        #expect(next.entries(.active).contains { $0.id == running.workId })
+        for _ in 0..<3 {
+            let row = next.sidebarTree(open: [], filter: filter, collapsed: [], active: nil).last
+            #expect(row?.id == running.workId)
+            #expect(row?.attention?.value == .prompt(session: address))
+        }
+        #expect(next.entryWalks == 2)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
     func cachedTreePaintsBeforeAnyTransportCallAndMachinesChangeIndependently() async throws {
         let fixture = try AtlasFixtureTransport()
         let directory = try temporaryDirectory()
@@ -162,7 +213,7 @@ struct AtlasStoreTests {
             #expect(await closing.value)
             #expect(!store.openWork.contains(work))
             let peerState = try #require(seed.machines[peer]?.state)
-            let newerPeer = try state(peerState, open: false, at: UnixSeconds(rawValue: peerState.observedAt.rawValue + 1))
+            let newerPeer = try state(peerState, open: false, at: peerState.observedAt, sentence: "Peer changed.")
             await fixture.publishState(.live(value: newerPeer), to: peer)
             try await awaitAtlasChange { store.machines[peer]?.state == newerPeer }
             #expect(!store.openWork.contains(work))
@@ -173,7 +224,7 @@ struct AtlasStoreTests {
             #expect(!store.openWork.contains(work))
 
             // The owner reports Open again before this client ever reads Closed.
-            let reopened = try state(opened, open: true, at: UnixSeconds(rawValue: opened.observedAt.rawValue + 1))
+            let reopened = try state(opened, open: true, at: UnixSeconds(rawValue: opened.observedAt.rawValue + 1), sentence: "Owner reopened the Work.")
             await fixture.publishState(.live(value: reopened), to: owner)
             try await awaitAtlasChange { store.machines[owner]?.state == reopened }
             #expect(store.openWork.contains(work))
@@ -247,6 +298,48 @@ struct AtlasStoreTests {
         if code != .outcomeUnknown { #expect(store.preferences.visits == previousVisits) }
         #expect(store.notices.current?.text == "Open · \(failure.localizedDescription)")
         #expect(await fixture.callCount == 1)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func openAndCloseKeepTheirReceiptsWithoutFleetTicks() async throws {
+        let fixture = try AtlasFixtureTransport()
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let snapshot = await fixture.snapshot()
+        let machine = try #require(snapshot.machines.first { $0.value.label == "Laptop" }?.key)
+        let state = try #require(snapshot.machines[machine]?.state)
+        let closed = try #require(state.works.first)
+        let opened = try #require(self.state(state, open: true, at: state.observedAt).works.first)
+        #expect(!closed.watching)
+        await fixture.handleOpenWrites { _, open, _ in open ? opened : closed }
+        let store = AtlasStore(transport: fixture, directory: directory)
+
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask { await store.observe() }
+            defer { group.cancelAll() }
+            try await awaitAtlasChange { store.isLive(machine) }
+
+            let opening = try #require(store.open(closed.workId))
+            await opening.value
+            #expect(store.isOpen(closed.workId))
+            #expect(store.open(closed.workId) == nil)
+            #expect(store.canSetOpen(closed.workId))
+
+            let closing = try #require(store.close(closed.workId))
+            await closing.value
+            #expect(!store.isOpen(closed.workId))
+            #expect(store.close(closed.workId) == nil)
+            #expect(store.canSetOpen(closed.workId))
+        }
+    }
+
+    @Test func unreachableFreshnessUsesLatestKnownContact() {
+        let observed = UnixSeconds(rawValue: 1_796_507_000)
+        let contact = UnixSeconds(rawValue: observed.rawValue + 60)
+        let unreachable = MachineReport.Reach.unreachable(lastSeenAt: contact, reason: "offline")
+        #expect(unreachable.freshness(observedAt: observed) == "\(MachineReport.asOf(contact)) · unreachable: offline")
+        #expect(MachineReport.Reach.unreachable(lastSeenAt: observed, reason: "offline")
+            .freshness(observedAt: contact) == "\(MachineReport.asOf(contact)) · unreachable: offline")
     }
 
     @Test(.timeLimit(.minutes(1)))
@@ -406,8 +499,9 @@ struct AtlasStoreTests {
             for id in snapshot.machines.keys { await fixture.disconnect(id) }
             group.cancelAll()
         }
-        #expect(AtlasSnapshotCache(directory: directory).load() == snapshot)
+        #expect(AtlasSnapshotCache.load(from: directory) == snapshot)
         let callCount = await fixture.callCount
+        await store.flushPreferences()
         let relaunched = AtlasStore(transport: fixture, directory: directory)
         #expect(relaunched.preferences == store.preferences)
         #expect(relaunched.projection.entries(.all).count == 250)
@@ -418,10 +512,10 @@ struct AtlasStoreTests {
         let fixture = try AtlasFixtureTransport()
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
-        let cache = AtlasSnapshotCache(directory: directory)
-        let preferences = DesktopPreferencesStore(directory: directory)
-        try Data("broken".utf8).write(to: cache.url)
-        try Data("broken".utf8).write(to: preferences.url)
+        let cacheURL = AtlasSnapshotCache.url(in: directory)
+        let preferencesURL = DesktopPreferencesStore.url(in: directory)
+        try Data("broken".utf8).write(to: cacheURL)
+        try Data("broken".utf8).write(to: preferencesURL)
 
         let store = AtlasStore(transport: fixture, directory: directory)
         #expect(await fixture.callCount == 0)
@@ -431,8 +525,8 @@ struct AtlasStoreTests {
         #expect(!store.preferences.sidebarCollapsed)
         #expect(store.preferences.sidebarFilter == .init())
         #expect(store.preferences.collapsedWork.isEmpty)
-        #expect(!FileManager.default.fileExists(atPath: cache.url.path))
-        #expect(!FileManager.default.fileExists(atPath: preferences.url.path))
+        #expect(!FileManager.default.fileExists(atPath: cacheURL.path))
+        #expect(!FileManager.default.fileExists(atPath: preferencesURL.path))
     }
 
     private func temporaryDirectory() throws -> URL {
@@ -444,7 +538,7 @@ struct AtlasStoreTests {
 
 func seedAtlasCache(_ snapshot: AtlasSnapshotCache.Snapshot, in directory: URL) throws {
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    try JSONEncoder().encode(snapshot).write(to: AtlasSnapshotCache(directory: directory).url)
+    try JSONEncoder().encode(snapshot).write(to: AtlasSnapshotCache.url(in: directory))
 }
 
 /// Wait for the same observable change as the view. Test-level limits bound

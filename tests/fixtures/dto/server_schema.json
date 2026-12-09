@@ -8708,6 +8708,77 @@
         },
         {
           "additionalProperties": false,
+          "description": "One Session's status, owner, current provider thread, live viewers and usage.",
+          "examples": [
+            {
+              "kind": "session.get",
+              "machine": null,
+              "session": "session_5e55105e000040008000000000000001"
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "session.get",
+              "type": "string"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "session": {
+              "$ref": "#/$defs/LfSessionId"
+            }
+          },
+          "required": [
+            "kind",
+            "session",
+            "machine"
+          ],
+          "type": "object",
+          "x-result": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Session"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "x-result-example": {
+            "actual_agent": "claude",
+            "agent_session_id": "0f9c2d4e-1a2b-4c3d-8e5f-6a7b8c9d0e1f",
+            "ended_at": null,
+            "fallback_reason": null,
+            "interactive": true,
+            "routed_agent": null,
+            "run_id": null,
+            "run_step_id": null,
+            "status": {
+              "availability": "available",
+              "id": "session_5e55105e000040008000000000000001",
+              "state": "active",
+              "title": "MTG-419 parser"
+            },
+            "usage": {
+              "cached_input_tokens": 140000,
+              "cost_usd": null,
+              "input_tokens": 182400,
+              "output_tokens": 9150
+            },
+            "viewers": {
+              "size_owner": "4f2a9c1e7b3d",
+              "terminal_id": "7c1d9a40-e5b2-4f6a-8d3e-2b1c0f9a8e7d",
+              "viewer_count": 2
+            },
+            "work_id": "task_00000000000040008000000000000001",
+            "workspace_id": "ws_00000000000000000000000000000001"
+          }
+        },
+        {
+          "additionalProperties": false,
           "description": "A saved steer and its delivery. Null when the answering Machine never saved it.",
           "examples": [
             {
@@ -13853,77 +13924,6 @@
               }
             ],
             "summary": "Task conversation \"MTG-419 parser\" will read it after a tool call or on its next turn"
-          }
-        },
-        {
-          "additionalProperties": false,
-          "description": "One Session: its status, owner Work and Workspace, current provider\nthread, live views here, and reported usage. Null when this Machine\nnever recorded it.",
-          "examples": [
-            {
-              "kind": "session.get",
-              "machine": null,
-              "session": "session_5e55105e000040008000000000000001"
-            }
-          ],
-          "properties": {
-            "kind": {
-              "const": "session.get",
-              "type": "string"
-            },
-            "machine": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "session": {
-              "$ref": "#/$defs/LfSessionId"
-            }
-          },
-          "required": [
-            "kind",
-            "session",
-            "machine"
-          ],
-          "type": "object",
-          "x-result": {
-            "anyOf": [
-              {
-                "$ref": "#/$defs/Session"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "x-result-example": {
-            "actual_agent": "claude",
-            "agent_session_id": "0f9c2d4e-1a2b-4c3d-8e5f-6a7b8c9d0e1f",
-            "ended_at": null,
-            "fallback_reason": null,
-            "interactive": true,
-            "routed_agent": null,
-            "run_id": null,
-            "run_step_id": null,
-            "status": {
-              "availability": "available",
-              "id": "session_5e55105e000040008000000000000001",
-              "state": "active",
-              "title": "MTG-419 parser"
-            },
-            "usage": {
-              "cached_input_tokens": 140000,
-              "cost_usd": null,
-              "input_tokens": 182400,
-              "output_tokens": 9150
-            },
-            "viewers": {
-              "size_owner": "4f2a9c1e7b3d",
-              "terminal_id": "7c1d9a40-e5b2-4f6a-8d3e-2b1c0f9a8e7d",
-              "viewer_count": 2
-            },
-            "work_id": "task_00000000000040008000000000000001",
-            "workspace_id": "ws_00000000000000000000000000000001"
           }
         },
         {

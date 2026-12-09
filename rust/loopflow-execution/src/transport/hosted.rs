@@ -289,17 +289,6 @@ impl Hosted {
         self.close_reason == CloseReason::Retired
     }
 
-    pub fn retire_if_idle(&mut self, child: &mut Source) -> bool {
-        if self.viewers.iter().any(Viewer::live)
-            || self.cycle_readiness() != CycleReadiness::Ready
-            || !child.retire_idle()
-        {
-            return false;
-        }
-        self.close_reason = CloseReason::Retired;
-        true
-    }
-
     pub fn pass(&mut self, child: &mut Source, worker: &mpsc::Sender<StoreWork>) -> Result<Pass> {
         let child_pid = child.pid();
         let previous_owner = self.sizing.id().map(str::to_owned);

@@ -108,24 +108,6 @@ impl Source {
         self.holder_revision >= wire::END_REVISION
     }
 
-    /// Only ask a reachable holder to retire an idle child. Unlike the
-    /// explicit close notice, there is no need to fall back to OS signals.
-    pub fn retire_idle(&mut self) -> bool {
-        if self.holder_revision < 3 || self.output.is_none() {
-            return false;
-        }
-        // A partial request on this dedicated socket is dropped at EOF. The
-        // ordinary resize queue can drop requests on a lost connection.
-        UnixStream::connect(&self.place.socket).is_ok_and(|mut socket| {
-            socket.set_nonblocking(true).is_ok()
-                && socket
-                    .write_all(&wire::line(&Request::Retire {
-                        terminal: self.terminal.to_string(),
-                    }))
-                    .is_ok()
-        })
-    }
-
     /// A replacement can hand off its exit before its cycle frame reaches
     /// this reader. In that case ask the holder which child owns the PTY.
     pub fn owns(&self, pid: u32) -> bool {

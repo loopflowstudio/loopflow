@@ -1,4 +1,4 @@
-//! The recovery pass settles this Machine's work, retires idle Task
+//! The recovery pass settles this Machine's work, parks idle Task
 //! conversations after close or auto-on, and restarts conversations whose
 //! agents died. One watcher reads
 //! the store when its planning, Session or process revisions move, and at
@@ -231,16 +231,43 @@ impl Watcher {
             let task = &conversation.task;
             let observed = HeldConversation::observe(&conversation, previous.remove(task).as_ref());
             if observed.retire && conversation.idle {
-                if let Err(error) =
-                    super::session_runtime::retire_if_idle(store, terminals, &conversation)
-                {
-                    tracing::warn!(session = %conversation.session, %error, "idle Task conversation not retired");
+                if let Err(error) = park_if_idle(store, terminals, &conversation) {
+                    tracing::warn!(session = %conversation.session, %error, "idle Task conversation not parked");
                 }
             }
             self.held.insert(conversation.task, observed);
         }
         Ok(())
     }
+}
+
+/// Park a closed or auto-on Task's idle provider the way the idle timer does,
+/// so the Session wakes later from its saved conversation.
+fn park_if_idle(
+    store: &SqliteStore,
+    terminals: &Registry,
+    held: &HeldTaskConversation,
+) -> Result<()> {
+    use loopflow_execution::ops::session;
+    use loopflow_storage::sqlite::session_idle::ResidentSession;
+
+    let Some(_launch) = session::try_lock_session_process(&held.session)? else {
+        return Ok(());
+    };
+    if store.can_retire_held_task(held)? {
+        terminals.end_for_idle(
+            &ResidentSession {
+                session: held.session.clone(),
+                terminal: held.terminal.clone(),
+                agent: held.agent.clone(),
+                attached_pid: Some(held.child.0),
+                observed_at: None,
+                viewer_absent_at: 0,
+            },
+            None,
+        )?;
+    }
+    Ok(())
 }
 
 /// Whether `every` has passed since `last`, or it never ran.

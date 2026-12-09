@@ -10974,7 +10974,7 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
     assert_success(&result);
     assert!(String::from_utf8_lossy(&result.stdout).contains("from mini"));
     let scoped_usage = |scope: &[&str]| {
-        let mut args = vec!["session", "usage", "--json"];
+        let mut args = vec!["usage", "--json"];
         args.extend_from_slice(scope);
         fixture.json(&args)
     };
@@ -11071,7 +11071,7 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
         listed.contains("from mini\n  could not start: codex has no usable login\n"),
         "{listed}"
     );
-    let human = fixture.run(&["session", "usage", "--task", &task.identifier]);
+    let human = fixture.run(&["usage", "--task", &task.identifier]);
     assert_success(&human);
     assert!(String::from_utf8_lossy(&human.stdout).contains("from mini"));
     let weekly = scoped_usage(&["--weekly", "--task", &task.identifier]);
@@ -11082,7 +11082,7 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
         .map(|week| week["total"]["input_tokens"].as_i64().unwrap())
         .sum();
     assert_eq!(weekly_input, 42);
-    let usage = || fixture.json(&["session", "usage", "--session", id, "--json"]);
+    let usage = || fixture.json(&["usage", "--session", id, "--json"]);
     let before = usage();
     assert_eq!(before["origin_machine_id"], origin.as_str());
     assert!(before["collected_at"].is_number());

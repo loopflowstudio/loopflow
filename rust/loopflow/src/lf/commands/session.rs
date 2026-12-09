@@ -97,7 +97,6 @@ fn run_command(command: &SessionCommand, cli: &crate::lf::Cli) -> anyhow::Result
     match command {
         SessionCommand::Show { id, .. } => show(id, json),
         SessionCommand::List(args) => list_sessions(args, json),
-        SessionCommand::Usage(args) => super::history::usage(args, cli.work.as_deref(), json),
         SessionCommand::Retention {} => super::history_transcript::retention(json),
         SessionCommand::Transcript {
             id,
@@ -433,7 +432,6 @@ async fn run_async(command: &SessionCommand, json: bool) -> anyhow::Result<()> {
         }
         SessionCommand::Show { .. }
         | SessionCommand::List(_)
-        | SessionCommand::Usage(_)
         | SessionCommand::Transcript { .. }
         | SessionCommand::Retention { .. } => {
             unreachable!("reads return before any runtime")

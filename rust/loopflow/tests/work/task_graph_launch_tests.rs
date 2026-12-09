@@ -2205,7 +2205,7 @@ fn a_task_step_runs_as_a_worker_on_every_harness() {
         assert!(steer.contains("WORKER_DIRECTION"), "{provider}: {steer}");
 
         let runs = task.run(&[
-            "history", "usage", "--days", "0", "--task", "INF-123", "--json",
+            "usage", "--days", "0", "--task", "INF-123", "--json",
         ]);
         let runs: serde_json::Value = serde_json::from_slice(&runs.stdout).unwrap();
         let usage = runs

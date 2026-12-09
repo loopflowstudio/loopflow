@@ -454,7 +454,7 @@ pub enum Read {
         project: Option<String>,
         task: Option<String>,
     },
-    /// `lf session usage --context --work <task>`: what each of that Task's Session inputs was
+    /// `lf usage <task> --context`: what each of that Task's Session inputs was
     /// made of.
     #[serde(rename = "task.context")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::context_usage::ContextReport>()))]
@@ -812,7 +812,7 @@ impl Read {
                 project,
                 task,
             } => {
-                let mut argv = words(&["session", "usage", "--days", &days.to_string()]);
+                let mut argv = words(&["usage", "--days", &days.to_string()]);
                 argv.extend(optional("--wave", wave.as_ref()));
                 argv.extend(optional("--project", project.as_ref()));
                 argv.extend(optional("--task", task.as_ref()));
@@ -820,13 +820,11 @@ impl Read {
                 argv
             }
             Self::TaskContext { task } => words(&[
-                "session",
                 "usage",
+                task,
                 "--context",
                 "--days",
                 "0",
-                "--work",
-                task,
                 "--json",
             ]),
             Self::TaskList {

@@ -1883,6 +1883,9 @@ fn run() -> anyhow::Result<()> {
             return loopflow::lf::commands::context::run(cli.json, cli.work.as_deref());
         }
     }
+    if let Some(Commands::Usage(args)) = &cli.command {
+        return loopflow::lf::commands::history::usage(args, cli.work.as_deref(), cli.json);
+    }
     let checkout_required = match &cli.command {
         Some(
             Commands::Ws { .. }
@@ -3084,6 +3087,7 @@ fn execute_command(
             Commands::Desktop { .. }
             | Commands::Open(_)
             | Commands::Page { .. }
+            | Commands::Usage(_)
             | Commands::Eval { .. },
         ) => {
             unreachable!("Desktop, opening, page, and eval dispatch precede Work preparation")

@@ -171,9 +171,13 @@ impl Command {
                 .first()
                 .is_some_and(|name| matches!(name.as_str(), "show" | "usage" | "activity"))
         {
-            self.command = "history".into();
-            if self.args.first().is_some_and(|name| name == "activity") {
-                self.args.remove(0);
+            if self.args.first().is_some_and(|name| name == "usage") {
+                self.command = self.args.remove(0);
+            } else {
+                self.command = "history".into();
+                if self.args.first().is_some_and(|name| name == "activity") {
+                    self.args.remove(0);
+                }
             }
         } else if self.command == "activity" {
             self.command = "history".into();
@@ -181,7 +185,6 @@ impl Command {
         let owner = match self.command.as_str() {
             "doctor" => Some("machine"),
             "install" => Some("self"),
-            "usage" => Some("session"),
             "replay" => Some("history"),
             "ci" | "tokens" => Some("repo"),
             _ => None,

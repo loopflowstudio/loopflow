@@ -33,7 +33,6 @@ pub const MOVED: &[Moved] = &[
     moved(&["ops"], &[], &[]),
     moved(&["task", "edit"], &[], &["task", "update"]),
     moved(&["machine", "id"], &[], &["machine", "self"]),
-    moved(&["session", "history"], &["usage"], &["session", "usage"]),
     moved(
         &["session", "history"],
         &["retention"],

@@ -1031,7 +1031,7 @@ fn authored_graph_records_each_skill_as_one_session() {
     let output = run_lf(
         repo.path(),
         home.path(),
-        &["history", "usage", "--days", "7", "--json"],
+        &["usage", "--days", "7", "--json"],
         None,
     );
     assert!(
@@ -1239,7 +1239,7 @@ fn observing_and_preparing_a_task_are_not_execution() {
     assert_eq!(entries(), 1, "the prepared checkout claimed its Task");
     for args in [
         vec!["session", "list", "--task", "INF-123", "--json"],
-        vec!["history", "usage", "--task", "INF-123", "--json"],
+        vec!["usage", "--task", "INF-123", "--json"],
     ] {
         let read = run_lf(repo.path(), home.path(), &args, None);
         assert!(read.status.success(), "{read:?}");
@@ -1267,7 +1267,7 @@ fn task_run_history_reads_only_that_tasks_runs_without_starting_it() {
             repo.path(),
             home.path(),
             &[
-                "history", "usage", "--days", "0", "--task", selector, "--json",
+                "usage", "--days", "0", "--task", selector, "--json",
             ],
             None,
         );
@@ -1406,7 +1406,7 @@ fn lf_launches_inside_a_task_checkout_bind_to_that_task() {
     };
     let task_runs = |identifier: &str| -> Vec<String> {
         json(&[
-            "history", "usage", "--days", "0", "--task", identifier, "--json",
+            "usage", "--days", "0", "--task", identifier, "--json",
         ])
         .as_array()
         .unwrap()
@@ -1487,7 +1487,7 @@ fn lf_launches_inside_a_task_checkout_bind_to_that_task() {
     let settled = events();
     let _ = json(&["session", "list", "--all", "--json"]);
     let _ = json(&[
-        "history", "usage", "--days", "0", "--task", "INF-123", "--json",
+        "usage", "--days", "0", "--task", "INF-123", "--json",
     ]);
     assert_eq!(events(), settled, "reads write no Task event");
 
@@ -1637,7 +1637,7 @@ fn bound_graphs_keep_task_context_and_leave_other_graphs_and_shared_edits_alone(
     let output = run_lf(
         repo.path(),
         home.path(),
-        &["history", "usage", "--days", "7", "--json"],
+        &["usage", "--days", "7", "--json"],
         None,
     );
     assert!(output.status.success());

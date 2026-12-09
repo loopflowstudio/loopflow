@@ -1,4 +1,4 @@
-//! `lf history usage` — direct provider-authored usage from recorded Session inputs.
+//! `lf usage` — direct provider-authored usage from recorded Session inputs.
 
 use anyhow::Result;
 use time::OffsetDateTime;
@@ -13,7 +13,7 @@ const WORK_WIDTH: usize = 22;
 const SESSION_WIDTH: usize = 22;
 const NUM_WIDTH: usize = 12;
 
-/// A Machine whose reading of a Session `lf session usage --session` totals.
+/// A Machine whose reading of a Session `lf usage` totals.
 struct Origin {
     machine: loopflow_model::durable::MachineId,
     name: String,

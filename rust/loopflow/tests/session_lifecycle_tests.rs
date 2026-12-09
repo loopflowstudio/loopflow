@@ -1092,7 +1092,7 @@ fn public_history_discovers_unlinked_native_receipts_without_borrowing_a_later_b
         .unwrap();
     let captures = fixture.count("agent_sessions");
     {
-        let command = vec!["history", "usage", "--days", "0", "--json"];
+        let command = vec!["usage", "--days", "0", "--json"];
         // Read Machine-wide: an unlinked receipt cannot belong to a repository subtree.
         let output = fixture
             .command(&command)
@@ -1940,7 +1940,7 @@ fn finished_headless_runs_leave_the_open_list_and_keep_their_history() {
     assert_eq!(sessions.len(), 1);
     let session = &sessions[0]["id"];
     {
-        let rows = fixture.json(&["history", "usage", "--wave", "task-pr-tests", "--json"]);
+        let rows = fixture.json(&["usage", "--wave", "task-pr-tests", "--json"]);
         assert_eq!(rows.as_array().unwrap().len(), 1);
         assert_eq!(&rows[0]["session_id"], session);
         assert_eq!(rows[0]["recorded_outcome"], "completed");

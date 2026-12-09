@@ -2592,7 +2592,7 @@ say({'type': 'result', 'session_id': 'context-fixture', 'subtype': 'success', 'r
     assert!(files_named(&machine.join("runs"), "events.jsonl").is_empty());
     let output = fixture
         .command()
-        .args(["history", "usage", "--context", "--json"])
+        .args(["usage", "--context", "--json"])
         .output()
         .unwrap();
     success(&output);

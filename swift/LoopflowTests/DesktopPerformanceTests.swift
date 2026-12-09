@@ -1029,7 +1029,7 @@ struct DesktopPerformanceTests {
             case "plan" where args.dropFirst().first == "list": return await planning.read()
             case "graph" where args.dropFirst().first == "list" && args.contains("--json"): return catalogJSON
             case "session" where args.dropFirst().first == "list": return #"{"entries":\#(sessionJSON),"next":null}"#
-            case "session" where args.dropFirst().first == "usage": return historyJSON
+            case "usage": return historyJSON
             case "task" where args.dropFirst().first == "context": return contextJSON
             case "task" where args.dropFirst().first == "show":
                 return #"{"overview":\#(workJSON),"graph_processes":[],"comments":\#(commentsJSON),"execution":null,"row":null}"#

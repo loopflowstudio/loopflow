@@ -121,6 +121,6 @@ yet):
 | PRs, stacking & Machines | `lf help ops --docs` | `publish`/`submit`/`land`, stacking, releases, SSH & rented Machines, auth |
 | Configuration | `lf help config --docs` | Settings precedence, harness flags, `yolo`, context docs |
 | Desktop & streaming | `lf help surfaces --docs` | Desktop pane scripting, `lf open`, `--subscribe --json` |
-| Cost & diagnostics | `lf help telemetry --docs` | `lf session usage`, transcripts, `lf doctor` |
+| Cost & diagnostics | `lf help telemetry --docs` | `lf usage`, transcripts, `lf doctor` |
 | Failure triage | `lf help troubleshooting --docs` | Stopped Tasks, rate limits, server/auth/worktree fixes |
 | Terms | `lf help glossary --docs` | Loopflow's vocabulary |

@@ -704,10 +704,13 @@ fn history_owns_recorded_reads_and_replay() {
     ));
     assert!(matches!(
         parse(&["lf", "usage"]).command,
-        Some(Commands::Session {
-            cmd: loopflow::lf::SessionCommand::Usage(_)
-        })
+        Some(Commands::Usage(_))
     ));
+    let usage = parse(&["lf", "usage", "47e58e"]);
+    let Some(Commands::Usage(args)) = usage.command else {
+        panic!("usage parses top-level")
+    };
+    assert_eq!(args.target.as_deref(), Some("47e58e"));
     assert!(Cli::command().find_subcommand("replay").is_none());
 }
 
@@ -715,7 +718,7 @@ fn history_owns_recorded_reads_and_replay() {
 fn history_help_is_passive_and_saved_commands_keep_their_evidence_selectors() {
     let repo = fixture();
     let home = tempfile::tempdir().unwrap();
-    for verb in ["show", "usage", "replay"] {
+    for verb in ["show", "replay"] {
         let help = success(run(repo.path(), home.path(), &["history", verb, "--help"]));
         assert_eq!(
             help,
@@ -754,8 +757,8 @@ fn history_help_is_passive_and_saved_commands_keep_their_evidence_selectors() {
     let usage: loopflow_execution::graph::Command =
         serde_json::from_value(serde_json::json!({"command": "usage", "args": ["--days", "0"]}))
             .unwrap();
-    assert_eq!(usage.command, "session");
-    assert_eq!(usage.args, ["usage", "--days", "0"]);
+    assert_eq!(usage.command, "usage");
+    assert_eq!(usage.args, ["--days", "0"]);
 }
 
 #[test]

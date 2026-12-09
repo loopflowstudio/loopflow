@@ -3342,7 +3342,7 @@ fn work_telemetry_follows_the_subtree_before_limiting_activity() {
             .unwrap();
     }
     let usage = |args: &[&str]| {
-        let mut command = vec!["session", "usage", "--json"];
+        let mut command = vec!["usage", "--json"];
         command.extend(args);
         run(&command)
             .as_array()

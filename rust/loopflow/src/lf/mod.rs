@@ -307,15 +307,23 @@ impl Cli {
             Some(Commands::Memory {
                 cmd: commands::memory::MemoryCommand::Budget { work },
             }) => Some((work, false)),
+            Some(Commands::Usage(args)) => {
+                if let Some(target) = args.target.take() {
+                    match commands::target::classify(&target) {
+                        commands::target::TargetKind::Session => args.session = Some(target),
+                        commands::target::TargetKind::Work => args.work = Some(target),
+                    }
+                }
+                if args.session.is_none() && !args.binds && args.parent.is_none() {
+                    Some((&mut args.work, args.project.is_some()))
+                } else {
+                    None
+                }
+            }
             Some(Commands::Session { cmd }) => match cmd {
                 SessionCommand::Resume { connection, .. }
                 | SessionCommand::New { connection, .. } => Some((&mut connection.work, false)),
                 SessionCommand::List(args) => Some((&mut args.work, args.orphan)),
-                SessionCommand::Usage(args)
-                    if args.session.is_none() && !args.binds && args.parent.is_none() =>
-                {
-                    Some((&mut args.work, args.project.is_some()))
-                }
                 SessionCommand::History {
                     id: None,
                     feed,
@@ -683,6 +691,11 @@ pub enum Commands {
     /// Start, inspect, pause, or answer Runs
     #[command(args_conflicts_with_subcommands = true)]
     Run(RunArgs),
+    /// Provider-authored usage for this scope, a Work, or a Session
+    #[command(
+        after_help = "TARGET is a Session ID or Work (ID, name, or tracker identifier).\n  lf usage\n  lf usage <WORK> --context\n  lf usage <SESSION_ID>"
+    )]
+    Usage(commands::history::UsageArgs),
     /// Save and read memory on Work
     Memory {
         #[command(subcommand)]
@@ -907,6 +920,7 @@ impl Commands {
             | Self::Steer { .. }
             | Self::Open(_)
             | Self::Memory { .. }
+            | Self::Usage(_)
             | Self::Plan { .. }
             | Self::Eval {
                 cmd:
@@ -977,7 +991,6 @@ impl Commands {
                     | SessionCommand::Bind { .. }
                     | SessionCommand::Receive { .. }
                     | SessionCommand::List(_)
-                    | SessionCommand::Usage(_)
                     | SessionCommand::History {
                         cmd: None
                             | Some(
@@ -1468,6 +1481,7 @@ impl Commands {
             Self::Run(_) => unreachable!("Run syntax is resolved by Cli::checked"),
             Self::Step(_) => unreachable!("Graph steps are unpacked before dispatch"),
             Self::Task { cmd } => cmd.changes_work(),
+            Self::Usage(_) => false,
             Self::Memory { cmd } => cmd.changes_work(),
             Self::Session { cmd } => cmd.changes_work(),
             Self::Graph { cmd } => cmd.changes_work(),
@@ -1553,7 +1567,6 @@ impl SessionCommand {
             Self::ObserveStatus { .. }
             | Self::Show { .. }
             | Self::List { .. }
-            | Self::Usage(_)
             | Self::Transcript { .. }
             | Self::Retention { .. } => false,
             Self::History { cmd, .. } => cmd.as_ref().is_some_and(|cmd| cmd.changes_work()),
@@ -2162,8 +2175,6 @@ pub enum SessionCommand {
     /// List unfinished Sessions; use `lf history` for finished conversations
     #[command(name = "ls", alias = "list")]
     List(SessionListArgs),
-    /// Show direct provider-authored usage from recorded Session inputs
-    Usage(commands::history::UsageArgs),
     /// Show how much Session history providers still keep, and what they remove next
     Retention {},
     /// Get back to a conversation: this scope's, a Task's, or an exact one

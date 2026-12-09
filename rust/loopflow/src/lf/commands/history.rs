@@ -27,6 +27,9 @@ pub struct HistoryFeed {
 /// `session.usage`: provider-authored usage from recorded Session inputs.
 #[derive(Debug, clap::Args)]
 pub struct UsageArgs {
+    /// A Session ID or Work; defaults to the current scope
+    #[arg(value_name = "TARGET", conflicts_with_all = ["session", "work", "project", "parent", "binds"])]
+    pub target: Option<String>,
     /// All recorded turn usage for one local or copied Session, with its origin
     #[arg(long, conflicts_with_all = ["days","weekly","binds","parent","work","project","context"])]
     pub session: Option<String>,
@@ -142,7 +145,7 @@ fn export(since: &str, after: Option<&str>) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// `lf session usage`.
+/// `lf usage`.
 pub fn usage(args: &UsageArgs, work: Option<&str>, json: bool) -> anyhow::Result<()> {
     let work = args.work.as_deref().or(work);
     let filter = super::WorkFilter {

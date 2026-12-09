@@ -1,3 +1,4 @@
+import fcntl
 import json
 import os
 import plistlib
@@ -10,6 +11,7 @@ from types import SimpleNamespace
 
 import disk_cleanup as cleanup
 import pytest
+from test_cargo_sweep import Project
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "disk-cleanup.sh"
 
@@ -123,18 +125,18 @@ def test_idle_ignored_build_output_goes_and_recent_or_tracked_output_stays(
     assert repo.exists()
 
 
-def test_linked_worktree_loses_output_idle_for_four_hours(tmp_path: Path) -> None:
+def test_registered_worktree_outside_walked_roots_loses_idle_output(tmp_path: Path) -> None:
     src = tmp_path / "home/src"
     repo = src / "kata"
     repo.mkdir(parents=True)
-    git = ["git", "-c", "user.name=t", "-c", "user.email=t@t"]
-    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    _git(repo, "init", "-q")
     (repo / ".gitignore").write_text("target/\n")
-    subprocess.run([*git, "-C", str(repo), "add", "."], check=True)
-    subprocess.run([*git, "-C", str(repo), "commit", "-qm", "init"], check=True)
-    idle, recent = src / "kata.idle", src / "kata.recent"
-    for wt in (idle, recent):
-        subprocess.run(["git", "-C", str(repo), "worktree", "add", "-q", str(wt)], check=True)
+    _git(repo, "add", ".gitignore")
+    _git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base")
+    idle = tmp_path / "custom workspaces/kata/idle"
+    recent = src / "kata.recent"
+    for worktree in (idle, recent):
+        _git(repo, "worktree", "add", "-q", str(worktree))
     _write(idle / "target/debug/kata", 0.25)
     _age_tree(idle / "target", 0.25)
     _write(recent / "target/debug/kata", 0.001)
@@ -144,6 +146,8 @@ def test_linked_worktree_loses_output_idle_for_four_hours(tmp_path: Path) -> Non
 
     assert not (idle / "target").exists(), out
     assert (recent / "target").exists(), out
+    assert (idle / ".git").is_file()
+    assert (idle / ".gitignore").read_text() == "target/\n"
     assert "written in the last" in out
 
 
@@ -224,11 +228,11 @@ def _build_fixture(runner, age_minutes: int, size: int = 4096) -> Path:
 @pytest.mark.parametrize(
     "protection", [None, "recent", "open", "builder", "tracked", "not-ignored"]
 )
-def test_nested_worktree_discovery_uses_owning_checkout(cleaner, monkeypatch, protection) -> None:
+def test_managed_worktree_uses_owning_checkout(cleaner, monkeypatch, protection) -> None:
     repo = _build_fixture(cleaner, 300)
     _git(repo, "add", ".gitignore")
     _git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base")
-    worktree = repo / "work/teams/tasks/nested/feature"
+    worktree = cleaner.lf_home / "workspaces/kata-slug/feature"
     _git(repo, "worktree", "add", "-qb", "feature", str(worktree))
     source = worktree / "unpublished.rs"
     source.write_text("unpublished work")
@@ -259,7 +263,52 @@ def test_nested_worktree_discovery_uses_owning_checkout(cleaner, monkeypatch, pr
     assert output.exists() == (protection is not None)
     assert source.read_text() == "unfinished changes"
     assert _git(worktree, "rev-parse", "HEAD") == head
-    assert (repo / "target").exists() == (protection == "builder")
+    assert not (repo / "target").exists()
+
+
+def test_ready_workspace_is_walked_even_with_a_bare_repo_outside_source(cleaner) -> None:
+    repo = cleaner.home / "outside-src"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    (repo / ".gitignore").write_text("target/\n")
+    _git(repo, "add", ".gitignore")
+    _git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base")
+    bare = repo.parent / "bare.git"
+    _git(repo, "clone", "-q", "--bare", str(repo), str(bare))
+    worktree = cleaner.lf_home / "workspaces/kata-slug/.ready"
+    _git(bare, "worktree", "add", "-q", "--detach", str(worktree))
+    output = worktree / "target/debug/output"
+    checkout_state = worktree / ".lf/target/state"
+    for path in (output, checkout_state):
+        _write(path, 3)
+    _age_tree(worktree, 3)
+
+    assert cleaner.run() == 0
+    assert not (worktree / "target").exists()
+    assert (worktree / ".git").is_file()
+    assert (worktree / ".gitignore").read_text() == "target/\n"
+    assert checkout_state.is_file()
+
+
+def test_symlinked_workspace_root_is_reported_without_following_it(cleaner) -> None:
+    outside = cleaner.home / "outside/kata-slug/feature"
+    outside.mkdir(parents=True)
+    _git(outside, "init", "-q")
+    (outside / ".gitignore").write_text("target/\n")
+    output = outside / "target/output"
+    _write(output, 3)
+    _age_tree(output.parent, 3)
+    workspaces = cleaner.lf_home / "workspaces"
+    workspaces.parent.mkdir()
+    workspaces.symlink_to(outside.parent.parent, target_is_directory=True)
+
+    assert cleaner.run() == 0
+    assert output.is_file()
+    receipt = json.loads(cleaner.log.with_suffix(".json").read_text())
+    assert not receipt["candidates"]
+    usage = {entry["path"]: entry for entry in receipt["usage"]["roots"]}
+    assert usage[str(workspaces)]["error"] == "symlink root or ancestor"
+    assert usage[str(workspaces)]["bytes"] is None
 
 
 @pytest.mark.parametrize("link_ancestor", [False, True])
@@ -374,16 +423,18 @@ def test_build_discovery_limit_reports_incomplete_and_retains_uninspected_output
 
 
 @pytest.mark.parametrize(
-    "free_gib,minutes,removed", [(80, 90, False), (50, 90, True), (10, 30, True), (10, 5, False)]
+    "free_gib,minutes,removed,exit_code",
+    [(80, 90, False, 0), (50, 90, True, 0), (10, 30, True, 0), (10, 5, False, 1)],
 )
 def test_pressure_changes_retention_without_removing_recent_output(
-    cleaner, monkeypatch, free_gib: int, minutes: int, removed: bool
+    cleaner, monkeypatch, free_gib: int, minutes: int, removed: bool, exit_code: int
 ) -> None:
     repo = _build_fixture(cleaner, minutes)
     monkeypatch.setattr(
         cleanup.shutil, "disk_usage", lambda _: SimpleNamespace(free=free_gib * 1024**3)
     )
-    assert cleaner.run() == 0
+    # Below the target with nothing removable is a failure, not a quiet success.
+    assert cleaner.run() == exit_code
     assert (repo / "target").exists() != removed
     assert (repo / ".gitignore").exists()
 
@@ -565,6 +616,7 @@ def schedule(cleaner, monkeypatch):
     for name in (
         "disk-cleanup.sh",
         "disk_cleanup.py",
+        "cargo_sweep.py",
         "cleanup_evidence.py",
         "resource_envelope.py",
         "performance-budgets.json",
@@ -1390,6 +1442,40 @@ def test_remote_docker_context_is_observation_only(cleaner, monkeypatch):
     ]
 
 
+@pytest.mark.parametrize(
+    ("failure_at", "endpoint"),
+    [("buildx inspect", "unix://"), ("container ls", "unix://"), ("container ls", "tcp://")],
+)
+def test_docker_api_connection_error_retains_only_offline_unix_engines(
+    cleaner, monkeypatch, failure_at, endpoint
+):
+    error = f"failed to connect to the docker API at {endpoint}fixture; connection refused"
+
+    def command(args, **kwargs):
+        if args[1:3] == ["context", "show"]:
+            return "default"
+        if args[1:3] == ["context", "inspect"]:
+            return json.dumps("unix:///fixture/docker.sock")
+        action = " ".join(args[3:5])
+        if action == "buildx inspect":
+            return f"Error: {error}" if failure_at == action else "Driver: docker-container\n"
+        if action == failure_at == "container ls":
+            raise RuntimeError(f"docker exited 1: {error}")
+        raise AssertionError(f"Unexpected Docker operation: {args}")
+
+    monkeypatch.setattr(cleaner, "_command", command)
+    cleaner._prune_docker()
+    offline = {"step": "docker", "status": "retained", "reason": "local engine not running"}
+    if endpoint == "unix://":
+        assert not cleaner.failures
+        assert cleaner.maintenance[-1] == offline
+        if failure_at == "buildx inspect":
+            assert cleaner.maintenance == [offline]
+    else:
+        assert offline not in cleaner.maintenance
+        assert cleaner.failures == [f"Docker maintenance: docker exited 1: {error}"]
+
+
 @pytest.mark.parametrize("name", [".venv", "node_modules"])
 def test_in_use_dependencies_survive_even_after_a_day(cleaner, name):
     root = cleaner.src / "repo" / name
@@ -1424,6 +1510,34 @@ def test_usage_rotates_to_previously_unmeasured_repositories(cleaner, monkeypatc
     assert sample[str(early)]["error"] == "usage sampling budget exhausted"
 
 
+def test_usage_measures_workspace_slots_and_named_home_roots(cleaner):
+    cleaner.lf_home = cleaner.home / "custom-lf-home"
+    workspaces = cleaner.lf_home / "workspaces"
+    repo = workspaces / "kata-slug"
+    feature = repo / "feature"
+    ready = repo / ".ready"
+    direct = workspaces / "direct-checkout"
+    direct_file = workspaces / "file"
+    alias = workspaces / "alias"
+    for path in (feature, ready, direct):
+        path.mkdir(parents=True)
+    _git(direct, "init", "-q")
+    direct_file.touch()
+    alias.symlink_to(repo, target_is_directory=True)
+    database = cleaner.lf_home / "history.db"
+    _write(database, 0)
+
+    usage = {Path(entry["path"]): entry for entry in cleaner._usage()["roots"]}
+    for path in (feature, ready, direct, direct_file):
+        assert usage[path]["category"] == "repository"
+        assert usage[path]["bytes"] is not None
+    for name in ("accounts", "backups", "logs", "runs", "demos", "loopflow.db", "history.db"):
+        assert usage[cleaner.lf_home / name]["category"] == "tooling"
+    assert usage[database]["bytes"] > 0
+    assert usage[alias]["error"] == "symlink root or ancestor"
+    assert not {cleaner.home / ".lf", cleaner.lf_home, workspaces, repo} & usage.keys()
+
+
 def test_growth_uses_last_known_measurement_across_unknown_samples(cleaner):
     path = str(cleaner.src / "repo")
     for at, value in [(1, 10), (2, None), (3, 30)]:
@@ -1446,3 +1560,169 @@ def test_reserved_docker_storage_is_not_pruned(cleaner, monkeypatch):
     monkeypatch.setattr(cleaner, "_command", command)
     cleaner._prune_docker()
     assert cleaner.maintenance[0]["reason"] == "explicit reservation"
+
+
+@pytest.mark.skipif(shutil.which("cargo") is None, reason="needs cargo")
+def test_busy_target_loses_superseded_generations_and_dry_run_only_reports_them(cleaner) -> None:
+    repo = cleaner.src / "kata"
+    repo.mkdir(parents=True)
+    _git(repo, "init", "-q")
+    (repo / ".gitignore").write_text("target/\n")
+    project = Project(repo)
+    project.build()
+    project.version("0.1.1")
+    project.build()
+    project.require_fingerprints()
+    old = [project.generations(name)[0] for name in ("app", "dep")]
+    old = [
+        min(project.generations(n), key=lambda p: (p / "invoked.timestamp").stat().st_mtime)
+        for n in ("app", "dep")
+    ]
+    for path in old:
+        project.age(path)
+
+    cleaner.dry_run = True
+    assert cleaner.run() == 0
+    assert all(path.exists() for path in old)
+    sweeps = [e for e in cleaner.entries if e["category"] == "cargo-superseded"]
+    assert [(e["status"], e["bytes"] > 0) for e in sweeps] == [("eligible", True)]
+    assert cleaner.removed_bytes == 0
+
+    cleaner.entries.clear()
+    cleaner.dry_run = False
+    assert cleaner.run() == 0
+    assert all(not path.exists() for path in old)
+    assert (repo / "target/debug/app").is_file()
+    assert [e["status"] for e in cleaner.entries if e["category"] == "cargo-superseded"] == [
+        "removed"
+    ]
+    assert cleaner.removed_bytes > 0
+    assert "Compiling" not in project.build()
+
+
+def test_sweep_never_touches_a_target_that_is_not_ignored(cleaner) -> None:
+    repo = _build_fixture(cleaner, 5)
+    (repo / ".gitignore").write_text("")
+    (cleaner.home / "marker").write_text("")
+    swept = []
+    cleaner._sweep(
+        cleanup.Candidate(repo / "target", "build", repo), "written in the last 120 minutes"
+    )
+    assert not [e for e in cleaner.entries if e["category"] == "cargo-superseded"] and not swept
+
+
+def test_dry_run_prints_why_each_candidate_stays(cleaner, capsys) -> None:
+    recent = _build_fixture(cleaner, 5)
+    idle = cleaner.src / "idle"
+    idle.mkdir()
+    _git(idle, "init", "-q")
+    (idle / ".gitignore").write_text("target/\n")
+    _write(idle / "target/debug/output", 5)
+    _age_tree(idle / "target", 5)
+    cleaner.dry_run = True
+    assert cleaner.run() == 0
+    output = capsys.readouterr().out
+    assert f"retained {recent / 'target'} (written in the last" in output
+    assert "would remove" in output and str(idle / "target") in output
+    assert "eligible" not in output
+    assert (idle / "target").exists()
+
+
+def test_dry_run_agrees_with_a_real_run_about_held_output(cleaner, monkeypatch) -> None:
+    repo = _build_fixture(cleaner, 600)
+    held = repo / "target/debug/output"
+    # A builder in the checkout retains output; the dry run must say so too.
+    monkeypatch.setattr(cleaner, "_activity", lambda: _activity((), (repo,)))
+    cleaner.dry_run = True
+    cleaner.run()
+    assert not [e for e in cleaner.entries if e["status"] == "eligible"]
+    assert held.exists()
+
+
+def test_free_space_shortfall_with_nothing_removed_fails_but_docker_off_does_not(
+    cleaner, monkeypatch
+) -> None:
+    monkeypatch.setattr(cleanup.shutil, "disk_usage", lambda _: SimpleNamespace(free=1 * 1024**3))
+    (cleaner.home / ".local/bin/docker").write_text(
+        "#!/bin/sh\necho 'failed to connect to the docker API at unix:///x' >&2; exit 1\n"
+    )
+    (cleaner.home / ".local/bin/docker").chmod(0o755)
+    assert cleaner.run() == 1
+    assert any("nothing was removed" in failure for failure in cleaner.failures)
+    assert not any("ocker" in failure for failure in cleaner.failures)
+    # A dry run never reports a shortfall it was not allowed to fix.
+    cleaner.failures.clear()
+    cleaner.dry_run = True
+    assert cleaner.run() == 0
+
+
+def test_a_profile_kept_for_its_lock_says_whether_a_build_holds_it(cleaner, capsys) -> None:
+    repo = _build_fixture(cleaner, 5)
+    held = repo / "target/debug"
+    bare = repo / "target/release"
+    for profile in (held, bare):
+        (profile / ".fingerprint").mkdir(parents=True, exist_ok=True)
+        (profile / "deps").mkdir(parents=True, exist_ok=True)
+    (held / ".cargo-lock").write_text("")
+    with (held / ".cargo-lock").open() as build:
+        fcntl.flock(build, fcntl.LOCK_EX)
+        cleaner._sweep(
+            cleanup.Candidate(repo / "target", "build", repo), "written in the last 120 minutes"
+        )
+    reasons = {
+        e["path"]: e["reason"] for e in cleaner.entries if e["category"] == "cargo-superseded"
+    }
+    assert reasons == {str(held): "Cargo build lock held", str(bare): "no Cargo lock file here"}
+    output = capsys.readouterr().out
+    assert f"retained {held} (Cargo build lock held)" in output
+    assert f"retained {bare} (no Cargo lock file here)" in output
+
+
+def test_a_retained_target_with_an_unrecognised_layout_says_so(cleaner, capsys) -> None:
+    repo = _build_fixture(cleaner, 5)
+    odd = repo / "target/debug"
+    (odd / "deps").mkdir(parents=True, exist_ok=True)
+    (odd / ".cargo-build-lock").write_text("")
+    cleaner._sweep(
+        cleanup.Candidate(repo / "target", "build", repo), "written in the last 120 minutes"
+    )
+    entries = [e for e in cleaner.entries if e["path"] == str(odd)]
+    assert [(e["status"], e["reason"]) for e in entries] == [
+        ("retained", "unrecognised Cargo layout: no .fingerprint/ and deps/ together")
+    ]
+    assert f"retained {odd} (unrecognised Cargo layout" in capsys.readouterr().out
+
+
+def test_receipt_keeps_expected_field_names(cleaner) -> None:
+    # Downstream readers depend on these receipt and candidate keys staying stable.
+    _build_fixture(cleaner, 5)
+    assert cleaner.run() == 0
+    receipt = json.loads(cleaner.log.with_suffix(".json").read_text())
+    expected_top = {
+        "started_free_bytes",
+        "finished_free_bytes",
+        "free_delta_bytes",
+        "target_shortfall_bytes",
+        "removed_allocated_bytes",
+        "dry_run",
+        "failures",
+        "candidates",
+        "stopped_processes",
+        "maintenance",
+        "usage",
+        "started_at",
+        "finished_at",
+        "exit_code",
+    }
+    assert expected_top <= receipt.keys()
+    assert receipt["candidates"]
+    expected_candidate = {
+        "path",
+        "category",
+        "bytes",
+        "status",
+        "reason",
+        "owner_pids",
+        "evidence_outcome",
+    }
+    assert expected_candidate <= receipt["candidates"][0].keys()

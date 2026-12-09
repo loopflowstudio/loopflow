@@ -18,8 +18,8 @@
 //! busy or idle, and claims, records and starts nothing.
 //!
 //! A steer can start a stopped interactive Session in a held terminal, once
-//! per steer. An unopened Task conversation waits for an explicit open,
-//! a Session-addressed steer, or Task direction with no live Run.
+//! per steer. Task direction starts the primary conversation only for a
+//! watched manual Task with no live Run. An explicit Session steer can start it anytime.
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -687,6 +687,12 @@ mod tests {
         let captured = store.session(session).unwrap().unwrap().captured;
         loopflow_execution::store::sessions::bind_session(&store, session, captured, &task)
             .unwrap();
+        store
+            .set_work_open(
+                &loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
+                true,
+            )
+            .unwrap();
         // The conversation's first boundary records what it already knows.
         loopflow_execution::harness::task_updates::write(&store, session).unwrap();
         let repo = home.path().join("repo");
@@ -1196,8 +1202,9 @@ mod tests {
         if chat {
             fixture.use_chat();
         }
-        let _home = (harness == HarnessKind::Pi && wake_at == WakeAt::Reopen)
-            .then(|| pin_lf_home(fixture.home.path()));
+        // Every wake takes the Session's launch lock, even when it only
+        // writes to an inbox. Keep these "waiting" fixtures off a shared lock.
+        let _home = pin_lf_home(fixture.home.path());
         let store = &fixture.store;
         let socket = fixture.home.path().join("s");
         let thread = if harness == HarnessKind::Pi {
@@ -2160,13 +2167,13 @@ mod tests {
     }
 
     fn park_breakpoint(
-        fixture: &Fixture,
+        store: &SqliteStore,
+        task: &loopflow_model::durable::TaskId,
         step: &str,
         text: &str,
     ) -> loopflow_model::id::LfProcessId {
-        let store = &fixture.store;
         store
-            .take_up_task_graph(&fixture.task, r#"{"name":"feature","steps":[]}"#)
+            .take_up_task_graph(task, r#"{"name":"feature","steps":[]}"#)
             .unwrap();
         let carrier = loopflow_model::id::LfProcessId::new();
         {
@@ -2178,16 +2185,119 @@ mod tests {
             .unwrap();
             conn.execute(
                 "UPDATE runs SET lf_process_id=?2,run_start='{\"index\":0}' WHERE task_id=?1",
-                rusqlite::params![fixture.task.as_str(), carrier.as_str()],
+                rusqlite::params![task.as_str(), carrier.as_str()],
             )
             .unwrap();
         }
         let record =
             serde_json::json!({"id": carrier.as_str(), "cursor": {"index": 1}}).to_string();
         store
-            .arrive_task_graph(&fixture.task, &carrier, step, Some((&record, text)))
+            .arrive_task_graph(task, &carrier, step, Some((&record, text)))
             .unwrap();
         carrier
+    }
+
+    #[test]
+    fn a_closed_childs_run_wakes_its_parent_without_starting_the_child() {
+        use loopflow_model::durable::TaskId;
+        use loopflow_model::id::AgentProcessId;
+        use loopflow_storage::graph_process::RunOwner;
+
+        let parent = fixture("parent");
+        let store = &parent.store;
+        store.choose_task_primary(&parent.task, "parent").unwrap();
+        let child = store
+            .create_task(&loopflow_storage::work::task::NewTask {
+                id: TaskId::new(),
+                parent_task_id: Some(parent.task.clone()),
+                repository_id: store.task(&parent.task).unwrap().unwrap().repository_id,
+                project_id: None,
+                title: "Closed child".into(),
+                description: String::new(),
+                due_date: None,
+            })
+            .unwrap();
+        let session = "child-primary";
+        store.test_session(
+            session,
+            &loopflow_execution::session_record::new_artifact_key(),
+        );
+        {
+            let conn = store.conn.lock().unwrap();
+            conn.execute(
+                "INSERT INTO workspaces(work_id,path,repo_id)
+                 SELECT id,'/child',repository_id FROM tasks WHERE id=?1",
+                [child.id.as_str()],
+            )
+            .unwrap();
+            conn.execute(
+                "UPDATE agent_sessions SET task_id=?1,interactive=1,agent_process_id=?2,agent_ended_at=2
+                 WHERE id=?3",
+                rusqlite::params![child.id.as_str(), AgentProcessId::new(), session],
+            )
+            .unwrap();
+        }
+        store.choose_task_primary(&child.id, session).unwrap();
+        let (listener, inbox) = parent.idle_claude();
+        listener.set_nonblocking(true).unwrap();
+        let parent_hears = |expected: &str| {
+            parent.stop(store, &inbox);
+            wake_idle(store, None, None);
+            let content = received(&listener)[1]["message"]["content"].to_string();
+            assert!(content.contains(expected), "{content}");
+            start_stopped(
+                store,
+                |_| panic!("the child must stay stopped"),
+                |_, _| unreachable!(),
+            );
+            assert!(!store.has_steers_to_wake(session, false).unwrap());
+        };
+
+        park_breakpoint(store, &child.id, "review", "Check the plan");
+        assert_eq!(store.session_steers(session, 0, 10).unwrap().pending, 0);
+        parent_hears("waits at checkpoint");
+        assert!(store.set_task_graph_step(&child.id, "start").unwrap());
+        let run = store.test_graph("feature", "/child", &[("verify", Some("failed"))], None);
+        store
+            .finish_run(
+                RunOwner::GraphRun,
+                &run,
+                time::OffsetDateTime::now_utc().unix_timestamp(),
+                Some(1),
+                Some("child failed"),
+            )
+            .unwrap();
+        parent_hears("failed");
+        store.complete_task_now(&child, None, None).unwrap();
+        parent_hears("was completed");
+    }
+
+    #[test]
+    fn a_closed_standalone_task_reads_its_breakpoint_on_explicit_open() {
+        let fixture = fixture("closed-review");
+        let store = &fixture.store;
+        let session = &fixture.adapter.session;
+        store.choose_task_primary(&fixture.task, session).unwrap();
+        store
+            .set_work_open(
+                &loopflow_model::id::WorkId::parse(fixture.task.as_str()).unwrap(),
+                false,
+            )
+            .unwrap();
+        let review = park_breakpoint(store, &fixture.task, "review", "Inspect the result");
+        assert!(!store.has_steers_to_wake(session, false).unwrap());
+        store.conn.lock().unwrap().execute(
+            "UPDATE agent_sessions SET agent_ended_at=unixepoch(),agent_pid=NULL,agent_os_started_at=NULL WHERE id=?1",
+            [session],
+        ).unwrap();
+        start_stopped(
+            store,
+            |_| panic!("a closed Task's breakpoint cannot start its conversation"),
+            |_, _| unreachable!(),
+        );
+        let opening = store.take_steers_to_start(session).unwrap();
+        assert_eq!(opening.len(), 1);
+        assert_eq!(opening[0].revision, review.as_str());
     }
 
     #[test]
@@ -2204,7 +2314,12 @@ mod tests {
         loopflow_execution::store::sessions::bind_session(store, primary, captured, &fixture.task)
             .unwrap();
         store.choose_task_primary(&fixture.task, primary).unwrap();
-        let review = park_breakpoint(&fixture, "after-explore", "Read scratch/explore.html");
+        let review = park_breakpoint(
+            store,
+            &fixture.task,
+            "after-explore",
+            "Read scratch/explore.html",
+        );
         start_stopped(
             store,
             |_| panic!("a checkpoint does not try to start an unopened Session"),
@@ -2234,7 +2349,12 @@ mod tests {
             )
             .unwrap();
         store.settle_task_pause(&held.task, true).unwrap();
-        park_breakpoint(&held, "after-explore", "Read scratch/explore.html");
+        park_breakpoint(
+            store,
+            &held.task,
+            "after-explore",
+            "Read scratch/explore.html",
+        );
 
         wake_idle(store, None, None);
         assert_eq!(
@@ -2278,7 +2398,12 @@ mod tests {
             .store
             .record_native_turn(&claude.adapter, "native", false, None)
             .unwrap();
-        park_breakpoint(&claude, "after-explore", "Compare scratch/explore.html");
+        park_breakpoint(
+            &claude.store,
+            &claude.task,
+            "after-explore",
+            "Compare scratch/explore.html",
+        );
         wake_idle(&claude.store, None, None);
         assert_eq!(
             listener.accept().unwrap_err().kind(),
@@ -2314,7 +2439,12 @@ mod tests {
             .store
             .record_native_turn(&codex.adapter, "native", true, Some(0))
             .unwrap();
-        park_breakpoint(&codex, "after-explore", "Codex review artifact");
+        park_breakpoint(
+            &codex.store,
+            &codex.task,
+            "after-explore",
+            "Codex review artifact",
+        );
         let server = codex_app_server(&endpoint);
         wake_idle(&codex.store, Some("brk-codex"), None);
         let start = server.join().unwrap();
@@ -2329,7 +2459,12 @@ mod tests {
             let socket = fx.home.path().join("ext.sock");
             let messages = extension(&socket, "started\n", 1);
             fx.settle(provider, &socket);
-            park_breakpoint(&fx, "after-explore", &format!("{provider} review"));
+            park_breakpoint(
+                &fx.store,
+                &fx.task,
+                "after-explore",
+                &format!("{provider} review"),
+            );
             wake_idle(&fx.store, Some(&session), None);
             let text = messages.try_recv().expect(provider)["text"].to_string();
             assert!(text.contains(&format!("{provider} review")), "{text}");
@@ -2347,7 +2482,12 @@ mod tests {
             )
             .unwrap();
         }
-        park_breakpoint(&agy, "after-explore", "Agy next-turn review");
+        park_breakpoint(
+            &agy.store,
+            &agy.task,
+            "after-explore",
+            "Agy next-turn review",
+        );
         let claimed = loopflow_execution::steer::claim(
             &agy.store,
             agy.home.path(),
@@ -2373,7 +2513,12 @@ mod tests {
             )
             .unwrap();
         }
-        let second = park_breakpoint(&agy, "after-ship-review", "Agy held-start review");
+        let second = park_breakpoint(
+            &agy.store,
+            &agy.task,
+            "after-ship-review",
+            "Agy held-start review",
+        );
         let restarted = loopflow_execution::store::open_sqlite(&agy.store_path()).unwrap();
         let mut starts = Vec::new();
         start_stopped(

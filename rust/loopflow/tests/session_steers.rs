@@ -1062,6 +1062,215 @@ fn public_commands_save_steers_without_launching_providers() {
     assert_eq!(provider_count, 0);
 }
 
+const HELD_CLAUDE: &str = r#"#!/usr/bin/python3
+import json, os, pathlib, subprocess, sys, time
+if '--version' in sys.argv:
+    print('2.1.302')
+    sys.exit(0)
+if sys.argv[1:3] == ['auth', 'status']:
+    print('{"loggedIn":true}')
+    sys.exit(0)
+home = pathlib.Path(os.environ['LF_HOME'])
+opening = sys.stdin.read()
+resuming = '--resume' in sys.argv
+thread = sys.argv[sys.argv.index('--resume' if resuming else '--session-id') + 1]
+with open(home / 'first-input', 'a') as out:
+    settings = json.load(open(sys.argv[sys.argv.index('--settings') + 1]))
+    event = dict(session_id=thread, hook_event_name='SessionStart', source='resume' if resuming else 'startup')
+    hook = settings['hooks']['SessionStart'][0]['hooks'][0]['command']
+    startup = subprocess.check_output(hook, shell=True, input=json.dumps(event).encode()).decode()
+    out.write(opening + startup + '\n--launch--\n')
+hold = home / 'keep-provider'
+if hold.exists():
+    while hold.exists():
+        time.sleep(0.05)
+    (home / 'provider-quit').touch()
+"#;
+
+#[test]
+fn work_steers_open_only_watched_manual_conversations() {
+    for mode in [
+        "closed standalone",
+        "closed child",
+        "auto",
+        "watched manual",
+    ] {
+        let task = InteractiveTask::new();
+        let home = task.home.path();
+        fs::write(home.join("bin/claude"), HELD_CLAUDE).unwrap();
+        let (session, _) = task.prepared(&["-a", "claude", "resume", "INF-123"]);
+        let path = format!("{}:/usr/bin:/bin", home.join("bin").display());
+        let _server = MachineServer::start_with_path(env!("CARGO_BIN_EXE_lf"), home, &path);
+        let run = |args: &[&str]| {
+            let output = task.run(args);
+            assert!(output.status.success(), "{mode} {args:?}: {output:?}");
+            String::from_utf8(output.stdout).unwrap()
+        };
+        let conn = rusqlite::Connection::open(home.join("loopflow.db")).unwrap();
+        conn.busy_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+        if mode == "closed child" {
+            let parent = loopflow_model::durable::TaskId::new();
+            conn.execute_batch(&format!(
+                "INSERT INTO tasks(id,issue_identifier,created_at,repository_id)
+                 SELECT '{parent}','P-1',1,repository_id FROM tasks WHERE issue_identifier='INF-123';
+                 UPDATE tasks SET parent_task_id='{parent}' WHERE issue_identifier='INF-123';
+                 INSERT INTO agent_sessions(id,title,title_source,created_at,cwd,interactive,input_published)
+                 VALUES('parent-session','Parent','human',1,'/',1,0);
+                 INSERT INTO task_primary_sessions(task_id,session_id) VALUES('{parent}','parent-session');
+                 INSERT INTO work_local(work_id,open_at) VALUES('{parent}',1);"
+            )).unwrap();
+        } else if matches!(mode, "auto" | "watched manual") {
+            run(&["work", "open", "INF-123"]);
+        }
+        if mode == "auto" {
+            // The CLI also starts a Run; isolate the auto mark before any admission.
+            conn.execute_batch(
+                "INSERT INTO task_auto(task_id,state,set_at,set_by)
+                 SELECT id,'on',unixepoch(),'{\"kind\":\"person\"}'
+                 FROM tasks WHERE issue_identifier='INF-123';",
+            )
+            .unwrap();
+        }
+
+        let receipt = run(&["steer", "INF-123", "WORK_DIRECTION", "--json"]);
+        if mode != "watched manual" {
+            let receipt: serde_json::Value = serde_json::from_str(&receipt).unwrap();
+            let line = receipt["delivery"]["sessions"][0]["sentence"]
+                .as_str()
+                .unwrap();
+            assert!(
+                line.ends_with("will read it the next time it runs"),
+                "{mode}: {receipt}"
+            );
+            assert!(
+                !home.join("first-input").exists(),
+                "{mode} started a provider"
+            );
+            run(&["steer", &session, "EXPLICIT_MESSAGE"]);
+        }
+        let given = support::first_inputs(home, 1);
+        assert!(given.contains("WORK_DIRECTION"), "{mode}: {given}");
+        if mode != "watched manual" {
+            assert!(given.contains("EXPLICIT_MESSAGE"), "{mode}: {given}");
+        }
+    }
+}
+
+#[test]
+fn close_and_auto_on_retire_idle_task_conversations_without_completing_them() {
+    use std::time::{Duration, Instant};
+
+    for mode in ["close", "auto on"] {
+        let task = InteractiveTask::new();
+        let home = task.home.path();
+        fs::write(home.join("bin/claude"), HELD_CLAUDE).unwrap();
+        fs::write(home.join("keep-provider"), "").unwrap();
+        // Auto also runs a Graph. Leave the Task open on a failed command,
+        // without involving another provider or a successful Task completion.
+        task.repo.create_file(
+            ".lf/graphs/retire-proof.yaml",
+            "- cmd: graph show missing-proof\n",
+        );
+        task.repo.stage_all();
+        task.repo
+            .commit("Select a Graph that stops without completing the Task");
+        let (session, _) = task.prepared(&["-a", "claude", "resume", "INF-123"]);
+        let path = format!("{}:/usr/bin:/bin", home.join("bin").display());
+        let _server = MachineServer::start_with_path(env!("CARGO_BIN_EXE_lf"), home, &path);
+        let ok = |args: &[&str]| {
+            let output = task.run(args);
+            assert!(output.status.success(), "{mode} {args:?}: {output:?}");
+        };
+        let conn = rusqlite::Connection::open(home.join("loopflow.db")).unwrap();
+        conn.busy_timeout(Duration::from_secs(5)).unwrap();
+        let state = || {
+            conn.query_row(
+                "SELECT agent_process_id,agent_ended_at,agent_exit_code,completed_at
+                 FROM agent_sessions WHERE id=?1",
+                [&session],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, Option<i64>>(1)?,
+                        row.get::<_, Option<i64>>(2)?,
+                        row.get::<_, Option<i64>>(3)?,
+                    ))
+                },
+            )
+            .unwrap()
+        };
+        let wait_for_exit = |agent: &str| {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            loop {
+                let (current, ended, code, completed) = state();
+                assert_eq!(current, agent, "{mode}: unexpectedly restarted");
+                assert_eq!(completed, None, "{mode}: completed the Session");
+                if ended.is_some() && code == Some(0) {
+                    break;
+                }
+                assert!(
+                    Instant::now() < deadline,
+                    "{mode}: {ended:?}, {code:?}\n{}",
+                    fs::read_to_string(home.join("logs/lf.log")).unwrap_or_default()
+                );
+                std::thread::sleep(Duration::from_millis(25));
+            }
+        };
+        // Stand in for the provider yielding without any open tools.
+        let yield_turn = || {
+            conn.execute(
+                "INSERT INTO session_activity(session_id,attachment_token,observed_at,
+                    open_tools,pending_input,yielded,agent_process_id)
+                 SELECT id,attachment_token,unixepoch(),0,0,1,agent_process_id
+                 FROM agent_sessions WHERE id=?1
+                 ON CONFLICT(session_id) DO UPDATE SET
+                    attachment_token=excluded.attachment_token,open_tools=0,yielded=1,
+                    agent_process_id=excluded.agent_process_id",
+                [&session],
+            )
+            .unwrap();
+        };
+
+        ok(&["work", "open", "INF-123"]);
+        ok(&["steer", &session, "FIRST_MESSAGE"]);
+        assert!(support::first_inputs(home, 1).contains("FIRST_MESSAGE"));
+        let first = state().0;
+        yield_turn();
+        if mode == "close" {
+            ok(&["work", "close", "INF-123"]);
+        } else {
+            let run = task.run(&[
+                "-b",
+                "work",
+                "auto",
+                "on",
+                "INF-123",
+                "--graph",
+                "retire-proof",
+            ]);
+            assert!(
+                String::from_utf8_lossy(&run.stderr).contains("failed 3 times"),
+                "{run:?}"
+            );
+        }
+        wait_for_exit(&first);
+
+        ok(&["steer", &session, "RETURN_MESSAGE"]);
+        assert!(support::first_inputs(home, 2).contains("RETURN_MESSAGE"));
+        let second = state().0;
+        assert_ne!(first, second);
+        yield_turn();
+        assert_eq!(state(), (second.clone(), None, None, None));
+        fs::remove_file(home.join("keep-provider")).unwrap();
+        wait_for_exit(&second);
+        assert!(
+            home.join("provider-quit").exists(),
+            "{mode}: retired the explicit return"
+        );
+    }
+}
+
 /// A steer naming a stopped conversation returns at once; the Machine server
 /// starts the conversation in a held terminal, which takes the steer as its
 /// first input. Steers saved while no server runs start it once, together,

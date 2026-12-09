@@ -306,20 +306,10 @@ fn review_flows_compile_extended_maps_before_the_checkpoint() {
     let repo = TempDir::new().expect("repo");
     let skills = repo.path().join(".lf/skills");
     fs::create_dir_all(&skills).unwrap();
-    let arch = ("arch-map", include_str!("../../../.lf/skills/arch-map.md"));
-    let surface = (
-        "surface-map",
-        include_str!("../../../.lf/skills/surface-map.md"),
-    );
-    for (name, extension) in [arch, surface] {
-        fs::write(skills.join(format!("{name}.md")), extension).unwrap();
-    }
+    let extension = include_str!("../../../.lf/skills/tech-map.md");
+    fs::write(skills.join("tech-map.md"), extension).unwrap();
 
-    for (flow, expected_maps) in [
-        ("arch-review", &[arch][..]),
-        ("surface-review", &[surface][..]),
-        ("tech-review", &[arch, surface][..]),
-    ] {
+    for (flow, expected_maps) in [("tech-review", &[("tech-map", extension)][..])] {
         let graph = load_graph(flow, repo.path()).unwrap();
         let steps = compile_graph(&graph, repo.path()).unwrap();
         let [maps @ .., ConcreteStep::Breakpoint(_), ConcreteStep::Skill(review), ConcreteStep::Breakpoint(_)] =

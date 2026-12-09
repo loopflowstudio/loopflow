@@ -376,7 +376,7 @@ fn page_build_compiles_map_with_live_file_panels() {
 }
 
 #[test]
-fn page_build_compiles_surface_map_topics_and_tech_review_cross_links() {
+fn page_build_compiles_tech_map_groups_and_topic_cross_links() {
     let repo = TestRepo::new();
     let home = tempfile::tempdir_in("/tmp").unwrap();
     let base = repo.head_sha();
@@ -401,34 +401,12 @@ fn page_build_compiles_surface_map_topics_and_tech_review_cross_links() {
         );
         fs::read_to_string(repo.path().join(format!(".lf/scratch/{name}.html"))).unwrap()
     };
-    let surface_map = |topics: &str, navigation: &str| {
-        format!(
-            r#"<h1>Public interface at <code>{head}</code></h1>
-{navigation}
-<button data-show="delta:on">Show surface badges</button>
-<button data-show="delta:off">Hide badges</button>
-<div data-panel="delta:on">One CLI command and one API operation</div>
-<div data-panel="delta:off">Badges hidden</div>
-<lf-map>
-  <lf-node key="cli" title="CLI" delta="1 command">Status command</lf-node>
-  <lf-node key="api" title="API" delta="1 operation">Status operation</lf-node>
-  <lf-lens key="structure" label="Surface Structure"><lf-tier>cli</lf-tier><lf-tier>api</lf-tier></lf-lens>
-  <lf-lens key="callers" label="Who Calls It"><lf-tier>api</lf-tier><lf-tier>cli</lf-tier></lf-lens>
-  <lf-edge from="cli" to="api"/>
-</lf-map>
-<section data-panel="node:cli">
-  <lf-file path="cli.rs" lines="1-1"/>
-  <ul class="lf-topic-links"><li><a href="{topics}.html#topic:1">Status naming</a></li></ul>
-</section>
-<section data-panel="node:api">API</section>"#
-        )
-    };
     let topics = |arch_evidence: &str| {
         format!(
             r#"<div class="lf-rail-layout">
   <nav class="lf-rail-list"><button data-show="topic:1">1. Status naming</button></nav>
   <section class="lf-pane" data-panel="topic:1">
-    <a href="surface-map.html#node:cli">CLI</a>
+    <a href="tech-map.html#node:cli">CLI</a>
     <lf-file path="cli.rs" lines="1-1"/>
     {arch_evidence}
     <div class="lf-perspectives">Grammarian: both names describe one concept.</div>
@@ -442,52 +420,44 @@ fn page_build_compiles_surface_map_topics_and_tech_review_cross_links() {
         assert!(from.contains(&format!(r#"href="{file}#{panel}""#)));
         assert!(to.contains(&format!(r#"data-panel="{panel}""#)));
     };
-    let surface = build("surface-map", &surface_map("surface-topics", ""), None);
-    let surface_topics = build("surface-topics", &topics(""), None);
-    for expected in [
-        r#"data-panel="lens:structure""#,
-        r#"data-panel="lens:callers""#,
-        r#"<span class="lf-delta">1 command</span>"#,
-        "pub fn status() {}",
-    ] {
-        assert!(surface.contains(expected), "surface map omitted {expected}");
-    }
-    assert_link(&surface, &surface_topics, "surface-topics.html", "topic:1");
-    assert_link(&surface_topics, &surface, "surface-map.html", "node:cli");
-
-    let arch_map = r#"<h1>Architecture map</h1>
-<lf-map>
-  <lf-node key="contract" title="Status contract">Read boundary</lf-node>
+    // One tech-map page: an internal seam and a public surface as two map groups,
+    // built against the base so a snapshot and a range share one path.
+    let tech_map = format!(
+        r#"<h1>Technical map at <code>{head}</code></h1>
+<lf-map group="seams" lens-group="seams">
+  <lf-node key="contract" title="Status contract" diff="added">Read boundary</lf-node>
   <lf-lens key="core" label="Core"><lf-tier>contract</lf-tier></lf-lens>
 </lf-map>
-<section data-panel="node:contract">
-  <h2>Status contract</h2>
-  <lf-diff path="api.rs" lines="1-1"/>
+<lf-map group="surface" lens-group="surface">
+  <lf-node key="cli" title="CLI" kicker="1 command">Status command</lf-node>
+  <lf-lens key="structure" label="Surface"><lf-tier>cli</lf-tier></lf-lens>
+</lf-map>
+<section data-panel="seams:contract">
+  <lf-file path="api.rs" lines="1-1" changes="inline"/>
   <ul class="lf-topic-links"><li><a href="tech-topics.html#topic:1">Status naming</a></li></ul>
-</section>"#;
-    let arch = build("arch-map", arch_map, Some(&base));
-    let surface = build(
-        "surface-map",
-        &surface_map(
-            "tech-topics",
-            r#"<a href="arch-map.html">Architecture map</a>"#,
-        ),
-        None,
+</section>
+<section data-panel="surface:cli">
+  <lf-file path="cli.rs" lines="1-1"/>
+  <ul class="lf-topic-links"><li><a href="tech-topics.html#topic:1">Status naming</a></li></ul>
+</section>"#
     );
+    let tech = build("tech-map", &tech_map, Some(&base));
+    let snapshot = build("tech-map", &tech_map, Some(&head));
+    for html in [&tech, &snapshot] {
+        assert!(html.contains(r#"data-panel="seams:contract""#));
+        assert!(html.contains(r#"data-panel="surface:cli""#));
+        assert!(html.contains("pub fn read_status() {}"));
+    }
     let tech_topics = build(
         "tech-topics",
         &topics(
-            r#"<a href="arch-map.html#node:contract">Status contract</a><lf-diff path="api.rs"/>"#,
+            r#"<a href="tech-map.html#seams:contract">Status contract</a><lf-diff path="api.rs"/>"#,
         ),
         Some(&base),
     );
     assert!(tech_topics.contains("pub fn read_status() {}"));
-    assert!(surface.contains(r#"href="arch-map.html""#));
-    assert!(!surface.contains("surface-topics.html#"));
-    assert_link(&surface, &tech_topics, "tech-topics.html", "topic:1");
-    assert_link(&arch, &tech_topics, "tech-topics.html", "topic:1");
-    assert_link(&tech_topics, &surface, "surface-map.html", "node:cli");
-    assert_link(&tech_topics, &arch, "arch-map.html", "node:contract");
+    assert_link(&tech, &tech_topics, "tech-topics.html", "topic:1");
+    assert_link(&tech_topics, &tech, "tech-map.html", "seams:contract");
 }
 
 #[test]

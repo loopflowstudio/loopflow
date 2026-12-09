@@ -278,17 +278,25 @@ judge a p95 near its budget.
 | `--report <path>` | `.lf/scratch/measure.html` | Comparison HTML file to write or append |
 
 The `server_idle`, `atlas_server` and `atlas_desktop` sections in
-`scripts/performance-budgets.json` supply thresholds for measured samples. The
-full acceptance targets are:
+`scripts/performance-budgets.json` supply thresholds for measured samples.
+Synchronous Open and Close echoes keep the `< 16 ms` p95 ceiling. Draw
+ceilings for mounts, page jumps, scroll and the `TUI ↔ Chat` toggle are
+wire-28 release baselines with headroom (see the baseline section below), and
+the real-store server budget is separate from `server_idle`. The structural
+guards run in CI on every change:
 
-| Workload | Budget | Structural guard |
+| Workload | Release budget | Structural guard |
 |---|---|---|
-| Cold launch → first painted tree | `< 100 ms` | 0 transport calls before first paint |
-| Sidebar jump / Work switch (4–6 streaming Sessions) | `< 16 ms` p95 | 1 `machines.state` subscription total |
-| Optimistic write echo (Open, Close `⌘W`, Steer, Checkpoint) | `< 16 ms` p95 UI echo | Local and `--rtt-ms` server ack tracked separately |
-| All Work Outliner scroll & `⌘K` search | `< 16.7 ms` p95 | 0 dropped frames across 775–1,000 Works |
-| In-place `TUI ↔ Chat` toggle (`⇧⌘G`) | `< 16 ms` p95 | 0 PTY resize (`ghostty_surface_set_size`) calls |
-| Background `lf` server idle CPU & concurrent writers | `server_idle` budget (`<= 1%` quiet, `<= 5%` active writes) | 0 `SLOW_WRITE` holds, 0 lock timeouts under 4–6 writers |
+| Cold launch → first painted tree | `atlas_desktop` ceiling | 0 transport calls before first paint |
+| Sidebar jump / Work switch (4–6 streaming Sessions) | `atlas_desktop` ceiling | 1 `machines.state` subscription total |
+| Optimistic write echo (Open, Close `⌘W`) | `< 16 ms` p95 UI echo | Local and `--rtt-ms` server ack tracked separately |
+| All Work Outliner scroll & `⌘K` search | `atlas_desktop` ceiling | 0 `lf` spawns across core clicks |
+| In-place `TUI ↔ Chat` toggle (`⇧⌘G`) | `atlas_desktop` ceiling | 0 PTY resize (`ghostty_surface_set_size`) calls |
+| Background `lf` server CPU & concurrent writers | `atlas_server` ceilings (`server_idle` stays `<= 1%` / `<= 5%`) | 0 steady-state `slow_write_warnings`, 0 lock timeouts under 4–6 writers |
+
+Lock holds logged before the server is ready (a one-time migration of a
+pre-migration copy) are reported as `startup_slow_write_warnings` and do not
+fail the run.
 
 Stdout and the HTML report record timings, row counts, error counts and
 profiled function or query names only—never task titles, briefs, prompts,

@@ -15,6 +15,7 @@ final class AtlasStore {
     private let transport: any AtlasTransport
     private let cache: AtlasSnapshotCache
     private let preferencesStore: DesktopPreferencesStore
+    private var preferencesSave: Task<Void, Never>?
     private let imageDirectory: URL
     private let attentionNotifications: AttentionNotificationService?
     @ObservationIgnored weak var window: NSWindow?
@@ -79,10 +80,17 @@ final class AtlasStore {
     var preferences: DesktopPreferences {
         didSet {
             guard preferences != oldValue else { return }
-            do { try preferencesStore.save(preferences) }
-            catch { logger.error("Could not save Atlas preferences: \(error.localizedDescription)") }
+            let store = preferencesStore, previous = preferencesSave, latest = preferences
+            preferencesSave = Task {
+                await previous?.value
+                do { try await store.save(latest) }
+                catch { logger.error("Could not save Atlas preferences: \(error.localizedDescription)") }
+            }
         }
     }
+
+    /// Waits for queued preference writes; relaunch assertions read the file afterward.
+    func flushPreferences() async { await preferencesSave?.value }
 
     convenience init(transport: any AtlasTransport, directory: URL = WorkCache.homeDirectory,
                      localMachineId: String? = nil,
@@ -100,7 +108,7 @@ final class AtlasStore {
         cache = AtlasSnapshotCache(directory: directory, snapshot: snapshot)
         preferencesStore = DesktopPreferencesStore(directory: directory)
         imageDirectory = directory.appending(path: "atlas-drops", directoryHint: .isDirectory)
-        let savedPreferences = preferencesStore.load()
+        let savedPreferences = DesktopPreferencesStore.load(from: directory)
         preferences = savedPreferences
         visitFocus = savedPreferences.visits.current.focus
         scrollOffsetY = savedPreferences.visits.current.scrollOffsetY

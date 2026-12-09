@@ -111,7 +111,8 @@ struct AtlasLatencyMeasurement {
             try await wait(for: "committed Open/Close in the Machine reading") {
                 (store.projection.openOwners[trial.work] != nil) == open
             }
-            let saved = DesktopPreferencesStore(directory: directory).load().visits.current
+            await store.flushPreferences()
+            let saved = DesktopPreferencesStore.load(from: directory).visits.current
             try #require(saved.canvas == target)
             if open {
                 try await wait(for: "persisted Atlas cache") {

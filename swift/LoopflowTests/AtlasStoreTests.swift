@@ -499,6 +499,7 @@ struct AtlasStoreTests {
         }
         #expect(AtlasSnapshotCache.load(from: directory) == snapshot)
         let callCount = await fixture.callCount
+        await store.flushPreferences()
         let relaunched = AtlasStore(transport: fixture, directory: directory)
         #expect(relaunched.preferences == store.preferences)
         #expect(relaunched.projection.entries(.all).count == 250)
@@ -510,9 +511,9 @@ struct AtlasStoreTests {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let cacheURL = AtlasSnapshotCache.url(in: directory)
-        let preferences = DesktopPreferencesStore(directory: directory)
+        let preferencesURL = DesktopPreferencesStore.url(in: directory)
         try Data("broken".utf8).write(to: cacheURL)
-        try Data("broken".utf8).write(to: preferences.url)
+        try Data("broken".utf8).write(to: preferencesURL)
 
         let store = AtlasStore(transport: fixture, directory: directory)
         #expect(await fixture.callCount == 0)
@@ -523,7 +524,7 @@ struct AtlasStoreTests {
         #expect(store.preferences.sidebarFilter == .init())
         #expect(store.preferences.collapsedWork.isEmpty)
         #expect(!FileManager.default.fileExists(atPath: cacheURL.path))
-        #expect(!FileManager.default.fileExists(atPath: preferences.url.path))
+        #expect(!FileManager.default.fileExists(atPath: preferencesURL.path))
     }
 
     private func temporaryDirectory() throws -> URL {

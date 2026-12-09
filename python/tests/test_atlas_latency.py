@@ -194,3 +194,13 @@ def test_native_atlas_trials_keep_route_samples_and_incomplete_observations(tmp_
     capture = rows["first_compositor_capture_local"]
     assert not capture.values and capture.errors == 0
     assert "2 capture observations unavailable" in capture.detail
+
+
+def test_startup_lock_holds_do_not_count_as_steady_state(tmp_path: Path) -> None:
+    log = tmp_path / "lf.log"
+    startup = b"WARN held the store write lock for 8s\n"
+    steady = b"WARN held the store write lock for 1s\nother\n"
+    log.write_bytes(startup + steady)
+
+    assert atlas_latency._slow_write_counts(log, len(startup)) == (1, 1)
+    assert atlas_latency._slow_write_counts(log, len(startup + steady)) == (2, 0)

@@ -422,6 +422,22 @@ def _prepare_native_inputs(machine: Machine, runs: int) -> tuple[str, list[str]]
 
 
 @contextmanager
+def _server_log(machine: Machine) -> Path:
+    journal = machine.database.parent / "logs" / "lf.log"
+    return journal if journal.is_file() else machine.log
+
+
+def _slow_write_counts(log: Path, steady_start: int) -> tuple[int, int]:
+    """Split lock-hold warnings at the byte where the server became ready.
+
+    A pre-migration copy holds the lock once at startup; only holds after that
+    point belong to the quiet and writer phases.
+    """
+    data = log.read_bytes()
+    marker = b"held the store write lock"
+    return data[:steady_start].count(marker), data[steady_start:].count(marker)
+
+
 def _writers(machine: Machine, work: str, facts: dict[str, int]):
     sessions = [f"session_{uuid.uuid4().hex}" for _ in range(WRITERS)]
     with closing(sqlite3.connect(machine.database, timeout=15)) as db, db:
@@ -699,6 +715,7 @@ def _measure(
 
         phases = {}
         violations = []
+        steady_log_start = _server_log(machine).stat().st_size
         # Keep the feeds mounted across the fallback period and writer load.
         # A stopped subscription invalidates that phase. Native trials can
         # still mount independently on fresh connections to the same copy.
@@ -736,9 +753,9 @@ def _measure(
             samples[f"server_cpu_{phase}"] = _cpu_sample(reading)
         # Count warnings from both stderr and the resident Machine journal when
         # present, using the latter as the source of truth for server logs.
-        journal = machine.database.parent / "logs" / "lf.log"
-        with (journal if journal.is_file() else machine.log).open(errors="replace") as log:
-            facts["slow_write_warnings"] = sum("held the store write lock" in line for line in log)
+        facts["startup_slow_write_warnings"], facts["slow_write_warnings"] = _slow_write_counts(
+            _server_log(machine), steady_log_start
+        )
     violations += _check_budgets(phases, WRITE_SECONDS, "atlas_server")
     if args.native:
         with _connect(server.socket, server.revision) as (seed, _):

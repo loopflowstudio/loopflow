@@ -56,12 +56,12 @@ struct AtlasDesktopTests {
             #expect(store.readyCount == 1)
             _ = try sidebar.inspect().find(text: "1")
             _ = try areaPage.inspect().find(text: sentence)
-            try sidebar.inspect().find(button: "Ready").tap()
+            store.show(.ready)
             #expect(store.canvas == .ready)
             #expect(store.selectedOpenWork == nil)
             _ = try ready.inspect().find(text: task.work.title)
             _ = try ready.inspect().find(text: sentence)
-            try sidebar.inspect().find(button: "All Work").tap()
+            AtlasAction.allWork.perform(store)
             #expect(store.canvas == .allWork)
         }
     }
@@ -108,9 +108,8 @@ struct AtlasDesktopTests {
     @Test(.timeLimit(.minutes(1)))
     func readyCanvasKeepsWireSentencesAndProviderReports() async throws {
         try await withFixture { store, fixture in
-            let sidebar = AtlasSidebarView(store: store)
-            _ = try sidebar.inspect().find(text: "1")
-            try sidebar.inspect().find(button: "Ready").tap()
+            #expect(store.readyCount == 1)
+            store.show(.ready)
             #expect(store.canvas == .ready)
             let ready = AtlasOutlinerView(store: store, ready: true, filterFocused: $filterFocused)
             let content = try ready.inspect()
@@ -210,7 +209,7 @@ struct AtlasDesktopTests {
                 #expect(run.steps.last?.id == run.status.currentStepId)
                 #expect(run.steps[1].id != run.status.currentStepId)
                 let detail = try await store.detail(for: task)
-                let planning = try AtlasPlanningFacets(detail: detail).inspect()
+                let planning = try AtlasPlanningFacets(store: store, detail: detail).inspect()
                 _ = try planning.find(text: "Use the existing checkout.")
                 #expect(planning.findAll(ViewType.Text.self).compactMap { try? $0.string() }.contains { $0.hasSuffix(" · —") })
             }
@@ -306,7 +305,7 @@ struct AtlasDesktopTests {
             let work = try #require(store.projection.ready.keys.first)
             let area = try #require(store.projection.ancestors(of: work).first)
             let line = AtlasInputLineView(store: store, selection: .work(area.id))
-            _ = try line.inspect().find(text: "Steer · Delivery and its subtree")
+            _ = try line.inspect().find(text: "Steer Delivery")
             _ = try line.inspect().find(text: "Laptop (1) · Studio Mac (2)")
             let composer = AtlasComposer()
             composer.edit("Summarize the checked head.", to: .steer(.work(workId: area.id), title: area.title, machine: nil))

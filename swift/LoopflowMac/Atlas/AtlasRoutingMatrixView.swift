@@ -133,7 +133,7 @@ struct AtlasRoutingTable: View {
                     ForEach(usage.topWorks, id: \.workId) { task in
                         HStack(spacing: Spacing.sm) {
                             if let work = store.projection.work(task.workId) {
-                                Button(work.title) { store.show(.page(.work(work.id))) }.buttonStyle(.borderless)
+                                Button(work.title) { store.show(.page(.work(work.id))) }.buttonStyle(LoopflowButtonStyle(.quiet))
                             } else {
                                 Text(task.workId.rawValue)
                             }
@@ -194,8 +194,7 @@ private struct AtlasRoutingEditSheet: View {
             Text("Change the personal setting at \(title). It applies to future launches.")
                 .foregroundStyle(palette.textSecondary)
             AtlasRoutingLayers(store: store, route: route)
-            TextField("Agent (for example codex:sol)", text: $draft)
-                .textFieldStyle(.roundedBorder)
+            InputField("Agent (for example codex:sol)", text: $draft)
                 .disabled(saving)
             if let error { Text(error).foregroundStyle(palette.failure) }
             HStack {

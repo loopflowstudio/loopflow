@@ -203,34 +203,48 @@ struct AtlasPage: View {
                     .padding(.horizontal, Spacing.xxl)
             }
             let detailFocused = sessions.isEmpty || layout == .page || stageFocus == .detail
-            let detail = AtlasWorkDetailView(store: store, selection: selection,
-                layout: sessions.isEmpty ? nil : $layout, focused: detailFocused,
-                didFocus: { stageFocus = .detail })
-                .paneStage(focused: detailFocused)
-                .simultaneousGesture(TapGesture().onEnded { stageFocus = .detail })
-            if sessions.isEmpty || layout == .page {
-                detail
-            } else if let workspace {
-                let deckView = sessionDeck(workspace, panes: panes, checkpoint: checkpoint?.value,
-                                           checkpointPane: checkpointPane, dropPane: dropPane, composerFocus: composerFocus)
-                if layout == .session {
-                    deckView
-                } else {
-                    RatioSplit(axis: .vertical, ratio: splitRatio, update: { splitRatio = $0 }, showsHairline: false) {
-                        deckView.environment(\.stateTitleUsesSerif, false)
-                    } second: { detail }
-                }
-            }
             let interactive = panes.contains { pane in
                 guard layout != .page, !pane.isEndedHeadless else { return false }
                 guard let multiplexer else { return true }
                 return multiplexer.layout.pane(for: pane.address.paneId).map(multiplexer.isVisible) == true
             }
-            if !interactive || composer.receipt != nil {
-                AtlasInputLineView(store: store, selection: selection,
-                    workspaceSession: focused.flatMap { address in
-                        store.projection.liveSession(at: address).map { (address, $0.title) }
-                    })
+            let showsInputBar = !interactive || composer.receipt != nil
+            let detail = AtlasWorkDetailView(store: store, selection: selection,
+                layout: sessions.isEmpty ? nil : $layout, focused: detailFocused,
+                didFocus: { stageFocus = .detail })
+            if sessions.isEmpty || layout == .page {
+                VStack(alignment: .leading, spacing: 0) {
+                    detail
+                    if showsInputBar {
+                        AtlasInputLineView(store: store, selection: selection,
+                            workspaceSession: focused.flatMap { address in
+                                store.projection.liveSession(at: address).map { (address, $0.title) }
+                            })
+                    }
+                }
+                .paneStage(focused: true)
+                .simultaneousGesture(TapGesture().onEnded { stageFocus = .detail })
+            } else if let workspace {
+                let stagedDetail = detail
+                    .paneStage(focused: detailFocused)
+                    .simultaneousGesture(TapGesture().onEnded { stageFocus = .detail })
+                let deckView = sessionDeck(workspace, panes: panes, checkpoint: checkpoint?.value,
+                                           checkpointPane: checkpointPane, dropPane: dropPane, composerFocus: composerFocus)
+                VStack(alignment: .leading, spacing: 0) {
+                    if layout == .session {
+                        deckView
+                    } else {
+                        RatioSplit(axis: .vertical, ratio: splitRatio, update: { splitRatio = $0 }, showsHairline: false) {
+                            deckView.environment(\.stateTitleUsesSerif, false)
+                        } second: { stagedDetail }
+                    }
+                    if showsInputBar {
+                        AtlasInputLineView(store: store, selection: selection,
+                            workspaceSession: focused.flatMap { address in
+                                store.projection.liveSession(at: address).map { (address, $0.title) }
+                            })
+                    }
+                }
             }
         }
         .background {
@@ -826,21 +840,28 @@ struct AtlasTerminalStrip: View {
             Spacer(minLength: 0)
             if let mode {
                 if mode == .chat, let model {
-                    Menu {
+                    DropdownMenu("Activity: \(activity.rawValue)") {
                         ChatActivityPicker()
                         ChatLiveTailToggle(model: model)
-                    } label: {
-                        Text("Activity: \(activity.rawValue)")
                     }
-                    .menuStyle(.borderlessButton)
-                    .fixedSize()
                     .accessibilityIdentifier("atlas-activity-menu")
                 }
-                HStack(spacing: Spacing.xs) {
-                    modeTab(.chat, "Chat", current: mode)
-                    modeTab(.tui, "TUI", current: mode)
+                SegmentedSwitch(
+                    items: [.init(.chat, "Chat"), .init(.tui, "TUI")],
+                    selection: mode,
+                    compact: true,
+                    select: switchMode
+                )
+                .background {
+                    if modeShortcut {
+                        let next: SessionChatStateStore.Mode = mode == .chat ? .tui : .chat
+                        Button("") { switchMode(next) }
+                            .keyboardShortcut("g", modifiers: [.command, .shift])
+                            .opacity(0)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
                 }
-                .fixedSize()
             }
             Menu {
                 AtlasPageLayoutPicker(layout: $layout)
@@ -857,9 +878,14 @@ struct AtlasTerminalStrip: View {
                     Text(viewers.sizeOwner.map { "Sized by \($0) · \(views)" } ?? views)
                 }
             } label: {
-                Image(systemName: "ellipsis").frame(width: HitTarget.minimum)
+                Image(systemName: "ellipsis")
+                    .font(Typography.meta)
+                    .foregroundStyle(palette.textSecondary)
+                    .frame(width: HitTarget.minimum, height: HitTarget.minimum)
+                    .contentShape(Rectangle())
             }
-            .menuStyle(.borderlessButton)
+            .menuStyle(.button)
+            .buttonStyle(LoopflowButtonStyle(.quiet))
             .menuIndicator(.hidden)
             .fixedSize()
             .accessibilityLabel("Pane options")
@@ -870,21 +896,5 @@ struct AtlasTerminalStrip: View {
         .padding(.leading, density.columnInset + density.textInset)
         .padding(.trailing, PaneGeometry.inset)
         .contentShape(Rectangle())
-    }
-
-    @ViewBuilder
-    private func modeTab(_ target: SessionChatStateStore.Mode, _ label: String, current: SessionChatStateStore.Mode) -> some View {
-        let button = Button { switchMode(target) } label: {
-            Text(label).padding(.horizontal, Spacing.xs).padding(.vertical, Spacing.xxs)
-                .tabSelection(current == target, palette: palette)
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(current == target ? .isSelected : [])
-        if modeShortcut && current != target {
-            button.keyboardShortcut("g", modifiers: [.command, .shift])
-                .help("Switch to \(label) (⌘⇧G)")
-        } else {
-            button
-        }
     }
 }

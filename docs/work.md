@@ -51,9 +51,11 @@ attaches in the current terminal, while an agent tool call opens a sibling tab
 ([Workspaces](workspaces.md#choose-where-it-appears)). If opening fails, the Run
 keeps running: fix the host issue and run `lf open --work LOO-12`.
 
-When you watch a manual Task with `lf work open`, its conversation comes back
-automatically after a kill, crash, or reboot
-([Sessions](sessions.md#auto-recovery-after-a-kill-crash-or-reboot)).
+When you watch a manual Task with `lf work open`, its opened conversation stays
+open while the Run executes (shutting down its provider process after 30 minutes
+idle with no attached terminal viewer, and waking on checkpoints or steers) and
+comes back automatically after a kill, crash, or reboot
+([Sessions](sessions.md#idle-shutdown-and-resident-cap)).
 If you quit it during a Run, the next checkpoint reopens it in a held terminal
 when the Task is unpaused. On unwatched or `auto` Tasks, checkpoints never
 start or wake their own conversation. Closing a Task (`lf work close LOO-12`) or

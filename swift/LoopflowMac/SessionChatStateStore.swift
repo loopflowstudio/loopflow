@@ -13,7 +13,7 @@ final class SessionChatStateStore {
     }
 
     private struct Saved: Codable {
-        var mode: Mode
+        var mode: Mode?
         var place: TranscriptItemKey?
         var savedAt: Date
     }
@@ -22,7 +22,7 @@ final class SessionChatStateStore {
     private let url: URL
     @ObservationIgnored private var scheduled: Task<Void, Never>?
     @ObservationIgnored private var dirty = false
-    private(set) var mode: Mode
+    private(set) var mode: Mode?
     @ObservationIgnored private(set) var place: TranscriptItemKey?
     @ObservationIgnored private(set) var savedAt: Date
 
@@ -30,7 +30,7 @@ final class SessionChatStateStore {
         url = directory.appendingPathComponent(key.route, isDirectory: true)
             .appendingPathComponent(SessionTranscriptKey.routeComponent(key.sessionId) + ".json", isDirectory: false)
         let saved = Self.load(from: url)
-        mode = saved?.mode ?? .tui
+        mode = saved?.mode
         place = saved?.place
         savedAt = saved?.savedAt ?? .distantPast
     }

@@ -911,30 +911,23 @@ class Cleaner:
             odd = cargo_sweep.unrecognized(candidate.path)
         except (OSError, RuntimeError, subprocess.TimeoutExpired):
             return
-        for path in odd:
-            reason = "unrecognised Cargo layout: no .fingerprint/ and deps/ together"
-            self._note(f"retained {path} ({reason})")
-            self.entries.append(
-                {
-                    "path": str(path),
-                    "category": "cargo-superseded",
-                    "bytes": None,
-                    "status": "retained",
-                    "reason": reason,
-                    "owner_pids": [],
-                    "evidence_outcome": None,
-                }
-            )
-        for profile in profiles:
-            entry = {
-                "path": str(profile),
+        def sweep_entry(path: Path, reason: str | None = None) -> dict:
+            return {
+                "path": str(path),
                 "category": "cargo-superseded",
                 "bytes": None,
                 "status": "retained",
-                "reason": None,
+                "reason": reason,
                 "owner_pids": [],
                 "evidence_outcome": None,
             }
+
+        for path in odd:
+            reason = "unrecognised Cargo layout: no .fingerprint/ and deps/ together"
+            self._note(f"retained {path} ({reason})")
+            self.entries.append(sweep_entry(path, reason))
+        for profile in profiles:
+            entry = sweep_entry(profile)
             try:
                 with cargo_sweep.build_lock(profile) as locked:
                     if not locked:

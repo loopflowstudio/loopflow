@@ -723,13 +723,16 @@ Tags and controls:
   <lf-diff path=\"…\" [lines=\"40-68\"]>   Real hunks from Loopflow's diff engine
     <lf-note line=\"52\">…</lf-note>       Toggleable note on a new-side line
     <lf-note old-line=\"48\">…</lf-note>   Toggleable note on a deleted line
-  <lf-file path=\"…\" [lines=\"1-40\"]>    Numbered lines from disk for unchanged code
+  <lf-file path=\"…\" [lines=\"1-40\"] [changes=\"inline\"]>
+                                        Numbered lines as they stand on disk;
+                                        changes=\"inline\" marks lines added since
+                                        the base and shows deleted ones in place
   <lf-map [group=\"node\"] [lens-group=\"lens\"]>
-    <lf-node key=\"work\" title=\"Work\">…</lf-node>
+    <lf-node key=\"work\" title=\"Work\" [kicker=\"…\"] [delta=\"…\"] [diff=\"added|changed|removed\"]>…</lf-node>
     <lf-lens key=\"core\" label=\"Core → Out\">
       <lf-tier label=\"Core\">work</lf-tier>
     </lf-lens>
-  </lf-map>                             Connect nodes with <lf-edge from=\"…\" to=\"…\"/>.
+  </lf-map>                             Connect nodes with <lf-edge from=\"…\" to=\"…\" [diff=\"…\"]/>.
   <section data-panel=\"node:work\">…</section>
                                         Each node needs a panel. The first panel
                                         in each group starts visible.

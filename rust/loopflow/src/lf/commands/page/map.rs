@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write;
 
 use anyhow::{bail, Result};
+use serde::Serialize;
 
 use super::html::{escape_html, escape_single_quoted_attr, tags, Site, Source, Tag};
 use super::panels::{valid_name, Bindings};
@@ -60,6 +61,7 @@ struct Node<'a> {
     title: String,
     kicker: Option<String>,
     delta: Option<String>,
+    diff: Option<DiffState>,
     body: &'a str,
 }
 
@@ -83,6 +85,36 @@ struct Edge {
     to: String,
     dashed: bool,
     direction: Direction,
+    diff: Option<DiffState>,
+}
+
+/// What a range did to a node or edge, marked in place on the map.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum DiffState {
+    Added,
+    Changed,
+    Removed,
+}
+
+impl DiffState {
+    fn parse(attrs: &BTreeMap<String, String>, at: Site<'_>) -> Result<Option<Self>> {
+        Ok(match attrs.get("diff").map(String::as_str) {
+            None => None,
+            Some("added") => Some(Self::Added),
+            Some("changed") => Some(Self::Changed),
+            Some("removed") => Some(Self::Removed),
+            Some(diff) => bail!("{at} invalid diff={diff:?}. Use added, changed or removed"),
+        })
+    }
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Added => "added",
+            Self::Changed => "changed",
+            Self::Removed => "removed",
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -119,13 +151,14 @@ impl<'a> Parser<'a, '_> {
             let at = child.site;
             match child.site.name.to_ascii_lowercase().as_str() {
                 "lf-node" => {
-                    let attrs = attributes(child, &["key", "title", "kicker", "delta"])?;
+                    let attrs = attributes(child, &["key", "title", "kicker", "delta", "diff"])?;
                     map.nodes.push(Node {
                         site: at,
                         key: name(&attrs, "key", None, at)?,
                         title: required(&attrs, "title", at)?.to_owned(),
                         kicker: attrs.get("kicker").cloned(),
                         delta: attrs.get("delta").cloned(),
+                        diff: DiffState::parse(&attrs, at)?,
                         body: self.content(child)?.trim(),
                     });
                 }
@@ -172,7 +205,7 @@ impl<'a> Parser<'a, '_> {
 
     fn edge(&mut self, tag: Tag<'a>) -> Result<Edge> {
         let at = tag.site;
-        let attrs = attributes(tag, &["from", "to", "dir", "style"])?;
+        let attrs = attributes(tag, &["from", "to", "dir", "style", "diff"])?;
         let direction = match attrs.get("dir").map(String::as_str) {
             None | Some("forward") => Direction::Forward,
             Some("both") => Direction::Both,
@@ -193,6 +226,7 @@ impl<'a> Parser<'a, '_> {
             to: name(&attrs, "to", None, at)?,
             dashed,
             direction,
+            diff: DiffState::parse(&attrs, at)?,
         })
     }
 
@@ -419,7 +453,11 @@ impl<'a> Map<'a> {
                 output.push_str("<div class=\"lf-map-tier\">\n");
                 for key in &tier.keys {
                     let node = nodes[key];
-                    writeln!(output, "<button type=\"button\" class=\"lf-map-node\" data-lf-node=\"{key}\" data-show=\"{}:{key}\">", self.group)?;
+                    write!(output, "<button type=\"button\" class=\"lf-map-node\" data-lf-node=\"{key}\" data-show=\"{}:{key}\"", self.group)?;
+                    if let Some(diff) = node.diff {
+                        write!(output, " data-lf-diff=\"{}\"", diff.as_str())?;
+                    }
+                    output.push_str(">\n");
                     if let Some(kicker) = &node.kicker {
                         text_element(output, "span", "lf-kicker", kicker)?;
                     }

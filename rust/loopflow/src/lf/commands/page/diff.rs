@@ -1,7 +1,7 @@
 //! Unified diff parsing and `<lf-diff>` / `<lf-file>` rendering for `lf page build`.
 
 use std::collections::hash_map::Entry;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write as _;
 use std::path::Path;
 use std::sync::LazyLock;
@@ -37,7 +37,20 @@ impl<'a> DiffExpander<'a> {
             out.push_str(&input[cursor..tag.start]);
             let line = line_at(input, tag.start);
             let args = parse_block_args(input, &tag, "lf-diff", line)?;
-            let parsed = self.get_diff(&args.path, line)?;
+            let parsed = self.get_diff(&args.path, "lf-diff", line)?;
+            if parsed.hunks.is_empty() {
+                if !self.repo_root.join(&args.path).exists() {
+                    bail!(
+                        "line {line}: <lf-diff path=\"{}\"> path does not exist in repository",
+                        args.path
+                    );
+                }
+                bail!(
+                    "line {line}: <lf-diff path=\"{}\"> has no diff against base `{}`",
+                    args.path,
+                    self.base
+                );
+            }
             out.push_str(&render_diff_block(
                 &args.path,
                 args.range,
@@ -51,7 +64,7 @@ impl<'a> DiffExpander<'a> {
         Ok(out)
     }
 
-    pub(super) fn expand_files(&self, input: &str) -> Result<String> {
+    pub(super) fn expand_files(&mut self, input: &str) -> Result<String> {
         let mut out = String::with_capacity(input.len());
         let mut cursor = 0;
         while let Some(tag) = find_next_element(input, cursor, "lf-file")? {
@@ -71,10 +84,16 @@ impl<'a> DiffExpander<'a> {
                     args.path
                 )
             })?;
+            let changes = if args.inline {
+                Some(self.get_diff(&args.path, "lf-file", line)?)
+            } else {
+                None
+            };
             out.push_str(&render_file_block(
                 &args.path,
                 &content,
                 args.range,
+                changes,
                 &args.notes,
                 line,
             )?);
@@ -84,30 +103,20 @@ impl<'a> DiffExpander<'a> {
         Ok(out)
     }
 
-    fn get_diff(&mut self, path: &str, line: usize) -> Result<&ParsedDiff> {
+    /// One git diff per path per build, shared by `<lf-diff>` and `<lf-file changes="inline">`.
+    /// An unchanged path caches an empty diff.
+    fn get_diff(&mut self, path: &str, elem: &str, line: usize) -> Result<&ParsedDiff> {
         match self.cache.entry(path.to_owned()) {
             Entry::Occupied(entry) => Ok(entry.into_mut()),
             Entry::Vacant(entry) => {
                 let snapshot =
                     checkout_file_diff(self.repo_root, self.base, path).map_err(|err| {
-                        anyhow::anyhow!("line {line}: <lf-diff path=\"{path}\"> failed: {err}")
+                        anyhow::anyhow!("line {line}: <{elem} path=\"{path}\"> failed: {err}")
                     })?;
                 if snapshot.binary {
-                    bail!("line {line}: <lf-diff path=\"{path}\"> is a binary file");
+                    bail!("line {line}: <{elem} path=\"{path}\"> is a binary file");
                 }
-                let parsed = parse_unified_diff(&snapshot.patch);
-                if parsed.hunks.is_empty() {
-                    if !self.repo_root.join(path).exists() {
-                        bail!(
-                            "line {line}: <lf-diff path=\"{path}\"> path does not exist in repository"
-                        );
-                    }
-                    bail!(
-                        "line {line}: <lf-diff path=\"{path}\"> has no diff against base `{}`",
-                        self.base
-                    );
-                }
-                Ok(entry.insert(parsed))
+                Ok(entry.insert(parse_unified_diff(&snapshot.patch)))
             }
         }
     }
@@ -116,6 +125,7 @@ impl<'a> DiffExpander<'a> {
 struct CodeBlockArgs {
     path: String,
     range: Option<(usize, usize)>,
+    inline: bool,
     notes: Vec<LineNote>,
 }
 
@@ -136,8 +146,20 @@ fn parse_block_args(
         .get("lines")
         .map(|raw| parse_line_range(raw, elem, line))
         .transpose()?;
+    let inline = match tag.attrs.get("changes").map(String::as_str) {
+        None => false,
+        Some("inline") if elem == "lf-file" => true,
+        Some(other) => bail!(
+            "line {line}: <{elem} changes=\"{other}\"> is invalid. Only <lf-file changes=\"inline\"> exists"
+        ),
+    };
     let notes = parse_lf_notes(&input[tag.inner.clone()], line)?;
-    Ok(CodeBlockArgs { path, range, notes })
+    Ok(CodeBlockArgs {
+        path,
+        range,
+        inline,
+        notes,
+    })
 }
 
 #[derive(Debug, Clone)]
@@ -387,6 +409,7 @@ fn render_file_block(
     path: &str,
     content: &str,
     range: Option<(usize, usize)>,
+    changes: Option<&ParsedDiff>,
     notes: &[LineNote],
     elem_line: usize,
 ) -> Result<String> {
@@ -415,11 +438,31 @@ fn render_file_block(
 
     let mut rows = String::new();
     let mut matched_notes: BTreeSet<usize> = BTreeSet::new();
+    let (added, deleted) = changes.map(inline_changes).unwrap_or_default();
+    // Deleted lines sit after working-tree line `p` (0 = top of file). They show between two
+    // rendered lines, or just above the first one when an added line replaced them.
+    let emit_deleted = |rows: &mut String, p: usize| {
+        for text in deleted.get(&p).into_iter().flatten() {
+            let _ = writeln!(
+                rows,
+                "<tr class=\"lf-del lf-code-row\"><td class=\"lf-ln lf-ln-single\"></td><td>{}</td></tr>",
+                escape_html(text)
+            );
+        }
+    };
+    if range.is_none() || added.contains(&start) {
+        emit_deleted(&mut rows, start - 1);
+    }
     for line_no in start..=end {
         let text = all_lines.get(line_no - 1).copied().unwrap_or("");
+        let class = if added.contains(&line_no) {
+            "lf-add lf-code-row"
+        } else {
+            "lf-code-row"
+        };
         let _ = writeln!(
             rows,
-            "<tr class=\"lf-code-row\" data-line=\"{line_no}\"><td class=\"lf-ln lf-ln-single\">{line_no}</td><td>{}</td></tr>",
+            "<tr class=\"{class}\" data-line=\"{line_no}\"><td class=\"lf-ln lf-ln-single\">{line_no}</td><td>{}</td></tr>",
             escape_html(text)
         );
         emit_matching_notes(
@@ -429,6 +472,9 @@ fn render_file_block(
             2,
             |target| matches!(target, NoteTarget::NewLine(n) if n == line_no),
         );
+        if line_no < end || range.is_none() {
+            emit_deleted(&mut rows, line_no);
+        }
     }
 
     for (idx, note) in notes.iter().enumerate() {
@@ -444,6 +490,37 @@ fn render_file_block(
     }
 
     Ok(wrap_codeblock(path, range, !notes.is_empty(), &rows))
+}
+
+/// Working-tree lines the diff added, and the deleted lines keyed by the working-tree line they follow.
+fn inline_changes(parsed: &ParsedDiff) -> (BTreeSet<usize>, BTreeMap<usize, Vec<&str>>) {
+    let mut added = BTreeSet::new();
+    let mut deleted: BTreeMap<usize, Vec<&str>> = BTreeMap::new();
+    for hunk in &parsed.hunks {
+        let header_start = HUNK_RE
+            .captures(&hunk.header)
+            .and_then(|caps| caps[2].parse::<usize>().ok())
+            .unwrap_or(1);
+        // A hunk that keeps no new-side line is a pure deletion; its header names the line it follows.
+        let mut after = hunk
+            .lines
+            .iter()
+            .find_map(|line| line.new_line)
+            .map_or(header_start, |first| first - 1);
+        for line in &hunk.lines {
+            match line.kind {
+                DiffLineKind::Del => deleted.entry(after).or_default().push(&line.text),
+                DiffLineKind::Add => {
+                    added.insert(line.new_line.expect("added line has a new number"));
+                    after = line.new_line.expect("added line has a new number");
+                }
+                DiffLineKind::Context => {
+                    after = line.new_line.expect("context line has a new number")
+                }
+            }
+        }
+    }
+    (added, deleted)
 }
 
 fn emit_matching_notes(
@@ -528,9 +605,60 @@ diff --git a/src/a.rs b/src/a.rs
         assert!(!html.contains(r#"class="lf-del lf-code-row" data-old-line="11" data-line="#));
         assert!(html.contains(r#"class="lf-add lf-code-row" data-line="11""#));
 
-        let file_html = render_file_block("src/a.rs", "one\ntwo\n", Some((1, 2)), &[], 1).unwrap();
+        let file_html =
+            render_file_block("src/a.rs", "one\ntwo\n", Some((1, 2)), None, &[], 1).unwrap();
         assert!(file_html.contains(r#"data-path="src/a.rs""#));
         assert!(file_html.contains(r#"<tr class="lf-code-row" data-line="1">"#));
         assert!(file_html.contains(r#"<tr class="lf-code-row" data-line="2">"#));
+    }
+
+    const CHANGES: &str = "\
+@@ -1,5 +1,5 @@
+ one
+-two
++TWO
+ three
+-four
+ five
+";
+
+    #[test]
+    fn inline_changes_mark_added_lines_and_place_deleted_ones_between_rendered_lines() {
+        let parsed = parse_unified_diff(CHANGES);
+        let content = "one\nTWO\nthree\nfive\n";
+        let html = render_file_block("a.rs", content, None, Some(&parsed), &[], 1).unwrap();
+        let rows: Vec<&str> = html.lines().filter(|l| l.starts_with("<tr")).collect();
+        let kinds: Vec<&str> = rows
+            .iter()
+            .map(|r| {
+                if r.contains("lf-add") {
+                    "add"
+                } else if r.contains("lf-del") {
+                    "del"
+                } else {
+                    "ctx"
+                }
+            })
+            .collect();
+        // one, [two deleted], TWO added is shown as del-then-add, three, [four deleted], five
+        assert_eq!(kinds, ["ctx", "del", "add", "ctx", "del", "ctx"]);
+
+        // Deletions outside the excerpt stay out; the replaced line at the start still shows.
+        let excerpt =
+            render_file_block("a.rs", content, Some((2, 3)), Some(&parsed), &[], 1).unwrap();
+        assert_eq!(excerpt.matches("lf-del").count(), 1, "{excerpt}");
+        let tail = render_file_block("a.rs", content, Some((3, 4)), Some(&parsed), &[], 1).unwrap();
+        assert_eq!(tail.matches("lf-del").count(), 1, "{tail}");
+        let head = render_file_block("a.rs", content, Some((1, 1)), Some(&parsed), &[], 1).unwrap();
+        assert_eq!(head.matches("lf-del").count(), 0, "{head}");
+    }
+
+    #[test]
+    fn inline_changes_with_an_empty_diff_render_like_a_plain_file() {
+        let unchanged = parse_unified_diff("");
+        let content = "one\ntwo\n";
+        let plain = render_file_block("a.rs", content, None, None, &[], 1).unwrap();
+        let inline = render_file_block("a.rs", content, None, Some(&unchanged), &[], 1).unwrap();
+        assert_eq!(plain, inline);
     }
 }

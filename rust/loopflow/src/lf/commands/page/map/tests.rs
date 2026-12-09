@@ -399,3 +399,28 @@ fn validates_focus_bindings_without_reading_html_examples_or_attribute_values() 
         assert!(error.contains(expected), "{error}");
     }
 }
+
+#[test]
+fn diff_marks_reach_nodes_and_wires_and_unknown_values_name_the_line() {
+    let marked = source(&["a", "b"], &[("core", &["a b"])], &[("a", "b")])
+        .replace(r#"key="a" title="a""#, r#"key="a" title="a" diff="added""#)
+        .replace(r#"from="a" to="b""#, r#"from="a" to="b" diff="removed""#);
+    let output = expand(&marked).unwrap();
+    assert!(output.contains(r#"data-lf-node="a" data-show="node:a" data-lf-diff="added""#));
+    assert!(!output.contains(r#"data-lf-node="b" data-show="node:b" data-lf-diff"#));
+    let wires = route_data(&output).next().unwrap();
+    assert_eq!(wires[0]["diff"], "removed");
+
+    let unmarked = expand(&source(&["a", "b"], &[("core", &["a b"])], &[("a", "b")])).unwrap();
+    assert!(!unmarked.contains("data-lf-diff"));
+    assert!(route_data(&unmarked).next().unwrap()[0]
+        .get("diff")
+        .is_none());
+
+    let bad = marked.replace(r#"diff="added""#, r#"diff="moved""#);
+    let error = expand(&bad).unwrap_err().to_string();
+    assert!(
+        error.contains("diff=\"moved\"") && error.contains("line 3"),
+        "{error}"
+    );
+}

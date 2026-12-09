@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use anyhow::{bail, Result};
 use serde::Serialize;
 
-use super::{Direction, Edge, Lens};
+use super::{DiffState, Direction, Edge, Lens};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Position {
@@ -61,6 +61,8 @@ pub(super) struct Wire<'a> {
     start_arrow: bool,
     end_arrow: bool,
     dashed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    diff: Option<DiffState>,
 }
 
 pub(super) fn wires<'a>(lens: &Lens<'_>, edges: &'a [Edge]) -> Result<Vec<Wire<'a>>> {
@@ -138,6 +140,7 @@ pub(super) fn wires<'a>(lens: &Lens<'_>, edges: &'a [Edge]) -> Result<Vec<Wire<'
             start_arrow: both || (forward && reversed),
             end_arrow: both || (forward && !reversed),
             dashed: edge.dashed,
+            diff: edge.diff,
         });
     }
 

@@ -450,7 +450,7 @@ struct WorkDestinationTests {
         let launches = DestinationReadCounter()
         let query = RegistryQuery { args, _ in
             if args.starts(with: ["plan", "list"]) { return planning }
-            if args.prefix(2) == ["session", "resume"] {
+            if args.prefix(2) == ["session", "resume"], args.contains("--work") {
                 if await launches.next() > 1 { return encoded }
                 throw RegistryQueryError("Conversation launcher unavailable")
             }
@@ -563,7 +563,7 @@ struct WorkDestinationTests {
         let encoded = String(decoding: try JSONEncoder().encode(record), as: UTF8.self)
         let barrier = LinkedDestinationBarrier()
         let query = RegistryQuery { args, _ in
-            if (args.starts(with: ["session", "resume"]) && args.contains("--task") && args.contains("--prepare")) { await barrier.wait("prepare"); return encoded }
+            if (args.starts(with: ["session", "resume"]) && args.contains("--work") && args.contains("--prepare")) { await barrier.wait("prepare"); return encoded }
             if args.starts(with: ["plan", "list"]) { await barrier.wait("planning"); return data }
             throw RegistryQueryError("Unexpected opening operation")
         }
@@ -624,7 +624,7 @@ struct WorkDestinationTests {
         let prepares = DestinationReadCounter()
         let query = RegistryQuery { args, _ in
             // Count only this Task's explicit preparations.
-            if args.contains("resume"), args.contains("--task") {
+            if args.contains("resume"), args.contains("--work") {
                 if args.contains(task.runtime?.workId ?? task.id) { _ = await prepares.next() }
                 return encoded
             }
@@ -686,7 +686,7 @@ struct WorkDestinationTests {
                 if outcome == "updated-inventory" { return #"{"entries":[\#(updated)],"next":null}"# }
             }
             // Other working Tasks warm without this one's conversation.
-            if args.prefix(2) == ["session", "resume"], !args.contains("--task") || args.contains(workId) { return encoded }
+            if args.prefix(2) == ["session", "resume"], !args.contains("--work") || args.contains(workId) { return encoded }
             if args.starts(with: ["plan", "list"]) {
                 if outcome == "updated-inventory" { await barrier.wait("planning") }
                 if outcome == "unavailable-plan" { throw RegistryQueryError("Planning disconnected") }
@@ -799,7 +799,7 @@ struct WorkDestinationTests {
         surface["state"] = "detached"
         surface["action"] = sessionActionFixture(state: "detached")
         // The local server answers a viewer it attaches where the Session runs.
-        surface["open_argv"] = ["lf", "open", "--task", taskID, "--session", record.id, "--here"]
+        surface["open_argv"] = ["lf", "open", "--work", taskID, "--session", record.id, "--here"]
         record = try JSONDecoder().decode(SessionRecord.self, from: JSONSerialization.data(withJSONObject: surface))
         let encoded = String(decoding: try JSONEncoder().encode(record), as: UTF8.self)
         let query = RegistryQuery { args, cwd in
@@ -1147,7 +1147,7 @@ struct WorkDestinationTests {
         let encoded = String(decoding: try JSONEncoder().encode(record), as: UTF8.self)
         let barrier = LinkedDestinationBarrier()
         let (model, _) = destinationModel(query: RegistryQuery { args, _ in
-            guard (args.starts(with: ["session", "resume"]) && args.contains("--task") && args.contains("--prepare")) else { throw RegistryQueryError("Canceled preparation must not read or open another Task") }
+            guard (args.starts(with: ["session", "resume"]) && args.contains("--work") && args.contains("--prepare")) else { throw RegistryQueryError("Canceled preparation must not read or open another Task") }
             await barrier.wait("ensure")
             return encoded
         }, repoPath: wave.wave.repo)
@@ -2027,7 +2027,7 @@ struct WorkDestinationTests {
         git.waitUntilExit()
         #expect(git.terminationStatus == 0)
         let query = RegistryQuery { args, cwd in
-            if args.suffix(2) == ["repo", "path"] { return after.path }
+            if args.contains("repo") && args.contains("path") { return after.path }
             if cwd == before.path.normalizedFilePath && FileManager.default.fileExists(atPath: after.path) {
                 return #"{"id":"unrelated","locators":["unrelated"]}"#
             }

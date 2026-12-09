@@ -192,7 +192,7 @@ fn assert_codex_service_tier(mode: &str, setting: Option<&str>, expected: Option
             None,
             "Tier probe",
         );
-        run(&[mode, "--task", task, "-a", "codex", "resume", &session]);
+        run(&[mode, "--work", task, "-a", "codex", "resume", &session]);
     } else {
         run(&[mode, "-a", "codex", "graph", "tier-check"]);
     }
@@ -232,10 +232,10 @@ fn assert_codex_service_tier(mode: &str, setting: Option<&str>, expected: Option
         fs::write(home.path().join("check-child-tiers"), "").unwrap();
     }
     let resume_tier = setting.map(|_| "default");
-    let mut args = vec![mode];
-    if resume_tier.is_some() {
-        args.extend(["--setting", "codex.service_tier=default"]);
+    if let Some(tier) = resume_tier {
+        run(&["set", "--global", "codex.service_tier", tier]);
     }
+    let mut args = vec![mode];
     if mode == "-b" {
         args.extend(["steer", &session, "Resume tier probe"]);
     } else {
@@ -297,7 +297,7 @@ fn codex_startup_failures_preserve_input_and_allow_reconnect() {
         let output = native_codex_command(
             &worktree,
             home.path(),
-            &["-i", "--task", &task, "resume", &session],
+            &["-i", "--work", &task, "resume", &session],
         )
         .output()
         .unwrap();
@@ -416,7 +416,7 @@ fn codex_terminal_delivers_large_input_and_approvals_then_reconnects_without_rep
         Some("probe"),
         "Find the bug.",
     );
-    let output = command(&["-i", "--task", &task, "resume", &session])
+    let output = command(&["-i", "--work", &task, "resume", &session])
         .output()
         .unwrap();
     assert!(
@@ -589,7 +589,7 @@ exit 23
             "-i",
             "-a",
             harness,
-            "--wave",
+            "--work",
             "fixture",
             "probe",
             "Find the bug.",
@@ -2127,226 +2127,7 @@ fn work_context_walk_unifies_config_prompt_memory_and_workspace_scratch() {
 }
 
 #[test]
-fn context_preview_matches_launched_input_without_writing_or_running_provider() {
-    let repo = TestRepo::new();
-    let home = tempfile::tempdir().unwrap();
-    repo.create_file(".lf/skills/probe.md", "Read this exact preview marker.");
-    repo.create_file(
-        ".lf/config.yaml",
-        "diff: false\ndiff_files: false\npaste: false\ncontext_budgets:\n  memory_tokens: 300\n",
-    );
-    let bin = home.path().join("bin");
-    fs::create_dir(&bin).unwrap();
-    let provider = bin.join("claude");
-    fs::write(
-        &provider,
-        r#"#!/bin/sh
-printf 'called\n' >> "$HOME/provider-calls"
-if [ "$1" = --version ]; then echo fixture; exit 0; fi
-if [ "$1" = --dangerously-bypass-hook-trust ] && [ "$2" = --model ]; then
-    echo "error: a value is required for '--model <MODEL>' but none was supplied" >&2
-    exit 2
-fi
-for arg in "$@"; do
-    if [ "$next" = yes ]; then cp "$arg" "$HOME/received-context"; next=no; fi
-    [ "$arg" = --append-system-prompt-file ] && next=yes
-done
-printf 'fixture finished\n' >&2
-exit 23
-"#,
-    )
-    .unwrap();
-    fs::set_permissions(&provider, fs::Permissions::from_mode(0o755)).unwrap();
-    let message = "Exact supplied direction. ".repeat(500);
-    let invoke = |preview: bool| {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_lf"));
-        command
-            .env_clear()
-            .env("HOME", home.path())
-            .env("LF_HOME", home.path().join("machine"))
-            .env("LF_BIN", env!("CARGO_BIN_EXE_lf"))
-            .env("CLAUDE_CONFIG_DIR", home.path().join(".claude"))
-            .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
-            .env("NO_COLOR", "1")
-            .current_dir(repo.path())
-            .args(["-i", "-a", "claude", "skill", "probe", &message]);
-        if preview {
-            command.args(["--context", "--json"]);
-        }
-        command.output().unwrap()
-    };
-    let preview = invoke(true);
-    assert!(
-        preview.status.success(),
-        "{}",
-        String::from_utf8_lossy(&preview.stderr)
-    );
-    let input: serde_json::Value = serde_json::from_slice(&preview.stdout).unwrap();
-    assert!(input["task_prompt"].as_str().unwrap().contains(&message));
-    assert!(!repo.path().join(".lf/prompts").exists());
-    assert!(!home.path().join("provider-calls").exists());
-    assert!(!home.path().join("machine").exists());
-    assert!(!repo.path().join(".lf/tmp").exists());
-
-    let launch = invoke(false);
-    assert!(!launch.status.success());
-    assert!(String::from_utf8_lossy(&launch.stderr).contains("fixture finished"));
-    assert_eq!(
-        fs::read_to_string(home.path().join("received-context")).unwrap(),
-        input["system_prompt"].as_str().unwrap()
-    );
-}
-
-#[test]
-fn graph_context_preview_preserves_absent_store_and_captured_first_skill() {
-    let repo = TestRepo::new();
-    let home = tempfile::tempdir().unwrap();
-    repo.create_file(
-        ".lf/config.yaml",
-        "agent: codex\ncontext: {diff: false, diff_files: false, paste: false}\n",
-    );
-    repo.create_file(".lf/skills/probe.md", "First input marker.");
-    repo.create_file(".lf/skills/decide.md", "Do not assemble future input.");
-    repo.create_file(
-        ".lf/graphs/inspect.yaml",
-        "- loop:\n    - probe\n    - decide\n",
-    );
-    let output = Command::new(env!("CARGO_BIN_EXE_lf"))
-        .env_clear()
-        .env("HOME", home.path())
-        .env("LF_HOME", home.path().join("machine"))
-        .env("LF_BIN", env!("CARGO_BIN_EXE_lf"))
-        .env("PATH", "/usr/bin:/bin")
-        .current_dir(repo.path())
-        .args(["graph", "inspect", "literal input", "--context", "--json"])
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(report["compiled"]["steps"][1]["returns_to"], 0);
-    assert_eq!(report["inputs"][0]["node"], 0);
-    let prompt = report["inputs"][0]["input"]["task_prompt"]
-        .as_str()
-        .unwrap();
-    assert!(prompt.contains("First input marker."));
-    assert!(prompt.contains("literal input"));
-    assert!(!prompt.contains("Do not assemble future input."));
-    assert_eq!(report["inputs"][1]["state"], "unavailable");
-    assert!(!home.path().join("machine").exists());
-    assert!(!repo.path().join(".lf/tmp").exists());
-}
-
-#[test]
-fn graph_context_preview_retains_native_arguments_and_operating_guidance() {
-    let repo = TestRepo::new();
-    let home = tempfile::tempdir().unwrap();
-    repo.create_file(
-        ".lf/config.yaml",
-        "diff: false\ndiff_files: false\npaste: false\n",
-    );
-    repo.create_file(
-        ".claude/skills/audit/SKILL.md",
-        "---\nname: audit\ndescription: Native audit\n---\nAudit these exact arguments.",
-    );
-    repo.create_file(".lf/graphs/inspect.yaml", "- audit\n");
-    let output = Command::new(env!("CARGO_BIN_EXE_lf"))
-        .env_clear()
-        .env("HOME", home.path())
-        .env("LF_HOME", home.path().join("machine"))
-        .env("LF_BIN", env!("CARGO_BIN_EXE_lf"))
-        .env("PATH", "/usr/bin:/bin")
-        .current_dir(repo.path())
-        .args([
-            "-a",
-            "claude",
-            "graph",
-            "inspect",
-            "  literal input  ",
-            "--context",
-            "--json",
-        ])
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    let input = &report["inputs"][0]["input"];
-    assert_eq!(input["skill_invocation"]["skill"]["name"], "audit");
-    assert_eq!(input["skill_invocation"]["arguments"], "  literal input  ");
-    assert!(input["system_prompt"]
-        .as_str()
-        .unwrap()
-        .contains("<lf:loopflow>"));
-    assert!(!home.path().join("machine").exists());
-    assert!(!repo.path().join(".lf/tmp").exists());
-}
-
-#[test]
-fn operator_context_preview_uses_resolved_skills_without_preparing_checkouts() {
-    let repo = TestRepo::new();
-    let home = tempfile::tempdir().unwrap();
-    repo.create_file(
-        ".lf/config.yaml",
-        "agent: codex\ncontext: {diff: false, diff_files: false, paste: false}\n",
-    );
-    repo.create_file(".lf/graphs/inspect.yaml", "- repo/operate\n");
-    let preview = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_lf"))
-            .env_clear()
-            .env("HOME", home.path())
-            .env("LF_HOME", home.path().join("machine"))
-            .env("LF_BIN", env!("CARGO_BIN_EXE_lf"))
-            .env("PATH", "/usr/bin:/bin")
-            .current_dir(repo.path())
-            .args(args)
-            .args(["--context", "--json"])
-            .output()
-            .unwrap()
-    };
-    for args in [
-        vec!["operate"],
-        vec!["repo/operate"],
-        vec!["skill", "repo-operate"],
-        vec!["graph", "inspect"],
-    ] {
-        let output = preview(&args);
-        assert!(!output.status.success(), "{args:?}");
-        assert!(
-            String::from_utf8_lossy(&output.stderr)
-                .contains("context unavailable before the operator's scope checkout is prepared"),
-            "{args:?}: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-    }
-    // A literal hierarchical override is not the builtin operator. Preview must
-    // follow the resolved skill, rather than imposing policy on its spelling.
-    repo.create_file(
-        ".lf/skills/repo/operate.md",
-        "Local skill, current checkout.",
-    );
-    for args in [vec!["repo/operate"], vec!["graph", "inspect"]] {
-        let output = preview(&args);
-        assert!(
-            output.status.success(),
-            "{args:?}: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert!(String::from_utf8_lossy(&output.stdout).contains("Local skill, current checkout."));
-    }
-    assert!(!home.path().join("machine").exists());
-    assert!(!repo.path().join(".lf/tmp").exists());
-    assert!(!repo.path().join(".git/worktrees").exists());
-}
-
-#[test]
-fn explicit_documents_match_preview_capture_and_codex_input() {
+fn explicit_documents_match_capture_and_codex_input() {
     for (selection, native) in [("relative", false), ("absolute", true), ("external", false)] {
         for large in [false, true] {
             let repo = TestRepo::new();
@@ -2405,7 +2186,7 @@ fn explicit_documents_match_preview_capture_and_codex_input() {
             };
             let mut args = vec![if selection == "external" { "-i" } else { "-b" }];
             if let Some((_, _, task)) = &work {
-                args.extend(["--task", task.as_str()]);
+                args.extend(["--work", task.as_str()]);
             }
             args.extend([
                 "-a",
@@ -2413,40 +2194,10 @@ fn explicit_documents_match_preview_capture_and_codex_input() {
                 "--docs",
                 &selected,
                 "skill",
+                "run",
                 "probe",
                 "Report final marker.",
             ]);
-            let preview = native_codex_command(&checkout, home.path(), &args)
-                .args(["--context", "--json"])
-                .output()
-                .unwrap();
-            assert!(
-                preview.status.success(),
-                "{}",
-                String::from_utf8_lossy(&preview.stderr)
-            );
-            let preview: serde_json::Value = serde_json::from_slice(&preview.stdout).unwrap();
-            let expected = preview["task_prompt"].as_str().unwrap();
-            assert!(expected.contains(&body.replace('$', "&#36;")));
-            assert_eq!(expected.matches("FIRST-662").count(), 1);
-            assert!(expected.contains("CONFIG-DOCUMENT-662"));
-            assert_eq!(expected.contains("FRONTMATTER-DOCUMENT-662"), !native);
-            // The document rides the prompt, never as a reference; a Task's
-            // launch references only its own context.
-            assert!(!preview["references"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|reference| reference.to_string().contains(&selected)));
-            assert_eq!(
-                preview["references"].as_array().unwrap().is_empty(),
-                work.is_none()
-            );
-            assert!(!checkout.join(".lf/prompts").exists());
-            assert!(!home.path().join("native-argv.jsonl").exists());
-            assert!(!home.path().join("runs").exists());
-            // Creating the Task opened the store; preview still writes nothing.
-            assert_eq!(home.path().join("loopflow.db").exists(), work.is_some());
             let managed_session = (selection == "external").then(|| {
                 support::prepare_native_conversation(
                     &home.path().join("loopflow.db"),
@@ -2476,11 +2227,14 @@ fn explicit_documents_match_preview_capture_and_codex_input() {
                 serde_json::from_slice(&fs::read(home.path().join("native-turns.json")).unwrap())
                     .unwrap();
             let inputs = turns[0]["items"][0]["content"].as_array().unwrap();
-            assert_eq!(inputs.last().unwrap()["text"], expected);
-            assert_eq!(!preview["skill_invocation"].is_null(), native);
+            let delivered = inputs.last().unwrap()["text"].as_str().unwrap();
+            assert!(delivered.contains(&body.replace('$', "&#36;")));
+            assert_eq!(delivered.matches("FIRST-662").count(), 1);
+            assert!(delivered.contains("CONFIG-DOCUMENT-662"));
+            assert_eq!(delivered.contains("FRONTMATTER-DOCUMENT-662"), !native);
             let contexts = explicit_document_captures(home.path());
             assert_eq!(contexts.len(), 1);
-            assert_eq!(contexts[0]["context"]["task"]["text"], expected);
+            assert_eq!(contexts[0]["context"]["task"]["text"], delivered);
             assert!(contexts[0]["context"]["task"]["assets"]
                 .as_array()
                 .unwrap()
@@ -2490,7 +2244,7 @@ fn explicit_documents_match_preview_capture_and_codex_input() {
                         && asset["source_path"].as_str().is_some_and(|source| {
                             checkout.join(source).canonicalize().unwrap()
                                 == path.canonicalize().unwrap()
-                                && expected.contains(&format!(
+                                && delivered.contains(&format!(
                                     "Document: {}",
                                     serde_json::to_string(source).unwrap()
                                 ))

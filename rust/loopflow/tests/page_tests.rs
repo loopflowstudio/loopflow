@@ -666,7 +666,7 @@ fn page_build_expands_diffs_components_data_lf_and_rejects_broken_references() {
 
     let built = lf_cmd(repo.path(), home.path())
         .args([
-            "--task",
+            "--work",
             &issue,
             "page",
             "build",

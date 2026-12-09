@@ -34,13 +34,13 @@ Offer only missing accounts (`lf machine login github`, `linear`, `claude`, or `
 - **Existing area:** read its brief with `lf work show <area> --json` and links with `lf work links <area> --json`. Link a tracker Project on request with `lf work link <area> linear:project <project>`.
 - **New area:** establish its outcome and short name. Run `lf work create --name <area> --description -` with its brief on stdin.
 - **Existing deliverable:** use `lf work show <id> --json` and `lf run <id>`.
-- **Skills & Graphs only:** offer (don't run) `lf debug -c`, `lf design`, `lf list`.
+- **Skills & Graphs only:** offer (don't run) `lf debug -c`, `lf design`, `lf skill ls`.
 - **Remote Machine (optional, personal, never committed):**
   ```bash
   lf machine add <ssh-target> --label <label>
   lf machine logins <machine-label> --json
   lf --work <area> config set machine.tasks <machine-label>
-  lf --repo <repo> config set machine.tasks <machine-label>
+  lf --cwd <repo> config set machine.tasks <machine-label>
   lf work move <issue> --machine <machine-label> # one Task
   ```
   Verify the remote has `lf`, the repo, and logins (`lf machine login <provider> <machine-label>` in a foreground terminal).

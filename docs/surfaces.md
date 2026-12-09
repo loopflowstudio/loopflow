@@ -810,7 +810,7 @@ In the default order, open the second Working Task and send a prompt. Its row
 stays second as the conversation turns Busy and then Available again.
 
 Drag a row in the repository sidebar or the Working Tasks grid to save its
-position on this Machine. Wave views, `lf work list`, and the
+position on this Machine. Wave views, `lf work ls`, and the
 phone feed follow the same relative order. Working Tasks start newest first,
 with canonical Task ID breaking ties. New arrivals appear above rows you’ve
 arranged. Sidebar and phone rows show the current Graph step beside the status
@@ -881,7 +881,7 @@ Project, status, and sync, as on the Portfolio page.
   Abandon…. Abandon lists the Tasks it will remove and names the ones with a
   PR before it writes. The narrowest window drops the position and ↑↓ first.
 - **Order.** Drag rows, press ⌘↑↓, or use Move ▾ › To top. The order is the
-  Task's rank in its area, the same one `lf work list --work product` prints and
+  Task's rank in its area, the same one `lf work ls --work product` prints and
   Linear shows. Over a whole repository, order belongs to each Wave, so
   reordering is off there.
 - **Claim without starting.** Claim makes a Task yours so nobody else takes it;
@@ -1335,7 +1335,7 @@ cmux's CLI:
 lf desktop run 'cargo test -p loopflow'           # new shell tab in this Task's worktree
 lf desktop wait -p shell:2 --for 5m               # wait and exit with that command's status
 lf desktop capture -p shell:2 --trim | tail -3    # read terminal output
-lf --task LOO-12 desktop send -p session 'also cover the timeout path'   # draft text, not sent
+lf --work LOO-12 desktop send -p session 'also cover the timeout path'   # draft text, not sent
 lf desktop do toggle-chat -p session              # flip an interactive Session pane between TUI and Chat (⌘⇧G)
 lf desktop do chat-find -p session                # open in-thread Find in Chat (⌘F)
 lf desktop browse http://localhost:5173
@@ -1345,7 +1345,8 @@ lf desktop capture -p backlog                     # the Wave's backlog as text: 
 lf desktop zoom --on -p backlog                   # zoom a pane; --off restores
 ```
 
-Without `-p`, commands act on the terminal they ran in. `-p` targets a pane
+Without `--work` or `-p`, commands act on the terminal they ran in. `--work`
+selects the base view. `-p` targets a pane
 (`session`, `shell`, `browser`), Wave view part (`backlog`, `tiles`), tab
 (`shell:2`), or Dashboard tile (`3`, `LOO-12`, `TILE/PANE`). `lf desktop state`
 lists every part. `send` types without submitting; `send-key enter` submits.
@@ -1359,12 +1360,12 @@ closes):
 ```bash
 lf work ls --subscribe --json
 lf work show LOO-12 --subscribe --json
-lf memory list --subscribe --json
+lf memory ls --subscribe --json
 lf session ls --subscribe --json
 lf session history --since 7d --subscribe --json
 lf session transcript <id> --subscribe --json
 lf repo tracker --subscribe --json
-lf desktop view list --subscribe --json
+lf desktop view ls --subscribe --json
 ```
 
 Each line is `{"answers": null, "unavailable": null, "body": {…}}`, where

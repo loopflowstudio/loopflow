@@ -1464,7 +1464,7 @@ fn resume_refuses_a_graph_step_and_leaves_it_running() {
 
 #[test]
 fn a_headless_run_settles_its_step() {
-    headless_run(&["skill", "probe", "--message", "go"], false);
+    headless_run(&["skill", "run", "probe", "go"], false);
 }
 
 fn headless_run(command: &[&str], resume: bool) {
@@ -2263,25 +2263,24 @@ impl Fixture {
         assert!(output.status.success(), "{output:?}");
         let store =
             loopflow_execution::store::open_sqlite(&self.home.path().join("loopflow.db")).unwrap();
-        let repo = loopflow_execution::repository::location::ensure_repository(
-            &store,
-            self.repo.path().to_str().unwrap(),
-        )
-        .unwrap();
+        let directory = self.repo.path().canonicalize().unwrap();
+        let directory = directory.to_str().unwrap();
+        let repo =
+            loopflow_execution::repository::location::ensure_repository(&store, directory).unwrap();
         let machine = loopflow_execution::store::machines::local_machine(&store)
             .unwrap()
             .id;
         self.sql()
             .execute(
-                "INSERT INTO tasks(id,repository_id,issue_identifier,created_at)
-             VALUES(?1,?2,'SHELL-1',1)",
+                "INSERT INTO tasks(id,repository_id,issue_identifier,issue_title,issue_description,created_at,updated_at)
+             VALUES(?1,?2,'SHELL-1','Shell task','',1,1)",
                 rusqlite::params![task, repo.as_str()],
             )
             .unwrap();
         self.sql()
             .execute(
                 "INSERT INTO workspaces(work_id,path,branch,repo_id) VALUES(?1,?2,'task',(SELECT repository_id FROM tasks WHERE id=?1))",
-                rusqlite::params![task, self.repo.path().to_str().unwrap()],
+                rusqlite::params![task, directory],
             )
             .unwrap();
         machine

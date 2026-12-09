@@ -10,9 +10,9 @@ pub enum LoadError {
     HarnessUnavailable(String),
     #[error("unsupported agent: {0}; choose claude, codex, opencode, pi, or agy")]
     InvalidAgent(String),
-    #[error("skill or graph not found: {0}. Run `lf list skill` or `lf list graph` to discover definitions, or `lf : <message>` to send a message")]
+    #[error("skill or graph not found: {0}. Run `lf skill ls` or `lf flow ls` to discover definitions, or `lf : <message>` to send a message")]
     TargetNotFound(String),
-    #[error("graph not found: {0}. For a skill, use `lf skill {0}`")]
+    #[error("graph not found: {0}. For a skill, use `lf skill run {0}`")]
     GraphNotFound(String),
     #[error("skill not found: {0}")]
     SkillNotFound(String),

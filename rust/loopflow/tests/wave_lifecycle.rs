@@ -390,7 +390,7 @@ fn legacy_wave_import_preserves_nested_identity_and_does_not_restore_unset_value
             .clone()
     };
     assert_eq!(explain(), "codex");
-    lab.lf(&["--wave", "platform", "config", "unset", "agent"]);
+    lab.lf(&["--work", "platform", "config", "unset", "agent"]);
     lab.lf(&["portfolio", "add", lab.path().to_str().unwrap(), "--json"]);
     assert_eq!(explain(), "claude");
     assert_eq!(git(&lab, &["rev-parse", "HEAD"]), start);

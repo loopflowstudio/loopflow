@@ -23,19 +23,19 @@ use loopflow_model::durable::{DefaultScope, Machine, MachineDefault, MachineSett
 
 use super::read::Read;
 
-pub fn run(cmd: &MachineCommand, batch: bool, args: &[String]) -> anyhow::Result<()> {
+pub fn run(cmd: &MachineCommand, batch: bool, args: &[String], json: bool) -> anyhow::Result<()> {
     // Rentals own their runtimes, so they dispatch before this one opens.
     match cmd {
         MachineCommand::End { label, force } => return super::rental::end(label, *force),
-        MachineCommand::Pool { cmd } => return super::rental::run_pool(cmd),
-        MachineCommand::Ondemand { cmd } => return super::rental::run_ondemand(cmd, batch, args),
-        MachineCommand::Prune { json } => return prune(*json),
-        MachineCommand::Ready {
-            json, subscribe, ..
-        } => return execution(Some(vec![WorkExecutionStatus::Ready]), *json, *subscribe),
-        MachineCommand::State {
-            json, subscribe, ..
-        } => return execution(None, *json, *subscribe),
+        MachineCommand::Pool { cmd } => return super::rental::run_pool(cmd, json),
+        MachineCommand::Ondemand { cmd } => {
+            return super::rental::run_ondemand(cmd, batch, args, json)
+        }
+        MachineCommand::Prune {} => return prune(json),
+        MachineCommand::Ready { subscribe, .. } => {
+            return execution(Some(vec![WorkExecutionStatus::Ready]), json, *subscribe)
+        }
+        MachineCommand::State { subscribe, .. } => return execution(None, json, *subscribe),
         // A rental the hub holds signs in with the hub's logins.
         MachineCommand::Login { machines, .. } => {
             if let Some(hub) = super::rental::hub_holding(machines)? {
@@ -44,7 +44,7 @@ pub fn run(cmd: &MachineCommand, batch: bool, args: &[String]) -> anyhow::Result
         }
         _ => {}
     }
-    loopflow_execution::runtime::block_on(run_async(cmd, batch))
+    loopflow_execution::runtime::block_on(run_async(cmd, batch, json))
 }
 
 fn execution(
@@ -248,7 +248,7 @@ async fn listings(
     Ok(listed)
 }
 
-async fn run_async(cmd: &MachineCommand, batch: bool) -> anyhow::Result<()> {
+async fn run_async(cmd: &MachineCommand, batch: bool, json: bool) -> anyhow::Result<()> {
     match cmd {
         MachineCommand::Forward {
             label,
@@ -314,44 +314,56 @@ async fn run_async(cmd: &MachineCommand, batch: bool) -> anyhow::Result<()> {
             )
             .await;
         }
-        MachineCommand::Logins { machine, json } => {
+        MachineCommand::Logins { machine } => {
             let machine = match machine {
                 Some(target) => {
                     loopflow_execution::machine::connection::resolve_target(target, false).await?
                 }
                 None => this_machine().await?,
             };
-            return login::print_logins(&machine, *json).await;
+            return login::print_logins(&machine, json).await;
         }
         MachineCommand::Credentials { cmd } => {
             return super::machine_credentials::receive(cmd).await
         }
-        MachineCommand::Run { run_id, json } => {
+        MachineCommand::Run { run_id } => {
             let run = loopflow_execution::ops::run::status_for_selector(run_id)?;
-            if *json {
+            if json {
                 println!("{}", serde_json::to_string(&run)?);
             } else {
                 println!("{}", run.sentence);
                 for step in &run.steps {
-                    println!(
+                    print!(
                         "{:>3}. {} ({:?})",
                         step.execution_ordinal, step.name, step.state
                     );
+                    if let Some(session) = &step.session_id {
+                        print!(" · Session {session}");
+                    }
+                    if let Some(code) = step.exit_code {
+                        print!(" · exit {code}");
+                    }
+                    println!();
+                    if let Some(error) = &step.error {
+                        for line in error.lines() {
+                            println!("     {line}");
+                        }
+                    }
                 }
             }
             return Ok(());
         }
-        MachineCommand::Runs { issue, after, json } => {
+        MachineCommand::Runs { issue, after } => {
             return super::graph_inventory::list_runs(
                 &std::env::current_dir()?,
                 issue.as_deref(),
                 after.as_deref(),
-                *json,
+                json,
             );
         }
-        MachineCommand::Self_ { json } => {
+        MachineCommand::Self_ {} => {
             let machine = local_machine().await?;
-            if *json {
+            if json {
                 println!("{}", serde_json::to_string(&machine)?);
             } else {
                 println!("{}", machine.id);
@@ -381,7 +393,7 @@ async fn run_async(cmd: &MachineCommand, batch: bool) -> anyhow::Result<()> {
             cost_usd,
             expires_at,
             slots,
-            json,
+            forward_agent,
         } => {
             let label = label.clone().unwrap_or_else(|| default_label(target));
             if label.trim().is_empty() {
@@ -411,7 +423,7 @@ async fn run_async(cmd: &MachineCommand, batch: bool) -> anyhow::Result<()> {
                         .downcast_ref::<ConnectionFailure>()
                         .is_some_and(|failure| failure.kind == FailureKind::MissingLf)
                         && !batch
-                        && !*json
+                        && !json
                         && io::stdin().is_terminal()
                         && io::stderr().is_terminal() =>
                 {
@@ -437,7 +449,13 @@ async fn run_async(cmd: &MachineCommand, batch: bool) -> anyhow::Result<()> {
                     &ownership,
                 )?;
             }
-            print_machine(&machine, *json)?;
+            if *forward_agent {
+                loopflow_execution::config::placement::forward_agent_to(
+                    &store.sqlite.home_dir()?,
+                    &machine.id,
+                )?;
+            }
+            print_machine(&machine, json)?;
         }
         MachineCommand::Hub { machine, clear } => {
             if let Some(machine) = machine {
@@ -493,10 +511,10 @@ async fn run_async(cmd: &MachineCommand, batch: bool) -> anyhow::Result<()> {
                 println!("{line}.");
             }
         }
-        MachineCommand::List { label, json } => {
+        MachineCommand::List { label } => {
             let machines = selected(&store, label.as_deref()).await?;
             let listings = listings(&store, machines, label.is_none()).await?;
-            if *json {
+            if json {
                 println!("{}", serde_json::to_string(&listings)?);
             } else {
                 if listings.is_empty() {
@@ -535,15 +553,15 @@ async fn run_async(cmd: &MachineCommand, batch: bool) -> anyhow::Result<()> {
                 }
             }
         }
-        MachineCommand::Status { label, json } => {
+        MachineCommand::Status { label } => {
             let machines = selected(&store, label.as_deref()).await?;
-            if machines.is_empty() && !*json {
+            if machines.is_empty() && !json {
                 println!("No Machines.");
             }
             let mut statuses = Vec::new();
             for machine in machines {
                 let status = connection_status(&store, machine).await?;
-                if !*json {
+                if !json {
                     println!(
                         "{}  {}  remote lf {} / local lf {}",
                         status.machine.label.as_deref().unwrap_or(""),
@@ -557,7 +575,7 @@ async fn run_async(cmd: &MachineCommand, batch: bool) -> anyhow::Result<()> {
                 }
                 statuses.push(status);
             }
-            if *json {
+            if json {
                 println!("{}", serde_json::to_string(&statuses)?);
             }
         }

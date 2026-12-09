@@ -139,11 +139,12 @@ future launches. Already-running providers keep their environment.
 Exports made only in the terminal you opened and per-checkout environment
 changes do not travel with `lf resume`. A chat runs in the shell that opens it.
 
-Command-line overrides such as `--setting codex.service_tier=fast` apply
-when the open starts a provider. `--docs`, `--clipboard` and `--diff` shape
-the first turn if that open prepares one. Joining a running terminal does
-not change it. To continue on a different harness, choose it with `-a`.
-Recovery and idle wake use the Machine's configuration again.
+Launch flags (`-a`, `--yolo`, `--docs`, `--clipboard`) apply
+when the open starts a provider, and `--docs` and `--clipboard` shape the first
+turn if that open prepares one. Joining a running terminal does not change it.
+To continue on a different harness, choose it with `-a`. Recovery and idle wake
+use the Machine's configuration again. To open the repository's own Session from a Work checkout,
+use `lf session resume --repository`.
 
 ## Survive updates without interrupting work
 
@@ -211,10 +212,12 @@ If the wake fails, the Session shows the reason and the command to reopen it.
 
 ## Auto-recovery after a kill, crash, or reboot
 
-```bash
-lf session card <session>
-# died 12:01 (exit 137) · starting again
-# running (started again 12:01, attempt 1)
+```text
+$ lf session show session_675c
+session_675c · detached · CI under five
+agent: claude:opus  work: LOO-472  ws: loo-472
+status: died 12:01 (exit 137) · starting again (attempt 1)
+next: lf session transcript session_675c · lf session steers session_675c
 ```
 
 - **Task work sessions** that die without you quitting them (killed, crashed,
@@ -266,11 +269,11 @@ with `lf resume`.
 ## See what every conversation is doing
 
 ```bash
-lf session ls                      # open interactive conversations in this repo (`list` also works)
+lf session ls                      # open interactive conversations in this repo
 lf session ls --available          # conversations ready for your next turn
 lf session ls --headless           # include running headless workers
 lf session ls --all                # across every repository on this Machine
-lf session card <session>          # one conversation's current turn and usage
+lf session show <session>          # concise summary for a live, dormant, or finished Session (--json for SessionCard)
 lf session transcript <session>    # recent bounded turns; --subscribe --json streams live
 lf history --since 1d              # finished conversations and headless runs
 ```
@@ -402,8 +405,7 @@ unregistered thread returns `no_conversation`.
 
 ```bash
 lf steer <session> "use the existing retry helper"   # one Session
-lf --work billing steer "invoices before refunds"    # every Session on a Wave
-lf --repo . steer "freeze merges until 3pm"          # every Session in this repo
+lf --work billing steer "invoices before refunds"    # every Session on a Work area
 lf session steers <session>                          # deliveries and what's holding up pending steers
 ```
 
@@ -497,7 +499,7 @@ pending until delivery is recorded.
   start, once each. A recorded run end limits those lines to conversations
   that were open during the run. Claude shows the newest line in its status bar,
   under your own `statusLine` when you have one. Codex, OpenCode and Antigravity
-  show steps in Desktop and `lf run status <run-id>` only. The run settling
+  show steps in Desktop and `lf run show <run-id>` (`lf run status <run-id>`) only. The run settling
   does not wake an idle conversation; it shows at the next prompt.
 - **A Task's first open.** `lf run` prepares the conversation without starting
   its provider. Selecting a never-started or dormant Task opens **Chat** with
@@ -506,7 +508,7 @@ pending until delivery is recorded.
   switch to **TUI**, or run `lf resume LOO-12`, `lf session attach --work LOO-12`,
   or `lf open --work LOO-12`.
   A conversation that has never run reads
-  `not started; \`lf resume --task LOO-12\` opens it`. Its first prompt carries
+  `not started; \`lf resume --work LOO-12\` opens it`. Its first prompt carries
   current Task context and takes directions and reviews ahead of updates.
   Checkpoint reviews addressed to the Task wait for its first open. An unwatched
   child's checkpoint can go directly to its watched ancestor's Session.

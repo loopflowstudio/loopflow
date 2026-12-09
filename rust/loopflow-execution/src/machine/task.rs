@@ -7,16 +7,9 @@ use loopflow_model::durable::TaskId;
 use loopflow_storage::sqlite::SqliteStore;
 use std::path::Path;
 
-pub fn resident_args(
-    args: &[String],
-    task: Option<&String>,
-    path_selected: bool,
-    routed: bool,
-    task_id: Option<&TaskId>,
-) -> Vec<String> {
+pub fn resident_args(args: &[String], work: Option<&str>, task_id: Option<&TaskId>) -> Vec<String> {
     // Automatic Work routing carries the resolved plan, not a path on this Machine.
-    let task_flag = task.map(|task| format!("--task={task}"));
-    let mut remove_repo = routed && path_selected;
+    let work_flag = work.map(|work| format!("--work={work}"));
     let mut result = Vec::new();
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
@@ -25,18 +18,14 @@ pub fn resident_args(
             result.extend(iter.cloned());
             break;
         }
-        if remove_repo && arg == "--repo" {
-            iter.next();
-            remove_repo = false;
-        } else if remove_repo && arg.starts_with("--repo=") {
-            remove_repo = false;
-        } else if let Some(task_id) = task_id.filter(|_| {
-            (arg == "--task" && iter.as_slice().first() == task) || task_flag.as_ref() == Some(arg)
+        if let Some(task_id) = task_id.filter(|_| {
+            (arg == "--work" && iter.as_slice().first().map(String::as_str) == work)
+                || work_flag.as_ref() == Some(arg)
         }) {
-            if arg == "--task" {
+            if arg == "--work" {
                 iter.next();
             }
-            result.push(format!("--task={task_id}"));
+            result.push(format!("--work={task_id}"));
         } else {
             result.push(arg.clone());
         }

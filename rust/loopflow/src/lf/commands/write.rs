@@ -1350,14 +1350,6 @@ impl Write {
             let (cli, _) = self.session_spelling()?;
             return super::session::prepared(&cli, self.directory());
         };
-        if let Self::SessionResume { id: Some(id), .. } = self {
-            // A Session resumes on the Machine it moved to, carried there first.
-            loopflow_execution::ops::work_move::move_session(
-                id,
-                remote.machine.id.as_str(),
-                run_task,
-            )?;
-        }
         super::ssh::prepared_remotely(remote.call()?, &remote.machine, remote.route.as_ref())
     }
 
@@ -1378,19 +1370,19 @@ impl Write {
                 ..
             } => {
                 let mut words = Vec::new();
-                if id.is_none() && task.is_none() && wave.is_none() {
-                    args.extend(["--repo".to_owned(), self.directory().display().to_string()]);
-                }
                 if let Some(agent) = agent {
                     words.extend(["--agent", agent]);
                 }
                 words.extend(["session", "resume"]);
+                if id.is_none() && task.is_none() && wave.is_none() {
+                    words.push("--repository");
+                }
                 words.extend(id.as_deref());
                 if let Some(task) = task {
-                    words.extend(["--task", task]);
+                    words.extend(["--work", task]);
                 }
                 if let Some(wave) = wave {
-                    words.extend(["--wave", wave]);
+                    words.extend(["--work", wave]);
                 }
                 words.extend(["--prepare", "--json"]);
                 words

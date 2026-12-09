@@ -1525,7 +1525,7 @@ mod tests {
         assert!(config.context.docs.is_empty());
         assert!(!config.context.diff_files);
         assert!(!config.context.diff);
-        assert_eq!(config.chrome, None);
+        assert_eq!(config.chrome, Some(true));
         assert!(!config.pr);
         assert_eq!(config.land, crate::config::catalog::LandMethod::Gh);
         assert!(config.context.exclude.is_empty());

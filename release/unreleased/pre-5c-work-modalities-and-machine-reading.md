@@ -3,7 +3,7 @@ server on each registered Machine. Clients and peers must speak protocol
 revision 23. The additive store migration runs during the upgrade.
 
 - Switch `work.list` calls to `work.tree` (`{ root, depth, include_ended }`).
-  `lf work tree` starts at `My Work` and prunes ended subtrees by default.
+  `lf work ls --all` starts at `My Work` and prunes ended subtrees by default.
   Pass `--root <work-id>` and `--depth` to scope it, `--include-ended` to
   include ended subtrees, or `--subscribe` for live updates.
 - `Work` carries typed modalities (`repository`, `tracker`, `doc`, `chat`) plus

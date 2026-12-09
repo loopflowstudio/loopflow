@@ -101,7 +101,7 @@ fn open_search_and_done_pages_read_the_same_backlog() {
 
     let inventory = tasks.read(&["work", "ls", "--json"]);
     assert_eq!(names(&inventory), ["Search Sessions", "Keyboard shortcuts"]);
-    let tree = tasks.read(&["work", "tree", "--json"]);
+    let tree = tasks.read(&["work", "ls", "--all", "--json"]);
     for item in inventory.as_array().unwrap() {
         let saved = tree["works"]
             .as_array()
@@ -138,6 +138,77 @@ fn open_search_and_done_pages_read_the_same_backlog() {
 }
 
 #[test]
+fn work_ls_switches_between_inventory_and_saved_plan_without_git() {
+    let tasks = TaskList::new();
+    let issue = tasks.insert("Visible in both scopes", None);
+    let directory = tasks.repo.path().canonicalize().unwrap();
+    let named = loopflow_execution::work::wave::bootstrap::ensure_wave(
+        &tasks.store,
+        directory.to_str().unwrap(),
+        "planning",
+    )
+    .unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let read =
+        |dir: &std::path::Path, args: &[&str]| isolated_read(dir, tasks.home.path(), args, None);
+    let plain = read(outside.path(), &["work", "ls"]);
+    assert!(plain.starts_with("My Work · saved plan\n"), "{plain}");
+    let id = tasks.read(&["work", "show", &issue, "--json"])["work"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    // Human output scans by the first six characters; `--json` keeps the full ID.
+    let short: String = id
+        .split_once('_')
+        .map_or(id.as_str(), |(_, rest)| rest)
+        .chars()
+        .take(6)
+        .collect();
+    let entry = format!("    {short} · Visible in both scopes");
+    assert!(plain.lines().any(|line| line == entry), "{plain}");
+    let area = "    planning · planning".to_owned();
+    assert!(plain.lines().any(|line| line == area), "{plain}");
+    assert_eq!(plain, read(tasks.repo.path(), &["work", "ls", "--all"]));
+    let shown = read(outside.path(), &["work", "show", &id]);
+    assert_eq!(
+        shown.lines().next().unwrap(),
+        format!("{short} · Visible in both scopes")
+    );
+    let shown = read(outside.path(), &["work", "show", named.as_str()]);
+    assert_eq!(shown.lines().next().unwrap(), "planning · planning");
+    let outside_json = read(outside.path(), &["work", "ls", "--json"]);
+    assert_eq!(
+        serde_json::from_str::<Value>(&outside_json).unwrap(),
+        tasks.read(&["work", "ls", "--all", "--json"])
+    );
+    let selected = read(
+        outside.path(),
+        &["work", "ls", "--work", &issue, "--depth", "0"],
+    );
+    assert_eq!(selected.trim(), "Visible in both scopes · saved plan");
+    let inside = read(tasks.repo.path(), &["work", "ls"]);
+    assert!(
+        inside.lines().next().unwrap().ends_with(" · open Work"),
+        "{inside}"
+    );
+    assert!(inside.contains("Visible in both scopes"), "{inside}");
+    assert_eq!(
+        tasks.read(&["work", "ls", "--depth", "0", "--json"]),
+        serde_json::json!([])
+    );
+    let invalid = isolated_lf(
+        outside.path(),
+        tasks.home.path(),
+        &["work", "ls", "--named"],
+    )
+    .wait_with_output()
+    .unwrap();
+    assert!(!invalid.status.success());
+    assert!(String::from_utf8_lossy(&invalid.stderr)
+        .contains("inventory filters require a Git checkout"));
+}
+
+#[test]
 fn a_remote_claim_does_not_pass_a_local_execution_filter() {
     let tasks = TaskList::new();
     let issue = tasks.insert("Remote Work", None);
@@ -162,6 +233,19 @@ fn a_remote_claim_does_not_pass_a_local_execution_filter() {
     assert!(row["execution"].is_null());
     let local = tasks.read(&["work", "ls", "--state", "unstarted", "--json"]);
     assert_eq!(local, serde_json::json!([]));
+    let detail = tasks.read(&["work", "show", &task, "--json"]);
+    assert_eq!(detail.get("execution"), Some(&Value::Null));
+    assert_eq!(detail["work"]["owner"]["machine_id"], peer.as_str());
+    let report = isolated_read(
+        tasks.repo.path(),
+        tasks.home.path(),
+        &["work", "show", &task],
+        None,
+    );
+    assert!(
+        report.contains(&format!("Runs on {peer} (execution unobserved here")),
+        "{report}"
+    );
 }
 
 #[test]

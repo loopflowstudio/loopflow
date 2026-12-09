@@ -270,13 +270,16 @@ pub fn task_detail(directory: &Path, issue: &str) -> Result<TaskDetail> {
 }
 
 pub fn session_card(id: &str) -> Result<SessionCard> {
-    let store = loopflow_execution::store::read_existing_registry()?
-        .map(Arc::new)
-        .context("no Loopflow store exists on this Machine")?;
-    let session = loopflow_execution::ops::session::listed(&store, id)?.ok_or_else(|| {
+    let session = match loopflow_execution::store::read_existing_registry()?.map(Arc::new) {
+        Some(store) => loopflow_execution::ops::session::listed(&store, id)?,
+        None => None,
+    };
+    let session = session.ok_or_else(|| {
         loopflow_execution::engine::Error::new(
             loopflow_execution::engine::ErrorCode::NotFound,
-            format!("Session {id} is not recorded"),
+            format!(
+                "Session {id} is not recorded here. Try `lf --machine <machine> session show {id}` for another Machine or `lf session history show {id}` for a provider ID."
+            ),
         )
         .with(serde_json::json!({ "id": id }))
     })?;

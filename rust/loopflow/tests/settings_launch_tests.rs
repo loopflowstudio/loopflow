@@ -43,14 +43,14 @@ const CODEX_NATIVE: &str = concat!(
 );
 
 #[test]
-fn bad_config_lines_do_not_stop_graph_commands() {
+fn bad_config_lines_do_not_stop_skill_and_flow_settings_reads() {
     let repo = TestRepo::new();
     let home = tempfile::tempdir().unwrap();
     let _env = support::EnvGuard::with_home(&[], Some(home.path()));
     let preferences = "# default_agent: claude:fable\ndefault_agent: codex\nfuture: {enabled: true}\nbroken: [do-not-print-this-value\nclaude: {model: opus, future: true}\nyolo: perhaps\nskills: {implement: {agent: 'claude:fable', future: true}}\naccount: {claude: [saved]}\naccounts: {claude: {saved: {login_email: saved@example.com}}}\n";
     fs::write(home.path().join("config.yaml"), preferences).unwrap();
     for args in [
-        vec!["--context", "graph", "code"],
+        vec!["config", "settings", "--graph", "code", "--json"],
         vec!["config", "settings", "--skill", "implement", "--json"],
     ] {
         let output = command(repo.path(), home.path(), &args).output().unwrap();
@@ -75,7 +75,7 @@ fn bad_config_lines_do_not_stop_graph_commands() {
         assert!(!warnings.contains("do-not-print-this-value"), "{warnings}");
         // The released lf still reads its account preferences from this file.
         assert!(!warnings.contains("skipping account"), "{warnings}");
-        if args[0] == "config" {
+        if args[2] == "--skill" {
             let settings: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
             assert_eq!(settings[0]["settings"]["agent"]["value"], "claude:fable");
             assert_eq!(settings[0]["settings"]["claude.model"]["value"], "opus");
@@ -98,23 +98,23 @@ fn bad_config_lines_do_not_stop_graph_commands() {
         "default_agent: codex\nyolo: perhaps\nfuture: true\n",
     )
     .unwrap();
-    assert!(
-        command(repo.path(), home.path(), &["--context", "graph", "code"])
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
-    for args in [
-        vec!["set", "--global", "yolo", "perhaps"],
-        vec!["--setting", "yolo=perhaps", "--context", "graph", "code"],
-    ] {
-        assert!(!command(repo.path(), home.path(), &args)
-            .output()
-            .unwrap()
-            .status
-            .success());
-    }
+    assert!(command(
+        repo.path(),
+        home.path(),
+        &["config", "settings", "--graph", "code", "--json"],
+    )
+    .output()
+    .unwrap()
+    .status
+    .success());
+    let rejected = command(
+        repo.path(),
+        home.path(),
+        &["set", "--global", "yolo", "perhaps"],
+    )
+    .output()
+    .unwrap();
+    assert!(!rejected.status.success());
     fs::write(
         home.path().join("config.yaml"),
         "default_agent: codex\n# skills:\n#   kickoff:\n#     agent: claude:fable\n",
@@ -170,7 +170,7 @@ print(json.dumps({'type': 'system', 'subtype': 'init', 'session_id': 'agent-fixt
 if os.environ.get('LF_AGENT_CHILD') != 'yes':
     with open(os.path.join(os.environ['LF_HOME'], 'child-output'), 'w') as output:
         subprocess.run(
-            [os.environ['LF_BIN'], '-b', 'skill', 'child', '-a', 'codex'],
+            [os.environ['LF_BIN'], '-b', 'skill', 'run', 'child', '-a', 'codex'],
             env={**os.environ, 'LF_AGENT_CHILD': 'yes'},
             stdout=output, stderr=subprocess.STDOUT, check=True, timeout=30,
         )
@@ -192,6 +192,7 @@ for line in sys.stdin:
     support::seed_store(home.path());
 
     for (path, content) in [
+        (".lf/config.yaml", "chrome: true\n"),
         (".lf/skills/first.md", "---\nagent: codex\n---\nFirst step."),
         (
             ".lf/skills/second.md",
@@ -230,11 +231,10 @@ for line in sys.stdin:
         vec![
             "-b",
             "--yolo",
-            "--chrome",
-            "on",
-            "--task",
+            "--work",
             "INF-123",
             "skill",
+            "run",
             "first",
             "-a",
             "claude:sonnet",
@@ -242,11 +242,9 @@ for line in sys.stdin:
         vec![
             "-b",
             "--yolo",
-            "--chrome",
-            "on",
             "-a",
             "claude:sonnet",
-            "--task",
+            "--work",
             "INF-123",
             "graph",
             "pursue",
@@ -321,11 +319,15 @@ for line in sys.stdin:
     }
     unbound.stage_all();
     unbound.commit("Define default agent fixtures");
-    for owner in ["skill", "graph"] {
-        let output = command(unbound.path(), home.path(), &["-b", owner, "default-proof"])
-            .env("LF_AGENT_CHILD", "yes")
-            .output()
-            .unwrap();
+    for owner in ["skill", "flow"] {
+        let output = command(
+            unbound.path(),
+            home.path(),
+            &["-b", owner, "run", "default-proof"],
+        )
+        .env("LF_AGENT_CHILD", "yes")
+        .output()
+        .unwrap();
         assert!(
             output.status.success(),
             "{}",
@@ -407,6 +409,17 @@ fn exported_commands(repo: &Path, graph: &str) -> Vec<Vec<String>> {
             let (_, command) = line.split_once(". Run `")?;
             Some(shlex::split(command.strip_suffix("`.").unwrap()).unwrap())
         })
+        .collect()
+}
+
+fn recipe_args<'a>(argv: &'a [String], flags: &[&'a str]) -> Vec<&'a str> {
+    // __step owns the capture. The inner command owns invocation overrides.
+    let end = argv.iter().position(|arg| arg == "--").unwrap() + 1;
+    argv[1..end]
+        .iter()
+        .map(String::as_str)
+        .chain(flags.iter().copied())
+        .chain(argv[end..].iter().map(String::as_str))
         .collect()
 }
 
@@ -536,8 +549,7 @@ graphs:
             success(cmd);
         }
         for argv in commands.iter().take(if all { 5 } else { 1 }) {
-            let mut args = flags.to_vec();
-            args.extend(argv[1..].iter().map(String::as_str));
+            let mut args = recipe_args(argv, flags);
             args.push("Recorded step direction");
             let mut cmd = command(repo.path(), home.path(), &args);
             if let Some(value) = env {
@@ -641,16 +653,16 @@ graphs:
     success(command(
         repo.path(),
         home.path(),
-        &["--wave", "settings", "set", "agent", "claude:edited-wave"],
+        &["--work", "settings", "set", "agent", "claude:edited-wave"],
     ));
     assert_eq!(
-        launch_pair(&["--wave", "settings"], None, false)[0]["settings"]["agent"]["value"],
+        launch_pair(&["--work", "settings"], None, false)[0]["settings"]["agent"]["value"],
         "claude:edited-wave"
     );
     success(command(
         repo.path(),
         home.path(),
-        &["--wave", "settings", "unset", "agent"],
+        &["--work", "settings", "unset", "agent"],
     ));
     success(command(repo.path(), home.path(), &["unset", "agent"]));
     assert_eq!(
@@ -662,18 +674,8 @@ graphs:
         "claude:environment"
     );
     assert_eq!(
-        launch_pair(
-            &[
-                "-a",
-                "claude:cli",
-                "--setting",
-                "chrome=false",
-                "--setting",
-                "context.docs=[]"
-            ],
-            Some("claude:environment"),
-            true
-        )[0]["settings"]["agent"]["value"],
+        launch_pair(&["-a", "claude:cli"], Some("claude:environment"), true)[0]["settings"]
+            ["agent"]["value"],
         "claude:cli"
     );
     write_preferences(home.path(), "").unwrap();
@@ -690,7 +692,7 @@ graphs:
         ],
     ));
     assert_eq!(
-        launch_pair(&["--wave", "settings"], None, false)[0]["settings"]["agent"]["value"],
+        launch_pair(&["--work", "settings"], None, false)[0]["settings"]["agent"]["value"],
         "claude:wave"
     );
     assert_eq!(
@@ -755,9 +757,7 @@ fn choices_and_fallbacks_agree_in_inspection_runtime_and_exported_recipes() {
         let mut args = flags.to_vec();
         args.extend(["-b", "graph", "fallback"]);
         success(prepare(&args));
-        let mut args = flags.to_vec();
-        args.extend(exported[0][1..].iter().map(String::as_str));
-        success(prepare(&args));
+        success(prepare(&recipe_args(&exported[0], flags)));
         let records = settings_records(home.path());
         assert_eq!(records.len() - start, 2);
         for launch in &records[start..] {
@@ -781,19 +781,13 @@ fn choices_and_fallbacks_agree_in_inspection_runtime_and_exported_recipes() {
         "claude:environment",
         "default_agent",
     );
-    check(
-        &["--setting", "default_agent=claude:cli"],
-        Some("default_agent: claude:environment"),
-        "claude:cli",
-        "default_agent",
-    );
     repo.create_file(
         ".lf/config.yaml",
         "agent: claude:repo\ndiff: false\ndiff_files: false\n",
     );
     check(
-        &["--setting", "default_agent=claude:cli"],
-        None,
+        &[],
+        Some("default_agent: claude:environment"),
         "claude:repo",
         "agent",
     );
@@ -951,7 +945,7 @@ with (home / 'session-children.jsonl').open('a') as output:
             "-i",
             "-a",
             "claude:sonnet",
-            "--task",
+            "--work",
             task,
             ":",
             "Run the Task and create another",
@@ -1103,14 +1097,14 @@ fn cli_destinations_save_the_declaration_used_by_preparation_and_unset() {
     assert!(!home.path().join("config.yaml").exists());
     run(&["set", "skills.probe.agent", "codex:project"]);
     run(&[
-        "--wave",
+        "--work",
         "product",
         "set",
         "skills.probe.agent",
         "claude:wave",
     ]);
     run(&[
-        "--wave",
+        "--work",
         "8ae21a68-8940-4553-a3ab-135133925e35",
         "set",
         "--local",
@@ -1120,7 +1114,7 @@ fn cli_destinations_save_the_declaration_used_by_preparation_and_unset() {
     let check = |wave: Option<&str>, expected: &str| {
         let mut args = Vec::new();
         if let Some(wave) = wave {
-            args.extend(["--wave", wave]);
+            args.extend(["--work", wave]);
         }
         args.extend(["config", "show", "--skill", "probe", "--json"]);
         let inspection: serde_json::Value = serde_json::from_slice(&run(&args).stdout).unwrap();
@@ -1138,7 +1132,7 @@ fn cli_destinations_save_the_declaration_used_by_preparation_and_unset() {
         )
         .unwrap();
         assert_eq!(prepared.config.agent.to_string(), expected);
-        assert_eq!(prepared.config.chrome, wave.is_some().then_some(true));
+        assert_eq!(prepared.config.chrome, Some(true));
         assert_eq!(inspection[0]["settings"]["agent"]["value"], expected);
     };
     check(None, "codex:project");
@@ -1152,7 +1146,7 @@ fn cli_destinations_save_the_declaration_used_by_preparation_and_unset() {
     assert!(!rejected.status.success());
     assert!(String::from_utf8_lossy(&rejected.stderr).contains("does not apply"));
     assert!(private.exists());
-    run(&["--wave", "product", "unset", "skills.probe.agent"]);
+    run(&["--work", "product", "unset", "skills.probe.agent"]);
     check(Some("product"), "codex:project");
     run(&["unset", "skills.probe.agent"]);
     check(None, "claude:shared");
@@ -1163,7 +1157,7 @@ fn cli_destinations_save_the_declaration_used_by_preparation_and_unset() {
 }
 
 #[test]
-fn context_namespace_agrees_across_files_flags_and_preparation() {
+fn context_namespace_agrees_across_files_and_preparation() {
     let repo = TestRepo::new();
     let home = tempfile::tempdir().unwrap();
     let _env = support::EnvGuard::with_home(&[], Some(home.path()));
@@ -1181,14 +1175,7 @@ fn context_namespace_agrees_across_files_flags_and_preparation() {
         ".lf/skills/context-proof.md",
         "---\ncontext:\n  docs: [skill.md]\n---\nRead context.\n",
     );
-    for name in [
-        "global.md",
-        "repo.md",
-        "skill.md",
-        "private.md",
-        "skip.md",
-        "cli.md",
-    ] {
+    for name in ["global.md", "repo.md", "skill.md", "private.md", "skip.md"] {
         repo.create_file(name, name);
     }
     let run = |args: &[&str]| {
@@ -1201,10 +1188,9 @@ fn context_namespace_agrees_across_files_flags_and_preparation() {
         result
     };
     run(&["set", "context.docs", "[private.md, skip.md]"]);
-    let show = |prefix: &[&str]| {
-        let mut args = prefix.to_vec();
-        args.extend(["config", "show", "--skill", "context-proof", "--json"]);
-        serde_json::from_slice::<serde_json::Value>(&run(&args).stdout).unwrap()
+    let show = || {
+        let output = run(&["config", "show", "--skill", "context-proof", "--json"]);
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()
     };
     let config = loopflow_execution::config::load_config(Some(repo.path()))
         .unwrap()
@@ -1221,7 +1207,7 @@ fn context_namespace_agrees_across_files_flags_and_preparation() {
     )
     .unwrap();
     assert_eq!(
-        show(&[])[0]["settings"]["context.docs"]["value"],
+        show()[0]["settings"]["context.docs"]["value"],
         serde_json::json!(resolved.config.context.docs)
     );
     let paths: Vec<_> = prepared
@@ -1234,19 +1220,13 @@ fn context_namespace_agrees_across_files_flags_and_preparation() {
         assert!(paths.contains(&name));
     }
     assert!(!paths.contains(&"skip.md"));
-    let flags = show(&["--docs", "cli.md", "--diff", "none"]);
-    assert_eq!(flags[0]["settings"]["context.diff"]["value"], false);
-    assert!(flags[0]["settings"]["context.docs"]["value"]
-        .as_array()
-        .unwrap()
-        .contains(&serde_json::json!("cli.md")));
     run(&["set", "skills.context-proof.context.docs", "[]"]);
     assert_eq!(
-        show(&[])[0]["settings"]["context.docs"]["value"],
+        show()[0]["settings"]["context.docs"]["value"],
         serde_json::json!([])
     );
     run(&["unset", "skills.context-proof.context.docs"]);
-    assert!(show(&[])[0]["settings"]["context.docs"]["value"]
+    assert!(show()[0]["settings"]["context.docs"]["value"]
         .as_array()
         .unwrap()
         .contains(&serde_json::json!("private.md")));
@@ -1492,7 +1472,7 @@ fn automatic_agent_selection_requires_exactly_one_installed_harness() {
         let agent = inspect();
         assert!(agent["value"].is_null(), "{agent}");
         assert!(agent["candidates"].as_array().unwrap().is_empty());
-        let output = run(&["-b", "skill", "selection-proof"]);
+        let output = run(&["-b", "skill", "run", "selection-proof"]);
         assert!(!output.status.success());
         let error = String::from_utf8_lossy(&output.stderr);
         assert!(error.contains("No agent selected"), "{error}");

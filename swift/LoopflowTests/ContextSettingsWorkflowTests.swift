@@ -55,7 +55,7 @@ struct ContextSettingsWorkflowTests {
 
         func launchHasDiff(in checkout: URL) async throws -> Bool {
             if fm.fileExists(atPath: record.path) { try fm.removeItem(at: record) }
-            _ = try await lf.run(["-b", "skill", "probe", "-a", "pi"], cwd: checkout)
+            _ = try await lf.run(["-b", "skill", "run", "probe", "-a", "pi"], cwd: checkout)
             let captured = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: record)) as? [String: Any])
             let prompt = try #require(captured["input"] as? String)
             #expect(prompt.contains("Changed documentation."))
@@ -259,7 +259,8 @@ struct ContextSettingsWorkflowTests {
         try Data("context: [README.md] # include\nrepo: {tracker: git}\n".utf8)
             .write(to: repo.appending(path: ".lf/config.yaml"))
         let lf = try BuiltLf(home: home, cwd: repo)
-        _ = try await lf.run(["desktop", "portfolio", "--json"])
+        _ = try await lf.run(["init", "-b", "main"], executable: "/usr/bin/git")
+        _ = try await lf.run(["portfolio", "add", repo.path, "--json"])
         let server = LocalServerFixture(lf)
         let model = ScopedSettingsModel(location: server.location())
         let notices = NoticeCenter()
@@ -277,7 +278,7 @@ struct ContextSettingsWorkflowTests {
             let saved = await model.apply(.set(value), to: address, notices: notices, manager: nil)
             try #require(saved, "\(model.errors.values.first?.message ?? "Save failed")")
         }
-        func cliValue(_ key: String, _ arguments: [String] = []) async throws -> JSONValue {
+        func cliValue(_ key: String, _ arguments: [String] = ["--local"]) async throws -> JSONValue {
             let output = try await lf.run(["config", "get", key, "--json"] + arguments)
             return try JSONDecoder().decode(ConfigurationFileValue.self, from: Data(output.utf8)).value
         }
@@ -336,7 +337,7 @@ struct ContextSettingsWorkflowTests {
             }
             #expect(try await cliValue("default_agent", ["--shared"]) == .null)
 
-            let selected = try await scope(["--wave", waveID])
+            let selected = try await scope(["--work", waveID])
             #expect(selected.settings["agent"]?.value == .string("codex"))
             #expect(!selected.files.contains { $0.owner == .sharedWave })
         } catch {

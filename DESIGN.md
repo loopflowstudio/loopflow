@@ -14,6 +14,7 @@ A terminal with a memory. The terminal pane is the product; everything around it
 - **One idea per surface.** Words carry status first, color second; delete redundant labels.
 - **Fast is part of the look.** Under 100 ms to respond; nothing animates that did not change.
 - **Every state offers its next step.** ("Connect Linear", not "Linear unavailable".)
+- **Agents work for the person, not the other way around.** Orient status, filters, and notifications primarily around Run state (`Waiting`, `Working`, `Stopped`, `Idle`) and attended/open state — not a Task Session's terminal program status, and not language that makes the person feel on call for agents.
 
 ## Typography & Shape
 

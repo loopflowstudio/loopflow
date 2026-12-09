@@ -76,7 +76,7 @@ enum SettingsMatch: Identifiable {
         case .chatFindCorner: [title, id, "Chat transcript search corner"]
         case .chatLiveTail: [title, id, "Chat running terminal output"]
         case .contentSize, .codeSize: [title, id, "Typography font size"]
-        case .notifications: [title, id, "Needs me macOS alerts checkpoints"]
+        case .notifications: [title, id, "Waiting macOS alerts checkpoints"]
         case .shortcut(let shortcut):
             [title, id, shortcut.table.rawValue, "Keyboard shortcut"]
         case .appearanceMode: [title, "System Light Dark"]

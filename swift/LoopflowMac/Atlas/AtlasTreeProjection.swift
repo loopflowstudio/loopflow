@@ -45,7 +45,6 @@ struct AtlasSidebarFilter: Codable, Equatable, Sendable {
     }
 
     var run = Run.any
-    var needsMe = false
     var machine: String?
 }
 
@@ -318,13 +317,21 @@ struct AtlasTreeProjection: Sendable {
             let machineMatches = filter.machine == nil || !reports.isEmpty
                 || work.owner?.machineId.map(machinesMatch) == true
             let runMachines = Set(runReports.map(\.machine))
-            let matchingSignals = filter.run == .any ? signals : signals.filter { runMachines.contains($0.machine) }
+            let matchingSignals = (filter.run == .any || filter.run == .waiting)
+                ? signals
+                : signals.filter { runMachines.contains($0.machine) }
             let matches: Bool
-            if filter.run == .done {
-                matches = machineMatches && work.ended != nil && !filter.needsMe
-            } else {
-                let inScope = filter.needsMe ? !matchingSignals.isEmpty : open.contains(id)
-                matches = machineMatches && work.ended == nil && inScope && (filter.run == .any || !runReports.isEmpty)
+            switch filter.run {
+            case .done:
+                matches = machineMatches && work.ended != nil
+            case .waiting:
+                matches = machineMatches && work.ended == nil && (!signals.isEmpty || !runReports.isEmpty)
+            case .running, .stopped:
+                matches = machineMatches && work.ended == nil && !runReports.isEmpty
+            case .any:
+                matches = machineMatches && work.ended == nil && open.contains(id)
+            case .idle:
+                matches = machineMatches && work.ended == nil && open.contains(id) && !runReports.isEmpty
             }
             let direct = SidebarBranch(
                 attention: matches ? matchingSignals.max { $0.value.rank < $1.value.rank } : nil,

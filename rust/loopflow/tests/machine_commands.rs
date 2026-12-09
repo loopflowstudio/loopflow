@@ -11093,7 +11093,7 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
         .map(|week| week["total"]["input_tokens"].as_i64().unwrap())
         .sum();
     assert_eq!(weekly_input, 42);
-    let usage = || fixture.json(&["usage", "--session", id, "--json"]);
+    let usage = || fixture.json(&["usage", id, "--json"]);
     let before = usage();
     assert_eq!(before["origin_machine_id"], origin.as_str());
     assert!(before["collected_at"].is_number());

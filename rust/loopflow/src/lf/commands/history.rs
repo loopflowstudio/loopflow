@@ -7,12 +7,15 @@ use loopflow_execution::store::{open_store, storage_config_from_env};
 /// `session.usage`: provider-authored usage from recorded Session inputs.
 #[derive(Debug, clap::Args)]
 pub struct UsageArgs {
-    /// A Session ID or Work; defaults to the current scope
-    #[arg(value_name = "TARGET", conflicts_with_all = ["session", "work", "project", "parent", "binds"])]
+    /// A Session ID, provider conversation ID, or Work; defaults to the current scope
+    #[arg(value_name = "TARGET", conflicts_with_all = ["project", "parent", "binds"])]
     pub target: Option<String>,
-    /// All recorded turn usage for one local or copied Session, with its origin
-    #[arg(long, conflicts_with_all = ["days","weekly","binds","parent","work","project","context"])]
+    /// The Session `TARGET` named, filled in when the command is parsed
+    #[arg(skip)]
     pub session: Option<String>,
+    /// The Work `TARGET` or a global scope flag named, filled in when the command is parsed
+    #[arg(skip)]
+    pub work: Option<String>,
     /// Observation window, in days (zero means all time)
     #[arg(long, default_value_t = 30)]
     pub days: u32,
@@ -20,14 +23,11 @@ pub struct UsageArgs {
     #[arg(long, conflicts_with_all = ["days", "parent"])]
     pub weekly: bool,
     /// Compare Task and Wave usage under prospective and post-hoc bind attribution
-    #[arg(long, conflicts_with_all = ["days", "parent", "weekly", "context", "work", "project"])]
+    #[arg(long, conflicts_with_all = ["days", "parent", "weekly", "context", "project"])]
     pub binds: bool,
     /// Inputs issued by this Session or retained capture
-    #[arg(long, conflicts_with_all = ["work", "project"])]
+    #[arg(long, conflicts_with = "project")]
     pub parent: Option<String>,
-    /// Include this Work and its descendants
-    #[arg(long, aliases = ["wave", "task"], conflicts_with = "project")]
-    pub work: Option<String>,
     #[arg(long, hide = true)]
     pub project: Option<String>,
     /// Break each step's submitted input down by source, flagged against budgets

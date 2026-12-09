@@ -5,6 +5,20 @@ use rusqlite::{params, Connection, OptionalExtension};
 use super::SqliteStore;
 use crate::StoreResult;
 
+pub(super) fn work_watched_sql(work: &str) -> String {
+    format!("EXISTS(SELECT 1 FROM work_local l WHERE l.work_id={work} AND l.open_at IS NOT NULL)")
+}
+
+/// Work may start or wake its Task conversation on its own only while watched
+/// on this Machine and not on auto. Explicit Session messages need no watch.
+pub(super) fn work_attended_sql(work: &str) -> String {
+    format!(
+        "({watched} AND NOT EXISTS(
+            SELECT 1 FROM task_auto auto_mark WHERE auto_mark.task_id={work} AND auto_mark.state='on'))",
+        watched = work_watched_sql(work),
+    )
+}
+
 impl SqliteStore {
     pub fn set_work_open(&self, work: &WorkId, open: bool) -> StoreResult<Option<i64>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");

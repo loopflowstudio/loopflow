@@ -233,6 +233,7 @@ fn summary_fixture() -> crate::session::SessionSummary {
         held: false,
         task_terminal: false,
         task_checked_out_here: false,
+        attended_task_conversation: false,
         launching: false,
         captured: Some(1),
         id: "metadata".into(),
@@ -306,6 +307,7 @@ fn a_task_conversation_says_how_it_ended_and_what_happens_next() {
     let mut summary = summary_fixture();
     summary.primary_scope = Some("task".into());
     summary.task_checked_out_here = true;
+    summary.attended_task_conversation = true;
     summary.agent_process_evidence = crate::store::ProcessIdentityEvidence::Dead;
     summary.agent_end = died(1_000);
 
@@ -398,6 +400,11 @@ fn a_task_conversation_says_how_it_ended_and_what_happens_next() {
         (WaitingForYou, Some("its Task is not checked out here"))
     );
     summary.task_checked_out_here = true;
+    summary.attended_task_conversation = false;
+    let local = outlook(&summary).unwrap();
+    assert_eq!((local.kind, local.reason), (WaitingForYou, None));
+    assert_eq!(local.command.as_deref(), Some("lf resume --work INF-123"));
+    summary.attended_task_conversation = true;
 
     summary.starts_since_turn = loopflow_storage::sqlite::session_recovery::CONVERSATION_STARTS;
     let row = surfaced(&summary);
@@ -505,6 +512,7 @@ fn a_task_conversation_says_how_it_ended_and_what_happens_next() {
     summary.start_failure = None;
 
     summary.primary_scope = None;
+    summary.attended_task_conversation = false;
     summary.agent_process_evidence = crate::store::ProcessIdentityEvidence::Dead;
     summary.agent_end = Some(crate::session::AgentEnd {
         at: 4_000,
@@ -589,6 +597,8 @@ fn the_pass_starts_what_the_outlook_says_the_server_starts() {
         "INSERT OR REPLACE INTO task_primary_sessions(task_id,session_id) VALUES(?1,?2)",
         params![task.as_str(), session.as_str()],
     );
+    let work = loopflow_model::id::WorkId::parse(task.as_str()).unwrap();
+    store.set_work_open(&work, true).unwrap();
     // What the Session's outlook says, and whether the pass lists it.
     let read = || {
         let summary = super::session_projection::session_summary(&store, session.as_str(), NOW)
@@ -627,6 +637,18 @@ fn the_pass_starts_what_the_outlook_says_the_server_starts() {
     );
     crate::store::ownership::claim_task(&store, &task).unwrap();
     assert_eq!(read(), (Some((ComingBack, true)), true), "killed");
+    store.set_work_open(&work, false).unwrap();
+    assert_eq!(read(), (Some((WaitingForYou, false)), false), "unwatched");
+    store.set_work_open(&work, true).unwrap();
+    execute(
+        "INSERT INTO task_auto(task_id,state,set_at,set_by) VALUES(?1,'on',?2,'{\"kind\":\"person\"}')",
+        params![task.as_str(), NOW],
+    );
+    assert_eq!(read(), (Some((WaitingForYou, false)), false), "on auto");
+    execute(
+        "DELETE FROM task_auto WHERE task_id=?1",
+        params![task.as_str()],
+    );
     set(&format!("starts_since_turn=2,last_started_at={NOW}"));
     assert_eq!(
         read(),

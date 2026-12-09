@@ -40,18 +40,26 @@ on to the parent's next PR when the stacked one closes unmerged; `lf sync main`
 detaches it back onto the default branch.
 
 `lf run`, `lf work auto on`, and `lf ws place --work <ID>`
-prepare the Task's primary conversation without starting it: it opens when you
-open it (`--open`, `lf resume`, or selecting the Task in Desktop). An in-place
-`lf -i run` uses your current terminal instead. Pass `--open` to attach
-when launch returns: a direct CLI call attaches in the current terminal, while
-an agent tool call opens a sibling tab ([Workspaces](workspaces.md#choose-where-it-appears)).
-If opening fails, the Run keeps running: fix the host issue and run
-`lf open --work LOO-12`.
+prepare the Task's primary conversation without starting a provider process.
+Selecting a Task whose conversation has never started or is dormant shows its
+brief, PR, Run status, and any saved transcript in **Chat** without starting a
+provider. From Chat, send a message or switch to **TUI** to start the
+conversation. To attach from the CLI, use `lf resume`,
+`lf session attach`, or `lf open`. An in-place `lf -i run` uses your current
+terminal instead. Pass `--open` to attach when launch returns. A direct CLI call
+attaches in the current terminal, while an agent tool call opens a sibling tab
+([Workspaces](workspaces.md#choose-where-it-appears)). If opening fails, the Run
+keeps running: fix the host issue and run `lf open --work LOO-12`.
 
-A Task conversation you have opened stays alive while the Run executes and comes back automatically
-after a kill, crash, or reboot ([Sessions](sessions.md#auto-recovery-after-a-kill-crash-or-reboot)).
-If you quit the conversation while work runs, the next checkpoint reopens it
-in a held terminal when the Task is unpaused. Attach with `lf session attach --work LOO-12`.
+When you watch a manual Task with `lf work open`, its conversation comes back
+automatically after a kill, crash, or reboot
+([Sessions](sessions.md#auto-recovery-after-a-kill-crash-or-reboot)).
+If you quit it during a Run, the next checkpoint reopens it in a held terminal
+when the Task is unpaused. On unwatched or `auto` Tasks, checkpoints never
+start or wake their own conversation. Closing a Task (`lf work close LOO-12`) or
+turning on `auto` (`lf work auto on LOO-12`) shuts down an idle, unviewed Task
+conversation cleanly once its turn settles. Attach anytime with
+`lf session attach --work LOO-12`.
 
 To investigate a failure, run `lf incident` inside any Task Workspace (even
 after the Task is done) to run an independent investigation with that Task's
@@ -84,19 +92,36 @@ $ lf steer LOO-12 "keep the retry budget at 3"
 Saved 0199a2f4 · the code Flow's next step reads it when it starts · Task conversation "LOO-12 retry budget" will read it after a tool call or on its next turn
 ```
 
-If the Run has stopped or reached a checkpoint, `lf run` (or `lf run answer`
-for a parked checkpoint) starts the next worker. When the Task has a prepared
-conversation, the steer also opens it.
+If the Run has stopped or has not started yet, `lf run` (or `lf run answer` for
+a parked checkpoint) starts the next worker. Whether `lf steer LOO-12` also
+starts a stopped Task conversation depends on whether you are watching the Task
+manually:
 
-```console
-$ lf steer LOO-12 "keep the retry budget at 3"
-Saved 0199a2f6 · the code Flow's next step reads it when LOO-12 runs · Task conversation "LOO-12 retry budget" is set to reopen
-```
+- **Unwatched Task** (such as a child under a watched parent, or a Task never
+  opened with `lf work open`) or **`auto` on:** the steer saves on the Task for
+  the next Run step without booting a conversation.
+
+  ```console
+  $ lf steer LOO-14 "keep the retry budget at 3"
+  Saved 0199a2f6 · the code Flow's next step reads it when LOO-14 runs · Task conversation "LOO-14 retry budget" will read it the next time it runs
+  ```
+
+- **Watched manual Task** (`lf work open LOO-12`, `auto` off) with no live Run:
+  the steer also reopens its primary conversation.
+
+  ```console
+  $ lf steer LOO-12 "keep the retry budget at 3"
+  Saved 0199a2f7 · the code Flow's next step reads it when LOO-12 runs · Task conversation "LOO-12 retry budget" is set to reopen
+  ```
+
+To wake or start a specific conversation directly on any Task—including an
+unwatched child or an `auto` Task—address its Session ID (`lf steer <session> "…"`)
+or send a message from Desktop **Chat**.
 
 A steer reaches every Session working on the Task before its next Flow step,
-after a tool call or on its next turn. An idle Task conversation wakes for it.
-While a Run is live, a conversation nobody has opened yet stays closed and
-reads the steer at its first open.
+after a tool call or on its next turn. Only a watched manual Task's idle
+conversation wakes for `lf steer <task>`. While a Run is live, a Task steer
+doesn't start a stopped conversation.
 Comments from teammates in Linear or Asana
 arrive the same way. When the Task runs on another Machine, the steer goes to
 that Machine ([Steer and read a Task another Machine runs](dev/machines.md#steer-and-read-a-task-another-machine-runs)).
@@ -166,7 +191,7 @@ lf work show LOO-12                            # saved brief and live execution 
 lf machine state --json                        # live, cached, or unreachable execution state across registered Machines
 lf work spend LOO-12                           # rollup tokens and cost across LOO-12 and its descendants
 lf work open LOO-12                            # watch LOO-12 on its Machine (routes checkpoints to you; --json returns WorkExecution)
-lf work close LOO-12                           # stop watching LOO-12 on its Machine (routes checkpoints to a watched parent Session)
+lf work close LOO-12                           # stop watching LOO-12 (routes checkpoints to a watched parent; shuts down idle unviewed conversation)
 lf work changes LOO-12                         # diff summary so far
 lf work wait LOO-13                            # block until done or abandoned
 ```
@@ -312,14 +337,16 @@ work, a stack says which branch it starts from, and neither sets the other: add
 
 LOO-12's conversation conducts its children. A child with `watching: false`
 routes its checkpoints to the nearest watched ancestor with an unfinished
-primary Session on the same Machine. That Session receives a one-time notice
-steer. Running `lf work open LOO-15` redirects any waiting checkpoint to you
-immediately.
+primary Session on the same Machine. That parent Session receives a one-time
+notice steer, and the child's own conversation is never started or woken for
+checkpoints, Run failures, or completions. Running `lf work open LOO-15`
+redirects any waiting checkpoint to you immediately.
 A late reply from the parent Session receives `conflict`. The parent is also
 told, and woken if idle, when a child's run fails or stops, a child's PR merges,
 or a child is completed or abandoned. Steps
 passing inside a child's run tell it nothing. A steer goes only to the Task it
-names: `lf steer LOO-14 "…"` reaches LOO-14's agents, not LOO-12's conversation.
+names: `lf steer LOO-14 "…"` queues for LOO-14's running or next Run step
+without starting LOO-14's conversation or waking LOO-12's.
 
 ```text
 loopflow: LOO-15 "Log each retry", which this conversation conducts, stopped

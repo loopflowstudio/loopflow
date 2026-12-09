@@ -2229,6 +2229,12 @@ fn install_review_primary(home: &Path, checkout: &Path, task: &support::Register
         .unwrap();
     store.choose_task_primary(&task.task.id, &session).unwrap();
     store
+        .set_work_open(
+            &loopflow_model::id::WorkId::parse(task.task.id.as_str()).unwrap(),
+            true,
+        )
+        .unwrap();
+    store
         .conn
         .lock()
         .unwrap()

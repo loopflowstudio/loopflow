@@ -97,8 +97,8 @@ struct WorkDestinationTests {
         #expect(model.navigation.content == .terminals)
     }
 
-    @Test("Sidebar opening prepares the Task's conversation, taking over one a native client holds", arguments: [false, true])
-    func sidebarOpeningPreparesTheConversation(occupied: Bool) async throws {
+    @Test("An explicit conversation opening prepares the Task's viewer", arguments: [false, true])
+    func explicitOpeningPreparesTheConversation(occupied: Bool) async throws {
         let data = try workingFixture()
         let snapshot = try JSONDecoder().decode(RoadmapSnapshot.self, from: Data(data.utf8))
         let task = try #require(snapshot.tasks.items.first)
@@ -120,8 +120,8 @@ struct WorkDestinationTests {
         #expect(item.record.action?.label == (occupied ? "Take over" : "Open here"))
     }
 
-    @Test("Close and eviction discard a late sidebar preparation", arguments: [false, true])
-    func lateSidebarRevealIsDiscarded(evicted: Bool) async throws {
+    @Test("Close and eviction discard a late explicit attachment", arguments: [false, true])
+    func lateExplicitOpeningIsDiscarded(evicted: Bool) async throws {
         let data = try workingFixture()
         let snapshot = try JSONDecoder().decode(RoadmapSnapshot.self, from: Data(data.utf8))
         let task = try #require(snapshot.tasks.items.first)
@@ -485,7 +485,7 @@ struct WorkDestinationTests {
         let planning = try fixture()
         let snapshot = try JSONDecoder().decode(RoadmapSnapshot.self, from: Data(planning.utf8))
         let task = try #require(snapshot.tasks.items.first { $0.isCompleted && $0.runtime?.workId != nil })
-        #expect(!task.opensConversationAutomatically && !task.awaitsStart)
+        #expect(!task.lifecycle.isWorking && !task.awaitsStart)
         let location = WorkspaceIdentity(machineId: "machine-local", worktree: "/src/task")
         let record = try tileRecord(task, at: location)
         let encoded = String(decoding: try JSONEncoder().encode(record), as: UTF8.self)
@@ -623,8 +623,7 @@ struct WorkDestinationTests {
         let encoded = String(decoding: try JSONEncoder().encode(record), as: UTF8.self)
         let prepares = DestinationReadCounter()
         let query = RegistryQuery { args, _ in
-            // The load also prepares the repository primary and other working
-            // Tasks; only this Task's preparations count.
+            // Count only this Task's explicit preparations.
             if args.contains("resume"), args.contains("--work") {
                 if args.contains(task.runtime?.workId ?? task.id) { _ = await prepares.next() }
                 return encoded
@@ -746,7 +745,7 @@ struct WorkDestinationTests {
     @Test("A failed automatic opening shows its failure")
     func failedAutomaticStartKeepsItsReason() async throws {
         let snapshot = try JSONDecoder().decode(RoadmapSnapshot.self, from: Data(try workingFixture().utf8))
-        let task = try #require(snapshot.tasks.items.first { $0.opensConversationAutomatically })
+        let task = try #require(snapshot.tasks.items.first { $0.lifecycle.isWorking })
         let query = RegistryQuery { _, _ in
             throw RegistryQueryError("Claude account unavailable")
         }

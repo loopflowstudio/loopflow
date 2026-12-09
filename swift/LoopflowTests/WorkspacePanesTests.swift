@@ -359,7 +359,7 @@ struct WorkspacePanesTests {
     @Test("A finished Task nobody owns shows its conversation in visible panes once presented")
     func finishedUnownedTaskRevealsIntoPanes() throws {
         let (view, registry, workspace, task, query) = try finishedTaskSurface(owned: false)
-        #expect(task.isCompleted && task.runtime?.owner == nil && !task.opensConversationAutomatically)
+        #expect(task.isCompleted && task.runtime?.owner == nil && !task.lifecycle.isWorking)
         #expect(throws: (any Error).self) { try view.inspect().find(WorkspacePanesView.self) }
         let history = try session("history")
         registry.sessionStore(repository: "repo", repoPath: task.task.repo, query: query).reconcile([history])

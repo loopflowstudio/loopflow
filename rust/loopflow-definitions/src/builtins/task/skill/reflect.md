@@ -2,9 +2,12 @@
 requires: a Task with human feedback or completed Run attempts
 produces: default/template updates, executable checks, or minimal skill/guide edits, or nothing
 ---
-Turn what this Task taught — human corrections and concrete harness or environment friction — into durable improvements so nobody hits the same issue twice.
+Turn what this Task taught into durable improvements so nobody hits the same issue twice.
 
-**Read primary signals, not agent commentary.** Look at what people said (conversations, PR review comments, direction sent while steps ran) and at concrete friction the Run hit (failed or retried steps, broken fixtures or setup, missing files, silent tool failures, or misleading instructions that stalled a step). Ignore generic agent prose or speculation.
+**Read primary signals, not agent commentary.** Two sources matter:
+
+- **Human feedback:** conversations, PR review comments, and direction sent while steps ran.
+- **Avoidable agent work and friction:** detours, rediscovery, workarounds, failed or retried steps, broken fixtures or setup, silent tool failures, or anything the agent had to piece together that better process, tools, defaults, or docs would have made clear. Ignore generic agent prose or speculation.
 
 ```bash
 lf work show <ID> --json            # brief and comments
@@ -30,4 +33,4 @@ gh pr view --comments
 
 **Remove as much as you add.** Before adding prose, delete what it replaces, what is now enforced by code/tests, and what agents already infer from neighboring code. Instructions that only grow stop working.
 
-With no recurring lesson from people or run friction, change nothing and say so in one line. Otherwise list each edit with the words or failure that prompted it.
+With no recurring lesson from human feedback or avoidable agent work, change nothing and say so in one line. Otherwise list each edit with the feedback or friction that prompted it.

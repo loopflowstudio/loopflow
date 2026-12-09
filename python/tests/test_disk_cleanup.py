@@ -421,16 +421,18 @@ def test_build_discovery_limit_reports_incomplete_and_retains_uninspected_output
 
 
 @pytest.mark.parametrize(
-    "free_gib,minutes,removed", [(80, 90, False), (50, 90, True), (10, 30, True), (10, 5, False)]
+    "free_gib,minutes,removed,exit_code",
+    [(80, 90, False, 0), (50, 90, True, 0), (10, 30, True, 0), (10, 5, False, 1)],
 )
 def test_pressure_changes_retention_without_removing_recent_output(
-    cleaner, monkeypatch, free_gib: int, minutes: int, removed: bool
+    cleaner, monkeypatch, free_gib: int, minutes: int, removed: bool, exit_code: int
 ) -> None:
     repo = _build_fixture(cleaner, minutes)
     monkeypatch.setattr(
         cleanup.shutil, "disk_usage", lambda _: SimpleNamespace(free=free_gib * 1024**3)
     )
-    assert cleaner.run() == 0
+    # Below the target with nothing removable is a failure, not a quiet success.
+    assert cleaner.run() == exit_code
     assert (repo / "target").exists() != removed
     assert (repo / ".gitignore").exists()
 
@@ -612,6 +614,7 @@ def schedule(cleaner, monkeypatch):
     for name in (
         "disk-cleanup.sh",
         "disk_cleanup.py",
+        "cargo_sweep.py",
         "cleanup_evidence.py",
         "resource_envelope.py",
         "performance-budgets.json",
@@ -1555,3 +1558,147 @@ def test_reserved_docker_storage_is_not_pruned(cleaner, monkeypatch):
     monkeypatch.setattr(cleaner, "_command", command)
     cleaner._prune_docker()
     assert cleaner.maintenance[0]["reason"] == "explicit reservation"
+
+
+@pytest.mark.skipif(shutil.which("cargo") is None, reason="needs cargo")
+def test_busy_target_loses_superseded_generations_and_dry_run_only_reports_them(cleaner) -> None:
+    from test_cargo_sweep import Project
+
+    repo = cleaner.src / "kata"
+    repo.mkdir(parents=True)
+    _git(repo, "init", "-q")
+    (repo / ".gitignore").write_text("target/\n")
+    project = Project(repo)
+    project.build()
+    project.version("0.1.1")
+    project.build()
+    old = [project.generations(name)[0] for name in ("app", "dep")]
+    old = [
+        min(project.generations(n), key=lambda p: (p / "invoked.timestamp").stat().st_mtime)
+        for n in ("app", "dep")
+    ]
+    for path in old:
+        project.age(path)
+
+    cleaner.dry_run = True
+    assert cleaner.run() == 0
+    assert all(path.exists() for path in old)
+    sweeps = [e for e in cleaner.entries if e["category"] == "cargo-superseded"]
+    assert [(e["status"], e["bytes"] > 0) for e in sweeps] == [("eligible", True)]
+    assert cleaner.removed_bytes == 0
+
+    cleaner.entries.clear()
+    cleaner.dry_run = False
+    assert cleaner.run() == 0
+    assert all(not path.exists() for path in old)
+    assert (repo / "target/debug/app").is_file()
+    assert [e["status"] for e in cleaner.entries if e["category"] == "cargo-superseded"] == [
+        "removed"
+    ]
+    assert cleaner.removed_bytes > 0
+    assert "Compiling" not in project.build()
+
+
+def test_sweep_never_touches_a_target_that_is_not_ignored(cleaner) -> None:
+    repo = _build_fixture(cleaner, 5)
+    (repo / ".gitignore").write_text("")
+    (cleaner.home / "marker").write_text("")
+    swept = []
+    cleaner._sweep(
+        cleanup.Candidate(repo / "target", "build", repo), "written in the last 120 minutes"
+    )
+    assert not [e for e in cleaner.entries if e["category"] == "cargo-superseded"] and not swept
+
+
+def test_dry_run_prints_why_each_candidate_stays(cleaner, capsys) -> None:
+    recent = _build_fixture(cleaner, 5)
+    idle = cleaner.src / "idle"
+    idle.mkdir()
+    _git(idle, "init", "-q")
+    (idle / ".gitignore").write_text("target/\n")
+    _write(idle / "target/debug/output", 5)
+    _age_tree(idle / "target", 5)
+    cleaner.dry_run = True
+    assert cleaner.run() == 0
+    output = capsys.readouterr().out
+    assert f"retained {recent / 'target'} (written in the last" in output
+    assert "would remove" in output and str(idle / "target") in output
+    assert "eligible" not in output
+    assert (idle / "target").exists()
+
+
+def test_dry_run_agrees_with_a_real_run_about_held_output(cleaner, monkeypatch) -> None:
+    repo = _build_fixture(cleaner, 600)
+    held = repo / "target/debug/output"
+    # A builder in the checkout retains output; the dry run must say so too.
+    monkeypatch.setattr(cleaner, "_activity", lambda: _activity((), (repo,)))
+    cleaner.dry_run = True
+    cleaner.run()
+    assert not [e for e in cleaner.entries if e["status"] == "eligible"]
+    assert held.exists()
+
+
+def test_free_space_shortfall_with_nothing_removed_fails_but_docker_off_does_not(
+    cleaner, monkeypatch
+) -> None:
+    monkeypatch.setattr(cleanup.shutil, "disk_usage", lambda _: SimpleNamespace(free=1 * 1024**3))
+    (cleaner.home / ".local/bin/docker").write_text(
+        "#!/bin/sh\necho 'failed to connect to the docker API at unix:///x' >&2; exit 1\n"
+    )
+    (cleaner.home / ".local/bin/docker").chmod(0o755)
+    assert cleaner.run() == 1
+    assert any("nothing was removed" in failure for failure in cleaner.failures)
+    assert not any("ocker" in failure for failure in cleaner.failures)
+    # A dry run never reports a shortfall it was not allowed to fix.
+    cleaner.failures.clear()
+    cleaner.dry_run = True
+    assert cleaner.run() == 0
+
+
+def test_lf_placed_workspace_is_in_the_cleaners_inventory(tmp_path: Path, monkeypatch) -> None:
+    # lf's placement root and the cleaner's scan root are separate facts; this
+    # pins them together by placing a real Workspace and looking for it.
+    lf = Path(os.environ.get("LOOPFLOW_TEST_LF", "target/debug/lf")).resolve()
+    if not lf.is_file():
+        pytest.skip("needs a built lf: set LOOPFLOW_TEST_LF")
+    home = tmp_path / "home"
+    repo = tmp_path / "elsewhere/repo"
+    for path in (home, repo):
+        path.mkdir(parents=True)
+    _git(repo, "init", "-q", "-b", "main")
+    _git(
+        repo,
+        "-c",
+        "user.email=a@b",
+        "-c",
+        "user.name=n",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "i",
+    )
+    env = {
+        **{k: v for k, v in os.environ.items() if not k.startswith("LF_")},
+        "HOME": str(home),
+        "LF_HOME": str(home / ".lf"),
+    }
+    placed = subprocess.run(
+        [lf, "ws", "place", "probe", "--json"],
+        cwd=repo,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+        stdin=subprocess.DEVNULL,
+    )
+    workspace = Path(json.loads(placed.stdout)["path"]).resolve()
+    (workspace / ".gitignore").write_text("target/\n")
+    _write(workspace / "target/debug/output", 5)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("LOOPFLOW_SRC", str(tmp_path / "empty"))
+    monkeypatch.setattr(cleanup, "_temporary_roots", lambda: {tmp_path / "temp"})
+    # Only the scan root can lead here: the repository is outside LOOPFLOW_SRC.
+    candidates = cleanup.Cleaner(True, 600)._builds()
+    assert workspace / "target" in {candidate.path for candidate in candidates}

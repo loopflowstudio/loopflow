@@ -155,13 +155,16 @@ struct AtlasNoticeRow: View {
 
     var body: some View {
         HStack(spacing: Spacing.md) {
-            if warning { Rectangle().fill(palette.warning).frame(width: Mark.spine) }
             Text(sentence)
             Spacer(minLength: Spacing.sm)
             Text(evidence).foregroundStyle(palette.textSecondary)
         }
         .font(Typography.meta)
         .padding(.vertical, Spacing.xs)
+        .padding(.leading, warning ? Spacing.md : 0)
+        .overlay(alignment: .leading) {
+            if warning { Rectangle().fill(palette.warning).frame(width: Mark.spine) }
+        }
     }
 }
 

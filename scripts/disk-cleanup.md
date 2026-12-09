@@ -7,9 +7,10 @@ scripts/disk-cleanup.sh             # run the enabled cleaner now
 scripts/disk-cleanup.sh uninstall   # disable cleanup and remove this schedule
 ```
 
-A dry run logs decisions such as
-`kept /Users/dev/.lf/workspaces/loopflow-306e2db2/.ready/target (dry run)`
-and writes the same JSON receipt as a scheduled run.
+A dry run takes every decision a real run takes, short of acting, and logs the
+real reason for each: `retained <path> (written in the last 120 minutes)`,
+`would remove <bytes> bytes <path>`, `would remove … stopping pid <n>`. It
+writes the same JSON receipt as a scheduled run.
 
 This repository utility is not shipped in Python wheels, source distributions or
 DMGs, and product installation never enables it. `install` copies this same runner
@@ -34,6 +35,24 @@ Discovery skips generated contents, ignored data trees, symlinks, `.git` and
 reports incomplete coverage at two minutes or 100,000 entries. Global Xcode
 Build/Index and shared generated caches are included. SourcePackages and
 embedded Git checkouts survive. Cargo profiles can be reclaimed separately.
+
+A Rust `target` that is still in use (written recently, held open, or beside a
+builder) keeps its current generations but loses what Cargo has superseded. A
+profile's `deps/` and `incremental/` hold one copy per hash, and Cargo never
+collects the old ones. The cleaner reads `.fingerprint/` to tell them apart: a
+unit goes only when a sibling of the same identity (crate, features, profile,
+target, flags, toolchain, dependency names) was built after it, no kept unit
+was built against it, and nothing under it was written, opened or read in the
+idle window (two hours; shorter under disk pressure). Different features,
+test versus dev, and host versus target are different identities, so they all
+stay. An output hard-linked as a final binary, a build-script unit, or a
+fingerprint it cannot read stays. Stale `.rcgu.o` leftovers go on the same
+window, and an `incremental/` directory goes only when every unit that could
+have compiled it is superseded. The sweep takes Cargo's own build lock for the
+profile (a held lock keeps the profile), removes a unit's fingerprint before its
+outputs, and skips anything a process holds open. The receipt lists each profile
+as a `cargo-superseded` candidate with the reclaimed bytes and a `kept` count
+per reason.
 
 Idle builds need two hours without writes, one hour below 64 GiB free, or
 fifteen minutes below 32 GiB. Largest candidates go first; recovering space
@@ -105,7 +124,8 @@ Read `~/Library/Logs/loopflow-disk-cleanup.json` for candidate decisions, failur
 stopped PIDs, removed allocation and measured free-space delta. Check `dry_run`,
 timestamps and exit status before attributing a receipt to an invocation. A
 missing or older receipt is not proof of success. Positive `target_shortfall_bytes`
-means space remains below target even when cleanup exits zero.
+means space remains below target. A real run that ends below target with nothing
+removed exits nonzero; an offline Docker engine alone never does.
 
 Private `~/.lf-machine/maintenance/disk-cleanup/usage.json` retains at most 168
 observations and 4 MiB. Usage is recorded per source repository and per managed

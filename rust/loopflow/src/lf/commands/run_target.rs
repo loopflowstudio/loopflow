@@ -107,12 +107,7 @@ pub fn standalone_attempt(
     )>,
 > {
     use clap::ValueEnum;
-    let (head, fenced) = args
-        .target
-        .split_once('@')
-        .map_or((args.target.as_str(), None), |(head, n)| {
-            (head, n.parse::<u64>().ok())
-        });
+    let (head, fenced) = split_fence(&args.target)?;
     let Ok(run) = RunId::parse(head) else {
         return Ok(None);
     };
@@ -181,6 +176,19 @@ fn usage(message: String) -> anyhow::Error {
     .into()
 }
 
+/// `RUN_ID@N` split into the name and the generation it fences.
+fn split_fence(target: &str) -> Result<(&str, Option<u64>)> {
+    let Some((head, n)) = target.split_once('@') else {
+        return Ok((target, None));
+    };
+    let generation = n.parse::<u64>().map_err(|_| {
+        usage(format!(
+            "{target:?}: the fence after @ must be a generation number"
+        ))
+    })?;
+    Ok((head, Some(generation)))
+}
+
 fn fence(checkpoint: &Checkpoint) -> String {
     let value = checkpoint
         .options
@@ -201,17 +209,7 @@ pub fn resolve(
     generation: Option<u64>,
     prompt: bool,
 ) -> Result<Resolved> {
-    let (head, fenced) = match target.split_once('@') {
-        Some((head, n)) => (
-            head,
-            Some(n.parse::<u64>().map_err(|_| {
-                usage(format!(
-                    "{target:?}: the fence after @ must be a generation number"
-                ))
-            })?),
-        ),
-        None => (target, None),
-    };
+    let (head, fenced) = split_fence(target)?;
     let generation = match (fenced, generation) {
         (Some(a), Some(b)) if a != b => {
             return Err(usage(format!(

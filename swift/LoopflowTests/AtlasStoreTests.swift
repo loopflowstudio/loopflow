@@ -365,7 +365,7 @@ struct AtlasStoreTests {
         let data = try JSONEncoder().encode(state)
         var fields = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
         var works = try #require(fields["works"] as? [[String: Any]])
-        works[0]["watching"] = open
+        works[0]["attended"] = open
         if let sentence { works[0]["sentence"] = sentence }
         fields["works"] = works
         fields["observed_at"] = at.rawValue

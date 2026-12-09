@@ -151,7 +151,7 @@ struct AtlasTreeProjection: Sendable {
             for work in state.value.works {
                 let report = state.withValue(work)
                 states[work.workId, default: []].append(report)
-                if work.watching { openOwners[work.workId, default: []].insert(id) }
+                if work.attended { openOwners[work.workId, default: []].insert(id) }
                 let countsForAttention = report.cachedAt == nil && self.works[work.workId].map { $0.ended == nil } == true
                 let countsForStoppedAttention = countsForAttention && work.status != .held
                 if work.status == .ready {

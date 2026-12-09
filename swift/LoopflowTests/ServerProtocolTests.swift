@@ -695,7 +695,7 @@ struct ServerProtocolTests {
         let works = try tree.decode(WorkList.self)
         #expect(works.works.last?.parentId == works.works.first?.id)
         let execution = try opened.decode(WorkExecution.self)
-        #expect(execution.watching && execution.status == .idle)
+        #expect(execution.attended && execution.status == .idle)
         let first = try #require(try machines.decode([MachineReading<MachineState>].self).first)
         #expect(first.machine == "home_00000000000000000000000000000002")
         guard case .live(let state) = first.reading else {

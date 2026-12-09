@@ -28,8 +28,8 @@ impl MachineState {
 #[serde(deny_unknown_fields)]
 pub struct WorkExecution {
     pub work_id: WorkId,
-    /// Watching routes checkpoints to the person on this Machine.
-    pub watching: bool,
+    /// Attended Work routes checkpoints to the person on this Machine.
+    pub attended: bool,
     pub status: WorkExecutionStatus,
     #[serde(deserialize_with = "Option::deserialize")]
     pub primary_run: Option<RunStatus>,

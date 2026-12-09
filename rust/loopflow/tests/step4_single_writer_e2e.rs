@@ -324,13 +324,13 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
             .expect("a Work with a live Run is on its Machine")
     };
     let closed = state();
-    assert!(!closed.watching);
+    assert!(!closed.attended);
     let opened = open(true);
-    assert!(opened.watching);
+    assert!(opened.attended);
     assert_eq!(opened.status, WorkExecutionStatus::Ready);
     assert_eq!(open(true), opened);
     let shown = state();
-    assert!(shown.watching, "machine.state shows the Work open");
+    assert!(shown.attended, "machine.state shows the Work open");
     let primary = shown.primary_run.expect("the Work's primary Run");
     assert_eq!(
         (
@@ -355,8 +355,8 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
         workspace.primary_run_id.as_ref().map(RunId::as_str),
         Some(run_id.as_str())
     );
-    assert!(!open(false).watching);
-    assert!(!state().watching, "closing is the same one fact");
+    assert!(!open(false).attended);
+    assert!(!state().attended, "closing is the same one fact");
 }
 
 #[test]
@@ -836,7 +836,7 @@ fn a_closed_childs_checkpoint_is_its_open_parent_sessions_until_opened() {
 
     let review = waiting("review");
     let state = child_state();
-    assert!(!state.watching);
+    assert!(!state.attended);
     assert_eq!(
         state
             .checkpoints
@@ -869,7 +869,7 @@ fn a_closed_childs_checkpoint_is_its_open_parent_sessions_until_opened() {
     open(&child, true);
     let opened: MachineState = serde_json::from_value(next(&ready_feed)).unwrap();
     assert!(
-        matches!(&opened.works[..], [work] if work.watching && work.status == WorkExecutionStatus::Ready
+        matches!(&opened.works[..], [work] if work.attended && work.status == WorkExecutionStatus::Ready
             && work.checkpoints.iter().any(|checkpoint| checkpoint.run_step_id == second.0)),
         "the filtered feed delivers the watched child's checkpoint: {opened:?}"
     );
@@ -878,10 +878,10 @@ fn a_closed_childs_checkpoint_is_its_open_parent_sessions_until_opened() {
         state
             .works
             .iter()
-            .any(|work| work.work_id.as_str() == child && work.watching),
+            .any(|work| work.work_id.as_str() == child && work.attended),
         "machine.state --subscribe delivers the opening"
     );
-    assert!(child_state().watching);
+    assert!(child_state().attended);
     assert_eq!(
         ready().as_slice(),
         std::slice::from_ref(&second.0),
@@ -1387,16 +1387,16 @@ exec {lf} server connect
         watching: true,
     };
     let opened = viewer.request(&open).unwrap().result;
-    assert_eq!(opened["watching"], true);
+    assert_eq!(opened["attended"], true);
     assert_eq!(opened["status"], "ready");
     assert_eq!(viewer.request(&open).unwrap().result, opened);
     assert_eq!(
-        one(&mut peer_connection, machine_state())["works"][0]["watching"],
+        one(&mut peer_connection, machine_state())["works"][0]["attended"],
         true
     );
     laptop_cli(&["work", "close", work]);
     assert_eq!(
-        one(&mut peer_connection, machine_state())["works"][0]["watching"],
+        one(&mut peer_connection, machine_state())["works"][0]["attended"],
         false
     );
 

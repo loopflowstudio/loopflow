@@ -9613,6 +9613,7 @@
             ],
             "works": [
               {
+                "attended": false,
                 "checkpoints": [
                   {
                     "addressee": {
@@ -9654,7 +9655,6 @@
                   }
                 ],
                 "status": "ready",
-                "watching": false,
                 "work_id": "00000000-0000-4000-8000-000000000004",
                 "workspaces": [
                   {
@@ -23299,6 +23299,10 @@
     "WorkExecution": {
       "additionalProperties": false,
       "properties": {
+        "attended": {
+          "description": "Attended Work routes checkpoints to the person on this Machine.",
+          "type": "boolean"
+        },
         "checkpoints": {
           "items": {
             "$ref": "#/$defs/Checkpoint"
@@ -23327,10 +23331,6 @@
         "status": {
           "$ref": "#/$defs/WorkExecutionStatus"
         },
-        "watching": {
-          "description": "Watching routes checkpoints to the person on this Machine.",
-          "type": "boolean"
-        },
         "work_id": {
           "$ref": "#/$defs/WorkId"
         },
@@ -23343,7 +23343,7 @@
       },
       "required": [
         "work_id",
-        "watching",
+        "attended",
         "status",
         "primary_run",
         "checkpoints",
@@ -24644,12 +24644,12 @@
             "$ref": "#/$defs/WorkExecution"
           },
           "x-result-example": {
+            "attended": true,
             "checkpoints": [],
             "primary_run": null,
             "sentence": "Watching here with nothing running.",
             "sessions": [],
             "status": "idle",
-            "watching": true,
             "work_id": "task_00000000000040008000000000000001",
             "workspaces": []
           }

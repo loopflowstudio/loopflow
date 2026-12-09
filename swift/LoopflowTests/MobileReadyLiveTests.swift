@@ -33,7 +33,7 @@ extension MobileReadyTests {
                 .workOpen(directory: "/", work: work, watching: true),
                 requestID: UUID().uuidString, location: location
             ).result.decode(WorkExecution.self)
-            #expect(open.watching && open.status != .ready)
+            #expect(open.attended && open.status != .ready)
             try await withThrowingTaskGroup(of: Void.self) { group in
                 group.addTask { await feed.follow(client) }
                 defer { group.cancelAll() }

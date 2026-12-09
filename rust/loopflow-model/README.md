@@ -33,7 +33,7 @@ labels come from `MachineReading.label`. `WorkSpend` holds a flat
 A Machine reports its `MachineState` (`observed_at`, `works: Vec<WorkExecution>`,
 `unbound_workspaces`, `unbound_sessions`, and `provider_limits: Vec<ProviderLimit>`
 for active rate-limit waits in force on that Machine). Each `WorkExecution`
-carries `watching` and one canonical Rust-derived `status: WorkExecutionStatus`
+carries `attended` and one canonical Rust-derived `status: WorkExecutionStatus`
 (`held`, `ready`, `running`, `waiting`, `idle` in order of precedence). `ready`
 covers unanswered checkpoints addressed to a person and blocked PR landings
 on the Work's live Workspaces. All-Machines reads wrap per-Machine payloads in

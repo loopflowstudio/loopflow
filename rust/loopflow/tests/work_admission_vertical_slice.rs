@@ -217,7 +217,7 @@ fn work_open_close_and_spend_use_the_saved_machine_facts() {
     let state = || json_cli(path, home, &["machine", "state", "--json"]);
     let open = || json_cli(path, home, &["work", "open", "viewer", "--json"]);
     let opened = open();
-    assert_eq!(opened["watching"], true);
+    assert_eq!(opened["attended"], true);
     assert_eq!(show()["execution"], opened);
     assert_eq!(opened["status"], "idle");
     assert_eq!(open(), opened);
@@ -225,7 +225,7 @@ fn work_open_close_and_spend_use_the_saved_machine_facts() {
         .as_array()
         .unwrap()
         .iter()
-        .any(|entry| entry["work_id"] == *id && entry["watching"] == true));
+        .any(|entry| entry["work_id"] == *id && entry["attended"] == true));
     assert_eq!(
         json_cli(path, home, &["work", "ls", "--pinned", "--json"])[0]["task"]["id"],
         *id,
@@ -237,7 +237,7 @@ fn work_open_close_and_spend_use_the_saved_machine_facts() {
         "{rendered}"
     );
     let closed = json_cli(path, home, &["work", "close", "viewer", "--json"]);
-    assert_eq!(closed["watching"], false);
+    assert_eq!(closed["attended"], false);
     assert_eq!(show().get("execution"), Some(&Value::Null));
     assert_eq!(closed["status"], "idle");
     assert!(state()[0]["reading"]["value"]["works"]

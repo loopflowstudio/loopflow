@@ -304,10 +304,10 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>, json: bool) 
             let execution = super::work::set_open(repo, issue, watching)?;
             if json {
                 writeln!(io.output, "{}", serde_json::to_string(&execution)?)?;
-            } else if execution.watching {
-                writeln!(io.output, "Watching {issue}.")?;
+            } else if execution.attended {
+                writeln!(io.output, "Attending {issue}.")?;
             } else {
-                writeln!(io.output, "Stopped watching {issue}.")?;
+                writeln!(io.output, "Unattended {issue}.")?;
             }
             Ok(())
         }

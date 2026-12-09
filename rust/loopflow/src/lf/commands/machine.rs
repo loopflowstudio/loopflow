@@ -114,9 +114,9 @@ fn print_state(state: MachineState, ready: bool) -> anyhow::Result<()> {
     )?;
     for work in state.works {
         let label = &labels[&work.work_id];
-        let watching = if work.watching { " (watching)" } else { "" };
+        let attended = if work.attended { " (attended)" } else { "" };
         if !ready {
-            println!("  {label}{watching}: {}", work.sentence);
+            println!("  {label}{attended}: {}", work.sentence);
             continue;
         }
         for checkpoint in work
@@ -125,7 +125,7 @@ fn print_state(state: MachineState, ready: bool) -> anyhow::Result<()> {
             .filter(|stop| stop.addressee == CheckpointParty::Person)
         {
             println!(
-                "  {label}{watching}: {} is waiting for your answer.",
+                "  {label}{attended}: {} is waiting for your answer.",
                 checkpoint.question
             );
             for option in &checkpoint.options {
@@ -141,7 +141,7 @@ fn print_state(state: MachineState, ready: bool) -> anyhow::Result<()> {
             .filter_map(|workspace| workspace.landing.as_ref())
         {
             if landing.state == PrLandingState::Blocked {
-                println!("  {label}{watching}: {}", landing.sentence);
+                println!("  {label}{attended}: {}", landing.sentence);
             }
         }
     }

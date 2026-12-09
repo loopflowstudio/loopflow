@@ -47,7 +47,7 @@ struct AtlasDesktopTests {
             #expect(attention.value == .reply(sentence: "Waiting for review."))
             #expect(throws: (any Error).self) { try sidebar.inspect().find(text: "Checkpoint") }
             _ = try ready.inspect().find(text: sentence)
-            try await awaitAtlasChange { store.canSetOpen(task.id) && store.projection.states[task.id]?.contains { $0.value.watching } == true }
+            try await awaitAtlasChange { store.canSetOpen(task.id) && store.projection.states[task.id]?.contains { $0.value.attended } == true }
             try taskPage.inspect().find(button: "Hand back").tap()
             #expect(store.canvas == .page(.work(area.id)))
             #expect(store.selectedOpenWork == area.id)
@@ -73,7 +73,7 @@ struct AtlasDesktopTests {
             let ancestors = store.projection.ancestors(of: work)
             let area = try #require(ancestors.first)
             try #require(await store.open(area.id)?.value == true)
-            try await awaitAtlasChange { store.projection.states[area.id]?.contains(where: \.value.watching) == true }
+            try await awaitAtlasChange { store.projection.states[area.id]?.contains(where: \.value.attended) == true }
             for node in ancestors {
                 let page = AtlasWorkDetailView(store: store, selection: .work(node.id))
                 #expect(throws: (any Error).self) {

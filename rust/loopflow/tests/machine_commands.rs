@@ -2337,9 +2337,9 @@ esac
         .command(&[
             "--agent",
             "claude",
-            "resume",
-            "--task",
+            "--work",
             parent.as_str(),
+            "resume",
             "--prepare",
             "--json",
         ])
@@ -4159,7 +4159,7 @@ fn task_move_carries_ownership_graph_and_session() {
         mini
     );
     let resumed = fixture
-        .command(&["resume", "--task", task.as_str(), "--prepare", "--json"])
+        .command(&["--work", task.as_str(), "resume", "--prepare", "--json"])
         .current_dir(&plan.local_path)
         .output()
         .unwrap();

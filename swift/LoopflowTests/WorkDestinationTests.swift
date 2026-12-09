@@ -2028,7 +2028,7 @@ struct WorkDestinationTests {
         git.waitUntilExit()
         #expect(git.terminationStatus == 0)
         let query = RegistryQuery { args, cwd in
-            if args.suffix(2) == ["repo", "path"] { return after.path }
+            if args.contains("repo") && args.contains("path") { return after.path }
             if cwd == before.path.normalizedFilePath && FileManager.default.fileExists(atPath: after.path) {
                 return #"{"id":"unrelated","locators":["unrelated"]}"#
             }

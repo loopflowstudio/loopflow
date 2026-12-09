@@ -731,7 +731,8 @@ fn explicit_parent_shows_under_parent_and_update_reparents_without_cycles() {
     assert_eq!(status["children"], serde_json::json!([]));
 
     let shown = lf(&["work", "ls", "--work", &parent_name], None);
-    let mut lines = shown.lines();
+    // The first line names the repository; the selected subtree follows.
+    let mut lines = shown.lines().skip(1);
     assert!(
         lines
             .next()

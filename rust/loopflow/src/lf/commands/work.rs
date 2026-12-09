@@ -41,11 +41,18 @@ pub(super) fn detail(directory: &Path, address: &str) -> Result<WorkDetail> {
     read_saved(directory, address, work::detail)
 }
 
-fn work_selector(work: &Work) -> &str {
+/// The name people scan for: a short name, a tracker key, or the first six
+/// characters of the ID. `--json` carries the full ID.
+fn work_label(work: &Work) -> String {
     work.short_name
         .as_deref()
         .or_else(|| work.tracker.as_ref()?.identifier.as_deref())
-        .unwrap_or(work.id.as_str())
+        .map(str::to_owned)
+        .unwrap_or_else(|| {
+            let id = work.id.as_str();
+            let id = id.split_once('_').map_or(id, |(_, rest)| rest);
+            id.chars().take(6).collect()
+        })
 }
 
 pub fn show(directory: &Path, address: &str, json: bool, subscribe: bool) -> Result<()> {
@@ -69,7 +76,7 @@ pub fn show(directory: &Path, address: &str, json: bool, subscribe: bool) -> Res
     if personal {
         println!("{}", detail.work.title);
     } else {
-        println!("{} · {}", work_selector(&detail.work), detail.work.title);
+        println!("{} · {}", work_label(&detail.work), detail.work.title);
     }
     if !detail.brief.is_empty() && detail.brief.trim() != detail.work.title.trim() {
         println!("{}", detail.brief);
@@ -374,13 +381,7 @@ fn list_saved(directory: &Path, args: &crate::lf::TaskListArgs, json: bool) -> R
     }
     while let Some((work, depth)) = stack.pop() {
         let indent = "  ".repeat(depth);
-        let selector = work_selector(work);
-        if selector == work.id.as_str() {
-            println!("{indent}{selector} · {}", work.title);
-        } else {
-            // Short names need repository scope. The saved tree spans repositories.
-            println!("{indent}{selector} ({}) · {}", work.id, work.title);
-        }
+        println!("{indent}{} · {}", work_label(work), work.title);
         if let Some(children) = children.remove(&Some(&work.id)) {
             stack.extend(children.into_iter().rev().map(|child| (child, depth + 1)));
         }

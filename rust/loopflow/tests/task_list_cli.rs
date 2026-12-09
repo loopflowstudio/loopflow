@@ -157,15 +157,22 @@ fn work_ls_switches_between_inventory_and_saved_plan_without_git() {
         .as_str()
         .unwrap()
         .to_owned();
-    let entry = format!("    {id} · Visible in both scopes");
+    // Human output scans by the first six characters; `--json` keeps the full ID.
+    let short: String = id
+        .split_once('_')
+        .map_or(id.as_str(), |(_, rest)| rest)
+        .chars()
+        .take(6)
+        .collect();
+    let entry = format!("    {short} · Visible in both scopes");
     assert!(plain.lines().any(|line| line == entry), "{plain}");
-    let area = format!("    planning ({named}) · planning");
+    let area = "    planning · planning".to_owned();
     assert!(plain.lines().any(|line| line == area), "{plain}");
     assert_eq!(plain, read(tasks.repo.path(), &["work", "ls", "--all"]));
     let shown = read(outside.path(), &["work", "show", &id]);
     assert_eq!(
         shown.lines().next().unwrap(),
-        format!("{id} · Visible in both scopes")
+        format!("{short} · Visible in both scopes")
     );
     let shown = read(outside.path(), &["work", "show", named.as_str()]);
     assert_eq!(shown.lines().next().unwrap(), "planning · planning");

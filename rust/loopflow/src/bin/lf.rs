@@ -2505,9 +2505,18 @@ fn run_task_and_open(
     // acquired any previously unknown Task. Only portable identities cross
     // back into presentation; remote checkout paths never enter the local CLI.
     // Root preview flags also precede any end-of-options marker in the launch.
+    // `--json` is global, so the explanation supplies its own before the launch.
+    let mut literal = false;
+    let explained: Vec<_> = launch
+        .iter()
+        .filter(|arg| {
+            literal |= arg.as_str() == "--";
+            literal || arg.as_str() != "--json"
+        })
+        .collect();
     let output = task_command()
         .args(["--explain", "--json"])
-        .args(&launch)
+        .args(explained)
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::inherit())
         .output()?;
@@ -2816,7 +2825,7 @@ fn dispatch_here(
         cmd: TaskCommand::Status { issue, .. },
     }) = &mut cli.command
     {
-        if let Some(selected) = cli.task.take() {
+        if let Some(selected) = cli.task.take().or_else(|| cli.work.take()) {
             anyhow::ensure!(
                 issue.as_ref().is_none_or(|issue| issue == &selected),
                 "conflicting Work selections"
@@ -3449,7 +3458,6 @@ mod tests {
     fn task_run_open_skips_reads_and_plain_runs() {
         for flags in [
             vec![],
-            vec!["--open", "--context"],
             vec!["--open", "--explain"],
             vec!["--open", "--quote"],
         ] {

@@ -678,7 +678,7 @@ fn captured_step_sends_frozen_input_and_schema_to_the_headless_provider() {
         "--",
         "-b",
         "skill",
-        "--",
+        "run",
         "probe",
     ]);
     let plugin = args(&received)

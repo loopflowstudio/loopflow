@@ -58,61 +58,22 @@ WRITE_SECONDS = 10
 PERSONAL_ROOT = "6a270ff8-8482-5c54-9ba6-23d2786d9769"
 NATIVE_METRICS = {
     "cached_tree_draw": ("ms", "cache decode through first AppKit layout/draw"),
-    "cached_snapshot_decode": ("ms", "read and decode the Atlas snapshot"),
-    "cached_store_projection": ("ms", "build the tree projection and load Desktop preferences"),
-    "cached_window_setup": ("ms", "create the AppKit window and terminal deck"),
-    "cached_first_layout": ("ms", "mount, lay out and draw Atlas"),
-    "cached_host_init": ("ms", "create the SwiftUI hosting view"),
-    "cached_host_attach": ("ms", "set the window content view"),
-    "cached_window_order": ("ms", "order the window front"),
-    "cached_layout_drain": ("ms", "drain layout and draw after ordering"),
     "work_page_switch_draw": ("ms", "All Work to Work Page layout/draw, no PTY load"),
     "outliner_return_draw": ("ms", "Work Page to All Work layout/draw without an Open/Close write"),
     "streaming_work_switch_draw": ("ms", f"sidebar action with {PTY_STREAMS} mounted PTYs"),
     "open_echo_draw": ("ms", "optimistic Open action and AppKit layout/draw"),
     "open_echo_action": ("ms", "synchronous Open and optimistic state check"),
-    "open_echo_layout_drain": ("ms", "drain AppKit layout/draw after Open"),
     "close_echo_draw": ("ms", "optimistic Close action and AppKit layout/draw"),
     "close_echo_action": ("ms", "synchronous Close and optimistic state check"),
-    "close_echo_layout_drain": ("ms", "drain AppKit layout/draw after Close"),
     "steer_echo_draw": ("ms", "Steer action through optimistic Sending draw"),
     "steer_ack": ("ms", "Steer action through saved server receipt"),
     "checkpoint_echo_draw": ("ms", "Checkpoint action through optimistic Sending draw"),
     "checkpoint_ack": ("ms", "Checkpoint action through accepted server receipt"),
     "outliner_scroll_draw": ("ms", "one viewport scroll and AppKit layout/draw"),
-    "outliner_scroll_action": ("ms", "scroll the clip view and reflect its position"),
-    "outliner_scroll_layout_display": ("ms", "explicit AppKit layout and display calls"),
-    "outliner_scroll_content_layout": ("ms", "content view layoutSubtreeIfNeeded calls"),
-    "outliner_scroll_window_layout": ("ms", "window layoutIfNeeded calls"),
-    "outliner_scroll_window_display": ("ms", "window displayIfNeeded calls"),
-    "outliner_scroll_run_loop": ("ms", "run-loop passes between AppKit layout and display calls"),
-    "outliner_scroll_run_requests": ("calls", "run.get requests started during the scroll sample"),
-    "outliner_scroll_run_cache_hits": ("calls", "mounted Run loads served from cache"),
-    "outliner_scroll_run_in_flight_joins": ("calls", "mounted Run loads joining pending requests"),
     "outliner_filter_draw": ("ms", "focused filter edit and AppKit layout/draw"),
-    "chat_to_tui_action": ("ms", "Chat to TUI shortcut dispatch before layout"),
-    "chat_to_tui_layout_display": ("ms", "explicit AppKit layout and display after Chat to TUI"),
-    "chat_to_tui_run_loop": ("ms", "intervening run-loop passes after Chat to TUI"),
     "chat_to_tui_draw": ("ms", "Chat to TUI shortcut and AppKit layout/draw"),
-    "tui_to_chat_action": ("ms", "TUI to Chat shortcut dispatch before layout"),
-    "tui_to_chat_layout_display": ("ms", "explicit AppKit layout and display after TUI to Chat"),
-    "tui_to_chat_content_layout": (
-        "ms",
-        "content view layoutSubtreeIfNeeded calls after TUI to Chat",
-    ),
-    "tui_to_chat_run_loop": ("ms", "intervening run-loop passes after TUI to Chat"),
     "tui_to_chat_draw": ("ms", "TUI to Chat shortcut and AppKit layout/draw"),
-    "loaded_chat_to_tui_action": ("ms", "loaded Chat to TUI shortcut dispatch before layout"),
-    "loaded_chat_to_tui_layout_display": ("ms", "AppKit layout/draw after loaded Chat to TUI"),
-    "loaded_chat_to_tui_run_loop": ("ms", "intervening run-loop passes after loaded Chat to TUI"),
     "loaded_chat_to_tui_draw": ("ms", "loaded Chat to TUI shortcut and AppKit layout/draw"),
-    "loaded_tui_to_chat_action": ("ms", "TUI to loaded Chat shortcut dispatch before layout"),
-    "loaded_tui_to_chat_layout_display": ("ms", "AppKit layout/draw after TUI to loaded Chat"),
-    "loaded_tui_to_chat_content_layout": (
-        "ms",
-        "content view layoutSubtreeIfNeeded calls after TUI to loaded Chat",
-    ),
-    "loaded_tui_to_chat_run_loop": ("ms", "intervening run-loop passes after TUI to loaded Chat"),
     "loaded_tui_to_chat_draw": ("ms", "TUI to loaded Chat shortcut and AppKit layout/draw"),
     "toggle_pty_resizes": ("calls", "Ghostty size calls across both Chat round trips"),
     "first_compositor_capture": ("ms", "cache decode through WindowServer capture, upper bound"),
@@ -778,7 +739,7 @@ def _measure(
         journal = machine.database.parent / "logs" / "lf.log"
         with (journal if journal.is_file() else machine.log).open(errors="replace") as log:
             facts["slow_write_warnings"] = sum("held the store write lock" in line for line in log)
-    violations += _check_budgets(phases, WRITE_SECONDS)
+    violations += _check_budgets(phases, WRITE_SECONDS, "atlas_server")
     if args.native:
         with _connect(server.socket, server.revision) as (seed, _):
             machine_id = seed.request("native-owner", {"kind": "machine.self"})["id"]

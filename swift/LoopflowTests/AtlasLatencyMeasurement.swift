@@ -61,40 +61,23 @@ struct AtlasLatencyMeasurement {
         let seeded = try #require(cacheModified(at: cacheURL))
         let started = ProcessInfo.processInfo.systemUptime
         let snapshot = AtlasSnapshotCache.load(from: directory)
-        let decoded = ProcessInfo.processInfo.systemUptime
         let store = AtlasStore(transport: transport, directory: directory, snapshot: snapshot)
-        let projected = ProcessInfo.processInfo.systemUptime
         let deck = AtlasTerminalDeckStore()
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1150, height: 740),
                               styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        let windowCreated = ProcessInfo.processInfo.systemUptime
         defer { window.contentView = nil; window.close() }
-        var hosted = windowCreated
-        var attached = windowCreated
-        var ordered = windowCreated
         _ = window.measureFrame {
             let host = NSHostingView(rootView: AtlasView(store: store, deck: deck)
                 .transaction { $0.disablesAnimations = true })
-            hosted = ProcessInfo.processInfo.systemUptime
             window.contentView = host
-            attached = ProcessInfo.processInfo.systemUptime
             window.orderFront(nil)
-            ordered = ProcessInfo.processInfo.systemUptime
         }
         let drawn = ProcessInfo.processInfo.systemUptime
         let cached = store.projection.entries(.all).count
         try #require(cached == trial.cachedWorks && cached > 0)
         try #require(window.contentView?.tallestScrollView?.documentView != nil)
         try #require(connections.withLock { $0 } == 0)
-        result.measurements["cached_snapshot_decode"] = (decoded - started) * 1000
-        result.measurements["cached_store_projection"] = (projected - decoded) * 1000
-        result.measurements["cached_window_setup"] = (windowCreated - projected) * 1000
-        result.measurements["cached_first_layout"] = (drawn - windowCreated) * 1000
-        result.measurements["cached_host_init"] = (hosted - windowCreated) * 1000
-        result.measurements["cached_host_attach"] = (attached - hosted) * 1000
-        result.measurements["cached_window_order"] = (ordered - attached) * 1000
-        result.measurements["cached_layout_drain"] = (drawn - ordered) * 1000
         result.measurements["cached_tree_draw"] = (drawn - started) * 1000
         let observation = Task { await store.observe() }
         defer { observation.cancel() }
@@ -142,7 +125,6 @@ struct AtlasLatencyMeasurement {
                 result.measurements["work_page_switch_draw"] = navigation
             }
             result.measurements["\(metric)_action"] = action
-            result.measurements["\(metric)_layout_drain"] = elapsed - action
             result.measurements["\(metric)_draw"] = elapsed
         }
 
@@ -151,24 +133,13 @@ struct AtlasLatencyMeasurement {
         let document = try #require(scroll.documentView)
         let previousY = scroll.contentView.bounds.minY
         let nextY = previousY + scroll.contentView.bounds.height
-        let beforeScroll = store.runReadCounts
         let scrollStarted = ProcessInfo.processInfo.systemUptime
-        let scrollFrame = window.measureFramePhases {
+        let scrollFrame = window.measureFrame {
             scroll.contentView.scroll(to: CGPoint(x: 0, y: nextY))
             scroll.reflectScrolledClipView(scroll.contentView)
         }
-        let afterScroll = store.runReadCounts
         try #require(scroll.documentView === document && scroll.contentView.bounds.minY > previousY)
-        result.measurements["outliner_scroll_draw"] = scrollFrame.total
-        result.measurements["outliner_scroll_action"] = scrollFrame.action
-        result.measurements["outliner_scroll_layout_display"] = scrollFrame.layoutAndDisplay
-        result.measurements["outliner_scroll_content_layout"] = scrollFrame.contentLayout
-        result.measurements["outliner_scroll_window_layout"] = scrollFrame.windowLayout
-        result.measurements["outliner_scroll_window_display"] = scrollFrame.windowDisplay
-        result.measurements["outliner_scroll_run_loop"] = scrollFrame.runLoop
-        result.measurements["outliner_scroll_run_requests"] = Double(afterScroll.requests - beforeScroll.requests)
-        result.measurements["outliner_scroll_run_cache_hits"] = Double(afterScroll.cacheHits - beforeScroll.cacheHits)
-        result.measurements["outliner_scroll_run_in_flight_joins"] = Double(afterScroll.inFlightJoins - beforeScroll.inFlightJoins)
+        result.measurements["outliner_scroll_draw"] = scrollFrame
         if let captured = await InteractionFrame.capture(window: window) {
             result.measurements["outliner_compositor_capture"] = (captured - scrollStarted) * 1000
         }
@@ -369,14 +340,13 @@ struct AtlasLatencyMeasurement {
             let prefix = loaded ? "loaded_" : ""
             for (mode, metric) in [(SessionChatStateStore.Mode.chat, "tui_to_chat"), (.tui, "chat_to_tui")] {
                 var handled = false
-                let timing = window.measureFramePhases { handled = monitor.handle(keyEvent, in: window) }
+                let timing = window.measureFrame { handled = monitor.handle(keyEvent, in: window) }
                 try #require(handled)
                 try #require(sessions.sessionMode(transcriptKey, in: pane) == mode)
                 try #require((terminal.window === window) == (mode == .tui))
                 if mode == .chat {
                     let content = try #require(window.contentView)
                     try #require(hasComposer(content))
-                    result.measurements["\(prefix)\(metric)_content_layout"] = timing.contentLayout
                     if loaded {
                         let scroll = try #require(content.tallestScrollView)
                         let document = try #require(scroll.documentView)
@@ -387,10 +357,7 @@ struct AtlasLatencyMeasurement {
                 }
                 try #require(terminal.surface == surface)
                 try #require(terminal.frame.size == size)
-                result.measurements["\(prefix)\(metric)_action"] = timing.action
-                result.measurements["\(prefix)\(metric)_layout_display"] = timing.layoutAndDisplay
-                result.measurements["\(prefix)\(metric)_run_loop"] = timing.runLoop
-                result.measurements["\(prefix)\(metric)_draw"] = timing.total
+                result.measurements["\(prefix)\(metric)_draw"] = timing
             }
         }
         try roundTrip(loaded: false)

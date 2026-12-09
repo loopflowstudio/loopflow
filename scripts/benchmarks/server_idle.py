@@ -183,7 +183,10 @@ def _start_held_terminals(
     conn = sqlite3.connect(db_path, timeout=15.0)
     try:
         task_ids = [
-            row[0] for row in conn.execute("SELECT work_id FROM workspaces WHERE ended_at IS NULL AND work_id IS NOT NULL ORDER BY work_id")
+            row[0]
+            for row in conn.execute(
+                "SELECT work_id FROM workspaces WHERE ended_at IS NULL AND work_id IS NOT NULL ORDER BY work_id"
+            )
         ]
         for i in range(HELD_TERMINAL_COUNT):
             result = peer.request(
@@ -465,10 +468,10 @@ def _measure_phase(
     }
 
 
-def _check_budgets(results: dict, seconds: float) -> list[str]:
+def _check_budgets(results: dict, seconds: float, section: str = "server_idle") -> list[str]:
     if not BUDGETS_PATH.exists():
         return []
-    budgets = json.loads(BUDGETS_PATH.read_text()).get("server_idle")
+    budgets = json.loads(BUDGETS_PATH.read_text()).get(section)
     if not budgets:
         return []
     violations: list[str] = []

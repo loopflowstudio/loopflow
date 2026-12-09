@@ -238,17 +238,12 @@ before building the Swift helper. If they do not overlap, point
 `LOOPFLOW_TEST_LF` at a matching binary. Each trial and route starts a fresh
 sandboxed Swift test process.
 Each process mounts `AtlasView` from the same saved tree and Machine reports,
-then starts live reads on the chosen socket. The cached tree draw reports
-snapshot decode, projection and preferences, window creation, and first
-AppKit layout and draw as separate rows as well as a total. The layout row
-is split into creating the SwiftUI host, attaching it, ordering the window
-front, and draining pending layout and draw. Attachment and ordering can
-run layout themselves, so these rows time calls, not rendering subsystems.
+then starts live reads on the chosen socket. The cached tree draw covers cache decode through first AppKit layout and draw.
 Work Page switching is sampled at rest and while six mounted Ghostty PTYs
 render output from disposable children. The return from a Work Page to All Work
-is also timed without changing the open set. The Open and Close samples split the
-synchronous optimistic action from the subsequent AppKit layout and draw drain.
-The budget still applies to the whole action and draw. Each sample requires
+is also timed without changing the open set. The Open and Close samples report the synchronous
+optimistic action (`open_echo_action`, `close_echo_action`, under 16 ms) and the
+whole action plus AppKit draw. Each sample requires
 the optimistic open state and destination, committed confirmation on the
 Machine feed, and the persisted visit in the private fixture. The trial also
 checks that Atlas persisted its cache.
@@ -263,20 +258,8 @@ The benchmark keeps the waiting-transcript samples and repeats the round trip
 with 80 loaded messages as separate `loaded_*` samples. The loaded round trip
 also checks that Chat reports the latest message as the reading position.
 Both round trips count toward the zero-resize check.
-The toggle total splits into shortcut dispatch, explicit AppKit layout and
-display calls, and intervening run-loop passes. The `tui_to_chat_content_layout`
-and `loaded_tui_to_chat_content_layout` rows isolate the content view's layout
-calls within the explicit AppKit total. These are call timings, not
-compositor presentation timings.
-
 The Outliner samples move one viewport and edit the filter focused by `⌘K`.
-The scroll total splits into the clip view action, explicit AppKit layout and
-display calls, and intervening run-loop passes. Layout can also happen during
-the action or run-loop passes. The report breaks down the explicit calls into
-content view layout, window layout, and window display. These rows attribute
-time to call sites, not to rendering subsystems. Run read starts, cache hits, and
-joins of pending reads count only activity during that interval, not requests
-started after it.
+Each reports one total from the action through AppKit layout and draw.
 On a display host with screen-capture access, two extra rows time WindowServer
 captures of the cached window and the scrolled Outliner. These timings include
 capture overhead. The report leaves captures unavailable without access and
@@ -294,7 +277,7 @@ judge a p95 near its budget.
 | `--native` | off | Build and run the sandboxed native measurements on a macOS display host |
 | `--report <path>` | `.lf/scratch/measure.html` | Comparison HTML file to write or append |
 
-The `server_idle` and `atlas_desktop` sections in
+The `server_idle`, `atlas_server` and `atlas_desktop` sections in
 `scripts/performance-budgets.json` supply thresholds for measured samples. The
 full acceptance targets are:
 

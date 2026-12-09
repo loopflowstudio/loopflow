@@ -29,7 +29,9 @@
     "steer_echo_draw": 16,
     "checkpoint_echo_draw": 16,
     "chat_to_tui_draw": 16,
-    "tui_to_chat_draw": 16
+    "tui_to_chat_draw": 16,
+    "open_echo_action": 16,
+    "close_echo_action": 16
   },
   "server_idle": {
     "quiet": {
@@ -61,6 +63,20 @@
       "max_threads": 28,
       "max_spawns": 0,
       "max_store_opens": 0
+    }
+  },
+  "atlas_server": {
+    "quiet": {
+      "max_cpu_percent": 4.0,
+      "max_threads": 28,
+      "max_spawns": 0,
+      "max_store_opens": 2
+    },
+    "db_writes": {
+      "max_cpu_percent": 30.0,
+      "max_threads": 28,
+      "max_spawns": 0,
+      "max_store_opens": 2
     }
   }
 }

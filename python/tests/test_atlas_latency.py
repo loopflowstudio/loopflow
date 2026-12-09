@@ -117,48 +117,19 @@ def test_native_atlas_trials_keep_route_samples_and_incomplete_observations(tmp_
         durations = dict.fromkeys(
             atlas_latency.NATIVE_METRICS.keys() - atlas_latency.OPTIONAL_CAPTURE, 1.0
         )
-        durations.update(open_echo_draw=31.0, open_echo_action=2.0, open_echo_layout_drain=29.0)
+        durations.update(open_echo_draw=5.0, open_echo_action=20.0)
         durations["outliner_return_draw"] = 23.0
         durations.update(
             outliner_scroll_draw=9.0,
-            outliner_scroll_action=2.0,
-            outliner_scroll_layout_display=3.0,
-            outliner_scroll_content_layout=2.0,
-            outliner_scroll_window_layout=0.25,
-            outliner_scroll_window_display=0.75,
-            outliner_scroll_run_loop=4.0,
-            outliner_scroll_run_requests=0,
-            outliner_scroll_run_cache_hits=2,
-            outliner_scroll_run_in_flight_joins=1,
-        )
-        durations.update(
             tui_to_chat_draw=15.0,
-            tui_to_chat_action=1.0,
-            tui_to_chat_layout_display=11.0,
-            tui_to_chat_content_layout=9.0,
-            tui_to_chat_run_loop=3.0,
             chat_to_tui_draw=10.0,
-            chat_to_tui_action=2.0,
-            chat_to_tui_layout_display=6.0,
-            chat_to_tui_run_loop=2.0,
             loaded_tui_to_chat_draw=23.0,
-            loaded_tui_to_chat_action=1.0,
-            loaded_tui_to_chat_layout_display=19.0,
-            loaded_tui_to_chat_content_layout=17.0,
-            loaded_tui_to_chat_run_loop=3.0,
             loaded_chat_to_tui_draw=16.0,
-            loaded_chat_to_tui_action=2.0,
-            loaded_chat_to_tui_layout_display=12.0,
-            loaded_chat_to_tui_run_loop=2.0,
             toggle_pty_resizes=0,
         )
         if trial["socket"] == str(relay):
-            del durations["cached_host_attach"]
+            del durations["cached_tree_draw"]
             del durations["outliner_scroll_draw"]
-            del durations["outliner_scroll_run_requests"]
-            del durations["open_echo_layout_drain"]
-            del durations["tui_to_chat_layout_display"]
-            del durations["loaded_tui_to_chat_content_layout"]
             durations["toggle_pty_resizes"] = 1
         (directory / "result.json").write_text(
             json.dumps(
@@ -193,56 +164,31 @@ def test_native_atlas_trials_keep_route_samples_and_incomplete_observations(tmp_
     assert tried == [(str(local), "0"), (str(relay), "1"), (str(relay), "2"), (str(local), "3")]
     assert len(set(prefixes)) == 4
     assert not list(tmp_path.glob("NSIRD_*"))
-    assert rows["cached_tree_draw_rtt_50ms"].values == [1.0, 1.0]
-    attachment = rows["cached_host_attach_rtt_50ms"]
-    assert not attachment.values and attachment.errors == 2
-    phases = {
-        "draw": 9.0,
-        "action": 2.0,
-        "layout_display": 3.0,
-        "content_layout": 2.0,
-        "window_layout": 0.25,
-        "window_display": 0.75,
-        "run_loop": 4.0,
+    assert set(rows) == {
+        f"{name}_{route}"
+        for name in atlas_latency.NATIVE_METRICS
+        for route in ("local", "rtt_50ms")
     }
-    for phase, ms in phases.items():
-        assert rows[f"outliner_scroll_{phase}_local"].values == [ms, ms]
-    for activity, calls in [("requests", 0), ("cache_hits", 2), ("in_flight_joins", 1)]:
-        row = rows[f"outliner_scroll_run_{activity}_local"]
-        assert row.unit == "calls" and row.values == [calls, calls] and row.errors == 0
-    requests = rows["outliner_scroll_run_requests_rtt_50ms"]
-    assert not requests.values and requests.errors == 2
-    missing = rows["outliner_scroll_draw_rtt_50ms"]
-    assert missing.errors == 2
+    assert rows["cached_tree_draw_local"].values == [1.0, 1.0]
+    missing = rows["cached_tree_draw_rtt_50ms"]
+    assert not missing.values and missing.errors == 2
     assert missing.columns()[:3] == ["unavailable"] * 3
-    assert rows["open_echo_draw_local"].values == [31.0, 31.0]
+    assert rows["outliner_scroll_draw_local"].values == [9.0, 9.0]
     assert rows["outliner_return_draw_local"].values == [23.0, 23.0]
-    assert rows["open_echo_action_local"].values == [2.0, 2.0]
-    assert rows["open_echo_layout_drain_local"].values == [29.0, 29.0]
-    drain = rows["open_echo_layout_drain_rtt_50ms"]
-    assert not drain.values and drain.errors == 2
-    toggle_phases = ("draw", "action", "layout_display", "run_loop")
-    for direction, expected in [
-        ("tui_to_chat", (15, 1, 11, 3)),
-        ("chat_to_tui", (10, 2, 6, 2)),
-        ("loaded_tui_to_chat", (23, 1, 19, 3)),
-        ("loaded_chat_to_tui", (16, 2, 12, 2)),
+    assert rows["open_echo_action_local"].values == [20.0, 20.0]
+    for name, ms in [
+        ("tui_to_chat", 15),
+        ("chat_to_tui", 10),
+        ("loaded_tui_to_chat", 23),
+        ("loaded_chat_to_tui", 16),
     ]:
-        for phase, ms in zip(toggle_phases, expected, strict=True):
-            assert rows[f"{direction}_{phase}_local"].values == [ms, ms]
-    layout = rows["tui_to_chat_layout_display_rtt_50ms"]
-    assert not layout.values and layout.errors == 2
-    assert rows["tui_to_chat_draw_rtt_50ms"].values == [15, 15]
-    assert rows["tui_to_chat_content_layout_rtt_50ms"].values == [9, 9]
-    assert rows["loaded_tui_to_chat_content_layout_local"].values == [17, 17]
-    missing_content_layout = rows["loaded_tui_to_chat_content_layout_rtt_50ms"]
-    assert not missing_content_layout.values and missing_content_layout.errors == 2
-    assert rows["loaded_tui_to_chat_draw_rtt_50ms"].values == [23, 23]
+        assert rows[f"{name}_draw_local"].values == [ms, ms]
+        assert rows[f"{name}_draw_rtt_50ms"].values == [ms, ms]
     assert rows["toggle_pty_resizes_local"].values == [0, 0]
     assert rows["toggle_pty_resizes_rtt_50ms"].values == [1, 1]
     assert failures == [
-        "open_echo_draw_local p95 31.00 ms exceeds <16 ms.",
-        "open_echo_draw_rtt_50ms p95 31.00 ms exceeds <16 ms.",
+        "open_echo_action_local p95 20.00 ms exceeds <16 ms.",
+        "open_echo_action_rtt_50ms p95 20.00 ms exceeds <16 ms.",
         "toggle_pty_resizes_rtt_50ms observed redundant size calls.",
     ]
     capture = rows["first_compositor_capture_local"]

@@ -424,25 +424,37 @@ fn page_build_compiles_tech_map_groups_and_topic_cross_links() {
     // built against the base so a snapshot and a range share one path.
     let tech_map = format!(
         r#"<h1>Technical map at <code>{head}</code></h1>
-<lf-map group="seams" lens-group="seams">
+<lf-map group="seams" lens-group="seams-lens">
   <lf-node key="contract" title="Status contract" diff="added">Read boundary</lf-node>
-  <lf-lens key="core" label="Core"><lf-tier>contract</lf-tier></lf-lens>
+  <lf-node key="store" title="Store">Persistence</lf-node>
+  <lf-edge from="contract" to="store" diff="added"/>
+  <lf-lens key="core" label="Core"><lf-tier>contract</lf-tier><lf-tier>store</lf-tier></lf-lens>
+  <lf-lens key="ux" label="Experience"><lf-tier>store</lf-tier><lf-tier>contract</lf-tier></lf-lens>
 </lf-map>
-<lf-map group="surface" lens-group="surface">
+<lf-map group="surface" lens-group="surface-lens">
   <lf-node key="cli" title="CLI" kicker="1 command">Status command</lf-node>
   <lf-lens key="structure" label="Surface"><lf-tier>cli</lf-tier></lf-lens>
+  <lf-lens key="callers" label="Callers"><lf-tier>cli</lf-tier></lf-lens>
 </lf-map>
 <section data-panel="seams:contract">
   <lf-file path="api.rs" lines="1-1" changes="inline"/>
   <ul class="lf-topic-links"><li><a href="tech-topics.html#topic:1">Status naming</a></li></ul>
 </section>
+<section data-panel="seams:store"><p>Persistence.</p></section>
 <section data-panel="surface:cli">
   <lf-file path="cli.rs" lines="1-1"/>
   <ul class="lf-topic-links"><li><a href="tech-topics.html#topic:1">Status naming</a></li></ul>
 </section>"#
     );
     let tech = build("tech-map", &tech_map, Some(&base));
+    assert!(tech.contains(r#"data-lf-diff="added""#));
+    assert!(tech.contains(r#""diff""#));
+    assert!(tech.contains(r#"data-panel="seams-lens:core""#));
+    assert!(tech.contains(r#"data-panel="surface-lens:structure""#));
+    assert!(tech.contains(r#"class="lf-add lf-code-row""#));
     let snapshot = build("tech-map", &tech_map, Some(&head));
+    assert!(!snapshot.contains("lf-add lf-code-row"));
+    assert!(!snapshot.contains("lf-del lf-code-row"));
     for html in [&tech, &snapshot] {
         assert!(html.contains(r#"data-panel="seams:contract""#));
         assert!(html.contains(r#"data-panel="surface:cli""#));

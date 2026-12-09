@@ -153,7 +153,11 @@ Desktop opens the saved Work tree and Machine reports immediately. An
 **as of** time shows when each cached report was current. Desktop then follows
 `work.tree` and `machines.state` on your local server. If a Machine becomes
 unreachable, its last report stays visible with the reason. Controls that
-require that Machine become available again when it reports live.
+require that Machine become available again when it reports live. When any
+Machine reports low disk space or a cleaner issue (including an unreadable
+cleaner receipt), Desktop shows that Machine's one-line notice in the strip
+above All Work, Ready, and Work Pages with the Machine label trailing, and hides
+the strip once every Machine is live and healthy.
 
 ```text
 ┌────────────────────────────────────────────────────────────────────────────────────┐

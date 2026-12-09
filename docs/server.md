@@ -14,7 +14,9 @@ running build as JSON without installing or modifying anything. `ready` means
 the server answers at a protocol revision this `lf` speaks, whichever build is
 asking; `executable_sha256` names the server's own executable.
 
-Server protocol revision 28 adds `session.turn_diffs`, `work.proof`, and
+Server protocol revision 29 adds required-nullable `disk` to `MachineState`, so
+Desktop and `lf machine state` can show a low-disk or stalled-cleaner sentence
+for each Machine. Revision 28 added `session.turn_diffs`, `work.proof`, and
 required-nullable `provenance` on `TranscriptTurn` (replacing `continuation`).
 Transcript tool items carry a nullable `exit_code` when the harness records the
 shell process's status. Revision 27 introduced `session.image.save` for uploading
@@ -131,7 +133,8 @@ $ lf machine ready --json
         ],
         "unbound_workspaces": [],
         "unbound_sessions": [],
-        "provider_limits": []
+        "provider_limits": [],
+        "disk": null
       }
     }
   },
@@ -164,7 +167,7 @@ $ lf run answer step_00000000000000000000000000000009 --generation 1 continue --
 |---|---|
 | `work.tree` | Subscribable planning tree (`{ root, depth, include_ended }`) returning `WorkList`. Starts at `My Work` when `root` is null. Depth counts levels below the root and is capped at 64. The root stays visible when ended subtrees are pruned (`include_ended: false`). Each `Work` carries optional typed modalities (`repository`, `tracker`, `doc`, `chat`) plus `ended`, `rank`, and `owner`. |
 | `machines.state` | Returns an array of `MachineReading<MachineState>` for this Machine and registered peers with a route. Accepts the same `status` filter as `machine.state`. `lf machine state --json` passes `status: null` and `lf machine ready --json` passes `status: ["ready"]`. |
-| `machine.state` | Returns local `MachineState` with `observed_at`, `works`, `unbound_workspaces`, `unbound_sessions`, and `provider_limits`. The `works` entries are `WorkExecution` records for Work with local activity, a watch, or a hold. A `status` filter retains matching `works`, clears both unbound lists, and passes active provider waits through. |
+| `machine.state` | Returns local `MachineState` with `observed_at`, `works`, `unbound_workspaces`, `unbound_sessions`, `provider_limits`, and `disk` (`null` when healthy, or `{ condition: "warning" | "unknown", sentence }`). The `works` entries are `WorkExecution` records for Work with local activity, a watch, or a hold. A `status` filter retains matching `works`, clears both unbound lists, and passes active provider waits and `disk` through. |
 | `run.get` | Takes `run` and optional `machine`. Returns a Run with `status` (`RunStatus`), its named or frozen ephemeral Flow, and steps whose `stop` is a typed `checkpoint` or `external_wait` (or `null`). |
 | `harness.catalog` | Installed harnesses (`claude`, `codex`, `agy`, `opencode`, `pi`), each harness's `model_switch` capability (`live_model_switch` or `restart_required`), discovered models, and any per-harness `models_error`, cached on the owning Machine. Takes nullable `work` and `machine` selectors. Pass `refresh: false` to use the cache or `refresh: true` to re-probe. |
 | `session.get` | Takes `session` and optional `machine`. Returns a Session with `status` (`SessionStatus`), bind-once `work_id`, nullable `run_id`, `run_step_id`, and `ended_at`, viewers, `usage` (`TokenUsage`), and recorded route. Unrecorded `routed_agent` and `fallback_reason` are `null`. |
@@ -204,7 +207,10 @@ delivery. These reads watch the `planning`, `sessions`, `graphs`, and
   `machine.state` stream per peer across all subscribers (including filtered
   `lf machine ready` and unfiltered `lf machine state` consumers). Disconnected
   streams retry every five seconds. Active provider waits expire on a live
-  feed at their retry time. Cached checkpoints stay visible with an
+  feed at their retry time. Disk notices (`disk`) travel on each Machine's
+  `MachineState` alongside `provider_limits`, pass through `status` filters,
+  and print under the Machine label in `lf machine state` and
+  `lf machine ready`. Cached checkpoints stay visible with an
   “as of” time. Answering while their owner is offline returns `unavailable`
   and names the Machine.
 

@@ -162,6 +162,8 @@ struct ContractFixtureTests {
         #expect(overlay.unboundWorkspaces.first?.workId == nil)
         #expect(overlay.unboundSessions.first?.state == .active)
         #expect(overlay.providerLimits.first?.provider == "claude")
+        #expect(overlay.disk?.condition == .warning)
+        #expect(overlay.disk?.sentence == "Disk is low: 1.7 GB free.")
     }
 
     @Test func readerDistinguishesLiveCachedAndUnreachable() throws {

@@ -1266,9 +1266,7 @@ fn task_run_history_reads_only_that_tasks_runs_without_starting_it() {
         let output = run_lf(
             repo.path(),
             home.path(),
-            &[
-                "usage", "--days", "0", "--task", selector, "--json",
-            ],
+            &["usage", "--days", "0", "--task", selector, "--json"],
             None,
         );
         assert!(
@@ -1405,14 +1403,12 @@ fn lf_launches_inside_a_task_checkout_bind_to_that_task() {
             .unwrap_or_else(|| panic!("Session {run_id} is not listed"))
     };
     let task_runs = |identifier: &str| -> Vec<String> {
-        json(&[
-            "usage", "--days", "0", "--task", identifier, "--json",
-        ])
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|run| run["artifact_key"].as_str().unwrap().to_string())
-        .collect()
+        json(&["usage", "--days", "0", "--task", identifier, "--json"])
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|run| run["artifact_key"].as_str().unwrap().to_string())
+            .collect()
     };
 
     write_skill(repo.path(), "binding-work", "Do proof-owned work.");
@@ -1486,9 +1482,7 @@ fn lf_launches_inside_a_task_checkout_bind_to_that_task() {
     // Observation stays observation.
     let settled = events();
     let _ = json(&["session", "list", "--all", "--json"]);
-    let _ = json(&[
-        "usage", "--days", "0", "--task", "INF-123", "--json",
-    ]);
+    let _ = json(&["usage", "--days", "0", "--task", "INF-123", "--json"]);
     assert_eq!(events(), settled, "reads write no Task event");
 
     // Landing preserves the checkout's Task context and historical attribution.

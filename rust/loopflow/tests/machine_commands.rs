@@ -6540,7 +6540,16 @@ fn session_switch_is_superseded_by_an_explicit_agent_on_open() {
     assert!(error.message.contains("confirm_restart"), "{error}");
     assert!(store.pending_session_move(&id).unwrap().is_none());
 
-    assert_success(&fixture.run(&["-a", "claude:sonnet", "session", "switch", &id, "--json"]));
+    assert_success(&fixture.run(&[
+        "-a",
+        "claude:sonnet",
+        "session",
+        "restart",
+        "--on",
+        "claude",
+        "--all",
+        "--json",
+    ]));
     assert_eq!(
         store.pending_session_move(&id).unwrap().as_deref(),
         Some("claude:sonnet")
@@ -6641,7 +6650,16 @@ read -r answer < /dev/tty
         agent: agent.into(),
         confirm_restart,
     };
-    let receipt = fixture.run(&["-a", "claude:sonnet", "session", "switch", &id, "--json"]);
+    let receipt = fixture.run(&[
+        "-a",
+        "claude:sonnet",
+        "session",
+        "restart",
+        "--on",
+        "claude",
+        "--all",
+        "--json",
+    ]);
     assert_success(&receipt);
     let report: Value = serde_json::from_slice(&receipt.stdout).unwrap();
     assert!(

@@ -62,14 +62,14 @@ fn session_cli_uses_one_truthful_resolution_contract() {
     assert!(!help.contains("iterate"));
     assert!(!help.contains("complete"));
     assert!(!help.contains("ready"));
-    for verb in ["attach", "ls", "switch"] {
+    for verb in ["attach", "ls", "restart"] {
         assert!(
             help.lines()
                 .any(|line| line.trim_start().starts_with(&format!("{verb} "))),
             "{help}"
         );
     }
-    for alias in ["resume", "list", "move"] {
+    for alias in ["resume", "list", "switch", "move"] {
         assert!(
             !help
                 .lines()
@@ -129,11 +129,11 @@ fn session_cli_uses_one_truthful_resolution_contract() {
 }
 
 #[test]
-fn session_switch_targets_one_identity_without_touching_its_neighbor() {
+fn session_restart_on_a_harness_moves_only_that_harness() {
     let home = tempfile::tempdir().unwrap();
     let repo = loopflow_test_support::TestRepo::new();
     let (target, ..) = prepare_conversation(home.path(), repo.path(), "claude", "Switch me");
-    let (other, ..) = prepare_conversation(home.path(), repo.path(), "claude", "Leave me alone");
+    let (other, ..) = prepare_conversation(home.path(), repo.path(), "opencode", "Leave me alone");
 
     let invoke = |args: &[&str]| -> serde_json::Value {
         let output = command(home.path(), args)
@@ -143,13 +143,16 @@ fn session_switch_targets_one_identity_without_touching_its_neighbor() {
         assert!(output.status.success(), "{args:?}: {output:?}");
         serde_json::from_slice(&output.stdout).unwrap()
     };
-    let switched = invoke(&["session", "switch", &target, "-a", "codex", "--json"]);
+    let switched = invoke(&[
+        "session", "restart", "--on", "claude", "-a", "codex", "--all", "--json",
+    ]);
     assert_eq!(switched["moved"][0]["id"], target, "{switched}");
     assert_eq!(switched["pending"], serde_json::json!([]));
     assert_eq!(switched["skipped"], serde_json::json!([]));
     let card = |id: &str| invoke(&["session", "show", id, "--json"]);
     assert_eq!(card(&target)["session"]["provider"], "codex");
-    assert_eq!(card(&other)["session"]["provider"], "claude");
+    assert_eq!(card(&other)["session"]["provider"], "opencode");
+    assert_eq!(switched["moved"].as_array().unwrap().len(), 1, "{switched}");
 }
 
 #[cfg(unix)]
@@ -2068,7 +2071,10 @@ fn prepared(home: &std::path::Path, args: &[&str]) -> serde_json::Value {
 fn session_new_restarts_the_same_conversation_on_a_seeded_thread() {
     let home = tempfile::tempdir().unwrap();
     let (id, input) = claude_conversation_with_transcript(home.path());
-    let record = prepared(home.path(), &["session", "restart", &id, "--prepare", "--json"]);
+    let record = prepared(
+        home.path(),
+        &["session", "restart", &id, "--prepare", "--json"],
+    );
     assert_eq!(record["id"], id.as_str());
     let argv = record["open_argv"].as_array().unwrap();
     assert_eq!(argv[argv.len() - 3..], ["session", "resume", id.as_str()]);

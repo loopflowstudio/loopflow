@@ -28,7 +28,6 @@ pub mod rental;
 pub mod replay;
 pub mod run;
 pub mod run_target;
-pub mod target;
 pub mod screens;
 pub mod server;
 pub mod session;
@@ -36,6 +35,7 @@ pub mod session_history;
 mod session_transcript;
 pub mod setting;
 pub mod ssh;
+pub mod target;
 pub mod tracker;
 
 pub mod task_create;

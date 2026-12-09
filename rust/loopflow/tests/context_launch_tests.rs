@@ -2107,9 +2107,13 @@ fn work_context_walk_unifies_config_prompt_memory_and_workspace_scratch() {
 
     fs::remove_dir_all(checkout.join(".lf/scratch")).unwrap();
     std::os::unix::fs::symlink(main.join(".lf/scratch"), checkout.join(".lf/scratch")).unwrap();
-    let refused = native_codex_command(&main, home, &["memory", "budget", "--work", "LOO-14", "--json"])
-        .output()
-        .unwrap();
+    let refused = native_codex_command(
+        &main,
+        home,
+        &["memory", "budget", "--work", "LOO-14", "--json"],
+    )
+    .output()
+    .unwrap();
     assert!(!refused.status.success());
     assert!(String::from_utf8_lossy(&refused.stderr).contains(&format!(
         "{} must be a directory",

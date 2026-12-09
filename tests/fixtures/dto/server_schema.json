@@ -25610,7 +25610,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf --agent <agent> session move --all --on <harness[:model]>\n--json`: the open Sessions the selector names continue on the agent;\nthe report says which moved, which move after their turn, and which\nwere skipped.",
+          "description": "`lf --agent <agent> session restart --all --on <harness[:model]>\n--json`: the open Sessions the selector names continue on the agent;\nthe report says which moved, which move after their turn, and which\nwere skipped.",
           "properties": {
             "agent": {
               "type": "string"

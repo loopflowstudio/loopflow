@@ -208,7 +208,7 @@ impl Cli {
                 } | SessionCommand::History {
                     cmd: Some(commands::history::HistoryCommand::Replay { .. }),
                     ..
-                } | SessionCommand::Move { .. }
+                }
             ),
             Some(Commands::Ws { cmd }) => match cmd {
                 WsCommand::Commit { message, .. } => message.is_none(),
@@ -368,7 +368,12 @@ impl Cli {
         // `lf open TARGET`: a positional that is not a Work link is a Session ID
         // or Work, the same grammar as `lf steer` and `lf usage`.
         if let Some(Commands::Open(open)) = &mut self.command {
-            if open.selection.url.as_deref().is_some_and(|text| !text.contains("://")) {
+            if open
+                .selection
+                .url
+                .as_deref()
+                .is_some_and(|text| !text.contains("://"))
+            {
                 let target = open.selection.url.take().expect("checked above");
                 match commands::target::classify(&target) {
                     commands::target::TargetKind::Session => {
@@ -1008,7 +1013,6 @@ impl Commands {
                 cmd,
                 SessionCommand::Resume { .. }
                     | SessionCommand::New { .. }
-                    | SessionCommand::Move { .. }
                     | SessionCommand::Steers { .. }
                     | SessionCommand::ObserveStatus { .. }
                     | SessionCommand::Transcript { .. }
@@ -1523,9 +1527,7 @@ impl Commands {
             Self::Steer { .. } => true,
             Self::Config { cmd, .. } => cmd.as_ref().is_some_and(ConfigCommand::changes_work),
             Self::Self_ { cmd } => cmd.changes_work(),
-            Self::Help { .. } | Self::Page { .. } | Self::Eval { .. } => {
-                false
-            }
+            Self::Help { .. } | Self::Page { .. } | Self::Eval { .. } => false,
             Self::Open(_) | Self::Inline { .. } | Self::ContextBlock { .. } | Self::External(_) => {
                 true
             }
@@ -1602,7 +1604,6 @@ impl SessionCommand {
             Self::Resume { .. }
             | Self::New { .. }
             | Self::Rename { .. }
-            | Self::Move { .. }
             | Self::Send { .. }
             | Self::Receive { .. } => true,
         }
@@ -2121,22 +2122,6 @@ pub struct SessionSelectorArgs {
 // History carries its feed filters and its own commands; Clap owns the layout.
 #[allow(clippy::large_enum_variant)]
 pub enum SessionCommand {
-    /// Switch a Session (or a set selected by --on) to another agent
-    #[command(
-        name = "switch",
-        alias = "move",
-        after_help = "A busy Session switches after its turn.\n  lf session switch SESSION -a codex\n  lf session ls --on claude\n  lf session switch --on claude -a codex"
-    )]
-    Move {
-        /// A recorded Session to switch
-        #[arg(conflicts_with_all = ["on", "all"], required_unless_present = "on")]
-        id: Option<String>,
-        #[command(flatten)]
-        selector: SessionSelectorArgs,
-        /// Sessions from every repository on this machine
-        #[arg(long)]
-        all: bool,
-    },
     /// See which steers a Session has read and which wait
     Steers {
         id: String,
@@ -2208,7 +2193,7 @@ pub enum SessionCommand {
     #[command(
         name = "attach",
         alias = "resume",
-        after_help = "Opens the conversation in this terminal. With none for this scope, it starts one and says so. A conversation running in an lf terminal gains one more view here, and every view types. An ended or crashed one continues its provider thread from history. One running in a client lf can't share is taken over: that client ends, unsent text there is lost, and resume says so. If attachment fails, resume reports the failure, leaves that work intact and resends no input.\n\nOther harness:\n  lf resume -a codex                       continue on Codex, seeded with what the last thread knew\nMoves:\n  lf session switch --on claude -a codex      continue Claude Sessions on Codex\n  lf --machine <machine> session resume <session>  attach where this conversation lives\n  lf task move <task> --machine <machine>  move a Task with its Workflow and Session"
+        after_help = "Opens the conversation in this terminal. With none for this scope, it starts one and says so. A conversation running in an lf terminal gains one more view here, and every view types. An ended or crashed one continues its provider thread from history. One running in a client lf can't share is taken over: that client ends, unsent text there is lost, and resume says so. If attachment fails, resume reports the failure, leaves that work intact and resends no input.\n\nOther harness:\n  lf resume -a codex                       continue on Codex, seeded with what the last thread knew\nMoves:\n  lf session restart --on claude -a codex     continue Claude Sessions on Codex\n  lf --machine <machine> session resume <session>  attach where this conversation lives\n  lf task move <task> --machine <machine>  move a Task with its Workflow and Session"
     )]
     Resume {
         /// Session ID, Task identifier, or provider conversation ID; beside
@@ -2228,15 +2213,20 @@ pub enum SessionCommand {
     /// what the last thread knew; `-a` switches harness
     #[command(
         name = "restart",
-        after_help = "The conversation keeps its name, Work and history; the old thread stays in `lf session history`.\n  lf session restart -a claude      continue this scope's conversation on Claude"
+        after_help = "The conversation keeps its name, Work and history; the old thread stays in `lf session history`. A busy Session switches after its turn.\n  lf session restart -a claude      continue this scope's conversation on Claude\n  lf session ls --on claude         preview a bulk switch\n  lf session restart --on claude -a codex   continue every Claude Session on Codex"
     )]
     New {
         /// Retry a submitted new thread with the same identity and content
         #[arg(long)]
         request_id: Option<String>,
         /// Session ID, Task identifier, or provider conversation ID
-        #[arg(conflicts_with = "work")]
+        #[arg(conflicts_with_all = ["work", "on", "all"])]
         id: Option<String>,
+        #[command(flatten)]
+        selector: SessionSelectorArgs,
+        /// Sessions from every repository on this machine
+        #[arg(long)]
+        all: bool,
         #[command(flatten)]
         connection: SessionConnectionArgs,
     },
@@ -3773,7 +3763,8 @@ mod tests {
         }
         assert!(Cli::try_parse_from(["lf", "machine", "login", "claude", "--refused"]).is_ok());
         assert!(
-            Cli::try_parse_from(["lf", "session", "move", "--on", "claude", "-a", "codex"]).is_ok()
+            Cli::try_parse_from(["lf", "session", "restart", "--on", "claude", "-a", "codex"])
+                .is_ok()
         );
     }
 
@@ -4496,7 +4487,10 @@ mod tests {
         };
         assert_eq!(open.selection.session.as_deref(), Some(session));
         assert!(open.selection.url.is_none());
-        let cli = Cli::try_parse_from(["lf", "open", "LOO-12"]).unwrap().checked().unwrap();
+        let cli = Cli::try_parse_from(["lf", "open", "LOO-12"])
+            .unwrap()
+            .checked()
+            .unwrap();
         assert_eq!(cli.work.as_deref(), Some("LOO-12"));
     }
 
@@ -4563,7 +4557,7 @@ mod tests {
                 cmd: SessionCommand::Resume { id: Some(id), .. }
             }) if id == "session-id"
         ));
-        for command in ["resume", "new"] {
+        for command in ["resume", "restart"] {
             for value in ["LOO-1", "infra"] {
                 let flag = "--work";
                 for argv in [

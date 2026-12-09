@@ -116,7 +116,7 @@ yet):
 |---|---|---|
 | Agent API & subagents | `lf help agent-api --docs` | Headless child agents (`lf -b`), steering, shipping, `--json` / `--subscribe` |
 | Work & trackers | `lf help work --docs` | Parallel Tasks, steering, shared plans (hub/Linear/Asana) |
-| Sessions & recovery | `lf help sessions --docs` | Attaching, switching agents (`lf session switch`), recovery |
+| Sessions & recovery | `lf help sessions --docs` | Attaching, switching agents (`lf session restart --on`), recovery |
 | Skills & Flows | `lf help orchestration --docs` | Custom and one-off Flows, loops, `xor`, checkpoints |
 | PRs, stacking & Machines | `lf help ops --docs` | `publish`/`submit`/`land`, stacking, releases, SSH & rented Machines, auth |
 | Configuration | `lf help config --docs` | Settings precedence, harness flags, `yolo`, context docs |

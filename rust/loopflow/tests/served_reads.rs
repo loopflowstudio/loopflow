@@ -4189,7 +4189,7 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             on,
             agent,
         } => {
-            let mut spelled = words(&["--agent", agent, "session", "move", "--all", "--json"]);
+            let mut spelled = words(&["--agent", agent, "session", "restart", "--all", "--json"]);
             if let Some(on) = on {
                 spelled.extend(words(&["--on", on]));
             }

@@ -585,7 +585,7 @@ writes! {
         machine,
     )?,
 
-    /// `lf --agent <agent> session move --all --on <harness[:model]>
+    /// `lf --agent <agent> session restart --all --on <harness[:model]>
     /// --json`: the open Sessions the selector names continue on the agent;
     /// the report says which moved, which move after their turn, and which
     /// were skipped.

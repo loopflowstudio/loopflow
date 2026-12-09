@@ -95,7 +95,6 @@ pub(super) fn run_with_io(
             cmd: crate::lf::SessionCommand::Show { .. }
                 | crate::lf::SessionCommand::List(_)
                 | crate::lf::SessionCommand::Resume { .. }
-                | crate::lf::SessionCommand::Move { .. }
                 | crate::lf::SessionCommand::New { .. }
                 | crate::lf::SessionCommand::Bind { .. }
         }) | Some(crate::lf::Commands::Task {

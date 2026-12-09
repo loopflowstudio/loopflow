@@ -51,7 +51,7 @@ breakdown is the `spend` field in `work show`.
 
 Use `lf session show ID --json` in place of `lf session card ID --json`.
 Without `--json`, the new command summarizes the Session in plain text.
-Use `lf session attach`, `lf session ls`, and `lf session switch` for the
+Use `lf session attach`, `lf session ls`, and `lf session restart --on` for the
 other Session commands.
 
 Replace `lf work tree --root WORK_ID --json` with

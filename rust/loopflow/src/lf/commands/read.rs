@@ -819,14 +819,9 @@ impl Read {
                 argv.push("--json".into());
                 argv
             }
-            Self::TaskContext { task } => words(&[
-                "usage",
-                task,
-                "--context",
-                "--days",
-                "0",
-                "--json",
-            ]),
+            Self::TaskContext { task } => {
+                words(&["usage", task, "--context", "--days", "0", "--json"])
+            }
             Self::TaskList {
                 directory,
                 wave,

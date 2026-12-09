@@ -34,10 +34,14 @@ pub fn run(
             *fork,
             request_id.as_deref(),
         )),
+        SessionCommand::New { selector, all, .. } if selector.on.is_some() || *all => {
+            restart_selected(cli, selector, *all).map(|()| None)
+        }
         SessionCommand::New {
             id,
             connection,
             request_id,
+            ..
         } => loopflow_execution::runtime::block_on(new_thread(
             cli,
             connection,
@@ -92,6 +96,56 @@ fn show(id: &str, json: bool) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// `lf session restart --on AGENT [--all] -a TARGET`: every open Session the
+/// selector names continues on the target agent.
+fn restart_selected(
+    cli: &crate::lf::Cli,
+    selector: &crate::lf::SessionSelectorArgs,
+    all: bool,
+) -> anyhow::Result<()> {
+    let json = cli.json;
+    use loopflow_execution::ops::session::moves_bulk::{move_sessions, parse_target};
+    let target = parse_target(cli.agent.as_deref())?;
+    let filter = loopflow_execution::session::SessionFilter {
+        on: selector.on.clone(),
+        repo: if all {
+            None
+        } else {
+            loopflow_execution::repository::containing(&std::env::current_dir()?)?
+                .map(|repo| repo.to_string())
+        },
+        ..Default::default()
+    };
+    let store = loopflow_execution::runtime::block_on(open_shared_store())?;
+    let apply = |session: &loopflow_model::id::LfSessionId| {
+        use loopflow_execution::machine::{client::Connection, wire::ServerOperation};
+        let mut client = match Connection::open() {
+            Ok(client) => client,
+            Err(error) if loopflow_execution::machine::client::service_is_stopped(&error) => {
+                return crate::server::session_runtime::switch_agent(
+                    &store, None, session, &target, true,
+                );
+            }
+            Err(error) => return Err(error),
+        };
+        let answer = client.request(ServerOperation::SessionSwitch {
+            session: session.clone(),
+            work: None,
+            machine: None,
+            agent: target.to_string(),
+            confirm_restart: true,
+        })?;
+        Ok(serde_json::from_value(answer.result)?)
+    };
+    let report = move_sessions(&store, &filter, apply)?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&report)?);
+    } else {
+        report.print();
+    }
+    Ok(())
+}
+
 fn run_command(command: &SessionCommand, cli: &crate::lf::Cli) -> anyhow::Result<()> {
     let json = cli.json;
     match command {
@@ -118,55 +172,6 @@ fn run_command(command: &SessionCommand, cli: &crate::lf::Cli) -> anyhow::Result
             cmd: None,
             ..
         } => super::activity::run(feed, cli.work.as_deref(), json),
-        SessionCommand::Move { id, selector, all } => {
-            use loopflow_execution::ops::session::moves_bulk::{
-                move_session, move_sessions, parse_target,
-            };
-            let target = parse_target(cli.agent.as_deref())?;
-            let filter = loopflow_execution::session::SessionFilter {
-                on: selector.on.clone(),
-                repo: if *all {
-                    None
-                } else {
-                    loopflow_execution::repository::containing(&std::env::current_dir()?)?
-                        .map(|repo| repo.to_string())
-                },
-                ..Default::default()
-            };
-            let store = loopflow_execution::runtime::block_on(open_shared_store())?;
-            let apply = |session: &loopflow_model::id::LfSessionId| {
-                use loopflow_execution::machine::{client::Connection, wire::ServerOperation};
-                let mut client = match Connection::open() {
-                    Ok(client) => client,
-                    Err(error)
-                        if loopflow_execution::machine::client::service_is_stopped(&error) =>
-                    {
-                        return crate::server::session_runtime::switch_agent(
-                            &store, None, session, &target, true,
-                        );
-                    }
-                    Err(error) => return Err(error),
-                };
-                let answer = client.request(ServerOperation::SessionSwitch {
-                    session: session.clone(),
-                    work: None,
-                    machine: None,
-                    agent: target.to_string(),
-                    confirm_restart: true,
-                })?;
-                Ok(serde_json::from_value(answer.result)?)
-            };
-            let report = match id {
-                Some(id) => move_session(&store, id, apply)?,
-                None => move_sessions(&store, &filter, apply)?,
-            };
-            if json {
-                println!("{}", serde_json::to_string_pretty(&report)?);
-            } else {
-                report.print();
-            }
-            Ok(())
-        }
         _ => loopflow_execution::runtime::block_on(run_async(command, json)),
     }
 }
@@ -436,7 +441,6 @@ async fn run_async(command: &SessionCommand, json: bool) -> anyhow::Result<()> {
         | SessionCommand::Retention { .. } => {
             unreachable!("reads return before any runtime")
         }
-        SessionCommand::Move { .. } => unreachable!("switch returns before any runtime"),
         SessionCommand::Resume { .. } | SessionCommand::New { .. } => {
             unreachable!("`run` opens conversations itself")
         }
@@ -795,7 +799,7 @@ pub(crate) fn bound(id: &str, task: &str, preview: bool) -> anyhow::Result<Sessi
     })
 }
 
-/// The report `lf session move --all --json` prints for the selector and agent.
+/// The report `lf session restart --all --json` prints for the selector and agent.
 pub(crate) fn moved(
     on: Option<&str>,
     agent: &str,
@@ -1187,6 +1191,7 @@ pub(crate) fn prepared(cli: &crate::lf::Cli, directory: &Path) -> anyhow::Result
                 id,
                 connection,
                 request_id,
+                ..
             } if connection.prepare => {
                 let target = connection.target(cli, id.as_deref())?;
                 restarted(

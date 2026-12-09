@@ -470,21 +470,32 @@ without parsing HTML; pages built earlier appear as plain links until rebuilt),
 and expands:
 
 - `<lf-diff path="…" [lines="40-68"]>`: real hunks from Loopflow's diff engine
-  (including untracked files and renames; omit `lines` for every hunk in the
-  file). Add `<lf-note line="52">` (new line) or `<lf-note old-line="48">`
-  (deleted line) children; readers can toggle line notes off.
-- `<lf-file path="…" [lines="1-40"]>`: numbered lines as they stand on disk,
-  with optional `<lf-note line="…">` children, for unchanged code.
+  (including untracked files, renames, and deleted files; omit `lines` for
+  every hunk in the file). Add `<lf-note line="52">` (new line) or
+  `<lf-note old-line="48">` (deleted line) children; readers can toggle line
+  notes off.
+- `<lf-file path="…" [lines="1-40"] [changes="inline"]>`: numbered lines as
+  they stand on disk, with optional `<lf-note line="…">` children. Add
+  `changes="inline"` to highlight lines added since the page's base and show
+  deleted lines in place without `@@` hunk headers; when the path has no diff
+  against the base, it renders plainly so the same source builds as a diff or a
+  snapshot. Use `<lf-diff>` for deleted files, which have no lines on disk.
 - `<lf-map [group="node"] [lens-group="lens"]>`: compiler-drawn clickable
   architecture map with wrapping HTML nodes and SVG wires. Each `<lf-node>`
-  holds content (`key`, `title`, optional `kicker` and `delta`), each
-  `<lf-lens>` (`key`, `label`, optional `caption`) arranges node keys into
-  ordered `<lf-tier>` rows left to right, and `<lf-edge from="…" to="…">`
-  declares connections (`style="dashed"`, `dir="forward|both|none"`). Two or
-  more lenses emit a segmented lens switcher above the stage; a single lens
-  renders without one. Cyclic or hub topologies that do not fit tiers can use
-  hand-drawn SVG elements with `data-show` and get the same controller and
-  build checks.
+  holds content (`key`, `title`, optional `kicker`, `delta`, and
+  `diff="added|changed|removed"`), each `<lf-lens>` (`key`, `label`, optional
+  `caption`) arranges node keys into ordered `<lf-tier>` rows left to right,
+  and `<lf-edge from="…" to="…">` declares connections (`style="dashed"`,
+  `dir="forward|both|none"`, optional `diff="added|changed|removed"`). `kicker`
+  shows current size or pressure and stays visible; `delta` states what changed
+  since the base and hides when `delta:off` is selected, which also neutralizes
+  `added`/`changed` highlights and dims `removed` nodes and wires. Two or more
+  lenses emit a segmented lens switcher above the stage; a single lens renders
+  without one. Give each `<lf-map>` its own `group` and `lens-group` to place
+  multiple focused maps on one page (for example, inside `view:<id>` tabs or
+  stacked `.lf-split` sections). Cyclic or hub topologies that do not fit tiers
+  can use hand-drawn SVG elements with `data-show` and get the same controller
+  and build checks.
 - `data-panel="group:key"` and `data-show="group:key [group2:key2 …]"`:
   declarative mutually exclusive focus panels. The first `data-panel` in source
   order for each `group` starts visible; all others start hidden. Clicking (or
@@ -511,11 +522,11 @@ using either layout widen from 860 px to 1280 px while standard review pages
 stay at 860 px:
 
 ```html
-<!-- .lf/scratch/arch-map.page.html -->
+<!-- .lf/scratch/tech-map.page.html -->
 <div class="lf-split">
   <div class="lf-sticky">
     <lf-map>
-      <lf-node key="work" title="Work &amp; Workspace" delta="+3 RPC">Work · Workspace</lf-node>
+      <lf-node key="work" title="Work &amp; Workspace" kicker="12 RPC" delta="+3 RPC" diff="changed">Work · Workspace</lf-node>
       <lf-node key="run" title="Flow &amp; Run">Steps · Checkpoints</lf-node>
 
       <lf-lens key="core" label="Core → Out">
@@ -527,18 +538,18 @@ stay at 860 px:
         <lf-tier>work</lf-tier>
       </lf-lens>
 
-      <lf-edge from="work" to="run"/>
+      <lf-edge from="work" to="run" diff="added"/>
     </lf-map>
   </div>
 
   <div class="lf-pane">
     <section data-panel="node:work">
       <h2>Work &amp; Workspace</h2>
-      <lf-file path="src/work.rs" lines="1-40"></lf-file>
+      <lf-file path="src/work.rs" lines="1-40" changes="inline"></lf-file>
     </section>
     <section data-panel="node:run">
       <h2>Flow &amp; Run</h2>
-      <lf-file path="src/run.rs" lines="1-40"></lf-file>
+      <lf-file path="src/run.rs" lines="1-40" changes="inline"></lf-file>
     </section>
   </div>
 </div>
@@ -546,8 +557,9 @@ stay at 860 px:
 
 `lf page build` fails—naming the element and line—on:
 
-- Any missing path in `<lf-diff>`, `<lf-file>`, or `[data-path]`, or any
-  `<lf-diff>` path or range not present in the diff.
+- Any missing path in `<lf-diff>`, `<lf-file>`, or `[data-path]`, any
+  `<lf-diff>` path or range not present in the diff, or an unknown `changes`
+  value on `<lf-file>` (only `inline` is allowed).
 - Any unknown 7–40 hex commit SHA inside `<code>` (add `data-no-check` to opt
   out), invalid `data-lf` operation, or `<script>`, `<style>`, `<html>`, or
   `<head>` tag.
@@ -556,7 +568,8 @@ stay at 860 px:
   These checks include bindings from `<lf-component>` templates and point
   to the invocation for template-provided bindings.
 - Invalid `<lf-map>` structure or topology in any lens: unknown attributes,
-  duplicate or unknown node keys, a node missing from or repeated in a lens, an
+  unknown `diff` values (only `added`, `changed`, or `removed`), duplicate or
+  unknown node keys, a node missing from or repeated in a lens, an
   empty map or tier, a self-loop or duplicate edge, a `<lf-node>` without a
   matching `data-panel="<group>:<key>"`, a same-tier edge blocked by an
   intervening node, crossing adjacent-tier edges (reporting both edges and the
@@ -577,121 +590,90 @@ Run `lf help page` for the full authoring contract, and see
 [Review pages](surfaces.md#review-pages) for how pages behave in browsers,
 Desktop, and offline.
 
-### Living architecture maps and batch reviews (`arch-review`)
+### Technical maps and reviews (`tech-review`)
 
-Review a batch of shipped work (`<base>..HEAD` of the current checkout) in two
-stages: first map the changed seams and read the structural diff, then fan out
-parallel reviewers into one-by-one discussion topics.
+Map internal seams, public interfaces, or both at `HEAD`—with in-place diff
+highlights against a base revision—then turn the map into ranked discussion
+topics.
 
 ```bash
-lf run LOO-42 arch-review
+lf run LOO-42 tech-review                                # map, park at after-tech-map, then review into topics
+lf run LOO-42 tech-review --reason "base origin/main~38" # pin an explicit diff base
 ```
 
-The Run parks at a checkpoint with the map open, then parks again with the
-topics page open. Continuing past the final checkpoint ends the Flow and
+The Run parks at `after-tech-map` with `.lf/scratch/tech-map.html` open and
+`.lf/scratch/tech-map.md` written beside it, then parks at `after-tech-review`
+with `.lf/scratch/tech-topics.html` open so you can answer the ranked decisions
+in one `⌘↩` reply. Continuing past `after-tech-review` ends the Flow and
 requests completion of the Work.
 
-Run the two Skills directly to review a Work without starting a Run.
+Run the two Skills directly without starting a Run:
 
 ```bash
-lf arch-map origin/main~38
-lf skill run arch-review
+lf tech-map origin/main~38      # map changes since origin/main~38
+lf tech-map cli snapshot        # snapshot the CLI surface at HEAD with no diff marks
+lf skill run tech-review        # review the map into ranked topics in tech-topics.html
 ```
 
-Pass a base to `arch-map`. On a Work with delivered children, it can use the
-first parent of their earliest integration commit. Without either, it asks for
-a base. The batch ends at the checkout's `HEAD`. To review an older batch,
-use a Workspace at that revision because page builds read the working tree.
+**Scope and base are independent.** Scope chooses which maps to draw—internal
+seams, named public surfaces, or both—matched to the request or Work. When a
+review spans multiple domains, `tech-map` builds focused `<lf-map>` views on
+one page with lenses that fit each view (`Core → Out` / `Experience → In` for
+internals; `Surface Structure` / `Who Calls It` for public surfaces). Node
+panels show defining data structures, schemas, and API contracts—omitting
+implementation bodies—using `<lf-file changes="inline">` for contracts at
+`HEAD` and `<lf-diff>` for deleted contracts. Measured size or pressure stays
+in `kicker`; change since the base goes in `delta` alongside `diff` highlights
+on nodes and edges.
 
-`arch-map` opens `arch-map.html` and writes the resolved range, structural
-changes, and verified documentation drift to `arch-diff.md`.
-`arch-review` uses that diff and the map to choose two or three parallel
-reviewer jobs. It verifies their findings, opens the ranked topics in
-`arch-topics.html`, and links each topic to its map nodes in both directions.
-Both Skills write under `.lf/scratch/`. Rebuilding the map clears its topic
-links until the next review.
+Base is one revision that marks changes across the whole page. `tech-map`
+always picks a base without stopping to ask:
 
-List the contract files to diff first in `.lf/skills/arch-map.md`.
+1. A revision in the message or `--reason`.
+2. On a Work with delivered children, the first parent of their earliest
+   integration commit (including squash merges).
+3. The checkout's default diff base (the Task diff base, or merge-base with the
+   default branch—so running on a Task branch maps that branch's changes).
+4. `HEAD`, producing a snapshot with no `diff` marks, `delta` badges, or change
+   toggle. Asking for a snapshot also sets the base to `HEAD`.
+
+Because page builds read the working tree, the map always ends at the
+checkout's `HEAD`; to review an older range, use a Workspace at that revision.
+`.lf/scratch/tech-map.md` records the resolved scope, base SHA, and head SHA on
+its first line alongside structural changes, surface counts, reproducible
+queries, and verified doc or help drift.
+
+`tech-review` verifies that `tech-map.md` ends at `git rev-parse HEAD` and
+reuses its `Base:` revision for every page build. If the map is missing or
+stale, it stops with the exact `lf tech-map` or `lf run <ID> --from tech-map`
+command to rebuild it. It chooses review angles to fit the mapped scope
+(internal write/recovery seams, naming and concepts, caller journeys, or public
+boundaries and doc drift), reading directly when scope fits in one window or
+fanning out parallel headless `lf -b` sessions into
+`.lf/scratch/tech-review/<angle>.md` when breadth warrants it. It spot-checks
+uncertain or conflicting claims, shows contrasting perspectives only on genuine
+disagreement, opens the ranked decisions in `.lf/scratch/tech-topics.html`, and
+links each topic to its map nodes in both directions. Rebuilding the map clears
+its topic links until the next review.
+
+Declare core contract files and public surfaces once in
+`.lf/skills/tech-map.md`:
 
 ```markdown
 ---
-extends: lf:arch-map
+extends: lf:tech-map
 ---
 ## Surface files
 
 - `api/schema.json`
 - `db/SCHEMA.md`
 - `src/contract/`
-```
 
-### Public interface maps and reviews (`surface-review`)
-
-Review a whole CLI, HTTP or RPC API, or GUI at `HEAD` with no diff base.
-
-```bash
-lf run LOO-42 surface-review
-```
-
-At the first checkpoint, explore **Surface Structure** or **Who Calls It** in
-`.lf/scratch/surface-map.html`. The badges show current interface size or
-pressure. The adjacent `surface-inventory.md` records the counts, how to
-reproduce them, and where documentation or help differs from the definitions.
-
-Continue to launch three parallel reviewers. Grammarian checks names and verbs,
-Journeys follows human and programmatic callers from one step to the next,
-and Boundaries checks which public entry points callers still rely on. At the
-second checkpoint, `surface-topics.html` links each ranked decision to its map
-nodes and back. Rebuilding a map clears its topic links until the next review.
-
-You can also map a named interface and review it directly.
-
-```bash
-lf surface-map cli
-lf skill surface-review
-```
-
-Declare surfaces and their sources in `.lf/skills/surface-map.md`. Without an
-explicit selection, the map covers interfaces touched by a current architecture
-batch, then falls back to the Work's relevant interfaces, all that fit, or the
-primary interface. The inventory names any omissions.
-
-```markdown
----
-extends: lf:surface-map
----
 ## Public surfaces
 
 - **CLI** (`cli`). Count commands in `src/cli/mod.rs` and check `mycli help --all --json` and `docs/cli.md`.
 - **HTTP API** (`api`). Compare `openapi.json` with handlers in `src/http/` and callers in `clients/`.
 ```
-
-### Unified technical reviews (`tech-review`)
-
-Use `tech-review` when a decision spans an internal seam and a public interface.
-When the Work has no delivered children, add `--reason "base origin/main~38"`
-with the desired base revision.
-
-```bash
-lf run LOO-42 tech-review
-```
-
-At `after-maps`, inspect `arch-map.html` for changes over `<base>..HEAD` and
-`surface-map.html` for the affected interfaces in full at `HEAD`. Continue to
-run one parallel review across both maps. At the final checkpoint, answer the
-ranked decisions in `tech-topics.html` in one ⌘↩ reply. Each topic links back
-to the relevant nodes in either map. Continuing past the final checkpoint in
-either review Flow requests Work completion.
-
-The same stages can run as individual Skills.
-
-```bash
-lf arch-map origin/main~38
-lf surface-map
-lf skill tech-review
-```
-
-If a map is stale or omits an affected interface, the review identifies which
-map to rebuild.
 
 ### Built-in Flows
 
@@ -707,9 +689,7 @@ lf run LOO-13 quick         # builds from the brief, runs qa, and lands when CI 
 | `pursue` | `plan` then `build` from request to published PR |
 | `research` | Review the findings after each research pass and decide whether to investigate further |
 | `optimize` | Iterative measure → change → keep/revert loop |
-| `arch-review` | Park at the architecture map and structural diff (`arch-map`), then park again at the discussion topics (`arch-review`). Continuing past the final checkpoint requests Work completion. |
-| `surface-review` | Review a public interface at `HEAD`, then decide its ranked topics. |
-| `tech-review` | Review both maps at `after-maps`, then decide topics that span internal seams and public interfaces. |
+| `tech-review` | Park at the technical map (`tech-map`), then park again at ranked discussion topics (`tech-review`). Continuing past the final checkpoint requests Work completion. |
 
 `quick` takes a small, clear change straight from the brief to a merged PR with
 no checkpoint. Desktop's Start menu marks it **merges without asking**, and

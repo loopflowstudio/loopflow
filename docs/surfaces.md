@@ -60,9 +60,9 @@ own settings.
 ## Review pages
 
 Review skills compile self-contained HTML pages under `.lf/scratch/`. For
-example, `surface-map` opens a public interface map, and `surface-review` and
-`tech-review` link decisions back to the maps they cover. You can annotate and
-answer from any host.
+example, `tech-map` opens a map of internal seams and public interfaces, and
+`tech-review` links ranked decisions back to the map nodes they cover. You can
+annotate and answer from any host.
 
 ```bash
 lf page open .lf/scratch/ship-review.html                  # opens in your browser or Desktop Files
@@ -94,7 +94,7 @@ On the page:
   switch `data-panel` views in place. Active non-default selections sync to the
   URL hash (`#node:work`, `#lens:ux&node:run`), and relative links to sibling
   pages in the same scratch directory (such as `tech-topics.html#topic:1` and
-  `surface-map.html#node:cli`) open in Desktop Files and over the loopback server
+  `tech-map.html#node:cli`) open in Desktop Files and over the loopback server
   under the same steering session. Prose and line notes stay anchored to their
   enclosing panel even while hidden; line notes inside a panel include the
   panel heading in `⌘↩` replies (``§ <panel> · <file>:<lines>``), and clicking

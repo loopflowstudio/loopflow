@@ -52,7 +52,7 @@ final class SessionTranscriptRegistry {
 
     init(directory: URL) { self.directory = directory }
 
-    func mode(for key: SessionTranscriptKey) -> SessionChatStateStore.Mode { state(for: key).mode }
+    func mode(for key: SessionTranscriptKey) -> SessionChatStateStore.Mode? { state(for: key).mode }
 
     func setMode(_ mode: SessionChatStateStore.Mode, for key: SessionTranscriptKey) {
         state(for: key).setMode(mode)
@@ -98,7 +98,7 @@ extension SessionsStore {
     }
 
     func sessionMode(_ key: SessionTranscriptKey, in pane: PaneState) -> SessionChatStateStore.Mode {
-        guard SessionTranscriptRegistry.shared.mode(for: key) == .tui,
+        guard SessionTranscriptRegistry.shared.mode(for: key) != .chat,
               let item = interactiveSession(in: pane) else { return .chat }
         return switch item.state {
         case .opening, .prepared, .failed: .tui
@@ -122,7 +122,10 @@ extension SessionsStore {
             }
         }
         registry.setMode(mode, for: key)
-        guard mode == .tui else { return }
+        guard mode == .tui else {
+            release(item.id)
+            return
+        }
         workspace.visit()
         guard !showsTerminal(in: pane, for: item), item.state != .opening else { return }
 
@@ -130,10 +133,7 @@ extension SessionsStore {
                         repository: repoPath, liveSessions: sessions.count, owner: workspace.performanceOwner) {
             beginPaneLoad(item.id)
             Perf.acknowledged(.taskWorkspaceReady, id: item.id, owner: workspace.performanceOwner)
-            Task { @MainActor in
-                if case .prepared = item.state, attachment(item.id) == .failed { await refresh(item.id) }
-                else { await select(item.id) }
-            }
+            selectTerminal(item)
         }
     }
 }

@@ -75,7 +75,8 @@ const GROWING: [&str; 25] = [
 /// `run_steps_session` counts 29,454 linked steps after applying the Session
 /// backfill to a copy of the December 7 Machine store's Run steps.
 /// Work memory statistics count 271 stored notes on December 6.
-/// December 7's copy had three held Works and no non-null provider wait deadlines.
+/// December 7's copy had three held Works, no non-null provider wait deadlines,
+/// and predates `idle_stopped_at` (so `agent_sessions_dormant` is empty).
 const MEASURED: &str = "DELETE FROM sqlite_stat1 WHERE tbl IN (
          'agent_sessions','processes','session_events','session_inputs','tasks','steer_delivered',
          'steer_adapters','projects','waves',
@@ -116,6 +117,7 @@ const MEASURED: &str = "DELETE FROM sqlite_stat1 WHERE tbl IN (
          ('agent_sessions','agent_sessions_attached','117 1'),
          ('agent_sessions','agent_sessions_unended_agent','17 1'),
          ('agent_sessions','agent_sessions_agent_ended','17150 1'),
+         ('agent_sessions','agent_sessions_dormant','0 0'),
          ('agent_sessions','agent_sessions_held_terminal','85 2'),
          ('agent_sessions','agent_sessions_primary_repository','9 1'),
          ('agent_sessions','agent_sessions_primary_wave','15 1'),

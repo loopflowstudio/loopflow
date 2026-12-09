@@ -15,7 +15,6 @@ use loopflow_execution::store::SharedStore;
 use loopflow_execution::transport::registry::{CycleReadiness, KeptTerminal, Registry};
 use loopflow_model::contract::{SessionLiveTail, SessionSwitchResult};
 use loopflow_model::id::{AgentProcessId, LfSessionId, TerminalId};
-use loopflow_storage::sqlite::session_recovery::HeldTaskConversation;
 use loopflow_storage::sqlite::SqliteStore;
 
 /// In-memory Session state shared by requests and subscriptions on this Machine.
@@ -66,25 +65,6 @@ pub(super) fn start(
 ) -> Result<TerminalId> {
     let _launch = session::lock_session_process(&start.session)?;
     start_locked(terminals, start, progress, None, None)
-}
-
-pub(super) fn retire_if_idle(
-    store: &SqliteStore,
-    terminals: &Registry,
-    held: &HeldTaskConversation,
-) -> Result<()> {
-    use loopflow_execution::process::os_process::OsProcess;
-    use loopflow_storage::ProcessIdentityEvidence;
-
-    let _launch = session::lock_session_process(&held.session)?;
-    let (pid, started_at) = held.child;
-    if store.can_retire_held_task(held)?
-        && OsProcess::read(pid)?
-            .is_some_and(|child| child.evidence(started_at) == ProcessIdentityEvidence::Live)
-    {
-        terminals.retire_if_idle(&held.terminal, pid)?;
-    }
-    Ok(())
 }
 
 pub(crate) fn switch_agent(
@@ -302,17 +282,24 @@ fn start_locked(
             |terminal, directory| {
                 let (session, config, thread, capture) = match input {
                     SessionInput::Fresh(session) => {
-                        let opening = steers.as_ref().map(|steers| {
-                            if rolls_over {
-                                format!(
-                                    "{}\n\n{}",
-                                    session::first_turn(session.request.as_deref()),
-                                    steers.text
-                                )
-                            } else {
-                                steers.text.clone()
+                        let opening = match &steers {
+                            Some(steers) if rolls_over => {
+                                Some(with_opening_steers(&session, &steers.text))
                             }
-                        });
+                            Some(steers) => Some(steers.text.clone()),
+                            None if rolls_over => {
+                                // Waiting direction belongs in the rolled-over
+                                // opening turn, regardless of what ended the last one.
+                                let queued = store.sqlite.take_steers_to_start(&session.id)?;
+                                (!queued.is_empty()).then(|| {
+                                    with_opening_steers(
+                                        &session,
+                                        &steer::render_complete(&queued, 0),
+                                    )
+                                })
+                            }
+                            None => None,
+                        };
                         let (config, capture) = crate::lf::commands::run::prepare_held_first_turn(
                             &store,
                             &session,
@@ -366,4 +353,11 @@ fn start_locked(
         switch::finish_pending_move(&store.sqlite, &start.session);
     }
     started
+}
+
+fn with_opening_steers(session: &loopflow_execution::session::LfSession, steers: &str) -> String {
+    format!(
+        "{}\n\n{steers}",
+        session::first_turn(session.request.as_deref())
+    )
 }

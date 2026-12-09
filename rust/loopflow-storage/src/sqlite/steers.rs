@@ -545,7 +545,8 @@ fn scopes(filter: &str) -> String {
         "WITH RECURSIVE member_tasks(id) AS MATERIALIZED (
         SELECT s.task_id FROM agent_sessions s WHERE s.id=?1 AND s.task_id IS NOT NULL AND {}
         ), conducted_tasks(id) AS MATERIALIZED (
-        SELECT id FROM tasks WHERE parent_task_id IN member_tasks
+        SELECT c.id FROM agent_sessions s CROSS JOIN tasks c ON c.parent_task_id=({conducted_parent})
+        WHERE s.id=?1
         ), work_ancestors(id) AS (
         SELECT id FROM member_tasks
         UNION SELECT coalesce(task_id,wave_id) FROM agent_sessions
@@ -583,6 +584,7 @@ fn scopes(filter: &str) -> String {
          OR NOT {READ_BY_ITS_KIND})
         )",
         super::task_work::counts_for_task("s"),
+        conducted_parent = super::task_work::conducted_parent("s"),
         open = super::durable::task_open_sql("t"),
         conductor = super::runs::checkpoint_session_sql("p.task_id"),
     )
@@ -604,8 +606,8 @@ fn unread() -> String {
 }
 
 /// The unread steers that name Session `?1`: its own, or its Task's when it
-/// is the Task's primary conversation. An opening takes its unread steers
-/// when one names it.
+/// is the Task's primary conversation, or a child notice to its conductor.
+/// An opening takes its unread steers when one names it.
 fn naming() -> String {
     format!("{} AND {}", unread(), names_session())
 }
@@ -631,8 +633,34 @@ fn can_wake() -> String {
 }
 
 const ADDRESSES_SESSION: &str = "p.session_id=?1";
-const TASK_CONVERSATION: &str = "(p.source NOT LIKE 'update:%'
-    AND p.task_id IN (SELECT task_id FROM task_primary_sessions WHERE session_id=?1))";
+const TASK_CONVERSATION: &str = "(
+    (p.source NOT LIKE 'update:%' AND p.source NOT LIKE 'notice:%'
+        AND p.task_id IN (SELECT task_id FROM task_primary_sessions WHERE session_id=?1))
+    OR (p.source LIKE 'notice:%' AND p.task_id IN conducted_tasks AND (
+        (SELECT primary_scope FROM agent_sessions WHERE id=?1)='wave'
+        OR EXISTS(SELECT 1 FROM tasks c JOIN task_primary_sessions t ON t.task_id=c.parent_task_id
+                  WHERE c.id=p.task_id AND t.session_id=?1))))";
+
+// Find the addressed Session, Work primary, or conductor from the steer side.
+// Include passive updates for receipts; `can_start` excludes them for wakes.
+// Keep the Wave lookups separate so each joins by its recorded Work key.
+const NAMED_SESSIONS: &str = "named_sessions(steer_id,session_id) AS (
+    SELECT incoming.id,incoming.session_id FROM saved incoming WHERE incoming.session_id IS NOT NULL
+    UNION
+    SELECT incoming.id,t.session_id FROM saved incoming
+    LEFT JOIN tasks c ON incoming.source LIKE 'notice:%' AND c.id=incoming.task_id
+    CROSS JOIN task_primary_sessions t ON t.task_id=(
+        CASE WHEN incoming.source LIKE 'notice:%' THEN c.parent_task_id ELSE incoming.task_id END)
+    UNION
+    SELECT incoming.id,s.id FROM saved incoming CROSS JOIN tasks c ON c.id=incoming.task_id
+    CROSS JOIN agent_sessions s ON s.task_id=c.parent_task_id
+    WHERE incoming.source LIKE 'notice:%' AND s.primary_scope='wave' AND s.completed_at IS NULL
+    UNION
+    SELECT incoming.id,s.id FROM saved incoming CROSS JOIN tasks c ON c.id=incoming.task_id
+    CROSS JOIN agent_sessions s ON s.wave_id=c.parent_task_id
+    WHERE incoming.source LIKE 'notice:%' AND s.primary_scope='wave' AND s.completed_at IS NULL
+      AND s.task_id IS NULL
+)";
 
 fn names_session() -> String {
     format!("({ADDRESSES_SESSION} OR {TASK_CONVERSATION})")
@@ -658,20 +686,28 @@ const SHARED_SOURCE: &str = "(p.source NOT LIKE 'update:%' AND p.source NOT LIKE
     AND p.source NOT LIKE 'breakpoint:%')";
 // A Task direction may open a watched manual primary only when no Run is
 // carrying it. The carrier covers startup before a Graph registers.
-// Checkpoint reviews can reopen a conversation that has already run, if the
-// review belongs to it (scopes) and the watched manual Task isn't held.
+// Checkpoint reviews and child conductor notices reopen previously started
+// conversations (including dormant conductors). A Task primary hears its
+// children only while its own Work is attended; a Wave primary always does.
 fn can_start() -> String {
     format!(
-        "(s.interactive=1 AND {can_wake}
-          AND (p.session_id=s.id OR
-          (p.task_id=(SELECT task_id FROM task_primary_sessions WHERE session_id=s.id)
-           AND (({SHARED_SOURCE}
-                 AND NOT EXISTS(SELECT 1 FROM primary_runs g
-                   WHERE g.task_id=p.task_id AND g.run_pid IS NOT NULL)
-                 AND NOT EXISTS(SELECT 1 FROM run_attempts g INDEXED BY run_attempts_unended
-                   WHERE g.ended_at IS NULL AND g.task_id=p.task_id AND g.parked IS NULL))
-                OR (p.source LIKE 'breakpoint:%' AND s.agent_process_id IS NOT NULL)))))",
+        "(s.interactive=1 AND s.moved_to_machine_id IS NULL
+          AND {can_wake}
+          AND (p.session_id=s.id
+            OR (s.completed_at IS NULL
+                AND ((p.source LIKE 'notice:%' AND s.agent_process_id IS NOT NULL
+                      AND (s.primary_scope='wave'
+                           OR EXISTS(SELECT 1 FROM tasks c JOIN task_primary_sessions t ON t.task_id=c.parent_task_id
+                                     WHERE c.id=p.task_id AND t.session_id=s.id AND {parent_attended})))
+                     OR (p.task_id=(SELECT task_id FROM task_primary_sessions WHERE session_id=s.id)
+                         AND (({SHARED_SOURCE}
+                               AND NOT EXISTS(SELECT 1 FROM primary_runs g
+                                 WHERE g.task_id=p.task_id AND g.run_pid IS NOT NULL)
+                               AND NOT EXISTS(SELECT 1 FROM run_attempts g INDEXED BY run_attempts_unended
+                                 WHERE g.ended_at IS NULL AND g.task_id=p.task_id AND g.parked IS NULL))
+                              OR (p.source LIKE 'breakpoint:%' AND s.agent_process_id IS NOT NULL)))))))",
         can_wake = can_wake(),
+        parent_attended = work_attended_sql("t.task_id"),
     )
 }
 
@@ -1039,10 +1075,10 @@ fn work_steer_owner(
 fn recipients_in(read: &Connection, steer: &SteerId) -> StoreResult<SteerRecipients> {
     // A step's capture can be saved before its AgentProcess is attached.
     // Read the latest step and its Session through their indexed owners.
-    let sessions = read.prepare_cached(
+    let sessions = read.prepare_cached(&format!(
             "WITH saved AS MATERIALIZED (
-                 SELECT session_id, task_id FROM steers WHERE id=?1
-             ), starting_workers AS MATERIALIZED (
+                 SELECT id,session_id,task_id,source FROM steers WHERE id=?1
+             ), {NAMED_SESSIONS}, starting_workers AS MATERIALIZED (
                  SELECT s.id,gs.pid,gs.os_started_at
                  FROM saved p
                  CROSS JOIN run_attempts g INDEXED BY run_attempts_unended ON g.task_id=p.task_id
@@ -1057,15 +1093,14 @@ fn recipients_in(read: &Connection, steer: &SteerId) -> StoreResult<SteerRecipie
              ), candidates(id) AS (
                  SELECT s.id FROM saved p JOIN agent_sessions s INDEXED BY agent_sessions_unended_agent
                    ON p.session_id IS NULL AND s.agent_process_id IS NOT NULL AND s.agent_ended_at IS NULL
-                 UNION SELECT COALESCE(p.session_id,t.session_id) FROM saved p
-                   LEFT JOIN task_primary_sessions t ON p.task_id=t.task_id
+                 UNION SELECT session_id FROM named_sessions
                  UNION SELECT session_id FROM steer_delivered WHERE steer_id=?1
                  UNION SELECT id FROM starting_workers
              )
              SELECT candidate.id,w.pid,w.os_started_at FROM candidates candidate
              LEFT JOIN starting_workers w ON w.id=candidate.id
-             WHERE candidate.id IS NOT NULL ORDER BY candidate.id",
-        )?
+             ORDER BY candidate.id",
+        ))?
         .query_map([steer], |row| {
             let session: String = row.get(0)?;
             let launcher = row.get::<_, Option<u32>>(1)?.zip(row.get::<_, Option<i64>>(2)?);
@@ -1456,7 +1491,7 @@ impl SqliteStore {
 
     /// The first input of a stopped conversation starting again: every steer
     /// it has not read, oldest first, taken as read, when one of them names
-    /// it (its own, or its Task's for the Task's primary conversation).
+    /// it (its own, Task direction to its primary, or a conductor notice).
     /// Otherwise nothing, and its hooks hear the rest at its boundaries.
     pub fn take_steers_to_start(&self, session: &str) -> StoreResult<Vec<Steer>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
@@ -1489,14 +1524,20 @@ impl SqliteStore {
             return Ok(Vec::new());
         }
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        // Check eligibility for the one Session each new steer could name,
-        // then check its unread steers before returning it as a candidate.
+        // Start from the new steer range, check eligibility for each named
+        // Session (including conductors of child notices), then verify unread
+        // steers against the same rule used to take its launch input.
         let candidates = tx
             .prepare_cached(&format!(
-                "SELECT p.id,s.id,s.agent_pid,s.agent_os_started_at FROM steers p
-                 LEFT JOIN task_primary_sessions t ON t.task_id=p.task_id
-                 JOIN agent_sessions s ON s.id=COALESCE(p.session_id,t.session_id)
-                 WHERE p.seq>?1 AND p.seq<=?2 AND {}
+                "WITH saved AS MATERIALIZED (
+                    SELECT id,session_id,task_id,source FROM steers
+                    WHERE seq>?1 AND seq<=?2 AND source NOT LIKE 'update:%'
+                 ),
+                 {NAMED_SESSIONS}
+                 SELECT p.id,s.id,s.agent_pid,s.agent_os_started_at FROM named_sessions n
+                 CROSS JOIN steers p ON p.id=n.steer_id
+                 CROSS JOIN agent_sessions s ON s.id=n.session_id
+                 WHERE {}
                  ORDER BY p.seq",
                 can_start()
             ))?

@@ -298,48 +298,6 @@ pub(crate) fn stop_session_agent(
         }
         return Ok(());
     }
-    let stop = || -> Result<()> {
-        let (pid, birth) = agent
-            .pid
-            .zip(agent.os_started_at)
-            .ok_or_else(|| anyhow::anyhow!("cannot stop AgentProcess with unknown identity"))?;
-        match process_identity_evidence(pid, birth) {
-            ProcessIdentityEvidence::Dead => return Ok(()),
-            ProcessIdentityEvidence::Unknown => {
-                anyhow::bail!("cannot confirm AgentProcess liveness")
-            }
-            ProcessIdentityEvidence::Live => {}
-        }
-        if !agent.interactive {
-            return terminate_agent_process(pid, birth, agent.provider.as_deref());
-        }
-        for signal in [libc::SIGTERM, libc::SIGKILL] {
-            match process_identity_evidence(pid, birth) {
-                ProcessIdentityEvidence::Dead => return Ok(()),
-                ProcessIdentityEvidence::Unknown => {
-                    anyhow::bail!("AgentProcess identity became unknown")
-                }
-                ProcessIdentityEvidence::Live => {}
-            }
-            anyhow::ensure!(pid > 1, "invalid AgentProcess PID");
-            let pid = libc::pid_t::try_from(pid)?;
-            // SAFETY: a positive PID whose recorded birth was just checked;
-            // never target the shared foreground process group.
-            if unsafe { libc::kill(pid, signal) } != 0 {
-                let error = std::io::Error::last_os_error();
-                if error.raw_os_error() != Some(libc::ESRCH) {
-                    return Err(error.into());
-                }
-            }
-            for _ in 0..20 {
-                if process_identity_evidence(pid as u32, birth) == ProcessIdentityEvidence::Dead {
-                    return Ok(());
-                }
-                std::thread::sleep(std::time::Duration::from_millis(100));
-            }
-        }
-        anyhow::bail!("AgentProcess {pid} did not exit")
-    };
     attachment::finish_session_attachment(
         store,
         session,
@@ -347,11 +305,56 @@ pub(crate) fn stop_session_agent(
         "interrupted",
         Some(&departure),
         || {
-            stop().map_err(|error| StoreError::InvalidAuthority(error.to_string()))?;
+            stop_exact_agent(&agent)
+                .map_err(|error| StoreError::InvalidAuthority(error.to_string()))?;
             Ok(true)
         },
     )?;
     Ok(())
+}
+
+/// Stop a recorded AgentProcess while the caller holds its attachment fence.
+pub(super) fn stop_exact_agent(agent: &AgentProcessState) -> Result<()> {
+    let (pid, birth) = agent
+        .pid
+        .zip(agent.os_started_at)
+        .ok_or_else(|| anyhow::anyhow!("cannot stop AgentProcess with unknown identity"))?;
+    match process_identity_evidence(pid, birth) {
+        ProcessIdentityEvidence::Dead => return Ok(()),
+        ProcessIdentityEvidence::Unknown => {
+            anyhow::bail!("cannot confirm AgentProcess liveness")
+        }
+        ProcessIdentityEvidence::Live => {}
+    }
+    if !agent.interactive {
+        return terminate_agent_process(pid, birth, agent.provider.as_deref());
+    }
+    for signal in [libc::SIGTERM, libc::SIGKILL] {
+        match process_identity_evidence(pid, birth) {
+            ProcessIdentityEvidence::Dead => return Ok(()),
+            ProcessIdentityEvidence::Unknown => {
+                anyhow::bail!("AgentProcess identity became unknown")
+            }
+            ProcessIdentityEvidence::Live => {}
+        }
+        anyhow::ensure!(pid > 1, "invalid AgentProcess PID");
+        let pid = libc::pid_t::try_from(pid)?;
+        // SAFETY: a positive PID whose recorded birth was just checked;
+        // never target the shared foreground process group.
+        if unsafe { libc::kill(pid, signal) } != 0 {
+            let error = std::io::Error::last_os_error();
+            if error.raw_os_error() != Some(libc::ESRCH) {
+                return Err(error.into());
+            }
+        }
+        for _ in 0..20 {
+            if process_identity_evidence(pid as u32, birth) == ProcessIdentityEvidence::Dead {
+                return Ok(());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    }
+    anyhow::bail!("AgentProcess {pid} did not exit")
 }
 
 /// Stop a harness's provider without settling its invocation. Group death and

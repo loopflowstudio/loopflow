@@ -52,9 +52,7 @@ pub fn work_of_run(run_id: &str, stop: bool) -> Result<String> {
     if let Ok(run) = loopflow_execution::ops::run::status_for_selector(id.as_str()) {
         let Some(work) = run.work_id else {
             if stop {
-                bail!(
-                    "Run {id} is standalone: stop it with Ctrl-C in the terminal that runs it"
-                );
+                bail!("Run {id} is standalone: stop it with Ctrl-C in the terminal that runs it");
             }
             bail!("Run {id} is standalone: it has no Work to pause; `--stop` ends it");
         };
@@ -138,7 +136,10 @@ fn confirm_standalone(run: &RunId, generation: u64, value: Option<&str>) -> Resu
         )));
     }
     let mut err = std::io::stderr().lock();
-    write!(err, "Run {run} waits at stop {generation}. Answer {value:?}? [y/N] ")?;
+    write!(
+        err,
+        "Run {run} waits at stop {generation}. Answer {value:?}? [y/N] "
+    )?;
     err.flush()?;
     let mut line = String::new();
     std::io::stdin().lock().read_line(&mut line)?;

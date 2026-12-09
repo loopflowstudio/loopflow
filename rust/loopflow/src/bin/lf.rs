@@ -1508,12 +1508,14 @@ fn run() -> anyhow::Result<()> {
         return Err(error);
     }
     // A terminal relay is exec'd by the process that resolved its connection.
-    // Keep the old, version-compatible relay argv. Interactive attach uses
-    // the ordinary command tree unless the exact relay marker follows it.
+    // Keep the old, version-compatible relay argv: released builds exec the
+    // installed lf with `session resume` or `session attach` before the marker.
+    // Interactive attach uses the ordinary command tree unless the exact relay
+    // marker follows it.
     let mut raw_args: Vec<String> = std::env::args().collect();
     if raw_args.get(1..4).is_some_and(|args| {
         args[0] == "session"
-            && args[1] == "resume"
+            && (args[1] == "resume" || args[1] == "attach")
             && (args[2] == "--terminal" || args[2] == "--" && raw_args.len() > 5)
     }) {
         let args = &raw_args[3..];

@@ -1802,6 +1802,16 @@ fn viewer_stream_close_passes_reason_unchanged() {
 
 #[test]
 fn decoded_relay_close_disables_input_and_keeps_the_exit_code() {
+    decoded_relay_close_via("resume");
+}
+
+/// A released build's view execs the installed lf with the older relay verb.
+#[test]
+fn relay_marker_is_accepted_after_session_attach() {
+    decoded_relay_close_via("attach");
+}
+
+fn decoded_relay_close_via(verb: &str) {
     let fixture = Fixture::new();
     let _server = fixture.machine_server();
     let path = fixture.provider(
@@ -1821,14 +1831,8 @@ exit 7
     let held = fixture.terminal_of(&session);
     first.stop();
     let status = ConnectionStatus::new(fixture.home.path().join("connection.sock"));
-    let mut command = fixture.command(&[
-        "session",
-        "resume",
-        "--terminal",
-        &held,
-        "--session",
-        &session,
-    ]);
+    let mut command =
+        fixture.command(&["session", verb, "--terminal", &held, "--session", &session]);
     command
         .env("PATH", &path)
         .env("LF_SERVER", "1")

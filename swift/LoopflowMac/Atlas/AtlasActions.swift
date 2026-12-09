@@ -77,8 +77,8 @@ struct AtlasAction: Identifiable {
                               enabled: { !$0.recent.isEmpty }) {
         $0.switcher.cycle(-1, recent: $0.recent, current: $0.canvas.selection)
     }
-    static let needsMe = Self(id: "needs-me", title: "Next Work That Needs Me", defaultKey: .init(.character("u"), [.command, .shift]),
-                              enabled: { !$0.projection.attention.isEmpty }) { $0.jumpToAttention() }
+    static let nextWaiting = Self(id: "next-waiting", title: "Next Waiting Work", defaultKey: .init(.character("u"), [.command, .shift]),
+                                  enabled: { !$0.projection.attention.isEmpty }) { $0.jumpToAttention() }
     static let close = Self(id: "close", title: "Close Work", defaultKey: .init(.character("w"), .command),
                             enabled: { store in !store.triaging && store.selectedOpenWork.map { store.canSetOpen($0) } == true }) {
         if let work = $0.selectedOpenWork { $0.close(work) }
@@ -94,7 +94,7 @@ struct AtlasAction: Identifiable {
         }
     }
 
-    static let go = [search, allWork, sidebar, back, forward, recent, reverse, needsMe]
+    static let go = [search, allWork, sidebar, back, forward, recent, reverse, nextWaiting]
     static let all = go + [close, undo] + numbered
 
     @discardableResult

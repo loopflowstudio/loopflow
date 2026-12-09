@@ -64,6 +64,25 @@ struct DesignDisciplineTests {
         #expect(violations.isEmpty, "\(violations.joined(separator: "\n"))")
     }
 
+    @Test("Loopflow, LoopflowMac and LoopflowiOS draw buttons from LoopflowButtonStyle")
+    func noStockBorderedButtons() throws {
+        let violations = try Self.violations(in: ["Loopflow", "LoopflowMac", "LoopflowiOS"], [
+            (#"\.buttonStyle\(\.(bordered|borderedProminent)\b"#, "a stock bordered button; use LoopflowButtonStyle", true),
+        ])
+        #expect(violations.isEmpty, "\(violations.joined(separator: "\n"))")
+    }
+
+    @Test("Desktop Atlas views compose strictly from shared Design controls")
+    func atlasUsesSharedControls() throws {
+        let violations = try Self.violations(in: ["LoopflowMac/Atlas"], [
+            (#"\.buttonStyle\(\.borderless\b"#, "a raw borderless button; use LoopflowButtonStyle(.quiet)", false),
+            (#"\.menuStyle\(\.borderlessButton\b"#, "a stock accent dropdown; use DropdownMenu or LoopflowButtonStyle(.quiet)", false),
+            (#"\.textFieldStyle\(\.(roundedBorder|squareBorder)\b"#, "a stock text field bezel; use InputField", false),
+            (#"\.pickerStyle\(\.segmented\b"#, "a stock segmented picker; use SegmentedSwitch", false),
+        ])
+        #expect(violations.isEmpty, "\(violations.joined(separator: "\n"))")
+    }
+
     /// `spacing: 0` passes: it says "no gap", which is not a step on the scale.
     @Test("LoopflowiOS draws buttons, states and spacing from the shared design")
     func thePhoneUsesTheSharedButtonStateViewAndSteps() throws {

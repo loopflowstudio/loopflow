@@ -79,6 +79,6 @@ struct SystemAttentionNotifications: NotificationDelivering {
         content.userInfo = [Self.workKey: notification.work.rawValue]
         let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
         do { try await center.add(request) }
-        catch { Self.logger.error("Could not deliver Needs me notification: \(error.localizedDescription)") }
+        catch { Self.logger.error("Could not deliver waiting notification: \(error.localizedDescription)") }
     }
 }

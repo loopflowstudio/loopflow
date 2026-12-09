@@ -3,10 +3,12 @@ extends: builtin
 ---
 ## In this repository
 
-For changes to `swift/` UI, link or embed the current QA PNGs from
-`.lf/scratch/screenshots/` in `.lf/scratch/ship-review.page.html`. Say how they
-hold up against the plan's Visual Intent in dark, light, and a non-default bundled
-theme.
+For changes to `swift/` UI, embed or link the current rendered QA PNGs from
+`.lf/scratch/screenshots/` in `.lf/scratch/ship-review.page.html` and state what
+you verified in dark, light, and a non-default bundled theme (pane alignment,
+control styling from `Design/`, hierarchy, and no leaked internal IDs or raw
+paths). Never approve or publish a Swift UI PR whose QA skipped building or
+inspecting rendered screenshots — loop back to `qa` / `implement` first.
 
 For Session launch changes, show which CLI invocations work with the Machine
 server stopped, which need it, and where startup time is spent.

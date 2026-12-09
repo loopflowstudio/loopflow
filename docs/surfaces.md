@@ -163,9 +163,9 @@ the strip once every Machine is live and healthy.
 ┌────────────────────────────────────────────────────────────────────────────────────┐
 │                                                        3 waiting · 2 moving · mini │
 │ Search                ⌘K    ┌──────────────────────────────┐ ┌───────────────────┐ │
-│ All Work               M    │ Wire server  Act▾ Chat│TUI … │ │ All Work/Delivery │ │
-│ Ready                  2    ├──────────────────────────────┤ │ Wire server       │ │
-│ Needs me 3  Any ▾ Machine ▾ │ Added retry backoff and ran  │ │ Brief             │ │
+│ Waiting 3  Working 2        │ Wire server  Act▾ Chat│TUI … │ │ All Work/Delivery │ │
+│                             ├──────────────────────────────┤ │ Wire server       │ │
+│ ▾ platform                  │ Added retry backoff and ran  │ │ Brief             │ │
 │                             │ the transport suite.         │ │ ▸ Proof-of-work   │ │
 │ ▾ platform                  │ ▸ Checkout changes · 3 files │ │   receipts · 4    │ │
 │   ● wire-server     mini    │                              │ │                   │ │
@@ -194,12 +194,11 @@ the strip once every Machine is live and healthy.
   Hover any dot for the full status sentence and Machine. Visit any Page to
   inspect it, click **Open** to watch it in the sidebar, or hover its row and
   click **×** to close it.
-- **Sidebar filters.** **Needs me** carries its live waiting count and shows
-  every Work counted in the top bar's **N waiting** telemetry, including Work
-  you aren’t watching. Narrow the list with **Run state** (**Any**, **Running**,
-  **Waiting**, **Stopped** — combining failed and interrupted Runs — **Idle**,
-  or **Done**, which loads ended Work on demand), and **Machine** (hidden when
-  only one Machine is registered).
+- **Sidebar filters.** **Waiting** carries the live waiting count and surfaces
+  every waiting or stopped Work across live reports (including Work you aren't
+  watching yet). **Working** narrows to live running Runs. When multiple
+  Machines are registered, a **Machine** menu filters by Machine (hidden on
+  single-Machine setups). Clearing both filters returns to your open Work tree.
 - **All Work and Ready.** **All Work** (`M`) shows the full Work tree plus
   unbound Sessions and Workspaces; search by title, ID, or Area, or select
   **Active only**. **Not started** requires Work history. You can bind a local
@@ -215,7 +214,7 @@ the strip once every Machine is live and healthy.
   and press **Tab** to cycle through recent destinations across Repos and
   Machines, even from a terminal or web view. Release **Control** to open the
   highlighted Page or press **Esc** to cancel.
-- **Needs me.** Click **N waiting** in the top bar, click **Next waiting** in
+- **Next waiting.** Click **N waiting** in the top bar, click **Next waiting** in
   the sidebar footer, or press **⌘⇧U** to visit replies first, then mounted
   terminal prompts, then stopped Work. Each jump focuses the relevant pane or
   composer. Only live reports count. Terminal prompts appear once this window
@@ -270,8 +269,8 @@ the strip once every Machine is live and healthy.
   see the answer and keep your draft at its original generation.
 - **Notifications.** Enable notifications in **Settings → General** and allow
   them when macOS asks. The first live report after launch or reconnection
-  establishes a baseline for that Machine. After that, each new **Needs me**
-  item outside the focused Work gets a notification with its status sentence.
+  establishes a baseline for that Machine. After that, each newly waiting Work
+  outside the focused Work gets a notification with its status sentence.
   Click it to open the Work in Desktop.
 
 | Key | Does |
@@ -280,7 +279,7 @@ the strip once every Machine is live and healthy.
 | `M` | Switch to **All Work** |
 | **⌘\\** | Toggle the sidebar |
 | **⌃Tab** / **⌃⇧Tab** | Open the hold-release recent switcher across Work, Sessions, and Workspaces |
-| **⌘⇧U** | Jump to the next **Needs me** item (replies → terminal prompts → stopped) |
+| **⌘⇧U** | Jump to the next waiting Work (replies → terminal prompts → stopped) |
 | **⌘[** / **⌘]** | Step Back / Forward across Repos, Machines, panes, and scroll positions |
 | **⌘1–9** | Open the 1st–9th visible sidebar target (works while the sidebar is hidden) |
 | **⌘W** | Close the current open Work (or **Hand back** to its open parent). On All Work, Ready, or a closed Page, close the window. |
@@ -1059,7 +1058,7 @@ control. A switch in the results edits the destination shown beside it.
 **Mobile** hold personal preferences. **General** includes Task Files autosave,
 the Chat busy-send default (**Steer** vs **Queue**), **Activity**
 (**Grouped**, **Full**, **Essential**), **Find position**, and **Live tail**.
-Enable macOS **Notifications** for live **Needs me** boundaries. Use **Machines** to
+Enable macOS **Notifications** for live waiting boundaries. Use **Machines** to
 check connections and set the plan hub. **Open ~/.lf/config.yaml** opens the
 global file for settings such as Machine pools and SSH forwarding.
 

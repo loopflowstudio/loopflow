@@ -46,7 +46,7 @@ struct ScopedSettings: View {
                     Toggle(SettingsMatch.chatLiveTail.title, isOn: $liveTail)
                         .settingsRow(SettingsMatch.chatLiveTail.id, highlighted: highlightedKey)
                 }
-                Section("Needs me") {
+                Section("Waiting") {
                     Toggle(SettingsMatch.notifications.title, isOn: $notifications)
                         .settingsRow(SettingsMatch.notifications.id, highlighted: highlightedKey)
                         .onChange(of: notifications) { _, enabled in

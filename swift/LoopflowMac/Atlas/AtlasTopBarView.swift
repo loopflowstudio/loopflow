@@ -42,11 +42,11 @@ struct AtlasTopBarView: View {
         return HStack(spacing: Spacing.xs) {
             if waiting > 0 {
                 Button {
-                    AtlasAction.needsMe.perform(store)
+                    AtlasAction.nextWaiting.perform(store)
                 } label: {
                     count(waiting, "waiting").foregroundStyle(palette.warning)
                 }
-                .help("\(AtlasAction.needsMe.title) (\(AtlasAction.needsMe.key.display))")
+                .help("\(AtlasAction.nextWaiting.title) (\(AtlasAction.nextWaiting.key.display))")
                 dot
             }
             if moving > 0 {

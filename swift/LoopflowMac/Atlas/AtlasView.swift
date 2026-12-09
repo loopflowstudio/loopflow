@@ -23,6 +23,8 @@ struct AtlasView: View {
             }
             .background(palette.desk)
         }
+        .background(palette.desk)
+        .ignoresSafeArea(.container, edges: .top)
         .font(Typography.text)
         .foregroundStyle(palette.text)
         .frame(minWidth: 840, minHeight: 480)

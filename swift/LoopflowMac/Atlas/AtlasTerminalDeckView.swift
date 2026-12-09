@@ -196,7 +196,7 @@ struct AtlasPage: View {
             ? checkpointPane ?? preferredChat : nil
         let pendingPane = panes.first { $0.address == pendingTerminalFocus }
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(candidates.filter { errors[$0] != nil && store.projection.hasLiveSession($0) }, id: \.self) { address in
+            ForEach(candidates.filter { errors[$0] != nil && store.projection.hasWakeableSession($0) }, id: \.self) { address in
                 Text("Session \(address.id) unavailable · \(errors[address] ?? "")")
                     .font(Typography.meta)
                     .foregroundStyle(palette.textSecondary)

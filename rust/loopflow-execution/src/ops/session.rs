@@ -795,6 +795,8 @@ pub(crate) fn session_state(session: &crate::session::SessionSummary) -> Session
 /// conversation is history, like any other ended Session.
 pub(crate) fn is_dormant(session: &crate::session::SessionSummary) -> bool {
     session.idle_stopped_at.is_some()
+        && session.completed_at.is_none()
+        && session.interactive
         && (session.attended_task_conversation || session.primary_scope.as_deref() != Some("task"))
 }
 

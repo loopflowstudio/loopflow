@@ -419,6 +419,11 @@ struct AtlasTreeProjection: Sendable {
         liveSession(at: address) != nil
     }
 
+    func hasWakeableSession(_ address: SessionAddress) -> Bool {
+        guard let report = sessionStatuses[address] else { return false }
+        return report.cachedAt == nil && Self.isWakeable(report.value)
+    }
+
     /// The Machine a selection lives on: its own, or the first Machine reporting the Work.
     func machine(for selection: AtlasSelection) -> String? {
         switch selection {

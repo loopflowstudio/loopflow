@@ -224,6 +224,12 @@ fn only_a_wanted_parked_conversation_is_dormant() {
     assert!(super::is_dormant(&summary));
     summary.idle_stopped_at = None;
     assert!(!super::is_dormant(&summary), "ended, not parked");
+    summary.idle_stopped_at = Some(1);
+    summary.completed_at = Some(2);
+    assert!(!super::is_dormant(&summary), "completed after parking");
+    summary.completed_at = None;
+    summary.interactive = false;
+    assert!(!super::is_dormant(&summary), "not interactive");
 }
 
 fn summary_fixture() -> crate::session::SessionSummary {

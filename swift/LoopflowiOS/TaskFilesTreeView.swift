@@ -33,7 +33,7 @@ struct TaskFilesTreeView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(theme.palette.background)
+        .background(theme.palette.stage)
         .task { if tree.listings[path] == nil { await tree.load(path) } }
     }
 
@@ -43,7 +43,7 @@ struct TaskFilesTreeView: View {
                 Text(unavailable)
                     .font(Typography.meta)
                     .foregroundStyle(theme.palette.warning)
-                    .listRowBackground(theme.palette.background)
+                    .listRowBackground(theme.palette.stage)
             }
             ForEach(listing.entries) { entry in
                 Button {
@@ -54,11 +54,11 @@ struct TaskFilesTreeView: View {
                         .font(Typography.text)
                         .foregroundStyle(theme.palette.text)
                 }
-                .listRowBackground(theme.palette.background)
+                .listRowBackground(theme.palette.stage)
             }
             if listing.nextCursor != nil {
                 Button("Show more") { Task { await tree.more(path) } }
-                    .listRowBackground(theme.palette.background)
+                    .listRowBackground(theme.palette.stage)
             }
         }
         .listStyle(.plain)

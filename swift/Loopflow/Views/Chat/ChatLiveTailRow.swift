@@ -23,10 +23,9 @@ struct ChatLiveTailRow: View {
                 .codeFont()
         }
         .foregroundStyle(palette.textSecondary)
-        .padding(.leading, density.textInset)
+        .padding(.horizontal, density.textInset)
         .frame(maxWidth: .infinity, alignment: .leading)
         .overlay(alignment: .leading) { Rectangle().fill(palette.borderStrong).frame(width: Mark.hairline) }
-        .padding(.horizontal, density.textInset)
         .task(id: text) {
             let previous = target
             target = text

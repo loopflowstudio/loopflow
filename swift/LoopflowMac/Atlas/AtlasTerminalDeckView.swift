@@ -203,11 +203,16 @@ struct AtlasPage: View {
                     deckView
                 } else {
                     RatioSplit(axis: .vertical, ratio: splitRatio, update: { splitRatio = $0 }, showsHairline: false) {
-                        deckView
+                        deckView.environment(\.stateTitleUsesSerif, false)
                     } second: { detail }
                 }
             }
-            if editable.isEmpty || composer.receipt != nil {
+            let interactive = panes.contains { pane in
+                guard layout != .page, !pane.isEndedHeadless else { return false }
+                guard let multiplexer else { return true }
+                return multiplexer.layout.pane(for: pane.address.paneId).map(multiplexer.isVisible) == true
+            }
+            if !interactive || composer.receipt != nil {
                 AtlasInputLineView(store: store, selection: selection,
                     workspaceSession: focused.flatMap { address in
                         store.projection.liveSession(at: address).map { (address, $0.title) }
@@ -396,7 +401,7 @@ private struct AtlasSessionPane: View {
                 crumb: repository.flatMap { store.projection.work($0) }.map { $0.shortName ?? $0.title },
                 key: work.flatMap { store.projection.work($0)?.shortName }, layout: $layout,
                 mode: presentation.canOpenTerminal ? presentation.mode : nil,
-                model: transcript?.model, modeShortcut: focused,
+                model: transcript?.model, modeShortcut: focused, focused: focused,
                 switchMode: switchMode) { viewer in
                 Task {
                     do {
@@ -486,7 +491,8 @@ private struct AtlasSessionPane: View {
                 waitingInTerminal: deck.waitingInTerminal(for: address), referencePrefixes: prefixes,
                 showsComposer: !presentation.isEndedHeadless, checkpoint: checkpoint,
                 checkpointShortcuts: focused,
-                commandBarHeader: focused ? AnyView(AtlasCommandSlipView(store: store)) : nil)
+                commandBarHeader: focused ? AnyView(AtlasCommandSlipView(store: store)) : nil,
+                stageFocused: focused)
             .environment(\.extendsDiffSelection, { NSEvent.modifierFlags.contains(.shift) })
         }
         .simultaneousGesture(TapGesture().onEnded { focus(false) })
@@ -667,17 +673,23 @@ private struct AtlasSessionPane: View {
                 Spacer(minLength: 0)
             }
             if let transcript, let session = transcript.model.session {
-                HStack(spacing: Spacing.sm) {
-                    HarnessModelSwitcherView(model: transcript.model, session: session, switcher: switcher,
-                                             connected: transcript.model.awaitingFirstLive == nil, compact: compactTerminalSwitcher)
-                    HarnessModelSwitchFeedback(model: transcript.model).lineLimit(1)
-                    Spacer(minLength: 0)
+                VStack(spacing: 0) {
+                    if focused { AtlasCommandSlipView(store: store).padding(.horizontal, Spacing.sm) }
+                    HStack(spacing: Spacing.sm) {
+                        HarnessModelSwitcherView(model: transcript.model, session: session, switcher: switcher,
+                                                 connected: transcript.model.awaitingFirstLive == nil, compact: compactTerminalSwitcher)
+                        HarnessModelSwitchFeedback(model: transcript.model).lineLimit(1)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, Spacing.sm)
+                    .frame(height: 28)
+                    .onGeometryChange(for: Bool.self) { $0.size.width < 640 } action: { compactTerminalSwitcher = $0 }
+                    .accessibilityIdentifier("terminal-model-dock")
                 }
-                .padding(.horizontal, Spacing.sm)
-                .frame(height: 28)
-                .background(theme.palette.stage)
-                .onGeometryChange(for: Bool.self) { $0.size.width < 640 } action: { compactTerminalSwitcher = $0 }
-                .accessibilityIdentifier("terminal-model-dock")
+                .background(focused ? theme.palette.commandBarBase : .clear)
+                .overlay(alignment: .top) {
+                    Rectangle().fill(focused ? theme.palette.stageEdge : .clear).frame(height: Mark.hairline)
+                }
             }
         }
         .task {
@@ -770,10 +782,12 @@ struct AtlasTerminalStrip: View {
     var mode: SessionChatStateStore.Mode? = nil
     var model: SessionChatModel? = nil
     var modeShortcut = false
+    var focused = false
     var switchMode: (SessionChatStateStore.Mode) -> Void = { _ in }
     let open: (AtlasTerminalViewer) -> Void
     @Environment(\.palette) private var palette
     @Environment(\.interfaceDensity) private var density
+    @AppStorage(UserDefaults.chatActivityKey) private var activity = ChatActivity.grouped
 
     var body: some View {
         HStack(spacing: Spacing.sm) {
@@ -782,6 +796,7 @@ struct AtlasTerminalStrip: View {
             }
             if let key {
                 Text(verbatim: key).font(Typography.metaMono).lineLimit(1)
+                    .foregroundStyle(focused ? palette.text : palette.textSecondary)
             }
             Text(presence.title).scaledPaneTitle()
                 .lineLimit(1)
@@ -798,7 +813,7 @@ struct AtlasTerminalStrip: View {
                         ChatActivityPicker()
                         ChatLiveTailToggle(model: model)
                     } label: {
-                        Text("Activity")
+                        Text("Activity: \(activity.rawValue)")
                     }
                     .menuStyle(.borderlessButton)
                     .fixedSize()

@@ -44,10 +44,9 @@ struct ChatCheckpointCard: View {
                 #endif
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.leading, density.textInset)
-        .overlay(alignment: .leading) { Rectangle().fill(palette.warning).frame(width: Mark.spine) }
         .padding(.horizontal, density.textInset)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .leading) { Rectangle().fill(palette.warning).frame(width: Mark.spine) }
         .accessibilityIdentifier("chat-checkpoint")
     }
 
@@ -59,10 +58,14 @@ struct ChatCheckpointCard: View {
             let button = Button(prefix + label) {
                 Task { await model.answerCheckpoint(checkpoint, option: option, connected: connected, using: reply) }
             }
-            .buttonStyle(LoopflowButtonStyle())
             #if os(iOS)
+            .buttonStyle(.plain)
+            .font(Typography.text)
+            .foregroundStyle(palette.text)
             .frame(maxWidth: .infinity, minHeight: HitTarget.touch, alignment: .leading)
+            .contentShape(Rectangle())
             #else
+            .buttonStyle(LoopflowButtonStyle())
             .overlay(alignment: .bottom) {
                 Rectangle().fill(palette.borderStrong).frame(height: Mark.keycapBase)
                     .allowsHitTesting(false)

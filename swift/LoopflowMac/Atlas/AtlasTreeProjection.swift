@@ -420,6 +420,14 @@ struct AtlasTreeProjection: Sendable {
         liveSession(at: address) != nil
     }
 
+    /// The Machine a selection lives on: its own, or the first Machine reporting the Work.
+    func machine(for selection: AtlasSelection) -> String? {
+        switch selection {
+        case .workspace(let machine, _), .session(let machine, _): machine
+        case .work(let id): states[id]?.first?.machine
+        }
+    }
+
     func work(for address: SessionAddress) -> WorkId? {
         sessionWork[address]
     }

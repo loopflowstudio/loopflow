@@ -69,7 +69,8 @@ struct AtlasTopBarView: View {
     }
 
     private var machineLabel: String {
-        let id = store.preferences.sidebarFilter.machine ?? store.localMachineId
+        let id = store.canvas.selection.flatMap(store.projection.machine(for:))
+            ?? store.preferences.sidebarFilter.machine ?? store.localMachineId
         return id.map { $0 == store.localMachineId ? "This Mac" : store.machineName($0) } ?? "This Mac"
     }
 }

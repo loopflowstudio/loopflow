@@ -38,8 +38,11 @@ struct ChatTurnDiffCard: View {
                     willToggleDisclosure(expanded)
                     expanded.toggle()
                 } label: {
-                    HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
+                    HStack(alignment: .firstTextBaseline, spacing: 0) {
                         Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                            .font(Typography.meta)
+                            .foregroundStyle(palette.textTertiary)
+                            .frame(width: density.textInset, alignment: .leading)
                             .accessibilityHidden(true)
                         heading
                     }
@@ -48,14 +51,17 @@ struct ChatTurnDiffCard: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityValue(expanded ? "Expanded" : "Collapsed")
-                if expanded { content }
+                if expanded {
+                    VStack(alignment: .leading, spacing: Spacing.sm) { content }
+                        .padding(Spacing.sm)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(palette.codeWell, in: RoundedRectangle(cornerRadius: CornerRadius.row))
+                        .padding(.leading, density.textInset)
+                }
             } else {
-                heading
+                heading.padding(.leading, density.textInset)
             }
         }
-        .padding(Spacing.sm)
-        .background(palette.codeWell, in: RoundedRectangle(cornerRadius: CornerRadius.row))
-        .padding(.horizontal, density.textInset)
         .padding(.top, Spacing.sm)
         .task(id: expanded) {
             if expanded, patch.isLoading { await load() }

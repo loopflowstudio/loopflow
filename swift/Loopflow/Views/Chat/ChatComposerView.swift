@@ -9,6 +9,7 @@ struct ChatComposerView: View {
     var checkpoint: Checkpoint?
     var checkpointShortcuts = true
     var commandBarHeader: AnyView?
+    var stageFocused = true
 
     @Environment(\.palette) private var palette
     @Environment(\.interfaceDensity) private var density
@@ -40,7 +41,7 @@ struct ChatComposerView: View {
     /// Drafts, receipts, notices and the open Checkpoint stay on the Stage above the Command Bar.
     @ViewBuilder private var stageSection: some View {
         let hasContent = (!isReadOnly && model.remoteDraft != nil) || !model.submissions.isEmpty
-            || model.checkpointNotices.current != nil || isReadOnly || openCheckpoint != nil
+            || model.checkpointNotices.current != nil || isReadOnly || openCheckpoint != nil || hasComposerAnnex
         if hasContent {
             VStack(alignment: .leading, spacing: Spacing.xs) {
                 if !isReadOnly, let draft = model.remoteDraft {
@@ -72,13 +73,41 @@ struct ChatComposerView: View {
                 } else if let (checkpoint, reply) = openCheckpoint {
                     ChatCheckpointCard(checkpoint: checkpoint, model: model, connected: canSend && model.lastReadSucceeded,
                                        shortcuts: checkpointShortcuts && !model.hasReadingOverlay, reply: reply)
+                } else {
+                    composerAnnex
                 }
             }
             .padding(.vertical, isReadOnly ? Spacing.md : Spacing.xs)
             .readingColumn(density)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(palette.stage)
+            .background(stageFocused ? palette.stage : Color.clear)
         }
+    }
+
+    private var hasComposerAnnex: Bool {
+        guard !isReadOnly, openCheckpoint == nil else { return false }
+        return model.heldCheckpoint != nil || !(actions.reviewComments?.items.isEmpty ?? true)
+            || !model.composerDraft.attachments.isEmpty || model.switchFeedback != nil
+    }
+
+    /// Things that ride with the next message sit on the Stage, above the Command Bar hairline.
+    @ViewBuilder private var composerAnnex: some View {
+        if let held = model.heldCheckpoint {
+            HeldCheckpointRow(held: held, cancel: model.cancelHeldCheckpoint)
+        }
+        if let comments = actions.reviewComments, !comments.items.isEmpty {
+            Text(verbatim: ReviewComment.message(comments.items))
+                .lineLimit(2)
+                .font(Typography.meta)
+                .foregroundStyle(palette.textSecondary)
+                .accessibilityLabel("Goes with your next message")
+                .padding(.horizontal, Spacing.sm)
+        }
+        if !model.composerDraft.attachments.isEmpty {
+            attachments
+        }
+        HarnessModelSwitchFeedback(model: model)
+            .padding(.horizontal, Spacing.sm)
     }
 
     /// One edge-to-edge base: the slip above the composer, a `stageEdge` hairline on top.
@@ -87,30 +116,17 @@ struct ChatComposerView: View {
             VStack(alignment: .leading, spacing: Spacing.xs) {
                 if let commandBarHeader { commandBarHeader }
                 if openCheckpoint == nil {
-                    if let held = model.heldCheckpoint {
-                        HeldCheckpointRow(held: held, cancel: model.cancelHeldCheckpoint)
-                    }
-                    if let comments = actions.reviewComments, !comments.items.isEmpty {
-                        Text(verbatim: ReviewComment.message(comments.items))
-                            .lineLimit(2)
-                            .font(Typography.meta)
-                            .foregroundStyle(palette.textSecondary)
-                            .accessibilityLabel("Goes with your next message")
-                            .padding(.horizontal, Spacing.sm)
-                    }
-                    if !model.composerDraft.attachments.isEmpty {
-                        attachments
-                    }
-                    HarnessModelSwitchFeedback(model: model)
-                        .padding(.horizontal, Spacing.sm)
                     ChatComposerControls(model: model, actions: actions, canSend: canSend, modelSwitcher: modelSwitcher,
                                          canReturnToCheckpoint: canReturnToCheckpoint)
                 }
             }
             .readingColumn(density)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(palette.commandBarBase)
-            .overlay(alignment: .top) { Rectangle().fill(palette.stageEdge).frame(height: 1) }
+            .padding(.bottom, Spacing.sm)
+            .background(stageFocused ? palette.commandBarBase : Color.clear)
+            .overlay(alignment: .top) {
+                Rectangle().fill(stageFocused ? palette.stageEdge : Color.clear).frame(height: Mark.hairline)
+            }
         }
     }
 

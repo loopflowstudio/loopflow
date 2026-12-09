@@ -665,10 +665,10 @@ struct TaskChangesView: View {
                         try await client.query.workProof(work: task.id)
                     }
                     .id(task.id)
-                    .listRowBackground(theme.palette.background)
+                    .listRowBackground(theme.palette.stage)
                     if changes.files.isEmpty {
                         Text("No changes yet").foregroundStyle(theme.palette.textSecondary)
-                            .listRowBackground(theme.palette.background)
+                            .listRowBackground(theme.palette.stage)
                     }
                     ForEach(changes.files) { file in
                         Button {
@@ -684,7 +684,7 @@ struct TaskChangesView: View {
                                     .lineLimit(2)
                             }
                         }
-                        .listRowBackground(theme.palette.background)
+                        .listRowBackground(theme.palette.stage)
                     }
                 }
                 .listStyle(.plain)
@@ -692,7 +692,7 @@ struct TaskChangesView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(theme.palette.background)
+        .background(theme.palette.stage)
         .preference(key: MobilePanelAsOf.self, value: reportsAsOf ? MobileConnectionLine.asOf(receivedAt) : nil)
         .task(id: [machine, String(connectionRetry)]) { await load() }
     }

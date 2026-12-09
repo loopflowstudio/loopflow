@@ -25,11 +25,19 @@ struct AtlasSidebarView: View {
             }
             HStack(spacing: Spacing.xs) {
                 let needsMe = store.preferences.sidebarFilter.needsMe
-                Button("Needs me") { store.preferences.sidebarFilter.needsMe.toggle() }
+                let waiting = store.projection.attention.count
+                Button { store.preferences.sidebarFilter.needsMe.toggle() } label: {
+                    HStack(spacing: Spacing.xs) {
+                        Text("Needs me")
+                        if waiting > 0 {
+                            Text("\(waiting)").font(Typography.metaMono).foregroundStyle(palette.warning)
+                        }
+                    }
+                }
                     .buttonStyle(.plain)
                     .padding(.horizontal, Spacing.xs)
                     .frame(height: density.slipHeight)
-                    .background(needsMe ? palette.selectionFill : .clear, in: RoundedRectangle(cornerRadius: CornerRadius.control))
+                    .tabSelection(needsMe, palette: palette)
                     .accessibilityAddTraits(needsMe ? .isSelected : [])
                 let run = store.preferences.sidebarFilter.run.title
                 Menu(run) {
@@ -80,6 +88,14 @@ struct AtlasSidebarView: View {
                     }
                 }
             }
+            HStack(spacing: Spacing.sm) {
+                footerLink("Recent", AtlasAction.recent)
+                footerLink("Next waiting", AtlasAction.needsMe)
+                Spacer(minLength: 0)
+            }
+            .font(Typography.meta)
+            .padding(.horizontal, Spacing.sm)
+            .padding(.vertical, Spacing.xs)
             if !selection.isEmpty || store.triaging {
                 Rectangle().fill(palette.stageEdge).frame(height: Mark.hairline)
                 HStack(spacing: Spacing.sm) {
@@ -98,6 +114,18 @@ struct AtlasSidebarView: View {
         }
         .padding(.top, Spacing.sm)
         .background(palette.desk)
+    }
+
+    private func footerLink(_ title: String, _ action: AtlasAction) -> some View {
+        Button { action.perform(store) } label: {
+            HStack(spacing: Spacing.xxs) {
+                Text(title)
+                Text(action.key.display).font(Typography.metaMono)
+            }
+            .foregroundStyle(palette.textTertiary)
+        }
+        .buttonStyle(.plain)
+        .disabled(!action.enabled(store))
     }
 
     private func nav(

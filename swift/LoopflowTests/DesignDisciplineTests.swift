@@ -64,6 +64,14 @@ struct DesignDisciplineTests {
         #expect(violations.isEmpty, "\(violations.joined(separator: "\n"))")
     }
 
+    @Test("Loopflow, LoopflowMac and LoopflowiOS draw buttons from LoopflowButtonStyle")
+    func noStockBorderedButtons() throws {
+        let violations = try Self.violations(in: ["Loopflow", "LoopflowMac", "LoopflowiOS"], [
+            (#"\.buttonStyle\(\.(bordered|borderedProminent)\b"#, "a stock bordered button; use LoopflowButtonStyle", true),
+        ])
+        #expect(violations.isEmpty, "\(violations.joined(separator: "\n"))")
+    }
+
     /// `spacing: 0` passes: it says "no gap", which is not a step on the scale.
     @Test("LoopflowiOS draws buttons, states and spacing from the shared design")
     func thePhoneUsesTheSharedButtonStateViewAndSteps() throws {

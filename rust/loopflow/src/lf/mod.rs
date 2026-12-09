@@ -1002,7 +1002,6 @@ impl Commands {
                     | TaskCommand::Claim { .. }
                     | TaskCommand::Unassign { .. }
                     | TaskCommand::Location { .. }
-                    | TaskCommand::Retire { .. }
                     | TaskCommand::Status { .. }
                     | TaskCommand::Diff { .. }
                     | TaskCommand::Changes { .. }
@@ -1034,6 +1033,7 @@ impl Commands {
                 MachineCommand::Logins { .. }
                     | MachineCommand::Doctor { .. }
                     | MachineCommand::Prune { .. }
+                    | MachineCommand::Cleanup { .. }
                     | MachineCommand::Self_ { .. }
                     | MachineCommand::Ready { .. }
                     | MachineCommand::State { .. }
@@ -1512,7 +1512,6 @@ impl TaskCommand {
             | Self::File { .. }
             | Self::Wait { .. }
             | Self::Links { .. } => false,
-            Self::Retire { .. } => true,
             Self::Report { .. } => true,
             Self::Sync { .. }
             | Self::Checkout { .. }
@@ -1524,7 +1523,6 @@ impl TaskCommand {
             | Self::Unassign { .. }
             | Self::Save { .. }
             | Self::Abandon { .. }
-            | Self::Delete { .. }
             | Self::Update { .. }
             | Self::Attend { .. }
             | Self::Unattend { .. }
@@ -1849,6 +1847,7 @@ impl MachineCommand {
             },
             Self::Hub { machine, clear } => machine.is_some() || *clear,
             Self::Prune { .. }
+            | Self::Cleanup { .. }
             | Self::Forward { .. }
             | Self::Login { .. }
             | Self::Logout { .. }
@@ -2787,13 +2786,6 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         #[arg(long, hide = true)]
         request: Option<String>,
     },
-    /// End Work and move its open children to its parent
-    Retire {
-        #[arg(value_name = "WORK")]
-        issue: Option<String>,
-        #[arg(long)]
-        reason: Option<String>,
-    },
     /// Read the legacy Task status payload
     #[command(hide = true)]
     Status {
@@ -2905,18 +2897,22 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         #[arg(long)]
         revision: String,
     },
-    /// Cancel Work and close any linked issue or PR. Its children keep their placement.
+    /// Cancel Work, close its PRs, and remove its branches and checkout
+    #[command(
+        after_help = "Work with open children refuses, writing nothing, and lists every open descendant. Pass --children rehome to move its direct open children up to the nearest open ancestor (or to the top level), or --children abandon to mark merged descendants done and abandon the rest. The repository root cannot be abandoned."
+    )]
     Abandon {
-        /// Work ID, name, path, or tracker identifier. Defaults to this checkout's Work.
-        #[arg(value_name = "WORK")]
-        issue: Option<String>,
-        #[arg(short = 'f', long)]
-        force: bool,
-    },
-    /// Cancel unfinished placed work, clean up delivery, then trash the tracker item
-    Delete {
         #[arg(value_name = "WORK")]
         issue: String,
+        /// What happens to open children: rehome keeps them open under the nearest open ancestor; abandon settles them
+        #[arg(long, value_enum)]
+        children: Option<loopflow_storage::sqlite::children::ChildPolicy>,
+        /// Why, kept with the Work
+        #[arg(long)]
+        reason: Option<String>,
+        /// Remove the checkout even though it holds unpushed work, which is lost
+        #[arg(short = 'f', long)]
+        force: bool,
     },
     /// Update the title, description or placement of Work
     Update {
@@ -3026,9 +3022,7 @@ impl TaskCommand {
             | Self::Create(_)
             | Self::Reply(_)
             | Self::SyncStatus { .. } => None,
-            Self::Retire { issue, .. }
-            | Self::Status { issue, .. }
-            | Self::Abandon { issue, .. }
+            Self::Status { issue, .. }
             | Self::Run(TaskRunArgs { issue, .. })
             | Self::Checkout { issue, .. }
             | Self::Sync { issue, .. } => issue.as_deref(),
@@ -3058,7 +3052,7 @@ impl TaskCommand {
             | Self::Files { issue, .. }
             | Self::File { issue, .. }
             | Self::Save { issue, .. }
-            | Self::Delete { issue }
+            | Self::Abandon { issue, .. }
             | Self::Update { issue, .. }
             | Self::Report { issue, .. }
             | Self::Pause { issue, .. }
@@ -3074,9 +3068,7 @@ impl TaskCommand {
             | Self::Create(_)
             | Self::Reply(_)
             | Self::SyncStatus { .. } => None,
-            Self::Retire { issue, .. }
-            | Self::Status { issue, .. }
-            | Self::Abandon { issue, .. }
+            Self::Status { issue, .. }
             | Self::Run(TaskRunArgs { issue, .. })
             | Self::Checkout { issue, .. }
             | Self::Sync { issue, .. } => issue.as_mut(),
@@ -3106,7 +3098,7 @@ impl TaskCommand {
             | Self::Files { issue, .. }
             | Self::File { issue, .. }
             | Self::Save { issue, .. }
-            | Self::Delete { issue }
+            | Self::Abandon { issue, .. }
             | Self::Update { issue, .. }
             | Self::Report { issue, .. }
             | Self::Pause { issue, .. }
@@ -3412,6 +3404,12 @@ pub enum MachineCommand {
                       lf wrote into loopflow.db moves to history.db."
     )]
     Prune {},
+    /// Finish deleting the checkouts of ended Work: every pending one, or one Work's
+    #[command(hide = true)]
+    Cleanup {
+        #[arg(value_name = "WORK")]
+        issue: Option<String>,
+    },
     /// Print this machine's stable local Machine identity.
     #[command(name = "self")]
     Self_ {},
@@ -4378,15 +4376,6 @@ mod tests {
                 }) if issue == "LOO-42"
             ));
         }
-    }
-
-    #[test]
-    fn task_deletion_accepts_issue_identity() {
-        let cli = Cli::try_parse_from(["lf", "task", "delete", "LOO-42"]).unwrap();
-        assert!(matches!(cli.command, Some(Commands::Task {
-            cmd: TaskCommand::Delete { issue }
-        }) if issue == "LOO-42"));
-        assert!(Cli::try_parse_from(["lf", "task", "delete"]).is_err());
     }
 
     #[test]

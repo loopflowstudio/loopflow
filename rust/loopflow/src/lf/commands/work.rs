@@ -700,57 +700,6 @@ pub(crate) fn change_project_link(
     })
 }
 
-pub(crate) fn retire(
-    directory: &Path,
-    address: &str,
-    reason: Option<&str>,
-    json: bool,
-    io: &mut CommandIo<'_>,
-) -> Result<()> {
-    let repo = discover(directory)?;
-    block_on(async {
-        let store = std::sync::Arc::new(planning_sync::planning_store().await?);
-        let work = require_work(&store, &repo.to_string(), address)?;
-        ensure!(
-            !work.is_repository(),
-            "the repository root has no Work lifecycle"
-        );
-        let retired = loopflow_execution::ops::task::retire_work(
-            &store,
-            repo.as_path(),
-            &work.id,
-            reason.unwrap_or("explicit Work retirement"),
-        )
-        .await?;
-        if json {
-            let work = require_work(&store, &repo.to_string(), work.id.as_str())?;
-            return print(&work, true, io);
-        }
-        // The receipt names the address as it was: ending frees the name, so a reread prints the ID.
-        let count = retired.children.len();
-        if count == 0 {
-            writeln!(
-                io.output,
-                "{}: retired; no open children moved",
-                work.identifier
-            )?;
-        } else {
-            let parent = store
-                .sqlite
-                .work_label(&loopflow_model::durable::TaskId::from_raw(
-                    retired.parent.as_str(),
-                ))?;
-            let unit = if count == 1 { "child" } else { "children" };
-            writeln!(
-                io.output,
-                "{}: retired; moved {count} open {unit} to {parent}",
-                work.identifier
-            )?;
-        }
-        Ok(())
-    })
-}
-
 pub(crate) fn set_open(directory: &Path, address: &str, watching: bool) -> Result<WorkExecution> {
     let repo = discover(directory)?;
     let work = block_on(async {

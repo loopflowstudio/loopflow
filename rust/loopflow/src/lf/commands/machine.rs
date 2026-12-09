@@ -611,6 +611,7 @@ async fn run_async(cmd: &MachineCommand, batch: bool, json: bool) -> anyhow::Res
         }
         MachineCommand::End { .. }
         | MachineCommand::Prune { .. }
+        | MachineCommand::Cleanup { .. }
         | MachineCommand::Pool { .. }
         | MachineCommand::Ondemand { .. } => {
             unreachable!("machine end, pool and ondemand dispatch before the store opens")

@@ -225,7 +225,13 @@ writes! {
     #[serde(rename = "task.abandon")]
     TaskAbandon { directory: PathBuf, issue: String } => String;
     { issue, .. } => {
-        loopflow_execution::ops::task::task_abandon(&task_repo(issue)?, Some(issue), false)?
+        loopflow_execution::ops::task::task_abandon(
+            &task_repo(issue)?,
+            Some(issue),
+            false,
+            None,
+            None,
+        )?
     },
 
     /// `lf task claim <issue> --json`.

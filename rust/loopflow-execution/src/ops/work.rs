@@ -12,7 +12,6 @@ use loopflow_model::id::WorkId;
 use loopflow_model::plan::PlanField;
 use loopflow_storage::execution::{TaskSection, TaskState};
 use loopflow_storage::planning_sync::TrackerKind;
-use loopflow_storage::sqlite::children::WorkRetirement;
 use loopflow_storage::sqlite::repositories::RepositoryRegistration;
 use loopflow_storage::sqlite::work_tree::{ListedWork, WorkListQuery, WorkRow};
 use loopflow_storage::sqlite::SqliteStore;
@@ -278,10 +277,6 @@ pub fn register_repository(
 pub fn set_open(store: &SqliteStore, id: &WorkId, watching: bool) -> anyhow::Result<WorkExecution> {
     store.set_work_open(id, watching)?;
     super::machine_state::execution(store, id)
-}
-
-pub fn retire(store: &SqliteStore, id: &WorkId, reason: &str) -> StoreResult<WorkRetirement> {
-    store.retire_work(id, reason)
 }
 
 pub fn edit_task(

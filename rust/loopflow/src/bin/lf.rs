@@ -1127,8 +1127,7 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
         TaskCommand::Attend { .. }
         | TaskCommand::Unattend { .. }
         | TaskCommand::Link { .. }
-        | TaskCommand::Unlink { .. }
-        | TaskCommand::Retire { .. } => {
+        | TaskCommand::Unlink { .. } => {
             unreachable!("shared mutation dispatch precedes this command")
         }
         TaskCommand::Context { issue } => loopflow::lf::commands::usage::task_context(issue, json),
@@ -1329,17 +1328,6 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
         }
         TaskCommand::Save { .. } | TaskCommand::Abandon { .. } => {
             unreachable!("shared mutation dispatch precedes this command")
-        }
-        TaskCommand::Delete { issue } => {
-            let (identifier, pending) = loopflow_execution::ops::task::task_delete(repo, issue)?;
-            println!("{identifier}: removed locally; execution history retained");
-            if let Some(provider) = loopflow_execution::ops::tracker::queued_tracker(repo)
-                .map(|tracker| tracker.display_name())
-                .filter(|_| pending)
-            {
-                println!("Pending {provider} sync");
-            }
-            Ok(())
         }
         TaskCommand::Update { .. } | TaskCommand::Move { .. } => {
             unreachable!("shared mutation dispatch precedes this command")
@@ -2075,9 +2063,9 @@ fn run() -> anyhow::Result<()> {
         );
     }
     match &cli.command {
-        Some(Commands::Task {
-            cmd: TaskCommand::Retire { issue, .. },
-        }) if first_target_index(&args).is_some_and(|index| args[index] == "task") => {
+        Some(Commands::Machine {
+            cmd: loopflow::lf::MachineCommand::Cleanup { issue },
+        }) if first_target_index(&args).is_some_and(|index| args[index] == "machine") => {
             journal::admit_process(&std::env::current_dir()?, &args);
             return loopflow_execution::ops::task::retirement::run(issue.as_deref())
                 .map_err(Into::into);

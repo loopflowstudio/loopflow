@@ -2480,7 +2480,7 @@ esac
         .unwrap();
     let retired = command()
         .current_dir(repo.path())
-        .args(["task", "retire", "INF-123"])
+        .args(["machine", "cleanup", "INF-123"])
         .output()
         .unwrap();
     assert!(

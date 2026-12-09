@@ -736,14 +736,6 @@ fn personal_task_launch_resume_and_skill_graph_keep_native_identity() {
     let terminal = fixture.run(&["-b", "--agent", "codex", "task", "run", task_id]);
     assert!(!terminal.status.success());
     assert_eq!(fixture.count("agent_sessions"), 2);
-    let removed = fixture.run(&["task", "delete", task_id]);
-    assert!(removed.status.success(), "{removed:?}");
-    let history = fixture.json(&["desktop", "task", task_id, "--json"]);
-    assert_eq!(history["tracker_state"]["state"], "removed");
-    assert_eq!(
-        history["execution"]["actions"]["reason"],
-        "Task was deleted; retained history is read-only"
-    );
     let refused = fixture
         .command(&["session", "resume", &session])
         .current_dir(fixture.repo.path())

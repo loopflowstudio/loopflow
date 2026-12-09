@@ -646,35 +646,24 @@ impl SqliteStore {
         Ok(settled)
     }
 
-    /// End Work and lift its open children together with their own subtrees.
-    pub fn retire_work(
+    /// Settle an ended parent's open children by `children`: rehome lifts them
+    /// with their subtrees, abandon marks merged descendants done and abandons the rest.
+    pub fn settle_open_children(
         &self,
-        work: &loopflow_model::id::WorkId,
-        reason: &str,
-    ) -> StoreResult<WorkRetirement> {
+        parent: &TaskId,
+        children: ChildPolicy,
+    ) -> StoreResult<ParentCompletion> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let task = TaskId::from_raw(work.as_str());
-        let parent: Option<loopflow_model::id::WorkId> = tx.prepare_cached(
-            "SELECT w.parent_task_id FROM tasks w JOIN repository_plans r ON r.id=w.repository_id
-             WHERE w.id=?1 AND r.selected=1 AND w.planning_deleted_at IS NULL",
-        )?.query_row([work], |row| row.get(0))?;
-        let parent = parent.ok_or_else(|| {
-            StoreError::InvalidAuthority("the repository root has no Work lifecycle".into())
-        })?;
-        let mut children = Vec::new();
-        if super::durable::abandon_task_in(&tx, &task, reason, now_unix())? {
-            super::work_local::clear_completion_in(&tx, &task)?;
-            for child in children_where(&tx, &task, &open_task_children_where())? {
-                place_work_child(&tx, child.id.clone(), &parent)?;
-                children.push(child.id);
-            }
-            if let Ok(wave) = loopflow_model::id::WaveId::parse(work.as_str()) {
-                super::tracker_actions::retire_wave_in(&tx, &wave)?;
-            }
-        }
+        let settled = match children {
+            ChildPolicy::Abandon => ParentCompletion {
+                children: complete_children(&tx, parent)?,
+                rehomed_to: None,
+            },
+            ChildPolicy::Rehome => rehome_children(&tx, parent)?,
+        };
         tx.commit()?;
-        Ok(WorkRetirement { parent, children })
+        Ok(settled)
     }
 
     pub fn reopen_task(&self, id: &TaskId, note: Option<&str>) -> StoreResult<Task> {
@@ -2338,12 +2327,6 @@ fn list_tasks_in(
     let rows = statement.query_map([scope], |row| map_listed_task_row(&identifiers, row))?;
     rows.collect::<rusqlite::Result<_>>()
         .map_err(StoreError::from)
-}
-
-#[derive(Debug)]
-pub struct WorkRetirement {
-    pub parent: loopflow_model::id::WorkId,
-    pub children: Vec<TaskId>,
 }
 
 #[cfg(any(test, feature = "test-support"))]

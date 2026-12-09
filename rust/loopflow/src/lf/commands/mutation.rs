@@ -25,7 +25,6 @@ pub fn accepts(cli: &Cli) -> bool {
                 | TaskCommand::Unattend { .. }
                 | TaskCommand::Link { .. }
                 | TaskCommand::Unlink { .. }
-                | TaskCommand::Retire { .. }
                 | TaskCommand::Move { .. }
                 | TaskCommand::Auto {
                     cmd: crate::lf::AutoCommand::Off { .. }
@@ -258,17 +257,32 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>, json: bool) 
             }
             Ok(())
         }
-        TaskCommand::Abandon { issue, force } => {
-            let identifier =
-                loopflow_execution::ops::task::task_abandon(repo, issue.as_deref(), *force)?;
+        TaskCommand::Abandon {
+            issue,
+            children,
+            reason,
+            force,
+        } => {
+            let work = super::work::lookup(repo, issue)?.context("unknown Work")?;
+            anyhow::ensure!(
+                !work.is_repository(),
+                "the repository root has no Work lifecycle"
+            );
+            let identifier = loopflow_execution::ops::task::task_abandon(
+                repo,
+                Some(issue),
+                *force,
+                *children,
+                reason.as_deref(),
+            )?;
             if json {
-                writeln!(io.output, "{}", serde_json::to_string(&identifier)?)?;
-            } else {
-                writeln!(
-                    io.output,
-                    "{identifier}: canceled; PRs and branches removed"
-                )?;
+                let work = super::work::lookup(repo, work.id.as_str())?.context("unknown Work")?;
+                return super::work::print(&work, true, io);
             }
+            writeln!(
+                io.output,
+                "{identifier}: canceled; PRs and branches removed"
+            )?;
             Ok(())
         }
         TaskCommand::Link {
@@ -284,13 +298,6 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>, json: bool) 
             let work = super::work::change_project_link(repo, issue, target, None, true)?;
             super::work::print(&work, json, io)
         }
-        TaskCommand::Retire { issue, reason } => super::work::retire(
-            repo,
-            issue.as_deref().context("no Work selected")?,
-            reason.as_deref(),
-            json,
-            io,
-        ),
         TaskCommand::Attend { issue } | TaskCommand::Unattend { issue } => {
             let attended = matches!(command, TaskCommand::Attend { .. });
             let execution = super::work::set_open(repo, issue, attended)?;

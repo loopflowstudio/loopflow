@@ -1474,8 +1474,10 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     );
     let retired = json(&[
         "work",
-        "retire",
+        "abandon",
         "platform/sync",
+        "--children",
+        "rehome",
         "--reason",
         "Fold into platform",
         "--json",
@@ -1538,19 +1540,14 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
         "scratch-a",
         "--json",
     ]);
+    let id = remaining["task"]["id"].as_str().unwrap();
+    let refused = fixture.run(&["work", "abandon", "scratch-a"]);
+    assert!(!refused.status.success());
+    run(&["work", "abandon", id]);
     let receipt = String::from_utf8(run(&["work", "abandon", "scratch-a"])).unwrap();
     assert!(receipt.starts_with("scratch-a: canceled"), "{receipt}");
-    let id = remaining["task"]["id"].as_str().unwrap();
     let retained = json(&["work", "status", id, "--json"]);
     assert_eq!(retained["parent"]["id"], ended["task"]["id"]);
-    let tree = String::from_utf8(run(&["work", "list"])).unwrap();
-    let ended_heading = format!("{} (ended)", ended["task"]["id"].as_str().unwrap());
-    assert!(
-        tree.lines()
-            .zip(tree.lines().skip(1))
-            .any(|(a, b)| a == ended_heading && b.starts_with("  ") && b.ends_with("Under A")),
-        "{tree}"
-    );
     run(&["work", "reopen", "scratch-a"]);
     let reopened = json(&["work", "status", "scratch-a", "--json"]);
     assert_eq!(reopened["task"]["id"], ended["task"]["id"]);
@@ -1571,11 +1568,13 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     let unnamed = json(&["work", "create", "To retire", "--json"]);
     let unnamed = unnamed["task"]["id"].as_str().unwrap();
     let lifted = json(&["work", "create", "To lift", "--parent", unnamed, "--json"]);
-    let receipt = String::from_utf8(run(&["work", "retire", unnamed])).unwrap();
+    let refused = fixture.run(&["work", "abandon", unnamed]);
+    assert!(!refused.status.success());
     assert!(
-        receipt.contains("moved 1 open child to repository"),
-        "{receipt}"
+        String::from_utf8_lossy(&refused.stderr).contains("open child"),
+        "{refused:?}"
     );
+    run(&["work", "abandon", unnamed, "--children", "rehome"]);
     let lifted = json(&[
         "work",
         "status",

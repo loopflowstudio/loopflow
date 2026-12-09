@@ -923,7 +923,11 @@ class Cleaner:
             try:
                 with cargo_sweep.build_lock(profile) as locked:
                     if not locked:
-                        entry["reason"] = "Cargo build lock held or missing"
+                        built = any((profile / name).exists() for name in cargo_sweep.LOCK_NAMES)
+                        entry["reason"] = (
+                            "Cargo build lock held" if built else "no Cargo lock file here"
+                        )
+                        self._note(f"retained {profile} ({entry['reason']})")
                     else:
                         activity = self._activity()
                         held = {

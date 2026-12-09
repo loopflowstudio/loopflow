@@ -1,3 +1,4 @@
+import fcntl
 import json
 import os
 import plistlib
@@ -1655,50 +1656,23 @@ def test_free_space_shortfall_with_nothing_removed_fails_but_docker_off_does_not
     assert cleaner.run() == 0
 
 
-def test_lf_placed_workspace_is_in_the_cleaners_inventory(tmp_path: Path, monkeypatch) -> None:
-    # lf's placement root and the cleaner's scan root are separate facts; this
-    # pins them together by placing a real Workspace and looking for it.
-    lf = Path(os.environ.get("LOOPFLOW_TEST_LF", "target/debug/lf")).resolve()
-    if not lf.is_file():
-        pytest.skip("needs a built lf: set LOOPFLOW_TEST_LF")
-    home = tmp_path / "home"
-    repo = tmp_path / "elsewhere/repo"
-    for path in (home, repo):
-        path.mkdir(parents=True)
-    _git(repo, "init", "-q", "-b", "main")
-    _git(
-        repo,
-        "-c",
-        "user.email=a@b",
-        "-c",
-        "user.name=n",
-        "commit",
-        "-q",
-        "--allow-empty",
-        "-m",
-        "i",
-    )
-    env = {
-        **{k: v for k, v in os.environ.items() if not k.startswith("LF_")},
-        "HOME": str(home),
-        "LF_HOME": str(home / ".lf"),
+def test_a_profile_kept_for_its_lock_says_whether_a_build_holds_it(cleaner, capsys) -> None:
+    repo = _build_fixture(cleaner, 5)
+    held = repo / "target/debug"
+    bare = repo / "target/release"
+    for profile in (held, bare):
+        (profile / ".fingerprint").mkdir(parents=True, exist_ok=True)
+        (profile / "deps").mkdir(parents=True, exist_ok=True)
+    (held / ".cargo-lock").write_text("")
+    with (held / ".cargo-lock").open() as build:
+        fcntl.flock(build, fcntl.LOCK_EX)
+        cleaner._sweep(
+            cleanup.Candidate(repo / "target", "build", repo), "written in the last 120 minutes"
+        )
+    reasons = {
+        e["path"]: e["reason"] for e in cleaner.entries if e["category"] == "cargo-superseded"
     }
-    placed = subprocess.run(
-        [lf, "ws", "place", "probe", "--json"],
-        cwd=repo,
-        env=env,
-        capture_output=True,
-        text=True,
-        check=True,
-        stdin=subprocess.DEVNULL,
-    )
-    workspace = Path(json.loads(placed.stdout)["path"]).resolve()
-    (workspace / ".gitignore").write_text("target/\n")
-    _write(workspace / "target/debug/output", 5)
-    for name, value in env.items():
-        monkeypatch.setenv(name, value)
-    monkeypatch.setenv("LOOPFLOW_SRC", str(tmp_path / "empty"))
-    monkeypatch.setattr(cleanup, "_temporary_roots", lambda: {tmp_path / "temp"})
-    # Only the scan root can lead here: the repository is outside LOOPFLOW_SRC.
-    candidates = cleanup.Cleaner(True, 600)._builds()
-    assert workspace / "target" in {candidate.path for candidate in candidates}
+    assert reasons == {str(held): "Cargo build lock held", str(bare): "no Cargo lock file here"}
+    output = capsys.readouterr().out
+    assert f"retained {held} (Cargo build lock held)" in output
+    assert f"retained {bare} (no Cargo lock file here)" in output

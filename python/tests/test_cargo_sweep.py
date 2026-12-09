@@ -2,16 +2,13 @@ import fcntl
 import os
 import shutil
 import subprocess
-import sys
 import time
 from pathlib import Path
 
 import cargo_sweep as sweep
 import pytest
 
-pytestmark = pytest.mark.skipif(
-    sys.platform != "darwin" or shutil.which("cargo") is None, reason="needs macOS and cargo"
-)
+pytestmark = pytest.mark.skipif(shutil.which("cargo") is None, reason="needs cargo")
 
 IDLE = 2 * 3600
 # Fixtures elsewhere narrow PATH; cargo needs the one the suite started with.

@@ -306,7 +306,7 @@ impl Cli {
             }) => Some((work, false)),
             Some(Commands::Usage(args)) => {
                 if let Some(target) = args.target.take() {
-                    match commands::target::classify(&target) {
+                    match commands::target::resolve(&target) {
                         commands::target::TargetKind::Session => args.session = Some(target),
                         commands::target::TargetKind::Work => args.work = Some(target),
                     }
@@ -369,7 +369,7 @@ impl Cli {
                 .is_some_and(|text| !text.contains("://"))
             {
                 let target = open.selection.url.take().expect("checked above");
-                match commands::target::classify(&target) {
+                match commands::target::resolve(&target) {
                     commands::target::TargetKind::Session => {
                         if open.selection.session.is_some() {
                             return Err(clap::Error::raw(

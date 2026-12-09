@@ -1,5 +1,5 @@
-//! The one `[TARGET]` grammar: a Session ID names a Session, anything else
-//! names Work.
+//! The one `[TARGET]` grammar: a recorded Session ID or provider conversation
+//! ID names a Session, anything else names Work.
 
 /// What a positional TARGET names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -15,6 +15,23 @@ pub fn classify(target: &str) -> TargetKind {
         TargetKind::Session
     } else {
         TargetKind::Work
+    }
+}
+
+/// `classify`, plus the Sessions this Machine recorded under a provider
+/// conversation ID, so `usage`, `open` and `steer` reach the same Session.
+/// A store that cannot be read leaves the target Work.
+pub fn resolve(target: &str) -> TargetKind {
+    if classify(target) == TargetKind::Session {
+        return TargetKind::Session;
+    }
+    let found = loopflow_execution::runtime::block_on(async {
+        let store = super::session::open_shared_store().await?;
+        loopflow_execution::ops::session::session_by_id(&store, target).await
+    });
+    match found {
+        Ok(Some(_)) => TargetKind::Session,
+        _ => TargetKind::Work,
     }
 }
 

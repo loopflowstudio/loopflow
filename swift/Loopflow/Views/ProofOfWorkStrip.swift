@@ -1,16 +1,16 @@
 import SwiftUI
 
-/// The same Work-wide evidence on Mac and iPhone, inside the Changes scroll stream.
-public struct ProofOfWorkStrip: View {
+/// Work-wide verification evidence in the Work Page or Changes scroll stream.
+public struct ProofOfWorkStrip<Revision: Equatable>: View {
     private let read: () async throws -> WorkProof
-    private let revision: String
+    private let revision: Revision
 
     @Environment(\.palette) private var palette
     @State private var proof = Reading<WorkProof>.loading
     @State private var expanded = false
     @State private var retry = 0
 
-    public init(revision: String, read: @escaping () async throws -> WorkProof) {
+    public init(revision: Revision, read: @escaping () async throws -> WorkProof) {
         self.revision = revision
         self.read = read
     }
@@ -58,18 +58,13 @@ public struct ProofOfWorkStrip: View {
         .foregroundStyle(palette.textSecondary)
         .padding(Spacing.sm)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.surface, in: RoundedRectangle(cornerRadius: CornerRadius.container))
-        .overlay {
-            RoundedRectangle(cornerRadius: CornerRadius.container)
-                .strokeBorder(palette.border, lineWidth: Mark.hairline)
-                .allowsHitTesting(false)
-        }
+        .background(palette.codeWell, in: RoundedRectangle(cornerRadius: CornerRadius.row))
         .accessibilityIdentifier("proof-of-work")
         .task(id: Refresh(revision: revision, retry: retry)) { await load() }
     }
 
     private struct Refresh: Equatable {
-        let revision: String
+        let revision: Revision
         let retry: Int
     }
 

@@ -16,7 +16,11 @@ from scripts.build_xcode_ci import _run_builds, _stop_xcode_compilers
 def test_exact_cache_hit_runs_only_ordinary_xcode(tmp_path: Path, status: int) -> None:
     (tmp_path / "swift").mkdir()
     xcode = tmp_path / "xcodebuild"
-    xcode.write_text(f'#!/bin/sh\n[ "$1" = build-for-testing ] || exit 99\nexit {status}\n')
+    xcode.write_text(
+        '#!/bin/sh\n[ "$1" = build-for-testing ] || exit 99\n'
+        '[ "$4" = -scheme ] && [ "$5" = LoopflowUICheck ] || exit 98\n'
+        f"exit {status}\n"
+    )
     xcode.chmod(0o755)
     result = subprocess.run(
         [

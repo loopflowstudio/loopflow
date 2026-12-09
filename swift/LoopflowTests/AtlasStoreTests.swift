@@ -70,8 +70,9 @@ struct AtlasStoreTests {
         let task = try #require(snapshot.machines[laptop]?.state?.works.first?.workId)
         let studioState = try #require(snapshot.machines[studio]?.state)
 
-        let store = AtlasStore(transport: fixture, directory: directory)
+        let store = AtlasStore(transport: fixture, directory: directory, localMachineId: laptop)
         #expect(await fixture.callCount == 0)
+        #expect(store.localMachineId == laptop)
         #expect(store.projection.entries(.all).count == 250)
         #expect(store.projection.entries(.all).first?.work.title == "My Work")
         #expect(store.projection.ancestors(of: task).map(\.title) == ["Delivery", "Studio", "My Work"])
@@ -136,6 +137,44 @@ struct AtlasStoreTests {
         #expect(relaunched.machines[laptop]?.stateReach == .cached(at: nil))
         #expect(relaunched.machines[studio]?.stateReach == .cached(at: nil))
 
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func cachedAndPreparedSessionsAreReadableWithoutCountingAsLive() async throws {
+        let fixture = try AtlasFixtureTransport()
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let snapshot = await fixture.snapshot()
+        let laptop = try #require(snapshot.machines.first { $0.value.label == "Laptop" }?.key)
+        let state = try #require(snapshot.machines[laptop]?.state)
+        let execution = try #require(state.works.first)
+        let address = AtlasTreeProjection.SessionAddress(machine: laptop, id: try #require(execution.sessions.first?.id))
+        try seedAtlasCache(snapshot, in: directory)
+        let store = AtlasStore(transport: fixture, directory: directory)
+        let selection = AtlasSelection.work(execution.workId)
+        #expect(store.projection.chatSessions(for: selection).contains(address))
+        #expect(store.projection.sessionStatus(at: address)?.cachedAt != nil)
+        #expect(!store.projection.hasLiveSession(address))
+
+        var fields = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) as? [String: Any])
+        var works = try #require(fields["works"] as? [[String: Any]])
+        var sessions = try #require(works[0]["sessions"] as? [[String: Any]])
+        sessions[0]["state"] = "unknown"
+        works[0]["sessions"] = sessions
+        fields["works"] = works
+        let prepared = try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: fields))
+        await fixture.publishState(.live(value: prepared), to: laptop)
+
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask { await store.observe() }
+            defer { group.cancelAll() }
+            try await awaitAtlasChange { store.isLive(laptop) }
+            #expect(store.projection.chatSessions(for: selection).contains(address))
+            #expect(store.projection.sessionStatus(at: address)?.value.state == .unknown)
+            #expect(store.projection.work(for: address) == execution.workId)
+            #expect(!store.projection.hasLiveSession(address))
+            #expect(!store.projection.steerReach(for: execution.workId).sessions.contains { $0.value.id == address.id })
+        }
     }
 
     @Test(.timeLimit(.minutes(1)))

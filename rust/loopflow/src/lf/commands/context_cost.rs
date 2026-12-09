@@ -491,6 +491,67 @@ mod tests {
     }
 
     #[test]
+    fn weekly_usage_bands_completed_turns_from_both_peak_sources() {
+        use serde_json::json;
+
+        let home = tempfile::tempdir().unwrap();
+        let store = loopflow_storage::test_fixture::open(&home.path().join("store.db")).unwrap();
+        let start = FIRST_WEEK_START + 60;
+        let end = start + 60;
+        for (provider, turn, request_peak, usage_peak) in [
+            ("claude", "one", Some(210_000), None),
+            ("agy", "two", None, Some(175_000)),
+            ("agy", "three", None, None),
+        ] {
+            store.test_session_at(
+                turn,
+                &loopflow_execution::session_record::new_artifact_key(),
+                start,
+            );
+            let thread = format!("thread-{turn}").into();
+            store.record_turn_start(turn, &thread, turn, start);
+            assert!(store.record_turn_usage(turn, &thread, turn, end, &json!({
+                "provider":provider,"final":true,
+                "usage":{"total_input_tokens":400_000,"output_tokens":200,"peak_input_tokens":usage_peak}
+            })));
+            store.record_turn_completion(
+                turn,
+                &thread,
+                turn,
+                end,
+                &json!({
+                    "status":"completed","context":{"peak_request_tokens":request_peak,
+                        "tool_results":0,"tool_output_tokens":0,"compactions":0}
+                }),
+            );
+        }
+        let steps: Vec<_> = super::super::session_history::history(
+            &store,
+            WorkFilter::default(),
+            None,
+            FIRST_WEEK_START,
+        )
+        .unwrap()
+        .iter()
+        .map(|input| step(input, &[]))
+        .collect();
+        let report = build_report(&steps, end);
+        let bands: Vec<_> = report.weeks[0]
+            .turn_time
+            .iter()
+            .map(|band| (band.harness.as_str(), band.band, band.turns))
+            .collect();
+        assert_eq!(
+            bands,
+            [
+                ("agy", "150-200k", 1),
+                ("agy", "unknown", 1),
+                ("claude", "200k+", 1)
+            ]
+        );
+    }
+
+    #[test]
     fn silence_counts_only_gaps_inside_a_completed_turn() {
         // 0→700 is inside the turn; 800→2000 spans its end.
         let gaps = silences(

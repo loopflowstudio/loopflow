@@ -19,6 +19,8 @@ extension AtlasDesktopTests {
 
         let other = try #require(deck.workspace(for: secondPage, title: "Second", sessions: [second]))
         #expect(other.surfaces === original.surfaces)
+        deck.setMode(.tui, for: first, model: nil)
+        deck.setMode(.chat, for: first, model: nil)
         deck.retain([first, second])
         let returned = try #require(deck.workspace(for: firstPage, title: "First", sessions: [first, second]))
         #expect(returned === original)

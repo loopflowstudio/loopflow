@@ -17,6 +17,7 @@ struct ChatTurnDiffCard: View {
     let willToggleDisclosure: (Bool) -> Void
 
     @Environment(\.palette) private var palette
+    @Environment(\.interfaceDensity) private var density
     @State private var expanded = false
     @State private var patch = Reading<(snapshot: TaskDiffSnapshot, diff: ReviewDiff)>.loading
     @State private var fileLimit = 12
@@ -37,8 +38,11 @@ struct ChatTurnDiffCard: View {
                     willToggleDisclosure(expanded)
                     expanded.toggle()
                 } label: {
-                    HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
+                    HStack(alignment: .firstTextBaseline, spacing: 0) {
                         Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                            .font(Typography.meta)
+                            .foregroundStyle(palette.textTertiary)
+                            .frame(width: density.textInset, alignment: .leading)
                             .accessibilityHidden(true)
                         heading
                     }
@@ -47,17 +51,16 @@ struct ChatTurnDiffCard: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityValue(expanded ? "Expanded" : "Collapsed")
-                if expanded { content }
+                if expanded {
+                    VStack(alignment: .leading, spacing: Spacing.sm) { content }
+                        .padding(Spacing.sm)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(palette.codeWell, in: RoundedRectangle(cornerRadius: CornerRadius.row))
+                        .padding(.leading, density.textInset)
+                }
             } else {
-                heading
+                heading.padding(.leading, density.textInset)
             }
-        }
-        .padding(Spacing.sm)
-        .background(palette.surface, in: RoundedRectangle(cornerRadius: CornerRadius.container))
-        .overlay {
-            RoundedRectangle(cornerRadius: CornerRadius.container)
-                .strokeBorder(palette.border, lineWidth: Mark.hairline)
-                .allowsHitTesting(false)
         }
         .padding(.top, Spacing.sm)
         .task(id: expanded) {

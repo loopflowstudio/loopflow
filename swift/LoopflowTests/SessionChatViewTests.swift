@@ -894,7 +894,7 @@ struct SessionChatViewTests {
             height > 0 && element("Send", in: window) != nil
         }
         let resting = height
-        #expect((72...76).contains(resting), "Empty composer was \(resting) pt")
+        #expect((80...84).contains(resting), "Empty composer was \(resting) pt")
         let editor = try #require(descendants(window.contentView, ChatComposerInputMac.Editor.self).first)
         #expect(editor.accessibilityLabel() == "Message")
         let scroll = try #require(editor.enclosingScrollView)

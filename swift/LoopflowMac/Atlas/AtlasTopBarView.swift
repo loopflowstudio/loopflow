@@ -5,89 +5,73 @@ struct AtlasTopBarView: View {
     let store: AtlasStore
     @Environment(\.palette) private var palette
 
+    static let height: CGFloat = 28
+    private static let trafficLights: CGFloat = 76
+
     var body: some View {
-        HStack(spacing: Spacing.xs) {
-            icon(AtlasAction.sidebar, systemName: "sidebar.left")
-            icon(AtlasAction.back, systemName: "chevron.left")
-            icon(AtlasAction.forward, systemName: "chevron.right")
-            Divider().frame(height: Spacing.lg).padding(.horizontal, Spacing.xs)
-            let recent = Array(store.recent.prefix(4))
-            ViewThatFits(in: .horizontal) {
-                tabs(recent, text: true)
-                tabs(recent, text: false)
+        HStack(spacing: Spacing.sm) {
+            if store.windowTitleBarMerged {
+                Color.clear.frame(width: Self.trafficLights, height: 1)
             }
-            Button("All") { store.openRecentPicker() }
-                .padding(.horizontal, Spacing.sm)
-                .frame(height: HitTarget.minimum)
-                .disabled(store.recent.isEmpty)
-                .help("\(AtlasAction.recent.title) (\(AtlasAction.recent.key.display))")
-            Spacer(minLength: 0)
-            let count = store.projection.attention.count
-            if count > 0 {
+            if store.preferences.sidebarCollapsed {
                 Button {
-                    AtlasAction.needsMe.perform(store)
+                    AtlasAction.sidebar.perform(store)
                 } label: {
-                    Text("\(count) need me")
-                        .font(Typography.textStrong)
-                        .foregroundStyle(palette.warning)
-                        .padding(.horizontal, Spacing.sm)
-                        .frame(height: HitTarget.minimum)
-                        .background(palette.warning.opacity(0.12), in: Capsule())
+                    Image(systemName: "sidebar.left")
+                        .foregroundStyle(palette.textSecondary)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
                 }
-                .help("\(AtlasAction.needsMe.title) (\(AtlasAction.needsMe.key.display))")
-                .fixedSize()
+                .accessibilityLabel(AtlasAction.sidebar.title)
+                .help("\(AtlasAction.sidebar.title) (\(AtlasAction.sidebar.key.display))")
             }
+            Spacer(minLength: 0)
+            telemetry
         }
         .buttonStyle(.plain)
         .font(Typography.meta)
         .padding(.horizontal, Spacing.sm)
-        .frame(height: 36)
+        .frame(height: Self.height)
         .background(palette.desk)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(palette.stageEdge).frame(height: Mark.hairline)
-        }
         .accessibilityIdentifier("atlas-top-bar")
     }
 
-    private func icon(_ action: AtlasAction, systemName: String) -> some View {
-        Button {
-            action.perform(store)
-        } label: {
-            Image(systemName: systemName)
-                .foregroundStyle(palette.textSecondary)
-                .frame(width: HitTarget.minimum, height: HitTarget.minimum)
-                .contentShape(Rectangle())
+    private var telemetry: some View {
+        let waiting = store.projection.attention.count
+        let moving = store.projection.movingOrder.count
+        return HStack(spacing: Spacing.xs) {
+            if waiting > 0 {
+                Button {
+                    AtlasAction.needsMe.perform(store)
+                } label: {
+                    count(waiting, "waiting").foregroundStyle(palette.warning)
+                }
+                .help("\(AtlasAction.needsMe.title) (\(AtlasAction.needsMe.key.display))")
+                dot
+            }
+            if moving > 0 {
+                count(moving, "moving").foregroundStyle(palette.textSecondary)
+                dot
+            }
+            Text(machineLabel).foregroundStyle(palette.textTertiary)
         }
-        .disabled(!action.enabled(store))
-        .accessibilityLabel(action.title)
-        .help("\(action.title) (\(action.key.display))")
+        .lineLimit(1)
+        .accessibilityIdentifier("atlas-telemetry")
     }
 
-    private func tabs(_ recent: [AtlasSelection], text: Bool) -> some View {
-        HStack(spacing: Spacing.xs) {
-            ForEach(recent, id: \.self) { target in
-                let title = store.projection.title(for: target)
-                let selected = store.canvas.selection == target
-                Button {
-                    store.show(.page(target))
-                } label: {
-                    HStack(spacing: Spacing.xs) {
-                        Image(systemName: target.icon)
-                        if text {
-                            Text(title).lineLimit(1)
-                                .frame(minWidth: 120, maxWidth: 148, alignment: .leading)
-                        }
-                    }
-                    .padding(.horizontal, Spacing.sm)
-                    .frame(height: HitTarget.minimum)
-                    .tabSelection(selected, palette: palette)
-                }
-                .accessibilityLabel(title)
-                .accessibilityAddTraits(selected ? .isSelected : [])
-                .help(store.navigationLabel(for: target))
-            }
+    private var dot: some View { Text("·").foregroundStyle(palette.textTertiary) }
+
+    private func count(_ number: Int, _ word: String) -> some View {
+        HStack(spacing: Spacing.xxs) {
+            Text("\(number)").font(Typography.metaMono)
+            Text(word)
         }
-        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private var machineLabel: String {
+        let id = store.canvas.selection.flatMap(store.projection.machine(for:))
+            ?? store.preferences.sidebarFilter.machine ?? store.localMachineId
+        return id.map { $0 == store.localMachineId ? "This Mac" : store.machineName($0) } ?? "This Mac"
     }
 }
 
@@ -133,7 +117,7 @@ struct MRUSwitcherHUD: View {
                 .strokeBorder(palette.borderStrong, lineWidth: Mark.hairline)
                 .allowsHitTesting(false)
         }
-        .shadow(color: .black.opacity(0.25), radius: 10, y: 4)
+        .shadow(color: .black.opacity(0.22), radius: 8, y: 2)
         .accessibilityIdentifier("atlas-recent-switcher")
     }
 }

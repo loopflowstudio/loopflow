@@ -175,6 +175,8 @@ struct AtlasTreeProjection: Sendable {
     private(set) var ready: [WorkId: [Report<WorkExecution>]] = [:]
     private(set) var attentionOrder: [WorkId] = []
     private(set) var attention: [WorkId: [Report<AtlasAttention>]] = [:]
+    /// Live, unended Work that is running and asks nothing of the person, in tree order.
+    private(set) var movingOrder: [WorkId] = []
     private(set) var providerLimits: [Report<ProviderLimit>] = []
     private(set) var unboundWorkspaces: [Report<Workspace>] = []
     private(set) var unboundSessions: [Report<SessionStatus>] = []
@@ -208,7 +210,7 @@ struct AtlasTreeProjection: Sendable {
             guard let machine = machines[id], let body = machine.state else { continue }
             let state = Report(machine: id, label: machine.label, cachedAt: machine.stateReach.cachedAt(observedAt: body.observedAt),
                                value: body)
-            for session in body.unboundSessions where Self.isAttachable(session) {
+            for session in body.unboundSessions where session.state != .closed {
                 let address = SessionAddress(machine: id, id: session.id)
                 sessionStatuses[address] = state.withValue(session)
             }
@@ -237,11 +239,11 @@ struct AtlasTreeProjection: Sendable {
                         attention[work.workId, default: []].append(report.withValue(.stopped(sentence: sentence)))
                     }
                 }
-                for session in work.sessions where Self.isAttachable(session) {
+                for session in work.sessions where session.state != .closed {
                     let address = SessionAddress(machine: id, id: session.id)
                     sessionStatuses[address] = state.withValue(session)
                     sessionWork[address] = work.workId
-                    if countsForAttention, let program = programStatuses[address] {
+                    if countsForAttention, Self.isAttachable(session), let program = programStatuses[address] {
                         switch program {
                         case .blocked:
                             attention[work.workId, default: []].append(report.withValue(.prompt(session: address)))
@@ -268,6 +270,10 @@ struct AtlasTreeProjection: Sendable {
         attentionOrder = entries(.all).compactMap { entry in
             attention[entry.id]?.map(\.value.rank).min().map { (entry.id, $0) }
         }.sorted { $0.1 < $1.1 }.map(\.0)
+        movingOrder = entries(.all).map(\.id).filter { id in
+            attention[id] == nil && self.works[id]?.ended == nil
+                && (states[id] ?? []).contains { $0.cachedAt == nil && ($0.value.status == .running || $0.value.primaryRun?.state == .running) }
+        }
     }
 
     func work(_ id: WorkId) -> Work? { works[id] }
@@ -461,19 +467,32 @@ struct AtlasTreeProjection: Sendable {
     }
 
     func liveSessions(for selection: AtlasSelection) -> [SessionAddress] {
+        sessionAddresses(for: selection, includingCached: false, where: Self.liveSession)
+    }
+
+    func chatSessions(for selection: AtlasSelection) -> [SessionAddress] {
+        sessionAddresses(for: selection, includingCached: true) { $0.value.state != .closed }
+    }
+
+    func sessionStatus(at address: SessionAddress) -> Report<SessionStatus>? {
+        sessionStatuses[address]
+    }
+
+    private func sessionAddresses(for selection: AtlasSelection, includingCached: Bool,
+                                  where includes: (Report<SessionStatus>) -> Bool) -> [SessionAddress] {
         let reports: [Report<SessionStatus>]
         switch selection {
         case .work(let id):
             reports = workSessions(id)
         case .workspace(let machine, _):
-            guard let workspace = workspace(selection), workspace.cachedAt == nil else { return [] }
+            guard let workspace = workspace(selection), includingCached || workspace.cachedAt == nil else { return [] }
             let candidates = workspace.value.workId.map(workSessions) ?? unboundSessions
             reports = candidates.filter { $0.machine == machine }
         case .session:
             reports = session(selection).map { [$0] } ?? []
         }
         var seen: Set<SessionAddress> = []
-        return reports.filter(Self.liveSession).compactMap { report in
+        return reports.filter(includes).compactMap { report in
             let address = SessionAddress(machine: report.machine, id: report.value.id)
             return seen.insert(address).inserted ? address : nil
         }
@@ -486,6 +505,14 @@ struct AtlasTreeProjection: Sendable {
 
     func hasLiveSession(_ address: SessionAddress) -> Bool {
         liveSession(at: address) != nil
+    }
+
+    /// The Machine a selection lives on: its own, or the first Machine reporting the Work.
+    func machine(for selection: AtlasSelection) -> String? {
+        switch selection {
+        case .workspace(let machine, _), .session(let machine, _): machine
+        case .work(let id): states[id]?.first?.machine
+        }
     }
 
     func work(for address: SessionAddress) -> WorkId? {

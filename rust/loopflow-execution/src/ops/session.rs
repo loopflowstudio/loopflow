@@ -790,6 +790,14 @@ pub(crate) fn session_state(session: &crate::session::SessionSummary) -> Session
     }
 }
 
+/// A parked conversation its Work still wants back: idle shutdown stopped
+/// its process but nobody closed it. A closed or automatic Task's parked
+/// conversation is history, like any other ended Session.
+pub(crate) fn is_dormant(session: &crate::session::SessionSummary) -> bool {
+    session.idle_stopped_at.is_some()
+        && (session.attended_task_conversation || session.primary_scope.as_deref() != Some("task"))
+}
+
 fn is_running(state: SessionState) -> bool {
     matches!(state, SessionState::Active | SessionState::Detached)
 }

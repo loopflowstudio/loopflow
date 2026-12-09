@@ -144,7 +144,7 @@ struct AtlasTreeProjection: Sendable {
             guard let machine = machines[id], let body = machine.state else { continue }
             let state = Report(machine: id, label: machine.label, cachedAt: machine.stateReach.cachedAt(observedAt: body.observedAt),
                                value: body)
-            for session in body.unboundSessions where session.state != .closed {
+            for session in body.unboundSessions {
                 let address = SessionAddress(machine: id, id: session.id)
                 sessionStatuses[address] = state.withValue(session)
             }
@@ -170,7 +170,7 @@ struct AtlasTreeProjection: Sendable {
                         attention[work.workId, default: []].append(report.withValue(.stopped(sentence: sentence)))
                     }
                 }
-                for session in work.sessions where session.state != .closed {
+                for session in work.sessions {
                     let address = SessionAddress(machine: id, id: session.id)
                     sessionStatuses[address] = state.withValue(session)
                     sessionWork[address] = work.workId
@@ -383,7 +383,7 @@ struct AtlasTreeProjection: Sendable {
     }
 
     func chatSessions(for selection: AtlasSelection) -> [SessionAddress] {
-        sessionAddresses(for: selection, includingCached: true) { $0.value.state != .closed }
+        sessionAddresses(for: selection, includingCached: true) { _ in true }
     }
 
     func sessionStatus(at address: SessionAddress) -> Report<SessionStatus>? {
@@ -455,6 +455,12 @@ struct AtlasTreeProjection: Sendable {
 
     private static func liveSession(_ report: Report<SessionStatus>) -> Bool {
         report.cachedAt == nil && isAttachable(report.value)
+    }
+
+    /// The server lists a `.closed` Session only when idle shutdown parked it
+    /// and its Work still wants it; opening it wakes its process.
+    static func isWakeable(_ session: SessionStatus) -> Bool {
+        isAttachable(session) || session.state == .closed
     }
 
     static func isAttachable(_ session: SessionStatus) -> Bool {

@@ -134,9 +134,9 @@ struct AtlasSessionPresentation {
     private var ended: Bool { reading?.endedAt != nil || transcript?.model.session?.isEnded == true }
     private var interactive: Bool? { reading?.interactive ?? transcript?.model.session?.interactive }
     var canOpenTerminal: Bool {
-        // A recorded agent end can coexist with a live, resumable Session.
-        status.cachedAt == nil && AtlasTreeProjection.isAttachable(status.value)
-            && reading?.status.state != .closed && interactive == true
+        // A recorded agent end can coexist with a live, resumable Session, and
+        // a parked one wakes when its terminal opens.
+        status.cachedAt == nil && AtlasTreeProjection.isWakeable(status.value) && interactive == true
     }
     var showsTerminal: Bool { mode == .tui && canOpenTerminal }
     var isEndedHeadless: Bool { ended && interactive == false }

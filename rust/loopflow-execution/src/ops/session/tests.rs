@@ -212,6 +212,20 @@ fn session_metadata_wire_preserves_unknown_observation_and_occurrence() {
 }
 
 /// An interactive Session's summary with recorded history and unknown process evidence.
+#[test]
+fn only_a_wanted_parked_conversation_is_dormant() {
+    let mut summary = summary_fixture();
+    summary.idle_stopped_at = Some(1);
+    summary.primary_scope = Some("wave".into());
+    assert!(super::is_dormant(&summary));
+    summary.primary_scope = Some("task".into());
+    assert!(!super::is_dormant(&summary), "closed or auto Task");
+    summary.attended_task_conversation = true;
+    assert!(super::is_dormant(&summary));
+    summary.idle_stopped_at = None;
+    assert!(!super::is_dormant(&summary), "ended, not parked");
+}
+
 fn summary_fixture() -> crate::session::SessionSummary {
     let task = TaskId::new();
     let wave = loopflow_model::id::WaveId::new();

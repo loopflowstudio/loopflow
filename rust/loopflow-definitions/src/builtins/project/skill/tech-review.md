@@ -11,10 +11,10 @@ For missing or stale artifacts, name the map Skill to rerun. For incomplete cove
 
 ## Review both maps together
 
-Use the review angles, delegation guidance, and discussion-page format from `lf help skill surface-review` for one review across both maps.
+Use the reviewer jobs, brief instructions, and discussion-page format from `lf help skill surface-review` for one review across both maps.
 
-- Pick questions from what actually changed across internal seams and affected public interfaces (such as write/recovery boundaries, naming and concept alignment, caller journeys, or contract drift). Skip interface angles that aren't relevant to an internal-only batch.
-- Review directly when the combined scope fits cleanly in one window. When breadth or independent perspectives justify separate context windows, launch focused headless `lf -b : '<brief>'` sessions in parallel — giving each both maps, the diff, the inventory, the exact range, and its question, keeping probes read-only and writes inside `.lf/scratch/tech-review/<angle>.md`.
-- Check uncertain or conflicting claims against the range and snapshot. Combine findings that need the same decision, even across maps, and rank by the cost of getting it wrong. Write `.lf/scratch/tech-topics.page.html` with `<lf-diff>` for batch evidence and `<lf-file>` for current definitions.
+- Choose two or three internal jobs, each with a question about a changed seam. Include Grammarian, Journeys, and Boundaries when a public interface changed or a full audit was requested. For an internal-only batch, include the interface jobs relevant to its callers.
+- Launch all jobs in one parallel wave. Give each both maps, the diff, the inventory, the exact range, and a question. Keep probes read-only and each job's writes to its own `.lf/scratch/tech-review/<job>.md` report.
+- Verify claims against the range and snapshot. Combine findings that need the same decision, even across maps, and rank by the cost of getting it wrong. Write `.lf/scratch/tech-topics.page.html` with `<lf-diff>` for batch evidence and `<lf-file>` for current definitions.
 - Link each topic to the relevant nodes in `arch-map.html` and `surface-map.html`. Replace the topic lists in both maps with backlinks to `tech-topics.html#topic:<n>`, clearing obsolete lists.
 - Build the topics and architecture map with `lf page build <source> --base <base-sha>` from the batch header. Build the surface map without a base. Check links in both directions and open `.lf/scratch/tech-topics.html` with `lf page open`.

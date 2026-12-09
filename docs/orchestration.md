@@ -580,8 +580,8 @@ Desktop, and offline.
 ### Living architecture maps and batch reviews (`arch-review`)
 
 Review a batch of shipped work (`<base>..HEAD` of the current checkout) in two
-stages: first map the changed seams and read the structural diff, then distill
-the decisions that matter into one-by-one discussion topics.
+stages: first map the changed seams and read the structural diff, then fan out
+parallel reviewers into one-by-one discussion topics.
 
 ```bash
 lf run LOO-42 arch-review
@@ -605,10 +605,9 @@ use a Workspace at that revision because page builds read the working tree.
 
 `arch-map` opens `arch-map.html` and writes the resolved range, structural
 changes, and verified documentation drift to `arch-diff.md`.
-`arch-review` uses that diff and the map to investigate the seams that matter
-(directly, or via parallel headless Sessions when the batch is broad), opens
-the ranked topics in `arch-topics.html`, and links each topic to its map nodes
-in both directions.
+`arch-review` uses that diff and the map to choose two or three parallel
+reviewer jobs. It verifies their findings, opens the ranked topics in
+`arch-topics.html`, and links each topic to its map nodes in both directions.
 Both Skills write under `.lf/scratch/`. Rebuilding the map clears its topic
 links until the next review.
 
@@ -638,9 +637,9 @@ At the first checkpoint, explore **Surface Structure** or **Who Calls It** in
 pressure. The adjacent `surface-inventory.md` records the counts, how to
 reproduce them, and where documentation or help differs from the definitions.
 
-Continue to review the surface across relevant angles — such as naming and
-concepts, end-to-end caller journeys, and public boundaries or doc drift —
-directly or with parallel headless Sessions when breadth warrants it. At the
+Continue to launch three parallel reviewers. Grammarian checks names and verbs,
+Journeys follows human and programmatic callers from one step to the next,
+and Boundaries checks which public entry points callers still rely on. At the
 second checkpoint, `surface-topics.html` links each ranked decision to its map
 nodes and back. Rebuilding a map clears its topic links until the next review.
 
@@ -678,8 +677,7 @@ lf run LOO-42 tech-review
 
 At `after-maps`, inspect `arch-map.html` for changes over `<base>..HEAD` and
 `surface-map.html` for the affected interfaces in full at `HEAD`. Continue to
-run one review across both maps (delegating in parallel when breadth warrants
-it). At the final checkpoint, answer the
+run one parallel review across both maps. At the final checkpoint, answer the
 ranked decisions in `tech-topics.html` in one ⌘↩ reply. Each topic links back
 to the relevant nodes in either map. Continuing past the final checkpoint in
 either review Flow requests Work completion.

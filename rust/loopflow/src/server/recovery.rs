@@ -624,7 +624,8 @@ mod tests {
     fn idle_shutdown_keeps_open_work_dormant_until_a_new_attachment() {
         let fixture = fixture();
         fixture.execute(
-            "INSERT INTO work_local(work_id,open_at) VALUES(?1,?2)",
+            "INSERT INTO work_local(work_id,open_at) VALUES(?1,?2)
+             ON CONFLICT(work_id) DO UPDATE SET open_at=excluded.open_at",
             params![fixture.task.as_str(), NOW - 600],
         );
         let terminal = loopflow_model::id::TerminalId::new();

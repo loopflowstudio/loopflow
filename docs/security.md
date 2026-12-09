@@ -72,11 +72,11 @@ lf --machine mini -a codex implement
   launch with what fixes it. Only variables and home files named in personal
   `forward` settings are sent. Existing destination files are retained.
 - **Service transfer and peer identity:** OpenSSH verifies the host key and
-  Loopflow checks the saved Machine identity at the handshake of every SSH peer
-  connection (reads, writes, Run admissions, terminal bridges, and credential
-  transfers), refusing missing or mismatched identities without dispatching
-  work. Credential bytes travel through SSH
-  stdin, never in command arguments or logs, and land with owner-only
+  Loopflow checks the saved Machine identity before transfer. The same check
+  runs at the handshake of every SSH peer connection (reads, writes, Run
+  admissions, terminal bridges), refusing missing or mismatched identities
+  without dispatching work. Credential bytes travel through SSH stdin, never in
+  command arguments or logs, and land with owner-only
   permissions (`0600`). Loopflow encrypts SQLite service tokens with AES-256-GCM.
   On macOS and Linux the key lives in `~/.lf/provider-token.key` (mode `0600`).
   `LF_HOME` changes the directory and `LF_PROVIDER_TOKEN_KEY_PATH` selects an

@@ -87,6 +87,7 @@ impl<'a> DiffExpander<'a> {
                 args.range,
                 changes,
                 &args.notes,
+                args.at_base,
                 line,
             )?);
             cursor = tag.end;
@@ -446,7 +447,7 @@ fn render_diff_block(
         }
     }
 
-    Ok(wrap_codeblock(path, range, !notes.is_empty(), &rows))
+    Ok(wrap_codeblock(path, range, false, !notes.is_empty(), &rows))
 }
 
 fn render_file_block(
@@ -455,6 +456,7 @@ fn render_file_block(
     range: Option<(usize, usize)>,
     changes: Option<&ParsedDiff>,
     notes: &[LineNote],
+    at_base: bool,
     elem_line: usize,
 ) -> Result<String> {
     for note in notes {
@@ -504,9 +506,14 @@ fn render_file_block(
         } else {
             "lf-code-row"
         };
+        let line_attr = if at_base {
+            "data-old-line"
+        } else {
+            "data-line"
+        };
         let _ = writeln!(
             rows,
-            "<tr class=\"{class}\" data-line=\"{line_no}\"><td class=\"lf-ln lf-ln-single\">{line_no}</td><td>{}</td></tr>",
+            "<tr class=\"{class}\" {line_attr}=\"{line_no}\"><td class=\"lf-ln lf-ln-single\">{line_no}</td><td>{}</td></tr>",
             escape_html(text)
         );
         emit_matching_notes(
@@ -533,7 +540,13 @@ fn render_file_block(
         }
     }
 
-    Ok(wrap_codeblock(path, range, !notes.is_empty(), &rows))
+    Ok(wrap_codeblock(
+        path,
+        range,
+        at_base,
+        !notes.is_empty(),
+        &rows,
+    ))
 }
 
 /// Working-tree lines the diff added, and the deleted lines keyed by the working-tree line they follow.
@@ -589,6 +602,7 @@ fn emit_matching_notes(
 fn wrap_codeblock(
     path: &str,
     range: Option<(usize, usize)>,
+    at_base: bool,
     has_notes: bool,
     rows: &str,
 ) -> String {
@@ -601,6 +615,7 @@ fn wrap_codeblock(
             }
         })
         .unwrap_or_default();
+    let base_suffix = if at_base { " at base" } else { "" };
     let toggle = if has_notes {
         "<button type=\"button\" class=\"lf-btn-quiet\" data-notes-toggle>Hide line notes</button>"
     } else {
@@ -608,7 +623,7 @@ fn wrap_codeblock(
     };
     let escaped = escape_html(path);
     format!(
-        "<div class=\"lf-codeblock\" data-path=\"{escaped}\"><div class=\"lf-codeblock-header\"><span class=\"lf-codeblock-path\">{escaped}{range_suffix}</span>{toggle}</div><div class=\"lf-codeblock-scroll\"><table class=\"lf-code-table\"><tbody>\n{rows}</tbody></table></div></div>"
+        "<div class=\"lf-codeblock\" data-path=\"{escaped}\"><div class=\"lf-codeblock-header\"><span class=\"lf-codeblock-path\">{escaped}{range_suffix}{base_suffix}</span>{toggle}</div><div class=\"lf-codeblock-scroll\"><table class=\"lf-code-table\"><tbody>\n{rows}</tbody></table></div></div>"
     )
 }
 
@@ -650,7 +665,7 @@ diff --git a/src/a.rs b/src/a.rs
         assert!(html.contains(r#"class="lf-add lf-code-row" data-line="11""#));
 
         let file_html =
-            render_file_block("src/a.rs", "one\ntwo\n", Some((1, 2)), None, &[], 1).unwrap();
+            render_file_block("src/a.rs", "one\ntwo\n", Some((1, 2)), None, &[], false, 1).unwrap();
         assert!(file_html.contains(r#"data-path="src/a.rs""#));
         assert!(file_html.contains(r#"<tr class="lf-code-row" data-line="1">"#));
         assert!(file_html.contains(r#"<tr class="lf-code-row" data-line="2">"#));
@@ -670,7 +685,7 @@ diff --git a/src/a.rs b/src/a.rs
     fn inline_changes_mark_added_lines_and_place_deleted_ones_between_rendered_lines() {
         let parsed = parse_unified_diff(CHANGES);
         let content = "one\nTWO\nthree\nfive\n";
-        let html = render_file_block("a.rs", content, None, Some(&parsed), &[], 1).unwrap();
+        let html = render_file_block("a.rs", content, None, Some(&parsed), &[], false, 1).unwrap();
         let rows: Vec<&str> = html.lines().filter(|l| l.starts_with("<tr")).collect();
         let kinds: Vec<&str> = rows
             .iter()
@@ -689,11 +704,13 @@ diff --git a/src/a.rs b/src/a.rs
 
         // Deletions outside the excerpt stay out; the replaced line at the start still shows.
         let excerpt =
-            render_file_block("a.rs", content, Some((2, 3)), Some(&parsed), &[], 1).unwrap();
+            render_file_block("a.rs", content, Some((2, 3)), Some(&parsed), &[], false, 1).unwrap();
         assert_eq!(excerpt.matches("lf-del").count(), 1, "{excerpt}");
-        let tail = render_file_block("a.rs", content, Some((3, 4)), Some(&parsed), &[], 1).unwrap();
+        let tail =
+            render_file_block("a.rs", content, Some((3, 4)), Some(&parsed), &[], false, 1).unwrap();
         assert_eq!(tail.matches("lf-del").count(), 1, "{tail}");
-        let head = render_file_block("a.rs", content, Some((1, 1)), Some(&parsed), &[], 1).unwrap();
+        let head =
+            render_file_block("a.rs", content, Some((1, 1)), Some(&parsed), &[], false, 1).unwrap();
         assert_eq!(head.matches("lf-del").count(), 0, "{head}");
     }
 
@@ -701,8 +718,9 @@ diff --git a/src/a.rs b/src/a.rs
     fn inline_changes_with_an_empty_diff_render_like_a_plain_file() {
         let unchanged = parse_unified_diff("");
         let content = "one\ntwo\n";
-        let plain = render_file_block("a.rs", content, None, None, &[], 1).unwrap();
-        let inline = render_file_block("a.rs", content, None, Some(&unchanged), &[], 1).unwrap();
+        let plain = render_file_block("a.rs", content, None, None, &[], false, 1).unwrap();
+        let inline =
+            render_file_block("a.rs", content, None, Some(&unchanged), &[], false, 1).unwrap();
         assert_eq!(plain, inline);
     }
 }

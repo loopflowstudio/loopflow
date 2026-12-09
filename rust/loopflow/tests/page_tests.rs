@@ -507,6 +507,15 @@ fn page_build_shows_a_file_as_it_was_at_the_base() {
         "lines=1-1 slices the base file"
     );
     assert!(html.contains("pub struct Before;") && html.contains("pub struct After;"));
+    assert!(
+        html.contains(r#"data-old-line="1""#),
+        "base rows carry old-side numbers"
+    );
+    assert!(html.contains("old.rs:1 at base") && html.contains("kept.rs at base"));
+    assert!(
+        html.contains(r#"<tr class="lf-code-row" data-line="1">"#),
+        "the working-tree block keeps data-line"
+    );
 
     for (body, expected) in [
         (

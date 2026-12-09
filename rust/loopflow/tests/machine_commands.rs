@@ -1149,31 +1149,29 @@ fn remote_preview_resolves_repository_on_selected_machine_without_launch_effects
         })
         .unwrap();
     let selected_path = repo.canonicalize().unwrap();
-    for selector in [repo.to_str().unwrap()] {
-        let output = fixture
-            .command(&[
-                "--machine",
-                "mini",
-                "--cwd",
-                selector,
-                "skill",
-                "run",
-                "probe",
-                "literal 'draft'; $(false)",
-                "--explain",
-                "--json",
-            ])
-            .output()
-            .unwrap();
-        assert_success(&output);
-        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
-        assert_eq!(report["machine"]["value"], expected_id);
-        assert_eq!(
-            report["repository_path"]["value"],
-            selected_path.to_str().unwrap()
-        );
-        assert_eq!(report["task"]["state"], "unbound");
-    }
+    let output = fixture
+        .command(&[
+            "--machine",
+            "mini",
+            "--cwd",
+            repo.to_str().unwrap(),
+            "skill",
+            "run",
+            "probe",
+            "literal 'draft'; $(false)",
+            "--explain",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert_success(&output);
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["machine"]["value"], expected_id);
+    assert_eq!(
+        report["repository_path"]["value"],
+        selected_path.to_str().unwrap()
+    );
+    assert_eq!(report["task"]["state"], "unbound");
     let missing = fixture.json(&[
         "--machine",
         "mini",

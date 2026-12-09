@@ -137,7 +137,6 @@ struct MobileReadyView: View {
 }
 
 private struct ReadyCheckpointView: View {
-    let entry: MobileReadyView.Entry
     let ready: MobileReadyFeed
     let client: RemoteMobileClient
     let feed: TaskFeed
@@ -146,26 +145,28 @@ private struct ReadyCheckpointView: View {
 
     init(checkpoint: Checkpoint, entry: MobileReadyView.Entry, ready: MobileReadyFeed,
          client: RemoteMobileClient, feed: TaskFeed) {
-        self.entry = entry
         self.ready = ready
         self.client = client
         self.feed = feed
-        _reply = State(initialValue: MobileCheckpointReply(checkpoint: checkpoint, work: entry.work.workId))
+        _reply = State(initialValue: MobileCheckpointReply(target: ReadyCheckpointTarget(
+            machine: entry.machine, work: entry.work.workId, checkpoint: checkpoint)))
     }
 
     var body: some View {
-        if let receipt = reply.receipt {
-            Text(receiptText(receipt))
-                .foregroundStyle(palette.textSecondary)
+        if reply.receipt != nil {
+            MobileCheckpointReceiptView(reply: reply, connected: feed.pendingChanges.link == .connected,
+                                        notices: feed.notices, read: client.checkpointOutcome)
                 .accessibilityIdentifier("ready-checkpoint-receipt")
         } else {
-            ForEach(reply.checkpoint.options, id: \.value) { option in
+            let options = reply.target.checkpoint.options
+            ForEach(options, id: \.value) { option in
                 Button(option.label) { submit(option.value) }
-                    .buttonStyle(LoopflowButtonStyle(reply.checkpoint.options.count == 1 ? .accent : .neutral))
+                    .buttonStyle(LoopflowButtonStyle(options.count == 1 ? .accent : .neutral))
                     .disabled(!canReply)
             }
             if !canReply {
-                let live = ready.reports[entry.machine]?.stateReach.isLive == true
+                let live = feed.pendingChanges.link == .connected
+                    && ready.reports[reply.target.machine]?.stateReach.isLive == true
                 Text(live ? "This checkpoint is no longer waiting." : "Waiting for a live Machine report.")
                     .font(Typography.meta)
                     .foregroundStyle(palette.textSecondary)
@@ -175,24 +176,13 @@ private struct ReadyCheckpointView: View {
 
     private var canReply: Bool {
         feed.pendingChanges.link == .connected
-            && ready.canReply(to: reply.checkpoint, work: reply.work, machine: entry.machine)
+            && ready.canReply(to: reply.target)
     }
 
     private func submit(_ value: String) {
-        Task { await reply.submit(value, client: client, notices: feed.notices) }
-    }
-
-    private func label(_ value: String) -> String {
-        reply.checkpoint.options.first { $0.value == value }?.label ?? value
-    }
-
-    private func receiptText(_ receipt: ReplySend.Receipt) -> String {
-        switch receipt {
-        case .sending(let value): "Sending · \(label(value))"
-        case .checkpoint(.accepted(let answer)): "Answered · \(label(answer.answeredValue))"
-        case .checkpoint(.alreadyAnswered(let answer)): "Already answered · \(label(answer.answeredValue))"
-        case .unconfirmed(let value): "Reply unconfirmed · \(label(value))"
-        case .saved, .steer: ""
+        Task {
+            guard canReply else { return }
+            await reply.submit(value, notices: feed.notices, reply: client.reply)
         }
     }
 }

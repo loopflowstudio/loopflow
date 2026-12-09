@@ -19,10 +19,8 @@ use super::HostedSessions;
 use crate::lf::commands::read::Read;
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::machine::{client, wire::Sender};
-use loopflow_execution::read_stream::Subscription;
-use loopflow_model::contract::{
-    MachineReading, MachineReadingValue, MachineState, WorkExecutionStatus,
-};
+use loopflow_execution::read_stream::{ReadingClock, Subscription};
+use loopflow_model::contract::{MachineReading, MachineState, WorkExecutionStatus};
 use loopflow_model::durable::{Machine, MachineId, RepositoryId};
 use loopflow_model::id::LfSessionId;
 use loopflow_storage::sqlite::StoreRevisions;
@@ -31,6 +29,7 @@ use loopflow_storage::sqlite::StoreRevisions;
 struct Key {
     origin: SubscriptionOrigin,
     read: Vec<u8>,
+    clock: ReadingClock,
     database: PathBuf,
     directory: PathBuf,
 }
@@ -52,6 +51,7 @@ pub(super) struct Subscriptions {
 #[derive(Debug, Default)]
 struct Requested {
     generation: u64,
+    marked: u64,
     closed: bool,
 }
 
@@ -207,7 +207,7 @@ impl Subscriptions {
         ))
     }
 
-    /// Last peer bodies in the full reading held for active subscribers.
+    /// Last Machine bodies in the full reading held for active subscribers.
     pub(super) fn held_machines(&self) -> HashMap<String, MachineState> {
         let Ok(key) = Key::new(
             &Read::MachinesState { status: None },
@@ -224,7 +224,6 @@ impl Subscriptions {
         };
         entries
             .iter()
-            .skip(1)
             .filter_map(|entry| {
                 let body = entry["reading"].get("value")?;
                 Some((
@@ -266,6 +265,7 @@ impl Key {
         Ok(Self {
             origin,
             read: serde_json::to_vec(&(read, select))?,
+            clock: read.reading_clock(),
             database: loopflow_execution::store::database_path_from_env()?,
             directory: std::env::current_dir()?,
         })
@@ -279,6 +279,7 @@ impl Member {
             return false;
         }
         requested.generation += 1;
+        requested.marked = requested.generation;
         *lock(&self.pending) = Pending {
             generation: requested.generation,
             checkpoint: Some(checkpoint),
@@ -385,10 +386,8 @@ impl Delivery {
                             None => filtered,
                         };
                     }
-                    loopflow_execution::read_stream::identity(
-                        reading.frame["unavailable"].as_str(),
-                        projected.as_ref(),
-                    )?
+                    ReadingClock::Fleet
+                        .identity(reading.frame["unavailable"].as_str(), projected.as_ref())?
                 } else {
                     reading.identity
                 };
@@ -408,7 +407,7 @@ impl Delivery {
                     } else {
                         Value::Null
                     };
-                    let checkpoint = reading_checkpoint(scope, &frame)?;
+                    let checkpoint = reading_checkpoint(scope, identity);
                     let unchanged = resume.take().as_ref() == Some(&checkpoint)
                         && frame["answers"].is_null()
                         && frame["unavailable"].is_null();
@@ -555,28 +554,18 @@ impl Producer {
     }
 
     async fn machines(&self, mut revisions: watch::Receiver<Option<StoreRevisions>>) -> Result<()> {
-        use super::machines::{named, roster, PeerWatch, Roster, RECONNECT};
+        use super::machines::{held, named, resolve, roster, PeerWatch, Roster, RECONNECT};
         use loopflow_execution::observe::Cache;
         use tokio::time::{interval_at, Instant, MissedTickBehavior};
 
         let mut last_planning = revisions.borrow_and_update().map(|rev| rev.planning);
-        let wake = self.wake.clone();
+        let local_wake = Arc::new(Notify::new());
         let mut refresh = interval_at(Instant::now() + RECONNECT, RECONNECT);
         refresh.set_missed_tick_behavior(MissedTickBehavior::Skip);
-        let (
-            subscription,
-            Roster {
-                local: mut local_machine,
-                peers: machines,
-            },
-        ) = tokio::task::spawn_blocking(move || {
-            let machines = Cache::shared().read_once(roster)?;
-            let subscription =
-                Read::MachineStateGet { status: None }
-                    .subscribe(None, None, move || wake.notify_one())?;
-            anyhow::Ok((Arc::new(Held(Some(subscription))), machines))
-        })
-        .await??;
+        let Roster {
+            local: mut local_machine,
+            peers: machines,
+        } = tokio::task::spawn_blocking(|| Cache::shared().read_once(roster)).await??;
         let mut peers = BTreeMap::new();
         PeerWatch::reconcile(&mut peers, machines, &self.wake);
         self.latest.send_modify(|latest| latest.ready = true);
@@ -590,53 +579,101 @@ impl Producer {
         .await;
 
         let mut local = None;
+        let mut frame = own_frame(None, None)?;
+        let mut subscription = None;
+        let mut retry_local = true;
         let mut applied = 0;
+        let mut pull_local = true;
         let mut roster_changed = true;
         loop {
-            let room = Materializing::reserve().await?;
-            let generation = lock(&self.requested).generation;
-            let pull = subscription.clone();
+            let (generation, marked) = {
+                let requested = lock(&self.requested);
+                (requested.generation, requested.marked)
+            };
             let force = generation > applied;
-            let job = tokio::task::spawn_blocking(move || {
-                if force {
-                    pull.checkpoint(generation);
+            let should_pull_local = force
+                || (pull_local && subscription.is_some())
+                || (retry_local && subscription.is_none());
+            let peers_changed = peers.values().any(PeerWatch::changed);
+            if should_pull_local || roster_changed || peers_changed {
+                let room = Materializing::reserve().await?;
+                let mut local_changed = false;
+                if should_pull_local {
+                    let wake = local_wake.clone();
+                    let pull = subscription.take();
+                    let job = tokio::task::spawn_blocking(move || {
+                        let pull = match pull {
+                            Some(pull) => pull,
+                            None => Held(Some(Read::MachineStateGet { status: None }.subscribe(
+                                None,
+                                None,
+                                move || wake.notify_one(),
+                            )?)),
+                        };
+                        let update = if force {
+                            pull.refresh(generation)
+                        } else {
+                            pull.pull()
+                        };
+                        anyhow::Ok(((!pull.ended()).then_some(pull), update.frame))
+                    });
+                    let confirm = async {
+                        if marked > applied {
+                            futures_util::future::join_all(
+                                peers.values().map(|peer| peer.confirm(marked)),
+                            )
+                            .await;
+                        }
+                    };
+                    let (result, ()) = tokio::join!(AbortOnDropHandle::new(job), confirm);
+                    let answer = match result? {
+                        Ok((pull, update)) => {
+                            subscription = pull;
+                            update.map(|update| {
+                                frame = serde_json::from_slice(&update)?;
+                                if let Some(reason) = frame["unavailable"].take().as_str() {
+                                    anyhow::bail!("{reason}");
+                                }
+                                Ok(serde_json::from_value(frame["body"].take())?)
+                            })
+                        }
+                        Err(error) => Some(Err(error)),
+                    };
+                    if let Some(answer) = answer {
+                        local = Some(resolve(&local_machine, answer, || {
+                            local.as_ref().and_then(held)
+                        }));
+                        local_changed = true;
+                    }
                 }
-                pull.pull()
-            });
-            let update = AbortOnDropHandle::new(job).await?;
-            applied = generation;
-            let local_changed = update.frame.is_some();
-            if let Some(frame) = update.frame {
-                local = Some(serde_json::from_slice::<Value>(&frame)?);
-            }
-            if let Some(local) = local.as_ref().filter(|_| {
-                local_changed || roster_changed || peers.values().any(PeerWatch::changed)
-            }) {
-                let mut frame = local.clone();
-                if !frame["body"].is_null() {
-                    let state = serde_json::from_value(frame["body"].take())?;
-                    let readings = [named(
-                        &local_machine,
-                        MachineReadingValue::Live { value: state },
-                    )]
-                    .into_iter()
-                    .chain(peers.values_mut().map(PeerWatch::reading))
-                    .collect::<Vec<_>>();
-                    frame["body"] = serde_json::to_value(readings)?;
+                retry_local = false;
+                applied = generation;
+                let peers_changed = peers_changed || peers.values().any(PeerWatch::changed);
+                if let Some(local) = local
+                    .as_ref()
+                    .filter(|_| force || local_changed || roster_changed || peers_changed)
+                {
+                    let readings = std::iter::once(named(&local_machine, local.clone()))
+                        .chain(peers.values_mut().map(PeerWatch::reading))
+                        .collect::<Vec<_>>();
+                    let mut fleet = frame.clone();
+                    fleet["body"] = serde_json::to_value(readings)?;
+                    self.publish(Some(fleet), Vec::new(), applied, room)?;
+                } else {
+                    drop(room);
                 }
-                self.publish(Some(frame), Vec::new(), generation, room)?;
-            } else {
-                drop(room);
             }
+            pull_local = false;
             roster_changed = false;
-            if subscription.ended() {
-                anyhow::bail!("the local Machine subscription ended");
-            }
             tokio::select! {
+                _ = local_wake.notified() => {
+                    pull_local = true;
+                    continue;
+                }
                 _ = self.wake.notified() => continue,
                 changed = wait_planning_change(&mut revisions, &mut last_planning) => changed?,
                 // Machine preferences can change outside the store revision stream.
-                _ = refresh.tick() => {}
+                _ = refresh.tick() => retry_local = true,
             }
             let Roster {
                 local,
@@ -986,6 +1023,12 @@ impl Producer {
             .registry
             .upgrade()
             .and_then(|registry| registry.hosted.terminals.clone());
+        let mut viewers = match (&query, &terminals) {
+            (Read::SessionGet { session, .. }, Some(terminals)) => {
+                Some(terminals.observe_viewers(session).await?)
+            }
+            _ => None,
+        };
         #[cfg(test)]
         let mut pause = super::service::subscription_measurement::take_pause(_id, "setup");
         let notify = wake.clone();
@@ -1013,14 +1056,26 @@ impl Producer {
         latest.send_modify(|latest| latest.ready = true);
         let mut applied = 0;
         loop {
+            let mut viewers_changed = false;
             if lock(requested).generation <= applied {
-                wake.notified().await;
+                tokio::select! {
+                    _ = wake.notified() => {}
+                    result = async {
+                        match &mut viewers {
+                            Some(viewers) => viewers.changed().await,
+                            None => std::future::pending().await,
+                        }
+                    } => {
+                        result?;
+                        viewers_changed = true;
+                    }
+                }
             }
             if cancelled.load(Ordering::Acquire) {
                 return Ok(());
             }
             let generation = lock(requested).generation;
-            let force = generation > applied;
+            let force = generation > applied || viewers_changed;
             let pull = subscription.clone();
             let cancel = cancelled.clone();
             #[cfg(test)]
@@ -1044,9 +1099,10 @@ impl Producer {
                 let (update, work) = loopflow_storage::instrumentation::capture(|| {
                     loopflow_execution::journal::request::isolate(|| {
                         if force {
-                            pull.checkpoint(generation);
+                            pull.refresh(generation)
+                        } else {
+                            pull.pull()
                         }
-                        pull.pull()
                     })
                 });
                 (update, headroom, work)
@@ -1071,7 +1127,7 @@ impl Producer {
                     rows: 0,
                 };
                 reason = frame["unavailable"].as_str().map(str::to_owned);
-                last = ends.ends_after(&frame["body"]);
+                last = reason.is_none() && ends.ends_after(&frame["body"]);
             }
             self.publish(frame, update.events, generation, headroom)?;
             if subscription.ended() {
@@ -1110,7 +1166,7 @@ impl Producer {
         if let Some(mut frame) = frame {
             let reason = frame["unavailable"].as_str();
             // Internal generations never appear in a consumer's envelope.
-            let identity = loopflow_execution::read_stream::identity(reason, frame.get("body"))?;
+            let identity = self.key.clock.identity(reason, frame.get("body"))?;
             frame["answers"] = Value::Null;
             reading = Some(Arc::new(Reading {
                 generation,
@@ -1159,7 +1215,7 @@ mod tests {
     use tokio::sync::mpsc;
     use tokio::task::JoinHandle;
 
-    use super::{Delivery, Member, SubscriptionOrigin, Subscriptions};
+    use super::{Delivery, Member, ReadingClock, SubscriptionOrigin, Subscriptions};
     use crate::lf::commands::read::Read;
     use crate::server::outbox::Outbox;
     use crate::server::service::subscription_measurement::pause;
@@ -1358,7 +1414,8 @@ mod tests {
             });
             Arc::new(Reading {
                 generation,
-                identity: loopflow_execution::read_stream::identity(None, frame.get("body"))
+                identity: ReadingClock::Default
+                    .identity(None, frame.get("body"))
                     .unwrap(),
                 frame,
                 _retained: Arc::new(Retained::empty()),
@@ -1465,8 +1522,9 @@ mod tests {
                 "generated_at": at, "evidence_age_secs": at,
                 "condition": { "observed_at": at, "state": "ready" }, "title": "same"
             }});
-            let identity =
-                loopflow_execution::read_stream::identity(None, frame.get("body")).unwrap();
+            let identity = ReadingClock::Default
+                .identity(None, frame.get("body"))
+                .unwrap();
             Arc::new(Reading {
                 generation,
                 frame,
@@ -1508,8 +1566,9 @@ mod tests {
         use std::sync::Mutex;
         let frame =
             serde_json::json!({"answers": null, "unavailable": "snapshot failed", "body": null});
-        let identity =
-            loopflow_execution::read_stream::identity(Some("snapshot failed"), None).unwrap();
+        let identity = ReadingClock::Default
+            .identity(Some("snapshot failed"), None)
+            .unwrap();
         let (latest, receiver) = tokio::sync::watch::channel(Latest {
             ready: true,
             events: 0,
@@ -1560,7 +1619,9 @@ mod tests {
         use std::sync::Mutex;
 
         let reason = Some("snapshot failed".to_owned());
-        let identity = loopflow_execution::read_stream::identity(reason.as_deref(), None).unwrap();
+        let identity = ReadingClock::Default
+            .identity(reason.as_deref(), None)
+            .unwrap();
         let (latest, receiver) = tokio::sync::watch::channel(Latest {
             ready: true,
             events: 0,
@@ -1615,6 +1676,95 @@ mod tests {
             ServerMessage::Error { .. }
         ));
         task.await.unwrap();
+    }
+
+    #[test]
+    fn protocol_p1_fleet_keeps_peer_readings_when_the_local_projection_fails() {
+        use crate::server::peers::tests::peer_script;
+        use loopflow_execution::store::machines::{add_machine, local_machine};
+        use loopflow_model::durable::MachineId;
+
+        with_store(|store| {
+            Box::pin(async move {
+                let local_machine = local_machine(&store).unwrap().id;
+                let peer = MachineId::new();
+                add_machine(&store, &peer, "mini", "Fixture Mini").unwrap();
+                let bin = tempfile::tempdir().unwrap();
+                let _path = peer_script(
+                    bin.path(),
+                    Some(&peer),
+                    r#"body='{"observed_at":42,"works":[],"unbound_workspaces":[],"unbound_sessions":[],"provider_limits":[],"disk":null}'
+IFS= read -r incoming
+id=${incoming#*'"id":"'}
+id=${id%%'"'*}
+case "$incoming" in
+  *'"type":"subscribe"'*)
+    printf '{"type":"response","id":"%s","trace_id":"00000000-0000-0000-0000-000000000001","result":null,"revisions":null}\n' "$id"
+    printf '{"type":"reading","id":"%s","resume":"idle","frame":{"answers":null,"unavailable":null,"body":%s}}\n' "$id" "$body"
+    while IFS= read -r mark; do
+        generation=${mark#*'"mark":'}
+        generation=${generation%\}}
+        printf '{"type":"reading","id":"%s","resume":"confirmed","frame":{"answers":%s,"unavailable":null,"body":{"observed_at":43,"works":[],"unbound_workspaces":[],"unbound_sessions":[],"provider_limits":[],"disk":null}}}\n' "$id" "$generation"
+    done
+    ;;
+  *) printf '{"type":"response","id":"%s","trace_id":"00000000-0000-0000-0000-000000000001","result":%s,"revisions":null}\n' "$id" "$body" ;;
+esac
+while IFS= read -r ignored; do :; done"#,
+                );
+                let registry = Arc::new(Subscriptions::default());
+                let read = Read::MachinesState { status: None };
+                let mut consumer = Consumer::new(&registry, "fleet", read.clone(), None);
+                let mut initial = consumer.initial().await;
+                while initial["body"][1]["reading"]["kind"] != "live" {
+                    initial = consumer.reading().await;
+                }
+                assert_eq!(initial["body"][0]["machine"], local_machine.as_str());
+                assert_eq!(initial["body"][0]["reading"]["kind"], "live");
+                assert_eq!(initial["body"][1]["machine"], peer.as_str());
+                assert_eq!(initial["body"][1]["reading"]["kind"], "live");
+
+                // Idle past the freshness lease without an unsolicited demotion.
+                tokio::time::sleep(Duration::from_secs(5)).await;
+                // Break a projection table without breaking roster reads.
+                store
+                    .conn
+                    .lock()
+                    .unwrap()
+                    .execute_batch(
+                        "ALTER TABLE agent_limit_recoveries RENAME TO held_agent_limit_recoveries",
+                    )
+                    .unwrap();
+                assert!(consumer.member.checkpoint(1));
+                let cached = loop {
+                    let frame = consumer.reading().await;
+                    if frame["answers"] == 1 {
+                        break frame;
+                    }
+                };
+                assert!(cached["unavailable"].is_null(), "{cached}");
+                assert_eq!(cached["body"][0]["reading"]["kind"], "cached");
+                assert_eq!(cached["body"][1]["reading"]["kind"], "live");
+                assert_eq!(cached["body"][1]["reading"]["value"]["observed_at"], 43);
+
+                let held = registry.clone();
+                let once = tokio::task::spawn_blocking(move || {
+                    super::super::machines::read(None, &Default::default(), || held.held_machines())
+                })
+                .await
+                .unwrap()
+                .unwrap();
+                assert_eq!(once[0]["reading"]["kind"], "cached");
+                assert_eq!(once[1]["reading"]["kind"], "live");
+                drop(consumer);
+                let mut cold = Consumer::new(&registry, "cold", read, None);
+                let mut frame = cold.initial().await;
+                while frame["body"][1]["reading"]["kind"] != "live" {
+                    frame = cold.reading().await;
+                }
+                assert!(frame["unavailable"].is_null(), "{frame}");
+                assert_eq!(frame["body"][0]["reading"]["kind"], "unreachable");
+            })
+        });
     }
 
     #[test]

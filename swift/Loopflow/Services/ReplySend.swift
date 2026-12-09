@@ -11,6 +11,17 @@ public final class ReplySend {
         case saved(SteerReceipt)
         case steer(Steer)
         case unconfirmed(String)
+        case recorded(CheckpointAnswer)
+        case noLongerWaiting
+    }
+
+    func resolveCheckpoint(_ outcome: CheckpointOutcome) {
+        guard case .unconfirmed = receipt else { return }
+        receipt = switch outcome {
+        case .waiting: nil
+        case .answered(let answer): .recorded(answer)
+        case .stale, .notFound: .noLongerWaiting
+        }
     }
 
     public private(set) var receipt: Receipt?
@@ -54,11 +65,11 @@ public final class ReplySend {
             if case .checkpoint(.alreadyAnswered) = result { return true }
             return false
         } catch {
-            notices.post(Notice(error.localizedDescription))
             if (error as? ServerError)?.mayHaveHappened == true {
                 receipt = .unconfirmed(text)
                 return false
             }
+            notices.post(Notice(error.localizedDescription))
             receipt = previous
             return true
         }

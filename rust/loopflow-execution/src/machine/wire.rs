@@ -18,9 +18,9 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 28 carries turn provenance and command exit evidence.
-pub const REVISION: u32 = 28;
-pub const MIN_REVISION: u32 = 28;
+/// Revision 30 pins Run admissions and creation recovery to their origin.
+pub const REVISION: u32 = 30;
+pub const MIN_REVISION: u32 = 30;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);
@@ -365,7 +365,8 @@ pub enum ServerOperation {
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<loopflow_model::durable::MachineId>,
     },
-    /// Save the source install's bottom-most visible transcript item.
+    /// Save the source install's bottom-most visible transcript item and,
+    /// optionally, its draft at the observed revision in the same update.
     #[serde(rename = "session.reading.handoff")]
     #[schemars(extend("x-result" = generator.subschema_for::<SessionContinuity>()))]
     SessionReadingHandoff {
@@ -375,6 +376,10 @@ pub enum ServerOperation {
         seat: ContinuitySeat,
         last_read_key: TranscriptItemKey,
         #[serde(deserialize_with = "Option::deserialize")]
+        draft: Option<DraftText>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        expected_draft_revision: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<loopflow_model::durable::MachineId>,
     },
     /// Who would read a steer sent now to `target`, by the resolver
@@ -383,16 +388,6 @@ pub enum ServerOperation {
     #[schemars(extend("x-result" = generator.subschema_for::<Option<crate::engine::steer::SteerReaders>>()))]
     SteerPreview {
         target: loopflow_model::contract::SteerTarget,
-        #[serde(deserialize_with = "Option::deserialize")]
-        machine: Option<loopflow_model::durable::MachineId>,
-    },
-    /// One Session: its status, owner Work and Workspace, current provider
-    /// thread, live views here, and reported usage. Null when this Machine
-    /// never recorded it.
-    #[serde(rename = "session.get")]
-    #[schemars(extend("x-result" = generator.subschema_for::<Option<loopflow_model::contract::Session>>()))]
-    SessionGet {
-        session: loopflow_model::id::LfSessionId,
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<loopflow_model::durable::MachineId>,
     },

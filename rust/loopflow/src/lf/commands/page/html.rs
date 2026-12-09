@@ -92,17 +92,29 @@ pub(super) struct Tag<'a> {
     pub(super) closing: bool,
     pub(super) self_closing: bool,
     attrs: &'a str,
+    attrs_start: usize,
 }
 
-impl Tag<'_> {
+impl<'a> Tag<'a> {
     pub(super) fn attrs(self) -> BTreeMap<String, String> {
         let mut attrs = BTreeMap::new();
-        for (name, value) in attributes(self.attrs) {
+        for (name, value, _) in attributes(self.attrs) {
             attrs
                 .entry(name.to_ascii_lowercase())
                 .or_insert_with(|| unescape_html_attr(value));
         }
         attrs
+    }
+
+    pub(super) fn attribute(self, name: &str) -> Option<(Range<usize>, &'a str)> {
+        attributes(self.attrs)
+            .find(|(attr, _, _)| attr.eq_ignore_ascii_case(name))
+            .map(|(_, value, range)| {
+                (
+                    range.start + self.attrs_start..range.end + self.attrs_start,
+                    value,
+                )
+            })
     }
 
     pub(super) fn may_bind_panels(self) -> bool {
@@ -176,6 +188,7 @@ pub(super) fn tags(source: &Source) -> impl Iterator<Item = Tag<'_>> {
                 closing,
                 self_closing,
                 attrs,
+                attrs_start: end - 1 - input[name_start + name_len..end - 1].trim_start().len(),
             });
         }
         None
@@ -240,7 +253,7 @@ pub(super) fn find_next_element(
         bail!("line {line}: unclosed `<{tag_name}>` opening tag");
     };
     let attrs = attributes(attr_str)
-        .map(|(name, value)| (name.to_owned(), unescape_html_attr(value)))
+        .map(|(name, value, _)| (name.to_owned(), unescape_html_attr(value)))
         .collect();
     if self_closing {
         return Ok(Some(ElementMatch {
@@ -338,11 +351,13 @@ fn scan_opening_tag_end(input: &str, from: usize) -> Option<(usize, bool, &str)>
     None
 }
 
-fn attributes(mut rest: &str) -> impl Iterator<Item = (&str, &str)> {
+fn attributes(mut rest: &str) -> impl Iterator<Item = (&str, &str, Range<usize>)> {
+    let total = rest.len();
     std::iter::from_fn(move || loop {
         if rest.is_empty() {
             return None;
         }
+        let original = rest;
         let name_end = rest
             .find(|c: char| c.is_ascii_whitespace() || c == '=')
             .unwrap_or(rest.len());
@@ -365,7 +380,9 @@ fn attributes(mut rest: &str) -> impl Iterator<Item = (&str, &str)> {
         }
         rest = rest.trim_start_matches(|c: char| c.is_ascii_whitespace());
         if !name.is_empty() {
-            return Some((name, value));
+            let start = total - original.len();
+            let len = original[..original.len() - rest.len()].trim_end().len();
+            return Some((name, value, start..start + len));
         }
     })
 }

@@ -1187,9 +1187,10 @@ struct SessionPaneView: View {
         let directory = localChatDirectory(checkout)
         let remoteMachine = key.machineId.flatMap { $0 == workspace.localMachineId ? nil : $0 }
         let work = item?.record.workId ?? task.map { WorkId($0.runtime?.workId ?? $0.id) }
-        let checkpoint = work.flatMap { atlas?.projection.checkpoint(for: $0)?.value }
-        let checkpointReply: SessionChatActions.CheckpointReply? = if let atlas, let work {
-            { request, id in try await atlas.reply(request, work: work, requestID: id) }
+        let reported = work.flatMap { atlas?.projection.checkpoint(for: $0) }
+        let checkpoint = reported?.value
+        let checkpointReply: SessionChatActions.CheckpointReply? = if let atlas, let work, let machine = reported?.machine {
+            { request, id in try await atlas.reply(request, work: work, machine: machine, requestID: id) }
         } else {
             nil
         }

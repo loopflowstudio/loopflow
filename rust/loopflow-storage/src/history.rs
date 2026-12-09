@@ -262,7 +262,21 @@ const BUSY: Duration = Duration::from_millis(50);
 pub struct HistoryFile {
     store: Option<PathBuf>,
     state: Mutex<WriterState>,
+    /// What `history.db` looked like when usage rollups last matched it.
+    rolled_up: Mutex<Option<FileStamp>>,
+    /// One read-only connection to the store for spend reads, with this
+    /// history attached; reopened when the file at that path is replaced.
+    spend_reader: Mutex<Option<(Option<FileId>, Connection)>>,
 }
+
+/// Device and inode of `history.db`: replacing the file changes it, writing
+/// to the file does not.
+pub(crate) type FileId = (u64, u64);
+
+/// Modification time and length of `history.db` and its WAL: any writer, in
+/// any process, moves one of them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct FileStamp([Option<(std::time::SystemTime, u64)>; 2]);
 
 #[derive(Debug, Default)]
 struct WriterState {
@@ -271,6 +285,52 @@ struct WriterState {
 }
 
 impl HistoryFile {
+    /// The stamp of `history.db` now, or `None` for a store without a file.
+    pub(crate) fn stamp(&self) -> Option<FileStamp> {
+        let store = self.store.as_deref()?;
+        let history = history_path(store);
+        let wal = history.with_extension("db-wal");
+        let read = |path: &Path| {
+            let meta = std::fs::metadata(path).ok()?;
+            Some((meta.modified().ok()?, meta.len()))
+        };
+        Some(FileStamp([read(&history), read(&wal)]))
+    }
+
+    /// Run `read` on this process's pooled read-only spend connection to the
+    /// store at `path`, opening it (and re-opening after the history file is
+    /// replaced) on demand.
+    pub(crate) fn with_spend_reader<T>(
+        &self,
+        path: &Path,
+        open: impl FnOnce(&Path) -> StoreResult<Connection>,
+        read: impl FnOnce(&mut Connection) -> StoreResult<T>,
+    ) -> StoreResult<T> {
+        use std::os::unix::fs::MetadataExt;
+        let id = std::fs::metadata(history_path(path))
+            .ok()
+            .map(|meta| (meta.dev(), meta.ino()));
+        let mut slot = self.spend_reader.lock().expect("spend reader poisoned");
+        if slot.as_ref().is_none_or(|(held, _)| *held != id) {
+            *slot = Some((id, open(path)?));
+        }
+        let (_, conn) = slot.as_mut().expect("spend reader just opened");
+        read(conn)
+    }
+
+    /// Whether usage rollups already matched `stamp`.
+    pub(crate) fn rolled_up_at(&self, stamp: &FileStamp) -> bool {
+        self.rolled_up
+            .lock()
+            .expect("rollup stamp poisoned")
+            .as_ref()
+            == Some(stamp)
+    }
+
+    pub(crate) fn mark_rolled_up(&self, stamp: Option<FileStamp>) {
+        *self.rolled_up.lock().expect("rollup stamp poisoned") = stamp;
+    }
+
     /// This process's writer of the history beside the store at `store`, or a
     /// writer of none for a store without a file.
     pub(crate) fn beside(store: Option<&Path>) -> Arc<Self> {
@@ -279,6 +339,8 @@ impl HistoryFile {
             Arc::new(Self {
                 store: store.map(Path::to_path_buf),
                 state: Mutex::default(),
+                rolled_up: Mutex::default(),
+                spend_reader: Mutex::default(),
             })
         };
         let Some(store) = store else {

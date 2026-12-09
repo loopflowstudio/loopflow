@@ -11,7 +11,8 @@ struct ChatCheckpointCard: View {
     let model: SessionChatModel
     let connected: Bool
     let shortcuts: Bool
-    let reply: SessionChatActions.CheckpointReply
+    var allowOfflineHold = true
+    let answer: (CheckpointOption) async -> Void
 
     @Environment(\.palette) private var palette
     @Environment(\.interfaceDensity) private var density
@@ -54,9 +55,9 @@ struct ChatCheckpointCard: View {
         ForEach(Array(checkpoint.options.enumerated()), id: \.element.value) { index, option in
             let key = checkpointOptionKey(at: index)
             let prefix = key.map { "\($0.character) " } ?? ""
-            let label = holding ? "Hold answer · \(option.label)" : option.label
+            let label = holding && allowOfflineHold ? "Hold answer · \(option.label)" : option.label
             let button = Button(prefix + label) {
-                Task { await model.answerCheckpoint(checkpoint, option: option, connected: connected, using: reply) }
+                Task { await answer(option) }
             }
             #if os(iOS)
             .buttonStyle(.plain)
@@ -68,10 +69,45 @@ struct ChatCheckpointCard: View {
             .buttonStyle(LoopflowButtonStyle())
             .keycapBase(palette.borderStrong)
             #endif
+            .disabled(holding && !allowOfflineHold)
             if shortcuts, let key {
                 button.keyboardShortcut(key, modifiers: [])
             } else {
                 button
+            }
+        }
+    }
+}
+
+public struct MobileCheckpointReceiptView: View {
+    public let reply: MobileCheckpointReply
+    public let connected: Bool
+    public let notices: NoticeCenter
+    public let read: MobileCheckpointReply.Read
+    @Environment(\.palette) private var palette
+
+    public init(reply: MobileCheckpointReply, connected: Bool, notices: NoticeCenter,
+                read: @escaping MobileCheckpointReply.Read) {
+        self.reply = reply
+        self.connected = connected
+        self.notices = notices
+        self.read = read
+    }
+
+    public var body: some View {
+        if let sentence = reply.sentence {
+            HStack(spacing: Spacing.sm) {
+                Text(verbatim: sentence)
+                    .foregroundStyle(palette.textSecondary)
+                if reply.needsReadback {
+                    Button("Check status") { Task { await reply.checkStatus(notices: notices, read: read) } }
+                        .buttonStyle(LoopflowButtonStyle(.neutral))
+                        .disabled(!connected || reply.isChecking)
+                }
+            }
+            .font(Typography.meta)
+            .task(id: connected && reply.needsReadback) {
+                if connected && reply.needsReadback { await reply.checkStatus(notices: notices, read: read) }
             }
         }
     }

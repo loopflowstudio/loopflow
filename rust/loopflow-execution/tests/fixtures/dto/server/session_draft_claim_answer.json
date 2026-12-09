@@ -6,6 +6,7 @@
     "text": "Check the retry budget before landing.",
     "continuity": {
       "session_id": "session_00000000000000000000000000000001",
+      "machine_id": "home_00000000000000000000000000000002",
       "draft": {
         "holder": {
           "id": "seat_iphone_1",

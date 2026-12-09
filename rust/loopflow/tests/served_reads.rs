@@ -1391,7 +1391,7 @@ fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
         .unwrap();
     let reading =
         |client: &mut Connection, id: &str| client.reading(id).unwrap().unwrap()["body"].clone();
-    let empty = json!({"session_id": session, "draft": null, "handoff": null, "claimed_draft_revision": null});
+    let empty = json!({"session_id": session, "machine_id": store.saved_local_machine().unwrap().id, "draft": null, "handoff": null, "claimed_draft_revision": null});
     assert_eq!(reading(&mut phone, &stream), empty);
     assert_eq!(reading(&mut mac, &mac_stream), json!({"draft": {}}));
     assert_eq!(mac.query(&query).unwrap().result, empty);
@@ -1451,6 +1451,8 @@ fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
         work: None,
         seat: mac_seat.clone(),
         last_read_key: anchor.clone(),
+        draft: None,
+        expected_draft_revision: None,
         machine: None,
     };
     let stamped = mac.request(handoff(session.clone())).unwrap().result;
@@ -2714,7 +2716,9 @@ fn server_operations_match_their_lf_commands() {
         // The transcript's stateful CLI comparison is above.
         Read::SessionTranscript { .. } | Read::SessionTranscriptChunk { .. } => unreachable!(),
         Read::SessionHistoryGet { .. }
+        | Read::SessionGet { .. }
         | Read::CreationGet { .. }
+        | Read::CheckpointGet { .. }
         | Read::DesktopViewList { .. }
         | Read::ViewSelect { .. }
         | Read::SessionList { .. }
@@ -2887,6 +2891,7 @@ fn server_operations_match_their_lf_commands() {
                 Read::CreationGet {
                     request_id: "absent-creation".into(),
                     work: None,
+                    machine: None,
                 },
                 Read::GraphRunGet { id: graph },
                 Read::SessionUsage {
@@ -4662,6 +4667,7 @@ fn served_task_create_survives_a_dropped_connection_and_server_restart() {
         .request(Operation::Read(Read::CreationGet {
             request_id: "lost-answer".into(),
             work: None,
+            machine: None,
         }))
         .unwrap()
         .result;
@@ -4713,6 +4719,7 @@ fn served_task_create_survives_a_dropped_connection_and_server_restart() {
         .request(Operation::Read(Read::CreationGet {
             request_id: "lost-answer".into(),
             work: None,
+            machine: None,
         }))
         .unwrap()
         .result;
@@ -4726,6 +4733,7 @@ fn served_task_create_survives_a_dropped_connection_and_server_restart() {
         .request(Operation::Read(Read::CreationGet {
             request_id: "lost-answer".into(),
             work: None,
+            machine: None,
         }))
         .unwrap()
         .result;
@@ -4773,6 +4781,7 @@ fn served_task_create_survives_a_dropped_connection_and_server_restart() {
         .request(Operation::Read(Read::CreationGet {
             request_id: "lost-answer".into(),
             work: None,
+            machine: None,
         }))
         .unwrap()
         .result;

@@ -59,7 +59,17 @@ pub fn identity(
 }
 
 pub fn lock(id: &str) -> Result<File> {
-    let root = crate::store::lf_home_dir().join("creation-locks");
+    lock_in("creation-locks", id)
+}
+
+/// Serialize gateway routing separately from the owner's (possibly local)
+/// detached admission carrier.
+pub fn dispatch_lock(id: &str) -> Result<File> {
+    lock_in("creation-dispatch-locks", id)
+}
+
+fn lock_in(directory: &str, id: &str) -> Result<File> {
+    let root = crate::store::lf_home_dir().join(directory);
     std::fs::create_dir_all(&root)?;
     let path = root.join(hex::encode(Sha256::digest(id.as_bytes())));
     Ok(loopflow_storage::lock_file::lock_exclusive_verified(&path)?)

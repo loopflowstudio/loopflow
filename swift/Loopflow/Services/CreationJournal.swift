@@ -8,10 +8,10 @@ public struct SubmittedCreation: Codable, Sendable, Identifiable {
     public let version: Int
     public let submittedAt: Date
     public var id: String { requestID }
-    /// The Task the saved request names (`session.new` for a Task), whose
-    /// Machine keeps the receipt.
+    /// Work helps the gateway route recovery when it has no saved origin.
     public var task: String? {
-        (try? JSONSerialization.jsonObject(with: payload) as? [String: Any])?["task"] as? String
+        let fields = try? JSONSerialization.jsonObject(with: payload) as? [String: Any]
+        return (fields?["work"] ?? fields?["task"]) as? String
     }
 }
 

@@ -563,8 +563,13 @@ struct TaskWorkspaceView: View {
                 else { sheet.present(.reviewPage(path: path)) }
             }, readPatch: { before, after in
                 try await client.query.taskDiff(issue: task.id, path: nil, base: before, head: after)
-            }, checkpoint: ready.checkpoint(for: work),
-            checkpointReply: { request, id in try await client.reply(request, work: work, requestID: id) })
+            }, readyCheckpoint: link == .connected ? ready.readyTarget(for: work) : nil,
+            checkpoint: (submit: { value, target, id in
+                guard feed.pendingChanges.link == .connected, ready.canReply(to: target) else {
+                    throw RegistryQueryError("Wait for a live report of this checkpoint.")
+                }
+                return try await client.reply(value, to: target, requestID: id)
+            }, read: client.checkpointOutcome))
     }
 
     @ViewBuilder private func sheetPage(_ page: MobileSheetStack.Page) -> some View {

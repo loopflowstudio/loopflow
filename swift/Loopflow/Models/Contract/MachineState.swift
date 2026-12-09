@@ -5,9 +5,10 @@ public struct MachineState: Codable, Equatable, Sendable {
     public let unboundWorkspaces: [Workspace]
     public let unboundSessions: [SessionStatus]
     public let providerLimits: [ProviderLimit]
+    public let disk: DiskNotice?
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case works
+        case works, disk
         case providerLimits = "provider_limits"
         case observedAt = "observed_at"
         case unboundWorkspaces = "unbound_workspaces"
@@ -21,7 +22,38 @@ public struct MachineState: Codable, Equatable, Sendable {
         unboundWorkspaces = try fields.decode([Workspace].self, forKey: .unboundWorkspaces)
         unboundSessions = try fields.decode([SessionStatus].self, forKey: .unboundSessions)
         providerLimits = try fields.decode([ProviderLimit].self, forKey: .providerLimits)
+        disk = try fields.decode(DiskNotice?.self, forKey: .disk)
     }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(observedAt, forKey: .observedAt)
+        try fields.encode(works, forKey: .works)
+        try fields.encode(unboundWorkspaces, forKey: .unboundWorkspaces)
+        try fields.encode(unboundSessions, forKey: .unboundSessions)
+        try fields.encode(providerLimits, forKey: .providerLimits)
+        try fields.encode(disk, forKey: .disk)
+    }
+}
+
+/// One sentence about a Machine's free space or disk cleaner; absent when healthy.
+public struct DiskNotice: Codable, Equatable, Sendable {
+    public let condition: DiskCondition
+    public let sentence: String
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case condition, sentence
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        condition = try fields.decode(DiskCondition.self, forKey: .condition)
+        sentence = try fields.decode(String.self, forKey: .sentence)
+    }
+}
+
+public enum DiskCondition: String, Codable, Equatable, Sendable {
+    case warning, unknown
 }
 
 public struct WorkExecution: Codable, Equatable, Sendable {

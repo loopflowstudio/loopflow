@@ -211,6 +211,13 @@ fn add(total: &mut UsageRollupState, state: &UsageRollupState) {
 fn attach_history(conn: &Connection, path: &Path) -> StoreResult<()> {
     // A history lock must not delay a planning read or exchange.
     conn.busy_timeout(Duration::ZERO)?;
+    // A pooled connection keeps its attachment between reads.
+    let attached = conn
+        .prepare_cached("SELECT 1 FROM pragma_database_list WHERE name='history'")?
+        .exists([])?;
+    if attached {
+        return Ok(());
+    }
     crate::history::attach_existing(conn, path)
 }
 
@@ -239,6 +246,14 @@ impl SqliteStore {
         let Some(path) = self.path() else {
             return Ok(());
         };
+        // Unchanged history is the steady state: skip the snapshot connection.
+        let stamp = self.history.stamp();
+        if stamp
+            .as_ref()
+            .is_some_and(|stamp| self.history.rolled_up_at(stamp))
+        {
+            return Ok(());
+        }
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let machine = super::durable::map_local_machine(&conn)?.id;
         let mut source = super::open_unmigrated(&path)?;
@@ -257,6 +272,7 @@ impl SqliteStore {
             return Ok(());
         };
         drop(source);
+        let matched = |stamp| self.history.mark_rolled_up(stamp);
         let mut changed = Vec::new();
         let mut stamps = Vec::new();
         {
@@ -281,6 +297,7 @@ impl SqliteStore {
             }
         }
         if changed.is_empty() && current.is_empty() && stamps.is_empty() {
+            matched(stamp);
             return Ok(());
         }
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -298,6 +315,7 @@ impl SqliteStore {
             }
         }
         tx.commit()?;
+        matched(stamp);
         Ok(())
     }
 }
@@ -501,11 +519,13 @@ impl SqliteStore {
                 machines: Vec::new(),
             });
         };
-        let mut conn = super::open_unmigrated(&path)?;
-        let snapshot = conn.savepoint()?;
-        Ok(WorkSpend {
-            machines: subtree_spend(&snapshot, &path, id)?,
-        })
+        self.history
+            .with_spend_reader(&path, super::open_unmigrated, |conn| {
+                let snapshot = conn.savepoint()?;
+                Ok(WorkSpend {
+                    machines: subtree_spend(&snapshot, &path, id)?,
+                })
+            })
     }
 
     /// A Session's reported usage from history.db. Every count is null when
@@ -514,13 +534,18 @@ impl SqliteStore {
         let Some(path) = self.path() else {
             return Ok(TokenUsage::UNREPORTED);
         };
-        let mut conn = super::open_unmigrated(&path)?;
-        let snapshot = conn.savepoint()?;
-        let usage = optional_history(|| {
-            attach_history(&snapshot, &path)?;
-            let sql = format!("SELECT {HISTORY_USAGE} FROM history.turns t WHERE t.session_id=?1");
-            Ok(snapshot.query_row(&sql, [session], |row| read_usage(row, 0))?)
-        })?;
+        let usage = self
+            .history
+            .with_spend_reader(&path, super::open_unmigrated, |conn| {
+                let snapshot = conn.savepoint()?;
+                optional_history(|| {
+                    attach_history(&snapshot, &path)?;
+                    let sql = format!(
+                        "SELECT {HISTORY_USAGE} FROM history.turns t WHERE t.session_id=?1"
+                    );
+                    Ok(snapshot.query_row(&sql, [session], |row| read_usage(row, 0))?)
+                })
+            })?;
         Ok(usage.unwrap_or(TokenUsage::UNREPORTED))
     }
 }
@@ -706,6 +731,44 @@ mod tests {
             )
             .unwrap()
             .is_empty());
+    }
+
+    #[test]
+    fn unchanged_history_skips_the_rollup_refresh_and_a_write_resumes_it() {
+        let root = tempfile::tempdir().unwrap();
+        let store = open(root.path(), "spoke");
+        crate::test_fixture::repository(&store, REPO);
+        turn(&store, "free", None, None);
+        store.refresh_local_usage_rollups().unwrap();
+        let rollups = |store: &SqliteStore| -> i64 {
+            let conn = store.conn.lock().unwrap();
+            conn.query_row(
+                "SELECT COALESCE(SUM(turn_count),0) FROM usage_daily_rollups",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+        };
+        assert_eq!(rollups(&store), 1);
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute("UPDATE usage_daily_rollups SET turn_count = 7", [])
+            .unwrap();
+        store.refresh_local_usage_rollups().unwrap();
+        assert_eq!(
+            rollups(&store),
+            7,
+            "history did not move, so nothing is re-derived"
+        );
+        turn(&store, "again", None, None);
+        store.refresh_local_usage_rollups().unwrap();
+        assert_eq!(
+            rollups(&store),
+            2,
+            "a history write re-derives every bucket"
+        );
     }
 
     #[test]

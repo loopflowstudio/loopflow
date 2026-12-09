@@ -105,9 +105,9 @@ final class AtlasComposer {
         let text = draft
         let restore = await send.send(text, notices: store.notices) { requestID in
             switch target {
-            case .checkpoint(let work, _, let stop):
+            case .checkpoint(let work, let machine, let stop):
                 let request = CheckpointReplyRequest(runStepId: stop.runStepId, generation: stop.generation, value: text)
-                let answer = try await store.reply(request, work: work, requestID: requestID)
+                let answer = try await store.reply(request, work: work, machine: machine, requestID: requestID)
                 savedSteer = nil
                 return .checkpoint(answer)
             case .steer(let target, _, let machine):
@@ -186,16 +186,18 @@ struct AtlasInputLineView: View {
                             if let checkpoint, steer != nil, composer.draftTarget == nil {
                                 if case .checkpoint = target {
                                     Button("Steer instead") { steerOverride = checkpoint }
+                                        .buttonStyle(LoopflowButtonStyle(.quiet))
                                 } else {
                                     Button("Answer Checkpoint") { steerOverride = nil }
+                                        .buttonStyle(LoopflowButtonStyle(.quiet))
                                 }
                             }
                             if composer.draftTarget != nil, composer.draftTarget != defaultTarget {
                                 Button("Clear draft") { composer.clear() }
+                                    .buttonStyle(LoopflowButtonStyle(.quiet))
                             }
                         }
                         .font(Typography.meta)
-                        .buttonStyle(.borderless)
                         HStack(spacing: Spacing.sm) {
                             field(for: target)
                                 .disabled(composer.busy)
@@ -294,18 +296,25 @@ struct AtlasInputLineView: View {
             let scope = groups.map { machine, sessions in
                 "\(store.machineName(machine)) (\(sessions.count))"
             }.sorted()
-            VStack(alignment: .leading, spacing: Spacing.xxs) {
-                Text("Steer · \(title) and its subtree").font(Typography.textStrong)
-                Text(scope.isEmpty ? "No live Sessions confirmed" : scope.joined(separator: " · "))
-                    .help(sessions.map { "\($0.value.title) · \($0.label)" }.joined(separator: "\n"))
+            HStack(spacing: Spacing.xs) {
+                Text("Steer \(title)").font(Typography.meta).foregroundStyle(palette.textSecondary)
+                if !scope.isEmpty {
+                    Text("·").font(Typography.meta).foregroundStyle(palette.textTertiary)
+                    Text(scope.joined(separator: " · "))
+                        .font(Typography.meta)
+                        .foregroundStyle(palette.textTertiary)
+                        .help(sessions.map { "\($0.value.title) · \($0.label)" }.joined(separator: "\n"))
+                }
                 if !reach.unconfirmedMachines.isEmpty {
                     let unknown = reach.unconfirmedMachines.map { machine in
                         "\(atlasMachineName(machine)) (\(machine.id.map(store.machineFreshness) ?? "awaiting report"))"
                     }
+                    Text("·").font(Typography.meta).foregroundStyle(palette.textTertiary)
                     Text("Cannot confirm \(unknown.joined(separator: " · "))")
+                        .font(Typography.meta)
+                        .foregroundStyle(palette.textTertiary)
                 }
             }
-            .foregroundStyle(palette.textSecondary)
         case .steer(.session(let id), let title, let machine):
             VStack(alignment: .leading, spacing: Spacing.xxs) {
                 Text("Steer · \(title)").font(Typography.textStrong)
@@ -342,10 +351,10 @@ struct AtlasInputLineView: View {
             }
             .disabled(!canSend(target))
         } else {
-            TextField("Steer", text: value, prompt: Text("Write a Steer…"))
-                .textFieldStyle(.roundedBorder)
-                .focused($composerFocused)
-                .onSubmit { if canSend(target) { Task { await composer.submit(to: store) } } }
+            InputField("Write a Steer…", text: value) {
+                if canSend(target) { Task { await composer.submit(to: store) } }
+            }
+            .focused($composerFocused)
         }
     }
 
@@ -402,6 +411,10 @@ struct AtlasInputReceiptView: View {
                 Text("Accepted · \(answer.answeredValue)")
             case .checkpoint(.alreadyAnswered(let answer)):
                 Text("Already answered · \(answer.answeredValue) by \(answer.answeredBy.answerer) from \(answer.answeredFrom)")
+            case .recorded(let answer):
+                Text("Recorded answer · \(answer.answeredValue)")
+            case .noLongerWaiting:
+                Text("This checkpoint is no longer waiting.")
             case .saved(let saved):
                 Text(saved.delivery.sentence)
             case .steer(let steer):

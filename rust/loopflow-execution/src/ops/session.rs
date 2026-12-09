@@ -780,24 +780,26 @@ pub(crate) fn clock(at: i64) -> String {
 }
 
 pub(crate) fn session_state(session: &crate::session::SessionSummary) -> SessionState {
-    match session.agent_process_evidence {
-        crate::store::ProcessIdentityEvidence::Live if session.interactive && session.unviewed => {
+    session_state_from_evidence(
+        session.agent_process_evidence,
+        session.interactive,
+        session.unviewed,
+    )
+}
+
+pub(super) fn session_state_from_evidence(
+    evidence: crate::store::ProcessIdentityEvidence,
+    interactive: bool,
+    unviewed: bool,
+) -> SessionState {
+    match evidence {
+        crate::store::ProcessIdentityEvidence::Live if interactive && unviewed => {
             SessionState::Detached
         }
         crate::store::ProcessIdentityEvidence::Live => SessionState::Active,
         crate::store::ProcessIdentityEvidence::Dead => SessionState::Closed,
         crate::store::ProcessIdentityEvidence::Unknown => SessionState::Unknown,
     }
-}
-
-/// A parked conversation its Work still wants back: idle shutdown stopped
-/// its process but nobody closed it. A closed or automatic Task's parked
-/// conversation is history, like any other ended Session.
-pub(crate) fn is_dormant(session: &crate::session::SessionSummary) -> bool {
-    session.idle_stopped_at.is_some()
-        && session.completed_at.is_none()
-        && session.interactive
-        && (session.attended_task_conversation || session.primary_scope.as_deref() != Some("task"))
 }
 
 fn is_running(state: SessionState) -> bool {

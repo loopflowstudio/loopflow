@@ -15,6 +15,28 @@ struct GhosttyModifierInputTests {
         let bytes = Mutex(Data())
     }
 
+    @Test("Chat and TUI reuse the PTY size at the same pane geometry")
+    func chatToggleDoesNotResizeSurface() async throws {
+        try await expectInput("", after: "") { view in
+            let model = SessionChatModel()
+            let size = NSSize(width: 420, height: 220)
+            view.setFrameSize(size)
+            let mounted = view.surfaceResizeCount
+            #expect(mounted > 0)
+
+            view.enterTerminal(from: model)
+            view.setFrameSize(size)
+            view.returnToChat(model)
+            view.setFrameSize(size)
+            view.enterTerminal(from: model)
+            view.setFrameSize(size)
+            #expect(view.surfaceResizeCount == mounted)
+
+            view.setFrameSize(NSSize(width: 440, height: 220))
+            #expect(view.surfaceResizeCount == mounted + 1)
+        }
+    }
+
     @Test("Option-B follows the terminal's Option-as-Alt setting", arguments: [
         ("true", "\u{1b}b\u{1b}b"), ("left", "\u{1b}b∫"), ("right", "∫\u{1b}b"), ("false", "∫∫"),
     ])

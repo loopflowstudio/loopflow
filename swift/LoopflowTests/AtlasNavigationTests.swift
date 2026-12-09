@@ -58,19 +58,19 @@ struct AtlasNavigationTests {
         #expect(projection.attention[failed.workId]?.first?.value == .stopped(sentence: "Implement exited with status 1."))
         #expect(projection.attention[works[5].id]?.first?.value == .stopped(sentence: "Implement was interrupted."))
         let expected: Set<WorkId> = [reply.workId, failed.workId, works[5].id]
-        let needsMe = AtlasSidebarFilter(needsMe: true)
-        let expanded = projection.sidebarTree(open: [], filter: needsMe, collapsed: [], active: failed.workId)
+        let waiting = AtlasSidebarFilter(run: .waiting)
+        let expanded = projection.sidebarTree(open: [], filter: waiting, collapsed: [], active: failed.workId)
         #expect(Set(expanded.filter { $0.attention != nil }.map(\.id)) == expected)
         #expect(projection.attention.count == expected.count)
         #expect(expanded.first { $0.id == parent }?.attention == nil)
 
-        let collapsed = projection.sidebarTree(open: [], filter: needsMe, collapsed: [parent], active: failed.workId)
+        let collapsed = projection.sidebarTree(open: [], filter: waiting, collapsed: [parent], active: failed.workId)
         let group = try #require(collapsed.last)
         #expect(group.id == parent)
         #expect(group.hidesActive)
         #expect(group.attention?.value == .stopped(sentence: "Failing checks · contract fixtures"))
 
-        let stopped = AtlasSidebarFilter(run: .stopped, needsMe: true, machine: studio)
+        let stopped = AtlasSidebarFilter(run: .stopped, machine: studio)
         let filtered = projection.sidebarTree(open: [], filter: stopped, collapsed: [], active: nil)
         #expect(filtered.filter { $0.attention != nil }.map(\.id) == [failed.workId, works[5].id])
 
@@ -137,7 +137,7 @@ struct AtlasNavigationTests {
         let projection = AtlasTreeProjection(works: works, machines: [laptop: machine], programStatuses: [address: .error])
         #expect(projection.attention[work.workId] == nil)
         #expect(projection.attentionOrder.isEmpty)
-        #expect(projection.sidebarTree(open: [work.workId], filter: .init(needsMe: true), collapsed: [], active: nil).isEmpty)
+        #expect(projection.sidebarTree(open: [work.workId], filter: .init(run: .waiting), collapsed: [], active: nil).isEmpty)
         let rows = projection.sidebarTree(open: [work.workId], filter: .init(run: .stopped), collapsed: [], active: nil)
         let row = try #require(rows.last)
         #expect(row.id == work.workId)
@@ -162,13 +162,12 @@ struct AtlasNavigationTests {
             let checkpoint = try #require(store.projection.attention.first)
             #expect(checkpoint.value.first?.value == .reply(sentence: "Waiting for review."))
             #expect(store.navigationTargets.isEmpty)
-            store.preferences.sidebarFilter.needsMe = true
+            store.preferences.sidebarFilter.run = .waiting
             #expect(store.navigationTargets.last == .work(checkpoint.key))
             let index = try #require(store.navigationTargets.firstIndex(of: .work(checkpoint.key)))
             #expect(AtlasAction.sidebar.perform(store))
             #expect(AtlasAction.numbered[index].perform(store))
             #expect(store.canvas == .page(.work(checkpoint.key)))
-            store.preferences.sidebarFilter.needsMe = false
             store.preferences.sidebarFilter.run = .done
             try await awaitAtlasChange { store.sidebarEntries.last?.work.ended != nil }
             let ended = try #require(store.sidebarEntries.last)
@@ -178,6 +177,7 @@ struct AtlasNavigationTests {
             let parent = try #require(ended.work.parentId)
             store.toggleSidebarBranch(parent)
             #expect(store.navigationTargets.last == .work(parent))
+            await store.flushPreferences()
             let relaunched = AtlasStore(transport: fixture, directory: directory)
             #expect(relaunched.preferences == store.preferences)
 
@@ -234,6 +234,7 @@ struct AtlasNavigationTests {
         store.show(.page(checkout))
         #expect(!store.canStep(.forward))
         #expect(store.recent == [checkout, local, remote])
+        await store.flushPreferences()
         let relaunched = AtlasStore(transport: fixture, directory: directory)
         #expect(relaunched.canvas == .page(checkout))
         #expect(relaunched.recent == store.recent)
@@ -365,7 +366,7 @@ struct AtlasNavigationTests {
             #expect(store.preferences.sidebarCollapsed)
             store.show(.allWork)
             for (work, focus) in [(reply, AtlasVisit.Focus.composer), (promptWork, .terminal(prompt)), (stopped, .page), (reply, .composer)] {
-                #expect(AtlasAction.needsMe.perform(store))
+                #expect(AtlasAction.nextWaiting.perform(store))
                 #expect(store.canvas == .page(.work(work)))
                 #expect(store.restoringVisit.focus == focus)
             }

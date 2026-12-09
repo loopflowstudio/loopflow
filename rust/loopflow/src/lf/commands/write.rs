@@ -70,6 +70,14 @@ macro_rules! writes {
             /// it starts running with the sender's selection and secrets.
             pub(crate) fn run_here(mut self, sender: &Sender, steering: SteerDeliveryContext<'_>) -> anyhow::Result<WriteResult> {
                 match &self {
+                    Self::RunAdmit(RunAdmitRequest { machine: Some(expected), .. }) => {
+                        use loopflow_execution::machine::task::read_registry;
+                        let store = read_registry()?.context("Machine registry is absent")?;
+                        let here = store.saved_local_machine()?.id;
+                        if expected != &here {
+                            return Err(admission_destination_conflict(expected, &here).into());
+                        }
+                    }
                     Self::CheckpointReply { session: Some(_), .. } => {
                         return Err(Self::checkpoint_session_requires_local().into());
                     }
@@ -80,6 +88,10 @@ macro_rules! writes {
                         super::work_route::require_peer_task(&sender.repository, work.as_str())?;
                     }
                     _ => {}
+                }
+                if let Self::CheckpointReply { work: Some(work), machine: Some(expected), .. } = &self {
+                    super::work_route::require_local_machine(expected)?;
+                    super::work_route::pinned_work_route(work.as_str(), None, expected)?;
                 }
                 if let Some(directory) = self.directory_mut() {
                     *directory = super::work_route::repository_path(&sender.repository)?;
@@ -261,10 +273,7 @@ writes! {
     /// Reserve a Workspace and start a new Run, or recover this request's Run.
     #[serde(rename = "run.admit")]
     RunAdmit(RunAdmitRequest) => RunAdmitResult;
-    (request) => match remote {
-        Some(remote) => remote.call()?,
-        None => task::admit(request, environment)?,
-    },
+    (request) => task::admit(request, environment)?,
 
     /// Answer a waiting checkpoint once, by its exact step and generation:
     /// the winner advances the Run, a late or concurrent reply reads the
@@ -275,6 +284,8 @@ writes! {
         /// The Work whose checkpoint this is; `null` answers on this Machine.
         #[serde(deserialize_with = "Option::deserialize")]
         work: Option<WorkId>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
         #[serde(flatten)]
         reply: CheckpointReplyRequest,
         /// A Session on the local socket can answer a checkpoint addressed
@@ -1112,6 +1123,36 @@ impl Write {
         save: impl FnOnce(&Machine, Option<Sender>, &Write) -> anyhow::Result<Response>,
     ) -> anyhow::Result<WriteResult> {
         match self {
+            Self::RunAdmit(request) => {
+                return self.run_admission(request, steering, save);
+            }
+            Self::CheckpointReply {
+                work,
+                directory,
+                machine: Some(expected),
+                session,
+                ..
+            } => {
+                use super::work_route::{
+                    is_local_machine, pinned_work_route, require_local_machine,
+                };
+                let Some(work) = work else {
+                    require_local_machine(expected)?;
+                    return self.execute(None, None, steering);
+                };
+                let route = pinned_work_route(work.as_str(), Some(directory), expected)?;
+                if is_local_machine(expected)? {
+                    return self.execute(None, None, steering);
+                }
+                if session.is_some() {
+                    return Err(Self::checkpoint_session_requires_local().into());
+                }
+                let (peer, sender) = super::read::peer_of(&route)?;
+                let response = save(&peer, Some(sender), self)?;
+                return Ok(WriteResult::CheckpointReply(serde_json::from_value(
+                    response.result,
+                )?));
+            }
             Self::SteerRetract {
                 machine: Some(id), ..
             } => {
@@ -1178,6 +1219,125 @@ impl Write {
         })
     }
 
+    fn run_admission(
+        &self,
+        request: &RunAdmitRequest,
+        steering: SteerDeliveryContext<'_>,
+        save: impl FnOnce(&Machine, Option<Sender>, &Write) -> anyhow::Result<Response>,
+    ) -> anyhow::Result<WriteResult> {
+        use loopflow_execution::engine::creation;
+        use loopflow_execution::machine::task::{remote_task, task_on};
+        use loopflow_execution::store;
+        use loopflow_storage::sqlite::{creation::CreationDispatch, run_admission::KIND};
+
+        // A gateway matches its submitted payload, not the owner's rewritten
+        // checkout and canonical Work ID. Destination is checked separately.
+        let identity = creation::identity(
+            KIND,
+            &request.request_id,
+            &(
+                &request.directory,
+                &request.work,
+                &request.flow,
+                &request.from,
+                &request.agent,
+                request.approve,
+            ),
+            true,
+        )?;
+        let lock = creation::dispatch_lock(&request.request_id)?;
+        let registry = store::read_existing_registry()?;
+        let saved = if let Some(registry) = &registry {
+            if registry
+                .sqlite
+                .creation_receipt(&request.request_id)?
+                .is_some()
+            {
+                let here = registry.sqlite.saved_local_machine()?.id;
+                check_admission_destination(request, &here)?;
+                return self.execute(None, None, steering);
+            }
+            registry.sqlite.creation_dispatch(&request.request_id)?
+        } else {
+            None
+        };
+        let recovering = saved.is_some();
+        let dispatch = if let Some(saved) = saved {
+            check_admission_destination(request, &saved.destination)?;
+            if identity.fingerprint != saved.fingerprint {
+                return Err(Error::new(
+                    ErrorCode::Conflict,
+                    format!(
+                        "creation request {} has different content",
+                        request.request_id
+                    ),
+                )
+                .into());
+            }
+            saved
+        } else {
+            let route = match &request.machine {
+                Some(id) => {
+                    if super::work_route::explicit_peer(id)?.is_none() {
+                        return self.execute(None, None, steering);
+                    }
+                    Some(
+                        task_on(&request.work, Some(&request.directory), id)?.ok_or_else(|| {
+                            Error::new(
+                                ErrorCode::NotFound,
+                                format!("Work {:?} was not found", request.work),
+                            )
+                        })?,
+                    )
+                }
+                None => remote_task(&request.work, Some(&request.directory))?,
+            };
+            let Some(route) = route else {
+                return self.execute(None, None, steering);
+            };
+            let dispatch = CreationDispatch {
+                fingerprint: identity.fingerprint,
+                destination: route.machine_id,
+                repository: route.repository_id,
+                task: route.task_id,
+            };
+            let registry = loopflow_execution::runtime::block_on(store::open_store(
+                &store::storage_config_from_env()?,
+            ))?;
+            registry
+                .sqlite
+                .record_creation_dispatch(&request.request_id, &dispatch)?;
+            dispatch
+        };
+        drop(lock);
+
+        let send = || {
+            let machine = super::work_route::owner_machine(&dispatch.destination)?;
+            let mut forwarded = request.clone();
+            forwarded.work = dispatch.task.to_string();
+            forwarded.machine = Some(dispatch.destination.clone());
+            let remote = Remote::new(
+                machine,
+                dispatch.repository,
+                Self::RunAdmit(forwarded),
+                true,
+                None,
+            )?;
+            Ok(WriteResult::RunAdmit(remote.call_with(
+                |peer, sender, write| save(peer, Some(sender), write),
+            )?))
+        };
+        send().map_err(|error: anyhow::Error| {
+            if recovering
+                && Error::refused(&error, ErrorCode::Unavailable).code == ErrorCode::Unavailable
+            {
+                super::work_route::creation_outcome_unknown(&dispatch.destination, &error).into()
+            } else {
+                error
+            }
+        })
+    }
+
     pub(crate) fn run_resident(
         self,
         steering: SteerDeliveryContext<'_>,
@@ -1197,21 +1357,6 @@ impl Write {
         };
         let (route, launching) = match self {
             Self::SessionResume { .. } | Self::SessionNew { .. } => return self.remote_session(),
-            Self::RunAdmit(RunAdmitRequest {
-                work,
-                directory,
-                request_id,
-                ..
-            }) => {
-                // A local receipt identifies this Machine even if the Work
-                // has since moved; never reserve a second Run on its new owner.
-                if let Some(store) = loopflow_execution::store::read_existing_registry()? {
-                    if store.sqlite.creation_receipt(request_id)?.is_some() {
-                        return Ok(None);
-                    }
-                }
-                (remote_task(work, Some(directory))?, true)
-            }
             Self::TaskRun { issue, .. } | Self::TaskAutoOn { issue, .. } => {
                 (remote_task(issue, None)?, true)
             }
@@ -1253,7 +1398,6 @@ impl Write {
         };
         let mut write = self.clone();
         if let Self::TaskRun { issue, .. }
-        | Self::RunAdmit(RunAdmitRequest { work: issue, .. })
         | Self::TaskSave { issue, .. }
         | Self::SessionSteer {
             work: Some(issue), ..
@@ -1468,6 +1612,25 @@ fn carry_checkpoint_reply(
     )?)
 }
 
+fn check_admission_destination(
+    request: &RunAdmitRequest,
+    destination: &MachineId,
+) -> anyhow::Result<()> {
+    if let Some(expected) = &request.machine {
+        if expected != destination {
+            return Err(admission_destination_conflict(expected, destination).into());
+        }
+    }
+    Ok(())
+}
+
+fn admission_destination_conflict(expected: &MachineId, destination: &MachineId) -> Error {
+    Error::new(
+        ErrorCode::Conflict,
+        format!("Run admission names Machine {expected}, but is pinned to {destination}"),
+    )
+}
+
 /// A Task or Session write for the Machine that runs its Work.
 #[derive(Debug)]
 pub(super) struct Remote {
@@ -1490,8 +1653,8 @@ impl Remote {
         source: Option<loopflow_execution::ops::task::remote::TaskSource>,
     ) -> anyhow::Result<Self> {
         // What this Machine runs with comes from its own checkout of the
-        // repository, as `read::peer_of` captures it: a client may name the
-        // owner's checkout path, which does not exist here.
+        // repository. A client may name the owner's checkout path, which
+        // does not exist here.
         let local = super::work_route::repository_path(&repository)
             .unwrap_or_else(|_| change.directory().to_path_buf());
         let selection = Selection::capture(&local, source)?;
@@ -1689,6 +1852,242 @@ mod tests {
     use super::Write;
 
     #[test]
+    fn protocol_p1_recovers_admission_from_its_frozen_origin_after_a_move() {
+        use super::{Error, ErrorCode, RunAdmitRequest, SteerDeliveryContext, WriteResult};
+        use crate::lf::commands::read::Read;
+        use loopflow_execution::machine::{client::Response, task::remote_task};
+        use loopflow_execution::store::{machines, opening};
+        use loopflow_model::{
+            durable::{MachineId, TaskId},
+            id::TraceId,
+        };
+        use loopflow_storage::work::task::NewTask;
+        use loopflow_test_support::TestRepo;
+        use serde_json::{json, Value};
+
+        let _lock = loopflow_execution::journal::test_env_lock();
+        let _restore = crate::test_ambient::EnvGuard::clear(&["LF_HOME"]);
+        let home = tempfile::tempdir().unwrap();
+        std::env::set_var("LF_HOME", home.path());
+        let repo = TestRepo::new();
+        let store = opening::open_ephemeral(&home.path().join("loopflow.db")).unwrap();
+        let origin = MachineId::new();
+        let next_owner = MachineId::new();
+        machines::add_machine(&store, &origin, "origin-ssh", "origin").unwrap();
+        machines::add_machine(&store, &next_owner, "next-ssh", "next").unwrap();
+        let directory = repo.path().canonicalize().unwrap();
+        let path = directory.to_str().unwrap();
+        let project =
+            loopflow_execution::test_support::seed_wave_project(&store, path, "inbox").unwrap();
+        let repository = store.repository_id(path).unwrap().unwrap();
+        let work = TaskId::new();
+        store
+            .create_task(&NewTask {
+                id: work.clone(),
+                title: "Pinned Run".into(),
+                description: String::new(),
+                repository_id: repository.clone(),
+                project_id: Some(project.id),
+                parent_task_id: None,
+                due_date: None,
+            })
+            .unwrap();
+        let place = |machine: &str| {
+            loopflow_execution::config::files::update(
+                &home.path().join("config.yaml"),
+                |document| {
+                    loopflow_execution::config::settings::insert(
+                        document,
+                        &["machine", "tasks"],
+                        machine.into(),
+                    );
+                    Ok(())
+                },
+            )
+            .unwrap();
+        };
+
+        let request = RunAdmitRequest {
+            directory: directory.clone(),
+            request_id: "req-1".into(),
+            work: work.to_string(),
+            machine: None,
+            flow: None,
+            from: None,
+            agent: None,
+            approve: false,
+        };
+        let recover = |machine| Read::CreationGet {
+            request_id: request.request_id.clone(),
+            work: Some(work.to_string()),
+            machine,
+        };
+        let announce = Write::RunAdmit(request.clone());
+        let run = |change: &Write, result: anyhow::Result<Response>| {
+            change.run_with(SteerDeliveryContext::Offline, |peer, sender, write| {
+                let Write::RunAdmit(forwarded) = write else {
+                    panic!("expected admission")
+                };
+                assert_eq!(peer.id, origin);
+                assert_eq!(forwarded.machine.as_ref(), Some(&origin));
+                assert_eq!(forwarded.work, work.as_str());
+                assert_eq!(sender.unwrap().repository, repository);
+                let frozen = store
+                    .creation_dispatch(&request.request_id)
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(
+                    frozen.destination, origin,
+                    "freeze before the carrier sends"
+                );
+                result
+            })
+        };
+        let refused = |error: anyhow::Error| error.downcast::<Error>().unwrap().code;
+
+        place("origin");
+        let lost = Error::new(ErrorCode::OutcomeUnknown, "reply dropped");
+        assert_eq!(
+            refused(run(&announce, Err(lost.into())).unwrap_err()),
+            ErrorCode::OutcomeUnknown
+        );
+        assert!(store
+            .creation_receipt(&request.request_id)
+            .unwrap()
+            .is_none());
+
+        place("next");
+        assert_eq!(
+            remote_task(work.as_str(), Some(&directory))
+                .unwrap()
+                .unwrap()
+                .machine_id,
+            next_owner
+        );
+        let checkpoint = super::CheckpointReplyRequest {
+            run_step_id: loopflow_model::id::RunStepId::new(),
+            generation: 1,
+            value: "continue".into(),
+        };
+        let pinned_reply = Write::CheckpointReply {
+            directory: directory.clone(),
+            work: Some(loopflow_model::id::WorkId::parse(work.as_str()).unwrap()),
+            machine: Some(origin.clone()),
+            reply: checkpoint.clone(),
+            session: None,
+        };
+        let Err(error) = pinned_reply.run_with(SteerDeliveryContext::Offline, |_, _, _| {
+            panic!("a moved checkpoint must not be sent to either Machine")
+        }) else {
+            panic!("a pinned reply must refuse after a Work move");
+        };
+        let error = error.downcast::<Error>().unwrap();
+        assert_eq!(error.code, ErrorCode::Conflict);
+        assert_eq!(error.data.unwrap()["reason"], "moved");
+        let response = |result| Response {
+            trace_id: TraceId::new(),
+            result,
+        };
+        let readback = Read::CheckpointGet {
+            run_step_id: checkpoint.run_step_id,
+            generation: checkpoint.generation,
+            work: Some(loopflow_model::id::WorkId::parse(work.as_str()).unwrap()),
+            machine: Some(origin.clone()),
+        };
+        let waiting = json!({"kind": "waiting"});
+        assert_eq!(
+            readback
+                .read_with(None, &|| false, |peer, sender, _| {
+                    assert_eq!(peer.id, origin, "readback stays on the reporting Machine");
+                    assert!(sender.is_none(), "historical reads use the resident store");
+                    Ok(response(waiting.clone()))
+                })
+                .unwrap(),
+            waiting
+        );
+        let receipt =
+            json!({"kind": "run.admit", "request_id": request.request_id, "milestone": "complete"});
+        assert_eq!(
+            recover(None)
+                .read_with(None, &|| false, |peer, sender, _| {
+                    assert_eq!(peer.id, origin);
+                    assert!(
+                        sender.is_none(),
+                        "recovery must not require live Work on the origin"
+                    );
+                    Ok(response(receipt.clone()))
+                })
+                .unwrap(),
+            receipt
+        );
+
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../../../../tests/fixtures/dto/contract_run_admit.json"
+        ))
+        .unwrap();
+        let expected = fixture["result"].clone();
+        let WriteResult::RunAdmit(replayed) =
+            run(&announce, Ok(response(expected.clone()))).unwrap()
+        else {
+            panic!("expected the origin's Run");
+        };
+        assert_eq!(serde_json::to_value(replayed).unwrap(), expected);
+
+        for changed in [
+            RunAdmitRequest {
+                machine: Some(next_owner.clone()),
+                ..request.clone()
+            },
+            RunAdmitRequest {
+                approve: true,
+                ..request.clone()
+            },
+        ] {
+            let error = Write::RunAdmit(changed)
+                .run_with(SteerDeliveryContext::Offline, |_, _, _| {
+                    panic!("conflicting requests must not reach a peer");
+                })
+                .unwrap_err();
+            assert_eq!(refused(error), ErrorCode::Conflict);
+        }
+        assert_eq!(
+            recover(Some(next_owner.clone()))
+                .read_with(None, &|| false, |peer, sender, _| {
+                    assert_eq!(
+                        peer.id, next_owner,
+                        "an explicitly pinned read bypasses the dispatch"
+                    );
+                    assert!(sender.is_none());
+                    Ok(response(Value::Null))
+                })
+                .unwrap(),
+            Value::Null
+        );
+
+        machines::remove_machine(&store, "origin").unwrap();
+        loopflow_execution::config::files::update(&home.path().join("config.yaml"), |document| {
+            assert!(loopflow_execution::config::files::remove(
+                document,
+                &["connections", origin.as_str()]
+            ));
+            Ok(())
+        })
+        .unwrap();
+        let error = recover(None)
+            .read_with(None, &|| false, |_, _, _| {
+                panic!("an absent origin must not redirect this lookup");
+            })
+            .unwrap_err();
+        assert_eq!(refused(error), ErrorCode::OutcomeUnknown);
+        let error = announce
+            .run_with(SteerDeliveryContext::Offline, |_, _, _| {
+                panic!("an absent origin must not redirect this admission");
+            })
+            .unwrap_err();
+        assert_eq!(refused(error), ErrorCode::OutcomeUnknown);
+    }
+
+    #[test]
     fn typed_answers_keep_the_wire_shape() {
         use super::WriteResult;
         use loopflow_execution::engine::task::TaskRun;
@@ -1785,7 +2184,7 @@ mod tests {
             r#"{"kind":"task.interrupt","directory":"/r","issue":"FIX-1"}"#,
             r#"{"kind":"session.steer","directory":"/r","session":null,"wave":"product","work":null,"machine":null,"message":"ship by Friday","delivery":"after_turn"}"#,
             r#"{"kind":"steer.retract","machine":null,"directory":"/r","steer":"9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f"}"#,
-            r#"{"kind":"checkpoint.reply","directory":"/r","work":null,"run_step_id":"step_00000000000000000000000000000001","generation":1,"value":"continue","session":null}"#,
+            r#"{"kind":"checkpoint.reply","directory":"/r","work":null,"machine":null,"run_step_id":"step_00000000000000000000000000000001","generation":1,"value":"continue","session":null}"#,
             r#"{"kind":"work.open","directory":"/r","work":"task_00000000000040008000000000000001","watching":true}"#,
             r#"{"kind":"wave.plan.connect","directory":"/r","wave":null,"project":null,"all":true,"team_key":null,"team_name":null}"#,
             r#"{"kind":"wave.plan.reteam","directory":"/r","apply":false}"#,

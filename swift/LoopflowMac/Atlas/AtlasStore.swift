@@ -15,6 +15,7 @@ final class AtlasStore {
     private let transport: any AtlasTransport
     private let cache: AtlasSnapshotCache
     private let preferencesStore: DesktopPreferencesStore
+    @ObservationIgnored private var preferencesSave: Task<Void, Never>?
     private let imageDirectory: URL
     private let attentionNotifications: AttentionNotificationService?
     @ObservationIgnored weak var window: NSWindow?
@@ -37,11 +38,27 @@ final class AtlasStore {
     @ObservationIgnored private var scrollOffsetY: Double
     @ObservationIgnored private var programStatuses: [AtlasTreeProjection.SessionAddress: ProgramStatusState] = [:]
     @ObservationIgnored private var composers: [AtlasSelection: AtlasComposer] = [:]
+    @ObservationIgnored private var runReads: [AtlasTreeProjection.RunPosition: RunReading] = [:]
+    @ObservationIgnored private(set) var runReadCounts = RunReadCounts()
     private var selectionAnchor: WorkId?
     private var selectedWorkIDs: Set<WorkId> = []
     private var undoBatches: [(action: AtlasTriageAction, works: [WorkId])] = []
     private(set) var triaging = false
     let notices = NoticeCenter()
+
+    // A request belongs to a live Run position, not to a scrolling row. Each
+    // row observes only its Run, even when several reads finish together.
+    @MainActor @Observable
+    final class RunReading {
+        fileprivate(set) var value: Run?
+        @ObservationIgnored fileprivate var request: Task<Void, Never>?
+    }
+
+    struct RunReadCounts {
+        var requests = 0
+        var cacheHits = 0
+        var inFlightJoins = 0
+    }
 
     private struct OpenChange {
         let requestID = UUID().uuidString
@@ -63,25 +80,39 @@ final class AtlasStore {
     var preferences: DesktopPreferences {
         didSet {
             guard preferences != oldValue else { return }
-            do { try preferencesStore.save(preferences) }
-            catch { logger.error("Could not save Atlas preferences: \(error.localizedDescription)") }
+            let store = preferencesStore, previous = preferencesSave, latest = preferences, logger = logger
+            preferencesSave = Task {
+                await previous?.value
+                do { try await store.save(latest) }
+                catch { logger.error("Could not save Atlas preferences: \(error.localizedDescription)") }
+            }
         }
     }
 
-    init(transport: any AtlasTransport, directory: URL = WorkCache.homeDirectory, localMachineId: String? = nil,
+    /// Waits for queued preference writes; relaunch assertions read the file afterward.
+    func flushPreferences() async { await preferencesSave?.value }
+
+    convenience init(transport: any AtlasTransport, directory: URL = WorkCache.homeDirectory,
+                     localMachineId: String? = nil,
+                     attentionNotifications: AttentionNotificationService? = nil) {
+        self.init(transport: transport, directory: directory, snapshot: AtlasSnapshotCache.load(from: directory),
+                  localMachineId: localMachineId, attentionNotifications: attentionNotifications)
+    }
+
+    init(transport: any AtlasTransport, directory: URL, snapshot: AtlasSnapshotCache.Snapshot?,
+         localMachineId: String? = nil,
          attentionNotifications: AttentionNotificationService? = nil) {
         self.transport = transport
         self.localMachineId = localMachineId
         self.attentionNotifications = attentionNotifications
-        cache = AtlasSnapshotCache(directory: directory)
+        cache = AtlasSnapshotCache(directory: directory, snapshot: snapshot)
         preferencesStore = DesktopPreferencesStore(directory: directory)
         imageDirectory = directory.appending(path: "atlas-drops", directoryHint: .isDirectory)
-        let savedPreferences = preferencesStore.load()
+        let savedPreferences = DesktopPreferencesStore.load(from: directory)
         preferences = savedPreferences
         visitFocus = savedPreferences.visits.current.focus
         scrollOffsetY = savedPreferences.visits.current.scrollOffsetY
 
-        let snapshot = cache.load()
         let cachedMachines = snapshot?.machines ?? [:]
         workList = snapshot?.work
         publishedWorkTree = snapshot?.work != nil
@@ -89,7 +120,7 @@ final class AtlasStore {
         projection = AtlasTreeProjection(works: snapshot?.work?.works ?? [], machines: cachedMachines)
     }
 
-    /// One App observation feeds both Atlas and repository windows.
+    /// One app observation feeds Atlas and repository windows after init publishes the cache.
     func observe() async {
         await withTaskGroup(of: Void.self) { group in
             group.addTask { await self.observeWorkTreeScope() }
@@ -521,8 +552,35 @@ final class AtlasStore {
         projection.ready.count
     }
 
-    func run(_ id: RunId, on machine: String) async throws -> Run {
-        try await transport.run(id, on: machine)
+    func runReading(at position: AtlasTreeProjection.RunPosition) -> RunReading? {
+        if let reading = runReads[position] { return reading }
+        guard projection.liveRunPositions.contains(position) else { return nil }
+        let reading = RunReading()
+        runReads[position] = reading
+        return reading
+    }
+
+    func readRun(at position: AtlasTreeProjection.RunPosition) async {
+        guard !Task.isCancelled, let reading = runReading(at: position) else { return }
+        if reading.value != nil {
+            runReadCounts.cacheHits += 1
+            return
+        }
+        if let request = reading.request {
+            runReadCounts.inFlightJoins += 1
+            await request.value
+            return
+        }
+
+        let request = Task { [weak self, weak reading, transport] in
+            self?.runReadCounts.requests += 1
+            let run = try? await transport.run(position.status.id, on: position.machine)
+            guard !Task.isCancelled else { return }
+            if let run, run.status == position.status { reading?.value = run }
+            reading?.request = nil
+        }
+        reading.request = request
+        await request.value
     }
 
     func canBind(_ selection: AtlasSelection) -> Bool {
@@ -578,10 +636,10 @@ final class AtlasStore {
         machines[id]?.stateReach.isLive == true
     }
 
-    func reply(_ request: CheckpointReplyRequest, work: WorkId, requestID: String = UUID().uuidString) async throws -> CheckpointReplyResult {
+    func reply(_ request: CheckpointReplyRequest, work: WorkId, machine: String, requestID: String = UUID().uuidString) async throws -> CheckpointReplyResult {
         // Send the exact previewed generation, even if another answer is
         // already visible. The holder decides the CAS and names the winner.
-        return try await transport.reply(request, work: work, requestID: requestID)
+        return try await transport.reply(request, work: work, machine: machine, requestID: requestID)
     }
 
     func machineName(_ id: String) -> String {
@@ -739,12 +797,16 @@ final class AtlasStore {
         let generation = projectionGeneration
         let works = workList?.works ?? []
         let machines = fleet
+        let previous = projection
         let programs = programStatuses
         let next = await Task.detached(priority: .userInitiated) {
-            AtlasTreeProjection(works: works, machines: machines, programStatuses: programs)
+            AtlasTreeProjection(works: works, machines: machines, programStatuses: programs, carrying: previous)
         }.value
         guard generation == projectionGeneration else { return }
         reconcileOpen(with: next)
+        for position in runReads.keys where !next.liveRunPositions.contains(position) {
+            runReads.removeValue(forKey: position)?.request?.cancel()
+        }
         if publishedWorkTree, let attentionNotifications {
             let focused: WorkId? = if NSApp?.isActive == true, window?.isKeyWindow == true {
                 canvas.selection.flatMap(next.workID)

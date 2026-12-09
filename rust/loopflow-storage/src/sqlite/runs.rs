@@ -9,6 +9,7 @@ use loopflow_model::durable::{MachineId, TaskId};
 use loopflow_model::id::{LfProcessId, LfSessionId, RunId, RunStepId, StopId, WorkId, WorkspaceId};
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 
+use super::graph_inventory::{read_run, run_columns};
 use super::task_work::{self, TaskGraphClaim, END};
 use super::SqliteStore;
 use super::{run_admission::InitialRun, sessions::DORMANT_SESSION};
@@ -111,7 +112,9 @@ impl SqliteStore {
     ) -> StoreResult<CheckpointReplyResult> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         // A loser reads the winning answer without taking the write lock.
-        if let CheckpointReading::Answered(answer) = checkpoint_in(&conn, reply, None)? {
+        if let CheckpointReading::Answered(answer) =
+            checkpoint_in(&conn, &reply.run_step_id, reply.generation, None)?
+        {
             return Ok(CheckpointReplyResult::AlreadyAnswered { answer });
         }
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -126,11 +129,12 @@ impl SqliteStore {
     /// `NotFound` for a step outside the named Work or absent from this store.
     pub fn checkpoint(
         &self,
-        reply: &CheckpointReplyRequest,
+        step: &RunStepId,
+        generation: u64,
         work: Option<&WorkId>,
     ) -> StoreResult<CheckpointReading> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        checkpoint_in(&conn, reply, work)
+        checkpoint_in(&conn, step, generation, work)
     }
 
     /// Every unanswered checkpoint of a primary Run, oldest first,
@@ -251,11 +255,11 @@ fn require_addressed_in(
 
 pub(super) fn waiting_checkpoints_in(
     conn: &Connection,
-    run: Option<&RunId>,
+    run_ids: Option<&str>,
 ) -> StoreResult<Vec<Checkpoint>> {
-    let (scope, args) = match run {
-        Some(run) => ("AND s.run_id=?1", Some(run.as_str())),
-        None => ("", None),
+    let scope = match run_ids {
+        Some(_) => "AND s.run_id IN (SELECT value FROM json_each(?1))",
+        None => "",
     };
     let mut query = conn.prepare_cached(&format!(
         "SELECT s.id,s.stop_generation,r.task_id,r.step,s.run_id
@@ -264,7 +268,7 @@ pub(super) fn waiting_checkpoints_in(
            AND r.is_primary=1 AND r.replaced_at IS NULL {scope}
          ORDER BY s.seq",
     ))?;
-    let mut rows = query.query(rusqlite::params_from_iter(args))?;
+    let mut rows = query.query(rusqlite::params_from_iter(run_ids))?;
     let mut waiting = Vec::new();
     while let Some(row) = rows.next()? {
         let work: String = row.get(2)?;
@@ -474,8 +478,6 @@ impl SqliteStore {
 }
 
 pub(super) fn run_header_in(conn: &Connection, run_id: &RunId) -> StoreResult<Option<RunHeader>> {
-    use super::graph_inventory::{read_run, run_columns};
-
     let Some((work, workspace_id, graph, displaced, is_primary, superseded)) = conn
         .prepare_cached(
             "SELECT r.task_id,r.workspace_id,r.graph,r.replaced_at IS NOT NULL,r.is_primary=1,
@@ -529,25 +531,40 @@ pub(super) fn run_header_in(conn: &Connection, run_id: &RunId) -> StoreResult<Op
     }))
 }
 
-pub(super) fn primary_position_in(
-    conn: &Connection,
-    work: &TaskId,
-) -> StoreResult<Option<PrimaryPosition>> {
-    let Some(saved) = task_work::task_graph_row(conn, work)? else {
-        return Ok(None);
-    };
-    let latest_attempt = super::run_admission::latest_attempt_in(conn, work, &saved)?;
-    let external_wait = conn
-        .prepare_cached(
-            "SELECT 1 FROM run_steps WHERE run_id=?1 AND stop_kind IS NOT NULL
-             AND stop_kind='external_wait' AND ended_at IS NULL",
-        )?
-        .exists([saved.run_id.as_str()])?;
-    Ok(Some(PrimaryPosition {
-        saved,
-        latest_attempt,
-        external_wait,
-    }))
+pub(super) const LATEST_PRIMARY_ATTEMPT: &str = "LEFT JOIN run_attempts g ON g.rowid=(
+         SELECT rowid FROM run_attempts
+         WHERE task_carrier_id=p.lf_process_id AND task_id=p.task_id
+         ORDER BY started_at DESC, lf_process_id DESC LIMIT 1
+     )";
+
+pub(super) const PRIMARY_EXTERNAL_WAIT: &str =
+    "EXISTS(SELECT 1 FROM run_steps
+            WHERE run_id=p.run_id AND stop_kind='external_wait' AND ended_at IS NULL) AS external_wait";
+
+pub(super) fn read_primary_position(row: &rusqlite::Row<'_>) -> StoreResult<PrimaryPosition> {
+    Ok(PrimaryPosition {
+        saved: task_work::read_saved_graph(row)?,
+        latest_attempt: row
+            .get::<_, Option<LfProcessId>>(0)?
+            .map(|_| read_run(row))
+            .transpose()?,
+        external_wait: row.get("external_wait")?,
+    })
+}
+
+fn primary_position_in(conn: &Connection, work: &TaskId) -> StoreResult<Option<PrimaryPosition>> {
+    let mut query = conn.prepare_cached(&format!(
+        "SELECT {}, {}, {PRIMARY_EXTERNAL_WAIT}
+         FROM primary_runs p
+         LEFT JOIN work_local l ON l.work_id=p.task_id
+         LEFT JOIN task_auto a ON a.task_id=p.task_id
+         {LATEST_PRIMARY_ATTEMPT}
+         WHERE p.task_id=?1",
+        run_columns("g"),
+        task_work::SAVED_GRAPH_COLUMNS,
+    ))?;
+    let mut rows = query.query([work.as_str()])?;
+    rows.next()?.map(read_primary_position).transpose()
 }
 
 fn run_in(conn: &Connection, run_id: &RunId) -> StoreResult<Option<RunRecord>> {
@@ -655,16 +672,17 @@ pub enum CheckpointReading {
     Answered(CheckpointAnswer),
 }
 
-fn stale(reply: &CheckpointReplyRequest) -> StoreError {
-    StoreError::Stale(format!("Checkpoint {} no longer waits", reply.run_step_id))
+fn stale(step: &RunStepId) -> StoreError {
+    StoreError::Stale(format!("Checkpoint {step} no longer waits"))
 }
 
 fn checkpoint_in(
     conn: &Connection,
-    reply: &CheckpointReplyRequest,
+    step: &RunStepId,
+    generation: u64,
     work: Option<&WorkId>,
 ) -> StoreResult<CheckpointReading> {
-    let generation = i64::try_from(reply.generation).map_err(|_| stale(reply))?;
+    let stored_generation = i64::try_from(generation).ok();
     let Some((ended, run_id, task, arrival, answer, waiting_generation)) = conn
         .query_row(
             "SELECT s.ended_at,s.run_id,r.task_id,json_extract(s.stop_payload,'$.id'),
@@ -672,9 +690,9 @@ fn checkpoint_in(
                 COALESCE(s.stop_generation=?2 AND s.stop_kind='checkpoint',0)
          FROM run_steps s JOIN runs r USING(run_id)
          WHERE s.id=?1",
-            params![reply.run_step_id.as_str(), generation],
+            params![step.as_str(), stored_generation],
             |row| {
-                let answer = answer_at(row, 4, (&reply.run_step_id, reply.generation))?;
+                let answer = answer_at(row, 4, (step, generation))?;
                 Ok((
                     row.get::<_, Option<i64>>(0)?,
                     row.get(1)?,
@@ -693,15 +711,15 @@ fn checkpoint_in(
         return Err(StoreError::NotFound);
     }
     if !waiting_generation {
-        return Err(stale(reply));
+        return Err(stale(step));
     }
     if let Some(answer) = answer {
         return Ok(CheckpointReading::Answered(answer));
     }
     let arrival = arrival
         .filter(|_| ended.is_none())
-        .ok_or_else(|| stale(reply))?;
-    let task = task.ok_or_else(|| stale(reply))?;
+        .ok_or_else(|| stale(step))?;
+    let task = task.ok_or_else(|| stale(step))?;
     Ok(CheckpointReading::Waiting {
         task: TaskId::from_raw(task),
         run_id,
@@ -716,22 +734,23 @@ fn answer_in(
     by: Option<&LfSessionId>,
     next: &InitialRun,
 ) -> StoreResult<CheckpointReplyResult> {
-    let (task, run_id, arrival) = match checkpoint_in(tx, reply, None)? {
-        CheckpointReading::Answered(answer) => {
-            return Ok(CheckpointReplyResult::AlreadyAnswered { answer });
-        }
-        CheckpointReading::Waiting {
-            task,
-            run_id,
-            arrival,
-        } => (task, run_id, arrival),
-    };
+    let (task, run_id, arrival) =
+        match checkpoint_in(tx, &reply.run_step_id, reply.generation, None)? {
+            CheckpointReading::Answered(answer) => {
+                return Ok(CheckpointReplyResult::AlreadyAnswered { answer });
+            }
+            CheckpointReading::Waiting {
+                task,
+                run_id,
+                arrival,
+            } => (task, run_id, arrival),
+        };
     if let Some(session) = by {
         require_addressed_in(tx, &task, session)?;
     }
     let saved = task_work::task_graph_row(tx, &task)?
         .filter(|saved| saved.run_id.as_str() == run_id && saved.run.is_none())
-        .ok_or_else(|| stale(reply))?;
+        .ok_or_else(|| stale(&reply.run_step_id))?;
     let advanced = match next {
         InitialRun::Carried {
             cursor,
@@ -758,7 +777,7 @@ fn answer_in(
         }
     };
     if !advanced {
-        return Err(stale(reply));
+        return Err(stale(&reply.run_step_id));
     }
     let answered_at = crate::rows::now_unix();
     let written = tx.execute(
@@ -775,7 +794,7 @@ fn answer_in(
         ],
     )?;
     if written != 1 {
-        return Err(stale(reply));
+        return Err(stale(&reply.run_step_id));
     }
     Ok(CheckpointReplyResult::Accepted {
         answer: CheckpointAnswer {
@@ -1486,7 +1505,11 @@ mod tests {
             value: CONTINUE.into(),
         };
         assert!(matches!(
-            store.checkpoint(&reply_to_unbound, None),
+            store.checkpoint(
+                &reply_to_unbound.run_step_id,
+                reply_to_unbound.generation,
+                None
+            ),
             Err(StoreError::Stale(_))
         ));
         assert!(

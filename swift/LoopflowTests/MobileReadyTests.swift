@@ -19,29 +19,30 @@ struct MobileReadyTests {
         let stop = try #require(execution.checkpoints.first)
         let feed = MobileReadyFeed()
         let machine = "mini"
+        let target = ReadyCheckpointTarget(machine: machine, work: execution.workId, checkpoint: stop)
 
         feed.apply([MachineReading(machine: machine, label: "Mini", reading: .live(value: state))])
-        #expect(feed.canReply(to: stop, work: execution.workId, machine: machine))
-        #expect(feed.checkpoint(for: execution.workId) == stop)
+        #expect(feed.canReply(to: target))
+        #expect(feed.readyTarget(for: execution.workId)?.matches(target) == true)
         feed.apply([MachineReading(machine: machine, label: "Mini", reading: .cached(at: state.observedAt, value: state))])
         #expect(feed.reports[machine]?.stateReach == .cached(at: state.observedAt))
-        #expect(!feed.canReply(to: stop, work: execution.workId, machine: machine))
-        #expect(feed.checkpoint(for: execution.workId) == stop)
+        #expect(!feed.canReply(to: target))
+        #expect(feed.readyTarget(for: execution.workId) == nil)
 
         feed.apply([MachineReading(machine: machine, label: "Mini",
                                    reading: .unreachable(lastSeenAt: nil, reason: "offline"))])
         #expect(feed.reports[machine]?.state == state)
         #expect(feed.reports[machine]?.stateReach.freshness(observedAt: state.observedAt)
             == "\(MachineReport.asOf(state.observedAt)) · unreachable: offline")
-        #expect(!feed.canReply(to: stop, work: execution.workId, machine: machine))
+        #expect(!feed.canReply(to: target))
 
         feed.apply([MachineReading(machine: machine, label: "Mini", reading: .live(value: state))])
         feed.markCached()
         #expect(feed.reports[machine]?.stateReach == .cached(at: nil))
         #expect(feed.reports[machine]?.state == state)
-        #expect(!feed.canReply(to: stop, work: execution.workId, machine: machine))
+        #expect(!feed.canReply(to: target))
         feed.apply([])
         #expect(feed.reports.isEmpty)
-        #expect(feed.checkpoint(for: execution.workId) == nil)
+        #expect(feed.readyTarget(for: execution.workId) == nil)
     }
 }

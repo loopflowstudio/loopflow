@@ -85,26 +85,15 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
         observe(.taskGet(directory: "/", issue: issue))
     }
 
-    func observeReady(connecting: @escaping @MainActor @Sendable () -> Void)
-        -> ServerWatch<SubscriptionFrame<[MachineReading<MachineState>]>>
-    {
-        observe(.machinesState(status: [.ready]), as: [MachineReading<MachineState>].self, connecting: connecting)
+    func observeReady() -> ServerWatch<SubscriptionFrame<[MachineReading<MachineState>]>> {
+        ServerLink.watchReadings(.machinesState(status: [.ready]), as: [MachineReading<MachineState>].self,
+                                 retry: .persistent()) { [self] in try await connection() }
     }
 
     func observeWorkTree() -> ServerWatch<SubscriptionFrame<WorkList>> {
-        observe(.workTree(), as: WorkList.self)
-    }
-
-    private func observe<Body: Decodable & Sendable>(
-        _ read: ServedRead, as body: Body.Type, connecting: @escaping @MainActor @Sendable () -> Void = {}
-    ) -> ServerWatch<SubscriptionFrame<Body>> {
-        ServerLink.subscribe(read, connect: { [self] in
-            await connecting()
-            return try await connection()
-        }, map: { update in
-            guard case .reading(let frame) = update else { return nil }
-            return try frame.decode(SubscriptionFrame<Body>.self)
-        })
+        ServerLink.watchReadings(.workTree(), as: WorkList.self, retry: .persistent()) { [self] in
+            try await connection()
+        }
     }
 
     func observe(_ read: ServedRead, connecting: @escaping @MainActor @Sendable () -> Void = {}) -> ServerWatch<RawJSON> {
@@ -140,7 +129,11 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
         try await request(.config(.configTheme(value: nil))).decode(ConfigurationFileValue.self).text
     }
 
-    private struct Ticket: Decodable { let ticket: String }
+    private struct Ticket: Decodable {
+        let ticket: String
+        let expiresInMs: UInt64
+        enum CodingKeys: String, CodingKey { case ticket, expiresInMs = "expires_in_ms" }
+    }
 
     /// The Session the Task opens on: its saved primary, read from the Machine
     /// that runs the Task. Nil before it has one.
@@ -152,23 +145,39 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
     /// while the attachment handshake is still waiting for the holder.
     func terminalAttachment(_ terminal: TerminalTarget, task: String,
                             isCurrent: () -> Bool) async throws -> RemoteAttachment {
-        let ticket = try await ticket(terminal, task: task)
-        guard isCurrent() else { throw CancellationError() }
-        let carrier = try await openTerminal(savedMachine.endpoint, ticket)
-        guard isCurrent() else {
-            carrier.close()
-            throw CancellationError()
+        func redeem(_ ticket: Ticket) async throws -> RemoteAttachment {
+            guard isCurrent(), !Task.isCancelled else { throw CancellationError() }
+            let carrier = try await openTerminal(savedMachine.endpoint, ticket.ticket)
+            guard isCurrent(), !Task.isCancelled else {
+                carrier.close()
+                throw CancellationError()
+            }
+            return RemoteAttachment(carrier)
         }
-        return RemoteAttachment(carrier)
+
+        guard isCurrent(), !Task.isCancelled else { throw CancellationError() }
+        let first = try await ticket(terminal, task: task)
+        do {
+            return try await redeem(first)
+        } catch let expired as ServerError where expired.ticketExpired {
+            guard isCurrent(), !Task.isCancelled else { throw CancellationError() }
+            do {
+                return try await redeem(ticket(terminal, task: task))
+            } catch is SessionNotRunning {
+                // The shell may have ended in between. A retry of an attach
+                // must not take the first-open path that starts a new shell.
+                throw expired
+            }
+        }
     }
 
     /// A single-use ticket for the running terminal; `SessionNotRunning` when none runs.
-    private func ticket(_ terminal: TerminalTarget, task: String) async throws -> String {
+    private func ticket(_ terminal: TerminalTarget, task: String) async throws -> Ticket {
         let operation: ServerOperation = switch terminal {
         case .session(let id): .sessionAttach(session: id, task: task)
         case .shell: .taskShellAttach(issue: task, shellID: Self.shellID(task: task))
         }
-        do { return try await request(operation).decode(Ticket.self).ticket }
+        do { return try await request(operation).decode(Ticket.self) }
         catch let error as ServerError where error.code == .notFound && !error.notStarted { throw SessionNotRunning() }
     }
 
@@ -332,12 +341,21 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
         try await connection().write(change, requestID: requestID).revisions
     }
 
-    public func reply(_ reply: CheckpointReplyRequest, work: WorkId, requestID: String) async throws -> CheckpointReplyResult {
-        let write = ServedWrite.checkpointReply(directory: "/", work: work, reply: reply)
+    public func reply(_ value: String, to target: ReadyCheckpointTarget,
+                      requestID: String) async throws -> CheckpointReplyResult {
+        let checkpoint = target.checkpoint
+        let request = CheckpointReplyRequest(runStepId: checkpoint.runStepId, generation: checkpoint.generation, value: value)
+        let write = ServedWrite.checkpointReply(directory: "/", work: target.work, reply: request, machine: target.machine)
         let link = try await connection()
         return try await ReplySend.checkpoint {
             try await link.write(write, requestID: requestID)
         }
+    }
+
+    public func checkpointOutcome(_ target: ReadyCheckpointTarget) async throws -> CheckpointOutcome {
+        try await connection().read(.checkpointGet(runStepId: target.checkpoint.runStepId, generation: target.checkpoint.generation,
+                                                   work: target.work, machine: target.machine),
+                                    deadline: ServerLink.readDeadline).decode(CheckpointOutcome.self)
     }
 
     private func request(_ operation: ServerOperation) async throws -> RawJSON {

@@ -1,6 +1,6 @@
 //! Session transactions share the invocation's SQLite transaction and fences.
 
-use loopflow_model::id::AgentSessionId;
+use loopflow_model::id::{AgentSessionId, LfSessionId, WorkId};
 use std::collections::HashSet;
 use std::path::Path;
 
@@ -31,6 +31,33 @@ pub struct SessionProcessIdentity {
     pub started_at: i64,
     /// The OS process of the lf holding the attachment; `None` when released.
     pub holder: Option<crate::process::AttachmentHolder>,
+}
+
+const SESSION_PROCESS_IDENTITY: &str =
+    "s.agent_process_id,s.agent_pid,s.agent_os_started_at,s.agent_started_at,
+     s.attached_lf_process_id IS NOT NULL,s.attached_pid,s.attached_os_started_at";
+
+fn session_process_identity(
+    row: &rusqlite::Row<'_>,
+) -> rusqlite::Result<Option<SessionProcessIdentity>> {
+    let (Some(id), Some(started_at)) = (row.get(0)?, row.get(3)?) else {
+        return Ok(None);
+    };
+    Ok(Some(SessionProcessIdentity {
+        id,
+        pid: row.get(1)?,
+        os_started_at: row.get(2)?,
+        started_at,
+        holder: row
+            .get::<_, bool>(4)?
+            .then(|| -> rusqlite::Result<_> {
+                Ok(crate::process::AttachmentHolder {
+                    pid: row.get(5)?,
+                    os_started_at: row.get(6)?,
+                })
+            })
+            .transpose()?,
+    }))
 }
 
 /// Explicit observed inputs for one pinned Session reading. SQL performs no OS acquisition.
@@ -115,30 +142,14 @@ pub(crate) fn session_projection_inputs_in(
         )
     };
     let mut query = conn.prepare_cached(&format!(
-        "SELECT s.agent_process_id,s.agent_pid,s.agent_os_started_at,s.agent_started_at,
-         s.attached_lf_process_id IS NOT NULL,s.attached_pid,s.attached_os_started_at
+        "SELECT {SESSION_PROCESS_IDENTITY}
          FROM {sessions} WHERE {selected} AND s.agent_ended_at IS NULL
          AND s.agent_started_at IS NOT NULL
          ORDER BY s.agent_process_id"
     ))?;
     let identities = query
-        .query_map([session], |row| {
-            Ok(SessionProcessIdentity {
-                id: row.get(0)?,
-                pid: row.get(1)?,
-                os_started_at: row.get(2)?,
-                started_at: row.get(3)?,
-                holder: row
-                    .get::<_, bool>(4)?
-                    .then(|| -> rusqlite::Result<_> {
-                        Ok(crate::process::AttachmentHolder {
-                            pid: row.get(5)?,
-                            os_started_at: row.get(6)?,
-                        })
-                    })
-                    .transpose()?,
-            })
-        })?
+        .query_map([session], session_process_identity)?
+        .filter_map(Result::transpose)
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let mut query = conn.prepare_cached(&format!(
         "SELECT {} FROM {attempts} WHERE g.ended_at IS NULL AND {graphs}
@@ -344,23 +355,101 @@ fn current_agent_activity(session: &str) -> String {
 }
 
 /// Reported status wins for the current AgentProcess; otherwise use the
-/// current attachment's input/hand-back/quiet reading. Filter before pagination.
-fn available_sql(session: &str, now_param: &str) -> String {
+/// current attachment's input, hand-back, or quiet time. NULL means unavailable.
+fn availability_at_sql(session: &str) -> String {
     format!(
-        "EXISTS(SELECT 1 FROM session_activity act
-            WHERE {current}
-            AND CASE WHEN act.program_status IS NOT NULL THEN
-                EXISTS(SELECT 1 FROM json_each(act.program_status,'$.records') r
+        "(SELECT CASE WHEN act.program_status IS NOT NULL THEN
+                CASE WHEN EXISTS(SELECT 1 FROM json_each(act.program_status,'$.records') r
                     WHERE json_extract(r.value,'$.state')='blocked'
                     OR ({session}.interactive=1 AND (json_extract(r.value,'$.state')='idle'
                         OR (json_extract(r.value,'$.state')='done' AND NOT EXISTS(
                             SELECT 1 FROM json_each(act.program_status,'$.records') other
                             WHERE json_extract(other.value,'$.state')='working')))))
-            ELSE act.attachment_token={session}.attachment_token
-                AND (act.pending_input>0 OR (act.open_tools=0 AND (({session}.interactive=1 AND act.yielded=1)
-                    OR {now_param}-act.observed_at>={quiet}))) END)",
+                THEN {immediate} END
+            WHEN act.attachment_token={session}.attachment_token THEN
+                CASE WHEN act.pending_input>0 THEN {immediate}
+                     WHEN act.open_tools=0 AND {session}.interactive=1 AND act.yielded=1 THEN {immediate}
+                     WHEN act.open_tools=0 THEN act.observed_at+{quiet} END
+            END FROM session_activity act WHERE {current})",
         current = current_agent_activity(session),
+        immediate = i64::MIN,
         quiet = crate::session::AVAILABILITY_QUIET_SECONDS
+    )
+}
+
+fn available_sql(session: &str, now_param: &str) -> String {
+    format!("COALESCE({}<={now_param},0)", availability_at_sql(session))
+}
+
+/// The saved fields Machine state needs from an open Session with no recorded
+/// agent exit, or a parked interactive Session whose Work still wants it back.
+/// Reservations and Sessions with no agent still need a reading.
+#[derive(Debug)]
+pub struct MachineSession {
+    pub id: LfSessionId,
+    pub title: String,
+    pub work: Option<WorkId>,
+    pub interactive: bool,
+    pub unviewed: bool,
+    pub dormant: bool,
+    pub agent: Option<SessionProcessIdentity>,
+    pub available_at: Option<i64>,
+}
+
+impl SqliteStore {
+    pub fn machine_sessions(&self, work: Option<&WorkId>) -> StoreResult<Vec<MachineSession>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let scope = if work.is_some() {
+            "AND COALESCE(s.task_id,s.wave_id)=?1"
+        } else {
+            ""
+        };
+        let mut query = conn.prepare_cached(&format!(
+            "SELECT {SESSION_PROCESS_IDENTITY},s.id AS id,s.title AS title,
+                    COALESCE(s.task_id,s.wave_id),s.interactive,{unviewed},{available_at},0
+             FROM agent_sessions s INDEXED BY machine_session_candidates
+             WHERE s.completed_at IS NULL AND s.agent_ended_at IS NULL {scope}
+             UNION ALL
+             SELECT NULL,NULL,NULL,NULL,0,NULL,NULL,s.id,s.title,
+                    COALESCE(s.task_id,s.wave_id),s.interactive,0,NULL,1
+             FROM agent_sessions s INDEXED BY agent_sessions_dormant
+             LEFT JOIN tasks t ON t.id=s.task_id
+             WHERE {DORMANT_SESSION} AND s.agent_ended_at IS NOT NULL
+               AND ({attended} OR {scope_kind} IS NOT 'task')
+               {scope}
+             ORDER BY title,id",
+            unviewed = unviewed_sql("s"),
+            available_at = availability_at_sql("s"),
+            attended = super::session_recovery::attended_task_conversation_sql("s", "t"),
+            scope_kind = primary_scope_sql("s"),
+        ))?;
+        let rows = query.query_map(rusqlite::params_from_iter(work), |row| {
+            Ok((|| {
+                let work = row
+                    .get::<_, Option<String>>(9)?
+                    .map(|work| WorkId::parse(&work))
+                    .transpose()
+                    .map_err(invalid)?;
+                Ok(MachineSession {
+                    agent: session_process_identity(row)?,
+                    id: row.get(7)?,
+                    title: row.get(8)?,
+                    work,
+                    interactive: row.get(10)?,
+                    unviewed: row.get(11)?,
+                    available_at: row.get(12)?,
+                    dormant: row.get(13)?,
+                })
+            })())
+        })?;
+        rows.map(|row| row?).collect()
+    }
+}
+
+fn unviewed_sql(session: &str) -> String {
+    format!(
+        "COALESCE((SELECT t.viewed IS NOT 1 FROM held_terminals t
+                   WHERE t.id={session}.held_terminal_id AND t.ended_at IS NULL),0)"
     )
 }
 
@@ -443,12 +532,6 @@ fn inventory_query(
             ) {sql} AND s.id IN work_sessions"
         );
     }
-    if let Some(work) = &filter.bound_work {
-        let id = bind(Value::Text(work.to_string()));
-        sql.push_str(&format!(
-            " AND (s.task_id={id} OR (s.task_id IS NULL AND s.wave_id={id}))"
-        ));
-    }
     if let Some(primary) = filter.primary {
         use crate::session::SessionPrimary;
         let scope = primary_scope_sql("s");
@@ -512,7 +595,7 @@ fn summary_query(page: &str, by_id: bool, now_param: &str) -> String {
         (SELECT act.preview FROM session_activity act WHERE act.session_id=a.id AND act.agent_process_id IS a.agent_process_id
          AND json_extract(act.preview,'$.provider_thread')=a.provider_thread
          AND act.attachment_token=a.attachment_token AND a.attached_lf_process_id IS NOT NULL AND a.completed_at IS NULL),
-        COALESCE((SELECT t.viewed IS NOT 1 FROM held_terminals t WHERE t.id=a.held_terminal_id AND t.ended_at IS NULL),0),
+        {unviewed},
         (SELECT pin.account_id FROM provider_session_accounts pin WHERE pin.provider=a.provider AND pin.provider_session_id=a.provider_thread),
         COALESCE(captured.provider_thread IS NOT NULL,0),
         EXISTS(SELECT 1 FROM held_terminals t WHERE t.id=a.held_terminal_id AND t.ended_at IS NULL),
@@ -532,6 +615,7 @@ fn summary_query(page: &str, by_id: bool, now_param: &str) -> String {
         LEFT JOIN tasks t ON t.id=a.task_id
         ORDER BY {order}",
         scope = primary_scope_sql("a"),
+        unviewed = unviewed_sql("a"),
         task_state = super::durable::task_state_sql("t"),
         here = super::session_recovery::task_checked_out_here_sql("t.id"),
         attended = super::session_recovery::attended_task_conversation_sql("a", "t"))

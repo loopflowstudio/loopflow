@@ -56,12 +56,12 @@ struct AtlasDesktopTests {
             #expect(store.readyCount == 1)
             _ = try sidebar.inspect().find(text: "1")
             _ = try areaPage.inspect().find(text: sentence)
-            try sidebar.inspect().find(button: "Ready").tap()
+            store.show(.ready)
             #expect(store.canvas == .ready)
             #expect(store.selectedOpenWork == nil)
             _ = try ready.inspect().find(text: task.work.title)
             _ = try ready.inspect().find(text: sentence)
-            try sidebar.inspect().find(button: "All Work").tap()
+            AtlasAction.allWork.perform(store)
             #expect(store.canvas == .allWork)
         }
     }
@@ -108,9 +108,8 @@ struct AtlasDesktopTests {
     @Test(.timeLimit(.minutes(1)))
     func readyCanvasKeepsWireSentencesAndProviderReports() async throws {
         try await withFixture { store, fixture in
-            let sidebar = AtlasSidebarView(store: store)
-            _ = try sidebar.inspect().find(text: "1")
-            try sidebar.inspect().find(button: "Ready").tap()
+            #expect(store.readyCount == 1)
+            store.show(.ready)
             #expect(store.canvas == .ready)
             let ready = AtlasOutlinerView(store: store, ready: true, filterFocused: $filterFocused)
             let content = try ready.inspect()
@@ -119,8 +118,10 @@ struct AtlasDesktopTests {
             let labels = content.findAll(ViewType.Text.self).compactMap { try? $0.string() }
             #expect(labels.filter { $0 == "claude: Rate limit. Retrying at 12:25." }.count == 2)
             #expect(!labels.contains { $0.contains("Explore the fixture") || $0.contains("Needs you") })
-            #expect(try AtlasFreshnessStrip(store: store).inspect().findAll(ViewType.Text.self)
-                .compactMap { try? $0.string() }.contains { $0.hasPrefix("Laptop · as of ") })
+            let strip = try AtlasFreshnessStrip(store: store).inspect().findAll(ViewType.Text.self)
+                .compactMap { try? $0.string() }
+            #expect(strip.contains { $0.hasPrefix("Laptop · as of ") })
+            #expect(strip.filter { $0 == "Disk is low: 1.7 GB free." }.count == 2)
 
             try await withThrowingTaskGroup(of: Void.self) { group in
                 group.addTask { await store.observe() }
@@ -202,16 +203,76 @@ struct AtlasDesktopTests {
                 _ = try taskPage.inspect().find(text: workspace.value.path)
 
                 let state = try #require(store.projection.states[task]?.first { $0.machine == machine })
-                let runId = try #require(state.value.primaryRun?.id)
-                let run = try await store.run(runId, on: machine)
+                let position = AtlasTreeProjection.RunPosition(machine: machine, status: try #require(state.value.primaryRun))
+                await store.readRun(at: position)
+                let run = try #require(store.runReading(at: position)?.value)
                 #expect(run.steps.map(\.name) == ["verify", "review", "review"])
                 #expect(run.steps.last?.id == run.status.currentStepId)
                 #expect(run.steps[1].id != run.status.currentStepId)
                 let detail = try await store.detail(for: task)
-                let planning = try AtlasPlanningFacets(detail: detail).inspect()
+                let planning = try AtlasPlanningFacets(store: store, detail: detail).inspect()
                 _ = try planning.find(text: "Use the existing checkout.")
                 #expect(planning.findAll(ViewType.Text.self).compactMap { try? $0.string() }.contains { $0.hasSuffix(" · —") })
             }
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func remountingRunRowReusesItsReadUntilTheRunAdvances() async throws {
+        try await withLiveFixture { store, fixture in
+            let work = try #require(store.projection.ready.keys.first)
+            let checkpoint = try #require(store.projection.checkpoint(for: work))
+            let machine = checkpoint.machine
+            @MainActor func report() throws -> AtlasTreeProjection.Report<WorkExecution> {
+                try #require(store.projection.states[work]?.first { $0.machine == machine })
+            }
+            @MainActor @ViewBuilder
+            func row(_ report: AtlasTreeProjection.Report<WorkExecution>?) -> some View {
+                if let report {
+                    AtlasRunRead(store: store, report: report) { run in
+                        Text(run?.steps.last?.state.rawValue ?? "Not read")
+                    }
+                }
+            }
+            let before = try report()
+            let waiting = AtlasTreeProjection.RunPosition(machine: machine, status: try #require(before.value.primaryRun))
+            #expect(try row(before).inspect().find(text: "Not read").string() == "Not read")
+            let host = NSHostingView(rootView: row(before))
+            host.frame.size = CGSize(width: 240, height: 48)
+            host.layoutSubtreeIfNeeded()
+            try await awaitAtlasChange { store.runReading(at: waiting)?.value != nil }
+            #expect(await fixture.runReadCount == 1)
+            #expect(store.runReadCounts.requests == 1)
+
+            host.rootView = row(nil)
+            host.layoutSubtreeIfNeeded()
+            host.rootView = row(before)
+            host.layoutSubtreeIfNeeded()
+            #expect(try host.rootView.inspect().find(text: "waiting").string() == "waiting")
+            // Check the request path even if SwiftUI has yet to schedule the new row's task.
+            let cacheHits = store.runReadCounts.cacheHits
+            await store.readRun(at: waiting)
+            #expect(store.runReadCounts.cacheHits == cacheHits + 1)
+            #expect(await fixture.runReadCount == 1)
+            #expect(store.runReadCounts.requests == 1)
+
+            let stop = checkpoint.value
+            _ = try await store.reply(CheckpointReplyRequest(runStepId: stop.runStepId,
+                generation: stop.generation, value: "hold"), work: work, machine: machine)
+            try await awaitAtlasChange {
+                store.projection.states[work]?.first { $0.machine == machine }?.value.primaryRun?.state == .ended
+            }
+            let after = try report()
+            let ended = AtlasTreeProjection.RunPosition(machine: machine, status: try #require(after.value.primaryRun))
+            #expect(ended.status.id == waiting.status.id)
+            #expect(store.runReading(at: waiting) == nil)
+            #expect(try row(after).inspect().find(text: "Not read").string() == "Not read")
+            host.rootView = row(after)
+            host.layoutSubtreeIfNeeded()
+            try await awaitAtlasChange { store.runReading(at: ended)?.value != nil }
+            #expect(try host.rootView.inspect().find(text: "succeeded").string() == "succeeded")
+            #expect(await fixture.runReadCount == 2)
+            #expect(store.runReadCounts.requests == 2)
         }
     }
 
@@ -246,7 +307,7 @@ struct AtlasDesktopTests {
             #expect(losingDraft.draftTarget == target)
             let invalidGeneration = CheckpointReplyRequest(runStepId: report.value.runStepId,
                 generation: report.value.generation + 1, value: "land")
-            await #expect(throws: (any Error).self) { try await store.reply(invalidGeneration, work: work) }
+            await #expect(throws: (any Error).self) { try await store.reply(invalidGeneration, work: work, machine: machine) }
         }
     }
 
@@ -304,7 +365,7 @@ struct AtlasDesktopTests {
             let work = try #require(store.projection.ready.keys.first)
             let area = try #require(store.projection.ancestors(of: work).first)
             let line = AtlasInputLineView(store: store, selection: .work(area.id))
-            _ = try line.inspect().find(text: "Steer · Delivery and its subtree")
+            _ = try line.inspect().find(text: "Steer Delivery")
             _ = try line.inspect().find(text: "Laptop (1) · Studio Mac (2)")
             let composer = AtlasComposer()
             composer.edit("Summarize the checked head.", to: .steer(.work(workId: area.id), title: area.title, machine: nil))

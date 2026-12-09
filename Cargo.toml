@@ -22,19 +22,15 @@ undocumented_unsafe_blocks = "deny"
 
 # Agent worktrees are short-lived and usually build once. Full debug metadata
 # plus incremental state was costing 11–17 GiB per checkout while the binaries
-# themselves stayed below 200 MiB. macOS defaults to split-debuginfo=unpacked,
-# which keeps every .rcgu.o object file for the debug map; "off" lets rustc
-# delete them after linking.
+# themselves stayed below 200 MiB.
 [profile.dev]
 debug = 1
 incremental = false
-split-debuginfo = "off"
 
 # Keep compiler state between focused tests in the same worktree.
 [profile.test]
 debug = 1
 incremental = true
-split-debuginfo = "off"
 
 # Install selection authenticates copied binaries by digest. Keep that startup
 # check fast in local debug and test builds too.

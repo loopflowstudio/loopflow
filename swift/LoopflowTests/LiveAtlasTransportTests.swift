@@ -46,8 +46,10 @@ struct LiveAtlasTransportTests {
         let work = WorkId(try #require((initial["task"] as? [String: Any])?["id"] as? String))
         let server = LocalServerFixture(fixture.lf)
         let location = server.location()
+        let spawns = SpawnCounter()
         let transport = LiveAtlasTransport(location: location) { args, cwd in
-            try await fixture.lf.run(args, cwd: cwd.map(URL.init(fileURLWithPath:)))
+            await spawns.record()
+            return try await fixture.lf.run(args, cwd: cwd.map(URL.init(fileURLWithPath:)))
         }
         let cacheDirectory = fixture.root.appending(path: "cache")
         try seedAtlasCache(await AtlasFixtureTransport().snapshot(), in: cacheDirectory)
@@ -90,6 +92,9 @@ struct LiveAtlasTransportTests {
                 ).decode(ConfigExplain.self)
                 #expect(!config.layers.isEmpty)
 
+                // Core clicks ride the served link: Open/Close, detail and usage never spawn `lf`.
+                #expect(await spawns.count == 0)
+
                 let route = try await store.setAgent("codex", for: "agent", in: work)
                 #expect(route.value == .string("codex"))
                 #expect(route.layers.contains { $0.source == .workSetting(workId: work) })
@@ -100,5 +105,10 @@ struct LiveAtlasTransportTests {
         }
         await server.stop()
     }
+}
+
+private actor SpawnCounter {
+    private(set) var count = 0
+    func record() { count += 1 }
 }
 #endif

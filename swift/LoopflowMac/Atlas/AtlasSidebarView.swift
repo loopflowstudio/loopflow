@@ -9,153 +9,152 @@ struct AtlasSidebarView: View {
 
     var body: some View {
         @Bindable var store = store
-        let entries = store.sidebarEntries
+        let allEntries = store.sidebarEntries
+        let hidePersonalRoot = allEntries.first.map {
+            $0.depth == 0 && $0.work.parentId == nil && !$0.collapsed && $0.hasChildren
+        } == true
+        let entries = hidePersonalRoot ? Array(allEntries.dropFirst()) : allEntries
+        let depthOffset = hidePersonalRoot ? 1 : 0
         let selection = entries.map(\.id).filter(store.isSelectedForTriage)
         VStack(alignment: .leading, spacing: 0) {
-            nav(AtlasAction.search.title, icon: "magnifyingglass", hint: AtlasAction.search.key.display) {
-                AtlasAction.search.perform(store)
-            }
-            nav(AtlasAction.allWork.title, icon: "list.bullet.indent", hint: AtlasAction.allWork.key.display,
-                selected: store.canvas == .allWork) {
-                AtlasAction.allWork.perform(store)
-            }
-            nav("Ready", icon: "flag", hint: store.readyCount > 0 ? String(store.readyCount) : nil,
-                selected: store.canvas == .ready) {
-                store.show(.ready)
-            }
-            HStack(spacing: Spacing.xs) {
-                let needsMe = store.preferences.sidebarFilter.needsMe
-                let waiting = store.projection.attention.count
-                Button { store.preferences.sidebarFilter.needsMe.toggle() } label: {
-                    HStack(spacing: Spacing.xs) {
-                        Text("Needs me")
-                        if waiting > 0 {
-                            Text("\(waiting)").font(Typography.metaMono).foregroundStyle(palette.warning)
-                        }
+            searchTrigger
+                .padding(.horizontal, Spacing.sm)
+                .padding(.bottom, Spacing.xs)
+
+            VStack(alignment: .leading, spacing: Spacing.xs) {
+                HStack(spacing: Spacing.xs) {
+                    let runFilter = store.preferences.sidebarFilter.run
+                    let waiting = store.projection.attention.count
+                    let working = store.projection.movingOrder.count
+                    FilterChip("Waiting", count: waiting, countColor: palette.warning, selected: runFilter == .waiting) {
+                        store.preferences.sidebarFilter.run = runFilter == .waiting ? .any : .waiting
                     }
-                }
-                    .buttonStyle(.plain)
-                    .padding(.horizontal, Spacing.xs)
-                    .frame(height: density.slipHeight)
-                    .tabSelection(needsMe, palette: palette)
-                    .accessibilityAddTraits(needsMe ? .isSelected : [])
-                let run = store.preferences.sidebarFilter.run.title
-                Menu(run) {
-                    Picker("Run state", selection: $store.preferences.sidebarFilter.run) {
-                        ForEach(AtlasSidebarFilter.Run.allCases, id: \.self) { run in
-                            Text(run.title).tag(run)
-                        }
+                    FilterChip("Working", count: working, selected: runFilter == .running) {
+                        store.preferences.sidebarFilter.run = runFilter == .running ? .any : .running
                     }
-                    .pickerStyle(.inline)
+                    Spacer(minLength: 0)
                 }
-                .fixedSize()
-                .accessibilityLabel("Run state")
-                .accessibilityValue(run)
                 if store.machines.count > 1 {
                     let machine = store.preferences.sidebarFilter.machine
-                    let value = machine.map { $0 == store.localMachineId ? "This Mac" : store.machineName($0) } ?? "Machine"
-                    Menu("Machine") {
+                    let label = machine.map { $0 == store.localMachineId ? "This Mac" : store.machineName($0) } ?? "All Machines"
+                    DropdownMenu(label, active: machine != nil) {
                         Picker("Machine", selection: $store.preferences.sidebarFilter.machine) {
                             Text("All Machines").tag(nil as String?)
-                            ForEach(store.machines.keys.sorted(), id: \.self) { machine in
-                                Text(machine == store.localMachineId ? "This Mac" : store.machineName(machine))
-                                    .tag(Optional(machine))
+                            ForEach(store.machines.keys.sorted(), id: \.self) { id in
+                                Text(id == store.localMachineId ? "This Mac" : store.machineName(id))
+                                    .tag(Optional(id))
                             }
                         }
                         .pickerStyle(.inline)
                     }
-                    .fixedSize()
-                    .background(machine == nil ? .clear : palette.selectionFill,
-                                in: RoundedRectangle(cornerRadius: CornerRadius.control))
-                    .accessibilityValue(value)
-                    .help(value)
+                    .accessibilityLabel("Machine")
+                    .accessibilityValue(label)
                 }
             }
-            .menuStyle(.borderlessButton)
-            .controlSize(.small)
-            .font(Typography.meta)
             .padding(.horizontal, Spacing.sm)
-            .padding(.vertical, Spacing.sm)
+            .padding(.bottom, Spacing.sm)
 
             ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(entries) { entry in
-                        AtlasSidebarRow(store: store, entry: entry) {
-                            let modifiers = NSApp.currentEvent?.modifierFlags ?? []
-                            store.selectSidebarWork(entry.id, ordered: entries.map(\.id), extending: modifiers.contains(.shift),
-                                                    toggling: modifiers.contains(.command))
+                if entries.isEmpty {
+                    let runFilter = store.preferences.sidebarFilter.run
+                    VStack(alignment: .leading, spacing: Spacing.xs) {
+                        Text(runFilter == .waiting ? "Nothing waiting." : (runFilter == .running ? "Nothing working." : "No open Work."))
+                            .font(Typography.meta)
+                            .foregroundStyle(palette.textSecondary)
+                        if runFilter == .any {
+                            Button("Browse All Work") { store.show(.allWork) }
+                                .buttonStyle(LoopflowButtonStyle(.quiet))
                         }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, Spacing.sm)
+                    .padding(.vertical, Spacing.md)
+                } else {
+                    LazyVStack(spacing: density == .compact ? 0 : Spacing.xxs) {
+                        ForEach(entries) { entry in
+                            AtlasSidebarRow(store: store, entry: entry, depthOffset: depthOffset) {
+                                let modifiers = NSApp.currentEvent?.modifierFlags ?? []
+                                store.selectSidebarWork(entry.id, ordered: entries.map(\.id), extending: modifiers.contains(.shift),
+                                                        toggling: modifiers.contains(.command))
+                            }
+                        }
+                    }
+                    .padding(.horizontal, Spacing.xs)
                 }
             }
-            HStack(spacing: Spacing.sm) {
-                footerLink("Recent", AtlasAction.recent)
-                footerLink("Next waiting", AtlasAction.needsMe)
-                Spacer(minLength: 0)
-            }
-            .font(Typography.meta)
-            .padding(.horizontal, Spacing.sm)
-            .padding(.vertical, Spacing.xs)
+
             if !selection.isEmpty || store.triaging {
                 Rectangle().fill(palette.stageEdge).frame(height: Mark.hairline)
-                HStack(spacing: Spacing.sm) {
+                HStack(spacing: Spacing.xs) {
                     ForEach(AtlasTriageAction.allCases, id: \.self) { action in
                         Button(action.rawValue) { Task { await store.triage(action) } }
+                            .buttonStyle(LoopflowButtonStyle(.quiet))
                             .disabled(!store.canTriage(action, selection: selection))
                     }
                     Spacer(minLength: 0)
-                    Button("Clear") { store.clearSidebarSelection() }.disabled(store.triaging)
+                    Button("Clear") { store.clearSidebarSelection() }
+                        .buttonStyle(LoopflowButtonStyle(.quiet))
+                        .disabled(store.triaging)
                 }
-                .font(Typography.meta)
-                .buttonStyle(.borderless)
-                .padding(Spacing.sm)
+                .padding(.horizontal, Spacing.sm)
+                .padding(.vertical, Spacing.xs)
                 .accessibilityLabel("Batch triage, \(selection.count) selected")
             }
+
+            Rectangle().fill(palette.stageEdge).frame(height: Mark.hairline)
+            HStack(spacing: Spacing.sm) {
+                footerLink("Recent", AtlasAction.recent)
+                footerLink("Next waiting", AtlasAction.nextWaiting)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, Spacing.sm)
+            .padding(.vertical, Spacing.xs)
         }
-        .padding(.top, Spacing.sm)
         .background(palette.desk)
+    }
+
+    private var searchTrigger: some View {
+        let shape = RoundedRectangle(cornerRadius: CornerRadius.control)
+        return Button {
+            AtlasAction.search.perform(store)
+        } label: {
+            HStack(spacing: Spacing.xs) {
+                Image(systemName: "magnifyingglass")
+                    .font(Typography.meta)
+                    .foregroundStyle(palette.textTertiary)
+                Text("Search")
+                    .font(Typography.meta)
+                    .foregroundStyle(palette.textTertiary)
+                Spacer(minLength: 0)
+                Keycap(AtlasAction.search.key.display)
+            }
+            .padding(.horizontal, Spacing.sm)
+            .frame(height: density.controlHeight)
+            .background(palette.codeWell, in: shape)
+            .overlay(shape.strokeBorder(palette.border, lineWidth: Mark.hairline))
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(AtlasAction.search.title)
+        .help("\(AtlasAction.search.title) (\(AtlasAction.search.key.display))")
     }
 
     private func footerLink(_ title: String, _ action: AtlasAction) -> some View {
         Button { action.perform(store) } label: {
-            HStack(spacing: Spacing.xxs) {
-                Text(title)
-                Text(action.key.display).font(Typography.metaMono)
+            HStack(spacing: Spacing.xs) {
+                Text(verbatim: title)
+                Keycap(action.key.display)
             }
-            .foregroundStyle(palette.textTertiary)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(LoopflowButtonStyle(.quiet))
         .disabled(!action.enabled(store))
-    }
-
-    private func nav(
-        _ title: String, icon: String, hint: String?, selected: Bool = false, action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            HStack(spacing: Spacing.sm) {
-                Image(systemName: icon)
-                    .font(Typography.meta)
-                    .frame(width: 14)
-                Text(title)
-                Spacer(minLength: 0)
-                if let hint {
-                    Text(hint)
-                        .font(Typography.meta)
-                        .foregroundStyle(palette.textSecondary)
-                }
-            }
-            .padding(.horizontal, Spacing.md)
-            .frame(height: density.rowHeight)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .background(selected ? palette.selectionFill : .clear)
     }
 }
 
 private struct AtlasSidebarRow: View {
     let store: AtlasStore
     let entry: AtlasTreeProjection.SidebarEntry
+    var depthOffset = 0
     let select: () -> Void
     @Environment(\.palette) private var palette
     @Environment(\.interfaceDensity) private var density
@@ -165,22 +164,32 @@ private struct AtlasSidebarRow: View {
     private var parent: Work? { store.openAncestor(of: entry.id) }
     private var selected: Bool { store.canvas == .page(.work(entry.id)) }
     private var marked: Bool { store.isSelectedForTriage(entry.id) }
-    private var leadingInset: CGFloat { Spacing.xs + CGFloat(min(entry.depth, 5)) * Spacing.xs }
+    private var effectiveDepth: Int { max(0, entry.depth - depthOffset) }
+    private var leadingInset: CGFloat { Spacing.xs + CGFloat(min(effectiveDepth, 5)) * Spacing.sm }
+    private var primaryTitle: String { entry.work.title }
+    private var secondaryLine: String? {
+        guard density == .comfortable, let short = entry.work.shortName,
+              short.caseInsensitiveCompare(entry.work.title) != .orderedSame else { return nil }
+        return short
+    }
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: CornerRadius.row)
         HStack(spacing: Spacing.xs) {
             disclosure
             status.frame(width: Spacing.sm)
             Button(action: select) {
                 HStack(spacing: Spacing.xs) {
                     VStack(alignment: .leading, spacing: Spacing.xxs) {
-                        Text(entry.work.shortName ?? entry.work.title).font(Typography.textStrong)
-                        if entry.work.shortName != nil {
-                            Text(entry.work.title).font(Typography.meta).foregroundStyle(palette.textSecondary)
+                        Text(primaryTitle)
+                            .font(selected || entry.hasChildren ? Typography.textStrong : Typography.text)
+                            .foregroundStyle(entry.hasChildren && !selected ? palette.textSecondary : palette.text)
+                        if let secondaryLine {
+                            Text(secondaryLine).font(Typography.meta).foregroundStyle(palette.textSecondary)
                         }
                     }
                     .lineLimit(1)
-                    .frame(minWidth: 120, maxWidth: .infinity, alignment: .leading)
+                    .frame(minWidth: 100, maxWidth: .infinity, alignment: .leading)
                     .layoutPriority(1)
                     if let machine = entry.machine, machine != store.localMachineId {
                         ViewThatFits(in: .horizontal) {
@@ -193,7 +202,7 @@ private struct AtlasSidebarRow: View {
                         }
                     }
                 }
-                .padding(.vertical, density == .compact ? Spacing.xs : Spacing.sm)
+                .padding(.vertical, secondaryLine == nil ? 0 : Spacing.xs)
                 .frame(minHeight: density.rowHeight)
                 .contentShape(Rectangle())
             }
@@ -233,7 +242,8 @@ private struct AtlasSidebarRow: View {
                     .accessibilityHidden(true)
             }
         }
-        .contentShape(Rectangle())
+        .clipShape(shape)
+        .contentShape(shape)
         .onDrop(of: AtlasDrop.types, isTargeted: $dropTargeted) { providers in
             let drops = providers.compactMap(AtlasDrop.load)
             guard !drops.isEmpty else { return false }

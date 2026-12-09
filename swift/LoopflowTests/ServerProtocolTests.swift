@@ -178,6 +178,7 @@ struct ServerProtocolTests {
 
     @Test func sessionContinuityRequestsAndAnswersMatchTheWire() throws {
         let session = "session_00000000000000000000000000000001"
+        let machine = "home_00000000000000000000000000000002"
         let mac = ContinuitySeat(id: "seat_mac_1", device: "Mac")
         let phone = ContinuitySeat(id: "seat_iphone_1", device: "iPhone")
         let key = TranscriptItemKey(sourceGen: "gen_1", recordLocator: "line:18", partOrdinal: 0)
@@ -189,7 +190,8 @@ struct ServerProtocolTests {
                 session: session, task: nil, seat: mac, text: "Check the retry budget before landing.")),
             ("session_draft_claim", "session-draft-claim-1", .sessionDraftClaim(session: session, task: nil, seat: phone)),
             ("session_reading_handoff", "session-reading-handoff-1", .sessionReadingHandoff(
-                session: session, task: nil, seat: mac, lastReadKey: key)),
+                session: session, task: nil, seat: mac, lastReadKey: key, machine: machine,
+                draft: "Check the retry budget before landing.", expectedDraftRevision: "7f47e8ef-13de-4e13-9abe-82bee15b7d19")),
         ]
         for (name, id, operation) in requests {
             #expect(try encoded(.request(id: id, operation: operation, select: nil, requestID: nil)) == value(name))
@@ -204,6 +206,7 @@ struct ServerProtocolTests {
             return
         }
         let state = try body.decode(SessionContinuity.self)
+        #expect(state.machineId == machine)
         #expect(state == (try JSONDecoder().decode(SessionContinuity.self, from: loadFixtureData("session_continuity.json"))))
         let handoff = try #require(state.handoff)
         #expect(handoff.lastReadKey == key)
@@ -211,6 +214,20 @@ struct ServerProtocolTests {
         let claim = try claimed.decode(SessionDraftClaim.self)
         #expect(claim.text == "Check the retry budget before landing.")
         #expect(claim.continuity.draft?.holder == phone)
+    }
+
+    @Test func checkpointOutcomesRoundTripAllFourStates() throws {
+        let fixture = try loadFixtureData("checkpoint_outcomes.json")
+        let decoder = JSONDecoder()
+        let outcomes = try decoder.decode([CheckpointOutcome].self, from: fixture)
+        #expect(outcomes[0] == .waiting && outcomes[2] == .stale && outcomes[3] == .notFound)
+        guard case .answered(let answer) = outcomes[1] else {
+            Issue.record("Missing the recorded answer")
+            return
+        }
+        #expect(answer.answeredValue == "continue")
+        let encoded = try JSONEncoder().encode(outcomes)
+        #expect(try decoder.decode(JSONValue.self, from: encoded) == decoder.decode(JSONValue.self, from: fixture))
     }
 
     @Test func sessionTranscriptRequestsAndAnswersMatchTheWire() throws {
@@ -707,6 +724,7 @@ struct ServerProtocolTests {
 
     @Test func atlasOperationsMatchTheWire() throws {
         let work = WorkId("task_00000000000040008000000000000001")
+        let machine = "home_00000000000000000000000000000002"
         let reply = CheckpointReplyRequest(runStepId: RunStepId(rawValue: "step_00000000000000000000000000000001"),
                                            generation: 2, value: "continue")
         let samples: [(String, String, ServerOperation)] = [
@@ -714,11 +732,12 @@ struct ServerProtocolTests {
             ("work_tree", "work-tree-1", .read(.workTree(root: WorkId("repo_00000000000000000000000000000002"), depth: 1))),
             ("run_get", "run-1", .read(.runGet(RunId(rawValue: "run_00000000000000000000000000000001")))),
             ("usage_report", "usage-1", .read(.usageReport(work: nil, from: "2026-12-01", before: "2026-12-08"))),
-            ("session_get", "session-get-1", .sessionGet(session: "session_5e55105e000040008000000000000001")),
+            ("session_get", "session-get-1", .read(.sessionGet(session: "session_5e55105e000040008000000000000001"))),
             ("steer_preview", "steer-preview-1", .steerPreview(target: .work(workId: work))),
             ("task_steer", "steer-1", .command(.taskSteer(directory: "/repo", issue: "LOO-1", message: "Keep the API small"))),
             ("steer_retract", "retract-1", .command(.steerRetract(directory: "/repo", steer: "9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f"))),
-            ("checkpoint_reply", "reply-1", .command(.checkpointReply(directory: "/repo", work: nil, reply: reply))),
+            ("checkpoint_reply", "reply-1", .command(.checkpointReply(directory: "/repo", work: work, reply: reply, machine: machine))),
+            ("checkpoint_get", "checkpoint-get-1", .read(.checkpointGet(runStepId: reply.runStepId, generation: reply.generation, work: work, machine: machine))),
             ("work_open", "open-1", .command(.workOpen(directory: "/repo", work: work, watching: true))),
         ]
         for (name, id, operation) in samples {
@@ -728,7 +747,7 @@ struct ServerProtocolTests {
         let schema = try schema()
         let reads = try arms("Read", tag: "kind", of: schema)
         let writes = try arms("Write", tag: "kind", of: schema)
-        for read in [ServedRead.workTree(), .workspaceList, .syncStatus,
+        for read in [ServedRead.workTree(), .workspaceList, .syncStatus, .sessionGet(session: "session_fixture"),
                      .configExplain(destination: .object(["kind": .string("personal_global")]), key: "agents.implement")] {
             let request = try encoded(.request(id: "read", operation: .read(read), select: nil, requestID: nil))
             guard case .object(let operation) = request["operation"], case .string(let kind) = operation["kind"] else {

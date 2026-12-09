@@ -37,8 +37,10 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case workProof(work: String)
     case sessionContinuity(session: String, task: String?, machine: String? = nil)
     case sessionLiveTail(session: String, task: String?, machine: String? = nil)
+    case sessionGet(session: String, machine: String? = nil)
     case steerGet(steer: String, task: String?, machine: String? = nil)
-    case creationGet(requestID: String, task: String?)
+    case creationGet(requestID: String, task: String?, machine: String? = nil)
+    case checkpointGet(runStepId: RunStepId, generation: UInt64, work: WorkId?, machine: String?)
     case desktopViewList(directory: String)
     case sessionList(directory: String, headless: Bool, after: String?, limit: Int?, task: String?)
     case taskGet(directory: String, issue: String)
@@ -98,8 +100,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             return (machine.map { ["--machine", $0] } ?? []) + argument("--work", task) + ["session", "transcript", id, "--json"] + argument("--before", before)
         case .sessionTranscriptChunk(let id, let task, let more, let machine):
             return (machine.map { ["--machine", $0] } ?? []) + argument("--work", task) + ["session", "transcript", id, "--json", "--more", more]
-        case .creationGet(let requestID, let task):
-            return ["server", "receipt", requestID] + (task.map { ["--task", $0] } ?? []) + ["--json"]
+        case .creationGet(let requestID, let task, let machine):
+            return ["server", "receipt", requestID] + argument("--task", task) + argument("--origin-machine", machine) + ["--json"]
         case .desktopViewList:
             return ["desktop", "view", "list", "--json"]
         case .sessionList(_, let headless, let after, let limit, let task):
@@ -144,7 +146,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .taskFiles(let issue, let path, let cursor, let showIgnored):
             return ["task", "files", issue, path, "--json"] + argument("--cursor", cursor)
                 + (showIgnored ? ["--show-ignored"] : [])
-        case .waveList, .wavePlan, .waveGraph, .steerGet, .sessionContinuity, .sessionTurnDiffs, .sessionLiveTail, .harnessCatalog, .workProof:
+        case .waveList, .wavePlan, .waveGraph, .steerGet, .sessionContinuity,
+             .sessionTurnDiffs, .sessionLiveTail, .sessionGet, .harnessCatalog, .workProof, .checkpointGet:
             return nil
         case .machineSelf:
             return ["machine", "self", "--json"]
@@ -231,9 +234,13 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             TaggedFields("session.continuity", ["session": session, "work": task, "machine": machine])
         case .sessionLiveTail(let session, let task, let machine):
             TaggedFields("session.live_tail", ["session": session, "work": task, "machine": machine])
+        case .sessionGet(let session, let machine):
+            TaggedFields("session.get", ["session": session, "machine": machine])
         case .steerGet(let steer, let task, let machine):
             TaggedFields("steer.get", ["steer": steer, "work": task, "machine": machine])
-        case .creationGet(let requestID, let task): TaggedFields("creation.get", ["request_id": requestID, "work": task])
+        case .creationGet(let requestID, let task, let machine): TaggedFields("creation.get", ["request_id": requestID, "work": task, "machine": machine])
+        case .checkpointGet(let step, let generation, let work, let machine):
+            TaggedFields("checkpoint.get", ["run_step_id": step, "generation": generation, "work": work, "machine": machine])
         case .desktopViewList(let directory): TaggedFields("desktop.view.list", ["directory": directory])
         case .sessionList(let directory, let headless, let after, let limit, let task):
             TaggedFields("session.list", ["directory": directory, "headless": headless, "after": after, "limit": limit, "task": task])
@@ -343,7 +350,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     case taskUnassign(directory: String, issue: String)
     case runAdmit(RunAdmitRequest)
     case workOpen(directory: String, work: WorkId, watching: Bool)
-    case checkpointReply(directory: String, work: WorkId?, reply: CheckpointReplyRequest)
+    case checkpointReply(directory: String, work: WorkId?, reply: CheckpointReplyRequest, machine: String? = nil)
     case taskSteer(directory: String, issue: String, message: String)
     case steerRetract(directory: String, steer: String, machine: String? = nil)
     case checkoutSync(directory: String)
@@ -430,6 +437,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
         case .taskClaim(_, let issue): return ["task", "claim", issue, "--json"]
         case .taskUnassign(_, let issue): return ["task", "unassign", issue, "--json"]
         case .runAdmit(let request):
+            guard request.machine == nil else { return nil }
             var argv = request.approve ? ["--batch"] : []
             argv += argument("--agent", request.agent) + ["work", "admit", "--json", "--request-id=\(request.requestId)"]
             if let from = request.from { argv.append("--from=\(from)") }
@@ -527,8 +535,8 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
         switch self {
         case .workOpen(let directory, let work, let watching):
             TaggedFields("work.open", ["directory": directory, "work": work, "watching": watching])
-        case .checkpointReply(let directory, let work, let reply):
-            TaggedFields("checkpoint.reply", ["directory": directory, "work": work, "run_step_id": reply.runStepId,
+        case .checkpointReply(let directory, let work, let reply, let machine):
+            TaggedFields("checkpoint.reply", ["directory": directory, "work": work, "machine": machine, "run_step_id": reply.runStepId,
                 "generation": reply.generation, "value": reply.value, "session": String?.none])
         case .taskSteer(let directory, let issue, let message):
             TaggedFields("task.steer", ["directory": directory, "issue": issue, "message": message])
@@ -562,7 +570,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
             TaggedFields("task.unassign", ["directory": directory, "issue": issue])
         case .runAdmit(let request):
             TaggedFields("run.admit", ["directory": request.directory, "request_id": request.requestId,
-                "work": request.work, "flow": request.flow, "from": request.from, "agent": request.agent,
+                "work": request.work, "machine": request.machine, "flow": request.flow, "from": request.from, "agent": request.agent,
                 "approve": request.approve])
         case .taskRun(let directory, let issue, let graph, let from, let agent, let approve, let arrival, let decision, let reason):
             TaggedFields("task.run", ["directory": directory, "issue": issue, "graph": graph, "from": from, "agent": agent,
@@ -1019,17 +1027,21 @@ public struct RegistryQuery: Sendable {
         try subscribe(.sessionLiveTail(session: session, task: task, machine: machine))
     }
 
-    public func setSessionDraft(session: String, task: String?, seat: ContinuitySeat, text: String, machine: String? = nil) async throws -> SessionContinuity {
+    public func setSessionDraft(session: String, task: String?, seat: ContinuitySeat, text: String,
+                                machine: String? = nil) async throws -> SessionContinuity {
         try await operate(.sessionDraftSet(session: session, task: task, seat: seat, text: text, machine: machine)).decode()
     }
 
-    public func claimSessionDraft(session: String, task: String?, seat: ContinuitySeat, machine: String? = nil) async throws -> SessionDraftClaim {
+    public func claimSessionDraft(session: String, task: String?, seat: ContinuitySeat,
+                                  machine: String? = nil) async throws -> SessionDraftClaim {
         try await operate(.sessionDraftClaim(session: session, task: task, seat: seat, machine: machine)).decode()
     }
 
     public func handoffSessionReading(session: String, task: String?, seat: ContinuitySeat,
-                                      lastReadKey: TranscriptItemKey, machine: String? = nil) async throws -> SessionContinuity {
-        try await operate(.sessionReadingHandoff(session: session, task: task, seat: seat, lastReadKey: lastReadKey, machine: machine)).decode()
+                                      lastReadKey: TranscriptItemKey, machine: String? = nil, draft: String? = nil,
+                                      expectedDraftRevision: String? = nil) async throws -> SessionContinuity {
+        try await operate(.sessionReadingHandoff(session: session, task: task, seat: seat, lastReadKey: lastReadKey,
+                                                 machine: machine, draft: draft, expectedDraftRevision: expectedDraftRevision)).decode()
     }
 
     /// One store-driven reading keeps position, readiness and run history

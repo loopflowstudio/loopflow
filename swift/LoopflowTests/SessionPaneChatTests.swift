@@ -872,17 +872,17 @@ struct SessionPaneChatTests {
         let operations = Mutex<[ServerOperation]>([])
         let query = RegistryQuery(operate: { operation in
             operations.withLock { $0.append(operation) }
-            guard case .sessionReadingHandoff(let session, _, _, _, _) = operation else {
+            guard case .sessionReadingHandoff(let session, _, _, _, _, _, _) = operation else {
                 throw RegistryQueryError("Unexpected operation")
             }
             return RawJSON(Data("""
-                {"session_id":"\(session)","draft":null,"handoff":null,"claimed_draft_revision":null}
+                {"session_id":"\(session)","draft":null,"handoff":null,"machine_id":null,"claimed_draft_revision":null}
                 """.utf8))
         }, subscribeRead: { read in
             let (lines, output) = AsyncThrowingStream<Data, any Error>.makeStream()
             if case .sessionContinuity(let session, _, _) = read {
                 output.yield(Data("""
-                    {"answers":null,"unavailable":null,"body":{"session_id":"\(session)","draft":null,"handoff":null,"claimed_draft_revision":null},"read_at":null}
+                    {"answers":null,"unavailable":null,"body":{"session_id":"\(session)","draft":null,"handoff":null,"machine_id":null,"claimed_draft_revision":null},"read_at":null}
                     """.utf8))
             }
             return LineSubscription(lines: lines, checkpoint: { _ in }, cancel: { output.finish() }, unreadable: { nil })
@@ -917,7 +917,7 @@ struct SessionPaneChatTests {
         let transcript = try #require(SessionTranscriptKey(pane: pane, workspace: workspace))
         let writes = operations.withLock { $0 }
         #expect(writes.count == 1)
-        if case .sessionReadingHandoff(let session, let task, let seat, let cursor, _) = writes.first {
+        if case .sessionReadingHandoff(let session, let task, let seat, let cursor, _, _, _) = writes.first {
             #expect(session == transcript.sessionId && task == transcript.task)
             #expect(seat.device == "Mac" && cursor == key)
         } else { Issue.record("Expected only the reading handoff write") }

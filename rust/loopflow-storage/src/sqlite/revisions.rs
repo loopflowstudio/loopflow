@@ -92,6 +92,7 @@ mod tests {
         // Thread ownership moves with the owning `agent_sessions` row.
         "session_threads",
         "creation_receipts",
+        "creation_dispatches",
         "access_profiles",
         "planning_user",
         "git_tracker_changes",

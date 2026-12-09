@@ -12,6 +12,7 @@ private let snapshotOutputDirectory = ProcessInfo.processInfo.environment["LOOPF
 struct OffscreenSnapshotHarnessTests {
     private enum Scene: String, Sendable {
         case atlas = "LoopflowMac.AtlasView"
+        case atlasArea = "LoopflowMac.AtlasView · Area"
         case navigator = "LoopflowMac.WorkNavigator + LoopflowMac.WorkSurfaceView"
         case chat = "Loopflow.SessionChatView"
         case pane = "LoopflowMac.WorkspacePanesView · Chat"
@@ -36,6 +37,8 @@ struct OffscreenSnapshotHarnessTests {
         static let mobileChat = Surface(group: "mobile", name: "chat", scene: .chat, viewports: phoneViewport)
         static let atlas = Surface(group: "desktop", name: "atlas", scene: .atlas,
                                    viewports: [("narrow", 900, 720), ("wide", 1440, 900)])
+        static let atlasArea = Surface(group: "desktop", name: "atlas-area", scene: .atlasArea,
+                                       viewports: [("wide", 1440, 900)])
         static let cards: [Surface] = [
             (Scene.checkpoint, "checkpoint"), (.pageCard, "page-card"),
             (.pinnedDiff, "pinned-diff"), (.provenance, "provenance"),
@@ -45,6 +48,7 @@ struct OffscreenSnapshotHarnessTests {
         }
         static let all = [
             atlas,
+            atlasArea,
             Surface(group: "desktop", name: "navigator", scene: .navigator,
                     viewports: [("narrow", 900, 720), ("wide", 1440, 900)]),
             Surface(group: "desktop", name: "chat", scene: .chat,
@@ -184,7 +188,8 @@ struct OffscreenSnapshotHarnessTests {
         var observing: Task<Void, Never>?
         defer { observing?.cancel() }
         let atlas: AtlasStore?
-        if surfaces.contains(where: { $0.scene == .atlas }) {
+        let atlasArea: AtlasStore?
+        if surfaces.contains(where: { $0.scene == .atlas || $0.scene == .atlasArea }) {
             let fixture = try AtlasFixtureTransport()
             let snapshot = await fixture.snapshot()
             let area = try #require(snapshot.work?.works.first { $0.title == "Delivery" })
@@ -202,8 +207,17 @@ struct OffscreenSnapshotHarnessTests {
                 try await Task.sleep(for: .milliseconds(50))
             }
             atlas = store
+            let areaStore = AtlasStore(transport: fixture, directory: cache)
+            areaStore.show(.page(.work(area.id)))
+            let areaObserve = Task { await areaStore.observe() }
+            for _ in 0..<100 where !(areaStore.machines.count == 2 && areaStore.machines.keys.allSatisfy(areaStore.isLive)) {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            areaObserve.cancel()
+            atlasArea = areaStore
         } else {
             atlas = nil
+            atlasArea = nil
         }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let deck = AtlasTerminalDeckStore(transcripts: SessionTranscriptRegistry(directory: cache))
@@ -219,8 +233,8 @@ struct OffscreenSnapshotHarnessTests {
                     if let card = try Fixtures.card(for: surface.scene) {
                         bitmap = try await renderCard(card, size: size, theme: theme, density: density)
                     } else {
-                        bitmap = try render(fixtures.view(for: surface.scene, atlas: atlas, deck: deck), size: size,
-                                            theme: theme, density: density)
+                        bitmap = try render(fixtures.view(for: surface.scene, atlas: atlas, atlasArea: atlasArea, deck: deck),
+                                            size: size, theme: theme, density: density)
                     }
                     let png = try #require(bitmap.representation(using: .png, properties: [:]))
                     try png.write(to: directory.appendingPathComponent(file), options: .atomic)
@@ -416,9 +430,10 @@ struct OffscreenSnapshotHarnessTests {
         }
 
         @ViewBuilder
-        func view(for scene: Scene, atlas: AtlasStore?, deck: AtlasTerminalDeckStore) throws -> some View {
+        func view(for scene: Scene, atlas: AtlasStore?, atlasArea: AtlasStore?, deck: AtlasTerminalDeckStore) throws -> some View {
             switch scene {
             case .atlas: AtlasView(store: try #require(atlas), deck: deck)
+            case .atlasArea: AtlasView(store: try #require(atlasArea), deck: deck)
             case .navigator: desktopNavigator()
             case .chat: try chat()
             case .picker: try picker()

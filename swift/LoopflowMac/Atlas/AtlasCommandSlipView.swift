@@ -40,28 +40,25 @@ struct AtlasCommandSlipView: View {
                 }
                 .buttonStyle(.plain)
                 Spacer(minLength: 0)
-                if tab == .waiting, let checkpoint = projection.checkpoint(for: id)?.value {
-                    ForEach(Array(checkpoint.options.prefix(9).enumerated()), id: \.offset) { number, option in
-                        Button { answer(checkpoint, option, for: id) } label: {
-                            Text(verbatim: "\(number + 1) \(option.label)")
-                                .font(Typography.metaMono)
-                                .foregroundStyle(palette.text)
-                                .padding(.horizontal, Spacing.xs)
-                                .keycapBase(palette.borderStrong)
+                if tab == .waiting, let report = projection.checkpoint(for: id) {
+                    ForEach(Array(report.value.options.prefix(9).enumerated()), id: \.offset) { number, option in
+                        KeycapButton("\(number + 1)", option.label) {
+                            answer(report, option, for: id)
                         }
-                        .buttonStyle(.plain)
                     }
                 }
                 if shown.count > 1 {
-                    Button { index = (position + 1) % shown.count } label: { Text(verbatim: "›") }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(palette.textSecondary)
-                        .accessibilityLabel("Next")
-                    Button { listOpen.toggle() } label: { Text(verbatim: "⌃") }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(palette.textSecondary)
-                        .accessibilityLabel("List")
-                        .popover(isPresented: $listOpen, arrowEdge: .top) { list(shown) }
+                    Button { index = (position + 1) % shown.count } label: {
+                        Image(systemName: "chevron.right")
+                    }
+                    .buttonStyle(LoopflowButtonStyle(.quiet))
+                    .accessibilityLabel("Next")
+                    Button { listOpen.toggle() } label: {
+                        Image(systemName: "chevron.up")
+                    }
+                    .buttonStyle(LoopflowButtonStyle(.quiet))
+                    .accessibilityLabel("List")
+                    .popover(isPresented: $listOpen, arrowEdge: .top) { list(shown) }
                 }
             } else {
                 Spacer(minLength: 0)
@@ -76,11 +73,11 @@ struct AtlasCommandSlipView: View {
         return projection.title(for: .work(id))
     }
 
-    private func answer(_ checkpoint: Checkpoint, _ option: CheckpointOption, for id: WorkId) {
-        let request = CheckpointReplyRequest(runStepId: checkpoint.runStepId, generation: checkpoint.generation,
+    private func answer(_ report: AtlasTreeProjection.Report<Checkpoint>, _ option: CheckpointOption, for id: WorkId) {
+        let request = CheckpointReplyRequest(runStepId: report.value.runStepId, generation: report.value.generation,
                                              value: option.value)
         Task {
-            do { _ = try await store.reply(request, work: id, requestID: UUID().uuidString) }
+            do { _ = try await store.reply(request, work: id, machine: report.machine, requestID: UUID().uuidString) }
             catch { store.notices.post(Notice(error.localizedDescription)) }
         }
     }
@@ -88,14 +85,10 @@ struct AtlasCommandSlipView: View {
     private func list(_ shown: [WorkId]) -> some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
             ForEach(Array(shown.enumerated()), id: \.offset) { position, id in
-                Button {
+                SidebarRow(title: slipText(id), selected: position == index) {
                     index = position
                     listOpen = false
-                } label: {
-                    Text(verbatim: slipText(id)).font(Typography.meta).lineLimit(1)
-                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .buttonStyle(.plain)
             }
         }
         .padding(Spacing.sm)
@@ -104,14 +97,9 @@ struct AtlasCommandSlipView: View {
 
     private func tabButton(_ value: Tab, _ title: String) -> some View {
         let count = ids(value).count
-        return Button { tab = value } label: {
-            HStack(spacing: Spacing.xs) {
-                Text(verbatim: title)
-                Text(verbatim: "\(count)").font(Typography.metaMono)
-            }
-            .font(Typography.meta)
-            .foregroundStyle(tab == value ? palette.text : palette.textSecondary)
+        return FilterChip(title, count: count, countColor: value == .waiting ? palette.warning : nil,
+                          selected: tab == value) {
+            tab = value
         }
-        .buttonStyle(.plain)
     }
 }

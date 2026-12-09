@@ -122,5 +122,9 @@
       "retry_at": 1796507100,
       "sentence": "claude: Rate limit. Retrying at 12:25."
     }
-  ]
+  ],
+  "disk": {
+    "condition": "warning",
+    "sentence": "Disk is low: 1.7 GB free."
+  }
 }

@@ -1,6 +1,6 @@
 {
   "inputs": {
-    "Cargo.lock": "549705be2a392ee5b49b9af62b643c1a548ed06bfa0a3da9a7fa7959f2f1c7df",
+    "Cargo.lock": "5f0ed0e25313214e974d5c50d8f0db89f40ac24a7f26f729325d2bf3682dccf9",
     "swift/GhosttyKitPatches/0001-command-blocks.patch": "304566cfebd53802689026ba72271297c1487a661f979b9986fe25c5dd6f3e11",
     "swift/GhosttyKitPatches/0002-embedded-login-session.patch": "a487a5fbbed854105bfacde7eb5885313fa45ae5cb8cfb7887af56ae41595288",
     "swift/GhosttyKitPatches/0003-program-status.patch": "4f658df88384d38dc9b4f044ee1099190698e3d7e5a71c36b26c479af69170d8",

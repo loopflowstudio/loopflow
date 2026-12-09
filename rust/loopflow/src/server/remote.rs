@@ -352,7 +352,7 @@ where
     .await??;
     let admission = admission.expect("the handshake refused an unadmitted peer");
     let mut messages = Messages(socket);
-    let ended = match service::welcome(&mut messages, server).await? {
+    let ended = match service::welcome(&mut messages, server, &admission).await? {
         Greeting::Ended => Ok(()),
         Greeting::Ticket(ticket) if ticket_path => {
             match service::ticketed(&mut messages, &ticket, &admission, &server.tickets).await {
@@ -365,7 +365,7 @@ where
         Greeting::Session(..) if ticket_path => Ok(()),
         // Remote connections never configure mobile access.
         Greeting::Session(listed, queue) => {
-            service::session(&mut messages, &listed, None, admission, queue).await
+            service::session(&mut messages, &listed, None, admission, None, queue).await
         }
     };
     // The control connection ends with a close frame, not a reset.
@@ -884,6 +884,7 @@ mod tests {
             // carrier answers it as an ordinary error and keeps the connection.
             for (id, operation) in [
                 ("status", ServerOperation::MobileStatus),
+                ("diagnostics", ServerOperation::ServerDiagnostics),
                 (
                     "configure",
                     ServerOperation::MobileConfigure {
@@ -910,7 +911,7 @@ mod tests {
                     .unwrap();
                 let answer = receive(&mut client).await.unwrap();
                 assert!(
-                    matches!(&answer, ServerMessage::Error { id: Some(of), .. } if of == id),
+                    matches!(&answer, ServerMessage::Error { id: Some(of), code: ErrorCode::Invalid, .. } if of == id),
                     "{answer:?}"
                 );
             }
@@ -960,6 +961,7 @@ mod tests {
             let operation = Operation::Write(crate::lf::commands::write::Write::CheckpointReply {
                 directory: "/repo".into(),
                 work: None,
+                machine: None,
                 reply: loopflow_model::contract::CheckpointReplyRequest {
                     run_step_id: loopflow_model::id::RunStepId::new(),
                     generation: 1,
@@ -1038,6 +1040,7 @@ mod tests {
             let operation = Operation::Write(crate::lf::commands::write::Write::CheckpointReply {
                 directory: "/repo".into(),
                 work: Some(loopflow_model::id::WorkId::new()),
+                machine: None,
                 reply: loopflow_model::contract::CheckpointReplyRequest {
                     run_step_id: loopflow_model::id::RunStepId::new(),
                     generation: 1,
@@ -1203,8 +1206,14 @@ mod tests {
                 ));
                 assert!(receive(&mut refused).await.is_none());
             }
-            assert!(server.tickets.redeem(&foreign, &laptop).is_none());
-            assert!(server.tickets.redeem(&local, &Admission::Local).is_none());
+            assert!(matches!(
+                server.tickets.redeem(&foreign, &laptop),
+                crate::server::ticket::RedeemOutcome::NotFound
+            ));
+            assert!(matches!(
+                server.tickets.redeem(&local, &Admission::Local),
+                crate::server::ticket::RedeemOutcome::NotFound
+            ));
         });
     }
 }

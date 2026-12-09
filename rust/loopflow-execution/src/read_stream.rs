@@ -42,10 +42,8 @@ use crate::store::{SharedStore, StorageConfig};
 use loopflow_storage::changes::{StoreChanges, StoreWaker};
 use loopflow_storage::sqlite::StoreRevisions;
 
-/// A burst is read once it has been quiet this long…
+/// Give related commits time to land before reading a new snapshot.
 const QUIET: Duration = Duration::from_millis(100);
-/// …or this long after its first commit, so a steady writer cannot postpone it.
-const BURST: Duration = Duration::from_millis(250);
 /// Fallback reconcile interval when neither store nor observation pushed a wake.
 const CHECK: Duration = Duration::from_secs(30);
 /// Initial retry wait for a failing read; doubles up to [`RETRY_CAP`].
@@ -56,6 +54,10 @@ const RETRY_CAP: Duration = Duration::from_secs(60);
 /// took `d`, a change is read once `BUSY_SHARE × d` has passed since it began.
 /// Requests read at once.
 const BUSY_SHARE: u32 = 5;
+/// Pace whole-Machine projections toward 4% utilization under steady writes.
+const MACHINE_BUSY_SHARE: u32 = 25;
+/// A slow read can reflect lock or I/O delay. Keep the follow-up bounded.
+const MACHINE_MAX_COOLDOWN: Duration = Duration::from_secs(1);
 const MAX_FRAME: usize = 64 * 1024 * 1024;
 const MAX_REQUEST: usize = 16 * 1024;
 
@@ -121,6 +123,8 @@ pub enum Watch {
     Planning,
     /// State in `loopflow.db` only.
     State,
+    /// Whole-Machine state, with a smaller budget for unsolicited projections.
+    Machine,
     /// Every commit to `loopflow.db`, including tables without revision triggers.
     Database,
     /// State, Session history and turns.
@@ -137,6 +141,15 @@ impl Watch {
     fn commits(self) -> bool {
         matches!(self, Self::Database | Self::HistoryAndCommits)
     }
+
+    fn cooldown(self, cost: Duration) -> Duration {
+        match self {
+            Self::Machine => cost
+                .saturating_mul(MACHINE_BUSY_SHARE)
+                .min(MACHINE_MAX_COOLDOWN),
+            _ => cost.saturating_mul(BUSY_SHARE),
+        }
+    }
 }
 
 /// Whether a commit that moved revisions from `old` to `new` can change a
@@ -146,7 +159,7 @@ fn changed(watch: Watch, old: StoreRevisions, new: StoreRevisions) -> bool {
         Watch::Files => false,
         Watch::Planning => old.planning != new.planning,
         Watch::History | Watch::HistoryAndCommits => old != new,
-        Watch::State | Watch::Database => {
+        Watch::State | Watch::Machine | Watch::Database => {
             StoreRevisions { history: 0, ..old } != StoreRevisions { history: 0, ..new }
         }
     }
@@ -155,7 +168,9 @@ fn changed(watch: Watch, old: StoreRevisions, new: StoreRevisions) -> bool {
 #[derive(Debug)]
 struct Mailbox<A> {
     requests: Vec<Request<A>>,
-    look: bool,
+    look: Option<Instant>,
+    /// Background changes share the reader's cooldown. Requests bypass it.
+    look_after: Option<Instant>,
     closed: bool,
     error: Option<String>,
     /// When an in-process puller should step next; `None` while its wakeup
@@ -164,9 +179,13 @@ struct Mailbox<A> {
 }
 
 impl<A> Mailbox<A> {
-    /// Whether the subscription should step before its next scheduled check.
-    fn asked(&self) -> bool {
-        self.look || !self.requests.is_empty() || self.error.is_some()
+    fn next_step(&self, check: Instant, now: Instant) -> Instant {
+        if !self.requests.is_empty() || self.error.is_some() || self.closed {
+            return now;
+        }
+        self.look.map_or(check, |look| {
+            check.min(look.max(self.look_after.unwrap_or(look)))
+        })
     }
 }
 
@@ -226,6 +245,7 @@ pub enum Transport {
         select: Option<Vec<String>>,
         /// Collect Task occurrences before selection, alongside the same snapshot.
         events: bool,
+        clock: ReadingClock,
     },
 }
 
@@ -258,7 +278,8 @@ where
             wake,
             select,
             events,
-        } => start_pull(watch, args, read, wake, select, events).map(Some),
+            clock,
+        } => start_pull(watch, args, read, wake, select, events, clock).map(Some),
     }
 }
 
@@ -268,9 +289,11 @@ where
 /// Dropping it ends the subscription.
 pub struct Subscription {
     inbox: Arc<dyn Inbox>,
-    pull: Mutex<Box<dyn FnMut() -> SubscriptionUpdate + Send>>,
+    pull: Mutex<Box<Pull>>,
     ended: Arc<AtomicBool>,
 }
+
+type Pull = dyn FnMut(Option<u64>) -> SubscriptionUpdate + Send;
 
 /// A reading and its occurrences leave the pinned snapshot together.
 #[derive(Debug, Default)]
@@ -296,11 +319,20 @@ impl Subscription {
     /// Any read snapshot is released before this returns. A subscription that
     /// fails or panics returns its error as a last frame.
     pub fn pull(&self) -> SubscriptionUpdate {
+        self.read(None)
+    }
+
+    /// Request and pull a fresh reading together, without scheduling a second pull.
+    pub fn refresh(&self, checkpoint: u64) -> SubscriptionUpdate {
+        self.read(Some(checkpoint))
+    }
+
+    fn read(&self, checkpoint: Option<u64>) -> SubscriptionUpdate {
         let mut pull = self
             .pull
             .lock()
             .unwrap_or_else(|poison| poison.into_inner());
-        (*pull)()
+        (*pull)(checkpoint)
     }
 
     /// The subscription failed and sent its error as a last frame; nothing follows,
@@ -346,12 +378,16 @@ impl<A: DeserializeOwned + Send> Inbox for (Mutex<Mailbox<A>>, Condvar) {
 
     fn look(&self) -> bool {
         let mut mailbox = self.0.lock().expect("subscription mailbox poisoned");
-        mailbox.look = true;
-        let open = !mailbox.closed;
-        self.1.notify_all();
-        drop(mailbox);
-        notify_pull_wakers();
-        open
+        if mailbox.closed {
+            return false;
+        }
+        if mailbox.look.is_none() {
+            mailbox.look = Some(Instant::now() + QUIET);
+            self.1.notify_all();
+            drop(mailbox);
+            notify_pull_wakers();
+        }
+        true
     }
 }
 
@@ -383,14 +419,11 @@ impl<A: Send> PullTarget for RegisteredPull<A> {
         if mailbox.closed {
             return None;
         }
-        match mailbox.pull_at {
-            Some(at) if mailbox.asked() || now >= at => {
-                mailbox.pull_at = None;
-                Some(now)
-            }
-            Some(at) => Some(at),
-            None => None,
+        let at = mailbox.next_step(mailbox.pull_at?, now);
+        if now >= at {
+            mailbox.pull_at = None;
         }
+        Some(at)
     }
 
     fn fire(&self) {
@@ -499,6 +532,7 @@ fn start_pull<A, T, F, Fut>(
     wake: Box<dyn Fn() + Send + Sync>,
     select: Option<Vec<String>>,
     events: bool,
+    clock: ReadingClock,
 ) -> Result<Subscription>
 where
     A: DeserializeOwned + Clone + Send + 'static,
@@ -509,6 +543,7 @@ where
     let shared = mailbox();
     let inbox: Arc<dyn Inbox> = shared.clone();
     let mut reader = Reader::new(shared.clone(), None, watch, args, read, select)?;
+    reader.clock = clock;
     reader.observer = events.then(crate::read_stream::events::Observer::default);
     lock(&shared).pull_at = Some(Instant::now());
     let target: Arc<dyn PullTarget> = Arc::new(RegisteredPull {
@@ -518,10 +553,13 @@ where
     register_pull_waker(Arc::downgrade(&target));
     let ended = Arc::new(AtomicBool::new(false));
     let failed = ended.clone();
-    let pull = move || -> SubscriptionUpdate {
+    let pull = move |checkpoint| -> SubscriptionUpdate {
         let _keep_target = &target;
         if failed.load(Ordering::Acquire) {
             return SubscriptionUpdate::default();
+        }
+        if let Some(id) = checkpoint {
+            lock(&shared).requests.push(Request { id, args: None });
         }
         let stepped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| reader.step()));
         let error = match stepped {
@@ -567,7 +605,8 @@ fn mailbox<A>() -> Shared<A> {
     Arc::new((
         Mutex::new(Mailbox {
             requests: Vec::new(),
-            look: false,
+            look: None,
+            look_after: None,
             closed: false,
             error: None,
             pull_at: None,
@@ -578,14 +617,18 @@ fn mailbox<A>() -> Shared<A> {
 
 /// Wait until `wake`, or until the mailbox has a reason to read sooner.
 fn wait<A>(shared: &Shared<A>, wake: Instant) {
-    let wait = wake.saturating_duration_since(Instant::now()).min(CHECK);
-    let mailbox = lock(shared);
-    drop(
-        shared
+    let mut mailbox = lock(shared);
+    loop {
+        let now = Instant::now();
+        let delay = mailbox.next_step(wake, now).saturating_duration_since(now);
+        if delay.is_zero() {
+            return;
+        }
+        (mailbox, _) = shared
             .1
-            .wait_timeout_while(mailbox, wait, |mailbox| !mailbox.asked() && !mailbox.closed)
-            .expect("subscription mailbox poisoned"),
-    );
+            .wait_timeout(mailbox, delay)
+            .expect("subscription mailbox poisoned");
+    }
 }
 
 /// What one step of a subscription did.
@@ -618,6 +661,7 @@ struct Reader<A, F> {
     cost: Duration,
     failures: u32,
     sent: Option<[u8; 32]>,
+    clock: ReadingClock,
     /// The dotted paths each body keeps; none keeps it whole.
     select: Option<Vec<String>>,
     observer: Option<crate::read_stream::events::Observer>,
@@ -678,6 +722,7 @@ where
             cost: Duration::ZERO,
             failures: 0,
             sent: None,
+            clock: ReadingClock::Default,
         })
     }
 
@@ -694,8 +739,8 @@ where
             }
             // Keep a delivery-only commit pending across throttled steps. Any
             // wake during the snapshot stays in the mailbox for the next step.
-            self.commit_pending |= self.watch.commits() && mailbox.look;
-            mailbox.look = false;
+            let looked = mailbox.look.take().is_some();
+            self.commit_pending |= self.watch.commits() && looked;
             for request in std::mem::take(&mut mailbox.requests) {
                 if let Some(next) = request.args {
                     self.args = next;
@@ -733,7 +778,7 @@ where
         let (due, throttled_until) = match (self.force, self.read_on) {
             (true, _) | (_, None) => (true, None),
             (false, Some(read_on)) => {
-                let rest_end = read_on + self.cost.saturating_mul(BUSY_SHARE);
+                let rest_end = self.cooldown_end(read_on);
                 if retry_due(self.failures, read_on, now) {
                     (true, None)
                 } else if pending_change {
@@ -751,13 +796,6 @@ where
         if due {
             #[cfg(any(test, feature = "test-support"))]
             let _projection = Stage::new("projection");
-            if !self.force
-                && (self.commit_pending
-                    || observed_changes
-                    || (self.read_at.is_some() && self.read_at != revisions))
-            {
-                settle(&self.shared);
-            }
             // The first revision query pins the snapshot the whole reading uses.
             let snapshot = store
                 .as_ref()
@@ -786,15 +824,14 @@ where
                 update.events = observer.read(&store.sqlite, body)?;
             }
             let (unavailable, body) = match reading.map(|body| match &self.select {
-                Some(paths) => crate::engine::select::select(&body, paths),
-                None => body,
+                Some(paths) if !body.is_null() => crate::engine::select::select(&body, paths),
+                _ => body,
             }) {
                 Ok(body) => (None, Some(body)),
                 Err(error) => (Some(format!("{error:#}")), None),
             };
             drop(snapshot);
-            self.cost = began.elapsed();
-            let identity = identity(unavailable.as_deref(), body.as_ref())?;
+            let identity = self.clock.identity(unavailable.as_deref(), body.as_ref())?;
             if self.force || self.sent != Some(identity) {
                 update.frame = Some(encode(&SubscriptionFrame {
                     answers: self.answers,
@@ -804,6 +841,7 @@ where
                     read_at,
                 })?);
             }
+            self.cost = began.elapsed();
             self.failures = if body.is_none() {
                 self.failures.saturating_add(1)
             } else {
@@ -817,6 +855,7 @@ where
         }
         drop(store);
         let read_on = self.read_on.expect("a subscription reads before it waits");
+        lock(&self.shared).look_after = Some(self.cooldown_end(read_on));
         let wake = if let Some(rest_end) = throttled_until {
             rest_end
         } else if self.failures > 0 {
@@ -829,6 +868,10 @@ where
             closing,
             wake,
         })
+    }
+
+    fn cooldown_end(&self, read_on: Instant) -> Instant {
+        read_on + self.watch.cooldown(self.cost)
     }
 }
 
@@ -866,14 +909,48 @@ fn strip_reading_time(value: &mut serde_json::Value) {
     }
 }
 
-pub fn identity(unavailable: Option<&str>, body: Option<&serde_json::Value>) -> Result<[u8; 32]> {
-    let mut value = body.cloned().unwrap_or(serde_json::Value::Null);
-    strip_reading_time(&mut value);
-    // Streamed: a large reading is never held a third time as bytes.
-    let mut hash = Sha256::new();
-    serde_json::to_writer(&mut hash, &unavailable)?;
-    serde_json::to_writer(&mut hash, &value)?;
-    Ok(hash.finalize().into())
+/// Which Machine reading, if any, stamps its body with display time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ReadingClock {
+    Default,
+    Machine,
+    Fleet,
+}
+
+impl ReadingClock {
+    pub fn identity(
+        self,
+        unavailable: Option<&str>,
+        body: Option<&serde_json::Value>,
+    ) -> Result<[u8; 32]> {
+        use serde_json::Value;
+        let mut value = body.cloned().unwrap_or(Value::Null);
+        let strip_machine_clock = |state: &mut Value| {
+            if let Some(fields) = state.as_object_mut() {
+                fields.remove("observed_at");
+            }
+        };
+        match self {
+            Self::Machine => strip_machine_clock(&mut value),
+            Self::Fleet => {
+                if let Value::Array(rows) = &mut value {
+                    for row in rows {
+                        if let Some(state) = row.pointer_mut("/reading/value") {
+                            strip_machine_clock(state);
+                        }
+                    }
+                }
+            }
+            Self::Default => {}
+        }
+        strip_reading_time(&mut value);
+        // Streamed: a large reading is never held a third time as bytes.
+        let mut hash = Sha256::new();
+        serde_json::to_writer(&mut hash, &unavailable)?;
+        serde_json::to_writer(&mut hash, &value)?;
+        Ok(hash.finalize().into())
+    }
 }
 
 fn encode<T: Serialize>(frame: &SubscriptionFrame<'_, T>) -> Result<Vec<u8>> {
@@ -1282,29 +1359,13 @@ fn parent_process() -> Option<u32> {
     None
 }
 
-/// Let a burst of related commits land before reading any of it.
-fn settle<A>(shared: &Shared<A>) {
-    let first = Instant::now();
-    loop {
-        let mailbox = lock(shared);
-        let (mut mailbox, _) = shared
-            .1
-            .wait_timeout_while(mailbox, QUIET, |mailbox| !mailbox.look && !mailbox.closed)
-            .expect("subscription mailbox poisoned");
-        let again = std::mem::take(&mut mailbox.look);
-        if !again || first.elapsed() >= BURST {
-            break;
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{mpsc, Arc};
     use std::time::{Duration, Instant};
 
-    use super::{changed, identity, retry_due, start_pull, Subscription, Watch};
+    use super::{changed, retry_due, start_pull, ReadingClock, Subscription, Watch};
     use loopflow_storage::sqlite::StoreRevisions;
     use loopflow_storage::steer::SteerDeliveryMode;
 
@@ -1347,6 +1408,7 @@ mod tests {
                 }),
                 None,
                 false,
+                ReadingClock::Default,
             )
             .unwrap();
             (subscription, wakes)
@@ -1384,7 +1446,7 @@ mod tests {
         .unwrap();
         assert!(reader.step().unwrap().update.frame.is_some());
         crate::config::files::atomic_write(&path, "chrome: false").unwrap();
-        assert!(super::lock(&mailbox).asked());
+        assert!(super::lock(&mailbox).look.is_some());
     }
 
     #[test]
@@ -1441,6 +1503,7 @@ mod tests {
             }),
             None,
             false,
+            ReadingClock::Default,
         )
         .unwrap();
         let agent = |expected: &str| {
@@ -1538,6 +1601,7 @@ mod tests {
             }),
             None,
             false,
+            ReadingClock::Default,
         )
         .unwrap();
         let mut checkpoint = 0;
@@ -1686,6 +1750,7 @@ mod tests {
             }),
             None,
             false,
+            ReadingClock::Default,
         )
         .unwrap();
         let agent = |expected: serde_json::Value| {
@@ -1729,6 +1794,7 @@ mod tests {
             }),
             None,
             false,
+            ReadingClock::Default,
         )
         .unwrap();
         assert_eq!(next_frame(&subscription, &wakes)["body"], 0);
@@ -1779,6 +1845,7 @@ mod tests {
                 }),
                 None,
                 false,
+                ReadingClock::Default,
             )
             .unwrap();
             assert_eq!(next_frame(&subscription, &wakes)["body"], false);
@@ -1826,12 +1893,129 @@ mod tests {
             serde_json::json!([{"id": 1, "condition": {"observed_at": at},
                 "task": {"tracker_state": {"state": "available", "synced_at": at}}}])
         };
-        let read = |body| identity(None, Some(&body)).unwrap();
+        let read = |body| ReadingClock::Default.identity(None, Some(&body)).unwrap();
         assert_eq!(read(rows(1)), read(rows(2)));
         assert_ne!(
             read(rows(1)),
-            identity(Some("gone"), Some(&rows(1))).unwrap()
+            ReadingClock::Default
+                .identity(Some("gone"), Some(&rows(1)))
+                .unwrap()
         );
+    }
+
+    #[test]
+    fn machine_clocks_do_not_emit_frames_but_changed_evidence_does() {
+        use serde_json::{json, Value};
+
+        let _env = loopflow_test_support::env_lock().lock().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let _home =
+            crate::config::environment::EnvVarGuard::set("LF_HOME", home.path().to_str().unwrap());
+        for clock in [ReadingClock::Machine, ReadingClock::Fleet] {
+            let mut current = 0;
+            let mut reader = super::Reader::new(
+                super::mailbox(),
+                None,
+                Watch::Files,
+                (),
+                |_, ()| {
+                    current += 1;
+                    let state = json!({"observed_at": current, "evidence": {"observed_at": current / 3}});
+                    let body = match clock {
+                        ReadingClock::Machine => state,
+                        _ => json!([{"machine": "mini", "reading": {"kind": "live", "value": state}}]),
+                    };
+                    std::future::ready(Ok(body))
+                },
+                None,
+            )
+            .unwrap();
+            reader.clock = clock;
+            assert!(reader.step().unwrap().update.frame.is_some());
+            reader.cost = Duration::ZERO;
+            reader.commit_pending = true;
+            assert!(reader.step().unwrap().update.frame.is_none());
+            reader.cost = Duration::ZERO;
+            reader.commit_pending = true;
+            let frame: Value =
+                serde_json::from_slice(&reader.step().unwrap().update.frame.unwrap()).unwrap();
+            let state = match clock {
+                ReadingClock::Machine => &frame["body"],
+                _ => &frame["body"][0]["reading"]["value"],
+            };
+            assert_eq!(state["observed_at"], 3);
+            assert_eq!(state["evidence"]["observed_at"], 1);
+        }
+        assert_ne!(
+            ReadingClock::Default
+                .identity(None, Some(&json!({"observed_at": 1})))
+                .unwrap(),
+            ReadingClock::Default
+                .identity(None, Some(&json!({"observed_at": 2})))
+                .unwrap(),
+        );
+    }
+
+    #[test]
+    fn machine_revision_wakes_share_a_deadline_and_a_checkpoint_reads_early() {
+        use super::{Inbox, PullTarget, RegisteredPull};
+
+        let _env = loopflow_test_support::env_lock().lock().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let _home =
+            crate::config::environment::EnvVarGuard::set("LF_HOME", home.path().to_str().unwrap());
+        let store =
+            crate::store::opening::open_ephemeral(&home.path().join("loopflow.db")).unwrap();
+        let shared = super::mailbox();
+        let mut reader = super::Reader::new(
+            shared.clone(),
+            None,
+            Watch::Machine,
+            (),
+            |store, ()| async move {
+                Ok(super::require_store(store)?.sqlite.revisions()?.sessions)
+            },
+            None,
+        )
+        .unwrap();
+        assert!(reader.step().unwrap().update.frame.is_some());
+        let begin = Instant::now();
+        reader.read_on = Some(begin);
+        reader.cost = Duration::from_millis(30);
+        let wake = reader.step().unwrap().wake;
+        super::lock(&shared).pull_at = Some(wake);
+        let target = RegisteredPull {
+            shared: shared.clone(),
+            wake: Box::new(|| {}),
+        };
+        let deadline = begin + Duration::from_millis(750);
+        // Deliver the first notification at a fixed point on the test clock.
+        let first_look = begin + super::QUIET;
+        super::lock(&shared).look = Some(first_look);
+        for _ in 0..10 {
+            assert!(shared.look());
+            assert_eq!(super::lock(&shared).look, Some(first_look));
+        }
+        assert_eq!(target.poll_due(begin), Some(deadline));
+        assert_eq!(
+            target.poll_due(begin + Duration::from_millis(500)),
+            Some(deadline)
+        );
+
+        store.test_session(
+            "checkpoint-revision",
+            &loopflow_storage::session_record::new_artifact_key(),
+        );
+        shared.checkpoint(7);
+        assert_eq!(target.poll_due(begin), Some(begin));
+        let frame: serde_json::Value =
+            serde_json::from_slice(&reader.step().unwrap().update.frame.unwrap()).unwrap();
+        assert_eq!(frame["answers"], 7);
+        assert_eq!(
+            frame["read_at"]["sessions"],
+            store.revisions().unwrap().sessions
+        );
+        assert_eq!(frame["body"], frame["read_at"]["sessions"]);
     }
 
     #[test]
@@ -1855,6 +2039,7 @@ mod tests {
             }),
             None,
             false,
+            ReadingClock::Default,
         )
         .unwrap();
         assert!(next_frame(&subscription, &wakes)["unavailable"].is_null());
@@ -1890,6 +2075,7 @@ mod tests {
             }),
             None,
             false,
+            ReadingClock::Default,
         )
         .unwrap();
         let (hist_tx, hist_wakes) = mpsc::channel();
@@ -1905,6 +2091,7 @@ mod tests {
             }),
             None,
             false,
+            ReadingClock::Default,
         )
         .unwrap();
         assert!(next_frame(&state_sub, &state_wakes)["unavailable"].is_null());

@@ -31,6 +31,7 @@ actor AtlasFixtureTransport: AtlasTransport {
     private var steerFeeds: [String: [UUID: AsyncThrowingStream<Steer, any Error>.Continuation]] = [:]
     private(set) var viewerLaunches: [(viewer: AtlasTerminalViewer, session: String, machine: String)] = []
     private(set) var callCount = 0
+    private(set) var runReadCount = 0
     private(set) var workTreeScopes: [Bool] = []
 
     init() throws {
@@ -264,6 +265,7 @@ actor AtlasFixtureTransport: AtlasTransport {
 
     func run(_ id: RunId, on machine: String) throws -> Run {
         callCount += 1
+        runReadCount += 1
         guard isAvailable(machine) else { throw FixtureError.offline }
         guard let run = runs[machine]?[id] else { throw FixtureError.invalidFixture }
         return run
@@ -417,13 +419,8 @@ actor AtlasFixtureTransport: AtlasTransport {
 }
 
 extension AtlasFixtureTransport {
-    func reply(_ request: CheckpointReplyRequest, work: WorkId, requestID: String) throws -> CheckpointReplyResult {
+    func reply(_ request: CheckpointReplyRequest, work: WorkId, machine: String, requestID: String) throws -> CheckpointReplyResult {
         callCount += 1
-        let machine = readings.keys.sorted().first { id in
-            readings[id]?.state?.works.contains { row in
-                row.workId == work && row.checkpoints.contains { $0.runStepId == request.runStepId }
-            } == true
-        } ?? localMachineId
         guard isAvailable(machine), let state = readings[machine]?.state else { throw FixtureError.offline }
         guard let index = state.works.firstIndex(where: { row in
             row.workId == work && row.checkpoints.contains { $0.runStepId == request.runStepId && $0.generation == request.generation }

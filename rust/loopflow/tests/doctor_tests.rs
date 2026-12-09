@@ -126,3 +126,43 @@ fn doctor_keeps_reporting_when_the_database_is_corrupt() {
         .any(|check| check["name"] == "store" && check["status"] == "fail"));
     assert_eq!(fs::read(path).unwrap(), b"not a sqlite database");
 }
+
+#[test]
+fn doctor_warns_about_a_cleaner_that_removed_nothing_and_still_succeeds() {
+    let home = TestRepo::new();
+    loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();
+    fs::create_dir_all(home.path().join("Library/LaunchAgents")).unwrap();
+    fs::create_dir_all(home.path().join("Library/Logs")).unwrap();
+    fs::write(
+        home.path()
+            .join("Library/LaunchAgents/com.loopflow.disk-cleanup.plist"),
+        "",
+    )
+    .unwrap();
+    let finished = time::OffsetDateTime::now_utc().unix_timestamp();
+    fs::write(
+        home.path().join("Library/Logs/loopflow-disk-cleanup.json"),
+        format!(
+            r#"{{"dry_run": false, "finished_at": {finished}.0, "removed_allocated_bytes": 0, "target_shortfall_bytes": 66800000000}}"#
+        ),
+    )
+    .unwrap();
+    let output = run_lf(home.path(), &["self", "doctor", "--json"]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let disk = report["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|check| check["name"] == "disk")
+        .expect("disk check");
+    assert_eq!(disk["status"], "warn");
+    assert!(disk["detail"]
+        .as_str()
+        .unwrap()
+        .contains("removed nothing against a 66.8 GB shortfall"));
+}

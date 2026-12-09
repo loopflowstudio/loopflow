@@ -4,9 +4,9 @@ import Foundation
 /// and requests multiplexed by id. Mirrors `rust/loopflow-execution/src/machine/wire.rs`;
 /// carriers add no Work authority.
 public enum ServerProtocol {
-    /// Carries turn provenance and command exit evidence.
-    public static let revision = 28
-    public static let minRevision = 28
+    /// Pins Run admissions and creation recovery to their origin.
+    public static let revision = 30
+    public static let minRevision = 30
     static func compatibleRevision(_ revision: Int, minimum: Int) throws -> Int {
         let selected = min(Self.revision, revision)
         guard selected >= minRevision, selected >= minimum else {
@@ -133,6 +133,10 @@ extension ServerError {
         guard code == .notFound, case .object(let fields) = data else { return false }
         return fields["reason"] == .string("not_started")
     }
+
+    public var ticketExpired: Bool {
+        code == .conflict && data["reason"] == .string("ticket_expired")
+    }
 }
 
 /// One message from the client.
@@ -230,14 +234,14 @@ public enum ServerOperation: Encodable, Sendable {
     case submittedCreation(JSONValue)
     case sessionDraftSet(session: String, task: String?, seat: ContinuitySeat, text: String, machine: String? = nil)
     case sessionDraftClaim(session: String, task: String?, seat: ContinuitySeat, machine: String? = nil)
-    case sessionReadingHandoff(session: String, task: String?, seat: ContinuitySeat, lastReadKey: TranscriptItemKey, machine: String? = nil)
+    case sessionReadingHandoff(session: String, task: String?, seat: ContinuitySeat, lastReadKey: TranscriptItemKey,
+                               machine: String? = nil, draft: String? = nil, expectedDraftRevision: String? = nil)
     case sessionSwitch(session: String, task: String?, machine: String?, agent: String, confirmRestart: Bool)
     case sessionImageSave(session: String, task: String?, machine: String?, name: String, contentBase64: String)
     /// A ticket for the Session's held terminal, answered `{ticket, terminal_id,
     /// expires_in_ms}`. Naming the Task attaches wherever it runs.
     case sessionAttach(session: String, task: String?, machine: String? = nil)
     case steerPreview(target: SteerTarget, machine: String? = nil)
-    case sessionGet(session: String, machine: String? = nil)
     case requestUpload(bytes: Int)
     /// Open an existing Session in its Machine's environment, answered
     /// `{terminal_id}`. Repeating `request` starts nothing. Naming the Task
@@ -285,8 +289,9 @@ public enum ServerOperation: Encodable, Sendable {
         case .sessionDraftClaim(let session, let task, let seat, let machine):
             try TaggedFields("session.draft.claim", ["session": session, "work": task, "machine": machine, "seat": seat])
                 .encode(to: encoder, tag: "kind")
-        case .sessionReadingHandoff(let session, let task, let seat, let lastReadKey, let machine):
-            try TaggedFields("session.reading.handoff", ["session": session, "work": task, "machine": machine, "seat": seat, "last_read_key": lastReadKey])
+        case .sessionReadingHandoff(let session, let task, let seat, let lastReadKey, let machine, let draft, let expectedRevision):
+            try TaggedFields("session.reading.handoff", ["session": session, "work": task, "machine": machine, "seat": seat,
+                                                        "last_read_key": lastReadKey, "draft": draft, "expected_draft_revision": expectedRevision])
                 .encode(to: encoder, tag: "kind")
         case .sessionSwitch(let session, let task, let machine, let agent, let confirmRestart):
             try TaggedFields("session.switch", [
@@ -298,8 +303,6 @@ public enum ServerOperation: Encodable, Sendable {
             ]).encode(to: encoder, tag: "kind")
         case .steerPreview(let target, let machine):
             try TaggedFields("steer.preview", ["target": target, "machine": machine]).encode(to: encoder, tag: "kind")
-        case .sessionGet(let session, let machine):
-            try TaggedFields("session.get", ["session": session, "machine": machine]).encode(to: encoder, tag: "kind")
         case .sessionAttach(let session, let task, let machine):
             var box = encoder.container(keyedBy: Keys.self)
             try box.encode("session.attach", forKey: .kind)

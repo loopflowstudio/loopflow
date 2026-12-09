@@ -20,11 +20,14 @@ mod workspace;
 pub use harness_models::{
     HarnessCatalog, HarnessDetail, HarnessModelOption, ModelSwitchCapability,
 };
-pub use machine_state::{MachineState, ProviderLimit, WorkExecution, WorkExecutionStatus};
+pub use machine_state::{
+    DiskCondition, DiskNotice, MachineState, ProviderLimit, WorkExecution, WorkExecutionStatus,
+};
 pub use run::{
-    Checkpoint, CheckpointAnswer, CheckpointOption, CheckpointParty, CheckpointReplyRequest,
-    CheckpointReplyResult, ExternalWait, FlowSelector, FlowSource, ListedRun, Run, RunAdmitRequest,
-    RunAdmitResult, RunList, RunState, RunStatus, RunStep, RunStepState, Stop,
+    Checkpoint, CheckpointAnswer, CheckpointOption, CheckpointOutcome, CheckpointParty,
+    CheckpointReplyRequest, CheckpointReplyResult, ExternalWait, FlowSelector, FlowSource,
+    ListedRun, Run, RunAdmitRequest, RunAdmitResult, RunList, RunState, RunStatus, RunStep,
+    RunStepState, Stop,
 };
 pub use session::{Session, SessionStatus, Steer, SteerTarget, Viewers};
 pub use session_continuity::{

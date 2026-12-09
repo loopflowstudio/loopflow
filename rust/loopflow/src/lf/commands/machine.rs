@@ -99,6 +99,9 @@ fn print_state(state: MachineState, ready: bool) -> anyhow::Result<()> {
     for limit in state.provider_limits {
         println!("  {}", limit.sentence);
     }
+    if let Some(disk) = state.disk {
+        println!("  {}", disk.sentence);
+    }
     if state.works.is_empty() {
         println!(
             "{}",

@@ -23,8 +23,8 @@ Bring a joy to the work — a quiet, humorous, radiant positive energy, never sy
 |---|---|
 | Focused research, review, second opinion, or scoped edit in this checkout (optionally on another harness or model) | Headless subagent: `lf -b [-a codex] <skill> '<brief>'` or `lf -b : '<prompt>'` |
 | Independent change that should end in its own Workspace and pull request | Task via `lf work create` then `lf run <ID>` |
-| Multi-step Flow in this checkout without creating a Task | `lf run standalone <flow>` |
-| Interactive conversation here or resuming an existing one | `lf`, `lf <skill>`, `lf : '<prompt>'`, or `lf session attach` |
+| Multi-step Flow in this checkout without creating a Task | `lf flow run <name>` |
+| Interactive conversation here or resuming an existing one | `lf`, `lf <skill>`, `lf : '<prompt>'`, or `lf session resume` |
 | Run on a saved remote host or rented Machine | Use `lf --machine <machine> <command>` (see `lf help ops --docs`) |
 
 ## One-off subagents, Skills and Flows
@@ -74,9 +74,8 @@ lf work ls                            # open Tasks
 lf work show <ID> --json              # saved brief and Work ID
 lf machine state --json               # primary Run, Workspaces and Sessions here
 lf steer <ID> '<direction>'           # redirect running Sessions on the Task
-lf work report <ID> '<progress>'      # post progress without steering
 lf work wait <ID>                     # wait for progress; never a sleep loop
-lf session attach --work <ID>         # open the Task's conversation
+lf session resume --work <ID>         # open the Task's conversation
 lf sync <parent-ID>                   # stack on another open Task (`lf sync main` undoes it)
 lf land                               # only when asked to land
 lf work complete <ID>                 # mark delivered after merge
@@ -84,7 +83,7 @@ lf work complete <ID>                 # mark delivered after merge
 
 - Read `lf work show <ID>` before starting more work. Check Machine state on
   the Machine that runs it and leave a live Run alone.
-- A stopped Run is history. Inspect `lf run status <RUN_ID> --json`, fix the
+- A stopped Run is history. Inspect `lf run show <RUN_ID> --json`, fix the
   cause, and continue with `lf run <ID>`.
 - Publishing (`lf publish`), submitting (`lf submit`), merging
   (`lf land`), and completing (`lf work complete`) are separate facts;
@@ -117,11 +116,11 @@ yet):
 |---|---|---|
 | Agent API & subagents | `lf help agent-api --docs` | Headless child agents (`lf -b`), steering, shipping, `--json` / `--subscribe` |
 | Work & trackers | `lf help work --docs` | Parallel Tasks, steering, shared plans (hub/Linear/Asana) |
-| Sessions & recovery | `lf help sessions --docs` | Attaching, switching agents (`lf session switch`), recovery |
+| Sessions & recovery | `lf help sessions --docs` | Attaching, switching agents (`lf session restart --on`), recovery |
 | Skills & Flows | `lf help orchestration --docs` | Custom and one-off Flows, loops, `xor`, checkpoints |
 | PRs, stacking & Machines | `lf help ops --docs` | `publish`/`submit`/`land`, stacking, releases, SSH & rented Machines, auth |
 | Configuration | `lf help config --docs` | Settings precedence, harness flags, `yolo`, context docs |
 | Desktop & streaming | `lf help surfaces --docs` | Desktop pane scripting, `lf open`, `--subscribe --json` |
-| Cost & diagnostics | `lf help telemetry --docs` | `lf session usage`, transcripts, `lf doctor` |
+| Cost & diagnostics | `lf help telemetry --docs` | `lf usage`, transcripts, `lf doctor` |
 | Failure triage | `lf help troubleshooting --docs` | Stopped Tasks, rate limits, server/auth/worktree fixes |
 | Terms | `lf help glossary --docs` | Loopflow's vocabulary |

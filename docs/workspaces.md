@@ -1,26 +1,27 @@
 # Open conversations and Workspaces
 
 ```bash
-lf ws place spike                   # create a managed Workspace under ~/.lf/workspaces/
-lf ws place --work ENG-123          # place a Workspace for existing Work
-lf ws ls --json                     # inspect managed Workspaces on this Machine
-lf ws path spike                    # print the Workspace's path (e.g. `cd "$(lf ws path spike)"`)
-lf open --work ENG-123              # attach the Task's conversation in this terminal
-lf open --work ENG-123 --tab        # open it in a sibling tab
-lf open --work ENG-123 --focus      # reveal an existing view
+lf worktree create spike            # create a managed worktree under ~/.lf/workspaces/ (`lf wt create`)
+lf worktree create --work ENG-123   # place a local checkout for existing Work
+lf worktree ls --json               # inspect managed worktrees on this Machine
+lf worktree path spike              # print the worktree's path (e.g. `cd "$(lf wt path spike)"`)
+lf open ENG-123                     # attach the Task's conversation in this terminal
+lf open ENG-123 --tab               # open it in a sibling tab
+lf open ENG-123 --focus             # reveal an existing view
 lf run ENG-123 --open               # admit or continue its Flow, then open its conversation
 ```
 
-`lf ws` manages Git Workspaces on this Machine (`place`, `ls`, `path`, `sync`,
-`publish`, `land`, `commit`, `submit`, `rm`, `prune`; `lf wt` stays as a
-compatible alias). Running `lf ws` outside a Git repository prints a reminder
-to run `git init`, `cd <repo>`, or use bare `lf`. The list covers all live managed Workspaces on this
-Machine. For a raw checkout, use `git worktree list`.
+`lf worktree` (alias `lf wt`) manages local Git worktrees on this Machine
+(`create`, `ls`, `path`, `rm`, `prune`). `lf ws` owns current-checkout delivery
+(`commit`, `sync`, `publish`, `submit`, `land`), all five of which elide to top
+level. Running `lf worktree` or `lf ws` outside a Git repository prints a
+reminder to run `git init`, `cd <repo>`, or use bare `lf`. `lf worktree ls`
+covers all live managed worktrees on this Machine. For a raw checkout, use
+`git worktree list`.
 
-`lf open` attaches to the current Workspace's conversation. That can be the
-Workspace Session or the ongoing Session for named Work or a repository. Use
-`--work <selector>` to select Work by name, path, ID, or tracker identifier.
-Use `--session <id>` to open an exact conversation.
+`lf open [TARGET]` attaches to a conversation — accepting a Work selector, a
+Session or provider conversation ID, or a `loopflow://` URL positionally
+(defaulting to the current Workspace's ongoing conversation).
 Opening creates a first conversation if none exists and continues ended
 Sessions from saved history, without advancing a Flow or replaying prompts.
 
@@ -38,8 +39,8 @@ and every view can type; the view you used last sets terminal size and colors.
 Desktop shows each conversation once and focuses its existing pane.
 
 ```bash
-lf open --work ENG-123 --tab --host rex
-lf open --work ENG-123 --tab --host tmux
+lf open ENG-123 --tab --host rex
+lf open ENG-123 --tab --host tmux
 ```
 
 `--host desktop|rex|cmux|herdr|tmux|terminal` selects the host explicitly (no
@@ -50,9 +51,9 @@ open yourself. `--server <endpoint>` targets a specific Rex Unix socket.
 ## Open a Task that runs on another Machine
 
 ```bash
-lf open --work LOO-12 --tab                        # LOO-12 runs on mini; the tab opens here
-lf open --work LOO-12 --session session_9f2 --tab  # one of LOO-12's Sessions, on mini
-lf open --machine code-1 --session session_4ab --tab  # a Session that exists only on code-1
+lf open LOO-12 --tab                        # LOO-12 runs on mini; the tab opens here
+lf open session_9f2 --work LOO-12 --tab     # one of LOO-12's Sessions, on mini
+lf open session_4ab --machine code-1 --tab  # a Session that exists only on code-1
 ```
 
 `lf open` always presents on the Machine you type it on. With `--tab`, Rex,
@@ -60,24 +61,24 @@ cmux, Herdr, and tmux open a local tab that attaches to the conversation through
 this Machine's Loopflow server. (Use `lf --machine code-1 …` to run a command on
 `code-1` itself rather than opening a view here.)
 
-The Task names its Machine, so `--work` needs no `--machine`. A checkout of the
-Task left on this Machine from before it moved is never opened in its place.
-Use `lf open --machine <machine> --session <id>` for a Session with no Task
-here, such as one started on a rental.
+The Task names its Machine, so a Work target needs no `--machine`. A checkout
+of the Task left on this Machine from before it moved is never opened in its
+place. Use `lf open <session-id> --machine <machine>` for a Session with no
+Task here, such as one started on a rental.
 
 | What happens | You see |
 |---|---|
 | The Machine doesn't answer | The open fails naming the Machine, with `ssh <route> lf server status` to check it; retry the same command |
-| The Task has no Workspace yet | **Not started**; `lf run LOO-12` or `lf ws place --work LOO-12` starts it |
-| The Task moves while its tab is open | The tab stays on the Session it opened, on the old Machine, until that Session ends; `lf open --work LOO-12` again opens it where it is now |
+| The Task has no Workspace yet | **Not started**; `lf run LOO-12` or `lf worktree create --work LOO-12` starts it |
+| The Task moves while its tab is open | The tab stays on the Session it opened, on the old Machine, until that Session ends; `lf open LOO-12` again opens it where it is now |
 
 ## Open a workspace overview
 
 ```bash
-lf open --work product --workspace  # open every started, unfinished Task in `product`
-lf open --workspace                 # open every started, unfinished Task in this repo
-lf open --available                 # open conversations ready for your next turn
-lf diff ENG-123 --base parent --difftool  # inspect one Task's changes in your diff tool
+lf open product --workspace               # open every started, unfinished Task in `product`
+lf open --workspace                       # open every started, unfinished Task in this repo
+lf open --available                       # open conversations ready for your next turn
+lf work diff ENG-123 --base parent --difftool  # inspect one Task's changes in your diff tool
 ```
 
 `--workspace` opens an overview of started, unfinished Tasks: Desktop opens its
@@ -143,15 +144,15 @@ tab, splits follow that shell's current `cd` directory. After detaching with
   attachment may have succeeded, use `--focus` first):
 
   ```bash
-  lf open --work ENG-123 --tab --host rex --json
+  lf open ENG-123 --tab --host rex --json
   # {"receipts": [{"host": "rex", "status": "failed",
   #   "reason": "'claude' is not installed. Install it with `npm install -g @anthropic-ai/claude-code`, then open `claude` to sign in; retry the same command", ...}]}
   ```
 - **Choosing a harness.** If multiple harnesses are installed with no default,
   pass `-a claude` or save `lf set --global default_agent claude`. Without `-a`,
   a pane continues on the harness the conversation last ran on;
-  `lf -a codex open --work ENG-123` moves it
-  ([switching agents](sessions.md#switch-agents-mid-conversation)).
+  `lf -a codex open ENG-123` moves it
+  ([switching agents](sessions.md#restart-on-a-fresh-thread-or-switch-agents-mid-conversation)).
 - **Finding the harness.** A pane looks for the harness after the host's own
   `PATH` in `~/.local/bin`, `~/.opencode/bin`, `/opt/homebrew/bin`,
   `/opt/homebrew/sbin`, `/usr/local/bin`, `/usr/local/sbin` and `~/.cargo/bin`.
@@ -161,9 +162,7 @@ tab, splits follow that shell's current `cd` directory. After detaching with
 - **Finished Task worktrees.** Keeping a Conversation pane open preserves a
   completed Task's worktree. Once the Task is done and no Conversation pane is
   open, Loopflow deletes the merged worktree (and any uncommitted files in it)
-  after ~15 minutes (`lf task retire` runs every minute on installed Machines).
-  Deleted Tasks follow the same grace period. Their unmerged branches,
-  checkouts, and open PRs stay in place.
+  after ~15 minutes.
   When `lf work abandon` removes a checkout, its Workspace retires immediately.
   If a finished Task's checkout is already missing, the next retirement pass
   releases its Workspace even during the grace period.

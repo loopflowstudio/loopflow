@@ -97,7 +97,7 @@ your OS user, plus a loopback-only HTTP/WebSocket listener (`127.0.0.1`) for
 socket or a held terminal acts with your OS user's local Machine authority;
 loopback browser pages receive a per-page scoped capability instead.
 
-- **Loopback admission:** each `lf page open` mints a per-page 32-byte random
+- **Loopback admission:** each `lf page show` mints a per-page 32-byte random
   token in memory (capped at 256 active grants per server lifetime, never
   written to disk or printed by `lf server status`, and cleared on server
   restart). Every request checks `Host: 127.0.0.1:<port>` (preventing DNS
@@ -107,7 +107,7 @@ loopback browser pages receive a per-page scoped capability instead.
 - **Page isolation and scoping.** Browser review pages connect only to their
   own origin. The server blocks framing and form submissions and sends
   `Referrer-Policy: no-referrer` and `Cache-Control: no-store`. Open trusted
-  content using `lf page open`. Each per-page grant restricts HTTP file reads
+  content using `lf page show`. Each per-page grant restricts HTTP file reads
   (`/<token>/f/<path>`) strictly to the canonical minted HTML file (`404` for
   any other path or changed file) and restricts WebSocket requests (`/<token>/machine`)
   to the page's stamped dock steer target and the exact `data-lf` operations

@@ -722,7 +722,7 @@ fn bare_connect_in_the_repository_opens_its_session_on_your_session_machine() {
     assert!(
         arguments
             .windows(2)
-            .any(|pair| pair == ["session", "attach"]),
+            .any(|pair| pair == ["session", "resume"]),
         "{arguments:?}"
     );
 }
@@ -1659,7 +1659,7 @@ fn tracker_status_reads_retirements_locally_while_task_sync_uses_the_hub() {
         &root.join("local"),
         &format!("{}:/usr/bin:/bin", root.join("bin").display()),
     );
-    laptop(&["task", "sync"]);
+    laptop(&["machine", "hub", "sync"]);
     let mismatch = laptop(&["repo", "tracker"]);
     assert!(
         mismatch.contains("This checkout uses Linear, and mini reports no tracker."),
@@ -1669,7 +1669,7 @@ fn tracker_status_reads_retirements_locally_while_task_sync_uses_the_hub() {
 
     fs::create_dir_all(remote_config.parent().unwrap()).unwrap();
     fs::write(&remote_config, tracker_config).unwrap();
-    laptop(&["task", "sync"]);
+    laptop(&["machine", "hub", "sync"]);
     let connected = read();
     assert_eq!(connected["tracker"], "linear", "{connected}");
     assert!(connected["hub"]["line"]
@@ -1746,7 +1746,7 @@ fn tracker_status_reads_retirements_locally_while_task_sync_uses_the_hub() {
         "task_description",
         WorkValue::TaskDescription(Some("Re-rendered description".into())),
     );
-    laptop(&["task", "sync"]);
+    laptop(&["machine", "hub", "sync"]);
     let reading = read();
     assert_eq!(reading["actions"][0]["id"], description);
     assert_eq!(reading["actions"][0]["phase"], "retired");
@@ -1803,7 +1803,7 @@ fn tracker_status_reads_retirements_locally_while_task_sync_uses_the_hub() {
     fs::remove_file(flags.join("down")).unwrap();
     // A previously printed temporary identifier may already have changed by
     // the time the command starts; address the saved Task in that case.
-    let status = laptop(&["task", "sync", task.as_str()]);
+    let status = laptop(&["work", "link", "sync", task.as_str()]);
     assert!(status.contains("description · retired"), "{status}");
     assert_eq!(
         plan.remote
@@ -1842,7 +1842,7 @@ fn tracker_status_reads_retirements_locally_while_task_sync_uses_the_hub() {
         delivery.unwrap().first,
         vec![("tasks".into(), queued_id.into())]
     );
-    laptop(&["task", "sync"]);
+    laptop(&["machine", "hub", "sync"]);
     let reading = read();
     assert_eq!(reading["actions"][0]["owner_id"], queued_id, "{reading}");
     assert_eq!(reading["actions"][0]["phase"], "queued", "{reading}");
@@ -2071,7 +2071,7 @@ case "$2" in
   *"'server' 'connect'"*)
     [ ! -e '{pause_plan}' ] || [ "$RENTAL_FIXTURE_FINAL_DRAIN" = 1 ] || exit 255
     exec '{lf}' server connect ;;
-  *"'session' 'history' 'export'"*)
+  *"'session' 'export'"*)
     case "$2" in
       *"'--after'"*) [ ! -e '{pause_plan}' ] || exit 255 ;;
     esac
@@ -2592,7 +2592,7 @@ fn named_work_reaches_a_fresh_hub_without_setup_there() {
     // This Machine already holds its writes. Sync works with both servers off.
     laptop(&["work", "create", "--name", "local-first"]);
     assert_hub(local_id.as_str(), "this Machine");
-    assert_eq!(laptop(&["work", "sync"]).trim(), "nothing unsent");
+    assert_eq!(laptop(&["machine", "hub", "sync"]).trim(), "nothing unsent");
     assert!(!flags.join("dialed").exists());
 
     let lf = env!("CARGO_BIN_EXE_lf");
@@ -2642,7 +2642,7 @@ fn named_work_reaches_a_fresh_hub_without_setup_there() {
     );
     assert!(git(repo.bare_path(), &["for-each-ref", "refs/loopflow/plan"]).is_empty());
     assert!(flags.join("dialed").exists());
-    laptop(&["work", "sync"]);
+    laptop(&["machine", "hub", "sync"]);
     assert_hub(mini_id.as_str(), "mini");
 
     assert_eq!(
@@ -2662,7 +2662,7 @@ fn named_work_reaches_a_fresh_hub_without_setup_there() {
     sync_server();
     fs::remove_file(flags.join("dialed")).unwrap();
     let local_only = create("stays-here");
-    assert_eq!(laptop(&["work", "sync"]).trim(), "nothing unsent");
+    assert_eq!(laptop(&["machine", "hub", "sync"]).trim(), "nothing unsent");
     sync_server();
     assert!(!flags.join("dialed").exists());
     assert!(remote.work_by_id(&local_only).unwrap().is_none());
@@ -2700,7 +2700,7 @@ fn a_published_pull_request_reaches_the_laptop_through_the_hub() {
         ),
     );
     laptop(&["machine", "hub", "mini"]);
-    laptop(&["task", "sync"]);
+    laptop(&["machine", "hub", "sync"]);
 
     let worktree = fixture.root.path().canonicalize().unwrap().join("hub-pr");
     git(
@@ -2764,7 +2764,7 @@ fn a_published_pull_request_reaches_the_laptop_through_the_hub() {
         );
         assert!(laptop(&["task", "list"]).contains(&format!(" · #42 {phase}")));
     };
-    laptop(&["task", "sync"]);
+    laptop(&["machine", "hub", "sync"]);
     shown("open");
 
     fs::write(flags.join("down"), "").unwrap();
@@ -2775,7 +2775,7 @@ fn a_published_pull_request_reaches_the_laptop_through_the_hub() {
 
     let _mini = MachineServer::start(lf, &mini_home);
     fs::remove_file(flags.join("down")).unwrap();
-    laptop(&["task", "sync"]);
+    laptop(&["machine", "hub", "sync"]);
     shown("merged");
     assert!(plan.local.active_task_pr(&task).unwrap().is_none());
 }
@@ -2929,7 +2929,7 @@ fn the_last_publication_survives_pairing_with_a_hub_and_changes_on_reconnect() {
 
     shown(41, "merged");
     laptop(&["machine", "hub", "mini"]);
-    laptop(&["task", "sync"]);
+    laptop(&["machine", "hub", "sync"]);
     shown(41, "merged");
     on_mini(41);
 
@@ -2942,7 +2942,7 @@ fn the_last_publication_survives_pairing_with_a_hub_and_changes_on_reconnect() {
 
     let _mini = MachineServer::start(lf, &mini_home);
     fs::remove_file(flags.join("down")).unwrap();
-    laptop(&["task", "sync"]);
+    laptop(&["machine", "hub", "sync"]);
     shown(42, "open");
     on_mini(42);
     assert!(plan.remote.active_task_pr(&task).unwrap().is_none());
@@ -2982,7 +2982,7 @@ fn hub_checkout_failures_appear_in_tracker_and_keep_existing_bindings() {
     };
     assert_success(&laptop(&["work", "create", "--name", "billing"]));
     let sync = || {
-        let result = laptop(&["task", "sync"]);
+        let result = laptop(&["machine", "hub", "sync"]);
         assert!(
             !result.status.success(),
             "{}",
@@ -3073,7 +3073,7 @@ cat >/dev/null
         }
         let task = plan.local_task();
         if hub.is_some() {
-            run(&["task", "sync"]);
+            run(&["machine", "hub", "sync"]);
             assert!(plan.remote.task(&task).unwrap().is_some());
         }
         assert_eq!(placement::task_capacity(&plan.local, &task).unwrap(), None);
@@ -3204,16 +3204,14 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
     let mini_server = loopflow_test_support::MachineServer::start(lf, &mini_home);
     assert_success(&fixture.run(&["machine", "hub", "mini"]));
     fs::write(flags.join("down"), "").unwrap();
-    for sync in [["task", "sync"], ["work", "sync"]] {
-        let stopped = laptop(&sync);
-        assert!(!stopped.status.success());
-        assert!(
-            String::from_utf8_lossy(&stopped.stderr)
-                .contains("only the Machine server syncs with a hub: Loopflow server unavailable"),
-            "{}",
-            String::from_utf8_lossy(&stopped.stderr)
-        );
-    }
+    let stopped = laptop(&["machine", "hub", "sync"]);
+    assert!(!stopped.status.success());
+    assert!(
+        String::from_utf8_lossy(&stopped.stderr)
+            .contains("only the Machine server syncs with a hub: Loopflow server unavailable"),
+        "{}",
+        String::from_utf8_lossy(&stopped.stderr)
+    );
     ok(&["memory", "list"]);
     ok(&["work", "list", "--named"]);
     ok(&["work", "create", "--name", "local-only-at-first"]);
@@ -3243,7 +3241,7 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
         ),
     );
     let hub_line = |status: &str| status[status.find("Hub ").expect(status)..].to_owned();
-    ok(&["work", "sync"]);
+    ok(&["machine", "hub", "sync"]);
     assert_eq!(title(&plan.remote).as_deref(), Some("hub smoke"));
     assert_eq!(
         plan.local
@@ -3298,7 +3296,9 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
         )
         .unwrap();
     ok(&["task", "update", &identifier, "--title", "two"]);
-    assert!(!laptop(&["task", "sync", &identifier]).status.success());
+    assert!(!laptop(&["work", "link", "sync", &identifier])
+        .status
+        .success());
     let offline = hub_line(&ok(&["repo", "tracker"]));
     assert!(offline.starts_with("Hub mini, failing since "), "{offline}");
     assert!(offline.contains(", 1 unsent.\n"), "{offline}");
@@ -3335,7 +3335,9 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
     // The worker retries when mini answers again. Mini writes the page, but
     // the relay drops the reply and holds reconnects until we read the write.
     // An explicit failed exchange begins the retry window after the Graph.
-    assert!(!laptop(&["task", "sync", &identifier]).status.success());
+    assert!(!laptop(&["work", "link", "sync", &identifier])
+        .status
+        .success());
     let _mini = loopflow_test_support::MachineServer::start(lf, &mini_home);
     fs::write(flags.join("drop-apply"), "Sum after rounding").unwrap();
     fs::remove_file(flags.join("down")).unwrap();
@@ -3482,7 +3484,7 @@ fn of_two_claims_made_apart_the_first_holds_on_both_machines() {
         &root.join("local"),
         &format!("{}:/usr/bin:/bin", root.join("bin").display()),
     );
-    grace(&["task", "sync", &identifier]);
+    grace(&["work", "link", "sync", &identifier]);
     assert_eq!(owner(&plan.remote).as_deref(), Some("ada@test.com"));
     assert_eq!(owner(&plan.local).as_deref(), Some("ada@test.com"));
     let interrupted = |store: &loopflow_execution::store::sqlite::SqliteStore| {
@@ -3497,7 +3499,7 @@ fn of_two_claims_made_apart_the_first_holds_on_both_machines() {
 
     // Grace has seen Ada's claim now: claiming again takes the Task over.
     grace(&["task", "claim", &identifier]);
-    grace(&["task", "sync", &identifier]);
+    grace(&["work", "link", "sync", &identifier]);
     assert_eq!(owner(&plan.local).as_deref(), Some("grace@test.com"));
     let superseded = loopflow_execution::store::ownership::task_ownership(&plan.remote, &task)
         .unwrap()
@@ -3887,7 +3889,7 @@ fn explicitly_moved_session_resumes_on_its_new_machine() {
         .env("LF_BIN", env!("CARGO_BIN_EXE_lf"))
         .env("PATH", "/usr/bin:/bin")
         .current_dir(&remote_checkout)
-        .args(["ws", "ls", "--json"])
+        .args(["wt", "ls", "--json"])
         .output()
         .unwrap();
     assert_success(&listed);
@@ -4420,7 +4422,7 @@ fn a_move_that_did_not_arrive_shows_in_status_and_the_same_command_delivers_it()
     assert!(!failed.status.success());
     let stderr = String::from_utf8_lossy(&failed.stderr);
     let name = plan.local.task(&task).unwrap().unwrap().identifier;
-    let retry = format!("lf task move {name} --machine mini");
+    let retry = format!("lf work move {name} --to mini");
     assert!(stderr.contains(&retry), "{stderr}");
     let take_back = format!("take back: lf task claim {name}");
     assert!(stderr.contains(&take_back), "{stderr}");
@@ -4814,7 +4816,7 @@ fn checked_move_on_target(claim_back: bool) {
         .unwrap_or_else(|| panic!("{status}"));
     let identifier = plan.remote.task(&task).unwrap().unwrap().identifier;
     assert!(
-        retry.starts_with(&format!("task move {identifier} --machine ")),
+        retry.starts_with(&format!("work move {identifier} --to ")),
         "{status}"
     );
     if claim_back {
@@ -5586,7 +5588,7 @@ fn a_move_killed_while_leaving_shows_in_status_and_the_same_command_carries_it_o
     fs::write(worktree.join("step-edit.txt"), "halfway\n").unwrap();
 
     let name = plan.local.task(&task).unwrap().unwrap().identifier;
-    let retry = format!("lf task move {name} --machine mini");
+    let retry = format!("lf work move {name} --to mini");
     let status = fixture
         .command(&["task", "status", task.as_str()])
         .current_dir(&plan.local_path)
@@ -6538,7 +6540,16 @@ fn session_switch_is_superseded_by_an_explicit_agent_on_open() {
     assert!(error.message.contains("confirm_restart"), "{error}");
     assert!(store.pending_session_move(&id).unwrap().is_none());
 
-    assert_success(&fixture.run(&["-a", "claude:sonnet", "session", "switch", &id, "--json"]));
+    assert_success(&fixture.run(&[
+        "-a",
+        "claude:sonnet",
+        "session",
+        "restart",
+        "--on",
+        "claude",
+        "--all",
+        "--json",
+    ]));
     assert_eq!(
         store.pending_session_move(&id).unwrap().as_deref(),
         Some("claude:sonnet")
@@ -6639,7 +6650,16 @@ read -r answer < /dev/tty
         agent: agent.into(),
         confirm_restart,
     };
-    let receipt = fixture.run(&["-a", "claude:sonnet", "session", "switch", &id, "--json"]);
+    let receipt = fixture.run(&[
+        "-a",
+        "claude:sonnet",
+        "session",
+        "restart",
+        "--on",
+        "claude",
+        "--all",
+        "--json",
+    ]);
     assert_success(&receipt);
     let report: Value = serde_json::from_slice(&receipt.stdout).unwrap();
     assert!(
@@ -11090,17 +11110,17 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
     let offline = ssh.with_extension("offline");
     fs::write(&offline, "").unwrap();
     let (server, socket) = served(&fixture);
-    let history = fixture.json(&["session", "history", "show", id, "--json"]);
+    let history = fixture.json(&["session", "show", id, "--history", "--json"]);
     assert_eq!(history["session"]["origin"], origin.as_str());
     assert_eq!(history["turns"].as_array().unwrap().len(), 3);
     assert!(history["events"]
         .to_string()
         .contains("waiting for the count"));
-    let text = fixture.run(&["session", "history", "show", id, "--transcript"]);
+    let text = fixture.run(&["session", "show", id, "--transcript"]);
     assert_success(&text);
     assert!(String::from_utf8_lossy(&text.stdout).contains("Count the marbles"));
     let search = |options: &[&str]| {
-        let mut args = vec!["session", "history", "search", "MARBLES", "--json"];
+        let mut args = vec!["session", "search", "MARBLES", "--json"];
         args.extend_from_slice(options);
         fixture.json(&args)["hits"].clone()
     };
@@ -11128,14 +11148,7 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
     ] {
         assert_eq!(search(&scope), json!([]), "{scope:?}");
     }
-    let unknown = fixture.run(&[
-        "session",
-        "history",
-        "search",
-        "MARBLES",
-        "--work",
-        "unrelated",
-    ]);
+    let unknown = fixture.run(&["session", "search", "MARBLES", "--work", "unrelated"]);
     assert!(!unknown.status.success());
     assert!(String::from_utf8_lossy(&unknown.stderr).contains("unknown Work"));
     assert_eq!(
@@ -11143,11 +11156,11 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
         json!([]),
         "collecting an hour-old input now must not move it into the last half hour"
     );
-    let result = fixture.run(&["session", "history", "search", r#""JAR A""#]);
+    let result = fixture.run(&["session", "search", r#""JAR A""#]);
     assert_success(&result);
     assert!(String::from_utf8_lossy(&result.stdout).contains("from mini"));
     let scoped_usage = |scope: &[&str]| {
-        let mut args = vec!["session", "usage", "--json"];
+        let mut args = vec!["usage", "--json"];
         args.extend_from_slice(scope);
         fixture.json(&args)
     };
@@ -11220,10 +11233,10 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
         .result;
     assert_eq!(
         desktop,
-        scoped_usage(&["--days", "0", "--task", &task.identifier])
+        scoped_usage(&["--days", "0", "--work", &task.identifier])
     );
     // The copied capture and turn contexts explain the step with nothing missing.
-    let context = scoped_usage(&["--context", "--task", &task.identifier]);
+    let context = scoped_usage(&["--context", "--work", &task.identifier]);
     let step = context["steps"]
         .as_array()
         .unwrap()
@@ -11234,7 +11247,7 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
     assert_eq!(step["first_request_tokens"], 13);
     assert_eq!(step["peak_request_tokens"], 13);
     // The Session's own history view reads the same copied step.
-    let shown = fixture.json(&["session", "history", "show", id, "--context", "--json"]);
+    let shown = fixture.json(&["session", "show", id, "--context", "--json"]);
     assert_eq!(shown, *step);
     // Why the rental could not start it outlives the rental.
     let listed = fixture.run(&["session", "list"]);
@@ -11244,10 +11257,10 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
         listed.contains("from mini\n  could not start: codex has no usable login\n"),
         "{listed}"
     );
-    let human = fixture.run(&["session", "usage", "--task", &task.identifier]);
+    let human = fixture.run(&["usage", "--work", &task.identifier]);
     assert_success(&human);
     assert!(String::from_utf8_lossy(&human.stdout).contains("from mini"));
-    let weekly = scoped_usage(&["--weekly", "--task", &task.identifier]);
+    let weekly = scoped_usage(&["--weekly", "--work", &task.identifier]);
     let weekly_input: i64 = weekly["weeks"]
         .as_array()
         .unwrap()
@@ -11255,7 +11268,7 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
         .map(|week| week["total"]["input_tokens"].as_i64().unwrap())
         .sum();
     assert_eq!(weekly_input, 42);
-    let usage = || fixture.json(&["session", "usage", "--session", id, "--json"]);
+    let usage = || fixture.json(&["usage", id, "--json"]);
     let before = usage();
     assert_eq!(before["origin_machine_id"], origin.as_str());
     assert!(before["collected_at"].is_number());
@@ -11284,7 +11297,7 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
     assert!(String::from_utf8_lossy(&ended.stdout).contains("Returned mini"));
     assert_eq!(local.rental(&rental).unwrap().state, RentalState::Ended);
     assert_eq!(usage()["usage"], before["usage"]);
-    let transcript = fixture.json(&["session", "history", "show", id, "--transcript", "--json"]);
+    let transcript = fixture.json(&["session", "show", id, "--transcript", "--json"]);
     assert_eq!(transcript["turns"].as_array().unwrap().len(), 1);
     assert_eq!(transcript["origin_machine_id"], origin.as_str());
 

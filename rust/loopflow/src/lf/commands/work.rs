@@ -60,6 +60,10 @@ fn work_label(work: &Work) -> String {
         })
 }
 
+pub(super) fn name(directory: &Path, address: &str) -> Result<String> {
+    Ok(work_label(&detail(Some(directory), address)?.work))
+}
+
 pub fn show(directory: &Path, address: &str, json: bool, subscribe: bool) -> Result<()> {
     if subscribe {
         return subscribe_detail(
@@ -244,7 +248,7 @@ pub fn list(directory: &Path, args: &crate::lf::TaskListArgs, json: bool) -> Res
         project: args.project.clone(),
         state: args.state.clone(),
         named: args.named.then_some(true),
-        pinned: args.pinned.then_some(true),
+        pinned: args.attended.then_some(true),
         depth: args.depth,
     };
     if args.subscribe {
@@ -330,7 +334,7 @@ fn list_saved(directory: &Path, args: &crate::lf::TaskListArgs, json: bool) -> R
     ensure!(
         args.query.is_none()
             && !args.named
-            && !args.pinned
+            && !args.attended
             && args.project.is_none()
             && args.state.is_none()
             && !args.closed,
@@ -458,35 +462,39 @@ fn print_tree(rows: &[work::InventoryRow]) {
     }
 }
 
-pub fn spend(directory: &Path, address: &str, json: bool) -> Result<()> {
+/// Print a Work subtree's recorded spend, one line per Machine.
+pub fn print_spend(directory: &Path, address: &str) -> Result<()> {
     let spend = read_saved(Some(directory), address, work::spend)?;
-    if json {
-        println!(
-            "{}",
-            loopflow_execution::read_stream::selected_answer(&spend)?
-        );
-        return Ok(());
-    }
-    if spend.machines.is_empty() {
-        println!("No recorded spend.");
-    }
-    for value in spend.machines {
-        let cost = value
-            .usage
-            .cost_usd
-            .map_or_else(|| "unpriced".to_owned(), |cost| format!("${cost:.2}"));
-        let tokens = |count: Option<u64>| {
-            count.map_or_else(|| "unknown".to_owned(), |count| count.to_string())
-        };
-        println!(
-            "{} · {:?} · {cost} · {} in / {} out",
-            value.machine_id,
-            value.completeness,
-            tokens(value.usage.input_tokens),
-            tokens(value.usage.output_tokens)
-        );
+    println!("SPEND (all Machines)");
+    for line in spend_lines(&spend) {
+        println!("{line}");
     }
     Ok(())
+}
+
+fn spend_lines(spend: &loopflow_model::contract::WorkSpend) -> Vec<String> {
+    if spend.machines.is_empty() {
+        return vec!["No recorded spend.".to_owned()];
+    }
+    let tokens =
+        |count: Option<u64>| count.map_or_else(|| "unknown".to_owned(), |count| count.to_string());
+    spend
+        .machines
+        .iter()
+        .map(|value| {
+            let cost = value
+                .usage
+                .cost_usd
+                .map_or_else(|| "unpriced".to_owned(), |cost| format!("${cost:.2}"));
+            format!(
+                "{} · {:?} · {cost} · {} in / {} out",
+                value.machine_id,
+                value.completeness,
+                tokens(value.usage.input_tokens),
+                tokens(value.usage.output_tokens)
+            )
+        })
+        .collect()
 }
 
 pub fn lookup(directory: &Path, address: &str) -> Result<Option<WorkRow>> {
@@ -705,57 +713,6 @@ pub(crate) fn change_project_link(
     })
 }
 
-pub(crate) fn retire(
-    directory: &Path,
-    address: &str,
-    reason: Option<&str>,
-    json: bool,
-    io: &mut CommandIo<'_>,
-) -> Result<()> {
-    let repo = discover(directory)?;
-    block_on(async {
-        let store = std::sync::Arc::new(planning_sync::planning_store().await?);
-        let work = require_work(&store, &repo.to_string(), address)?;
-        ensure!(
-            !work.is_repository(),
-            "the repository root has no Work lifecycle"
-        );
-        let retired = loopflow_execution::ops::task::retire_work(
-            &store,
-            repo.as_path(),
-            &work.id,
-            reason.unwrap_or("explicit Work retirement"),
-        )
-        .await?;
-        if json {
-            let work = require_work(&store, &repo.to_string(), work.id.as_str())?;
-            return print(&work, true, io);
-        }
-        // The receipt names the address as it was: ending frees the name, so a reread prints the ID.
-        let count = retired.children.len();
-        if count == 0 {
-            writeln!(
-                io.output,
-                "{}: retired; no open children moved",
-                work.identifier
-            )?;
-        } else {
-            let parent = store
-                .sqlite
-                .work_label(&loopflow_model::durable::TaskId::from_raw(
-                    retired.parent.as_str(),
-                ))?;
-            let unit = if count == 1 { "child" } else { "children" };
-            writeln!(
-                io.output,
-                "{}: retired; moved {count} open {unit} to {parent}",
-                work.identifier
-            )?;
-        }
-        Ok(())
-    })
-}
-
 pub(crate) fn set_attended(
     directory: &Path,
     address: &str,
@@ -791,4 +748,35 @@ pub(crate) fn print(work: &WorkRow, json: bool, io: &mut CommandIo<'_>) -> Resul
         writeln!(io.output, "{} · {}", work.identifier, work.title)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod spend_tests {
+    use super::spend_lines;
+
+    fn spend(machines: serde_json::Value) -> loopflow_model::contract::WorkSpend {
+        serde_json::from_value(serde_json::json!({ "machines": machines })).expect("spend")
+    }
+
+    #[test]
+    fn spend_prints_one_line_per_machine_and_names_what_is_unknown() {
+        let lines = spend_lines(&spend(serde_json::json!([
+            {"machine_id": "mini", "completeness": "complete", "synced_at": null,
+             "usage": {"input_tokens": 120, "cached_input_tokens": null, "output_tokens": 30, "cost_usd": 1.5}},
+            {"machine_id": "air", "completeness": "partial", "synced_at": null,
+             "usage": {"input_tokens": null, "cached_input_tokens": null, "output_tokens": null, "cost_usd": null}},
+        ])));
+        assert_eq!(lines.len(), 2);
+        assert!(lines[0].contains("Complete") && lines[0].contains("$1.50"));
+        assert!(lines[0].contains("120 in / 30 out"));
+        assert!(lines[1].contains("unpriced") && lines[1].contains("unknown in / unknown out"));
+    }
+
+    #[test]
+    fn no_machines_says_so() {
+        assert_eq!(
+            spend_lines(&spend(serde_json::json!([]))),
+            ["No recorded spend."]
+        );
+    }
 }

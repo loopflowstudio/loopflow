@@ -615,7 +615,7 @@
   function markDisconnected(reason) {
     hostMode = "clipboard";
     serverDisconnected = true;
-    showBanner(reason || "Loopflow server disconnected — run lf page open " + pagePath);
+    showBanner(reason || "Loopflow server disconnected — run lf page show " + pagePath);
     renderDock();
   }
 

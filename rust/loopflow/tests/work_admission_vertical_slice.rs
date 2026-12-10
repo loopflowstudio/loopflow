@@ -123,11 +123,7 @@ fn served_work_show_matches_the_cli_without_local_history() {
     let history = home.join("history.db");
     fs::remove_file(&history).unwrap();
     let cli = read(path, &home, &["work", "show", work, "--json"], None);
-    let spend = json_cli(path, &home, &["work", "spend", work, "--json"]);
-    assert!(
-        !history.exists(),
-        "reading Work or spend must not create history"
-    );
+    assert!(!history.exists(), "reading Work must not create history");
     // The server's startup maintenance legitimately initializes absent history.
     // Keep it unavailable without racing that worker against this read.
     std::os::unix::fs::symlink(home.join("missing/history.db"), &history).unwrap();
@@ -139,7 +135,6 @@ fn served_work_show_matches_the_cli_without_local_history() {
         })
     };
     let served = peer.request(operation(work)).unwrap().result;
-    assert_eq!(spend, served["spend"]);
     assert_eq!(cli.strip_suffix('\n').unwrap(), served.to_string());
     let detail: WorkDetail = serde_json::from_value(served.clone()).unwrap();
     assert_eq!(detail.work.id.as_str(), work);
@@ -181,7 +176,7 @@ fn served_work_show_matches_the_cli_without_local_history() {
 }
 
 #[test]
-fn work_open_close_and_spend_use_the_saved_machine_facts() {
+fn work_attend_unattend_and_spend_use_the_saved_machine_facts() {
     let home = tempfile::tempdir().unwrap();
     let repo = TestRepo::new();
     let path = repo.path();
@@ -204,10 +199,6 @@ fn work_open_close_and_spend_use_the_saved_machine_facts() {
     let show = || json_cli(path, home, &["work", "show", "viewer", "--json"]);
     let detail = show();
     assert_eq!(&detail["work"]["id"], id);
-    assert_eq!(
-        json_cli(path, home, &["work", "spend", "viewer", "--json"]),
-        detail["spend"],
-    );
     let watched = json_cli(
         path,
         home,
@@ -216,7 +207,7 @@ fn work_open_close_and_spend_use_the_saved_machine_facts() {
     assert_eq!(watched["body"], detail);
 
     let state = || json_cli(path, home, &["machine", "state", "--json"]);
-    let open = || json_cli(path, home, &["work", "open", "viewer", "--json"]);
+    let open = || json_cli(path, home, &["work", "attend", "viewer", "--json"]);
     let opened = open();
     assert_eq!(opened["attended"], true);
     assert_eq!(show()["execution"], opened);
@@ -228,16 +219,16 @@ fn work_open_close_and_spend_use_the_saved_machine_facts() {
         .iter()
         .any(|entry| entry["work_id"] == *id && entry["attended"] == true));
     assert_eq!(
-        json_cli(path, home, &["work", "ls", "--pinned", "--json"])[0]["task"]["id"],
+        json_cli(path, home, &["work", "ls", "--attended", "--json"])[0]["task"]["id"],
         *id,
     );
     let rendered = read(path, home, &["work", "show", "viewer"], None);
     assert!(rendered.contains("viewer · viewer"), "{rendered}");
     assert!(
-        rendered.contains("Watching here with nothing running."),
+        rendered.contains("Attending here with nothing running."),
         "{rendered}"
     );
-    let closed = json_cli(path, home, &["work", "close", "viewer", "--json"]);
+    let closed = json_cli(path, home, &["work", "unattend", "viewer", "--json"]);
     assert_eq!(closed["attended"], false);
     assert_eq!(show().get("execution"), Some(&Value::Null));
     assert_eq!(closed["status"], "idle");
@@ -526,7 +517,7 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
             "answer",
             &step,
             "--generation",
-            "1",
+            "2",
             "continue",
             "--work",
             work,

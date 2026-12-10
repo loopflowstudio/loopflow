@@ -837,7 +837,7 @@ fn notify_superseded_in(
             let text = format!(
                 "Also claimed later by {later}. {owner} still owns this Task on this Machine and \
                  nothing was cancelled. Keep going, or run `lf task unassign` or \
-                 `lf task move <task> --machine <machine>` to end this claim."
+                 `lf work move <task> --to <machine>` to end this claim."
             );
             (text, false)
         }

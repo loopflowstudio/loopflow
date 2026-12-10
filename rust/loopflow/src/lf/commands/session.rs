@@ -34,10 +34,14 @@ pub fn run(
             *fork,
             request_id.as_deref(),
         )),
+        SessionCommand::New { selector, all, .. } if selector.on.is_some() || *all => {
+            restart_selected(cli, selector, *all).map(|()| None)
+        }
         SessionCommand::New {
             id,
             connection,
             request_id,
+            ..
         } => loopflow_execution::runtime::block_on(new_thread(
             cli,
             connection,
@@ -85,9 +89,59 @@ fn show(id: &str, json: bool) -> anyhow::Result<()> {
         println!("last line: {line}");
     }
     if session.raw {
-        println!("next: lf session history show {id}");
+        println!("next: lf session show {id} --history");
     } else {
         println!("next: lf session transcript {id} · lf session steers {id}");
+    }
+    Ok(())
+}
+
+/// `lf session restart --on AGENT [--all] -a TARGET`: every open Session the
+/// selector names continues on the target agent.
+fn restart_selected(
+    cli: &crate::lf::Cli,
+    selector: &crate::lf::SessionSelectorArgs,
+    all: bool,
+) -> anyhow::Result<()> {
+    let json = cli.json;
+    use loopflow_execution::ops::session::moves_bulk::{move_sessions, parse_target};
+    let target = parse_target(cli.agent.as_deref())?;
+    let filter = loopflow_execution::session::SessionFilter {
+        on: selector.on.clone(),
+        repo: if all {
+            None
+        } else {
+            loopflow_execution::repository::containing(&std::env::current_dir()?)?
+                .map(|repo| repo.to_string())
+        },
+        ..Default::default()
+    };
+    let store = loopflow_execution::runtime::block_on(open_shared_store())?;
+    let apply = |session: &loopflow_model::id::LfSessionId| {
+        use loopflow_execution::machine::{client::Connection, wire::ServerOperation};
+        let mut client = match Connection::open() {
+            Ok(client) => client,
+            Err(error) if loopflow_execution::machine::client::service_is_stopped(&error) => {
+                return crate::server::session_runtime::switch_agent(
+                    &store, None, session, &target, true,
+                );
+            }
+            Err(error) => return Err(error),
+        };
+        let answer = client.request(ServerOperation::SessionSwitch {
+            session: session.clone(),
+            work: None,
+            machine: None,
+            agent: target.to_string(),
+            confirm_restart: true,
+        })?;
+        Ok(serde_json::from_value(answer.result)?)
+    };
+    let report = move_sessions(&store, &filter, apply)?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&report)?);
+    } else {
+        report.print();
     }
     Ok(())
 }
@@ -95,10 +149,26 @@ fn show(id: &str, json: bool) -> anyhow::Result<()> {
 fn run_command(command: &SessionCommand, cli: &crate::lf::Cli) -> anyhow::Result<()> {
     let json = cli.json;
     match command {
+        SessionCommand::Show { id, views, .. } if views.receipts => {
+            loopflow_execution::runtime::block_on(events(id, views.after, views.limit, json))
+        }
+        SessionCommand::Show { id, views, .. } if views.any() => {
+            super::history::show_view(id, json, views)
+        }
         SessionCommand::Show { id, .. } => show(id, json),
+        SessionCommand::List(args) if args.finished => super::activity::run(
+            super::activity::HistoryWindow {
+                since: args.since.clone(),
+                limit: args.limit,
+                wave: None,
+                project: args.project.clone(),
+                task: None,
+            },
+            args.subscribe,
+            cli.work.as_deref().or(args.work.as_deref()),
+            json,
+        ),
         SessionCommand::List(args) => list_sessions(args, json),
-        SessionCommand::Usage(args) => super::history::usage(args, cli.work.as_deref(), json),
-        SessionCommand::Retention {} => super::history_transcript::retention(json),
         SessionCommand::Transcript {
             id,
             before,
@@ -112,64 +182,53 @@ fn run_command(command: &SessionCommand, cli: &crate::lf::Cli) -> anyhow::Result
             json,
             *subscribe,
         ),
-        SessionCommand::History { cmd: Some(cmd), .. } => super::history::run(cmd, json),
-        SessionCommand::History {
-            id: None,
-            feed,
-            cmd: None,
-            ..
-        } => super::activity::run(feed, cli.work.as_deref(), json),
-        SessionCommand::Move { id, selector, all } => {
-            use loopflow_execution::ops::session::moves_bulk::{
-                move_session, move_sessions, parse_target,
-            };
-            let target = parse_target(cli.agent.as_deref())?;
-            let filter = loopflow_execution::session::SessionFilter {
-                on: selector.on.clone(),
-                repo: if *all {
-                    None
-                } else {
-                    loopflow_execution::repository::containing(&std::env::current_dir()?)?
-                        .map(|repo| repo.to_string())
-                },
-                ..Default::default()
-            };
-            let store = loopflow_execution::runtime::block_on(open_shared_store())?;
-            let apply = |session: &loopflow_model::id::LfSessionId| {
-                use loopflow_execution::machine::{client::Connection, wire::ServerOperation};
-                let mut client = match Connection::open() {
-                    Ok(client) => client,
-                    Err(error)
-                        if loopflow_execution::machine::client::service_is_stopped(&error) =>
-                    {
-                        return crate::server::session_runtime::switch_agent(
-                            &store, None, session, &target, true,
-                        );
-                    }
-                    Err(error) => return Err(error),
-                };
-                let answer = client.request(ServerOperation::SessionSwitch {
-                    session: session.clone(),
-                    work: None,
-                    machine: None,
-                    agent: target.to_string(),
-                    confirm_restart: true,
-                })?;
-                Ok(serde_json::from_value(answer.result)?)
-            };
-            let report = match id {
-                Some(id) => move_session(&store, id, apply)?,
-                None => move_sessions(&store, &filter, apply)?,
-            };
-            if json {
-                println!("{}", serde_json::to_string_pretty(&report)?);
-            } else {
-                report.print();
-            }
-            Ok(())
-        }
+        SessionCommand::Records(cmd) => super::history::run(cmd, json),
         _ => loopflow_execution::runtime::block_on(run_async(command, json)),
     }
+}
+
+/// `lf session show <ID> --receipts`: a Session's turns beside its observation
+/// feed. Turns change once, when they end, so they are a list beside the
+/// receipts, not entries in them.
+async fn events(id: &str, after: i64, limit: usize, json: bool) -> anyhow::Result<()> {
+    let store = open_shared_store().await?;
+    let Some(session) = loopflow_execution::ops::session::session_by_id(&store, id).await? else {
+        bail!("Session {id} was not found");
+    };
+    let turns = store.sqlite.session_turns(&session.id)?;
+    let events = store.sqlite.session_history(&session.id, after, limit)?;
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string(&serde_json::json!({"turns": turns, "events": events}))?
+        );
+        return Ok(());
+    }
+    for turn in turns {
+        let usage = turn.usage.as_ref().map(|usage| &usage.usage);
+        println!(
+            "turn {} {} {} input={} output={}",
+            turn.thread,
+            turn.turn,
+            turn.status.as_deref().unwrap_or("running"),
+            usage
+                .and_then(|usage| usage.total_input_tokens)
+                .map_or("-".into(), |tokens| tokens.to_string()),
+            usage
+                .and_then(|usage| usage.output_tokens)
+                .map_or("-".into(), |tokens| tokens.to_string()),
+        );
+    }
+    for event in events {
+        println!(
+            "{} {} {} {}",
+            event.seq,
+            event.provider_turn.as_deref().unwrap_or("unknown-turn"),
+            event.kind.as_str(),
+            event.payload
+        );
+    }
+    Ok(())
 }
 
 /// `lf steer`: save `message` for a Session or a Task named by `target`, or
@@ -374,67 +433,12 @@ async fn run_async(command: &SessionCommand, json: bool) -> anyhow::Result<()> {
             }
             Ok(())
         }
-        SessionCommand::History { id: None, .. } => {
-            unreachable!("the history feed and its commands return before any runtime")
-        }
-        SessionCommand::History {
-            id: Some(id),
-            feed,
-            after,
-            ..
-        } => {
-            let store = open_shared_store().await?;
-            let Some(session) = loopflow_execution::ops::session::session_by_id(&store, id).await?
-            else {
-                bail!("Session {id} was not found");
-            };
-            // Turns change once, when they end, so they are a list beside
-            // the observation feed, not entries in it.
-            let turns = store.sqlite.session_turns(&session.id)?;
-            let events = store
-                .sqlite
-                .session_history(&session.id, *after, feed.limit)?;
-            if json {
-                println!(
-                    "{}",
-                    serde_json::to_string(&serde_json::json!({"turns": turns, "events": events}))?
-                );
-            } else {
-                for turn in turns {
-                    let usage = turn.usage.as_ref().map(|usage| &usage.usage);
-                    println!(
-                        "turn {} {} {} input={} output={}",
-                        turn.thread,
-                        turn.turn,
-                        turn.status.as_deref().unwrap_or("running"),
-                        usage
-                            .and_then(|usage| usage.total_input_tokens)
-                            .map_or("-".into(), |tokens| tokens.to_string()),
-                        usage
-                            .and_then(|usage| usage.output_tokens)
-                            .map_or("-".into(), |tokens| tokens.to_string()),
-                    );
-                }
-                for event in events {
-                    println!(
-                        "{} {} {} {}",
-                        event.seq,
-                        event.provider_turn.as_deref().unwrap_or("unknown-turn"),
-                        event.kind.as_str(),
-                        event.payload
-                    );
-                }
-            }
-            Ok(())
-        }
         SessionCommand::Show { .. }
         | SessionCommand::List(_)
-        | SessionCommand::Usage(_)
         | SessionCommand::Transcript { .. }
-        | SessionCommand::Retention { .. } => {
+        | SessionCommand::Records(_) => {
             unreachable!("reads return before any runtime")
         }
-        SessionCommand::Move { .. } => unreachable!("switch returns before any runtime"),
         SessionCommand::Resume { .. } | SessionCommand::New { .. } => {
             unreachable!("`run` opens conversations itself")
         }
@@ -793,7 +797,7 @@ pub(crate) fn bound(id: &str, task: &str, preview: bool) -> anyhow::Result<Sessi
     })
 }
 
-/// The report `lf session move --all --json` prints for the selector and agent.
+/// The report `lf session restart --all --json` prints for the selector and agent.
 pub(crate) fn moved(
     on: Option<&str>,
     agent: &str,
@@ -1185,6 +1189,7 @@ pub(crate) fn prepared(cli: &crate::lf::Cli, directory: &Path) -> anyhow::Result
                 id,
                 connection,
                 request_id,
+                ..
             } if connection.prepare => {
                 let target = connection.target(cli, id.as_deref())?;
                 restarted(
@@ -1204,7 +1209,7 @@ pub(crate) fn prepared(cli: &crate::lf::Cli, directory: &Path) -> anyhow::Result
     })
 }
 
-/// `lf session new`: the scope's conversation continues on a fresh provider
+/// `lf session restart`: the scope's conversation continues on a fresh provider
 /// thread, seeded with what the last thread knew.
 async fn new_thread(
     cli: &crate::lf::Cli,
@@ -1232,7 +1237,7 @@ async fn new_thread(
     }
 }
 
-/// The conversation `lf session new` run from `directory` selects, on a fresh
+/// The conversation `lf session restart` run from `directory` selects, on a fresh
 /// provider thread started unless `launch` is false.
 async fn restarted(
     store: &Arc<Store>,

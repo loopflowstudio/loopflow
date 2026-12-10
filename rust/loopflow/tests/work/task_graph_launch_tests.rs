@@ -343,7 +343,7 @@ fn running_graphs_belong_to_the_target_checkout_and_retain_their_caller() {
     for launch in ["task", "direct", "checkout", "alias", "ws"] {
         let task = holding_task();
         // A real sibling checkout, managed through the public placement command.
-        task.ok(&["ws", "create", "caller"]);
+        task.ok(&["wt", "create", "caller"]);
         // Worktree discovery is read-only and does not select an ambient Home.
         let caller = {
             loopflow_execution::git::worktrees::list_porcelain(task.repo.path())
@@ -834,10 +834,10 @@ fn task_run_returns_while_its_graph_keeps_running() {
         .and_then(|rest| rest.split_whitespace().next())
         .unwrap_or_else(|| panic!("no Run named: {printed}"));
     assert!(
-        printed.contains(&format!("follow: lf run status {run_id}")),
+        printed.contains(&format!("follow: lf run show {run_id}")),
         "{printed}"
     );
-    let detail = task.run(&["run", "status", run_id, "--json"]);
+    let detail = task.run(&["run", "show", run_id, "--json"]);
     assert!(detail.status.success(), "{detail:?}");
     let detail: serde_json::Value = serde_json::from_slice(&detail.stdout).unwrap();
     assert_eq!(detail["status"]["id"], run_id);
@@ -2184,7 +2184,7 @@ fn a_task_step_runs_as_a_worker_on_every_harness() {
             )
             .unwrap();
         assert!(!thread.is_empty(), "{provider}");
-        let history = task.run(&["history", "show", &session, "--final"]);
+        let history = task.run(&["session", "show", &session, "--final"]);
         assert!(
             history.status.success(),
             "{provider}: {}",
@@ -2204,9 +2204,7 @@ fn a_task_step_runs_as_a_worker_on_every_harness() {
         let steer = fs::read_to_string(home.join("hook-steer")).unwrap();
         assert!(steer.contains("WORKER_DIRECTION"), "{provider}: {steer}");
 
-        let runs = task.run(&[
-            "history", "usage", "--days", "0", "--task", "INF-123", "--json",
-        ]);
+        let runs = task.run(&["usage", "--days", "0", "--work", "INF-123", "--json"]);
         let runs: serde_json::Value = serde_json::from_slice(&runs.stdout).unwrap();
         let usage = runs
             .as_array()
@@ -2843,7 +2841,7 @@ fn pause_stops_the_worker_and_keeps_its_task_conversation_open() {
     support::register_sibling_task(&task.registered, "INF-124", "neighbor", &sibling);
     task.publish(false);
     task.ok(&["task", "claim", "INF-123"]);
-    task.ok(&["work", "open", "INF-123"]);
+    task.ok(&["work", "attend", "INF-123"]);
     let home = task.home.path();
     let pipe = home.join("build-input");
     assert!(Command::new("mkfifo")
@@ -3117,7 +3115,7 @@ fn a_worker_stops_on_interrupt_and_the_next_run_starts_its_step_again() {
             "{provider}"
         );
         // The stand-in is gone with its turn: nothing answers after the stop.
-        let history = task.run(&["history", "show", &interrupted, "--final"]);
+        let history = task.run(&["session", "show", &interrupted, "--final"]);
         assert!(
             !String::from_utf8_lossy(&history.stdout).contains(answer),
             "{provider}: {history:?}"
@@ -3133,7 +3131,7 @@ fn a_worker_stops_on_interrupt_and_the_next_run_starts_its_step_again() {
         let (resumed, _, turn) = worker("AND s.completed_at IS NOT NULL");
         assert_ne!(resumed, interrupted, "{provider}");
         assert_eq!(turn.as_deref(), Some("completed"), "{provider}");
-        let history = task.run(&["history", "show", &resumed, "--final"]);
+        let history = task.run(&["session", "show", &resumed, "--final"]);
         assert!(
             String::from_utf8_lossy(&history.stdout).contains(answer),
             "{provider}: {history:?}"

@@ -1029,11 +1029,11 @@ struct DesktopPerformanceTests {
             case "plan" where args.dropFirst().first == "list": return await planning.read()
             case "graph" where args.dropFirst().first == "list" && args.contains("--json"): return catalogJSON
             case "session" where args.dropFirst().first == "list": return #"{"entries":\#(sessionJSON),"next":null}"#
-            case "session" where args.dropFirst().first == "usage": return historyJSON
-            case "task" where args.dropFirst().first == "context": return contextJSON
+            case "usage" where args.contains("--context"): return contextJSON
+            case "usage": return historyJSON
             case "task" where args.dropFirst().first == "show":
                 return #"{"overview":\#(workJSON),"graph_processes":[],"comments":\#(commentsJSON),"execution":null,"row":null}"#
-            case "task" where args.dropFirst().first == "changes":
+            case "work" where args.dropFirst().first == "diff" && args.contains("--files"):
                 return #"{"issue_identifier":"PERF-0","task_id":"perf-task-0","base_commit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","head_commit":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","commits":[],"files":[{"path":"notes.txt","old_path":null,"committed":true,"staged":false,"unstaged":false,"untracked":false,"lines":{"added":2,"removed":1},"changes":1}],"scratch":[],"scratch_truncated":false,"recovery_directory":null}"#
             case "task" where args.dropFirst().first == "find":
                 return #"{"paths":["notes.txt"],"scratch":[],"latest_scratch_page":null,"truncated":false}"#
@@ -1041,7 +1041,7 @@ struct DesktopPerformanceTests {
                 return #"{"path":"","entries":[{"path":"notes.txt","kind":"file"}],"next_cursor":null}"#
             case "task" where args.dropFirst().first == "file":
                 return #"{"issue_identifier":"PERF-0","task_id":"perf-task-0","path":"notes.txt","content":"Original notes","state":"text","revision":"fixed","size_bytes":14,"recoveries":[],"read_only_reason":null}"#
-            case "session" where args.dropFirst().first == "history": return #"{"truncated":false,"items":[]}"#
+            case "session" where args.contains("--finished"): return #"{"truncated":false,"items":[]}"#
             default: throw RegistryQueryError("Benchmark does not launch providers or mutate planning")
             }
         }
@@ -1555,7 +1555,7 @@ private func snapshotRead(binary: String, home: String, args: [String], cwd: Str
     // Copied launch authority is never exercised. This transport permits only local
     // reads; no network, Session connection, watcher, worker or provider can start.
     let verb = args.prefix(2).joined(separator: " ")
-    guard ["plan list", "task pane", "task detail", "task changes", "task file", "wave show", "wave list", "wave status", "session list", "session show", "session history", "machine self", "task status", "task find", "task files", "task diff", "graph list"].contains(verb) else {
+    guard ["plan list", "task pane", "task detail", "task changes", "task file", "wave show", "wave list", "wave status", "session list", "session show", "session ls", "machine self", "task status", "task find", "task files", "work diff", "graph list"].contains(verb) else {
         throw RegistryQueryError("Snapshot does not execute \(verb)")
     }
     let process = Process()

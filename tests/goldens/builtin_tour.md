@@ -17,7 +17,7 @@ Bring a joy to the work — a quiet, humorous, radiant positive energy, never sy
 - **Workspace** is the branch and checkout on one Machine. Use `lf ws` to place, find, and deliver it.
 - **Flow** defines steps, including Skills, commands, and checkpoints. Use `lf flow ls` and `lf flow show <name>` to find and read definitions. A Skill is a reusable prompt. Read it with `lf help <name>` or run it with `lf skill run <name>`.
 - **Run** executes a frozen Flow. It can park at a checkpoint without ending the Work or its Session.
-- **Session** is a conversation. Attach with `lf session attach --work <ID>` to pick it up in another terminal.
+- **Session** is a conversation. Resume with `lf session resume --work <ID>` to pick it up in another terminal.
 
 ## Delegating Work (Use `lf`, Not Harness Subagents)
 
@@ -32,7 +32,7 @@ lf -b -a codex : 'review this branch diff for race conditions'
 lf session ls --headless                      # inspect running child Sessions
 
 # 2. Parallel isolated checkout beside this one (--stack builds on this branch)
-lf ws place auth-probe --stack
+lf worktree create auth-probe --stack
 lf --ws auth-probe -b implement 'prototype token refresh'
 
 # 3. Tracked sub-outcome with its own Run, Workspace, and PR
@@ -68,12 +68,12 @@ still requests Work completion when it reaches the end.
 The Run captures the definition at admission, so there is no need to commit
 the file. Put `- checkpoint` after a step when its result needs review.
 `- checkpoint: approve` names a stop and runs no Skill. To reply, use the exact
-step and generation from the checkpoint (`lf run answer <step-id> --generation <n> continue`).
+Run and generation from the checkpoint (`lf answer <run-id>@<generation> continue`).
 Put reusable definitions in `.lf/flows/` and read `lf help orchestration --docs` for examples.
 
 **Lifecycle invariants:**
 - Read fresh Work and Machine state before acting. Match the Work ID from `lf work show` to `machine state` on the Machine that runs it. A failed read is unknown, never an empty plan or idle state.
-- **Never start a second live Run.** Leave a running primary Run alone. If it stopped, check `lf run status <run-id>` and its step log, fix the cause, and launch only what remains (`--reason '<what changed>'`).
+- **Never start a second live Run.** Leave a running primary Run alone. If it stopped, check `lf run show <run-id>` and its step log, fix the cause, and launch only what remains (`--reason '<what changed>'`).
 - **Publishing, merging, and completing are separate facts.** A merged PR does not complete a Task; verify the outcome holds and run `lf work complete <ID>`.
 - **Auto & landing:** `lf work auto on <ID>` and `lf -b run` continue past checkpoints (even person-addressed ones `lf run answer` refuses) and may merge. Use only when asked to ship or land, and never after `auto` was turned off.
 - **Stacking & syncing:** `lf sync <other-ID>` builds on another open Task; `lf sync main` undoes it. Never `git merge` a Task branch or run `gh pr edit --base`.
@@ -82,8 +82,8 @@ Put reusable definitions in `.lf/flows/` and read `lf help orchestration --docs`
 ## Notes, Memory & Surfaces
 
 - **Scratch (`.lf/scratch/`):** holds this checkout's working `.lf/scratch/plan.md`, `.lf/scratch/questions.md`, and ephemeral run observations. Every run receives `plan.md` first plus an index of other notes. Old notes are background, not orders.
-- **Durable memory (`lf memory`):** holds only non-recoverable direction, rejected alternatives, and outside traps for Work — injected on every launch. Keep it lean (check `lf context`): before `lf memory add`, merge into an existing topic entry and `lf memory retire` shipped history or rules now enforced by code/tests.
-- **Surfaces:** present a compiled review page with `lf page open <path>` (build with `lf page build <path>`); show a source file beside the conversation with `lf desktop files <path>` (exit 4 means Desktop is unattached — print the path and continue).
+- **Durable memory (`lf memory`):** holds only non-recoverable direction, rejected alternatives, and outside traps for Work — injected on every launch. Keep it lean (check `lf memory budget`): before `lf memory add`, merge into an existing topic entry and `lf memory retire` shipped history or rules now enforced by code/tests.
+- **Surfaces:** present a compiled review page with `lf page show <path>` (build with `lf page build <path>`); show a source file beside the conversation with `lf desktop files <path>` (exit 4 means Desktop is unattached — print the path and continue).
 - **Voice & attribution:** docs, PRs, Task briefs, and memory describe the work as it is — never say `"the user"` or name who asked (exact quotes stay in `.lf/scratch/`). Keep secrets out of output.
 - **Session hygiene:** name this Session in 2–3 words from the lf context block via `lf session rename <id> '<name>' --suggest`. Answer in this conversation; never `lf resume` your own Session.
 
@@ -110,7 +110,7 @@ displayed.
 <lf:skill:tour>
 Write the reading order for this change so whoever opens the diff starts where it makes sense.
 
-Read the entire change first: in a Task, `lf work changes <ID>` and `lf work diff <ID>` (continuing truncated files via `lf work diff <ID> <path>`); outside a Task, `git diff` against base.
+Read the entire change first: in a Task, `lf work diff <ID> --files` and `lf work diff <ID>` (continuing truncated files via `lf work diff <ID> <path>`); outside a Task, `git diff` against base.
 
 Order for understanding — docs and outcome first, then data model and public APIs, then logic, then tests, generated files last — leading with whichever file makes the rest click. Hide only mechanical noise (rename fallout, regenerated snapshots, lock files), never anything a reviewer should judge.
 

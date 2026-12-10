@@ -21,7 +21,7 @@ Give `repo` a bare `origin` and push `main`, plus `.lf/graphs/qa.yaml` (`- cmd: 
 - **Settings inherit into launches.** An `agent` set on any ancestor Work (`lf --work platform config set agent codex`) picks the provider for a child's conversation. That launched a real `codex` once. Set `agent claude` on the area (or the root) before `--run` so the stand-in answers.
 - The first CLI call that needs the server starts `lf server run` under the private Home, plus `lf holder run` once a conversation is held. Find both with `ps -axo pid,ppid,command | grep -F /tmp/lfqa` and stop them by PID at the end.
 - `lf work wait <id> --until` takes `submitted` or `terminal`. `lf machine ready` lists the waiting checkpoint once setup and the preceding Flow steps are done.
-- What the conversation received: `<checkout>/.lf/prompts/*-context-manifest.md` (JSON: `memory`, `wave`, `files`). `lf work context <id>` counts tokens, but memory delivered through the manifest shows under MEMORY as 0.
+- What the conversation received: `<checkout>/.lf/prompts/*-context-manifest.md` (JSON: `memory`, `wave`, `files`). `lf usage <id> --context` counts tokens, but memory delivered through the manifest shows under MEMORY as 0.
 - `lf work abandon` while the conversation is still live cancels the Work but keeps the checkout ("retained checkout/PR: Session … has live or unresolved execution").
 
 ## Speaking the served protocol directly

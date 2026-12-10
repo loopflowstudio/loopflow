@@ -838,7 +838,7 @@ fn run_headless_prompt(
     process.runtime = Some(runtime.clone());
 
     // Set up directive relay so agent skills can issue shell directives
-    // (e.g. `cd` after `lf wt switch`).
+    // (e.g. `cd` after `lf worktree create`).
     let directive_file = std::env::var("LOOPFLOW_DIRECTIVE_FILE").ok();
     let mut agent_config = built.agent_config.clone();
     let relay_path = directive_file.as_ref().and_then(|_| {

@@ -8224,7 +8224,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf session history show <id>`: one Session's history, as display text.",
+          "description": "`lf session show <id> --history`: one Session's history, as display text.",
           "properties": {
             "id": {
               "type": "string"
@@ -9662,7 +9662,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf task changes <issue> --base <base> [--head <head>]`: a Task's changed files.",
+          "description": "`lf work diff <issue> --files --base <base> [--head <head>]`: a Task's changed files.",
           "properties": {
             "base": {
               "type": "string"
@@ -9701,7 +9701,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf task diff <issue> [path] --base <base>`, or with `--draft` and the\ndraft on stdin: one Task's patch.",
+          "description": "`lf work diff <issue> [path] --base <base>`, or with `--draft` and the\ndraft on stdin: one Task's patch.",
           "properties": {
             "base": {
               "type": "string"
@@ -10282,7 +10282,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf ws ls --json`: live managed Workspaces on this Machine.",
+          "description": "`lf worktree ls --json`: live managed Workspaces on this Machine.",
           "properties": {
             "kind": {
               "const": "workspace.ls",
@@ -10306,7 +10306,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf run status <run_id> --json`: one Run and every step it took or stopped at.",
+          "description": "`lf run show <run_id> --json`: one Run and every step it took or stopped at.",
           "examples": [
             {
               "kind": "run.show",
@@ -10922,7 +10922,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf task context <task>`: what each of that Task's Session inputs was\nmade of.",
+          "description": "`lf usage <task> --context`: what each of that Task's Session inputs was\nmade of.",
           "properties": {
             "kind": {
               "const": "task.context",
@@ -11090,7 +11090,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf session history`: what Sessions did, by Work.",
+          "description": "`lf session ls --finished`: what Sessions did, by Work.",
           "properties": {
             "kind": {
               "const": "session.history",
@@ -11401,7 +11401,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf session retention`: how much Session history providers keep.",
+          "description": "`lf machine doctor --retention`: how much Session history providers keep.",
           "properties": {
             "kind": {
               "const": "session.retention",
@@ -26257,7 +26257,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf task sync <issue>`: exchange the Task with its tracker now.\nAnswers what the command prints.",
+          "description": "`lf work link sync <issue>`: exchange the Task with its tracker now.\nAnswers what the command prints.",
           "properties": {
             "directory": {
               "type": "string"
@@ -26284,50 +26284,6 @@
           "x-replay": "idempotency_key",
           "x-result": {
             "type": "string"
-          },
-          "x-subscribable": false
-        },
-        {
-          "additionalProperties": false,
-          "description": "`lf task report <issue> <message> --json`: progress for the Task's\nthread; an agent's carries its Session's provenance.",
-          "examples": [
-            {
-              "directory": "/repo",
-              "issue": "LOO-1",
-              "kind": "task.report",
-              "message": "Demo recorded"
-            }
-          ],
-          "properties": {
-            "directory": {
-              "type": "string"
-            },
-            "issue": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "task.report",
-              "type": "string"
-            },
-            "message": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "directory",
-            "issue",
-            "message"
-          ],
-          "type": "object",
-          "x-audience": "legacy",
-          "x-callers": [
-            "client"
-          ],
-          "x-effect": "write",
-          "x-replay": "idempotency_key",
-          "x-result": {
-            "$ref": "#/$defs/TaskComments"
           },
           "x-subscribable": false
         },
@@ -26950,7 +26906,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf [--agent <agent>] session new <id> --prepare --json`: the\nconversation on a fresh provider thread, not yet started.",
+          "description": "`lf [--agent <agent>] session restart <id> --prepare --json`: the\nconversation on a fresh provider thread, not yet started.",
           "properties": {
             "agent": {
               "type": [
@@ -27106,7 +27062,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf --agent <agent> session move --all --on <harness[:model]>\n--json`: the open Sessions the selector names continue on the agent;\nthe report says which moved, which move after their turn, and which\nwere skipped.",
+          "description": "`lf --agent <agent> session restart --all --on <harness[:model]>\n--json`: the open Sessions the selector names continue on the agent;\nthe report says which moved, which move after their turn, and which\nwere skipped.",
           "properties": {
             "agent": {
               "type": "string"
@@ -27569,7 +27525,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf ws place <name> [--plan] [--persistent] [--stack] --json`.",
+          "description": "`lf worktree create <name> [--plan] [--persistent] [--stack] --json`.",
           "examples": [
             {
               "directory": "/repo",

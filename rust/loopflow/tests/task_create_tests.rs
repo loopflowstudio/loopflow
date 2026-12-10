@@ -397,7 +397,7 @@ fn task_create_takes_the_ready_checkout_and_leaves_another() {
         String::from_utf8_lossy(&pruned.stderr)
     );
     assert!(ready.join(".git").is_file());
-    let listed = task.run(&["ws", "ls", "--json"]);
+    let listed = task.run(&["wt", "ls", "--json"]);
     assert!(!String::from_utf8_lossy(&listed.stdout).contains(".ready"));
     // Deleting it by hand leaves Git's registration; the next Start replaces it.
     fs::remove_dir_all(&ready).unwrap();
@@ -1319,7 +1319,7 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
         "--description",
         "A saved brief",
     ]);
-    run(&["work", "pin", "work-tree"]);
+    run(&["work", "attend", "work-tree"]);
     let detail = json(&["work", "pane", "work-tree", "--json"]);
     assert_eq!(detail["task"]["description"], "A saved brief");
     assert_eq!(detail["row"]["task"]["area_id"], sync["task"]["id"]);
@@ -1341,7 +1341,7 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     assert!(inventory
         .iter()
         .any(|row| { row["task"]["id"] == parent_id && row["section"] == "working" }));
-    run(&["work", "unpin", "work-tree"]);
+    run(&["work", "unattend", "work-tree"]);
     let inherited = json(&["memory", "list", "--work", child_id, "--json"]);
     assert_eq!(inherited["selected"], child_id);
     let entry = &inherited["entries"][0];
@@ -1447,12 +1447,12 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
         json(&["work", "status", child_id, "--json"])["parent"]["id"],
         parent_id
     );
-    run(&["work", "pin", "platform/sync"]);
+    run(&["work", "attend", "platform/sync"]);
     let pinned = json(&[
         "work",
         "list",
         "--named",
-        "--pinned",
+        "--attended",
         "--state",
         "unstarted",
         "--json",
@@ -1460,9 +1460,9 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     assert_eq!(pinned[0]["task"]["short_name"], "sync");
     assert_eq!(pinned[0]["section"], "area");
     assert_eq!(pinned.as_array().unwrap().len(), 1);
-    run(&["work", "unpin", "platform/sync"]);
+    run(&["work", "unattend", "platform/sync"]);
     assert_eq!(
-        json(&["work", "list", "--pinned", "--json"]),
+        json(&["work", "list", "--attended", "--json"]),
         serde_json::json!([])
     );
     assert!(!fixture.run(&["work", "list", "--tree"]).status.success());
@@ -1476,8 +1476,10 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     );
     let retired = json(&[
         "work",
-        "retire",
+        "abandon",
         "platform/sync",
+        "--children",
+        "rehome",
         "--reason",
         "Fold into platform",
         "--json",
@@ -1540,19 +1542,14 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
         "scratch-a",
         "--json",
     ]);
+    let id = remaining["task"]["id"].as_str().unwrap();
+    let refused = fixture.run(&["work", "abandon", "scratch-a"]);
+    assert!(!refused.status.success());
+    run(&["work", "abandon", id]);
     let receipt = String::from_utf8(run(&["work", "abandon", "scratch-a"])).unwrap();
     assert!(receipt.starts_with("scratch-a: canceled"), "{receipt}");
-    let id = remaining["task"]["id"].as_str().unwrap();
     let retained = json(&["work", "status", id, "--json"]);
     assert_eq!(retained["parent"]["id"], ended["task"]["id"]);
-    let tree = String::from_utf8(run(&["work", "list"])).unwrap();
-    let ended_heading = format!("{} (ended)", ended["task"]["id"].as_str().unwrap());
-    assert!(
-        tree.lines()
-            .zip(tree.lines().skip(1))
-            .any(|(a, b)| a == ended_heading && b.starts_with("  ") && b.ends_with("Under A")),
-        "{tree}"
-    );
     run(&["work", "reopen", "scratch-a"]);
     let reopened = json(&["work", "status", "scratch-a", "--json"]);
     assert_eq!(reopened["task"]["id"], ended["task"]["id"]);
@@ -1573,11 +1570,13 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     let unnamed = json(&["work", "create", "To retire", "--json"]);
     let unnamed = unnamed["task"]["id"].as_str().unwrap();
     let lifted = json(&["work", "create", "To lift", "--parent", unnamed, "--json"]);
-    let receipt = String::from_utf8(run(&["work", "retire", unnamed])).unwrap();
+    let refused = fixture.run(&["work", "abandon", unnamed]);
+    assert!(!refused.status.success());
     assert!(
-        receipt.contains("moved 1 open child to repository"),
-        "{receipt}"
+        String::from_utf8_lossy(&refused.stderr).contains("open child"),
+        "{refused:?}"
     );
+    run(&["work", "abandon", unnamed, "--children", "rehome"]);
     let lifted = json(&[
         "work",
         "status",
@@ -1585,7 +1584,7 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
         "--json",
     ]);
     assert_eq!(lifted["task"]["parent_id"], platform["task"]["parent_id"]);
-    let unconfigured = fixture.run(&["work", "link", "work-tree", "linear:project"]);
+    let unconfigured = fixture.run(&["work", "link", "add", "work-tree", "linear:project"]);
     assert!(!unconfigured.status.success());
     assert!(String::from_utf8_lossy(&unconfigured.stderr).contains("configure Linear"));
     assert!(

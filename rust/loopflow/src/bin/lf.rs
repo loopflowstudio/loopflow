@@ -870,6 +870,11 @@ fn dispatch_repository(
 ) -> anyhow::Result<()> {
     use loopflow::lf::RepoCommand;
     match cmd {
+        RepoCommand::Tracker {
+            requests: true,
+            since,
+            ..
+        } => loopflow::lf::commands::linear_requests::run(since, json),
         RepoCommand::Tracker { subscribe, .. } => in_directory_runtime(args, |_| {
             loopflow::lf::commands::tracker::run(json, *subscribe)
         }),
@@ -1066,13 +1071,8 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             unreachable!("workspace commands dispatch before repository binding")
         }
         TaskCommand::Checkout { .. } => unreachable!("checkout is dispatched before Work binding"),
-        TaskCommand::Sync { issue } => {
-            let status = match issue {
-                Some(issue) => loopflow::lf::commands::tracker::sync_task(repo, issue)?,
-                None => loopflow_execution::ops::task::sync_plan(repo)?,
-            };
-            println!("{status}");
-            Ok(())
+        TaskCommand::PauseRun { .. } => {
+            unreachable!("run pause resolves to its Work before dispatch")
         }
         TaskCommand::List(args) => loopflow::lf::commands::work::list(repo, args, json),
         TaskCommand::ClosedTasks { work, after, .. } => {
@@ -1122,24 +1122,21 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
         TaskCommand::Show {
             issue, subscribe, ..
         } => loopflow::lf::commands::work::show(repo, issue, json, *subscribe),
-        TaskCommand::Spend { issue } => loopflow::lf::commands::work::spend(repo, issue, json),
-        TaskCommand::Links { issue } => loopflow::lf::commands::work::links(repo, issue, json),
-        TaskCommand::Open { .. }
-        | TaskCommand::Close { .. }
-        | TaskCommand::Pin { .. }
-        | TaskCommand::Unpin { .. }
-        | TaskCommand::Link { .. }
-        | TaskCommand::Unlink { .. }
-        | TaskCommand::Retire { .. } => {
+        TaskCommand::Link {
+            cmd: loopflow::lf::LinkCommand::Ls { issue },
+        } => loopflow::lf::commands::work::links(repo, issue, json),
+        TaskCommand::Link {
+            cmd: loopflow::lf::LinkCommand::Sync { issue },
+        } => {
+            println!(
+                "{}",
+                loopflow::lf::commands::tracker::sync_task(repo, issue)?
+            );
+            Ok(())
+        }
+        TaskCommand::Attend { .. } | TaskCommand::Unattend { .. } | TaskCommand::Link { .. } => {
             unreachable!("shared mutation dispatch precedes this command")
         }
-        TaskCommand::Context { issue } => loopflow::lf::commands::usage::task_context(issue, json),
-        TaskCommand::Runs { issue, after } => loopflow::lf::commands::graph_inventory::list_runs(
-            repo,
-            Some(issue),
-            after.as_deref(),
-            json,
-        ),
         TaskCommand::Reopen { .. } | TaskCommand::Complete { .. } => {
             unreachable!("shared mutation dispatch precedes this command")
         }
@@ -1172,37 +1169,13 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             json,
             *subscribe,
         ),
-        TaskCommand::Changes { issue, base, head } => {
-            let snapshot: loopflow_execution::ops::task::TaskChangesSnapshot =
-                task_read(Read::TaskChanges {
-                    issue: issue.clone(),
-                    base: base.clone(),
-                    head: head.clone(),
-                })?;
-            if json {
-                println!("{}", serde_json::to_string_pretty(&snapshot)?);
-            } else if snapshot.files.is_empty() {
-                println!("{} has no changes from its recorded base", issue);
-            } else {
-                for file in snapshot.files {
-                    let mut states = Vec::new();
-                    if file.committed {
-                        states.push("committed");
-                    }
-                    if file.staged {
-                        states.push("staged");
-                    }
-                    if file.unstaged {
-                        states.push("unstaged");
-                    }
-                    if file.untracked {
-                        states.push("untracked");
-                    }
-                    println!("{}\t{}", states.join(","), file.path);
-                }
-            }
-            Ok(())
-        }
+        TaskCommand::Diff {
+            issue,
+            base,
+            head,
+            files: true,
+            ..
+        } => task_changes_listing(issue, base, head.as_deref(), json),
         TaskCommand::Diff {
             issue,
             path,
@@ -1210,6 +1183,7 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             head,
             draft,
             difftool,
+            files: false,
         } => {
             let content = draft.then(read_task_draft).transpose()?;
             loopflow::lf::commands::task_diff::run(
@@ -1338,28 +1312,9 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
         TaskCommand::Save { .. } | TaskCommand::Abandon { .. } => {
             unreachable!("shared mutation dispatch precedes this command")
         }
-        TaskCommand::Delete { issue } => {
-            let (identifier, pending) = loopflow_execution::ops::task::task_delete(repo, issue)?;
-            println!("{identifier}: removed locally; execution history retained");
-            if let Some(provider) = loopflow_execution::ops::tracker::queued_tracker(repo)
-                .map(|tracker| tracker.display_name())
-                .filter(|_| pending)
-            {
-                println!("Pending {provider} sync");
-            }
-            Ok(())
-        }
         TaskCommand::Update { .. } | TaskCommand::Move { .. } => {
             unreachable!("shared mutation dispatch precedes this command")
         }
-        TaskCommand::Report {
-            issue,
-            message,
-            wave,
-        } => print_thread(
-            &loopflow_execution::engine::task::report(repo, issue, wave.as_deref(), message)?,
-            json,
-        ),
         TaskCommand::Pause { issue } => {
             let receipt = loopflow_execution::ops::task::pause::pause(issue)?;
             if json {
@@ -1403,33 +1358,38 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
     }
 }
 
-/// `lf task report` prints the thread with the new entry.
-fn print_thread(result: &loopflow_model::comment::TaskComments, json: bool) -> anyhow::Result<()> {
+fn task_changes_listing(
+    issue: &str,
+    base: &str,
+    head: Option<&str>,
+    json: bool,
+) -> anyhow::Result<()> {
+    let snapshot: loopflow_execution::ops::task::TaskChangesSnapshot =
+        task_read(Read::TaskChanges {
+            issue: issue.to_owned(),
+            base: base.to_owned(),
+            head: head.map(str::to_owned),
+        })?;
     if json {
-        println!("{}", serde_json::to_string(&result)?);
-    } else if result.comments.is_empty() {
-        println!("{}: no comments", result.identifier);
+        println!("{}", serde_json::to_string_pretty(&snapshot)?);
+    } else if snapshot.files.is_empty() {
+        println!("{} has no changes from its recorded base", issue);
     } else {
-        for comment in &result.comments {
-            let date = comment.created_at.as_deref().unwrap_or("date unavailable");
-            let sync = if result.pending_sync.contains(&comment.id) {
-                " · pending sync"
-            } else {
-                ""
-            };
-            println!(
-                "── {} · {date}{sync}\n{}\n",
-                comment.author,
-                comment.body.trim_end()
-            );
-            if let Some(body) = result.conflicts.get(&comment.id) {
-                println!("Saved local comment; Linear’s edit is current:\n{body}\n");
+        for file in snapshot.files {
+            let mut states = Vec::new();
+            if file.committed {
+                states.push("committed");
             }
-        }
-    }
-    if !json {
-        if let Some(error) = &result.refresh_error {
-            eprintln!("{error}; showing saved comments");
+            if file.staged {
+                states.push("staged");
+            }
+            if file.unstaged {
+                states.push("unstaged");
+            }
+            if file.untracked {
+                states.push("untracked");
+            }
+            println!("{}\t{}", states.join(","), file.path);
         }
     }
     Ok(())
@@ -1585,12 +1545,14 @@ fn run() -> anyhow::Result<()> {
         return Err(error);
     }
     // A terminal relay is exec'd by the process that resolved its connection.
-    // Keep the old, version-compatible relay argv. Interactive attach uses
-    // the ordinary command tree unless the exact relay marker follows it.
+    // Keep the old, version-compatible relay argv: released builds exec the
+    // installed lf with `session resume` or `session attach` before the marker.
+    // Interactive attach uses the ordinary command tree unless the exact relay
+    // marker follows it.
     let mut raw_args: Vec<String> = std::env::args().collect();
     if raw_args.get(1..4).is_some_and(|args| {
         args[0] == "session"
-            && args[1] == "attach"
+            && (args[1] == "resume" || args[1] == "attach")
             && (args[2] == "--terminal" || args[2] == "--" && raw_args.len() > 5)
     }) {
         let args = &raw_args[3..];
@@ -1601,7 +1563,7 @@ fn run() -> anyhow::Result<()> {
             return loopflow_execution::transport::relay_over(&args[1..], false);
         }
         let relay = loopflow_execution::transport::relay_args(args).ok_or_else(|| {
-            anyhow::anyhow!("lf session attach names `--terminal TERMINAL_ID`; got {args:?}")
+            anyhow::anyhow!("lf session resume names `--terminal TERMINAL_ID`; got {args:?}")
         })?;
         journal::continue_after_exec()?;
         loopflow_execution::transport::relay(
@@ -1838,6 +1800,20 @@ fn run() -> anyhow::Result<()> {
         inner.output_schema = step.output_schema.take();
         cli = inner;
     }
+    if let Some(Commands::Task {
+        cmd: TaskCommand::PauseRun { run_id, stop },
+    }) = &cli.command
+    {
+        let stop = *stop;
+        let issue = loopflow::lf::commands::run_target::work_of_run(run_id, stop)?;
+        cli.command = Some(Commands::Task {
+            cmd: if stop {
+                TaskCommand::Interrupt { issue }
+            } else {
+                TaskCommand::Pause { issue }
+            },
+        });
+    }
     select_repository(&mut cli);
     // Read an ephemeral Flow at the caller before --ws or the Run
     // carrier changes directories. The typed request carries YAML, not a path.
@@ -1863,13 +1839,11 @@ fn run() -> anyhow::Result<()> {
             Some(
                 Commands::Memory { .. }
                     | Commands::Task {
-                        cmd: TaskCommand::Show { .. }
-                            | TaskCommand::Spend { .. }
-                            | TaskCommand::List(_)
+                        cmd: TaskCommand::Show { .. } | TaskCommand::List(_)
                     }
-                    | Commands::Ws {
-                        cmd: loopflow::lf::WsCommand::Path { .. }
-                            | loopflow::lf::WsCommand::Ls { sync: false, .. },
+                    | Commands::Worktree {
+                        cmd: loopflow::lf::WorktreeCommand::Path { .. }
+                            | loopflow::lf::WorktreeCommand::Ls { sync: false, .. },
                     }
             )
         ) {
@@ -1945,14 +1919,21 @@ fn run() -> anyhow::Result<()> {
         .filter(|_| cli.task.is_none())
         .map(CwdGuard::enter)
         .transpose()?;
-    if let Some(Commands::Context { .. }) = &cli.command {
+    if let Some(Commands::Memory {
+        cmd: loopflow::lf::commands::memory::MemoryCommand::Budget { .. },
+    }) = &cli.command
+    {
         if !cli.explain {
             return loopflow::lf::commands::context::run(cli.json, cli.work.as_deref());
         }
     }
+    if let Some(Commands::Usage(args)) = &cli.command {
+        return loopflow::lf::commands::history::usage(args, cli.work.as_deref(), cli.json);
+    }
     let checkout_required = match &cli.command {
         Some(
             Commands::Ws { .. }
+            | Commands::Worktree { .. }
             | Commands::Task {
                 cmd: TaskCommand::Checkout { .. },
             },
@@ -2017,7 +1998,6 @@ fn run() -> anyhow::Result<()> {
         if let Some(Commands::Task {
             cmd:
                 command @ (TaskCommand::Show { .. }
-                | TaskCommand::Spend { .. }
                 | TaskCommand::List(_)
                 | TaskCommand::ClosedTasks { .. }
                 | TaskCommand::SyncStatus { .. }),
@@ -2083,9 +2063,9 @@ fn run() -> anyhow::Result<()> {
         );
     }
     match &cli.command {
-        Some(Commands::Task {
-            cmd: TaskCommand::Retire { issue, .. },
-        }) if first_target_index(&args).is_some_and(|index| args[index] == "task") => {
+        Some(Commands::Machine {
+            cmd: loopflow::lf::MachineCommand::Cleanup { issue },
+        }) if first_target_index(&args).is_some_and(|index| args[index] == "machine") => {
             journal::admit_process(&std::env::current_dir()?, &args);
             return loopflow_execution::ops::task::retirement::run(issue.as_deref())
                 .map_err(Into::into);
@@ -2116,10 +2096,18 @@ fn run() -> anyhow::Result<()> {
     // Machine diagnosis must reach incompatible or uninitialized Machines without
     // ordinary admission creating or migrating the database first.
     if let Some(Commands::Machine {
-        cmd: loopflow::lf::MachineCommand::Doctor { planning: false },
+        cmd:
+            loopflow::lf::MachineCommand::Doctor {
+                planning: false,
+                retention,
+            },
     }) = &cli.command
     {
-        return loopflow::lf::commands::doctor::run(cli.json);
+        return if *retention {
+            loopflow::lf::commands::history_transcript::retention(cli.json)
+        } else {
+            loopflow::lf::commands::doctor::run(cli.json)
+        };
     }
 
     // Availability and bootstrap are observational; no Work admission or repair.
@@ -2325,15 +2313,6 @@ fn preview_invocation(cli: &Cli) -> anyhow::Result<()> {
                 parent: parent.as_deref(),
             },
         )),
-        Some(Commands::Task {
-            cmd: TaskCommand::Report { message, wave, .. },
-        }) => Some((
-            wave.as_deref().or(cli.wave.as_deref()),
-            loopflow_execution::ops::task::TaskPlanningRequest::Comment {
-                message: Some(message),
-                steer: false,
-            },
-        )),
         Some(Commands::Steer {
             target: Some(_),
             message,
@@ -2396,11 +2375,7 @@ fn preview_invocation(cli: &Cli) -> anyhow::Result<()> {
     match &cli.command {
         Some(Commands::Task { .. } | Commands::Inline { .. }) | None => {}
         Some(Commands::Session {
-            cmd:
-                loopflow::lf::SessionCommand::History {
-                    cmd: Some(loopflow::lf::commands::history::HistoryCommand::Show { id, .. }),
-                    ..
-                },
+            cmd: loopflow::lf::SessionCommand::Show { id, .. },
         }) => session = Some(id.as_str()),
         _ if invocation.is_some() => {}
         _ => anyhow::bail!(
@@ -2554,10 +2529,9 @@ fn dispatch(cli: Cli, args: &[String]) -> anyhow::Result<()> {
                 cmd: GraphCommand::External(_)
             })
             | Some(Commands::Session {
-                cmd: loopflow::lf::SessionCommand::History {
-                    cmd: Some(loopflow::lf::commands::history::HistoryCommand::Replay { .. }),
-                    ..
-                },
+                cmd: loopflow::lf::SessionCommand::Records(
+                    loopflow::lf::commands::history::HistoryCommand::Replay { .. }
+                ),
             })
     );
     if (matches!(
@@ -2687,18 +2661,25 @@ fn dispatch_here(
         return loopflow::lf::commands::eval::run(&cli, cmd, &repo);
     }
 
-    if let Some(Commands::Graph {
-        cmd:
-            GraphCommand::Continue {
-                run,
-                decision,
-                reason,
-            },
-    }) = &cli.command
-    {
+    let standalone = match &cli.command {
+        Some(Commands::Graph {
+            cmd:
+                GraphCommand::Continue {
+                    run,
+                    decision,
+                    reason,
+                },
+        }) => Some((run.clone(), *decision, reason.clone())),
+        Some(Commands::Task {
+            cmd: TaskCommand::Reply(args),
+        }) => finish_command(loopflow::lf::commands::run_target::standalone_attempt(args))?
+            .map(|(attempt, decision)| (attempt, decision, args.reason.clone())),
+        _ => None,
+    };
+    if let Some((run, decision, reason)) = standalone {
         let continuation = loopflow::lf::commands::graph::StandaloneContinuation::read(
-            run,
-            *decision,
+            &run,
+            decision,
             reason.as_deref(),
         )?;
         let _cwd = CwdGuard::enter(&continuation.cwd)?;
@@ -3032,8 +3013,8 @@ fn dispatch_here(
     // read-only Process admission can migrate a private registry first.
     if !matches!(
         cli.command,
-        Some(Commands::Ws {
-            cmd: loopflow::lf::WsCommand::Prune { .. }
+        Some(Commands::Worktree {
+            cmd: loopflow::lf::WorktreeCommand::Prune { .. }
         })
     ) {
         journal::admit_process(&std::env::current_dir()?, args);
@@ -3153,6 +3134,7 @@ fn execute_command(
             Commands::Desktop { .. }
             | Commands::Open(_)
             | Commands::Page { .. }
+            | Commands::Usage(_)
             | Commands::Eval { .. },
         ) => {
             unreachable!("Desktop, opening, page, and eval dispatch precede Work preparation")
@@ -3240,7 +3222,7 @@ fn execute_command(
             unreachable!("Session dispatch precedes Work binding")
         }
         Some(Commands::Machine {
-            cmd: loopflow::lf::MachineCommand::Doctor { planning },
+            cmd: loopflow::lf::MachineCommand::Doctor { planning, .. },
         }) => {
             if *planning {
                 let repo = loopflow_execution::repo::working_directory()?;
@@ -3263,6 +3245,9 @@ fn execute_command(
                 loopflow::lf::commands::ops::run_ws(repo, cmd, cli.agent.as_deref(), cli.json)
             })
         }
+        Some(Commands::Worktree { cmd }) => in_repo_runtime(args, "lf worktree", |repo| {
+            loopflow::lf::commands::ops::run_worktree(repo, cmd, cli.json)
+        }),
         Some(Commands::Repo { cmd: Some(cmd), .. }) => dispatch_repository(cmd, args, cli.json),
         // Bare `lf repo`: the identity read `lf config repo` keeps for its edits.
         Some(Commands::Repo { cmd: None }) => in_directory_runtime(args, |_| {
@@ -3321,13 +3306,9 @@ fn execute_command(
         Some(Commands::Task {
             cmd:
                 cmd @ (TaskCommand::Diff { .. }
-                | TaskCommand::Changes { .. }
                 | TaskCommand::Show { .. }
-                | TaskCommand::Spend { .. }
                 | TaskCommand::Pane { .. }
                 | TaskCommand::Detail { .. }
-                | TaskCommand::Context { .. }
-                | TaskCommand::Runs { .. }
                 | TaskCommand::File { .. }
                 | TaskCommand::Find { .. }
                 | TaskCommand::Grep { .. }
@@ -3354,7 +3335,6 @@ fn execute_command(
             cli.work.as_deref(),
             json,
         ),
-        Some(Commands::Context { .. }) => unreachable!("context uses its selected Work directly"),
         Some(Commands::Help { .. } | Commands::Flow { .. } | Commands::Run(_)) => {
             unreachable!("inspection returned before execution")
         }
@@ -3757,7 +3737,6 @@ mod tests {
             ("open --cwd -c", "--cwd"),
             ("implement --cwd --", "--cwd"),
             ("task --wave --title x create", "task create --wave"),
-            ("session history show id --after", "session history --after"),
         ] {
             let reordered = reorder_args(argv(input));
             assert_eq!(reordered, argv(expected), "{input}");

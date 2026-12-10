@@ -1192,7 +1192,7 @@ pub(crate) fn place_here(
     let sqlite = &store.sqlite;
     let repo = loopflow_execution::repository::location::checkout_of(sqlite, repository, None)?;
     let task = sqlite.task(task)?.ok_or_else(|| {
-        anyhow!("Task {task} has not reached the hub's plan; `lf task sync` sends it")
+        anyhow!("Task {task} has not reached the hub's plan; `lf machine hub sync` sends it")
     })?;
     let placed = place_on_rental(&store, &repo, &task, name, true)?;
     let label = placed.machine.name();

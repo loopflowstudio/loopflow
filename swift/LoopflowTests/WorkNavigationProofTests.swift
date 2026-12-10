@@ -43,7 +43,7 @@ struct WorkNavigationProofTests {
             switch args.first {
             case "plan" where args.dropFirst().first == "list": return roadmap
             case "session" where args.dropFirst().first == "list": return #"{"entries":[],"next":null}"#
-            case "session" where args.dropFirst().first == "history": return #"{"truncated":false,"items":[]}"#
+            case "session" where args.dropFirst().prefix(2) == ["ls", "--finished"]: return #"{"truncated":false,"items":[]}"#
             default: throw RegistryQueryError("Unexpected operation in navigator proof")
             }
         }
@@ -156,7 +156,7 @@ struct WorkNavigationProofTests {
         let query = RegistryQuery(waveInventory: { "[]" }) { args, _ in
             switch (args.first, args.dropFirst().first) {
             case ("plan", "list"): return await planning.read()
-            case ("session", "history"): return #"{"truncated":false,"items":[]}"#
+            case ("session", "ls"): return #"{"truncated":false,"items":[]}"#
             case ("session", "list"): return try await named.page(args)
             case ("session", "rename"): return try await named.rename(args)
             case ("session", "bind"): return try await named.bind(args, task: task)
@@ -592,7 +592,7 @@ struct WorkNavigationProofTests {
             case "plan" where args.dropFirst().first == "list": return roadmap
             case "session" where args.dropFirst().first == "list":
                 return #"{"entries":\#(cwd == "/src/context" ? otherRecords : records),"next":null}"#
-            case "session" where args.dropFirst().first == "history": return #"{"truncated":false,"items":[]}"#
+            case "session" where args.dropFirst().prefix(2) == ["ls", "--finished"]: return #"{"truncated":false,"items":[]}"#
             default: throw RegistryQueryError("Unexpected operation in navigation proof")
             }
         }

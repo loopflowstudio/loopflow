@@ -39,7 +39,7 @@ they can negotiate the same revision.
 
 Machine commands choose **where work runs**. The client server lets local
 clients (Desktop, `lf open`, `lf resume`, browser review pages from
-`lf page open`, the phone) reach Work and held
+`lf page show`, the phone) reach Work and held
 conversations on this Machine, and the Tasks that run on your other Machines:
 it opens a Task's files, changes, shells and Sessions on the Machine that owns
 it, over SSH connections it keeps open for a minute after use. Work trees and the board read this Machine's store (`work.ls`);
@@ -117,16 +117,18 @@ auto-resending. Opening a reported Session's transcript pins the read to the
 reporting Machine.
 
 ```text
-$ lf machine ready
+$ lf ready
 Laptop
-  LOO-12 (watching): ship-review is waiting for your answer.
-    lf run answer step_00000000000000000000000000000001 --generation 2 continue --work task_00000000000040008000000000000012
+  LOO-12 (attended): ship-review is waiting for your answer.
+    lf answer run_00000000000000000000000000000012@2 continue
+    lf work show LOO-12
 mini
   LOO-15: explore is waiting for your answer.
-    lf run answer step_00000000000000000000000000000009 --generation 1 continue --work task_00000000000040008000000000000015
+    lf answer run_00000000000000000000000000000015@1 continue
+    lf work show LOO-15
 gpu-box: unreachable (Connection refused)
 
-$ lf machine ready --json
+$ lf ready --json
 [
   {
     "machine": "home_00000000000000000000000000000001",
@@ -166,7 +168,7 @@ $ lf machine ready --json
   }
 ]
 
-$ lf run answer step_00000000000000000000000000000009 --generation 1 continue --work task_00000000000040008000000000000015 --json
+$ lf answer run_00000000000000000000000000000015@1 continue --json
 {
   "kind": "accepted",
   "answer": {
@@ -331,7 +333,7 @@ An unknown ticket and a ticket issued to another admission both return
 Rust derives `WorkExecution.status` in order of precedence. A local pause gives
 `held` (`"Held here."`). An unanswered checkpoint addressed to you or a blocked
 PR landing on one of the Work's live Workspaces gives `ready`, including when
-you are watching that Work; `WorkExecution.sentence` states the cause
+you are attending that Work; `WorkExecution.sentence` states the cause
 (`"Waiting for your reply at <question>."`, `"Landing blocked: <landing.sentence>"`,
 or both joined with `"; "`). A running or waiting primary Run gives `running` or
 `waiting`. Everything else is `idle`.
@@ -391,7 +393,7 @@ moves and reports what it recorded, regardless of who submitted the answer.
 name an addressed Session. Mobile, browser and forwarded SSH clients get
 `invalid` if they supply a Session. The answer records the party in
 `answered_by` and the Machine that first received the reply in `answered_from`.
-Inside an agent conversation, `lf run answer` answers as that Session.
+Inside an agent conversation, `lf answer` (`lf run answer`) answers as that Session.
 
 For `session.image.save`, the owning Machine sanitizes the `name` hint, adds
 eight random hex digits, and picks the extension from the image bytes. It
@@ -416,9 +418,9 @@ excluded from Git across the clone.
 }
 ```
 
-Completing, abandoning, or deleting Work closes any waiting stop, ends its live
+Completing or abandoning Work closes any waiting stop, ends its live
 primary Run, and clears `attended` on its Machine, so its waiting checkpoints
-leave `lf machine ready` (`machines.state` with `status: ["ready"]`) immediately.
+leave `lf ready` (`machines.state` with `status: ["ready"]`) immediately.
 Reopening restores a paused Run by opening a fresh waiting step with a new
 `run_step_id`, so a delayed reply naming the pre-completion step returns
 `conflict`. A Workspace or Session can still keep it in `machine.state` /
@@ -428,10 +430,10 @@ Workspace at once.
 ```text
 $ lf machine state
 Laptop
-  LOO-12 (watching): Waiting for your reply at ship-review.
+  LOO-12 (attended): Waiting for your reply at ship-review.
   LOO-14: Checked out at /Users/you/.lf/workspaces/app-30115cfb/loo-14.
 mini: as of 14:22
-  LOO-15 (watching): Waiting for your reply at explore.
+  LOO-15 (attended): Waiting for your reply at explore.
 
 $ lf work abandon LOO-12
 $ lf machine state
@@ -445,7 +447,7 @@ feature ended.
   2. ship-review (Interrupted)
 ```
 
-`run.show`, `lf run show` (`lf run status`), and `lf run ls` report `A later Run replaced <flow>.`
+`run.show`, `lf run show`, and `lf run ls` report `A later Run replaced <flow>.`
 once a newer primary Run supersedes it, and surface each step's stored `session_id`,
 `exit_code`, and `error` (plain and `--json`). Named Projects completed only by their
 tracker and Tasks canceled only upstream stay open here.
@@ -507,14 +509,14 @@ loopback browser connections receive `invalid`.
 
 Beside the private Unix socket, `lf server` listens on a loopback-only TCP port
 (`127.0.0.1`, the same port each start when it is free). Running
-`lf page open .lf/scratch/ship-review.html` outside Desktop asks the server over
+`lf page show .lf/scratch/ship-review.html` outside Desktop asks the server over
 the local Unix socket to mint a per-page 32-byte random capability URL
 (`http://127.0.0.1:<port>/<token>/f/<path>`, held only in memory, up to 256
 active grants per server lifetime) and opens it in your browser so `⌘↩` and
 declared action buttons speak directly to `lf server` over WebSocket.
 
 - Each page token serves only its minted HTML build over HTTP (`404` for any
-  other path or changed file). Run `lf page open` again after rebuilding. The
+  other path or changed file). Run `lf page show` again after rebuilding. The
   token restricts its WebSocket to the page's stamped dock steer
   target and the `data-lf` operations compiled into `#lf-page` (only
   `work.create`, `work.update`, `steer.send`, and `memory.*` are ever granted)
@@ -522,7 +524,7 @@ declared action buttons speak directly to `lf server` over WebSocket.
 - `lf server status` never prints tokens, and tokens are never written to disk.
 - Restarting or stopping `lf server` (including during `lf install`) invalidates
   all page tokens. Any open browser tab shows a banner
-  (`Loopflow server disconnected — run lf page open <path>`) and falls back to
+  (`Loopflow server disconnected — run lf page show <path>`) and falls back to
   copying replies to the clipboard until reopened. The port stays the same, so
   the reopened page keeps your unsent notes and the receipts of actions it ran.
 - Loopback serving covers checkouts on this Machine. For a Task owned by

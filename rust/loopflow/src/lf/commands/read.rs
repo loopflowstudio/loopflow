@@ -104,7 +104,7 @@ pub enum Read {
         machine: Option<MachineId>,
         refresh: bool,
     },
-    /// `lf session history show <id>`: one Session's history, as display text.
+    /// `lf session show <id> --history`: one Session's history, as display text.
     #[serde(rename = "session.history.get")]
     #[schemars(extend("x-result" = generator.subschema_for::<String>()))]
     SessionHistoryGet { id: String },
@@ -280,7 +280,7 @@ pub enum Read {
     #[serde(rename = "task.status")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::machine::schema::Untyped>()))]
     TaskStatus { directory: PathBuf, issue: String },
-    /// `lf task changes <issue> --base <base> [--head <head>]`: a Task's changed files.
+    /// `lf work diff <issue> --files --base <base> [--head <head>]`: a Task's changed files.
     #[serde(rename = "task.changes")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::TaskChangesSnapshot>()))]
     TaskChanges {
@@ -288,7 +288,7 @@ pub enum Read {
         base: String,
         head: Option<String>,
     },
-    /// `lf task diff <issue> [path] --base <base>`, or with `--draft` and the
+    /// `lf work diff <issue> [path] --base <base>`, or with `--draft` and the
     /// draft on stdin: one Task's patch.
     #[serde(rename = "task.diff")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::TaskDiffSnapshot>()))]
@@ -371,11 +371,11 @@ pub enum Read {
         #[serde(deserialize_with = "Option::deserialize")]
         status: Option<Vec<WorkExecutionStatus>>,
     },
-    /// `lf ws ls --json`: live managed Workspaces on this Machine.
+    /// `lf worktree ls --json`: live managed Workspaces on this Machine.
     #[serde(rename = "workspace.ls")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::WorkspaceList>()))]
     WorkspaceList,
-    /// `lf run status <run_id> --json`: one Run and every step it took or stopped at.
+    /// `lf run show <run_id> --json`: one Run and every step it took or stopped at.
     #[serde(rename = "run.show")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::Run>()))]
     RunShow {
@@ -480,7 +480,7 @@ pub enum Read {
         project: Option<String>,
         task: Option<String>,
     },
-    /// `lf task context <task>`: what each of that Task's Session inputs was
+    /// `lf usage <task> --context`: what each of that Task's Session inputs was
     /// made of.
     #[serde(rename = "task.context")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::context_usage::ContextReport>()))]
@@ -509,7 +509,7 @@ pub enum Read {
     MachineStatus {
         machine: loopflow_model::durable::MachineId,
     },
-    /// `lf session history`: what Sessions did, by Work.
+    /// `lf session ls --finished`: what Sessions did, by Work.
     #[serde(rename = "session.history")]
     #[schemars(extend("x-result" = generator.subschema_for::<crate::lf::commands::activity::WorkActivitySnapshot>()))]
     SessionHistory(HistoryWindow),
@@ -549,7 +549,7 @@ pub enum Read {
         directory: PathBuf,
         wave: Option<String>,
     },
-    /// `lf session retention`: how much Session history providers keep.
+    /// `lf machine doctor --retention`: how much Session history providers keep.
     #[serde(rename = "session.retention")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::transcript::summary::RetentionSummary>()))]
     SessionRetention,
@@ -613,7 +613,7 @@ impl Read {
             | Self::SessionLiveTail { .. }
             | Self::SessionShow { .. }
             | Self::CheckpointGet { .. } => return None,
-            Self::SessionHistoryGet { id } => words(&["session", "history", "show", id]),
+            Self::SessionHistoryGet { id } => words(&["session", "show", id, "--history"]),
             Self::SessionTranscript {
                 session_id: id,
                 work_id: task,
@@ -693,7 +693,7 @@ impl Read {
                 at(directory, &["task", "status", issue, "--json"])
             }
             Self::TaskChanges { issue, base, head } => {
-                let mut argv = words(&["task", "changes", issue, "--base", base, "--json"]);
+                let mut argv = words(&["work", "diff", issue, "--files", "--base", base, "--json"]);
                 argv.extend(optional("--head", head.as_ref()));
                 argv
             }
@@ -704,7 +704,7 @@ impl Read {
                 head,
                 draft,
             } => {
-                let mut argv: Vec<String> = words(&["task", "diff", issue]);
+                let mut argv: Vec<String> = words(&["work", "diff", issue]);
                 argv.extend(path.clone());
                 argv.extend(["--base".into(), base.clone(), "--json".into()]);
                 argv.extend(optional("--head", head.as_ref()));
@@ -779,8 +779,8 @@ impl Read {
             }
             Self::MachinesState { status: None } => words(&["machine", "state", "--json"]),
             Self::MachinesState { .. } => return None,
-            Self::WorkspaceList => words(&["ws", "ls", "--json"]),
-            Self::RunShow { run_id, .. } => words(&["run", "status", run_id.as_str(), "--json"]),
+            Self::WorkspaceList => words(&["worktree", "ls", "--json"]),
+            Self::RunShow { run_id, .. } => words(&["run", "show", run_id.as_str(), "--json"]),
             Self::DesktopPortfolio => words(&["desktop", "portfolio", "--json"]),
             Self::ConfigCatalog => words(&["config", "catalog", "--json"]),
             Self::ConfigScope {
@@ -852,14 +852,16 @@ impl Read {
                 project,
                 task,
             } => {
-                let mut argv = words(&["session", "usage", "--days", &days.to_string()]);
-                argv.extend(optional("--wave", wave.as_ref()));
+                let mut argv = words(&["usage", "--days", &days.to_string()]);
+                // One Work names the scope; a Task is narrower than its Wave.
+                argv.extend(optional("--work", task.as_ref().or(wave.as_ref())));
                 argv.extend(optional("--project", project.as_ref()));
-                argv.extend(optional("--task", task.as_ref()));
                 argv.push("--json".into());
                 argv
             }
-            Self::TaskContext { task } => words(&["task", "context", task, "--json"]),
+            Self::TaskContext { task } => {
+                words(&["usage", task, "--context", "--days", "0", "--json"])
+            }
             Self::TaskList {
                 directory,
                 wave,
@@ -908,7 +910,7 @@ impl Read {
             }
             Self::WorkLink { directory, url } => at(directory, &["open", url, "--link", "--json"]),
             Self::RepoPath { id } => words(&["repo", "path", &id.to_string()]),
-            Self::SessionRetention => words(&["session", "retention", "--json"]),
+            Self::SessionRetention => words(&["machine", "doctor", "--retention", "--json"]),
             Self::MachineDoctor => words(&["machine", "doctor", "--json"]),
             Self::RepoCi { since, wave, repo } => {
                 let mut argv = words(&["repo", "ci", "--since", since]);
@@ -2183,7 +2185,8 @@ mod tests {
             ),
             [
                 "session",
-                "history",
+                "ls",
+                "--finished",
                 "--since",
                 "7d",
                 "--limit",
@@ -2212,7 +2215,7 @@ mod tests {
             read(
                 r#"{"kind":"task.diff","issue":"FIX-1","path":null,"base":"parent","draft":null}"#
             ),
-            ["task", "diff", "FIX-1", "--base", "parent", "--json"]
+            ["work", "diff", "FIX-1", "--base", "parent", "--json"]
         );
         assert_eq!(
             read(r#"{"kind":"desktop.view.get","directory":"/r","expression":"state:backlog"}"#),

@@ -2106,7 +2106,7 @@ async fn snapshot_task_detail(
                 )
                 .then(|| {
                     format!(
-                        "Task planning has invalidation or removal evidence; run `lf work sync {}`",
+                        "Task planning has invalidation or removal evidence; run `lf work link sync {}`",
                         task.identifier
                     )
                 })

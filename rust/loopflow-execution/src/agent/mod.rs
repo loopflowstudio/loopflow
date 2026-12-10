@@ -974,7 +974,7 @@ fn _climb(
 }
 
 /// The conversation so far as the next provider's first turn, through the
-/// import `lf session new -a` uses. None when the agent has not replied or
+/// import `lf session restart -a` uses. None when the agent has not replied or
 /// used a tool; an error when the run has no Session or its transcript cannot
 /// be read yet.
 fn _history_import(process: &ProcessConfig) -> anyhow::Result<Option<String>> {

@@ -95,7 +95,6 @@ pub(super) fn run_with_io(
             cmd: crate::lf::SessionCommand::Show { .. }
                 | crate::lf::SessionCommand::List(_)
                 | crate::lf::SessionCommand::Resume { .. }
-                | crate::lf::SessionCommand::Move { .. }
                 | crate::lf::SessionCommand::New { .. }
                 | crate::lf::SessionCommand::Bind { .. }
         }) | Some(crate::lf::Commands::Task {
@@ -108,9 +107,7 @@ pub(super) fn run_with_io(
                 | crate::lf::TaskCommand::Files { .. }
                 | crate::lf::TaskCommand::File { .. }
                 | crate::lf::TaskCommand::Diff { .. }
-                | crate::lf::TaskCommand::Changes { .. }
                 | crate::lf::TaskCommand::Show { .. }
-                | crate::lf::TaskCommand::Spend { .. }
                 | crate::lf::TaskCommand::Pane { .. }
                 | crate::lf::TaskCommand::Detail { .. }
                 | crate::lf::TaskCommand::Save { .. }

@@ -27,7 +27,7 @@ Write `.lf/scratch/ship-review.page.html` (`lf help page`) covering what matters
 - **Fixed here** — one line per fix made in this step.
 - **Outside findings** — each real call as `<lf-component name="decision" id="…" title="…" recommendation="…">` (File Task or Drop), adding a `data-lf` action button only where direct action helps; clear drops get a line, no card. Add specific open questions.
 
-Compile with `lf page build ".lf/scratch/ship-review.page.html"` and open it in conversation with `lf page open ".lf/scratch/ship-review.html"`.
+Compile with `lf page build ".lf/scratch/ship-review.page.html"` and open it in conversation with `lf page show ".lf/scratch/ship-review.html"`.
 
 ## Decide & Close
 

@@ -124,7 +124,7 @@ fn task_delivery_works_on_an_ordinary_branch_without_registration() {
     run(&["sync", "--plan"]);
     assert_eq!(repo.head_sha(), committed);
     let worktrees: serde_json::Value =
-        serde_json::from_slice(&run(&["ws", "ls", "--json"])).unwrap();
+        serde_json::from_slice(&run(&["wt", "ls", "--json"])).unwrap();
     assert_eq!(worktrees["workspaces"], serde_json::json!([]));
     let receipt = String::from_utf8(run(&[
         "publish",
@@ -773,7 +773,7 @@ fn task_pr_missing_cached_linear_url_refuses_before_remote_mutation() {
     );
 
     assert!(
-        matches!(result, Err(OpsError::Message(ref message)) if message.contains("no valid provider URL") && message.contains("lf work sync")),
+        matches!(result, Err(OpsError::Message(ref message)) if message.contains("no valid provider URL") && message.contains("lf work link sync")),
         "missing provider identity should be actionable: {result:?}"
     );
     assert!(!github_marker.exists(), "GitHub must not mutate");
@@ -1303,7 +1303,7 @@ fn default_branch_refuses_pr_before_committing_or_pushing() {
         result,
         Err(OpsError::Message(message))
             if message.contains("default branch")
-                && message.contains("lf ws place")
+                && message.contains("lf worktree create")
     ));
     assert_eq!(repo.head_sha(), head);
     assert_eq!(

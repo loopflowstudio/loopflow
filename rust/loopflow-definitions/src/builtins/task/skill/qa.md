@@ -17,4 +17,4 @@ Nobody should open a demo or merge a PR and hit a failure on the first click. Dr
 ## Record & show
 
 - Put reusable launch/environment recipes in `.lf/qa/<surface>.md` (first line: `Read when the change touches …`; prefer a runnable script; replace stale steps in place; never commit per-Task diaries, click coordinates, or test-level assertions).
-- Write `.lf/scratch/qa.page.html` (`lf help page`) showing each scenario, screenshots or transcripts, fixes made, what works, what you couldn't reach and why, and what's still broken (worst first). Build with `lf page build ".lf/scratch/qa.page.html"` and open with `lf page open ".lf/scratch/qa.html"`.
+- Write `.lf/scratch/qa.page.html` (`lf help page`) showing each scenario, screenshots or transcripts, fixes made, what works, what you couldn't reach and why, and what's still broken (worst first). Build with `lf page build ".lf/scratch/qa.page.html"` and open with `lf page show ".lf/scratch/qa.html"`.

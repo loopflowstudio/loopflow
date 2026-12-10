@@ -877,7 +877,7 @@ fn held_desktop_view_routes_commands_to_its_pane_and_bundle() {
         assert_eq!(focus["action"], "focus");
         assert_eq!(focus["pane"]["pane"], "session-pane");
 
-        let mut files = fixture.command(&["page", "open", page.to_str().unwrap()]);
+        let mut files = fixture.command(&["page", "show", page.to_str().unwrap()]);
         files.env("LF_AGENT_CALLER", &caller);
         let files = desktop_action(&listener, files, &inspection, &receipt["receipt"]);
         assert_eq!(files["action"], "files");
@@ -905,7 +905,7 @@ fn held_desktop_view_routes_commands_to_its_pane_and_bundle() {
         "#!/bin/sh\nprintf '%s' \"$1\" > \"$HOME/browser-url\"\n",
     );
     let output = fixture
-        .command(&["page", "open", page.to_str().unwrap()])
+        .command(&["page", "show", page.to_str().unwrap()])
         .env("PATH", browser)
         .env("LF_AGENT_CALLER", &caller)
         .env("LF_DESKTOP", bundle)
@@ -1293,7 +1293,7 @@ fn resume_fork_json_launches_once_and_returns_the_new_session() {
 
 #[test]
 fn session_new_json_launches_once_and_keeps_the_session() {
-    prepared_thread_json("new", false, "claude");
+    prepared_thread_json("restart", false, "claude");
 }
 
 #[test]
@@ -1727,7 +1727,7 @@ printf '%s\n' "$answer" >> "$HOME/answers"
     };
     let mut observer = attach();
     let next = fixture
-        .command(&["session", "new", &session, "--prepare", "--json"])
+        .command(&["session", "restart", &session, "--prepare", "--json"])
         .env("PATH", &path)
         .env("CLAUDE_CONFIG_DIR", fixture.home.path().join("claude"))
         .output()
@@ -1769,7 +1769,7 @@ fn viewer_stream_close_passes_reason_unchanged() {
     let _server = fixture.machine_server();
     let held = fixture.start_held(&["/bin/sh", "-c", "read -r line; printf 'last\\033]'; exit 7"]);
     let mut child = fixture
-        .command(&["session", "attach", "--terminal", &held])
+        .command(&["session", "resume", "--terminal", &held])
         .env("LF_VIEWER_STREAM", "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -1802,6 +1802,16 @@ fn viewer_stream_close_passes_reason_unchanged() {
 
 #[test]
 fn decoded_relay_close_disables_input_and_keeps_the_exit_code() {
+    decoded_relay_close_via("resume");
+}
+
+/// A released build's view execs the installed lf with the older relay verb.
+#[test]
+fn relay_marker_is_accepted_after_session_attach() {
+    decoded_relay_close_via("attach");
+}
+
+fn decoded_relay_close_via(verb: &str) {
     let fixture = Fixture::new();
     let _server = fixture.machine_server();
     let path = fixture.provider(
@@ -1821,14 +1831,8 @@ exit 7
     let held = fixture.terminal_of(&session);
     first.stop();
     let status = ConnectionStatus::new(fixture.home.path().join("connection.sock"));
-    let mut command = fixture.command(&[
-        "session",
-        "attach",
-        "--terminal",
-        &held,
-        "--session",
-        &session,
-    ]);
+    let mut command =
+        fixture.command(&["session", verb, "--terminal", &held, "--session", &session]);
     command
         .env("PATH", &path)
         .env("LF_SERVER", "1")
@@ -2225,7 +2229,10 @@ fn completed_task_cleanup_ends_its_held_shell_and_settles_jobs() {
         )
         .unwrap();
     // The shell's own viewer holds neither its Task nor ordinary shell jobs.
-    let cleanup = fixture.command(&["task", "retire", task]).output().unwrap();
+    let cleanup = fixture
+        .command(&["machine", "cleanup", task])
+        .output()
+        .unwrap();
     assert!(!cleanup.status.success(), "a PR-less checkout must remain");
     assert!(
         String::from_utf8_lossy(&cleanup.stderr).contains("Retained PR-less checkout"),
@@ -3536,7 +3543,7 @@ fn server_startup_cancels_its_pending_installer_when_pane_closes() {
     let terminal = uuid::Uuid::new_v4().to_string();
     let mut command = fixture.command(&[
         "session",
-        "attach",
+        "resume",
         "--terminal",
         &terminal,
         "--session",
@@ -5410,7 +5417,7 @@ fn a_held_view_meeting_another_build_reopens_as_the_installed_lf() {
     );
     let terminal = fixture.start_held(&["/bin/sh", "-c", &script]);
     let mut view =
-        Terminal::spawn(service.command(&["session", "attach", "--terminal", &terminal]));
+        Terminal::spawn(service.command(&["session", "resume", "--terminal", &terminal]));
     view.wait_text("tick:3");
     let agent: libc::pid_t = std::fs::read_to_string(home.join("agent.pid"))
         .unwrap()
@@ -5525,7 +5532,7 @@ fn a_held_view_waits_for_a_holder_stopped_at_server_startup() {
         assert_eq!(unsafe { libc::kill(holder, signal) }, 0);
     };
     let mut view =
-        Terminal::spawn(service.command(&["session", "attach", "--terminal", &terminal]));
+        Terminal::spawn(service.command(&["session", "resume", "--terminal", &terminal]));
     view.wait_text("tick:3");
     let ticks = |screen: &[u8]| -> Vec<u32> {
         String::from_utf8_lossy(screen)
@@ -5785,12 +5792,18 @@ fn task_cleanup_ends_an_abandoned_tasks_held_terminal() {
     let session = service.prepare_held_session(Some(task));
     let terminal = service.start_held_session(&session);
     // Open, the conversation stays however long nobody views it.
-    let _ = fixture.command(&["task", "retire", task]).output().unwrap();
+    let _ = fixture
+        .command(&["machine", "cleanup", task])
+        .output()
+        .unwrap();
     fixture.assert_held_hosted(&terminal);
     fixture
         .sql()
         .execute("UPDATE tasks SET abandoned_at=1 WHERE id=?1", [task])
         .unwrap();
-    let _ = fixture.command(&["task", "retire", task]).output().unwrap();
+    let _ = fixture
+        .command(&["machine", "cleanup", task])
+        .output()
+        .unwrap();
     fixture.held_ends(&terminal);
 }

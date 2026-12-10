@@ -16,16 +16,20 @@ never as zero, and a process with no exit record is unknown, not still running.
 ## Cost and context budgets
 
 ```bash
-lf session usage --work LOO-12            # usage recorded under LOO-12 and its children
-lf session usage --days 0 --work platform # all-time usage under platform (default window is 30 days)
-lf session usage --work LOO-12 --context  # each step's input by source, with * for budget overruns
-lf session usage --weekly                 # weekly trend by step, harness, Task, and turn time vs. context size
+lf usage LOO-12                           # cross-Machine Hub spend rollup for LOO-12 and its descendants
+lf usage LOO-12 --context                 # each step's input by source, with * for budget overruns
+lf usage LOO-12 --days 0                  # all-time local-Machine turns under LOO-12 (prints local-Machine scope header)
+lf usage session_21fe…                    # local and collected rental turns for one Session
+lf usage --weekly                         # weekly trend by step, harness, Task, and turn time vs. context size
 ```
 
-From a registered repository, usage and activity default to its Work tree.
-Select a subtree by ID, tracker identifier, bare name, or a path such as
-`platform/sync`. In `lf activity --json`, each entry gives the recorded Work
-ID in `work` and its current address in `subject`.
+`lf usage [TARGET]` accepts a Work selector, Session ID, or `loopflow://` URL
+positionally (defaulting to the current repository's Work tree). With a Work
+target and no local window flag, `lf usage <WORK>` returns cross-Machine Hub
+rollups (`WorkSpend`). Adding `--days <N>` or `--weekly` queries local-Machine
+Session turns and prints an explicit local-Machine scope header so the switch
+off Hub rollups is always visible. Select a subtree by ID, tracker identifier,
+bare name, or a path such as `platform/sync`.
 
 Each row reports input, output, and cache-read tokens, cost (where the provider
 reports it: Pi and OpenCode report per-turn cost; Claude, Codex and Antigravity
@@ -66,7 +70,7 @@ a completeness label beside `usage`:
 
 Averages cover Work with recorded turns in the selected period. Unpriced
 (`null`-cost) Work does not contribute to the average, and `priced_work_count`
-is shown alongside `work_count`. `lf work spend <selector> --json` reports
+is shown alongside `work_count`. `lf usage <selector> --json` reports
 subtree spend with `usage.cost_usd: null` for Machines where no turn recorded a cost.
 
 When a rental disappears, its inputs and provider turns still appear under
@@ -77,7 +81,7 @@ when its Session changes binding. The usage table and Desktop Task History show 
 once, as this Machine's. `--context` reads the collected Session's copied capture
 and turns.
 
-`lf session usage --session <id> --json` totals the Session’s native turns
+`lf usage <session-id> --json` totals the Session’s native turns
 across Machines. A turn observed again after a continuation counts once.
 A single origin has an `origin_machine_id` and, for a copy, a collection time.
 A Session on several Machines lists each in `origins` with its collection time.
@@ -91,13 +95,14 @@ rows.
 
 `--context` breaks each step's input into instructions, memory, scratch, goal,
 steers, carried conversation, and tool output. Check or adjust your authoring
-targets with `lf context` ([Context budgets](config.md#context-budgets-and-assembly)).
+targets with `lf memory budget` ([Context budgets](config.md#context-budgets-and-assembly)).
 
 ### Interactive TUI turns
 
 When you launch `claude`, `codex`, `agy`, `pi`, or `opencode` with `lf`, completed turns
 appear in `lf usage` and `lf usage --weekly` while the TUI is still open.
-Use `lf usage --work LOO-12` to see turns from Sessions launched for that Task.
+Use `lf usage LOO-12` (or `lf usage LOO-12 --days 30` for local turns) to see
+usage from Sessions launched for that Task.
 If you bind a Session later, turns started before the bind count toward the
 repository. Turns started at or after the bind count toward the Task. Sessions
 launched without a Task or Wave count toward their repository.
@@ -109,28 +114,28 @@ recorded start, reports use the saved usage time, then the completion time.
 ## Finished work
 
 `lf work ls --closed --json` lists completed and abandoned Tasks with their saved
-end time and reason. Use `lf run ls <ID> --json` for the saved Runs and
-`lf session usage --work <ID> --json` for recorded usage. Each run in Session usage
-also carries `skill_version` (SHA-256 of the skill text).
+end time and reason. Use `lf run ls --work <ID> --json` for the saved Runs and
+`lf usage <ID> --days 0 --json` for recorded local usage (or `lf usage <ID> --json`
+for cross-Machine Hub rollups). Each run in Session usage also carries
+`skill_version` (SHA-256 of the skill text).
 
 ## Conversation history and transcripts
 
 ```bash
-lf session history --work LOO-12                              # chronological turns and outcomes
-lf activity --work platform                                   # activity across an area
+lf session ls --finished --work LOO-12                        # newest-first finished Sessions (`--limit N`, `--since D`)
 lf session transcript <id>                                    # recent bounded turns; --subscribe --json streams live
-lf session history show <id> --final                          # the agent's final answer
-lf session history show <id> --context                        # what input was assembled
-lf session history show <id> --transcript                     # full conversation from the provider's files
-lf session history show <id> --instructions                   # which skills/guidance were included and why
-lf session history search "cleanupPeriodDays" --since 30d     # search recent conversations
-lf session retention                                          # what providers still keep and what expires next
+lf session show <id> --final                                  # the agent's final answer
+lf session show <id> --context                                # what input was assembled
+lf session show <id> --transcript                             # full conversation from the provider's files
+lf session show <id> --instructions                           # which skills/guidance were included and why
+lf session search "cleanupPeriodDays" --since 30d             # search recent and collected conversations
+lf machine doctor                                             # includes what providers still keep and what expires next
 ```
 
 On the execution Machine, Loopflow reads conversations on demand from Claude,
 Codex, Pi or Antigravity files, or from OpenCode’s SQLite database. A rental’s
 collecting Machine keeps the turns it saw. The same transcript command reads
-them after the rental disappears. `lf session history search` also searches these
+them after the rental disappears. `lf session search` also searches these
 copies. A collected hit shows its origin (for example, `from modal-1`). With
 `--json`, its `origin` carries the Machine ID and label. Local hits carry
 `"origin": null`. The time window and Work filters select Sessions by inputs
@@ -153,7 +158,7 @@ Use the Loopflow Session ID on the Machine that recorded it, or pass
 `--work <TASK>` to route through the Machine running that Task. Pages hold up
 to 64 items and 256 KiB across Claude, Codex, OpenCode, Pi, and Antigravity
 without resizing held terminals.
-For collected copies, use `lf session history show <id> --transcript`.
+For collected copies, use `lf session show <id> --transcript`.
 
 Each JSON page contains `session_id`, `session`, and `conversation`. Before a
 provider thread exists, `conversation` is `null`. An empty provider page for a
@@ -271,40 +276,40 @@ Replay any captured request as new work (same prompt, model, and permissions,
 current native login) without touching the original record:
 
 ```bash
-lf replay <run-id>
+lf session replay <run-id>
 ```
 
 ## Live runs and health
 
 ```bash
 lf session ls            # live Sessions on this Machine (OS-confirmed PIDs)
-lf run ls                # active and recent Runs
-lf run show <RUN_ID>     # step-by-step results, session_id, exit_code, and error (`status` also works)
-lf machine doctor        # installation, store, lock contention, PTYs, and stray processes
+lf run ls                # active and recent Runs (`--work W`, `--current`, `--limit N`)
+lf run show <RUN_ID>     # step-by-step results, session_id, exit_code, and error
+lf machine doctor        # installation, store, lock contention, PTYs, provider retention, and stray processes
 lf machine doctor --plan # read-only check of repository planning
 ```
 
 `lf machine doctor` checks each subsystem (`ok`, `warn`, or `fail`, plus
-`--json`) and lists any stray agent processes left behind after a crash so you
-can inspect and stop them by PID.
+`--json`), reports provider transcript retention, and lists any stray agent
+processes left behind after a crash so you can inspect and stop them by PID.
 
 ## Reference
 
 | Command | What it does |
 |---|---|
-| `lf session usage [--work SELECTOR] [--days N]` | Recorded token/cost usage per Session |
-| `lf session usage --context` / `--weekly` | Input breakdown by source / weekly context & latency trend |
-| `lf session usage --parent SESSION` | Usage of child runs issued by one Session |
-| `lf session history [--work SELECTOR]` | Chronological Session activity |
+| `lf usage [TARGET] [--days N]` | Cross-Machine Hub rollups for Work, native turns for a Session, or local-Machine turns with `--days` |
+| `lf usage [TARGET] --context` / `--weekly` / `--binds` | Input breakdown by source / weekly context & latency trend / bind attribution |
+| `lf usage --parent SESSION` | Usage of child runs issued by one Session |
+| `lf memory budget [--work SELECTOR]` | Active memory and scratch against authoring budgets |
+| `lf session ls --finished [--work SELECTOR] [--since D] [--limit N]` | Newest-first finished Sessions |
 | `lf [--work TASK] session transcript ID [--before TOKEN \| --more TOKEN] [--subscribe]` | Bounded recent turns, backward paging, chunked field reads, and live tail stream (routes to the Task's Machine when `--work` is given) |
-| `lf session history show ID` | Inspect one Session (`--final`, `--context`, `--transcript`, `--events`, `--instructions`) |
-| `lf session history search TEXT` / `lf session retention` | Search conversations / check provider retention |
-| `lf replay ID` | Re-run a captured request as new work |
+| `lf session show ID` | Inspect a live, dormant, finished, or copied Session (`--final`, `--input`, `--context`, `--transcript`, `--instructions`) |
+| `lf session search TEXT [--since D] [--work SELECTOR]` | Search recorded and collected conversations |
 | `lf session ls`, `lf run ls` | Live Sessions and recent Runs |
-| `lf machine doctor [--plan]`, `lf machine prune` | Health audit / prune expired history and compact DBs |
+| `lf machine doctor [--plan]`, `lf machine prune` | Health audit (including provider retention) / prune expired history and compact DBs |
 
-`lf usage`, `lf history`, and `lf doctor` resolve to the same commands. Full
-flags: [`lf session`](lf-reference.md#lf-session).
+`lf doctor` resolves to `lf machine doctor`. Full flags:
+[`lf session`](lf-reference.md#lf-session).
 
 Next: [Orchestration](orchestration.md): customize Skills, compose Flows,
 loops, and human review checkpoints.

@@ -247,7 +247,7 @@ and cleanup are unscheduled.
 Linux the next install adds the line back.
 
 Installation also provisions a separate minute-based cleanup job:
-`lf task retire` reads completed Tasks' local retirement queue and exits after
+`lf machine cleanup` reads completed Tasks' local retirement queue and exits after
 one pass. It pins the installed executable and Machine home. Private Homes
 skip account-wide scheduling. Cleanup does not update LF, and the updater
 does not execute cleanup. See

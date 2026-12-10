@@ -128,8 +128,7 @@ pub(crate) fn declared(
             machine: None,
             ..
         } => steer == Some(target),
-        Write::TaskReport { .. }
-        | Write::MemoryAdd { .. }
+        Write::MemoryAdd { .. }
         | Write::MemoryEdit { .. }
         | Write::MemoryPromote { .. }
         | Write::MemoryRetire { .. } => {

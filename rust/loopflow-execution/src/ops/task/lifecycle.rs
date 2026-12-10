@@ -1,7 +1,6 @@
 //! Task decisions commit locally; PR and checkout cleanup retain separate authority.
 use std::path::Path;
 
-use crate::git::current_branch;
 use crate::git::worktrees::main_repo_root;
 use crate::ops::{NullProgress, OpsResult, Progress};
 use crate::store::SharedStore;
@@ -82,22 +81,34 @@ async fn historical_branch_task(store: &SharedStore, branch: &str) -> OpsResult<
         .map_err(task_error)
 }
 
-pub fn task_abandon(repo: &Path, selector: Option<&str>, force: bool) -> OpsResult<String> {
-    let selector = match selector {
-        Some(selector) => selector.to_string(),
-        None => {
-            current_branch(repo)?.ok_or_else(|| task_error("no Work selector or current branch"))?
+pub fn task_abandon(
+    repo: &Path,
+    selector: &str,
+    force: bool,
+    children: Option<loopflow_storage::sqlite::children::ChildPolicy>,
+    reason: Option<&str>,
+) -> OpsResult<String> {
+    let repo = task_repository(repo, Some(selector))?;
+    block_on_task(abandon(&repo, selector, force, children, reason)).map_err(|error| {
+        // A refusal wrote nothing, so there is nothing to retry.
+        if matches!(error, crate::ops::OpsError::Refused(_)) {
+            return error;
         }
-    };
-    let repo = task_repository(repo, Some(&selector))?;
-    block_on_task(abandon(&repo, &selector, force)).map_err(|error| {
         task_error(format!(
             "{error}. Abandonment is incomplete; retry `lf work abandon {selector}`."
         ))
     })
 }
 
-async fn abandon(repo: &Path, selector: &str, force: bool) -> OpsResult<String> {
+async fn abandon(
+    repo: &Path,
+    selector: &str,
+    force: bool,
+    children: Option<loopflow_storage::sqlite::children::ChildPolicy>,
+    reason: Option<&str>,
+) -> OpsResult<String> {
+    use loopflow_storage::sqlite::children::ChildPolicy;
+
     let store = task_store().await?;
     let task = match resolve_task(&store, Some(&repo.to_string_lossy()), selector).await? {
         Some(task) => task,
@@ -109,10 +120,37 @@ async fn abandon(repo: &Path, selector: &str, force: bool) -> OpsResult<String> 
     };
     // Read before ending: an ended Work's name is free, so its path falls back to the ID.
     let label = store.sqlite.work_label(&task.id).map_err(task_error)?;
+    let open = store
+        .sqlite
+        .open_task_child_count(&task.id)
+        .map_err(task_error)?;
+    if open > 0 && children.is_none() {
+        return Err(super::refused(super::open_children_refusal(&store, &task)?));
+    }
+    if open > 0 && children == Some(ChildPolicy::Abandon) {
+        if let Some(refusal) = super::live_abandon_refusal(&store, &task)? {
+            return Err(super::refused(refusal));
+        }
+    }
     store
-        .abandon(&WorkRef::Task(task.id.clone()), "explicit Task abandonment")
+        .abandon(
+            &WorkRef::Task(task.id.clone()),
+            reason.unwrap_or("explicit Task abandonment"),
+        )
         .await
         .map_err(task_error)?;
+    let settled = match children.filter(|_| open > 0) {
+        Some(policy) => Some(
+            store
+                .sqlite
+                .settle_open_children(&task.id, policy)
+                .map_err(task_error)?,
+        ),
+        None => None,
+    };
+    if let Some(settled) = &settled {
+        super::settle_children(&store, &settled.children).await;
+    }
     // Failed cleanup cannot undo the decision or grant control over live work.
     let cleanup = finish_abandon(&store, &task, force).await;
     if let Err(error) = cleanup {

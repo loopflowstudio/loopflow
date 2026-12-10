@@ -1,4 +1,4 @@
-//! Reading conversations through `lf history`: a Session's turns as its
+//! Reading conversations through `lf session`: a Session's turns as its
 //! providers kept them, what is retained across Sessions, and search.
 
 use std::collections::BTreeSet;
@@ -52,7 +52,7 @@ fn clip(text: &str, chars: usize) -> String {
     }
 }
 
-// -- lf history show --
+// -- lf session show --
 
 /// The Session's conversation, read from its providers.
 pub(crate) fn session(store: &SqliteStore, session: &str) -> Result<SessionTranscript> {
@@ -256,7 +256,7 @@ fn render_item(out: &mut String, item: &ConversationItem) {
     }
 }
 
-// -- lf history retention --
+// -- lf machine doctor --retention --
 
 pub fn retention(json: bool) -> Result<()> {
     let Some(summary) = retention_summary()? else {
@@ -271,7 +271,7 @@ pub fn retention(json: bool) -> Result<()> {
     Ok(())
 }
 
-/// What `lf history retention` reports; `None` without a store.
+/// What `lf machine doctor --retention` reports; `None` without a store.
 pub(crate) fn retention_summary() -> Result<Option<RetentionSummary>> {
     read_only_store()?
         .map(|store| summarize(&store, now()))
@@ -359,9 +359,9 @@ fn account_name(account: Option<&ProviderAccountId>) -> &str {
     account.map_or("native", ProviderAccountId::as_str)
 }
 
-// -- lf history search --
+// -- lf session search --
 
-/// `lf history search TEXT --json`.
+/// `lf session search TEXT --json`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SearchResults {
     pub query: String,

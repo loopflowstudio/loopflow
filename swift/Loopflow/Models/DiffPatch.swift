@@ -1,7 +1,7 @@
 import Foundation
 
 /// A Task's whole comparison read as one review: every file, its hunks, and the
-/// changes a reader steps through. Parsed from the patch `lf task diff` returns.
+/// changes a reader steps through. Parsed from the patch `lf work diff` returns.
 public struct ReviewDiff: Equatable, Sendable {
     public var files: [ReviewFile]
 

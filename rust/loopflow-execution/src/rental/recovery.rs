@@ -271,7 +271,7 @@ fn mark_ended(sqlite: &SqliteStore, rental: &Rental) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Pull the machine's records since its rental began (`lf history export`).
+/// Pull the machine's records since its rental began (`lf session export`).
 fn copy_up(
     sqlite: &SqliteStore,
     rental: &Rental,
@@ -300,7 +300,6 @@ fn copy_up(
     let mut args = vec![
         "lf".into(),
         "session".into(),
-        "history".into(),
         "export".into(),
         "--since".into(),
         since,

@@ -418,7 +418,7 @@ mod tests {
             ".github/workflows/release*.yml",
             "stop before dispatching",
             "planned commit",
-            "lf ws place",
+            "lf worktree create",
             "lf release-notes VERSION SHA",
             "source-commit input",
             "release/README.md",

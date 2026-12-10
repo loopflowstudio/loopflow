@@ -456,7 +456,7 @@ writes! {
         None => task::auto_off(issue, reason.as_deref())?,
     },
 
-    /// `lf task sync <issue>`: exchange the Task with its tracker now.
+    /// `lf work link sync <issue>`: exchange the Task with its tracker now.
     /// Answers what the command prints.
     #[serde(rename = "task.sync")]
     TaskSync {
@@ -464,16 +464,6 @@ writes! {
         issue: String,
     } => String;
     { issue, .. } => super::tracker::sync_task(&task_repo(issue)?, issue)?,
-
-    /// `lf task report <issue> <message> --json`: progress for the Task's
-    /// thread; an agent's carries its Session's provenance.
-    #[serde(rename = "task.report")]
-    TaskReport {
-        directory: PathBuf,
-        issue: String,
-        message: String,
-    } => loopflow_model::comment::TaskComments;
-    { issue, message, .. } => task::report(directory, issue, None, message)?,
 
     /// Stop work and hold the Task on its execution Machine. Returns the pause receipt.
     #[serde(rename = "task.pause")]
@@ -626,7 +616,7 @@ writes! {
     } => loopflow_execution::ops::session::SessionRecord;
     { .. } => self.prepare_session(remote)?,
 
-    /// `lf [--agent <agent>] session new <id> --prepare --json`: the
+    /// `lf [--agent <agent>] session restart <id> --prepare --json`: the
     /// conversation on a fresh provider thread, not yet started.
     #[serde(rename = "session.new")]
     SessionNew {
@@ -673,7 +663,7 @@ writes! {
         machine,
     )?,
 
-    /// `lf --agent <agent> session move --all --on <harness[:model]>
+    /// `lf --agent <agent> session restart --all --on <harness[:model]>
     /// --json`: the open Sessions the selector names continue on the agent;
     /// the report says which moved, which move after their turn, and which
     /// were skipped.
@@ -823,7 +813,7 @@ writes! {
         },
     )?,
 
-    /// `lf ws place <name> [--plan] [--persistent] [--stack] --json`.
+    /// `lf worktree create <name> [--plan] [--persistent] [--stack] --json`.
     #[serde(rename = "checkout.create")]
     CheckoutCreate {
         directory: PathBuf,
@@ -1132,7 +1122,6 @@ macro_rules! directory_of {
             | Write::TaskAutoOn { directory, .. }
             | Write::TaskAutoOff { directory, .. }
             | Write::TaskSync { directory, .. }
-            | Write::TaskReport { directory, .. }
             | Write::TaskPause { directory, .. }
             | Write::TaskInterrupt { directory, .. }
             | Write::TaskMove { directory, .. }
@@ -1633,7 +1622,7 @@ impl Write {
                 }
                 words.extend([
                     "session",
-                    "new",
+                    "restart",
                     id,
                     "--prepare",
                     "--json",
@@ -1747,8 +1736,10 @@ fn update(
 fn abandon(repository: &Path, issue: &str) -> anyhow::Result<String> {
     Ok(loopflow_execution::ops::task::task_abandon(
         repository,
-        Some(issue),
+        issue,
         false,
+        None,
+        None,
     )?)
 }
 
@@ -2510,7 +2501,6 @@ mod tests {
             r#"{"kind":"task.save","directory":"/","issue":"FIX-1","path":"a.txt","revision":"r","content":"text"}"#,
             r#"{"kind":"task.run","directory":"/r","issue":"FIX-1","graph":null,"from":"implement","agent":"claude","approve":false,"at_arrival":null,"decision":null,"reason":null}"#,
             r#"{"kind":"task.auto.on","directory":"/r","issue":"FIX-1"}"#,
-            r#"{"kind":"task.report","directory":"/r","issue":"FIX-1","message":"landed"}"#,
             r#"{"kind":"task.interrupt","directory":"/r","issue":"FIX-1"}"#,
             r#"{"kind":"steer.send","target":{"kind":"work","work_id":"task_00000000000040008000000000000001"},"body":"ship by Friday","delivery":"after_turn","work_id":null,"machine":null}"#,
             r#"{"kind":"steer.retract","machine":null,"steer_id":"9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f"}"#,

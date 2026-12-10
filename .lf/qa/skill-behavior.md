@@ -12,7 +12,7 @@ then check commits, the plan, the page and the `gh` log rather than the answer.
   worker's shell can find the installed `lf` and real `gh`.
 - `lf -b -a <harness> skill run <name> < /dev/null`. A private `LF_HOME` has no
   default agent, so a nested `lf publish` asks the worker to pass `-a` or copy.
-- With no viewer, `lf page open` only prints. The stand-in has no `pr checks`,
+- With no viewer, `lf page show` only prints. The stand-in has no `pr checks`,
   so CI status reads as unknown.
 - Run it a second time to see that a settled branch is left alone.
 - `pgrep -f '<dir>/bin/lf server run'` and stop those PIDs.

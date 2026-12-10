@@ -259,7 +259,6 @@ pub(crate) const CATALOG: &[OperationSpec] = &[
     write("task.auto.on").legacy(),
     write("task.auto.off").legacy(),
     write("task.sync").legacy(),
-    write("task.report").legacy(),
     write("task.pause").legacy(),
     write("task.interrupt").legacy(),
     write("task.move").legacy(),

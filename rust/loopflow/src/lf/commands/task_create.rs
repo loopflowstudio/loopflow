@@ -276,7 +276,7 @@ pub fn create(
     {
         writeln!(
             io.error,
-            "Saved locally; pending {provider} sync. Retry with `lf work sync {}`.",
+            "Saved locally; pending {provider} sync. Retry with `lf work link sync {}`.",
             receipt.task.identifier
         )?;
     }

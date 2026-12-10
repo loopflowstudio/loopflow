@@ -32,6 +32,15 @@ pub fn run(cmd: &MachineCommand, batch: bool, args: &[String], json: bool) -> an
             return super::rental::run_ondemand(cmd, batch, args, json)
         }
         MachineCommand::Prune {} => return prune(json),
+        // The exchange drives the shared runtime itself.
+        MachineCommand::Hub {
+            cmd: Some(crate::lf::HubCommand::Sync),
+            ..
+        } => {
+            let repo = std::env::current_dir()?;
+            println!("{}", loopflow_execution::ops::task::sync_plan(&repo)?);
+            return Ok(());
+        }
         MachineCommand::Ready { subscribe, .. } => {
             return execution(Some(vec![WorkExecutionStatus::Ready]), json, *subscribe)
         }
@@ -117,9 +126,9 @@ fn print_state(state: MachineState, ready: bool) -> anyhow::Result<()> {
     )?;
     for work in state.works {
         let label = &labels[&work.work_id];
-        let watching = if work.attended { " (watching)" } else { "" };
+        let attended = if work.attended { " (attended)" } else { "" };
         if !ready {
-            println!("  {label}{watching}: {}", work.sentence);
+            println!("  {label}{attended}: {}", work.sentence);
             continue;
         }
         for checkpoint in work
@@ -128,13 +137,13 @@ fn print_state(state: MachineState, ready: bool) -> anyhow::Result<()> {
             .filter(|stop| stop.addressee == CheckpointParty::Person)
         {
             println!(
-                "  {label}{watching}: {} is waiting for your answer.",
+                "  {label}{attended}: {} is waiting for your answer.",
                 checkpoint.question
             );
             for option in &checkpoint.options {
                 println!(
-                    "    lf run answer {} --generation {} {} --work {}",
-                    checkpoint.run_step_id, checkpoint.generation, option.value, work.work_id
+                    "    lf answer {}@{} {}",
+                    checkpoint.run_id, checkpoint.generation, option.value
                 );
             }
         }
@@ -144,7 +153,7 @@ fn print_state(state: MachineState, ready: bool) -> anyhow::Result<()> {
             .filter_map(|workspace| workspace.landing.as_ref())
         {
             if landing.state == PrLandingState::Blocked {
-                println!("  {label}{watching}: {}", landing.sentence);
+                println!("  {label}{attended}: {}", landing.sentence);
             }
         }
     }
@@ -356,11 +365,18 @@ async fn run_async(cmd: &MachineCommand, batch: bool, json: bool) -> anyhow::Res
             }
             return Ok(());
         }
-        MachineCommand::Runs { issue, after } => {
+        MachineCommand::Runs {
+            issue,
+            current,
+            limit,
+            after,
+        } => {
             return super::graph_inventory::list_runs(
                 &std::env::current_dir()?,
                 issue.as_deref(),
                 after.as_deref(),
+                *limit,
+                *current,
                 json,
             );
         }
@@ -460,7 +476,7 @@ async fn run_async(cmd: &MachineCommand, batch: bool, json: bool) -> anyhow::Res
             }
             print_machine(&machine, json)?;
         }
-        MachineCommand::Hub { machine, clear } => {
+        MachineCommand::Hub { machine, clear, .. } => {
             if let Some(machine) = machine {
                 let selected = find_machine(&store, machine).await?;
                 plan_hub::set_hub(&store.sqlite, Some(&selected.id))?;
@@ -607,6 +623,7 @@ async fn run_async(cmd: &MachineCommand, batch: bool, json: bool) -> anyhow::Res
         }
         MachineCommand::End { .. }
         | MachineCommand::Prune { .. }
+        | MachineCommand::Cleanup { .. }
         | MachineCommand::Pool { .. }
         | MachineCommand::Ondemand { .. } => {
             unreachable!("machine end, pool and ondemand dispatch before the store opens")

@@ -205,16 +205,12 @@ impl Cli {
                 } | SessionCommand::New {
                     connection: SessionConnectionArgs { prepare: false, .. },
                     ..
-                } | SessionCommand::History {
-                    cmd: Some(commands::history::HistoryCommand::Replay { .. }),
-                    ..
-                } | SessionCommand::Move { .. }
+                } | SessionCommand::Records(commands::history::HistoryCommand::Replay { .. })
             ),
             Some(Commands::Ws { cmd }) => match cmd {
                 WsCommand::Commit { message, .. } => message.is_none(),
                 WsCommand::Sync(args) => !args.plan && !args.abort && !args.manual,
                 WsCommand::Publish { .. } | WsCommand::Submit(_) | WsCommand::Land { .. } => true,
-                _ => false,
             },
             Some(_) => false,
         }
@@ -237,10 +233,10 @@ impl Cli {
             let Some(Commands::Run(args)) = self.command.take() else {
                 unreachable!("matched the Run command");
             };
-            self.command = Some(args.into_command());
+            self.command = Some(args.into_command(self.work.as_deref())?);
         }
-        if let Some(Commands::Ws {
-            cmd: WsCommand::Place(place),
+        if let Some(Commands::Worktree {
+            cmd: WorktreeCommand::Create(place),
         }) = &self.command
         {
             if let (Some(root), Some(local)) = (&self.work, &place.work) {
@@ -258,8 +254,8 @@ impl Cli {
                         "standalone placement options cannot be used when placing Work",
                     ));
                 }
-                let Some(Commands::Ws {
-                    cmd: WsCommand::Place(place),
+                let Some(Commands::Worktree {
+                    cmd: WorktreeCommand::Create(place),
                 }) = self.command.take()
                 else {
                     unreachable!("matched Workspace placement");
@@ -269,16 +265,14 @@ impl Cli {
                         issue: place.work,
                         name: place.branch_name,
                         stack_on: place.stack_on,
-                        directive: place.directive,
-                        design: place.design,
+                        directive: None,
+                        design: None,
                         recover_from: place.recover_from,
                     },
                 });
             } else if place.name.is_none()
                 || place.stack_on.is_some()
-                || place.design.is_some()
                 || place.recover_from.is_some()
-                || place.directive.is_some()
                 || place.branch_name.is_some()
             {
                 return Err(clap::Error::raw(
@@ -296,31 +290,44 @@ impl Cli {
                 cmd: SessionCommand::Resume { .. } | SessionCommand::New { .. },
             })
         );
-        let navigation = connects || matches!(&self.command, Some(Commands::Context { .. }));
+        let navigation = connects
+            || matches!(
+                &self.command,
+                Some(Commands::Memory {
+                    cmd: commands::memory::MemoryCommand::Budget { .. }
+                })
+            );
         let local_scope = match &mut self.command {
             Some(Commands::Task {
                 cmd: TaskCommand::List(TaskListArgs { work, .. }),
             }) => Some((work, false)),
-            Some(Commands::Context { work, .. }) => Some((work, false)),
+            Some(Commands::Memory {
+                cmd: commands::memory::MemoryCommand::Budget { work },
+            }) => Some((work, false)),
+            Some(Commands::Usage(args)) => {
+                if let Some(target) = args.target.take() {
+                    match commands::target::resolve(&target) {
+                        commands::target::TargetKind::Session => args.session = Some(target),
+                        commands::target::TargetKind::Work => args.work = Some(target),
+                    }
+                }
+                if args.session.is_none() && !args.binds && args.parent.is_none() {
+                    Some((&mut args.work, args.project.is_some()))
+                } else {
+                    None
+                }
+            }
             Some(Commands::Session { cmd }) => match cmd {
                 SessionCommand::Resume { connection, .. }
                 | SessionCommand::New { connection, .. } => Some((&mut connection.work, false)),
-                SessionCommand::List(args) => Some((&mut args.work, args.orphan)),
-                SessionCommand::Usage(args)
-                    if args.session.is_none() && !args.binds && args.parent.is_none() =>
-                {
-                    Some((&mut args.work, args.project.is_some()))
+                SessionCommand::List(args) => {
+                    Some((&mut args.work, args.orphan || args.project.is_some()))
                 }
-                SessionCommand::History {
-                    id: None,
-                    feed,
-                    cmd: None,
+                SessionCommand::Records(commands::history::HistoryCommand::Search {
+                    work,
+                    project,
                     ..
-                } => Some((&mut feed.work, feed.project.is_some())),
-                SessionCommand::History {
-                    cmd: Some(commands::history::HistoryCommand::Search { work, project, .. }),
-                    ..
-                } => Some((work, project.is_some())),
+                }) => Some((work, project.is_some())),
                 _ => None,
             },
             _ => None,
@@ -350,6 +357,38 @@ impl Cli {
                 self.work = selected;
             } else {
                 *local = selected;
+            }
+        }
+        // `lf open TARGET`: a positional that is not a Work link is a Session ID
+        // or Work, the same grammar as `lf steer` and `lf usage`.
+        if let Some(Commands::Open(open)) = &mut self.command {
+            if open
+                .selection
+                .url
+                .as_deref()
+                .is_some_and(|text| !text.contains("://"))
+            {
+                let target = open.selection.url.take().expect("checked above");
+                match commands::target::resolve(&target) {
+                    commands::target::TargetKind::Session => {
+                        if open.selection.session.is_some() {
+                            return Err(clap::Error::raw(
+                                clap::error::ErrorKind::ArgumentConflict,
+                                "name the Session once: positionally or with --session",
+                            ));
+                        }
+                        open.selection.session = Some(target);
+                    }
+                    commands::target::TargetKind::Work => {
+                        if self.work.is_some() || self.task.is_some() || self.wave.is_some() {
+                            return Err(clap::Error::raw(
+                                clap::error::ErrorKind::ArgumentConflict,
+                                "select one Work scope",
+                            ));
+                        }
+                        self.work = Some(target);
+                    }
+                }
             }
         }
         let uses_work_scope = matches!(
@@ -412,9 +451,9 @@ impl Cli {
                     Commands::Open(_)
                         | Commands::Page { .. }
                         | Commands::Steer { .. }
-                        | Commands::Context { .. }
                         | Commands::Memory {
-                            cmd: commands::memory::MemoryCommand::Add { .. }
+                            cmd: commands::memory::MemoryCommand::Budget { .. }
+                                | commands::memory::MemoryCommand::Add { .. }
                                 | commands::memory::MemoryCommand::List { .. }
                                 | commands::memory::MemoryCommand::Promote { .. }
                                 | commands::memory::MemoryCommand::Search { .. }
@@ -436,6 +475,7 @@ impl Cli {
                             cmd: SessionCommand::Transcript { .. }
                         }
                         | Commands::Ws { .. }
+                        | Commands::Worktree { .. }
                         | Commands::Desktop { .. }
                 )
             )
@@ -471,7 +511,7 @@ impl Cli {
 
     fn check_json(&self) -> Result<(), clap::Error> {
         use clap::error::ErrorKind;
-        use commands::{history::HistoryCommand, memory::MemoryCommand};
+        use commands::memory::MemoryCommand;
 
         let (requires_json, conflicts_with_json) = match &self.command {
             Some(
@@ -490,14 +530,11 @@ impl Cli {
                 }
                 | Commands::Session {
                     cmd:
-                        SessionCommand::History {
-                            cmd: None,
-                            feed:
-                                commands::history::HistoryFeed {
-                                    subscribe: true, ..
-                                },
+                        SessionCommand::List(SessionListArgs {
+                            finished: true,
+                            subscribe: true,
                             ..
-                        },
+                        }),
                 }
                 | Commands::Config {
                     cmd:
@@ -536,11 +573,11 @@ impl Cli {
             }) => (None, Some("--receipt conflicts with --json")),
             Some(Commands::Session {
                 cmd:
-                    SessionCommand::History {
-                        cmd:
-                            Some(HistoryCommand::Show {
+                    SessionCommand::Show {
+                        views:
+                            commands::history::ShowViews {
                                 final_answer: true, ..
-                            }),
+                            },
                         ..
                     },
             }) => (None, Some("--final conflicts with --json")),
@@ -557,8 +594,8 @@ impl Cli {
             Some(Commands::Ws {
                 cmd: WsCommand::Commit { step: Some(_), .. },
             }) => (None, Some("--step conflicts with --json")),
-            Some(Commands::Ws {
-                cmd: WsCommand::Prune { branches: true, .. },
+            Some(Commands::Worktree {
+                cmd: WorktreeCommand::Prune { branches: true, .. },
             }) => (None, Some("--branches conflicts with --json")),
             _ => (None, None),
         };
@@ -677,6 +714,11 @@ pub enum Commands {
     /// Start, inspect, pause, or answer Runs
     #[command(args_conflicts_with_subcommands = true)]
     Run(RunArgs),
+    /// Provider-authored usage for this scope, a Work, or a Session
+    #[command(
+        after_help = "TARGET is a Session ID or Work (ID, name, or tracker identifier).\n  lf usage\n  lf usage <WORK> --context\n  lf usage <SESSION_ID>\n\n--json is this Machine's view."
+    )]
+    Usage(commands::history::UsageArgs),
     /// Save and read memory on Work
     Memory {
         #[command(subcommand)]
@@ -716,7 +758,7 @@ pub enum Commands {
 
   Source files contain body HTML only (no <html>, <head>, <style>, or <script>).
   Compile with `lf page build <source> [--base <rev>]` and present with
-  `lf page open <page>` (opens in Desktop Files or browser; prints URL quietly
+  `lf page show <page>` (opens in Desktop Files or browser; prints URL quietly
   when headless).
 
 Tags and controls:
@@ -818,11 +860,16 @@ Writing rules:
         #[command(subcommand)]
         cmd: PlanCommand,
     },
-    /// Place, inspect, sync, and deliver Workspaces
-    #[command(alias = "wt")]
+    /// Commit, sync, and deliver the current checkout
     Ws {
         #[command(subcommand)]
         cmd: WsCommand,
+    },
+    /// Create, list, locate, and remove local Git worktrees
+    #[command(alias = "wt")]
+    Worktree {
+        #[command(subcommand)]
+        cmd: WorktreeCommand,
     },
     /// Serve Desktop and other clients on this host
     Server {
@@ -871,12 +918,6 @@ Writing rules:
         #[arg(long)]
         docs: bool,
     },
-    /// Show Work memory targets, their sources, and current usage
-    Context {
-        /// Inspect context for this Work
-        #[arg(long, aliases = ["task", "wave"])]
-        work: Option<String>,
-    },
     /// Internal provider turn-boundary hook: context at startup and compaction,
     /// steers at tool and prompt boundaries, Linear fetch at turn end.
     // Running providers retain this older Stop spelling across lf upgrades.
@@ -903,10 +944,10 @@ impl Commands {
 
         match self {
             Self::Help { .. }
-            | Self::Context { .. }
             | Self::Steer { .. }
             | Self::Open(_)
             | Self::Memory { .. }
+            | Self::Usage(_)
             | Self::Plan { .. }
             | Self::Eval {
                 cmd:
@@ -967,27 +1008,17 @@ impl Commands {
                 cmd,
                 SessionCommand::Resume { .. }
                     | SessionCommand::New { .. }
-                    | SessionCommand::Move { .. }
                     | SessionCommand::Steers { .. }
                     | SessionCommand::ObserveStatus { .. }
                     | SessionCommand::Transcript { .. }
                     | SessionCommand::Show { .. }
-                    | SessionCommand::Retention { .. }
                     | SessionCommand::Rename { .. }
                     | SessionCommand::Bind { .. }
                     | SessionCommand::Receive { .. }
                     | SessionCommand::List(_)
-                    | SessionCommand::Usage(_)
-                    | SessionCommand::History {
-                        cmd: None
-                            | Some(
-                                HistoryCommand::Show { .. }
-                                    | HistoryCommand::Search { .. }
-                                    | HistoryCommand::Linear { .. }
-                                    | HistoryCommand::Export { .. }
-                            ),
-                        ..
-                    }
+                    | SessionCommand::Records(
+                        HistoryCommand::Search { .. } | HistoryCommand::Export { .. }
+                    )
             ),
             Self::Task { cmd } => matches!(
                 cmd,
@@ -996,9 +1027,8 @@ impl Commands {
                     | TaskCommand::ClosedTasks { .. }
                     | TaskCommand::Show { .. }
                     | TaskCommand::Pane { .. }
-                    | TaskCommand::Spend { .. }
-                    | TaskCommand::Open { .. }
-                    | TaskCommand::Close { .. }
+                    | TaskCommand::Attend { .. }
+                    | TaskCommand::Unattend { .. }
                     | TaskCommand::Checkout { .. }
                     | TaskCommand::Admit { .. }
                     | TaskCommand::Complete { .. }
@@ -1006,12 +1036,8 @@ impl Commands {
                     | TaskCommand::Claim { .. }
                     | TaskCommand::Unassign { .. }
                     | TaskCommand::Location { .. }
-                    | TaskCommand::Retire { .. }
                     | TaskCommand::Status { .. }
                     | TaskCommand::Diff { .. }
-                    | TaskCommand::Changes { .. }
-                    | TaskCommand::Context { .. }
-                    | TaskCommand::Runs { .. }
                     | TaskCommand::Symbols { .. }
                     | TaskCommand::Grep { .. }
                     | TaskCommand::Find { .. }
@@ -1020,11 +1046,8 @@ impl Commands {
                     | TaskCommand::Save { .. }
                     | TaskCommand::Abandon { .. }
                     | TaskCommand::Update { .. }
-                    | TaskCommand::Links { .. }
                     | TaskCommand::Link { .. }
-                    | TaskCommand::Unlink { .. }
                     | TaskCommand::Move { .. }
-                    | TaskCommand::Report { .. }
                     | TaskCommand::Pause { .. }
                     | TaskCommand::Interrupt { .. }
                     | TaskCommand::Wait { .. }
@@ -1039,6 +1062,7 @@ impl Commands {
                 MachineCommand::Logins { .. }
                     | MachineCommand::Doctor { .. }
                     | MachineCommand::Prune { .. }
+                    | MachineCommand::Cleanup { .. }
                     | MachineCommand::Self_ { .. }
                     | MachineCommand::Ready { .. }
                     | MachineCommand::State { .. }
@@ -1061,9 +1085,12 @@ impl Commands {
                     | WsCommand::Publish { .. }
                     | WsCommand::Submit(_)
                     | WsCommand::Land { .. }
-                    | WsCommand::Place(_)
-                    | WsCommand::Ls { .. }
-                    | WsCommand::Prune { .. }
+            ),
+            Self::Worktree { cmd } => matches!(
+                cmd,
+                WorktreeCommand::Create(_)
+                    | WorktreeCommand::Ls { .. }
+                    | WorktreeCommand::Prune { .. }
             ),
             _ => false,
         }
@@ -1078,10 +1105,19 @@ fn parse_hook_harness(name: &str) -> Result<loopflow_harness::HarnessKind, Strin
 #[derive(Subcommand, Debug)]
 pub enum RepoCommand {
     /// Show the repository's hub, tracker, and pending changes
+    #[command(
+        after_help = "--requests reads where this Machine's Linear requests went. They are recorded only on a Machine whose ~/.lf/config.yaml sets\n\n  logs:\n    linear_requests: true"
+    )]
     Tracker {
         /// Print a JSON line now and each time the status changes, until stdin closes
-        #[arg(short = 's', long)]
+        #[arg(short = 's', long, conflicts_with = "requests")]
         subscribe: bool,
+        /// Show where this Machine's Linear requests went, by hour, command and operation
+        #[arg(long)]
+        requests: bool,
+        /// With --requests, the window: relative (7d, 24h, 30m) or RFC3339 start
+        #[arg(long, default_value = "1h", requires = "requests")]
+        since: String,
         #[command(flatten)]
         selection: crate::lf::Selection,
     },
@@ -1472,6 +1508,7 @@ impl Commands {
             Self::Run(_) => unreachable!("Run syntax is resolved by Cli::checked"),
             Self::Step(_) => unreachable!("Graph steps are unpacked before dispatch"),
             Self::Task { cmd } => cmd.changes_work(),
+            Self::Usage(_) => false,
             Self::Memory { cmd } => cmd.changes_work(),
             Self::Session { cmd } => cmd.changes_work(),
             Self::Graph { cmd } => cmd.changes_work(),
@@ -1479,15 +1516,14 @@ impl Commands {
             Self::Skill { cmd } => cmd.changes_work(),
             Self::Desktop { cmd } => cmd.changes_work(),
             Self::Plan { cmd } => cmd.changes_work(),
-            Self::Ws { cmd } => cmd.changes_work(),
+            Self::Ws { .. } => true,
+            Self::Worktree { cmd } => cmd.changes_work(),
             Self::Machine { cmd } => cmd.changes_work(),
             Self::Server { .. } | Self::Holder { .. } | Self::Repo { .. } => false,
             Self::Steer { .. } => true,
             Self::Config { cmd, .. } => cmd.as_ref().is_some_and(ConfigCommand::changes_work),
             Self::Self_ { cmd } => cmd.changes_work(),
-            Self::Help { .. } | Self::Context { .. } | Self::Page { .. } | Self::Eval { .. } => {
-                false
-            }
+            Self::Help { .. } | Self::Page { .. } | Self::Eval { .. } => false,
             Self::Open(_) | Self::Inline { .. } | Self::ContextBlock { .. } | Self::External(_) => {
                 true
             }
@@ -1501,27 +1537,22 @@ impl TaskCommand {
             Self::SyncStatus { .. }
             | Self::Detail { .. }
             | Self::Pane { .. }
-            | Self::Spend { .. }
             | Self::List(_)
             | Self::ClosedTasks { .. }
             | Self::Show { .. }
             | Self::Location { .. }
             | Self::Status { .. }
             | Self::Diff { .. }
-            | Self::Changes { .. }
-            | Self::Context { .. }
-            | Self::Runs { .. }
             | Self::Find { .. }
             | Self::Grep { .. }
             | Self::Symbols { .. }
             | Self::Files { .. }
             | Self::File { .. }
             | Self::Wait { .. }
-            | Self::Links { .. } => false,
-            Self::Retire { .. } => true,
-            Self::Report { .. } => true,
-            Self::Sync { .. }
-            | Self::Checkout { .. }
+            | Self::Link {
+                cmd: LinkCommand::Ls { .. },
+            } => false,
+            Self::Checkout { .. }
             | Self::Run(_)
             | Self::Complete { .. }
             | Self::Reopen { .. }
@@ -1530,17 +1561,16 @@ impl TaskCommand {
             | Self::Unassign { .. }
             | Self::Save { .. }
             | Self::Abandon { .. }
-            | Self::Delete { .. }
             | Self::Update { .. }
-            | Self::Open { .. }
-            | Self::Close { .. }
-            | Self::Pin { .. }
-            | Self::Unpin { .. }
-            | Self::Link { .. }
-            | Self::Unlink { .. }
+            | Self::Attend { .. }
+            | Self::Unattend { .. }
+            | Self::Link {
+                cmd: LinkCommand::Add { .. } | LinkCommand::Rm { .. } | LinkCommand::Sync { .. },
+            }
             | Self::Move { .. }
             | Self::Auto { .. }
             | Self::Pause { .. }
+            | Self::PauseRun { .. }
             | Self::Admit { .. }
             | Self::Reply(_)
             | Self::Interrupt { .. } => true,
@@ -1562,16 +1592,13 @@ impl SessionCommand {
             Self::ObserveStatus { .. }
             | Self::Show { .. }
             | Self::List { .. }
-            | Self::Usage(_)
-            | Self::Transcript { .. }
-            | Self::Retention { .. } => false,
-            Self::History { cmd, .. } => cmd.as_ref().is_some_and(|cmd| cmd.changes_work()),
+            | Self::Transcript { .. } => false,
+            Self::Records(cmd) => cmd.changes_work(),
             Self::Steers { .. } => false,
             Self::Bind { dry_run, .. } => !dry_run,
             Self::Resume { .. }
             | Self::New { .. }
             | Self::Rename { .. }
-            | Self::Move { .. }
             | Self::Send { .. }
             | Self::Receive { .. } => true,
         }
@@ -1650,24 +1677,6 @@ impl DesktopCommand {
     }
 }
 
-impl WsCommand {
-    pub fn changes_work(&self) -> bool {
-        match self {
-            Self::Path { .. } => false,
-            Self::Ls { sync, .. } => *sync,
-            Self::Prune { dry_run, .. } => !dry_run,
-            Self::Place(_)
-            | Self::Switch { .. }
-            | Self::Rm { .. }
-            | Self::Commit { .. }
-            | Self::Sync(_)
-            | Self::Publish { .. }
-            | Self::Submit(_)
-            | Self::Land { .. } => true,
-        }
-    }
-}
-
 #[derive(Debug, Subcommand)]
 pub enum HolderCommand {
     /// Hold PTYs and their agents until the last one ends.
@@ -1684,8 +1693,8 @@ pub enum PageCommand {
         #[arg(long, value_name = "REV")]
         base: Option<String>,
     },
-    /// Open a compiled review page in Desktop Files or the browser, or print its loopback URL
-    Open {
+    /// Show a compiled review page in Desktop Files or the browser, or print its loopback URL
+    Show {
         /// Path to the compiled HTML page
         page: PathBuf,
         /// Where to open the page (default: automatic based on caller host)
@@ -1858,8 +1867,13 @@ impl MachineCommand {
                 | OndemandCommand::Rent { .. }
                 | OndemandCommand::Remove { .. } => true,
             },
-            Self::Hub { machine, clear } => machine.is_some() || *clear,
+            Self::Hub {
+                machine,
+                clear,
+                cmd,
+            } => machine.is_some() || *clear || cmd.is_some(),
             Self::Prune { .. }
+            | Self::Cleanup { .. }
             | Self::Forward { .. }
             | Self::Login { .. }
             | Self::Logout { .. }
@@ -2012,7 +2026,7 @@ pub enum GraphCommand {
     External(Vec<String>),
 }
 
-/// Shared selection and preparation options for `resume` and `session new`.
+/// Shared selection and preparation options for `resume` and `session restart`.
 #[derive(Args, Debug)]
 pub struct SessionConnectionArgs {
     /// Open the repository's own Session even in a Work checkout
@@ -2057,6 +2071,15 @@ pub struct SessionListArgs {
     /// Include Sessions from every repository on this machine
     #[arg(long)]
     pub all: bool,
+    /// List what finished instead, newest first, tagged with its Work
+    #[arg(long, conflicts_with_all = ["headless", "available", "no_raw", "page", "primary", "orphan", "search", "on"])]
+    pub finished: bool,
+    /// With --finished: relative window (7d, 24h, 30m) or RFC3339 start
+    #[arg(long, default_value = "7d", requires = "finished")]
+    pub since: String,
+    /// With --finished: scope to a linked Project by slug
+    #[arg(long, hide = true, requires = "finished", conflicts_with = "work")]
+    pub project: Option<String>,
     /// Include headless Sessions alongside interactive conversations
     #[arg(long)]
     pub headless: bool,
@@ -2103,25 +2126,9 @@ pub struct SessionSelectorArgs {
 }
 
 #[derive(Subcommand, Debug)]
-// History carries its feed filters and its own commands; Clap owns the layout.
+// Clap owns the layout of the flattened history commands.
 #[allow(clippy::large_enum_variant)]
 pub enum SessionCommand {
-    /// Switch a Session (or a set selected by --on) to another agent
-    #[command(
-        name = "switch",
-        alias = "move",
-        after_help = "A busy Session switches after its turn.\n  lf session switch SESSION -a codex\n  lf session ls --on claude\n  lf session switch --on claude -a codex"
-    )]
-    Move {
-        /// A recorded Session to switch
-        #[arg(conflicts_with_all = ["on", "all"], required_unless_present = "on")]
-        id: Option<String>,
-        #[command(flatten)]
-        selector: SessionSelectorArgs,
-        /// Sessions from every repository on this machine
-        #[arg(long)]
-        all: bool,
-    },
     /// See which steers a Session has read and which wait
     Steers {
         id: String,
@@ -2150,20 +2157,9 @@ pub enum SessionCommand {
         #[arg(long)]
         sequence: i64,
     },
-    /// Read what Sessions did, tagged with their Work; with an ID, one
-    /// conversation's native start, usage and completion receipts
-    #[command(args_conflicts_with_subcommands = true)]
-    History {
-        /// Session ID or provider conversation ID
-        id: Option<String>,
-        #[command(flatten)]
-        feed: commands::history::HistoryFeed,
-        /// With an ID, continue after an observed event sequence
-        #[arg(long, default_value_t = 0)]
-        after: i64,
-        #[command(subcommand)]
-        cmd: Option<commands::history::HistoryCommand>,
-    },
+    /// Search, replay and export recorded Session history
+    #[command(flatten)]
+    Records(commands::history::HistoryCommand),
     /// Read a tracked Session's recent conversation without attaching
     Transcript {
         /// Loopflow Session ID, read on the Task's Machine when --work is given
@@ -2180,26 +2176,25 @@ pub enum SessionCommand {
     },
     /// Show a recorded Session without attaching or taking input control
     Show {
+        /// Session ID or provider conversation ID
         id: String,
+        #[command(flatten)]
+        views: commands::history::ShowViews,
         #[command(flatten)]
         selection: crate::lf::Selection,
     },
-    /// List unfinished Sessions; use `lf history` for finished conversations
+    /// List unfinished Sessions; `--finished` lists what ended, newest first
     #[command(name = "ls", alias = "list")]
     List(SessionListArgs),
-    /// Show direct provider-authored usage from recorded Session inputs
-    Usage(commands::history::UsageArgs),
-    /// Show how much Session history providers still keep, and what they remove next
-    Retention {},
     /// Get back to a conversation: this scope's, a Task's, or an exact one
     #[command(
-        name = "attach",
-        alias = "resume",
-        after_help = "Opens the conversation in this terminal. With none for this scope, it starts one and says so. A conversation running in an lf terminal gains one more view here, and every view types. An ended or crashed one continues its provider thread from history. One running in a client lf can't share is taken over: that client ends, unsent text there is lost, and resume says so. If attachment fails, resume reports the failure, leaves that work intact and resends no input.\n\nOther harness:\n  lf resume -a codex                       continue on Codex, seeded with what the last thread knew\nMoves:\n  lf session switch --on claude -a codex      continue Claude Sessions on Codex\n  lf --machine <machine> session resume <session>  attach where this conversation lives\n  lf task move <task> --machine <machine>  move a Task with its Workflow and Session"
+        name = "resume",
+        after_help = "Opens the conversation in this terminal. With none for this scope, it starts one and says so. A conversation running in an lf terminal gains one more view here, and every view types. An ended or crashed one continues its provider thread from history. One running in a client lf can't share is taken over: that client ends, unsent text there is lost, and resume says so. If attachment fails, resume reports the failure, leaves that work intact and resends no input.\n\nOther harness:\n  lf resume -a codex                       continue on Codex, seeded with what the last thread knew\nMoves:\n  lf session restart --on claude -a codex     continue Claude Sessions on Codex\n  lf --machine <machine> session resume <session>  attach where this conversation lives\n  lf work move <work> --to <machine>  move Work with its Workflow and Session"
     )]
     Resume {
         /// Session ID, Task identifier, or provider conversation ID; beside
         /// `--work` the Session ID takes precedence
+        #[arg(value_name = "TARGET")]
         id: Option<String>,
         #[command(flatten)]
         connection: SessionConnectionArgs,
@@ -2214,15 +2209,21 @@ pub enum SessionCommand {
     /// Restart this scope's conversation on a fresh provider thread, seeded with
     /// what the last thread knew; `-a` switches harness
     #[command(
-        after_help = "The conversation keeps its name, Work and history; the old thread stays in `lf session history`.\n  lf session new -a claude      continue this scope's conversation on Claude"
+        name = "restart",
+        after_help = "The conversation keeps its name, Work and history; the old thread stays in `lf session ls --finished`. A busy Session switches after its turn.\n  lf session restart -a claude      continue this scope's conversation on Claude\n  lf session ls --on claude         preview a bulk switch\n  lf session restart --on claude -a codex   continue every Claude Session on Codex"
     )]
     New {
         /// Retry a submitted new thread with the same identity and content
         #[arg(long)]
         request_id: Option<String>,
         /// Session ID, Task identifier, or provider conversation ID
-        #[arg(conflicts_with = "work")]
+        #[arg(value_name = "TARGET", conflicts_with_all = ["work", "on", "all"])]
         id: Option<String>,
+        #[command(flatten)]
+        selector: SessionSelectorArgs,
+        /// Sessions from every repository on this machine
+        #[arg(long)]
+        all: bool,
         #[command(flatten)]
         connection: SessionConnectionArgs,
     },
@@ -2253,7 +2254,7 @@ pub enum SessionCommand {
     /// Hand a Session to another Machine: commit and push its branch, stop it
     /// here and print the move for `lf session receive` there
     #[command(
-        after_help = "`lf task move <task> --machine <machine>` moves a Task with its Session; run it again to deliver a Task that was sent but did not arrive. Run send and receive by hand to retry a Session whose receive failed:\n  lf session send <session> --to <machine> | lf --machine <machine> session receive"
+        after_help = "`lf work move <task> --to <machine>` moves a Task with its Session; run it again to deliver a Task that was sent but did not arrive. Run send and receive by hand to retry a Session whose receive failed:\n  lf session send <session> --to <machine> | lf --machine <machine> session receive"
     )]
     #[command(hide = true)]
     Send {
@@ -2379,6 +2380,61 @@ step that merges, and auto-merge Loopflow armed is disarmed. With no ISSUE, the 
     },
 }
 
+#[derive(Subcommand, Debug)]
+pub enum HubCommand {
+    /// Exchange the repository plan with the hub
+    Sync,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum LinkCommand {
+    /// Show tracker links on Work and its ancestors
+    Ls {
+        #[arg(value_name = "WORK")]
+        issue: String,
+    },
+    /// Link a tracker Project. Omit the Project to create one.
+    Add {
+        #[arg(value_name = "WORK")]
+        issue: String,
+        #[arg(value_parser = ["linear:project", "asana:project"])]
+        target: String,
+        project: Option<String>,
+    },
+    /// Remove the Project link directly on this Work
+    Rm {
+        #[arg(value_name = "WORK")]
+        issue: String,
+        #[arg(value_parser = ["linear:project", "asana:project"])]
+        target: String,
+    },
+    /// Sync a selected Work with its tracker
+    Sync {
+        #[arg(value_name = "WORK")]
+        issue: String,
+    },
+}
+
+impl LinkCommand {
+    fn issue(&self) -> &String {
+        match self {
+            Self::Ls { issue }
+            | Self::Add { issue, .. }
+            | Self::Rm { issue, .. }
+            | Self::Sync { issue } => issue,
+        }
+    }
+
+    fn issue_mut(&mut self) -> &mut String {
+        match self {
+            Self::Ls { issue }
+            | Self::Add { issue, .. }
+            | Self::Rm { issue, .. }
+            | Self::Sync { issue } => issue,
+        }
+    }
+}
+
 impl AutoCommand {
     fn issue(&self) -> &Option<String> {
         match self {
@@ -2403,109 +2459,87 @@ pub struct RunArgs {
 
 #[derive(Subcommand, Debug)]
 enum RunCommand {
-    /// List recent Runs, optionally for one Work
+    /// List recent Runs, newest first
     Ls {
-        #[arg(value_name = "WORK")]
-        issue: Option<String>,
+        #[arg(long, value_name = "WORK")]
+        work: Option<String>,
+        /// Only Runs that are running or waiting
+        #[arg(long)]
+        current: bool,
+        /// Most Runs to list
+        #[arg(long, default_value_t = 20, value_parser = clap::value_parser!(u32).range(1..=500))]
+        limit: u32,
+        /// Previous page's next identity
         #[arg(long)]
         after: Option<String>,
     },
+    /// Start or continue a Work's Run, optionally on a named Flow
+    Start(Box<TaskRunArgs>),
     /// Show one Run and every step it took or stopped at
-    #[command(alias = "show")]
-    Status { run_id: String },
-    /// Hold the Run and keep its conversation open
+    Show { run_id: String },
+    /// Hold the Run's Work and keep its conversation open
     Pause {
-        #[arg(value_name = "WORK")]
-        issue: String,
+        run_id: String,
         /// Stop the Run so another can start
         #[arg(long)]
         stop: bool,
     },
-    /// Continue the Work's primary Run (same as `lf run WORK`)
-    Resume(Box<TaskRunArgs>),
-    /// Answer a waiting checkpoint by its exact step and generation
+    /// Answer a Run's checkpoint, or continue a parked standalone Run
     Answer(CheckpointAnswerArgs),
-    /// Run a named Flow in this checkout without advancing its primary Run
-    Standalone {
-        flow: String,
-        /// Direction for the Flow
-        message: Vec<String>,
-    },
-    /// Continue a standalone Run past its checkpoint
-    Continue {
-        run: loopflow_model::id::LfProcessId,
-        #[arg(long, value_enum)]
-        decision: Option<loopflow_execution::graph::transitions::GraphDecision>,
-        #[arg(long)]
-        reason: Option<String>,
-    },
 }
 
 impl RunArgs {
-    // Both spellings enter the same dispatch and routing. The old command
-    // definitions remain hidden for callers migrating in Step 6.
-    fn into_command(self) -> Commands {
+    fn into_command(self, root_work: Option<&str>) -> Result<Commands, clap::Error> {
         let cmd = match self.command {
             None => TaskCommand::Run(self.start),
-            Some(RunCommand::Resume(args)) => TaskCommand::Run(*args),
+            Some(RunCommand::Start(args)) => TaskCommand::Run(*args),
             Some(RunCommand::Answer(args)) => TaskCommand::Reply(args),
-            Some(RunCommand::Pause { issue, stop }) => {
-                if stop {
-                    TaskCommand::Interrupt { issue }
-                } else {
-                    TaskCommand::Pause { issue }
-                }
-            }
-            Some(RunCommand::Ls { issue, after }) => {
-                return Commands::Machine {
-                    cmd: MachineCommand::Runs { issue, after },
-                }
-            }
-            Some(RunCommand::Status { run_id }) => {
-                return Commands::Machine {
-                    cmd: MachineCommand::Run { run_id },
-                }
-            }
-            Some(RunCommand::Standalone { flow, message }) => {
-                return Commands::Flow {
-                    cmd: FlowCommand::Run(DefinitionRunArgs {
-                        name: flow,
-                        message,
-                    }),
-                }
-            }
-            Some(RunCommand::Continue {
-                run,
-                decision,
-                reason,
+            Some(RunCommand::Pause { run_id, stop }) => TaskCommand::PauseRun { run_id, stop },
+            Some(RunCommand::Ls {
+                work,
+                current,
+                limit,
+                after,
             }) => {
-                return Commands::Graph {
-                    cmd: GraphCommand::Continue {
-                        run,
-                        decision,
-                        reason,
+                return Ok(Commands::Machine {
+                    cmd: MachineCommand::Runs {
+                        issue: work.or_else(|| root_work.map(str::to_owned)),
+                        current,
+                        limit,
+                        after,
                     },
-                }
+                })
+            }
+            Some(RunCommand::Show { run_id }) => {
+                return Ok(Commands::Machine {
+                    cmd: MachineCommand::Run { run_id },
+                })
             }
         };
-        Commands::Task { cmd }
+        Ok(Commands::Task { cmd })
     }
 }
 
 #[derive(Args, Debug)]
 pub struct CheckpointAnswerArgs {
-    #[arg(value_name = "RUN_STEP")]
-    pub step: loopflow_model::id::RunStepId,
-    #[arg(long)]
-    pub generation: u64,
+    /// A Run (`RUN_ID`, or `RUN_ID@N` to fence one checkpoint), or a Work
+    /// whose waiting checkpoint to answer on a terminal
+    #[arg(value_name = "TARGET")]
+    pub target: String,
     /// `continue`, or a loop decision: advance, iterate, blocked
-    pub value: String,
+    pub value: Option<String>,
+    /// The checkpoint's generation, as `lf ready` prints it
+    #[arg(long, value_name = "N")]
+    pub generation: Option<u64>,
     /// Route the reply to the Machine running this Work
     #[arg(long, value_name = "WORK")]
     pub work: Option<String>,
     /// The Session answering; a person answers without one
     #[arg(long)]
     pub session: Option<loopflow_model::id::LfSessionId>,
+    /// Steer a parked standalone Run's next pass
+    #[arg(long)]
+    pub reason: Option<String>,
 }
 
 // Derive each large argument group separately so Clap does not build all
@@ -2613,9 +2647,9 @@ pub struct TaskListArgs {
     /// List named areas
     #[arg(long)]
     pub named: bool,
-    /// List Work pinned on this Machine
+    /// List Work attended on this Machine
     #[arg(long)]
-    pub pinned: bool,
+    pub attended: bool,
     /// Limit to a Work subtree
     #[arg(long, aliases = ["task", "wave"])]
     pub work: Option<String>,
@@ -2689,27 +2723,17 @@ pub enum TaskCommand {
         #[command(flatten)]
         selection: crate::lf::Selection,
     },
-    /// Show recorded spend across a Work subtree
-    Spend {
-        #[arg(value_name = "WORK")]
-        issue: String,
-    },
     /// Address this Work's checkpoints to the person on this Machine
-    Open {
+    Attend {
         #[arg(value_name = "WORK")]
         issue: String,
     },
     /// Stop addressing this Work's checkpoints directly to the person
-    Close {
+    Unattend {
         #[arg(value_name = "WORK")]
         issue: String,
     },
 
-    /// Exchange the repository plan with its hub, or sync a selected Work with its tracker
-    Sync {
-        #[arg(value_name = "WORK")]
-        issue: Option<String>,
-    },
     /// Prepare a Work checkout without launching a Run
     #[command(hide = true)]
     Checkout {
@@ -2811,13 +2835,6 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         #[arg(long, hide = true)]
         request: Option<String>,
     },
-    /// End Work and move its open children to its parent
-    Retire {
-        #[arg(value_name = "WORK")]
-        issue: Option<String>,
-        #[arg(long)]
-        reason: Option<String>,
-    },
     /// Read the legacy Task status payload
     #[command(hide = true)]
     Status {
@@ -2830,7 +2847,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         #[command(flatten)]
         selection: crate::lf::Selection,
     },
-    /// Show this Work's patch
+    /// Show this Work's patch, or its changed paths with `--files`
     Diff {
         #[arg(value_name = "WORK")]
         issue: String,
@@ -2846,30 +2863,9 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         /// Open the comparison in Git's configured difftool (tracked files only)
         #[arg(long, conflicts_with = "draft")]
         difftool: bool,
-    },
-    /// List this Work's changed paths and comparison revisions
-    Changes {
-        #[arg(value_name = "WORK")]
-        issue: String,
-        #[arg(long, default_value = "parent")]
-        base: String,
-        /// Compare to this resolved commit instead of the working tree
-        #[arg(long)]
-        head: Option<String>,
-    },
-    /// What each of this Work's Session inputs was made of
-    Context {
-        #[arg(value_name = "WORK")]
-        issue: String,
-    },
-    /// Page the Graphs that ran for this Work
-    #[command(hide = true)]
-    Runs {
-        #[arg(value_name = "WORK")]
-        issue: String,
-        /// Previous page's next identity
-        #[arg(long)]
-        after: Option<String>,
+        /// List changed paths and their states instead of the patch
+        #[arg(long, visible_alias = "stat", conflicts_with_all = ["path", "draft", "difftool"])]
+        files: bool,
     },
     /// Find declarations of a name in this Work's checkout
     #[command(hide = true)]
@@ -2938,18 +2934,22 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         #[arg(long)]
         revision: String,
     },
-    /// Cancel Work and close any linked issue or PR. Its children keep their placement.
+    /// Cancel Work, close its PRs, and remove its branches and checkout
+    #[command(
+        after_help = "Work with open children refuses, writing nothing, and lists every open descendant. Pass --children rehome to move its direct open children up to the nearest open ancestor (or to the top level), or --children abandon to mark merged descendants done and abandon the rest. The repository root cannot be abandoned."
+    )]
     Abandon {
-        /// Work ID, name, path, or tracker identifier. Defaults to this checkout's Work.
-        #[arg(value_name = "WORK")]
-        issue: Option<String>,
-        #[arg(short = 'f', long)]
-        force: bool,
-    },
-    /// Cancel unfinished placed work, clean up delivery, then trash the tracker item
-    Delete {
         #[arg(value_name = "WORK")]
         issue: String,
+        /// What happens to open children: rehome keeps them open under the nearest open ancestor; abandon settles them
+        #[arg(long, value_enum)]
+        children: Option<loopflow_storage::sqlite::children::ChildPolicy>,
+        /// Why, kept with the Work
+        #[arg(long)]
+        reason: Option<String>,
+        /// Remove the checkout even though it holds unpushed work, which is lost
+        #[arg(short = 'f', long)]
+        force: bool,
     },
     /// Update the title, description or placement of Work
     Update {
@@ -2976,55 +2976,22 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         #[arg(long, value_name = "WORK")]
         parent: Option<String>,
     },
-    /// Pin Work to this Machine's sidebar
-    Pin {
-        #[arg(value_name = "WORK")]
-        issue: String,
-    },
-    /// Remove a Work pin on this Machine
-    Unpin {
-        #[arg(value_name = "WORK")]
-        issue: String,
-    },
-    /// Show tracker links on Work and its ancestors
-    Links {
-        #[arg(value_name = "WORK")]
-        issue: String,
-    },
-    /// Link a tracker Project. Omit the Project to create one.
+    /// Tracker links on Work: list, add, remove, or sync
     Link {
-        #[arg(value_name = "WORK")]
-        issue: String,
-        #[arg(value_parser = ["linear:project", "asana:project"])]
-        target: String,
-        project: Option<String>,
-    },
-    /// Remove the Project link directly on this Work
-    Unlink {
-        #[arg(value_name = "WORK")]
-        issue: String,
-        #[arg(value_parser = ["linear:project", "asana:project"])]
-        target: String,
+        #[command(subcommand)]
+        cmd: LinkCommand,
     },
     /// Move Work to another Machine, preserving its checkout and recorded work
     #[command(
-        after_help = "`--machine` stops the Graph, commits and pushes the checkout, transfers Work and its Session, and continues the Graph at its saved step. A checkout mid-merge or mid-rebase refuses to move. If a transfer fails to arrive, rerun the command to deliver it. Use `lf work update --parent` to change tree placement.
-  lf work move LOO-12 --machine mini"
+        after_help = "`--to` stops the Graph, commits and pushes the checkout, transfers Work and its Session, and continues the Graph at its saved step. A checkout mid-merge or mid-rebase refuses to move. If a transfer fails to arrive, rerun the command to deliver it. Use `lf work update --parent` to change tree placement.
+  lf work move LOO-12 --to mini"
     )]
     Move {
         #[arg(value_name = "WORK")]
         issue: String,
         /// Destination Machine label or ID
-        #[arg(long, value_name = "LABEL_OR_ID")]
+        #[arg(long = "to", visible_alias = "machine", value_name = "LABEL_OR_ID")]
         machine: String,
-    },
-    /// Post progress to the Work's thread; an agent's report carries its Session's provenance
-    Report {
-        #[arg(value_name = "WORK")]
-        issue: String,
-        message: String,
-        #[arg(short = 'w', long, hide = true)]
-        wave: Option<String>,
     },
     /// Turn the Work's auto setting on or off: whether runs continue through breakpoints
     Auto {
@@ -3036,6 +3003,13 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
     Pause {
         #[arg(value_name = "WORK")]
         issue: String,
+    },
+    /// `lf run pause RUN_ID`, resolved to its Work's pause or interrupt at dispatch
+    #[command(hide = true)]
+    PauseRun {
+        run_id: String,
+        #[arg(long)]
+        stop: bool,
     },
     /// Stop the Task's running Graph or Task run and its scheduled automation
     #[command(hide = true)]
@@ -3068,24 +3042,17 @@ impl TaskCommand {
             | Self::ClosedTasks { .. }
             | Self::Create(_)
             | Self::Reply(_)
+            | Self::PauseRun { .. }
             | Self::SyncStatus { .. } => None,
-            Self::Retire { issue, .. }
-            | Self::Status { issue, .. }
-            | Self::Abandon { issue, .. }
+            Self::Status { issue, .. }
             | Self::Run(TaskRunArgs { issue, .. })
-            | Self::Checkout { issue, .. }
-            | Self::Sync { issue, .. } => issue.as_deref(),
+            | Self::Checkout { issue, .. } => issue.as_deref(),
             Self::Auto { cmd } => cmd.issue().as_deref(),
+            Self::Link { cmd } => Some(cmd.issue()),
             Self::Admit { issue, .. }
             | Self::Pane { issue, .. }
-            | Self::Spend { issue, .. }
-            | Self::Open { issue, .. }
-            | Self::Close { issue, .. }
-            | Self::Pin { issue }
-            | Self::Unpin { issue }
-            | Self::Links { issue, .. }
-            | Self::Link { issue, .. }
-            | Self::Unlink { issue, .. }
+            | Self::Attend { issue, .. }
+            | Self::Unattend { issue, .. }
             | Self::Detail { issue, .. }
             | Self::Show { issue, .. }
             | Self::Location { issue, .. }
@@ -3095,18 +3062,14 @@ impl TaskCommand {
             | Self::Complete { issue, .. }
             | Self::Reopen { issue, .. }
             | Self::Diff { issue, .. }
-            | Self::Changes { issue, .. }
-            | Self::Context { issue, .. }
-            | Self::Runs { issue, .. }
             | Self::Find { issue, .. }
             | Self::Grep { issue, .. }
             | Self::Symbols { issue, .. }
             | Self::Files { issue, .. }
             | Self::File { issue, .. }
             | Self::Save { issue, .. }
-            | Self::Delete { issue }
+            | Self::Abandon { issue, .. }
             | Self::Update { issue, .. }
-            | Self::Report { issue, .. }
             | Self::Pause { issue, .. }
             | Self::Interrupt { issue, .. }
             | Self::Wait { issue, .. } => Some(issue),
@@ -3119,24 +3082,17 @@ impl TaskCommand {
             | Self::ClosedTasks { .. }
             | Self::Create(_)
             | Self::Reply(_)
+            | Self::PauseRun { .. }
             | Self::SyncStatus { .. } => None,
-            Self::Retire { issue, .. }
-            | Self::Status { issue, .. }
-            | Self::Abandon { issue, .. }
+            Self::Status { issue, .. }
             | Self::Run(TaskRunArgs { issue, .. })
-            | Self::Checkout { issue, .. }
-            | Self::Sync { issue, .. } => issue.as_mut(),
+            | Self::Checkout { issue, .. } => issue.as_mut(),
             Self::Auto { cmd } => cmd.issue_mut().as_mut(),
+            Self::Link { cmd } => Some(cmd.issue_mut()),
             Self::Admit { issue, .. }
             | Self::Pane { issue, .. }
-            | Self::Spend { issue, .. }
-            | Self::Open { issue, .. }
-            | Self::Close { issue, .. }
-            | Self::Pin { issue }
-            | Self::Unpin { issue }
-            | Self::Links { issue, .. }
-            | Self::Link { issue, .. }
-            | Self::Unlink { issue, .. }
+            | Self::Attend { issue, .. }
+            | Self::Unattend { issue, .. }
             | Self::Detail { issue, .. }
             | Self::Show { issue, .. }
             | Self::Location { issue, .. }
@@ -3146,18 +3102,14 @@ impl TaskCommand {
             | Self::Complete { issue, .. }
             | Self::Reopen { issue, .. }
             | Self::Diff { issue, .. }
-            | Self::Changes { issue, .. }
-            | Self::Context { issue, .. }
-            | Self::Runs { issue, .. }
             | Self::Find { issue, .. }
             | Self::Grep { issue, .. }
             | Self::Symbols { issue, .. }
             | Self::Files { issue, .. }
             | Self::File { issue, .. }
             | Self::Save { issue, .. }
-            | Self::Delete { issue }
+            | Self::Abandon { issue, .. }
             | Self::Update { issue, .. }
-            | Self::Report { issue, .. }
             | Self::Pause { issue, .. }
             | Self::Interrupt { issue, .. }
             | Self::Wait { issue, .. } => Some(issue),
@@ -3453,6 +3405,9 @@ pub enum MachineCommand {
         /// Diagnose repository planning without changing it
         #[arg(long = "plan")]
         planning: bool,
+        /// Show how much Session history providers still keep, and what they remove next
+        #[arg(long, conflicts_with = "planning")]
+        retention: bool,
     },
     /// Apply store retention: end runs and agents nobody saw exit, expire
     /// Session history past 90 days and reclaim the space
@@ -3461,6 +3416,12 @@ pub enum MachineCommand {
                       lf wrote into loopflow.db moves to history.db."
     )]
     Prune {},
+    /// Finish deleting the checkouts of ended Work: every pending one, or one Work's
+    #[command(hide = true)]
+    Cleanup {
+        #[arg(value_name = "WORK")]
+        issue: Option<String>,
+    },
     /// Print this machine's stable local Machine identity.
     #[command(name = "self")]
     Self_ {},
@@ -3483,6 +3444,10 @@ pub enum MachineCommand {
     #[command(hide = true)]
     Runs {
         issue: Option<String>,
+        #[arg(long)]
+        current: bool,
+        #[arg(long, default_value_t = 20)]
+        limit: u32,
         #[arg(long)]
         after: Option<String>,
     },
@@ -3512,12 +3477,15 @@ pub enum MachineCommand {
     List { label: Option<String> },
     /// Check reachability and version without prompting
     Status { label: Option<String> },
-    /// Show this Machine's hub, or select an added Machine as its hub
+    /// Show this Machine's hub, select an added Machine as its hub, or sync the plan with it
+    #[command(args_conflicts_with_subcommands = true)]
     Hub {
         machine: Option<String>,
         /// Use this Machine as its own hub
         #[arg(long, conflicts_with = "machine")]
         clear: bool,
+        #[command(subcommand)]
+        cmd: Option<HubCommand>,
     },
     /// Change a saved machine's label
     Rename { label: String, name: String },
@@ -3674,15 +3642,15 @@ pub enum WsCommand {
         #[command(flatten)]
         delivery: DeliveryArgs,
     },
-    /// Place a standalone Workspace or a checkout for existing Work
-    #[command(alias = "create")]
-    Place(WorkspacePlaceArgs),
+}
+
+#[derive(Subcommand, Debug)]
+pub enum WorktreeCommand {
+    /// Create a standalone worktree or a checkout for existing Work
+    Create(WorkspacePlaceArgs),
     /// Print the checkout path for a name or branch
     Path { name: String },
-    /// Legacy shell directive and checkout adoption. Removed in Step 6.
-    #[command(hide = true)]
-    Switch { name: String },
-    /// List live managed Workspaces on this Machine
+    /// List live managed worktrees on this Machine
     #[command(alias = "list")]
     Ls {
         /// Fetch origin and fast-forward this repository's main before listing
@@ -3730,6 +3698,17 @@ pub enum WsCommand {
     },
 }
 
+impl WorktreeCommand {
+    pub fn changes_work(&self) -> bool {
+        match self {
+            Self::Path { .. } => false,
+            Self::Ls { sync, .. } => *sync,
+            Self::Prune { dry_run, .. } => !dry_run,
+            Self::Create(_) | Self::Rm { .. } => true,
+        }
+    }
+}
+
 #[derive(Args, Debug)]
 pub struct WorkspacePlaceArgs {
     /// Name of a standalone Workspace
@@ -3753,14 +3732,8 @@ pub struct WorkspacePlaceArgs {
     /// Stack Work on another Work's branch
     #[arg(long, value_name = "PARENT")]
     pub stack_on: Option<String>,
-    /// Carry a directive to the Work's checkout
-    #[arg(long)]
-    pub directive: Option<String>,
-    /// Hand off the design from the caller's checkout
-    #[arg(long, value_name = "PATH")]
-    pub design: Option<PathBuf>,
     /// Restore a missing Work branch from a deliberately recovered commit
-    #[arg(long, value_name = "COMMIT", conflicts_with_all = ["stack_on", "branch_name", "directive", "design"])]
+    #[arg(long, value_name = "COMMIT", conflicts_with_all = ["stack_on", "branch_name"])]
     pub recover_from: Option<String>,
 }
 
@@ -3790,7 +3763,8 @@ mod tests {
         }
         assert!(Cli::try_parse_from(["lf", "machine", "login", "claude", "--refused"]).is_ok());
         assert!(
-            Cli::try_parse_from(["lf", "session", "move", "--on", "claude", "-a", "codex"]).is_ok()
+            Cli::try_parse_from(["lf", "session", "restart", "--on", "claude", "-a", "codex"])
+                .is_ok()
         );
     }
 
@@ -4016,7 +3990,7 @@ mod tests {
                 .to_vec(),
         )
         .unwrap();
-        assert_eq!(literal, ["lf", "ws", "place", "csv-export"]);
+        assert_eq!(literal, ["lf", "worktree", "create", "csv-export"]);
         assert!(Cli::try_parse_from(literal).is_ok());
         assert!(command
             .find_subcommand("task")
@@ -4035,7 +4009,7 @@ mod tests {
         for args in [
             vec!["lf", "skill", "ls"],
             vec!["lf", "work", "ls", "--named", "--json"],
-            vec!["lf", "wt", "publish"],
+            vec!["lf", "ws", "publish"],
             vec!["lf", "--work", "product", "steer", "keep attribution"],
             vec!["lf", "steer", "session_1", "keep attribution"],
             vec!["lf", "steer", "LOO-1", "keep attribution"],
@@ -4045,7 +4019,10 @@ mod tests {
             ],
             vec!["lf", "config", "unset", "agent", "--global"],
             vec!["lf", "machine", "doctor", "--plan", "--json"],
-            vec!["lf", "work", "sync", "product"],
+            vec!["lf", "work", "link", "sync", "product"],
+            vec!["lf", "machine", "hub", "sync"],
+            vec!["lf", "work", "diff", "product", "--stat"],
+            vec!["lf", "work", "move", "LOO-1", "--to", "mini"],
             vec![
                 "lf",
                 "task",
@@ -4390,8 +4367,8 @@ mod tests {
     #[test]
     fn land_waits_by_default_and_accepts_no_wait() {
         for (args, expected) in [
-            (vec!["lf", "wt", "land"], false),
-            (vec!["lf", "wt", "land", "--no-wait"], true),
+            (vec!["lf", "ws", "land"], false),
+            (vec!["lf", "ws", "land", "--no-wait"], true),
         ] {
             let cli = Cli::try_parse_from(args).unwrap();
             assert!(matches!(
@@ -4400,9 +4377,9 @@ mod tests {
             ));
         }
         for args in [
-            vec!["lf", "wt", "land", "--wait-and-fix"],
-            vec!["lf", "wt", "land", "--local"],
-            vec!["lf", "wt", "publish", "--draft"],
+            vec!["lf", "ws", "land", "--wait-and-fix"],
+            vec!["lf", "ws", "land", "--local"],
+            vec!["lf", "ws", "publish", "--draft"],
             vec!["lf", "repo", "people"],
         ] {
             assert_eq!(Cli::try_parse_from(args).unwrap_err().exit_code(), 2);
@@ -4410,8 +4387,46 @@ mod tests {
     }
 
     #[test]
+    fn bare_verbs_normalize_to_their_noun_spelling() {
+        for (bare, nested) in [
+            (
+                vec!["lf", "attend", "LOO-42"],
+                vec!["lf", "work", "attend", "LOO-42"],
+            ),
+            (
+                vec!["lf", "unattend", "LOO-42"],
+                vec!["lf", "work", "unattend", "LOO-42"],
+            ),
+            (vec!["lf", "land"], vec!["lf", "ws", "land"]),
+            (
+                vec!["lf", "abandon", "LOO-42"],
+                vec!["lf", "work", "abandon", "LOO-42"],
+            ),
+            (
+                vec!["lf", "complete", "LOO-42"],
+                vec!["lf", "work", "complete", "LOO-42"],
+            ),
+            (vec!["lf", "commit"], vec!["lf", "ws", "commit"]),
+            (vec!["lf", "sync"], vec!["lf", "ws", "sync"]),
+            (vec!["lf", "publish"], vec!["lf", "ws", "publish"]),
+            (vec!["lf", "submit"], vec!["lf", "ws", "submit"]),
+            (vec!["lf", "resume"], vec!["lf", "session", "resume"]),
+            (vec!["lf", "restart"], vec!["lf", "session", "restart"]),
+            (vec!["lf", "ready"], vec!["lf", "machine", "ready"]),
+            (
+                vec!["lf", "answer", "run_1@2", "continue"],
+                vec!["lf", "run", "answer", "run_1@2", "continue"],
+            ),
+        ] {
+            let bare =
+                navigation::normalize_args(bare.into_iter().map(String::from).collect()).unwrap();
+            assert_eq!(bare, nested);
+        }
+    }
+
+    #[test]
     fn run_resume_accepts_the_same_work_and_flags_as_run() {
-        for verb in [vec!["lf", "run"], vec!["lf", "run", "resume"]] {
+        for verb in [vec!["lf", "run"], vec!["lf", "run", "start"]] {
             let cli = Cli::try_parse_from(verb.into_iter().chain(["LOO-42", "--json"]))
                 .unwrap()
                 .checked()
@@ -4423,15 +4438,6 @@ mod tests {
                 }) if issue == "LOO-42"
             ));
         }
-    }
-
-    #[test]
-    fn task_deletion_accepts_issue_identity() {
-        let cli = Cli::try_parse_from(["lf", "task", "delete", "LOO-42"]).unwrap();
-        assert!(matches!(cli.command, Some(Commands::Task {
-            cmd: TaskCommand::Delete { issue }
-        }) if issue == "LOO-42"));
-        assert!(Cli::try_parse_from(["lf", "task", "delete"]).is_err());
     }
 
     #[test]
@@ -4508,7 +4514,26 @@ mod tests {
     }
 
     #[test]
-    fn steer_and_task_report_take_a_message() {
+    fn open_target_is_a_session_or_work() {
+        let session = "session_852fd804b7fb4dd4bd94c74474b01c9f";
+        let cli = Cli::try_parse_from(["lf", "open", session, "--machine", "m1"])
+            .unwrap()
+            .checked()
+            .unwrap();
+        let Some(Commands::Open(open)) = cli.command else {
+            panic!("expected open");
+        };
+        assert_eq!(open.selection.session.as_deref(), Some(session));
+        assert!(open.selection.url.is_none());
+        let cli = Cli::try_parse_from(["lf", "open", "LOO-12"])
+            .unwrap()
+            .checked()
+            .unwrap();
+        assert_eq!(cli.work.as_deref(), Some("LOO-12"));
+    }
+
+    #[test]
+    fn steer_takes_a_message() {
         let steer = Cli::try_parse_from(["lf", "steer", "INF-123", "take the smaller approach"])
             .expect("parse steer");
         let Some(Commands::Steer {
@@ -4523,14 +4548,7 @@ mod tests {
         assert_eq!(message, "take the smaller approach");
         assert!(!after_turn);
         assert!(Cli::try_parse_from(["lf", "steer"]).is_err());
-        assert!(matches!(
-            Cli::try_parse_from(["lf", "task", "report", "INF-123", "landed"])
-                .unwrap()
-                .command,
-            Some(Commands::Task {
-                cmd: TaskCommand::Report { .. }
-            })
-        ));
+        assert!(Cli::try_parse_from(["lf", "task", "report", "INF-123", "landed"]).is_err());
         assert!(Cli::try_parse_from(["lf", "task", "comment", "INF-123", "landed"]).is_err());
         assert!(
             Cli::try_parse_from(["lf", "task", "update", "INF-123", "--notes", "revised"]).is_ok()
@@ -4577,7 +4595,7 @@ mod tests {
                 cmd: SessionCommand::Resume { id: Some(id), .. }
             }) if id == "session-id"
         ));
-        for command in ["resume", "new"] {
+        for command in ["resume", "restart"] {
             for value in ["LOO-1", "infra"] {
                 let flag = "--work";
                 for argv in [
@@ -4660,7 +4678,7 @@ mod tests {
             assert!(Cli::try_parse_from(args).is_err());
         }
 
-        let open = Cli::try_parse_from(["lf", "session", "attach", "run_123", "--fork"])
+        let open = Cli::try_parse_from(["lf", "session", "resume", "run_123", "--fork"])
             .expect("parse forked open");
         assert!(!open.json);
         assert!(matches!(
@@ -4714,7 +4732,7 @@ mod tests {
 
     #[test]
     fn sync_manual_recovery_modes_are_explicit_and_exclusive() {
-        let manual = Cli::try_parse_from(["lf", "wt", "sync", "--manual", "origin/main"])
+        let manual = Cli::try_parse_from(["lf", "ws", "sync", "--manual", "origin/main"])
             .expect("parse manual sync");
         assert!(matches!(
             manual.command,
@@ -4727,8 +4745,8 @@ mod tests {
             }) }) if onto == "origin/main"
         ));
 
-        assert!(Cli::try_parse_from(["lf", "wt", "sync", "--continue", "--abort"]).is_err());
-        assert!(Cli::try_parse_from(["lf", "wt", "sync", "--plan", "--manual"]).is_err());
+        assert!(Cli::try_parse_from(["lf", "ws", "sync", "--continue", "--abort"]).is_err());
+        assert!(Cli::try_parse_from(["lf", "ws", "sync", "--plan", "--manual"]).is_err());
     }
 
     #[test]

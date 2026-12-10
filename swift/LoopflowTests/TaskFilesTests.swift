@@ -9,6 +9,11 @@ import WebKit
 @testable import Loopflow
 @testable import LoopflowMac
 
+/// Which fixture a `RegistryQuery` argv asks for: `work diff --files` lists the changes.
+private func readKind(_ args: [String]) -> String {
+    args.starts(with: ["work", "diff"]) && args.contains("--files") ? "changes" : args[1]
+}
+
 private struct FilesFixture: Decodable {
     let symbols: TaskSymbols
     let grep: TaskGrepResults
@@ -1298,7 +1303,7 @@ struct TaskFilesTests {
             return String(decoding: try JSONSerialization.data(withJSONObject: value), as: UTF8.self)
         }, run: { args, _ in
             let value: [String: Any]
-            if args[1] == "changes" {
+            if readKind(args) == "changes" {
                 throw RegistryQueryError("Task has no active PR")
             } else if args[1] == "files" {
                 value = ["path": "", "entries": [["path": "note.txt", "kind": "file"]]]
@@ -1613,7 +1618,7 @@ struct TaskFilesTests {
             case "plan" where args.dropFirst().first == "list": return roadmap
             case "ls": return "[]"
             case "session" where args.dropFirst().first == "list": return "[]"
-            case "session" where args.dropFirst().first == "history": return #"{"truncated":false,"items":[]}"#
+            case "session" where args.dropFirst().prefix(2) == ["ls", "--finished"]: return #"{"truncated":false,"items":[]}"#
             default: throw RegistryQueryError("Unexpected file/launch request")
             }
         }
@@ -1691,8 +1696,8 @@ struct TaskFilesTests {
             .appendingPathComponent("tests/fixtures/dto/task_files.json"))
         let store = TaskFilesStore(issue: "TEST-1", cwd: directory.path, query: RegistryQuery { args, _ in
             let root = try JSONSerialization.jsonObject(with: fixture) as! [String: Any]
-            var value = root[args[1] == "files" ? "directory" : args[1] == "changes" ? "changes" : "diff"] as! [String: Any]
-            if args[1] == "diff" { value["patch"] = try String(contentsOf: file, encoding: .utf8) }
+            var value = root[args[1] == "files" ? "directory" : readKind(args) == "changes" ? "changes" : "diff"] as! [String: Any]
+            if readKind(args) == "diff" { value["patch"] = try String(contentsOf: file, encoding: .utf8) }
             return String(decoding: try JSONSerialization.data(withJSONObject: value), as: UTF8.self)
         })
         store.selection = "new.txt"
@@ -1715,8 +1720,8 @@ struct TaskFilesTests {
             .appendingPathComponent("tests/fixtures/dto/task_files.json"))
         let reply: @Sendable ([String], String?) throws -> String = { args, draft in
             let root = try JSONSerialization.jsonObject(with: fixture) as! [String: Any]
-            var value = root[args[1] == "changes" ? "changes" : "diff"] as! [String: Any]
-            if args[1] == "diff" {
+            var value = root[readKind(args) == "changes" ? "changes" : "diff"] as! [String: Any]
+            if readKind(args) == "diff" {
                 let added = draft.map { "+" + $0.trimmingCharacters(in: .newlines) } ?? "+saved"
                 value["patch"] = "diff --git a/new.txt b/new.txt\n--- a/new.txt\n+++ b/new.txt\n@@ -1 +1 @@\n-saved\n\(added)\n"
             }
@@ -1759,8 +1764,8 @@ struct TaskFilesTests {
             .appendingPathComponent("tests/fixtures/dto/task_files.json"))
         let reply: @Sendable ([String]) throws -> String = { args in
             let root = try JSONSerialization.jsonObject(with: fixture) as! [String: Any]
-            var value = root[args[1]] as! [String: Any]
-            switch args[1] {
+            var value = root[readKind(args)] as! [String: Any]
+            switch readKind(args) {
             case "find": break
             case "changes":
                 let file = (value["files"] as! [[String: Any]])[0]
@@ -1785,7 +1790,7 @@ struct TaskFilesTests {
             return String(decoding: try JSONSerialization.data(withJSONObject: value), as: UTF8.self)
         }
         let store = TaskFilesStore(issue: "TEST-1", cwd: "/fixture", query: RegistryQuery { args, _ in
-            if args[1] == "diff" { await before(args[3]) }
+            if readKind(args) == "diff" { await before(args[3]) }
             return try reply(args)
         })
         store.autosave = false
@@ -1821,8 +1826,8 @@ struct TaskFilesTests {
         let reads = OSAllocatedUnfairLock<[String]>(initialState: [])
         let store = TaskFilesStore(issue: "TEST-1", cwd: "/fixture", query: RegistryQuery { args, _ in
             let root = try JSONSerialization.jsonObject(with: fixture) as! [String: Any]
-            var value = root[args[1]] as! [String: Any]
-            switch args[1] {
+            var value = root[readKind(args)] as! [String: Any]
+            switch readKind(args) {
             case "find": break
             case "changes":
                 let file = (value["files"] as! [[String: Any]])[0]
@@ -1881,8 +1886,8 @@ struct TaskFilesTests {
         let (held, releasePatch) = AsyncStream<Void>.makeStream()
         let store = TaskFilesStore(issue: "TEST-1", cwd: "/fixture", query: RegistryQuery { args, _ in
             let root = try JSONSerialization.jsonObject(with: fixture) as! [String: Any]
-            var value = root[args[1]] as! [String: Any]
-            switch args[1] {
+            var value = root[readKind(args)] as! [String: Any]
+            switch readKind(args) {
             case "find": break
             case "changes":
                 let file = (value["files"] as! [[String: Any]])[0]
@@ -1960,8 +1965,8 @@ struct TaskFilesTests {
             .appendingPathComponent("tests/fixtures/dto/task_files.json"))
         let store = TaskFilesStore(issue: "TEST-1", cwd: "/fixture", query: RegistryQuery { args, _ in
             let root = try JSONSerialization.jsonObject(with: fixture) as! [String: Any]
-            var value = root[args[1] == "changes" ? "changes" : "diff"] as! [String: Any]
-            if args[1] == "changes" {
+            var value = root[readKind(args) == "changes" ? "changes" : "diff"] as! [String: Any]
+            if readKind(args) == "changes" {
                 let file = (value["files"] as! [[String: Any]])[0]
                 value["files"] = paths.map { file.merging(["path": $0, "old_path": NSNull(), "changes": 1]) { $1 } }
             } else {
@@ -2028,8 +2033,8 @@ struct TaskFilesTests {
         let reads = OSAllocatedUnfairLock<[[String]]>(initialState: [])
         let store = TaskFilesStore(issue: "TEST-1", cwd: "/fixture", query: RegistryQuery { args, _ in
             let root = try JSONSerialization.jsonObject(with: fixture) as! [String: Any]
-            var value = root[args[1] == "changes" ? "changes" : "diff"] as! [String: Any]
-            if args[1] == "changes" {
+            var value = root[readKind(args) == "changes" ? "changes" : "diff"] as! [String: Any]
+            if readKind(args) == "changes" {
                 reads.withLock { $0.append(args) }
                 let whole = !args.contains("--head")
                 if !whole { value["files"] = [] }
@@ -2080,8 +2085,8 @@ struct TaskFilesTests {
         let reads = OSAllocatedUnfairLock<[[String]]>(initialState: [])
         let store = TaskFilesStore(issue: "TEST-1", cwd: "/fixture", query: RegistryQuery { args, _ in
             let root = try JSONSerialization.jsonObject(with: fixture) as! [String: Any]
-            var value = root[args[1]] as! [String: Any]
-            switch args[1] {
+            var value = root[readKind(args)] as! [String: Any]
+            switch readKind(args) {
             case "find": break
             case "changes":
                 let file = (value["files"] as! [[String: Any]])[0]
@@ -2180,8 +2185,8 @@ struct TaskFilesTests {
         let content = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnueve\n"
         let store = TaskFilesStore(issue: "TEST-1", cwd: "/fixture", query: RegistryQuery { args, _ in
             let root = try JSONSerialization.jsonObject(with: fixture) as! [String: Any]
-            var value = root[args[1]] as! [String: Any]
-            switch args[1] {
+            var value = root[readKind(args)] as! [String: Any]
+            switch readKind(args) {
             case "find": break
             case "changes":
                 let file = (value["files"] as! [[String: Any]])[0]
@@ -2264,12 +2269,12 @@ struct TaskFilesTests {
                 return #"{"operation":"skill.run","lf_process_id":"p1","run":"skill tour","log":"/logs/tour.log"}"#
             }
             let root = try JSONSerialization.jsonObject(with: fixture) as! [String: Any]
-            var value = root[args[1]] as! [String: Any]
-            switch args[1] {
+            var value = root[readKind(args)] as! [String: Any]
+            switch readKind(args) {
             case "find": break
             case "changes":
                 let file = (value["files"] as! [[String: Any]])[0]
-                let paths = args[4] == old ? sinceTour.withLock({ $0 }) : ["a.swift", "z.swift"]
+                let paths = args[5] == old ? sinceTour.withLock({ $0 }) : ["a.swift", "z.swift"]
                 value["files"] = paths.map { file.merging(["path": $0, "old_path": NSNull()]) { $1 } }
             case "file":
                 value["path"] = args[3]
@@ -2445,8 +2450,8 @@ struct TaskFilesTests {
         let readings = OSAllocatedUnfairLock(initialState: 0)
         let store = TaskFilesStore(issue: "TEST-1", cwd: checkout.path, query: RegistryQuery { args, _ in
             let root = try JSONSerialization.jsonObject(with: fixture) as! [String: Any]
-            if args[1] == "changes" { readings.withLock { $0 += 1 } }
-            let value = root[args[1] == "files" ? "directory" : args[1] == "changes" ? "changes" : "diff"]!
+            if readKind(args) == "changes" { readings.withLock { $0 += 1 } }
+            let value = root[args[1] == "files" ? "directory" : readKind(args) == "changes" ? "changes" : "diff"]!
             return String(decoding: try JSONSerialization.data(withJSONObject: value), as: UTF8.self)
         })
         store.observeFiles()
@@ -2488,7 +2493,7 @@ struct TaskFilesTests {
             if args[1] == "find" {
                 return #"{"paths":[],"scratch":[".lf/scratch/page.html"],"latest_scratch_page":".lf/scratch/page.html","truncated":false}"#
             }
-            if args[1] == "changes" {
+            if readKind(args) == "changes" {
                 readings.withLock { $0 += 1 }
                 let trace = traces.appendingPathComponent(UUID().uuidString)
                 try FileManager.default.createDirectory(at: trace, withIntermediateDirectories: true)
@@ -2496,7 +2501,7 @@ struct TaskFilesTests {
                 try Data("o".utf8).write(to: target.appendingPathComponent(UUID().uuidString))
             }
             let root = try JSONSerialization.jsonObject(with: fixture) as! [String: Any]
-            let value = root[args[1] == "files" ? "directory" : args[1] == "changes" ? "changes" : "diff"]!
+            let value = root[args[1] == "files" ? "directory" : readKind(args) == "changes" ? "changes" : "diff"]!
             return String(decoding: try JSONSerialization.data(withJSONObject: value), as: UTF8.self)
         })
         store.observeFiles()

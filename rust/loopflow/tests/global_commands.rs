@@ -169,7 +169,7 @@ fn context_targets_measure_checkout_wave_and_refresh_local_edits() {
             command(
                 home.path(),
                 repo.path(),
-                &["context", "--wave", "local", "--json"],
+                &["memory", "budget", "--work", "local", "--json"],
             )
             .output()
             .unwrap(),
@@ -352,6 +352,24 @@ fn machine_commands_and_catalog_work_without_git_or_a_repository() {
             "{args:?} wrote repository state"
         );
     }
+}
+
+#[test]
+fn machine_hub_sync_exchanges_the_checkout_plan() {
+    let home = tempfile::tempdir().unwrap();
+    let _env = support::EnvGuard::with_home(&[], Some(home.path()));
+    let repo = TestRepo::new();
+    success(
+        command(home.path(), repo.path(), &["work", "create", "Plan me"])
+            .output()
+            .unwrap(),
+    );
+    let exchanged = success(
+        command(home.path(), repo.path(), &["machine", "hub", "sync"])
+            .output()
+            .unwrap(),
+    );
+    assert!(!exchanged.trim().is_empty());
 }
 
 #[test]
@@ -2144,10 +2162,6 @@ fn task_planning_explain_validates_mutations_without_changing_checkpointed_stora
             ],
             "title cannot be empty",
         ),
-        (
-            vec!["task", "report", "INF-123", "  ", "--explain", "--json"],
-            "comment cannot be empty",
-        ),
     ] {
         let refused = read(&args);
         assert!(refused["action"].is_null());
@@ -2170,8 +2184,6 @@ fn task_planning_explain_validates_mutations_without_changing_checkpointed_stora
         comment["action"],
         serde_json::json!({"kind":"comment", "message":"Keep the draft", "steer":true, "refresh":false})
     );
-    let report = read(&["task", "report", "INF-123", "Landed", "--explain", "--json"]);
-    assert_eq!(report["action"]["steer"], false);
     let created = read(&[
         "task",
         "create",
@@ -2244,7 +2256,7 @@ fn task_planning_explain_retains_deletion_and_missing_evidence() {
             "--explain",
             "--json",
         ],
-        vec!["task", "report", "INF-123", "Hello", "--explain", "--json"],
+        vec!["steer", "INF-123", "Hello", "--explain", "--json"],
     ] {
         let refused = read(&args);
         assert!(refused["action"].is_null());

@@ -34,8 +34,7 @@ lf run INF-123                                                   # place Workspa
 lf run INF-124 --stack-on INF-123                                # dependent Task on INF-123's branch
 lf run INF-123 --flow .lf/scratch/custom-flow.yaml --request-id r1  # admit an ephemeral Flow for one Run
 lf sync INF-123                                                  # stack the current Task on INF-123
-lf work report INF-123 "took the smaller approach"               # post progress (not treated as a steer)
-lf work show INF-123 --json                                      # read its saved brief and comments
+lf work show INF-123 --json                                      # read its saved brief, active run_id, and comments
 lf work wait INF-123 --until terminal                            # block until done or abandoned
 ```
 
@@ -46,17 +45,18 @@ blocker in front of you; resolve that inline.
 **Children:** pass `--parent <ID>` on `lf work create` (or `lf work update <ID>
 --parent <parent|none>`) to attach or detach a child Task; plain `lf work
 create` always files top-level work. The parent's interactive conversations
-conduct its direct children: when a child is `closed` on this Machine under an
-`open` parent with a live Session, its checkpoints route to that parent Session
-via a single notice steer without starting or waking the child's own Session
-(and opening the child with `lf work open <ID>` redirects any waiting checkpoint
-to the person). The parent also hears when a child's run fails or stops, its PR
-merges, or it is completed or abandoned. Acting on that notice is in scope.
+conduct its direct children: when a child is unattended (`attended: false`) on
+this Machine under an attended parent with a live Session, its checkpoints route
+to that parent Session via a single notice steer without starting or waking the
+child's own Session (and attending the child with `lf attend <ID>` redirects any
+waiting checkpoint to the person). The parent also hears when a child's run
+fails or stops, its PR merges, or it is completed or abandoned. Acting on that
+notice is in scope.
 Steers saved for a child are not delivered to its parent, and pre-Run
 `lf steer <child>` persists for the child's next Run step without booting a
 child Session.
 
-**Stacking rule:** always use `lf run --stack-on <ID>`, `lf ws place --work <ID> --stack-on <ID>`,
+**Stacking rule:** always use `lf run --stack-on <ID>`, `lf worktree create --work <ID> --stack-on <ID>`,
 or `lf sync <ID>` (and `lf sync main` to detach). Never `git merge` another
 Task's branch or run `gh pr edit --base` directly, because `lf` tracks the
 stack relationship for squash-merge survival.
@@ -87,11 +87,11 @@ lf steer INF-123 "keep the public API"                # every Session on the Tas
 lf steer SESSION "skip the vendored code"             # one Session
 lf --work parser steer "tokenizer first"              # Sessions under parser
 lf session steers SESSION --json                      # deliveries and reasons for waiting
-lf run pause --stop INF-123                           # stop its running Flow; stay in Working
-lf run pause INF-123                                  # hold the Run and keep its conversation open
+lf run pause RUN_ID --stop                            # stop its running Flow; stay in Working
+lf run pause RUN_ID                                   # hold the Run and keep its conversation open
 lf run INF-123                                        # continue from the saved position
-lf machine ready --json                               # list checkpoints waiting across Machines
-lf run answer STEP_ID --generation 1 continue --work INF-123 --json  # answer a parked checkpoint atomically
+lf ready --json                                       # list checkpoints waiting across Machines
+lf answer RUN_ID@1 continue --json                    # answer a parked checkpoint atomically (non-TTY requires @N or --generation)
 ```
 
 Running Sessions read steers after a tool call or on their next turn.
@@ -104,22 +104,20 @@ has each Session's line. In `lf session steers SESSION --json`, `waiting`
 explains pending delivery and is `null` when nothing is pending.
 
 `lf steer INF-123` saves direction for the Task's running or future Run steps.
-It also wakes an idle primary conversation if the Task is watched
-(`lf work open INF-123`) and `auto` is off. Starting a stopped conversation
+It also wakes an idle primary conversation if the Task is attended
+(`lf attend INF-123`) and `auto` is off. Starting a stopped conversation
 requires the same conditions and no live Run. These rules also apply while the
 Run is [paused](work.md#pause-a-task). If the harness is missing or has no
 login here, `lf session steers SESSION` and `lf session ls` show why.
 The next eligible steer queues another start.
 
 Once pause cleanup settles, `lf run` and `lf work auto on` lift the hold.
-Use `lf -b steer SESSION TEXT` to run a stopped conversation’s turn here. Use `lf work report` for progress notes so they are not
-delivered back as steers.
+Use `lf -b steer SESSION TEXT` to run a stopped conversation’s turn here.
 
 A stopped or crashed Run stays as history and never resumes in place. Read
-`lf work show INF-123 --json` (which includes local `execution`) and
-`lf run show <RUN_ID> --json` (or `lf run status <RUN_ID> --json`, which
-includes step `session_id`, `exit_code`, and `error`), then continue remaining
-steps with `lf run INF-123`.
+`lf work show INF-123 --json` (which includes local `execution` and active
+`run_id`) and `lf run show <RUN_ID> --json` (which includes step `session_id`,
+`exit_code`, and `error`), then continue remaining steps with `lf run INF-123`.
 
 ## Ship
 
@@ -152,30 +150,31 @@ lf work ls --named --json                             # named areas
 lf work show <area> --json                            # saved brief, lineage, settings, spend, and local execution
 lf work ls --json                                     # open Work with their parent IDs
 lf work show INF-123 --json                           # one Work, saved comments, and local execution
-lf work spend INF-123 --json                          # rollup spend across INF-123 and its descendants
-lf ws ls --json                                       # managed Workspaces on this Machine
+lf usage INF-123 --json                               # cross-Machine Hub rollup spend across INF-123 and its descendants
+lf worktree ls --json                                 # managed worktrees on this Machine
 lf config --json                                      # Skill→Agent routes and rollup usage matrix
 lf memory ls --json                                   # active memory entries
+lf memory budget --work INF-123 --json                # active memory and scratch against budgets
 lf memory search "retry" --json                       # search memory across the repository
 lf session ls --json --select id,title,state          # select specific fields only
-lf session show SESSION --json                        # live, dormant, or finished Session summary (`SessionCard`)
+lf session ls --finished --work INF-123 --json        # newest-first finished Sessions
+lf session show SESSION --json                        # live, dormant, finished, or copied Session summary (`SessionCard`)
+lf session show SESSION --instructions --json         # why each instruction/skill was included
 lf session transcript SESSION --json                  # bounded recent turns; --before and --more page older text
-lf session history --work INF-123 --json              # chronological turns and outcomes
-lf session history show SESSION --instructions --json # why each instruction/skill was included
-lf session usage --work INF-123 --json                # token and cost breakdown
-lf session usage --weekly --json                      # weekly context cost and turn latency
-lf run ls --json                                      # active and recent Runs
-lf run show RUN_ID --json                             # steps with session_id, exit_code, and error (`status` also works)
+lf usage INF-123 --days 30 --json                     # local-Machine token and cost breakdown
+lf usage --weekly --json                              # weekly context cost and turn latency
+lf run ls --work INF-123 --json                       # active and recent Runs for INF-123
+lf run show RUN_ID --json                             # steps with session_id, exit_code, and error
 lf machine state --json                               # all reported execution across registered Machines
-lf machine ready --json                               # Ready Work (`status: ["ready"]`) and provider waits across registered Machines
+lf ready --json                                       # Ready Work (`status: ["ready"]`) and provider waits across registered Machines
 ```
 
 Both Machine commands return entries with `machine`, `label`, and `reading`.
 Check `reading.kind` before reading `reading.value`.
 
 Add `--subscribe` to `lf work ls`, `lf work show`,
-`lf memory ls`, `lf session ls`, `lf session history`, `lf session transcript`,
-`lf machine state`, `lf machine ready`, or `lf repo tracker` for live NDJSON
+`lf memory ls`, `lf session ls`, `lf session transcript`,
+`lf machine state`, `lf ready`, or `lf repo tracker` for live NDJSON
 updates until stdin closes.
 
 Use `lf server status` for local client server health, `lf desktop` for Desktop
@@ -238,10 +237,10 @@ in its agent guide.
   `lf memory show --json` uses the same ID for `owner`, as does `work` in
   `lf session ls --json`. Entries sync across Machines
   through any configured hub on both trackerless and Linear/Asana repositories
-  (run `lf work sync` to exchange now). See [Memory](work.md#memory).
-- **Deleting Tasks:** `lf work delete ISSUE` cancels unfinished placed work or
-  cleans completed delivery before removing the tracker issue (safe to retry;
-  blocked by live runs or dirty checkouts).
+  (run `lf machine hub sync` to exchange now). See [Memory](work.md#memory).
+- **Abandoning Work:** `lf abandon <WORK>` (`lf work abandon <WORK>`) cancels
+  unfinished placed work, closes its PRs, and removes its branches and checkout;
+  pass `--children rehome|abandon` when the Work has open children.
 - **Ownership safety:** automated commit, PR, and completion commands fail
   closed if Linear moved an issue to another Project, leaving the checkout
   intact for inspection.

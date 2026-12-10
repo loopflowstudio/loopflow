@@ -2592,16 +2592,6 @@ fn dispatch_here(
             .transpose()?;
         return loopflow::lf::commands::page::run(&cli, cmd);
     }
-    if let Some(Commands::Eval { cmd }) = &cli.command {
-        let _cwd = cli
-            .ws
-            .as_deref()
-            .map(|name| CwdGuard::enter(&loopflow::lf::commands::ops::resolve_worktree(name)?))
-            .transpose()?;
-        let repo = configuration_directory(&cli)?;
-        return loopflow::lf::commands::eval::run(&cli, cmd, &repo);
-    }
-
     let standalone = match &cli.command {
         Some(Commands::Graph {
             cmd:
@@ -3076,10 +3066,9 @@ fn execute_command(
             Commands::Desktop { .. }
             | Commands::Open(_)
             | Commands::Page { .. }
-            | Commands::Usage(_)
-            | Commands::Eval { .. },
+            | Commands::Usage(_),
         ) => {
-            unreachable!("Desktop, opening, page, and eval dispatch precede Work preparation")
+            unreachable!("Desktop, opening, and page dispatch precede Work preparation")
         }
         Some(Commands::Config { cmd: Some(cmd), .. }) => match cmd {
             loopflow::lf::ConfigCommand::Catalog {} => {

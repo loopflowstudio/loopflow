@@ -463,8 +463,7 @@ fn launch_task(cli: &Cli) -> Option<&str> {
         Some(
             Commands::Desktop { .. }
             | Commands::Open(_)
-            | Commands::Page { .. }
-            | Commands::Eval { .. },
+            | Commands::Page { .. },
         )
         | Some(Commands::Task {
             cmd: TaskCommand::Show { .. } | TaskCommand::Location { .. },

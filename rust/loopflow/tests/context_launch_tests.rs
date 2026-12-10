@@ -194,7 +194,7 @@ fn assert_codex_service_tier(mode: &str, setting: Option<&str>, expected: Option
         );
         run(&[mode, "--work", task, "-a", "codex", "resume", &session]);
     } else {
-        run(&[mode, "-a", "codex", "graph", "tier-check"]);
+        run(&[mode, "-a", "codex", "flow", "run", "tier-check"]);
     }
     let params = read("native-config.json");
     assert_eq!(

@@ -1454,12 +1454,12 @@ impl Drop for Terminal {
 
 #[test]
 fn headless_graph_settles_its_original_step() {
-    headless_run(&["graph", "proof"], false);
+    headless_run(&["flow", "run", "proof"], false);
 }
 
 #[test]
 fn resume_refuses_a_graph_step_and_leaves_it_running() {
-    headless_run(&["graph", "proof"], true);
+    headless_run(&["flow", "run", "proof"], true);
 }
 
 #[test]

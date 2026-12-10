@@ -2,18 +2,27 @@
 //! drives the real binary against a seeded `LF_HOME` and writes from here.
 
 use crate::test_linear_input::{InventoryFixture, SeedLinearSqlite};
+use crate::test_support::EnvGuard;
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
+use loopflow::lf::commands::read::Read;
+#[cfg(target_os = "macos")]
 use loopflow::lf::commands::waves::{Evidence, RoadmapSnapshot};
+#[cfg(target_os = "macos")]
+use loopflow::server::wire::Operation;
+#[cfg(target_os = "macos")]
+use loopflow_execution::machine::client::Connection;
 use loopflow_execution::store::sqlite::SqliteStore;
 #[cfg(target_os = "macos")]
 use loopflow_execution::work::task::{TaskEventKind, TaskPr, TaskPrId};
 use loopflow_execution::work::wave::Wave;
 use loopflow_model::id::WaveId;
+#[cfg(target_os = "macos")]
+use loopflow_test_support::MachineServer;
 
 const PROJECT: &str = "95159066-9098-4d0b-8903-01459dc7ec14";
 
@@ -70,7 +79,7 @@ impl Machine {
     /// Create the store and one Wave in `dir`.
     fn at(dir: tempfile::TempDir) -> Self {
         let repo = dir.path().join("repo");
-        std::fs::create_dir_all(&repo).unwrap();
+        checkout(&repo);
         let store =
             loopflow_execution::store::open_sqlite(&dir.path().join("loopflow.db")).unwrap();
         let wave = Wave::new(
@@ -179,7 +188,6 @@ impl Machine {
 
     /// A Linear-planned repository with Git, as its Work was registered.
     fn linear_repository(&self) {
-        repository(self.repo());
         // This fixture registers Work before creating Git. Enroll that known
         // legacy checkout explicitly, just as recovery does for released Work.
         let id = self.store.repository_id(self.wave.repo()).unwrap().unwrap();
@@ -231,6 +239,14 @@ fn git(repo: &Path, args: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap().trim().to_owned()
 }
 
+/// The repository at `path`, created on first use: `lf work list` answers
+/// rows from inside a checkout.
+fn checkout(path: &Path) {
+    if !path.join(".git").exists() {
+        repository(path);
+    }
+}
+
 /// A new repository at `path` holding one commit.
 fn repository(path: &Path) -> std::path::PathBuf {
     std::fs::create_dir_all(path).unwrap();
@@ -240,17 +256,12 @@ fn repository(path: &Path) -> std::path::PathBuf {
     repo
 }
 
-fn identifiers(roadmap: &RoadmapSnapshot) -> Vec<String> {
-    roadmap
-        .waves
+/// The tracker identifiers of an `lf work list` body.
+fn identifiers(rows: &serde_json::Value) -> Vec<String> {
+    rows.as_array()
+        .expect("Work rows")
         .iter()
-        .flat_map(|wave| match roadmap.wave_tasks(wave) {
-            Evidence::Ok { items, .. } => items
-                .iter()
-                .map(|task| task.task.identifier.clone())
-                .collect::<Vec<_>>(),
-            other => panic!("planning unavailable: {other:?}"),
-        })
+        .map(|row| row["task"]["identifier"].as_str().unwrap().to_owned())
         .collect()
 }
 
@@ -312,7 +323,7 @@ impl Subscription {
         }
     }
 
-    /// The next `lf wave show --subscribe` frame whose Tasks satisfy `accept`.
+    /// The next [`PLANNING`] frame whose Tasks satisfy `accept`.
     fn planning(&self, within: Duration, accept: impl Fn(&[String]) -> bool) -> Vec<String> {
         let deadline = Instant::now() + within;
         loop {
@@ -320,36 +331,15 @@ impl Subscription {
                 .next(deadline.saturating_duration_since(Instant::now()))
                 .expect("no matching planning frame in time");
             assert_eq!(frame["unavailable"], serde_json::Value::Null);
-            let roadmap: RoadmapSnapshot = serde_json::from_value(frame["body"].clone()).unwrap();
-            let tasks = identifiers(&roadmap);
+            let tasks = identifiers(&frame["body"]);
             if accept(&tasks) {
                 return tasks;
             }
         }
     }
-
-    /// The next planning frame in which FIX-1's observed checkout is
-    /// `(dirty, has commits past its PR base)`.
-    #[cfg(target_os = "macos")]
-    fn checkout(&self, expected: (bool, bool)) {
-        let deadline = Instant::now() + Duration::from_secs(30);
-        loop {
-            let frame = self
-                .next(deadline.saturating_duration_since(Instant::now()))
-                .unwrap_or_else(|| panic!("no planning frame showing {expected:?} in time"));
-            let roadmap: RoadmapSnapshot = serde_json::from_value(frame["body"].clone()).unwrap();
-            let Evidence::Ok { items, .. } = roadmap.wave_tasks(&roadmap.waves[0]) else {
-                continue;
-            };
-            let progress = &items[0].condition.local_progress;
-            if (progress.dirty, progress.authored_commits) == (Some(expected.0), Some(expected.1)) {
-                return;
-            }
-        }
-    }
 }
 
-const PLANNING: &[&str] = &["plan", "list", "--all"];
+const PLANNING: &[&str] = &["work", "list"];
 
 #[test]
 fn a_frame_is_its_answer_and_body() {
@@ -371,7 +361,9 @@ fn a_frame_is_its_answer_and_body() {
 #[test]
 fn a_store_created_after_the_watch_started_is_shown() {
     let dir = tempfile::tempdir().unwrap();
-    let subscription = Subscription::open(dir.path(), dir.path(), PLANNING);
+    let repo = dir.path().join("repo");
+    checkout(&repo);
+    let subscription = Subscription::open(dir.path(), &repo, PLANNING);
     assert!(subscription
         .planning(Duration::from_secs(30), |_| true)
         .is_empty());
@@ -411,8 +403,7 @@ fn a_steady_writer_is_shown_while_it_writes() {
         home.plan(count);
         std::thread::sleep(Duration::from_millis(50));
         while let Ok(frame) = subscription.frames.try_recv() {
-            let roadmap: RoadmapSnapshot = serde_json::from_value(frame["body"].clone()).unwrap();
-            latest = identifiers(&roadmap).len();
+            latest = identifiers(&frame["body"]).len();
             shown.get_or_insert(count);
         }
     }
@@ -460,7 +451,7 @@ fn a_confirmation_is_answered_even_when_nothing_changed() {
             .next(deadline.saturating_duration_since(Instant::now()))
             .expect("confirmation never answered");
         if frame["answers"] == 7 {
-            assert!(frame["body"].is_object());
+            assert!(frame["body"].is_array());
             break;
         }
     }
@@ -474,7 +465,7 @@ fn a_watch_ends_with_its_parent_while_stdin_stays_open() {
     let mut parent = on_machine(home.path(), Command::new("/bin/sh"))
         .args([
             "-c",
-            r#"exec 3<&0; "$0" desktop plan --all --json --subscribe <&3 >/dev/null & echo $!; exec sleep 600"#,
+            r#"exec 3<&0; "$0" work list --json --subscribe <&3 >/dev/null & echo $!; exec sleep 600"#,
         ])
         .arg(loopflow_test_support::lf_binary())
         .current_dir(home.repo())
@@ -518,15 +509,42 @@ fn a_checkout_changed_on_disk_is_shown() {
     let home = Machine::at(tempfile::tempdir().unwrap());
     home.plan(1);
     let worktree = home.start(1);
-    let subscription = home.subscribe(PLANNING);
-    subscription.checkout((false, false));
+    let lf = loopflow_test_support::lf_binary();
+    let _server = MachineServer::start(lf, home.path());
+    let socket = loopflow_execution::machine::socket_path_at(home.path()).unwrap();
+    let mut connection = Connection::open_at(&socket).unwrap();
+    let id = connection
+        .subscribe(
+            Operation::Read(Read::PlanList {
+                directory: home.repo().to_path_buf(),
+                wave: None,
+                task: None,
+                all: true,
+            }),
+            None,
+        )
+        .unwrap();
+    // The next reading in which FIX-1's observed checkout is
+    // `(dirty, has commits past its PR base)`.
+    let mut checkout = |expected: (bool, bool)| loop {
+        let frame = connection.reading(&id).unwrap().expect("planning ended");
+        let roadmap: RoadmapSnapshot = serde_json::from_value(frame["body"].clone()).unwrap();
+        let Evidence::Ok { items, .. } = roadmap.wave_tasks(&roadmap.waves[0]) else {
+            continue;
+        };
+        let progress = &items[0].condition.local_progress;
+        if (progress.dirty, progress.authored_commits) == (Some(expected.0), Some(expected.1)) {
+            return;
+        }
+    };
+    checkout((false, false));
 
     std::fs::write(worktree.join("note.txt"), "draft").unwrap();
-    subscription.checkout((true, false));
+    checkout((true, false));
 
     git(&worktree, &["add", "note.txt"]);
     git(&worktree, &["commit", "--quiet", "-m", "note"]);
-    subscription.checkout((false, true));
+    checkout((false, true));
 }
 
 /// An offline completion and reopening reach an open client without a refresh:
@@ -618,41 +636,38 @@ fn changing_the_tracker_keeps_hub_status_in_an_open_watch() {
     assert_eq!(released.get("hub"), here.get("hub"));
 }
 
-/// The `git` commands one `lf plan list --all --json` runs, recorded by a shim
+/// The `git` commands one `plan.list --all` reading runs, recorded by a shim
 /// ahead of the real `git` on PATH.
 fn planning_git_commands(home: &Path) -> Vec<String> {
-    let shim = tempfile::tempdir().unwrap();
-    let log = shim.path().join("calls");
-    let path = std::env::var_os("PATH").unwrap();
-    let git = std::env::split_paths(&path)
+    let log = tempfile::NamedTempFile::new().unwrap();
+    let git = std::env::split_paths(&std::env::var_os("PATH").unwrap())
         .map(|dir| dir.join("git"))
         .find(|candidate| candidate.is_file())
         .unwrap();
-    let script = shim.path().join("git");
-    std::fs::write(
-        &script,
-        format!(
-            "#!/bin/sh\necho \"$*\" >> '{}'\nexec '{}' \"$@\"\n",
-            log.display(),
-            git.display()
-        ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
-    let mut search = vec![shim.path().to_path_buf()];
-    search.extend(std::env::split_paths(&path));
-    let output = lf(home, &["plan", "list", "--all", "--json"])
-        .env("PATH", std::env::join_paths(search).unwrap())
-        .stderr(Stdio::piped())
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{output:?}");
-    serde_json::from_slice::<RoadmapSnapshot>(&output.stdout).expect("no planning reading");
-    std::fs::read_to_string(&log)
-        .unwrap_or_default()
+    let script = format!(
+        "#!/bin/sh\necho \"$*\" >> '{}'\nexec '{}' \"$@\"\n",
+        log.path().display(),
+        git.display()
+    );
+    plan_list_with(&[("git", &script)], home);
+    std::fs::read_to_string(log.path())
+        .unwrap()
         .lines()
         .map(str::to_owned)
         .collect()
+}
+
+/// Read `plan.list --all` for the Machine at `home` with `commands` on PATH.
+fn plan_list_with(commands: &[(&str, &str)], home: &Path) {
+    let _env = EnvGuard::with_lf_home(commands, home);
+    Read::PlanList {
+        directory: home.join("repo"),
+        wave: None,
+        task: None,
+        all: true,
+    }
+    .read()
+    .expect("read the planning snapshot");
 }
 
 /// Every Desktop window waits on this reading. On October 18, 2026 Jack Heart's
@@ -730,7 +745,6 @@ fn reads_record_no_process_and_wake_no_reader() {
     for args in [
         &["session", "ls", "--finished", "--json"][..],
         &["work", "list", "--named", "--json"],
-        &["plan", "list", "--all", "--json"],
     ] {
         let output = lf(home.path(), args)
             .current_dir(home.repo())

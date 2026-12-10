@@ -139,7 +139,7 @@ PYTHON
         let output = lf_command(
             repo.path(),
             home.path(),
-            &["graph", "path-proof", "--batch"],
+            &["flow", "run", "path-proof", "--batch"],
             None,
         )
         .env("LF_BIN", bin.join("lf"))
@@ -213,12 +213,12 @@ fn mechanical_failure_retains_earlier_step_success() {
     write_graph(
         repo.path(),
         "mechanical-failure",
-        "- cmd: sync --plan\n- cmd: graph show no-such-graph\n",
+        "- cmd: sync --plan\n- cmd: flow show no-such-graph\n",
     );
     let output = run_lf(
         repo.path(),
         home.path(),
-        &["graph", "mechanical-failure", "--batch"],
+        &["flow", "run", "mechanical-failure", "--batch"],
         None,
     );
     assert!(!output.status.success());
@@ -256,7 +256,7 @@ fn a_step_that_finishes_before_the_graph_looks_keeps_its_result() {
     let output = run_lf(
         repo.path(),
         home.path(),
-        &["graph", "fast-steps", "--batch"],
+        &["flow", "run", "fast-steps", "--batch"],
         None,
     );
     assert!(!output.status.success());
@@ -291,7 +291,7 @@ fn a_step_that_dies_before_writing_its_end_ends_as_its_graph_saw_it() {
     let output = lf_command(
         repo.path(),
         home.path(),
-        &["graph", "dying-step", "--batch"],
+        &["flow", "run", "dying-step", "--batch"],
         None,
     )
     .env("LF_BIN", &bin)
@@ -675,7 +675,7 @@ fn checkout_task_identity_ignores_main_and_parent_upstreams() {
         let ran = run_lf(
             repo.path(),
             home.path(),
-            &["--batch", "graph", "identity-proof"],
+            &["--batch", "flow", "run", "identity-proof"],
             None,
         );
         assert!(
@@ -684,11 +684,7 @@ fn checkout_task_identity_ignores_main_and_parent_upstreams() {
             String::from_utf8_lossy(&ran.stderr)
         );
         let graphs = |issue: &str| {
-            let status = lf_json(
-                repo.path(),
-                home.path(),
-                &["desktop", "task", issue, "--json"],
-            );
+            let status = lf_json(repo.path(), home.path(), &["work", "pane", issue, "--json"]);
             status["execution"]["work"]["graph_processes"]
                 .as_array()
                 .unwrap()
@@ -731,7 +727,7 @@ fn checkout_task_identity_ignores_main_and_parent_upstreams() {
         let sessions = run_lf(
             repo.path(),
             home.path(),
-            &["desktop", "sessions", "--all", "--json"],
+            &["session", "ls", "--all", "--json"],
             None,
         );
         assert!(
@@ -805,11 +801,16 @@ fn standalone_graph_continues_its_capture_once_from_another_directory() {
     let repo = loopflow_test_support::TestRepo::new();
     let home = TempDir::new().unwrap();
     let elsewhere = TempDir::new().unwrap();
-    let capture = "- cmd: graph show research\n- breakpoint: first\n- cmd: graph show repo-proof\n- breakpoint: second\n- cmd: graph show code\n- breakpoint: last\n";
+    let capture = "- cmd: flow show research\n- breakpoint: first\n- cmd: flow show repo-proof\n- breakpoint: second\n- cmd: flow show code\n- breakpoint: last\n";
     write_graph(repo.path(), "conversation", capture);
     write_graph(repo.path(), "repo-proof", "- cmd: help graph\n");
 
-    let start = run_lf(repo.path(), home.path(), &["graph", "conversation"], None);
+    let start = run_lf(
+        repo.path(),
+        home.path(),
+        &["flow", "run", "conversation"],
+        None,
+    );
     let first = standalone_review(&start);
     assert!(first.contains("Breakpoint first"), "{first}");
     assert!(
@@ -897,7 +898,7 @@ fn standalone_graph_continues_its_capture_once_from_another_directory() {
     );
     assert!(!bad_move.status.success());
     assert!(String::from_utf8_lossy(&bad_move.stderr).contains("no loop decision"));
-    write_graph(repo.path(), "conversation", "- cmd: graph show missing\n");
+    write_graph(repo.path(), "conversation", "- cmd: flow show missing\n");
 
     let args = ["answer", first_id, "continue"];
     let winner = std::thread::scope(|scope| {
@@ -1169,7 +1170,7 @@ fn killed_graph_process_leaves_its_agent_step_as_history_without_another_turn() 
     let mut graph_process = lf_command(
         repo.path(),
         home.path(),
-        &["--batch", "graph", "survive-agent"],
+        &["--batch", "flow", "run", "survive-agent"],
         Some(&path),
     )
     .stdout(std::process::Stdio::null())
@@ -1399,7 +1400,7 @@ fn lf_launches_inside_a_task_checkout_bind_to_that_task() {
         serde_json::from_slice(&output.stdout).unwrap()
     };
     let session = |run_id: &str| -> serde_json::Value {
-        json(&["desktop", "sessions", "--all", "--json"])
+        json(&["session", "ls", "--all", "--json"])
             .as_array()
             .unwrap()
             .iter()
@@ -1579,7 +1580,7 @@ fn bound_graphs_keep_task_context_and_leave_other_graphs_and_shared_edits_alone(
         &["two-steps"],
         &["contribution"],
         &["flow", "run", "contribution"],
-        &["graph", "contribution"],
+        &["flow", "run", "contribution"],
     ];
     for invocation in invocations {
         let _ = fs::remove_file(home.path().join("prompts"));
@@ -1861,7 +1862,7 @@ fn adding_a_graph_changes_an_untyped_reference_but_not_an_explicit_skill() {
 }
 
 fn roadmap_task(repo: &Path, home: &Path) -> serde_json::Value {
-    lf_json(repo, home, &["desktop", "plan", "--json"])["tasks"]["items"][0].clone()
+    crate::test_support::plan_list(home, repo, None, None, false)["tasks"]["items"][0].clone()
 }
 
 fn labels(compiled: &serde_json::Value) -> Vec<&str> {
@@ -1976,13 +1977,13 @@ fn task_graph_read_keeps_captured_topology_and_counts_both_returns() {
     write_graph(
         repo.path(),
         "two-loops",
-        "- cmd: sync --plan\n- loop:\n    - loop:\n        - implement-proof\n        - decide-proof\n    - xor:\n        router: route-proof\n        paths:\n          alpha:\n            description: Check the plan\n            graph: plan-check\n          zeta:\n            description: Show the work\n            skill: demo-proof\n    - decide-proof\n- cmd: graph show no-such-graph\n",
+        "- cmd: sync --plan\n- loop:\n    - loop:\n        - implement-proof\n        - decide-proof\n    - xor:\n        router: route-proof\n        paths:\n          alpha:\n            description: Check the plan\n            graph: plan-check\n          zeta:\n            description: Show the work\n            skill: demo-proof\n    - decide-proof\n- cmd: flow show no-such-graph\n",
     );
     let task_graph = || {
         lf_json(
             repo.path(),
             home.path(),
-            &["desktop", "task", "INF-123", "--json"],
+            &["work", "pane", "INF-123", "--json"],
         )["execution"]
             .clone()
     };
@@ -1998,7 +1999,7 @@ fn task_graph_read_keeps_captured_topology_and_counts_both_returns() {
     );
 
     // The catalogue previews the authored topology through the shared loader.
-    let catalog = lf_json(repo.path(), home.path(), &["graph", "list", "--json"]);
+    let catalog = lf_json(repo.path(), home.path(), &["flow", "ls", "--json"]);
     let preview = catalog
         .as_array()
         .unwrap()
@@ -2021,7 +2022,7 @@ fn task_graph_read_keeps_captured_topology_and_counts_both_returns() {
     let ran = run_lf(
         repo.path(),
         home.path(),
-        &["--work", "INF-123", "graph", "two-loops", "--batch"],
+        &["--work", "INF-123", "flow", "run", "two-loops", "--batch"],
         Some(&path),
     );
     assert!(!ran.status.success(), "the last operation fails");
@@ -2159,7 +2160,7 @@ fn three_nested_loops_each_return_to_their_own_first_step() {
         "nested",
         "- loop:\n    - step: {name: work-proof, id: outer}\n    - loop:\n        - step: {name: work-proof, id: middle}\n        - loop:\n            - step: {name: work-proof, id: inner}\n            - loop-or-next\n        - loop-or-next\n    - loop-or-next\n",
     );
-    let catalog = lf_json(repo.path(), home.path(), &["graph", "list", "--json"]);
+    let catalog = lf_json(repo.path(), home.path(), &["flow", "ls", "--json"]);
     let preview = catalog
         .as_array()
         .unwrap()
@@ -2190,7 +2191,7 @@ fn three_nested_loops_each_return_to_their_own_first_step() {
     let ran = run_lf(
         repo.path(),
         home.path(),
-        &["--work", "INF-123", "graph", "nested", "--batch"],
+        &["--work", "INF-123", "flow", "run", "nested", "--batch"],
         Some(&path),
     );
     assert!(
@@ -2202,7 +2203,7 @@ fn three_nested_loops_each_return_to_their_own_first_step() {
     let status = lf_json(
         repo.path(),
         home.path(),
-        &["desktop", "task", "INF-123", "--json"],
+        &["work", "pane", "INF-123", "--json"],
     );
     let graphs = status["execution"]["work"]["graph_processes"]
         .as_array()
@@ -2655,7 +2656,7 @@ fn breakpoint_presents_finished_work() {
         lf_json(
             repo.path(),
             home.path(),
-            &["desktop", "task", "INF-123", "--json"],
+            &["work", "pane", "INF-123", "--json"],
         )["execution"]["work"]["graph"]["position"]
             .clone()
     };
@@ -2762,7 +2763,7 @@ fn breakpoint_direct_graph_in_task_checkout_leaves_task_alone() {
         let stop = first_explore_review(home, task, &[result]);
 
         // Run a direct Graph with a breakpoint inside the Task checkout.
-        let direct = run_lf(checkout, home, &["graph", "research"], Some(&path));
+        let direct = run_lf(checkout, home, &["flow", "run", "research"], Some(&path));
         let review = standalone_review(&direct);
         let fence = continuation_id(&review);
         let listed = lf_json(checkout, home, &["graph", "list", "--runs", "--json"]);
@@ -2904,7 +2905,7 @@ for line in sys.stdin:
         let output = lf_command(
             repo.path(),
             home.path(),
-            &["-a", "claude", "-b", "graph", "claude-decision"],
+            &["-a", "claude", "-b", "flow", "run", "claude-decision"],
             Some(&format!("{}:/usr/bin:/bin", bin.display())),
         )
         .env("CORRECT_FIRST", correct_first.to_string())

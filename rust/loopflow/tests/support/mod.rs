@@ -300,3 +300,26 @@ pub fn request_on_machine(
             .result,
     )
 }
+
+/// What the server's `plan.list` reads from `directory` for the Machine at `home`.
+///
+/// Takes the environment lock: a test already holding an [`EnvGuard`] reads
+/// [`loopflow::lf::commands::read::Read::PlanList`] itself.
+#[allow(dead_code)] // Only some test binaries read the planning snapshot.
+pub fn plan_list(
+    home: &std::path::Path,
+    directory: &std::path::Path,
+    wave: Option<&str>,
+    task: Option<&str>,
+    all: bool,
+) -> serde_json::Value {
+    let _env = EnvGuard::with_lf_home(&[], home);
+    loopflow::lf::commands::read::Read::PlanList {
+        directory: directory.to_path_buf(),
+        wave: wave.map(str::to_owned),
+        task: task.map(str::to_owned),
+        all,
+    }
+    .read()
+    .expect("read the planning snapshot")
+}

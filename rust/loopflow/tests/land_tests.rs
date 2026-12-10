@@ -1666,7 +1666,7 @@ fn nonwaiting_land_returns_and_lets_its_graph_finish() {
         };
         let output = if graph {
             command()
-                .args(["graph", "repair-proof", "--batch"])
+                .args(["flow", "run", "repair-proof", "--batch"])
                 .output()
                 .unwrap()
         } else {

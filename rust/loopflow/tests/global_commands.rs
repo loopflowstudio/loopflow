@@ -336,7 +336,7 @@ fn machine_commands_and_catalog_work_without_git_or_a_repository() {
         vec!["flow", "show", "pursue"],
         vec!["help", "flow", "pursue"],
         vec!["machine", "auth", "ls"],
-        vec!["plan", "list", "--all", "--json"],
+        vec!["work", "ls", "--all", "--json"],
     ] {
         let output = command(home.path(), cwd.path(), &args)
             .env("PATH", no_tools.path())
@@ -440,13 +440,20 @@ fn named_work_and_repository_catalog_use_real_checkout_scope() {
         command(
             home.path(),
             outside.path(),
-            &["plan", "list", "--all", "--json"],
+            &["work", "ls", "--all", "--json"],
         )
         .output()
         .unwrap(),
     ))
     .unwrap();
-    assert_eq!(all["waves"].as_array().unwrap().len(), 2);
+    let mut names: Vec<_> = all
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["task"]["short_name"].as_str().unwrap())
+        .collect();
+    names.sort_unstable();
+    assert_eq!(names, ["first", "second"]);
     let catalog = |cwd: &Path| {
         success(
             command(home.path(), cwd, &["skill", "ls"])

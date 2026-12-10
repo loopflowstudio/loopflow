@@ -48,7 +48,7 @@ fn a_graph_step_refused_on_its_pinned_agent_shows_the_message_and_waits() {
     // stop the run. Its schedule and final stop are unit-tested.
     let mut child = fixture
         .command()
-        .args(["-b", "-a", "claude:opus", "graph", "refusal-probe"])
+        .args(["-b", "-a", "claude:opus", "flow", "run", "refusal-probe"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -624,7 +624,7 @@ fn headless_launch_and_graph_keep_current_options() {
         .create_file(".lf/graphs/launch-probe.yaml", "- probe\n");
     fixture.repo.stage_all();
     fixture.repo.commit("Define the probe Graph");
-    let flowed = fixture.run(&["--verbose", "--yolo", "graph", "launch-probe"]);
+    let flowed = fixture.run(&["--verbose", "--yolo", "flow", "run", "launch-probe"]);
     bypass(&flowed, "claude", true);
     assert!(args(&flowed).contains(&"--chrome"));
 }

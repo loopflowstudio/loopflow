@@ -53,9 +53,13 @@ fn cli_volume_records_real_reads_without_contents() {
     assert!(!text.contains("session"));
 }
 
-/// Statements one `lf desktop plan --all` reading runs, and what it printed.
+/// Statements one `plan.list --all` reading runs, and what it answered.
 fn planning_statements(home: &std::path::Path, repo: &std::path::Path) -> (u64, String) {
-    statements(home, repo, &["desktop", "plan", "--all", "--json"])
+    let (plan, work) = loopflow_storage::instrumentation::capture(|| {
+        crate::support::plan_list(home, repo, None, None, true)
+    });
+    assert!(work.statements > 0, "the reading was not measured");
+    (work.statements, plan.to_string())
 }
 
 /// Statements one read runs, and what it printed.

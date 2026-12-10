@@ -1,7 +1,7 @@
 //! Desktop Wave and roadmap reads preserve saved planning and execution evidence.
 
 use crate::test_linear_input::{InventoryFixture, SeedLinearSqlite};
-use crate::test_support::{planning, EnvGuard};
+use crate::test_support::{plan_list, planning, EnvGuard};
 use loopflow::lf::commands::read::Read;
 
 use std::os::unix::fs::PermissionsExt;
@@ -128,31 +128,7 @@ fn roadmap_wave(roadmap: &serde_json::Value, wave: &serde_json::Value) -> serde_
 }
 
 fn roadmap_json(home: &Path, wave: &str) -> serde_json::Value {
-    let mut command = Command::new(loopflow_test_support::lf_binary());
-    command
-        .args(["plan", "list", wave, "--json"])
-        .env("LF_HOME", home)
-        .env_remove("LF_TRACE_ID")
-        .env_remove("LF_WAVE_ID")
-        .current_dir(home.join("repo"));
-    prepend_test_bin(&mut command, home);
-    let output = command.output().expect("lf roadmap runs");
-    assert!(
-        output.status.success(),
-        "lf roadmap failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    serde_json::from_slice(&output.stdout).expect("lf roadmap emits JSON")
-}
-
-fn prepend_test_bin(command: &mut Command, home: &Path) {
-    let bin = home.join("bin");
-    if !bin.is_dir() {
-        return;
-    }
-    let inherited = std::env::var_os("PATH").unwrap_or_default();
-    let paths = std::iter::once(bin).chain(std::env::split_paths(&inherited));
-    command.env("PATH", std::env::join_paths(paths).expect("test PATH"));
+    plan_list(home, &home.join("repo"), Some(wave), None, false)
 }
 
 fn seed_stale_project_work(home: &Path, current_task: bool) -> InventoryFixture {
@@ -405,36 +381,6 @@ fn wave_status_and_roadmap_list_a_started_project_without_tasks() {
         assert_eq!(view["wave"]["status"], "ready");
         assert_eq!(view["tasks"]["state"], "ok");
         assert_eq!(view["tasks"]["items"], serde_json::json!([]));
-    }
-}
-
-#[test]
-fn all_roadmaps_ignore_inherited_wave_from_a_gui_launch() {
-    let home = tempfile::tempdir().unwrap();
-    let first = seed(home.path(), "one");
-    let second = seed(home.path(), "two");
-    for ambient in [first.id().as_str(), "stale-wave-id"] {
-        let output = Command::new(loopflow_test_support::lf_binary())
-            .args(["plan", "list", "--all", "--json"])
-            .env("LF_HOME", home.path())
-            .env_remove("LF_TRACE_ID")
-            .env("LF_WAVE_ID", ambient)
-            .current_dir("/")
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-        let ids = value["waves"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|wave| wave["wave"]["id"].as_str().unwrap())
-            .collect::<Vec<_>>();
-        assert_eq!(ids, [first.id().as_str(), second.id().as_str()]);
     }
 }
 
@@ -707,21 +653,13 @@ fn exact_task_roadmap_retains_history_without_starting_work() {
         )
         .unwrap();
     for identifier in ["W2-127", "PRD-52", "not-a-task"] {
-        let mut command = Command::new(loopflow_test_support::lf_binary());
-        command
-            .args(["plan", "list", "--task", identifier, "--all", "--json"])
-            .env("LF_HOME", home.path())
-            .env("LF_WAVE_ID", "must-not-narrow-exact-lookup")
-            .env_remove("LF_CAPTURE_KEY")
-            .current_dir(home.path().join("repo"));
-        prepend_test_bin(&mut command, home.path());
-        let output = command.output().unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
+        let result = plan_list(
+            home.path(),
+            &home.path().join("repo"),
+            None,
+            Some(identifier),
+            true,
         );
-        let result: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
         if identifier == "not-a-task" {
             assert_eq!(result["waves"], serde_json::json!([]));
             continue;
@@ -761,7 +699,6 @@ fn exact_task_roadmap_scopes_duplicate_identifiers_to_registered_repositories() 
     let home = tempfile::tempdir().unwrap();
     let mut snapshot = seed_stale_project_work(home.path(), false);
     let store = loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();
-    let original = store.list_waves(None).unwrap().remove(0);
     let other_repo = home.path().join("other-repo");
     std::fs::create_dir_all(&other_repo).unwrap();
     // Registered repositories without Git metadata remain valid cached readers.
@@ -784,24 +721,7 @@ fn exact_task_roadmap_scopes_duplicate_identifiers_to_registered_repositories() 
         .contains("multiple stable Tasks"));
 
     for all in [true, false] {
-        let mut command = Command::new(loopflow_test_support::lf_binary());
-        command.args(["plan", "list", "--task", "PRD-52", "--json"]);
-        if all {
-            command.arg("--all");
-        }
-        command
-            .env("LF_HOME", home.path())
-            .env_remove("LF_CAPTURE_KEY")
-            .env("LF_WAVE_ID", original.id().to_string())
-            .current_dir(&other_repo);
-        prepend_test_bin(&mut command, home.path());
-        let output = command.output().unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        let result: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let result = plan_list(home.path(), &other_repo, None, Some("PRD-52"), all);
         let waves = result["waves"].as_array().unwrap();
         assert_eq!(waves.len(), if all { 2 } else { 1 });
         let retained = roadmap_wave(

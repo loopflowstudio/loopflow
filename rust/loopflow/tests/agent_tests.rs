@@ -576,7 +576,7 @@ while read -r line; do :; done
 
     let output = Command::new(loopflow_test_support::lf_binary())
         .current_dir(repo.path())
-        .args(["graph", "recover", "--batch"])
+        .args(["flow", "run", "recover", "--batch"])
         .env_remove("RUST_LOG")
         .output()
         .unwrap();

@@ -60,7 +60,7 @@ struct SettingsTargetPicker: View {
         .task(id: expanded ? checkout : nil) {
             guard expanded else { return }
             do {
-                let entries = try await ServerClient.read(.skillList(directory: checkout, path: []), location: model.location).decode([Entry].self)
+                let entries = try await ServerClient.read(.skillLs(directory: checkout, path: []), location: model.location).decode([Entry].self)
                 if Task.isCancelled { return }
                 self.entries = entries
                 error = nil

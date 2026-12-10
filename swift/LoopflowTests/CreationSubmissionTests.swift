@@ -22,7 +22,7 @@ struct CreationSubmissionTests {
         static func receipt(_ id: String, disposition: String) -> String {
             // Deliberately identical milestones: only the server's disposition
             // determines whether the client continues.
-            #"{"request_id":"\#(id)","kind":"task.create","milestone":"run_requested","task_id":"original","session_id":null,"result":{"task":{"id":"original"}},"disposition":"\#(disposition)","explanation":"Server explanation","run":true,"artifact_key":null,"launch":null,"created_at":1,"updated_at":2}"#
+            #"{"creation_id":"\#(id)","kind":"task.create","milestone":"run_requested","task_id":"original","session_id":null,"result":{"task":{"id":"original"}},"disposition":"\#(disposition)","explanation":"Server explanation","run":true,"artifact_key":null,"launch":null,"created_at":1,"updated_at":2}"#
         }
         func continuation(_ id: String) { receipts[id] = Self.receipt(id, disposition: "continue") }
         func unknown(_ id: String) {
@@ -187,7 +187,7 @@ struct CreationSubmissionTests {
                 asked.append(task)
                 // Only the Machine running the Task keeps the receipt.
                 guard task == "LOO-1" else { return ReadOutput("null") }
-                return ReadOutput(#"{"request_id":"\#(id)","kind":"session.new","milestone":"prepared","task_id":null,"session_id":"s1","result":null,"disposition":"complete","explanation":"Reset","run":false,"artifact_key":null,"launch":null,"created_at":1,"updated_at":2}"#)
+                return ReadOutput(#"{"creation_id":"\#(id)","kind":"session.new","milestone":"prepared","task_id":null,"session_id":"s1","result":null,"disposition":"complete","explanation":"Reset","run":false,"artifact_key":null,"launch":null,"created_at":1,"updated_at":2}"#)
             }
             func send() { sends += 1 }
         }

@@ -6,6 +6,7 @@ use schemars::generate::SchemaSettings;
 use schemars::{json_schema, JsonSchema, Schema, SchemaGenerator};
 use serde_json::{json, Value};
 
+use super::catalog;
 use super::wire::{ClientMessage, Hello, ServerMessage, Welcome, MIN_REVISION, REVISION};
 
 /// One document. Its root accepts any message either side sends; each
@@ -30,7 +31,30 @@ pub fn describe() -> Value {
         "$defs": generator.take_definitions(true),
     });
     add_examples(&mut schema);
+    add_catalog(&mut schema);
     schema
+}
+
+const OPERATIONS: [&str; 4] = ["Read", "Write", "ServerOperation", "MeasuredOperation"];
+
+/// Say on each operation what its catalog row says.
+fn add_catalog(schema: &mut Value) {
+    for group in OPERATIONS {
+        for arm in schema["$defs"][group]["oneOf"]
+            .as_array_mut()
+            .expect("an operation enum is a oneOf of its kinds")
+        {
+            let kind = arm["properties"]["kind"]["const"]
+                .as_str()
+                .expect("an operation arm names its kind");
+            let spec = catalog::spec(kind).expect("every operation has a catalog row");
+            arm["x-effect"] = json!(spec.effect);
+            arm["x-subscribable"] = json!(spec.subscribable);
+            arm["x-callers"] = json!(spec.callers);
+            arm["x-audience"] = json!(spec.audience);
+            arm["x-replay"] = json!(spec.replay);
+        }
+    }
 }
 
 /// Put each recorded exchange beside its operation: the request's operation
@@ -52,7 +76,7 @@ fn add_examples(schema: &mut Value) {
             .entry(kind)
             .or_insert_with(|| parse(text)["result"].clone());
     }
-    for group in ["Read", "Write", "ServerOperation", "MeasuredOperation"] {
+    for group in OPERATIONS {
         let Some(arms) = schema["$defs"][group]["oneOf"].as_array_mut() else {
             continue;
         };
@@ -76,6 +100,58 @@ fn add_examples(schema: &mut Value) {
 /// Recorded requests, embedded so `describe` needs no source tree. Each
 /// names its operation; a test fails when a request fixture is missing here.
 pub(super) const REQUESTS: &[&str] = &[
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_restart.json"),
+    include_str!(
+        "../../../loopflow-execution/tests/fixtures/dto/server/workspace_shell_start.json"
+    ),
+    include_str!(
+        "../../../loopflow-execution/tests/fixtures/dto/server/workspace_shell_attach.json"
+    ),
+    include_str!(
+        "../../../loopflow-execution/tests/fixtures/dto/server/workspace_shell_close.json"
+    ),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/creation_get.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_diff.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_link_ls.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/workspace_ls.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/workspace_file_read.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/workspace_files_ls.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/workspace_files_find.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/workspace_files_grep.json"),
+    include_str!(
+        "../../../loopflow-execution/tests/fixtures/dto/server/workspace_files_symbols.json"
+    ),
+    include_str!(
+        "../../../loopflow-execution/tests/fixtures/dto/server/workspace_files_watch.json"
+    ),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/run_ls.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_ls.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/config_catalog.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/config_get.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/machine_ls.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/repo_tracker.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_link_resolve.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/repo_path.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/machine_doctor.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/run_pause.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_link_add.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_link_rm.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_link_sync.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_rename.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_bind.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/workspace_commit.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/workspace_file_save.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/config_unset.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/config_edit.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/config_theme.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/page_url.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/plan_apply.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/plan_changes.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/plan_tracker.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/plan_watch.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/plan_replica.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/repo_checkout.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/rental_end.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/harness_catalog.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/plan_sync.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/rental_rent.json"),
@@ -89,19 +165,35 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/performance_write.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/performance_read.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/attach.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/checkout_commit.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/checkout_create.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/checkout_sync.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/configuration.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/graph_run.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/flow_run.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/workspace_sync.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/config_show.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/config_explain.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/skill_show.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/skill_customize.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/flow_ls.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/flow_show.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/flow_customize.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/memory_budget.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/server_status.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/repo_ci.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_steer.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/steer_send.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/steer_retract.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/checkpoint_reply.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/run_answer.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/checkpoint_get.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_open.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_tree.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/run_get.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_attend.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_ls.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_abandon.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_claim.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_complete.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_create.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_move.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_reopen.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_unassign.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_update.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/run_show.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/machine_state.json"),
     include_str!(
         "../../../loopflow-execution/tests/fixtures/dto/server/machines_state_request.json"
@@ -110,7 +202,7 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_steers.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/steer_get.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/steer_preview.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_get.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_show.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_status.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/skill_list.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/skill_run.json"),
@@ -121,10 +213,9 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/task_pause.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/task_run.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/run_admit.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_get.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_show.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/usage_report.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/task_auto_on.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/task_steer.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/view_plan.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/wave_plan_connect.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/wave_plan_reteam.json"),
@@ -230,7 +321,7 @@ const RESPONSES: &[(&str, &str, &str)] = &[
     ),
     (
         "work_detail",
-        "work.get",
+        "work.show",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_detail.json"),
     ),
     (
@@ -255,7 +346,7 @@ const RESPONSES: &[(&str, &str, &str)] = &[
     ),
     (
         "memory_reading",
-        "memory.list",
+        "memory.ls",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/memory_reading.json"),
     ),
     (
@@ -265,7 +356,7 @@ const RESPONSES: &[(&str, &str, &str)] = &[
     ),
     (
         "checkout_committed",
-        "checkout.commit",
+        "workspace.commit",
         include_str!(
             "../../../loopflow-execution/tests/fixtures/dto/server/checkout_committed.json"
         ),
@@ -277,19 +368,19 @@ const RESPONSES: &[(&str, &str, &str)] = &[
     ),
     (
         "checkout_sync_planned",
-        "checkout.sync",
+        "workspace.sync",
         include_str!(
             "../../../loopflow-execution/tests/fixtures/dto/server/checkout_sync_planned.json"
         ),
     ),
     (
         "checkout_syncing",
-        "checkout.sync",
+        "workspace.sync",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/checkout_syncing.json"),
     ),
     (
         "launched",
-        "graph.run",
+        "flow.run",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/launched.json"),
     ),
     (
@@ -320,13 +411,13 @@ const RESPONSES: &[(&str, &str, &str)] = &[
         ),
     ),
     (
-        "session_steered",
-        "session.steer",
-        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_steered.json"),
+        "steer_sent",
+        "steer.send",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/steer_sent.json"),
     ),
     (
         "session_got",
-        "session.get",
+        "session.show",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_got.json"),
     ),
     (
@@ -346,7 +437,7 @@ const RESPONSES: &[(&str, &str, &str)] = &[
     ),
     (
         "checkpoint_replied",
-        "checkpoint.reply",
+        "run.answer",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/checkpoint_replied.json"),
     ),
     (
@@ -356,13 +447,13 @@ const RESPONSES: &[(&str, &str, &str)] = &[
     ),
     (
         "work_tree_result",
-        "work.tree",
+        "work.ls",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_tree_result.json"),
     ),
     (
-        "work_opened",
-        "work.open",
-        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_opened.json"),
+        "work_attended",
+        "work.attend",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_attended.json"),
     ),
     (
         "machine_stated",
@@ -376,12 +467,12 @@ const RESPONSES: &[(&str, &str, &str)] = &[
     ),
     (
         "run_got",
-        "run.get",
+        "run.show",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/run_got.json"),
     ),
     (
         "skill_entries",
-        "skill.list",
+        "skill.ls",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/skill_entries.json"),
     ),
     (
@@ -424,7 +515,7 @@ const RESPONSES: &[(&str, &str, &str)] = &[
     ),
     (
         "mobile_status",
-        "mobile.status",
+        "server.mobile.status",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/mobile_status.json"),
     ),
     (
@@ -436,7 +527,7 @@ const RESPONSES: &[(&str, &str, &str)] = &[
     ),
     (
         "remote",
-        "mobile.configure",
+        "server.mobile.configure",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/remote.json"),
     ),
 ];
@@ -606,7 +697,7 @@ mod tests {
     #[test]
     fn a_memory_reading_requires_selected_and_hub_even_when_null() {
         let schema = describe();
-        let read = &operations(&schema)["memory.list"]["x-result"];
+        let read = &operations(&schema)["memory.ls"]["x-result"];
         let validator = validator(&schema, read);
         let reading = serde_json::json!({
             "selected": null,
@@ -640,7 +731,7 @@ mod tests {
             .collect();
         assert_eq!(
             properties,
-            BTreeSet::from(["kind", "machine", "session", "work"])
+            BTreeSet::from(["kind", "machine", "session_id", "work_id"])
         );
         let validator = validator(&schema, operation);
 
@@ -649,7 +740,7 @@ mod tests {
         assert!(!validator.is_valid(&legacy["operation"]));
         assert!(serde_json::from_value::<ClientMessage>(legacy).is_err());
 
-        for key in ["work", "machine"] {
+        for key in ["work_id", "machine"] {
             let mut incomplete = fixture.clone();
             incomplete["operation"].as_object_mut().unwrap().remove(key);
             assert!(
@@ -702,7 +793,7 @@ mod tests {
 
         let mut fixtures = fixtures();
         for (name, fields) in [
-            ("checkpoint_get", &["work", "machine"][..]),
+            ("checkpoint_get", &["work_id", "machine"][..]),
             (
                 "session_reading_handoff",
                 &["machine", "draft", "expected_draft_revision"][..],
@@ -770,7 +861,7 @@ mod tests {
         let operations = operations(&describe());
         let wire = |value: Value| value["kind"].as_str().unwrap().to_owned();
         for kind in [
-            wire(serde_json::to_value(Read::MachineDoctor).unwrap()),
+            wire(serde_json::to_value(Read::MachineDoctor {}).unwrap()),
             wire(
                 serde_json::to_value(Write::TaskComplete {
                     directory: "/".into(),
@@ -791,6 +882,142 @@ mod tests {
         let wire = serde_json::to_value(time::OffsetDateTime::UNIX_EPOCH).unwrap();
         let tuple: TimeTuple = serde_json::from_value(wire).unwrap();
         assert_eq!(tuple, (1970, 1, 0, 0, 0, 0, 0, 0, 0));
+    }
+
+    /// The decoder refuses what the schema refuses: an unknown operation
+    /// property, and a required nullable key left out. Every current operation
+    /// has a recorded request, so none escapes.
+    #[test]
+    fn requests_decode_no_more_than_their_schema_admits() {
+        use crate::server::wire::ClientMessage;
+
+        let schema = describe();
+        let operations = operations(&schema);
+        let mut accepted = Vec::new();
+        let mut recorded = BTreeSet::new();
+        for (name, fixture) in fixtures() {
+            if fixture["type"] != "request" {
+                continue;
+            }
+            recorded.insert(fixture["operation"]["kind"].as_str().unwrap().to_owned());
+            let decodes = |value: Value| serde_json::from_value::<ClientMessage>(value).is_ok();
+            let kind = fixture["operation"]["kind"].as_str().unwrap();
+            let arm = &operations[kind];
+            let mut extra = fixture.clone();
+            extra["operation"]["unknown_property"] = Value::Null;
+            if decodes(extra) {
+                accepted.push(format!("{name}: unknown property"));
+            }
+            for key in arm["required"].as_array().into_iter().flatten() {
+                let key = key.as_str().unwrap();
+                let nullable = validator(&schema, &arm["properties"][key]).is_valid(&Value::Null);
+                if !nullable || fixture["operation"].get(key).is_none() {
+                    continue;
+                }
+                let mut missing = fixture.clone();
+                missing["operation"].as_object_mut().unwrap().remove(key);
+                if decodes(missing) {
+                    accepted.push(format!("{name}: missing {key}"));
+                }
+            }
+        }
+        assert!(accepted.is_empty(), "{accepted:#?}");
+        let unrecorded: Vec<_> = super::catalog::CATALOG
+            .iter()
+            .filter(|spec| spec.audience != super::catalog::Audience::Legacy)
+            .filter(|spec| !recorded.contains(spec.kind))
+            .map(|spec| spec.kind)
+            .collect();
+        assert!(unrecorded.is_empty(), "no recorded request: {unrecorded:?}");
+    }
+
+    #[test]
+    fn operations_and_catalog_rows_are_in_bijection() {
+        let schema = super::describe();
+        let mut arms = Vec::new();
+        for group in super::OPERATIONS {
+            for arm in schema["$defs"][group]["oneOf"].as_array().unwrap() {
+                let kind = arm["properties"]["kind"]["const"].as_str().unwrap();
+                assert_eq!(arm["additionalProperties"], false, "{kind} accepts extras");
+                // Only a shared read decodes in a `subscribe` frame.
+                assert_eq!(arm["x-subscribable"], group == "Read", "{kind}");
+                arms.push(kind.to_owned());
+            }
+        }
+        let mut rows: Vec<String> = super::catalog::CATALOG
+            .iter()
+            .map(|spec| spec.kind.to_owned())
+            .collect();
+        arms.sort();
+        rows.sort();
+        assert_eq!(arms, rows);
+        rows.dedup();
+        assert_eq!(arms, rows, "a kind is declared once");
+    }
+
+    #[test]
+    fn current_operations_name_each_id_one_way() {
+        // A path or a Wave name still stands for the Work these name.
+        const NOT_YET_BY_ID: [(&str, &str); 19] = [
+            // A definition is a file in a checkout.
+            ("config.show", "directory"),
+            ("flow.customize", "directory"),
+            ("flow.ls", "directory"),
+            ("flow.run", "directory"),
+            ("flow.show", "directory"),
+            ("memory.add", "directory"),
+            ("memory.budget", "directory"),
+            ("memory.edit", "directory"),
+            ("memory.ls", "directory"),
+            ("memory.promote", "directory"),
+            ("memory.retire", "directory"),
+            ("repo.ci", "wave"),
+            ("repo.tracker", "directory"),
+            // A selector a person types, not an ID.
+            ("session.bind", "task"),
+            ("skill.customize", "directory"),
+            ("skill.ls", "directory"),
+            ("skill.run", "directory"),
+            ("skill.show", "directory"),
+            // A `loopflow://` address resolves against a checkout.
+            ("work.link.resolve", "directory"),
+        ];
+        let schema = super::describe();
+        let mut paths = Vec::new();
+        for group in super::OPERATIONS {
+            for arm in schema["$defs"][group]["oneOf"].as_array().unwrap() {
+                let kind = arm["properties"]["kind"]["const"].as_str().unwrap();
+                if arm["x-audience"] == "legacy" {
+                    continue;
+                }
+                // `plan.sync` is the one operation about a path itself.
+                for (name, field) in arm["properties"].as_object().unwrap() {
+                    // A flag such as `run` names no Work or Run.
+                    if field["type"] == "boolean" {
+                        continue;
+                    }
+                    let banned = [
+                        "work",
+                        "session",
+                        "run",
+                        "steer",
+                        "issue",
+                        "task",
+                        "wave",
+                        "directory",
+                    ];
+                    if banned.contains(&name.as_str()) && kind != "plan.sync" {
+                        paths.push((kind.to_owned(), name.clone()));
+                    }
+                }
+            }
+        }
+        paths.sort();
+        let expected: Vec<(String, String)> = NOT_YET_BY_ID
+            .iter()
+            .map(|(kind, name)| ((*kind).to_owned(), (*name).to_owned()))
+            .collect();
+        assert_eq!(paths, expected);
     }
 
     #[test]

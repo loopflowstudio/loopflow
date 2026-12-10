@@ -16,7 +16,7 @@ actor LiveWorkTransport: WorkTransport {
     }
 
     nonisolated func observeWorkTree(includeEnded: Bool) -> AsyncThrowingStream<Reading<WorkList>, any Error> {
-        readings(.workTree(includeEnded: includeEnded), retry: .persistent())
+        readings(.workLs(includeEnded: includeEnded), retry: .persistent())
     }
 
     nonisolated func observeFleet() -> AsyncThrowingStream<Reading<[MachineReading<MachineState>]>, any Error> {
@@ -25,15 +25,19 @@ actor LiveWorkTransport: WorkTransport {
 
     func workDetail(_ work: WorkId) async throws -> WorkDetail {
         // A canonical ID resolves in the entire saved tree even without a local checkout.
-        try await read(.workGet(directory: "/", work: work.rawValue))
+        try await read(.workShow(work: work.rawValue))
     }
 
     func workProof(_ work: WorkId) async throws -> WorkProof {
         try await read(.workProof(work: work.rawValue))
     }
 
-    func setWorkOpen(_ work: WorkId, open: Bool, requestID: String) async throws -> WorkExecution {
-        try await write(.workOpen(directory: "/", work: work, watching: open), requestID: requestID).decode()
+    func attendWork(_ work: WorkId, attended: Bool, requestID: String) async throws -> AttendReceipt {
+        let answer = try await answer(.workAttend(work: work, attended: attended, machine: nil), requestID: requestID)
+        guard let revisions = answer.revisions else {
+            throw RegistryQueryError("work.attend answered without revisions")
+        }
+        return AttendReceipt(attendance: try answer.result.decode(), revisions: revisions)
     }
 
     func pauseWork(_ work: WorkId) async throws {
@@ -41,11 +45,11 @@ actor LiveWorkTransport: WorkTransport {
     }
 
     func completeWork(_ work: WorkId) async throws {
-        _ = try await write(.taskComplete(directory: "/", issue: work.rawValue, children: nil), requestID: UUID().uuidString)
+        _ = try await write(.workComplete(work: work, children: nil), requestID: UUID().uuidString)
     }
 
     func reopenWork(_ work: WorkId) async throws {
-        _ = try await write(.taskReopen(directory: "/", issue: work.rawValue), requestID: UUID().uuidString)
+        _ = try await write(.workReopen(work: work), requestID: UUID().uuidString)
     }
 
     func stageSessionDraft(session: String, work: WorkId, machine: String, seat: ContinuitySeat, text: String) async throws {
@@ -53,7 +57,7 @@ actor LiveWorkTransport: WorkTransport {
     }
 
     func reply(_ request: CheckpointReplyRequest, work: WorkId, machine: String, requestID: String) async throws -> CheckpointReplyResult {
-        let change = ServedWrite.checkpointReply(directory: "/", work: work, reply: request, machine: machine)
+        let change = ServedWrite.runAnswer(work: work, reply: request, machine: machine)
         return try await ReplySend.checkpoint { [location] in
             try await ServerClient.change(change, requestID: requestID, location: location)
         }
@@ -68,7 +72,7 @@ actor LiveWorkTransport: WorkTransport {
             directory = "/"
         }
         struct Entry: Decodable, Sendable { let kind: String; let name: String }
-        let entries: [Entry] = try await read(.skillList(directory: directory, path: ["skill"]))
+        let entries: [Entry] = try await read(.skillLs(directory: directory, path: ["skill"]))
         var explanations: [ConfigExplain] = []
         for key in Set(entries.filter { $0.kind == "skill" }.map { "agents.\($0.name)" }).sorted() {
             explanations.append(try await explain(key, at: work))
@@ -87,21 +91,25 @@ actor LiveWorkTransport: WorkTransport {
     }
 
     func setAgent(_ agent: String?, for key: String, in work: WorkId) async throws -> ConfigExplain {
-        let args = if let agent {
-            ["set", configurationKey(key), String(decoding: try JSONEncoder().encode(agent), as: UTF8.self)]
+        let destination = workSettings(work)
+        let change: ConfigOperation = if let agent {
+            .configSet(destination: destination, key: configurationKey(key),
+                       value: String(decoding: try JSONEncoder().encode(agent), as: UTF8.self))
         } else {
-            ["unset", configurationKey(key)]
+            .configUnset(destination: destination, key: configurationKey(key))
         }
-        _ = try await runLf(["--work", work.rawValue, "config"] + args + ["--json"], "/")
+        _ = try await ServerClient.configuration(change, location: location)
         return try await explain(key, at: work)
     }
 
     private func explain(_ key: String, at work: WorkId) async throws -> ConfigExplain {
-        // The served config.explain destinations address config files. The
-        // Work selector resolves the inherited declarations in the planning store.
-        let json = try await runLf(["--work", work.rawValue, "config", "explain", configurationKey(key), "--json"], "/")
-        let route = try RegistryQuery.decode(ConfigExplain.self, from: json)
+        let route: ConfigExplain = try await read(
+            .configExplain(destination: workSettings(work), key: configurationKey(key)))
         return ConfigExplain(key: key, value: route.value, layers: route.layers)
+    }
+
+    private func workSettings(_ work: WorkId) -> JSONValue {
+        .object(["kind": .string("work"), "work_id": .string(work.rawValue)])
     }
 
     private func configurationKey(_ key: String) -> String {
@@ -115,32 +123,8 @@ actor LiveWorkTransport: WorkTransport {
 
     func sendSteer(_ body: String, to target: SteerTarget, task: WorkId?, on machine: String?,
                    delivery: SteerDeliveryMode, requestID: String) async throws -> SteerReceipt {
-        let change: ServedWrite
-        switch target {
-        case .session(let id):
-            change = .sessionSteer(directory: "/", session: id, wave: nil, task: task?.rawValue,
-                                   message: body, delivery: delivery, machine: machine)
-        case .work(let id):
-            let detail = try await workDetail(id)
-            guard let repository = detail.lineage.first(where: \.isRepository)?.id.rawValue else {
-                throw WorkTransportUnavailable(action: "Steering", target: detail.work.title)
-            }
-            let directory = try await repositoryPath(repository)
-            if detail.work.isRepository {
-                change = .sessionSteer(directory: directory, session: nil, wave: nil, task: nil, message: body, delivery: delivery, machine: machine)
-            } else {
-                let areas: [WaveSnapshot] = try await read(.waveList)
-                if let area = areas.first(where: { $0.id == id.rawValue }) {
-                    change = .sessionSteer(directory: directory, session: nil, wave: area.name, task: nil,
-                                           message: body, delivery: delivery, machine: machine)
-                } else {
-                    guard delivery == .immediate else {
-                        throw WorkTransportUnavailable(action: "After-turn Work steering", target: detail.work.title)
-                    }
-                    change = .taskSteer(directory: directory, issue: id.rawValue, message: body)
-                }
-            }
-        }
+        let change = ServedWrite.steerSend(target: target, body: body, delivery: delivery,
+                                           work: task?.rawValue, machine: machine)
         return try await write(change, requestID: requestID).decode()
     }
 
@@ -157,15 +141,15 @@ actor LiveWorkTransport: WorkTransport {
     }
 
     func retractSteer(_ id: String, on machine: String?, requestID: String) async throws -> SteerRetraction {
-        try await write(.steerRetract(directory: "/", steer: id, machine: machine), requestID: requestID).decode()
+        try await write(.steerRetract(steer: id, machine: machine), requestID: requestID).decode()
     }
 
     func run(_ id: RunId, on machine: String) async throws -> Run {
-        try await read(.runGet(id, machine: machine))
+        try await read(.runShow(id, machine: machine))
     }
 
     nonisolated func observeSession(_ id: String, on machine: String) -> AsyncThrowingStream<Session, any Error> {
-        let updates: AsyncThrowingStream<Reading<Session>, any Error> = readings(.sessionGet(session: id, machine: machine))
+        let updates: AsyncThrowingStream<Reading<Session>, any Error> = readings(.sessionShow(session: id, machine: machine))
         return Self.stream { continuation in
             for try await reading in updates {
                 if let session = reading.current { continuation.yield(session) }
@@ -179,7 +163,7 @@ actor LiveWorkTransport: WorkTransport {
 
     func bindSession(_ id: String, on machine: String, to work: WorkId) async throws {
         try await requireLocal(machine, action: "Binding the Session")
-        _ = try await write(.sessionBind(directory: "/", id: id, task: work.rawValue, preview: false),
+        _ = try await write(.sessionBind(id: id, task: work.rawValue, preview: false),
                             requestID: UUID().uuidString)
     }
 
@@ -192,7 +176,7 @@ actor LiveWorkTransport: WorkTransport {
         let checkout = try await workspace(id)
         switch action {
         case .sync:
-            _ = try await write(.checkoutSync(directory: checkout.path), requestID: UUID().uuidString)
+            _ = try await write(.workspaceSync(workspace: id.rawValue), requestID: UUID().uuidString)
             return checkout
         case .publish:
             _ = try await runLf(["ws", "publish", "--json"], checkout.path)
@@ -205,7 +189,7 @@ actor LiveWorkTransport: WorkTransport {
             guard let work = checkout.workId else {
                 throw WorkTransportUnavailable(action: "Moving an unbound Workspace", target: machine)
             }
-            _ = try await write(.taskMove(directory: checkout.path, issue: work.rawValue, wave: nil, machine: destination),
+            _ = try await write(.workMove(work: work, machine: destination),
                                 requestID: UUID().uuidString)
             let rows: [MachineReading<MachineState>] = try await read(.machinesState())
             for row in rows where row.machine == destination {
@@ -245,7 +229,7 @@ actor LiveWorkTransport: WorkTransport {
     }
 
     private func workspace(_ id: WorkspaceId) async throws -> Workspace {
-        let list: WorkspaceList = try await read(.workspaceList)
+        let list: WorkspaceList = try await read(.workspaceLs)
         guard let checkout = list.workspaces.first(where: { $0.id == id && $0.endedAt == nil }) else {
             throw RegistryQueryError("Workspace \(id.rawValue) is no longer available on this Machine.")
         }
@@ -282,11 +266,24 @@ actor LiveWorkTransport: WorkTransport {
     }
 
     private nonisolated func write(_ change: ServedWrite, requestID: String) async throws -> RawJSON {
+        try await answer(change, requestID: requestID).result
+    }
+
+    /// Resend across a lost link for a minute. A later resend could replay a
+    /// click the person has long moved past, so the outcome is then unknown.
+    private nonisolated func answer(_ change: ServedWrite, requestID: String) async throws -> ServerAnswer {
         var delay = Duration.milliseconds(250)
+        // Wall time: a continuous Mac sleep must count against the minute.
+        let deadline = Date.now.addingTimeInterval(60)
         while true {
             do {
-                return try await ServerClient.change(change, requestID: requestID, location: location).result
+                return try await ServerClient.change(change, requestID: requestID, location: location)
             } catch where ServerLink.lostLink(error) {
+                guard Date.now < deadline else {
+                    throw ServerError(code: ServerErrorCode.outcomeUnknown.rawValue,
+                                      message: "The server link was lost before the change was confirmed",
+                                      data: .null)
+                }
                 try await Task.sleep(for: delay)
                 delay = min(delay * 2, .seconds(4))
             }

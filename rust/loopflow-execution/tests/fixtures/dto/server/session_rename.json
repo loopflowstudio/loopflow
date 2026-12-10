@@ -1,0 +1,1 @@
+{"type":"request","id":"session_rename","operation":{"kind":"session.rename","name":"name","session_id":"session_00000000000040008000000000000000"},"select":null,"sender":null,"idempotency_key":null}

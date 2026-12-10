@@ -77,7 +77,7 @@ fn session_image_save_uses_nullable_selectors_and_redacts_bytes() {
     let payload = request["operation"]["content_base64"].as_str().unwrap();
     assert!(!format!("{decoded:?}").contains(payload));
     assert_eq!(to_value(decoded).unwrap(), request);
-    for field in ["machine", "work"] {
+    for field in ["machine", "work_id"] {
         let mut incomplete = request.clone();
         incomplete["operation"]
             .as_object_mut()
@@ -171,7 +171,7 @@ fn steer_receipt_requires_its_delivery_and_nullable_machine() {
     use loopflow_execution::engine::steer::SteerReceipt;
     let task = include_str!("../../../tests/fixtures/dto/task_steer_receipt.json");
     let session: serde_json::Value = serde_json::from_str(include_str!(
-        "../../loopflow-execution/tests/fixtures/dto/server/session_steered.json"
+        "../../loopflow-execution/tests/fixtures/dto/server/steer_sent.json"
     ))
     .unwrap();
     for wire in [

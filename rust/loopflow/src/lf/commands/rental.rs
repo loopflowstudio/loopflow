@@ -1248,7 +1248,7 @@ fn place_on_hub(
         ServerOperation::RentalPlace {
             hub: hub.id.clone(),
             repository: task.repository_id.clone(),
-            task: task.id.clone(),
+            work_id: task.id.clone(),
             name: name.to_owned(),
             launch,
         },

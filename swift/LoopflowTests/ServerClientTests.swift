@@ -98,7 +98,7 @@ struct ServerClientTests {
             return true
         }
         let opens = Mutex(0)
-        let watch = ServerLink.watchReadings(.workTree(), as: WorkList.self,
+        let watch = ServerLink.watchReadings(.workLs(), as: WorkList.self,
                                              retry: .persistent(baselineDeadline: .milliseconds(200))) {
             switch opens.increment() {
             case 1: return try await ServerLink.open(.unix(path: stalled.path))
@@ -135,7 +135,7 @@ struct ServerClientTests {
             return true
         }
         let link = try await ServerLink.open(.unix(path: peer.path))
-        let watch = ServerLink.watchReadings(.workTree(), as: WorkList.self, retry: .persistent()) {
+        let watch = ServerLink.watchReadings(.workLs(), as: WorkList.self, retry: .persistent()) {
             _ = opens.increment()
             return link
         }
@@ -178,14 +178,14 @@ struct ServerClientTests {
                 case "machines.state":
                     _ = fleetReads.increment()
                     body = try! JSONSerialization.jsonObject(with: fleet)
-                case "session.get":
+                case "session.show":
                     _ = sessionReads.increment()
                     var detail = try! JSONSerialization.jsonObject(with: session) as! [String: Any]
                     var status = detail["status"] as! [String: Any]
-                    status["id"] = operation?["session"]
+                    status["id"] = operation?["session_id"]
                     detail["status"] = status
                     body = detail
-                case "work.tree":
+                case "work.ls":
                     body = try! JSONSerialization.jsonObject(with: work)
                 default:
                     Issue.record("Unexpected Work subscription")
@@ -250,7 +250,7 @@ struct ServerClientTests {
         let value = try await InteractionTrace.$current.withValue(interaction) {
             switch operation {
             case "write":
-                try await ServerClient.write(.sessionRename(directory: "/repo", id: "session_fixture", name: "Focused"), location: peer.location)
+                try await ServerClient.write(.sessionRename(id: "session_fixture", name: "Focused"), location: peer.location)
             case "creation":
                 try await Self.submission(peer: peer)
             default:
@@ -291,7 +291,7 @@ struct ServerClientTests {
             }
             return true
         }
-        let value = try await ServerClient.write(.graphCustomize(directory: "/", name: "code"), location: peer.location)
+        let value = try await ServerClient.write(.flowCustomize(directory: "/", name: "code"), location: peer.location)
         #expect(value == "\"created\"")
         #expect(effects.get() == 1)
     }
@@ -308,7 +308,7 @@ struct ServerClientTests {
             return true
         }
         do {
-            _ = try await ServerClient.write(.graphCustomize(directory: "/", name: "code"), location: peer.location)
+            _ = try await ServerClient.write(.flowCustomize(directory: "/", name: "code"), location: peer.location)
             Issue.record("A failed request succeeded")
         } catch { #expect((error as? ServerError)?.code?.rawValue == code) }
         #expect(effects.get() == 1)
@@ -413,14 +413,14 @@ struct ServerClientTests {
             return true
         }
         do {
-            _ = try await ServerClient.write(.graphCustomize(directory: "/", name: "code"), location: peer.location)
+            _ = try await ServerClient.write(.flowCustomize(directory: "/", name: "code"), location: peer.location)
             Issue.record("A refused write succeeded")
         } catch {
             #expect((error as? ServerError)?.code == .conflict)
             #expect((error as? ServerError)?.mayHaveHappened == false)
             #expect(error.localizedDescription == "Dashboard changed; read it again before editing")
         }
-        let written = try await ServerClient.write(.graphCustomize(directory: "/", name: "code"), location: peer.location)
+        let written = try await ServerClient.write(.flowCustomize(directory: "/", name: "code"), location: peer.location)
         #expect(try JSONDecoder().decode([String: String].self, from: Data(written.utf8)) == ["path": "/r/.lf/graphs/code.yaml"])
     }
 
@@ -428,7 +428,7 @@ struct ServerClientTests {
         let peer = try ServerPeer()
         peer.serve { message, respond in
             guard let operation = message["operation"] as? [String: Any],
-                  operation["kind"] as? String == "graph.customize" else { return true }
+                  operation["kind"] as? String == "flow.customize" else { return true }
             // The write takes longer than the read deadline, then answers normally.
             Thread.sleep(forTimeInterval: 0.1)
             respond(["type": "response", "revisions": NSNull(), "id": message["id"]!, "trace_id": "trace",
@@ -748,7 +748,7 @@ struct ServerClientTests {
             case "machine.self": result = ["id": "home_fixture", "older_field": true] as [String: Any]
             case "task.list": result = ["next": NSNull()]
             case "session.history.get": result = "First line\nSecond line"
-            case "graph.customize": result = ["path": "/repo/code.yaml"]
+            case "flow.customize": result = ["path": "/repo/code.yaml"]
             default:
                 respond(["type": "error", "id": id, "code": "invalid", "message": "Unknown operation: \(kind)",
                          "data": ["kind": kind], "revisions": NSNull()])
@@ -965,7 +965,7 @@ struct ServerClientTests {
         let seenKind = Mutex<String?>(nil)
         peer.serve { message, respond in
             guard message["type"] as? String == "request" else { return true }
-            seenRequestID.set(message["request_id"] as? String)
+            seenRequestID.set(message["idempotency_key"] as? String)
             seenKind.set((message["operation"] as? [String: Any])?["kind"] as? String)
             if (message["operation"] as? [String: Any])?["kind"] as? String == "task.create" {
                 respond(["type": "response", "revisions": NSNull(), "id": message["id"]!, "trace_id": "trace",

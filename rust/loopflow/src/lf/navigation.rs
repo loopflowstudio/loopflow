@@ -585,7 +585,25 @@ fn render_tree(command: &Command, prefix: &[String], output: &mut String) {
     }
 }
 
-fn definition_help(tree: &Command, repo: &Path, target: Target, json: bool) -> Result<String> {
+/// `lf skill show` / `lf flow show`: one definition, resolved.
+#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
+pub struct Definition {
+    pub name: String,
+    pub kind: String,
+    pub source: String,
+    pub description: String,
+    pub invocation: String,
+}
+
+/// `skill.show`: the Skill `name` resolves to in `repo`.
+pub fn show_skill(repo: &Path, name: &str) -> Result<Definition> {
+    definition(
+        repo,
+        resolve_definition(repo, name, Some(DefinitionKind::Skill))?,
+    )
+}
+
+fn definition(repo: &Path, target: Target) -> Result<Definition> {
     let (name, kind, description, source) = match &target {
         Target::Breakpoint(_) | Target::Command(_) | Target::Xor(_) | Target::Loop(_) => {
             anyhow::bail!("not a named Skill or Flow")
@@ -607,26 +625,36 @@ fn definition_help(tree: &Command, repo: &Path, target: Target, json: bool) -> R
             )
         }
     };
-    let label = kind.as_str();
-    let source = definition_source(repo, source.as_deref());
-    let invocation = definition_invocation(name, kind);
+    Ok(Definition {
+        name: name.to_owned(),
+        kind: kind.as_str().to_owned(),
+        source: definition_source(repo, source.as_deref()),
+        description,
+        invocation: definition_invocation(name, kind),
+    })
+}
+
+fn definition_help(tree: &Command, repo: &Path, target: Target, json: bool) -> Result<String> {
+    let kind = match &target {
+        Target::Graph(_) => DefinitionKind::Graph,
+        _ => DefinitionKind::Skill,
+    };
+    let shown = definition(repo, target)?;
     if json {
-        return Ok(format!(
-            "{}\n",
-            serde_json::to_string_pretty(&serde_json::json!({
-                "name": name,
-                "kind": label,
-                "source": source,
-                "description": description,
-                "invocation": invocation,
-            }))?
-        ));
+        return Ok(format!("{}\n", serde_json::to_string_pretty(&shown)?));
     }
+    let Definition {
+        name,
+        kind: label,
+        source,
+        description,
+        invocation,
+    } = &shown;
     // `--json` keeps the wire's `graph`; people read Flow.
     let shown = if kind == DefinitionKind::Graph {
         "flow"
     } else {
-        label
+        label.as_str()
     };
     let mut output =
         format!("{name} — {shown} ({source})\n{description}\n\n  {invocation} [message]\n");

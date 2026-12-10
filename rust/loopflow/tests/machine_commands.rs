@@ -1534,8 +1534,8 @@ if "'server' 'connect'" not in sys.argv[-1]:
 child = subprocess.Popen(["bash", "-c", sys.argv[-1]], cwd=remote,
     env={{"HOME": remote, "PATH": "/usr/bin:/bin"}},
     stdin=subprocess.PIPE, stdout=subprocess.PIPE)
-drops = {{"plan.apply": "drop-apply", "task.steer": "drop-steer",
-          "session.steer": "drop-session-steer"}}
+drops = {{"plan.apply": "drop-apply", "steer.send:work": "drop-steer",
+          "steer.send:session": "drop-session-steer"}}
 dropping = {{}}
 def up():
     hold_tracker = False
@@ -1560,8 +1560,9 @@ def up():
             hold_tracker = False
         if kind in ("plan.apply", "plan.changes", "plan.tracker", "plan.watch", "repo.checkout", "rental.rent", "rental.place", "rental.route", "rental.end"):
             assert message.get("sender") is None, "Machine operation sent a launch profile"
-        if kind in drops:
-            flag = os.path.join(flags, drops[kind])
+        dropped = kind + ":" + operation["target"]["kind"] if kind == "steer.send" else kind
+        if dropped in drops:
+            flag = os.path.join(flags, drops[dropped])
             if os.path.exists(flag):
                 if kind == "plan.apply":
                     with open(flag) as f:
@@ -2119,7 +2120,7 @@ esac
 
     let replay = Connection::open()
         .unwrap()
-        .request_with_id(
+        .request_with_key(
             ServerOperation::RentalRent {
                 hub: hub.saved_local_machine().unwrap().id,
                 name: "code".into(),
@@ -4031,9 +4032,10 @@ fn task_move_carries_ownership_graph_and_session() {
     fs::write(worktree.join("notes.txt"), "uncommitted\n").unwrap();
     // Open to a person, with a steer no Session has read yet.
     plan.local
-        .set_work_open(
+        .set_work_attended(
             &loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
             true,
+            None,
         )
         .unwrap();
     let opened = plan.local.task_open_at(&task).unwrap();
@@ -6179,7 +6181,7 @@ printf '%s\n' '{"id":2,"result":{"data":[{"id":"gpt","displayName":"GPT","isDefa
     let mut catalog = |work, machine, refresh| {
         let answer = client
             .query(&Read::HarnessCatalog {
-                work,
+                work_id: work,
                 machine,
                 refresh,
             })
@@ -6262,8 +6264,8 @@ fn session_switch_routes_to_the_owning_machine() {
         Some("pi:openai/next"),
     );
     let page = phone.request(Operation::Read(Read::SessionTranscript {
-        session: id.into(),
-        work: Some(task.to_string()),
+        session_id: id.into(),
+        work_id: Some(task.to_string()),
         before: None,
         machine: None,
     }));
@@ -6307,8 +6309,8 @@ fn session_image_save_uploads_from_phone_to_the_work_owner() {
     bytes.resize(MAX_MESSAGE, 42);
     let content_base64 = ImageBase64(base64::engine::general_purpose::STANDARD.encode(&bytes));
     let operation = |machine| ServerOperation::SessionImageSave {
-        session: session.clone(),
-        work: Some(task.to_string()),
+        session_id: session.clone(),
+        work_id: Some(task.to_string()),
         machine,
         name: "Phone screenshot".into(),
         content_base64: content_base64.clone(),
@@ -6318,7 +6320,7 @@ fn session_image_save_uploads_from_phone_to_the_work_owner() {
         operation: Operation::Server(operation(None)),
         sender: None,
         select: None,
-        request_id: None,
+        idempotency_key: None,
     })
     .unwrap();
     assert!(request.len() > MAX_MESSAGE);
@@ -6376,8 +6378,8 @@ fn session_image_save_requires_an_existing_checkout_and_open_session() {
     let (_server, socket) = served(&fixture);
     let mut client = Connection::open_at(Path::new(&socket)).unwrap();
     let save = || ServerOperation::SessionImageSave {
-        session: session.clone(),
-        work: None,
+        session_id: session.clone(),
+        work_id: None,
         machine: None,
         name: "paste".into(),
         content_base64: ImageBase64("/9j/".into()),
@@ -6465,11 +6467,11 @@ fn session_switch_is_superseded_by_an_explicit_agent_on_open() {
     );
     client
         .request(ServerOperation::SessionOpen {
-            session: id.as_str().into(),
+            session_id: id.as_str().into(),
             request: "override-queued-switch".into(),
             rows: 24,
             cols: 80,
-            work: None,
+            work_id: None,
             machine: None,
             settings: Some("agent: codex".into()),
             placement: None,
@@ -6586,11 +6588,11 @@ read -r answer < /dev/tty
     let opened: SessionStarted = serde_json::from_value(
         client
             .request(ServerOperation::SessionOpen {
-                session: id.as_str().into(),
+                session_id: id.as_str().into(),
                 request: "switch-fixture".into(),
                 rows: 24,
                 cols: 80,
-                work: None,
+                work_id: None,
                 machine: None,
                 settings: None,
                 placement: None,
@@ -6718,6 +6720,21 @@ read -r answer < /dev/tty
         .request
         .as_deref()
         .is_some_and(|seed| seed.contains("keep going")));
+
+    // A fresh thread ends the running provider, so the caller confirms it.
+    let fresh = |confirm_restart| ServerOperation::SessionRestart {
+        session_id: id.as_str().into(),
+        work_id: None,
+        machine: None,
+        agent: None,
+        fresh_thread: true,
+        confirm_restart,
+        creation_id: "switch-fresh".into(),
+    };
+    assert!(client.request(fresh(false)).is_err());
+    let started = client.request(fresh(true)).unwrap().result;
+    assert_eq!(started["outcome"], "updated_for_next_start", "{started}");
+    assert_eq!(client.request(fresh(true)).unwrap().result, started);
 }
 
 /// Open a held terminal through a ticket the laptop's server issued: its
@@ -6838,7 +6855,7 @@ impl PairedPhone {
                 operation,
                 sender: None,
                 select: None,
-                request_id: request_id.map(str::to_owned),
+                idempotency_key: request_id.map(str::to_owned),
             },
         );
         tailscale::text(&mut self.control)
@@ -6986,8 +7003,8 @@ if read -r -t 60 answer < /dev/tty; then printf 'mini fresh received %s\n' "$ans
     let primary: loopflow_model::id::LfSessionId = sessions[0].as_str().into();
     let started = client
         .request(loopflow::server::wire::ServerOperation::SessionOpen {
-            session: primary.clone(),
-            work: None,
+            session_id: primary.clone(),
+            work_id: None,
             machine: None,
             settings: None,
             request: "existing-primary".into(),
@@ -7180,16 +7197,16 @@ fn session_continuity_reads_and_mutations_follow_the_task_to_its_machine() {
             .unwrap();
     }
     let query = |task| Read::SessionContinuity {
-        session: session.clone(),
-        work: task,
+        session_id: session.clone(),
+        work_id: task,
         machine: None,
     };
     let routed = || query(Some(task.to_string()));
     let local = mini.subscribe(query(None), None).unwrap();
     let followed = laptop.subscribe(routed(), None).unwrap();
     let pinned_query = Read::SessionContinuity {
-        session: session.clone(),
-        work: None,
+        session_id: session.clone(),
+        work_id: None,
         machine: Some(mini_id.clone()),
     };
     let pinned = laptop.subscribe(&pinned_query, None).unwrap();
@@ -7200,8 +7217,8 @@ fn session_continuity_reads_and_mutations_follow_the_task_to_its_machine() {
     assert_eq!(reading(&mut laptop, &followed), initial);
     assert_eq!(reading(&mut laptop, &pinned), initial);
     assert_eq!(laptop.query(&pinned_query).unwrap().result, initial);
-    let detail = Read::SessionGet {
-        session: session.clone(),
+    let detail = Read::SessionShow {
+        session_id: session.clone(),
         machine: Some(mini_id.clone()),
     };
     let found = laptop.query(&detail).unwrap().result;
@@ -7221,8 +7238,8 @@ fn session_continuity_reads_and_mutations_follow_the_task_to_its_machine() {
     );
     let missing = laptop
         .subscribe(
-            Read::SessionGet {
-                session: session.clone(),
+            Read::SessionShow {
+                session_id: session.clone(),
                 machine: None,
             },
             Some(vec!["status".to_string()]),
@@ -7247,8 +7264,8 @@ fn session_continuity_reads_and_mutations_follow_the_task_to_its_machine() {
     };
     let saved = laptop
         .request(ServerOperation::SessionDraftSet {
-            session: session.clone(),
-            work: None,
+            session_id: session.clone(),
+            work_id: None,
             seat: mac.clone(),
             text: DraftText("Keep this on the owning Machine".into()),
             machine: Some(mini_id.clone()),
@@ -7262,8 +7279,8 @@ fn session_continuity_reads_and_mutations_follow_the_task_to_its_machine() {
 
     let handoff = laptop
         .request(ServerOperation::SessionReadingHandoff {
-            session: session.clone(),
-            work: Some(task.to_string()),
+            session_id: session.clone(),
+            work_id: Some(task.to_string()),
             seat: mac,
             last_read_key: TranscriptItemKey {
                 source_gen: "remote".into(),
@@ -7281,8 +7298,8 @@ fn session_continuity_reads_and_mutations_follow_the_task_to_its_machine() {
     assert_eq!(reading(&mut laptop, &pinned), handoff);
     let claimed = laptop
         .request(ServerOperation::SessionDraftClaim {
-            session: session.clone(),
-            work: Some(task.to_string()),
+            session_id: session.clone(),
+            work_id: Some(task.to_string()),
             seat: ContinuitySeat {
                 id: "phone".into(),
                 device: "iPhone".into(),
@@ -7297,13 +7314,13 @@ fn session_continuity_reads_and_mutations_follow_the_task_to_its_machine() {
     assert_eq!(reading(&mut laptop, &pinned), claimed["continuity"]);
     let steer: SteerReceipt = serde_json::from_value(
         laptop
-            .request(Write::SessionSteer {
-                directory: plan.local_path.clone(),
-                session: Some(session.to_string()),
-                wave: None,
-                work: Some(task.to_string()),
-                message: "Pin this steer to mini".into(),
+            .request(Write::SteerSend {
+                target: loopflow_model::contract::SteerTarget::Session {
+                    session_id: session.to_string().into(),
+                },
+                body: "Pin this steer to mini".into(),
                 delivery: loopflow_storage::steer::SteerDeliveryMode::AfterTurn,
+                work_id: Some(loopflow_model::id::WorkId::parse(task.as_str()).unwrap()),
                 machine: Some(mini_id.clone()),
             })
             .unwrap()
@@ -7311,8 +7328,8 @@ fn session_continuity_reads_and_mutations_follow_the_task_to_its_machine() {
     )
     .unwrap();
     let read_steer = Read::SteerGet {
-        steer: steer.steer_id.clone(),
-        work: None,
+        steer_id: steer.steer_id.clone(),
+        work_id: None,
         machine: Some(mini_id.clone()),
     };
     assert_eq!(
@@ -7321,8 +7338,7 @@ fn session_continuity_reads_and_mutations_follow_the_task_to_its_machine() {
     );
     laptop
         .request(Write::SteerRetract {
-            directory: plan.local_path.clone(),
-            steer: steer.steer_id,
+            steer_id: steer.steer_id,
             machine: Some(mini_id),
         })
         .unwrap();
@@ -7382,8 +7398,8 @@ fn cross_machine_session_live_tail_follows_work_or_pins_a_machine() {
         .set_read_timeout(Some(std::time::Duration::from_secs(10)))
         .unwrap();
     let query = |work, machine| Read::SessionLiveTail {
-        session: session.clone(),
-        work,
+        session_id: session.clone(),
+        work_id: work,
         machine,
     };
     let routed = query(Some(task.to_string()), None);
@@ -7420,6 +7436,284 @@ fn cross_machine_session_live_tail_follows_work_or_pins_a_machine() {
             "{unavailable}"
         );
     }
+}
+
+#[test]
+fn protocol_v2_gateway_runs_work_by_id() {
+    use loopflow::lf::commands::{read::Read, write::Write};
+    use loopflow::server::wire::Operation;
+    use loopflow_execution::machine::client::Connection;
+    use loopflow_model::contract::{CheckpointReplyRequest, FlowSelector, RunAdmitRequest};
+    use loopflow_model::id::{RunId, RunStepId, WorkId};
+
+    let fixture = preview_machines();
+    let (plan, task) = task_on_mini(&fixture);
+    let work = WorkId::parse(task.as_str()).unwrap();
+    let mini_id = loopflow_execution::store::machines::local_machine(&plan.remote)
+        .unwrap()
+        .id;
+    // The laptop holds the plan and its repository clone, and no Workspace for
+    // the Task. No request below names a path.
+
+    let flags = fixture.root.path().join("ssh-flags");
+    hub_ssh(&fixture, &flags);
+    let _mini = served_mini(&fixture);
+    let (_laptop, socket) = served(&fixture);
+    let mut client = Connection::open_at(Path::new(&socket)).unwrap();
+    let mut phone = PairedPhone::pair(&fixture, &mut client);
+
+    let shown = phone.request(Operation::Read(Read::WorkShow {
+        work_id: work.clone(),
+    }));
+    assert_eq!(shown["work"]["id"], work.as_str(), "{shown}");
+
+    // Work files under the Work it names: the repository's, a Wave's or a Task's.
+    let wave = WorkId::parse(shown["work"]["parent_id"].as_str().unwrap()).unwrap();
+    let wave_row = phone.request(Operation::Read(Read::WorkShow {
+        work_id: wave.clone(),
+    }));
+    let repository = WorkId::parse(wave_row["work"]["parent_id"].as_str().unwrap()).unwrap();
+    for (creation, parent) in [
+        ("phone-top", &repository),
+        ("phone-wave", &wave),
+        ("phone-child", &work),
+    ] {
+        let created = phone.request(Operation::Write(Write::WorkCreate {
+            creation_id: creation.into(),
+            parent_id: parent.clone(),
+            title: Some(creation.into()),
+            request: None,
+            flow: None,
+            session_id: None,
+            run: false,
+        }));
+        assert_eq!(created["task"]["title"], creation, "{created}");
+        assert_eq!(
+            created["row"]["task"]["parent_id"],
+            parent.as_str(),
+            "{created}"
+        );
+    }
+
+    let attended = phone.request(Operation::Write(Write::WorkAttend {
+        work_id: work.clone(),
+        attended: true,
+        machine: None,
+    }));
+    assert_eq!(attended["machine_id"], mini_id.as_str(), "{attended}");
+
+    let admitted = phone.request(Operation::Write(Write::RunAdmit(RunAdmitRequest {
+        creation_id: "gateway-run".into(),
+        work_id: work.clone(),
+        machine: None,
+        flow: Some(FlowSelector::Inline {
+            yaml: "- checkpoint: review\n".into(),
+        }),
+        from: None,
+        agent: None,
+        approve: false,
+    })));
+    assert_eq!(admitted["state"], "waiting", "{admitted}");
+
+    let run = phone.request(Operation::Read(Read::RunShow {
+        run_id: RunId::from_raw(admitted["run_id"].as_str().unwrap()),
+        machine: Some(mini_id.clone()),
+    }));
+    let stop = &run["steps"][0]["stop"];
+
+    // Runs list by Work ID from its Machine, and pausing names the current one.
+    let run_id = RunId::from_raw(admitted["run_id"].as_str().unwrap());
+    for machine in [None, Some(mini_id.clone())] {
+        let runs = phone.request(Operation::Read(Read::RunList {
+            work_id: Some(work.clone()),
+            machine,
+            current: true,
+            after: None,
+            limit: 20,
+        }));
+        assert_eq!(runs["entries"][0]["run_id"], run_id.as_str(), "{runs}");
+    }
+    let paused = phone.request(Operation::Write(Write::RunPause {
+        work_id: work.clone(),
+        run_id: run_id.clone(),
+        stop: false,
+        machine: None,
+    }));
+    assert_eq!(paused["status"]["id"], run_id.as_str(), "{paused}");
+
+    let answered = phone.request(Operation::Write(Write::RunAnswer {
+        work_id: Some(work.clone()),
+        machine: Some(mini_id.clone()),
+        reply: CheckpointReplyRequest {
+            run_step_id: RunStepId::from_raw(stop["run_step_id"].as_str().expect("a waiting stop")),
+            generation: stop["generation"].as_u64().unwrap(),
+            value: "continue".into(),
+        },
+        session_id: None,
+    }));
+    assert_eq!(answered["kind"], "accepted", "{answered} {run}");
+    let refused = phone.request_frame(
+        Operation::Write(Write::RunPause {
+            work_id: work.clone(),
+            run_id,
+            stop: true,
+            machine: Some(mini_id.clone()),
+        }),
+        Some("pause-ended-run"),
+    );
+    assert_eq!(refused["code"], "conflict", "{refused}");
+    let finished = phone.request(Operation::Read(Read::SessionInventory {
+        work_id: Some(work.clone()),
+        machine: None,
+        headless: false,
+        finished: true,
+        since: None,
+        after: None,
+        limit: 20,
+    }));
+    assert!(finished["items"].is_array(), "{finished}");
+
+    // Checkout reads follow the Work to the Machine that runs it.
+    for machine in [None, Some(mini_id.clone())] {
+        let diff = phone.request(Operation::Read(Read::WorkDiff {
+            work_id: work.clone(),
+            path: None,
+            base: "parent".into(),
+            draft: None,
+            head: None,
+            machine: machine.clone(),
+        }));
+        assert!(diff.get("patch").is_some(), "{diff}");
+        let proof = phone.request(Operation::Read(Read::WorkProof {
+            work_id: work.clone(),
+            machine,
+        }));
+        assert!(proof.get("receipts").is_some(), "{proof}");
+    }
+    let links = phone.request(Operation::Read(Read::WorkLinkList {
+        work_id: work.clone(),
+    }));
+    assert!(links.is_array(), "{links}");
+
+    // The Work's Workspace is found by Work ID and then driven by its own.
+    let listed = phone.request(Operation::Read(Read::WorkspaceList {
+        work_id: Some(work.clone()),
+        machine: Some(mini_id.clone()),
+    }));
+    let workspace = loopflow_model::id::WorkspaceId::parse(
+        listed["workspaces"][0]["id"].as_str().expect("a Workspace"),
+    )
+    .unwrap();
+    let there = Some(mini_id.clone());
+    let saved_to = phone.request(Operation::Read(Read::WorkspaceFiles {
+        workspace_id: workspace.clone(),
+        machine: there.clone(),
+        path: ".".into(),
+        cursor: None,
+        show_ignored: false,
+    }));
+    assert!(saved_to["entries"].is_array(), "{saved_to}");
+    let found = phone.request(Operation::Read(Read::WorkspaceFind {
+        workspace_id: workspace.clone(),
+        machine: there.clone(),
+        query: None,
+        limit: None,
+    }));
+    let file = found["matches"][0]["path"]
+        .as_str()
+        .or_else(|| found["paths"][0].as_str())
+        .unwrap_or_else(|| panic!("{found}"))
+        .to_owned();
+    let read = |phone: &mut PairedPhone| {
+        phone.request(Operation::Read(Read::WorkspaceFile {
+            workspace_id: workspace.clone(),
+            machine: there.clone(),
+            path: file.clone(),
+            at: None,
+            max_bytes: None,
+        }))
+    };
+    let snapshot = read(&mut phone);
+    phone.request(Operation::Write(Write::WorkspaceFileSave {
+        workspace_id: workspace.clone(),
+        machine: there.clone(),
+        path: file.clone(),
+        revision: snapshot["revision"].as_str().expect("a revision").into(),
+        content: "Saved from the phone\n".into(),
+    }));
+    assert_ne!(read(&mut phone)["revision"], snapshot["revision"]);
+    phone.request(Operation::Read(Read::WorkspaceGrep {
+        workspace_id: workspace.clone(),
+        machine: there.clone(),
+        query: "phone".into(),
+        whole_word: true,
+    }));
+    let committed = phone.request(Operation::Write(Write::WorkspaceCommit {
+        workspace_id: workspace.clone(),
+        machine: there.clone(),
+        message: Some("Save from the phone".into()),
+        push: false,
+        no_add: false,
+        paths: Vec::new(),
+        agent: None,
+    }));
+    assert_eq!(committed["committed"], true, "{committed}");
+    let planned = phone.request(Operation::Write(Write::WorkspaceSync {
+        workspace_id: workspace.clone(),
+        machine: there.clone(),
+        onto: None,
+        preview: true,
+        manual: false,
+        continue_sync: false,
+        abort: false,
+        adopt: false,
+    }));
+    assert!(planned.is_object(), "{planned}");
+    let started = phone.request(Operation::Server(
+        loopflow_execution::machine::wire::ServerOperation::WorkspaceShellStart {
+            workspace_id: workspace.clone(),
+            machine: there.clone(),
+            shell_id: "one".into(),
+            rows: 24,
+            cols: 80,
+            bootstrap: None,
+            command: Vec::new(),
+        },
+    ));
+    drop(phone.attach(
+        loopflow_execution::machine::wire::ServerOperation::WorkspaceShellAttach {
+            workspace_id: workspace.clone(),
+            machine: there.clone(),
+            shell_id: "one".into(),
+        },
+        &started["terminal_id"],
+    ));
+    phone.request(Operation::Server(
+        loopflow_execution::machine::wire::ServerOperation::WorkspaceShellClose {
+            workspace_id: workspace.clone(),
+            machine: there.clone(),
+            shell_id: "one".into(),
+        },
+    ));
+
+    // Planning writes name the Work alone, and ownership goes to its writer.
+    phone.request(Operation::Write(Write::WorkUpdate {
+        work_id: work.clone(),
+        notes: Some("Revised from the phone".into()),
+        rank: None,
+    }));
+    let claimed = phone.request(Operation::Write(Write::WorkClaim {
+        work_id: work.clone(),
+    }));
+    assert_eq!(claimed["log"][0]["task_id"], work.as_str(), "{claimed}");
+    phone.request(Operation::Write(Write::WorkComplete {
+        work_id: work.clone(),
+        children: Some(loopflow_storage::sqlite::children::ChildPolicy::Rehome),
+    }));
+    let reopened = phone.request(Operation::Write(Write::WorkReopen {
+        work_id: work.clone(),
+    }));
+    assert_eq!(reopened["id"], work.as_str(), "{reopened}");
 }
 
 #[test]
@@ -7495,8 +7789,8 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
     let mut client = Connection::open_at(Path::new(&socket)).unwrap();
     let mut phone = PairedPhone::pair(&fixture, &mut client);
     let tail = Read::SessionTranscript {
-        session: id.into(),
-        work: Some(task.to_string()),
+        session_id: id.into(),
+        work_id: Some(task.to_string()),
         before: None,
         machine: None,
     };
@@ -7507,8 +7801,8 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
     );
     let before = page["conversation"]["window"]["older"].as_str().unwrap();
     let earlier = phone.request(Operation::Read(Read::SessionTranscript {
-        session: id.into(),
-        work: Some(task.to_string()),
+        session_id: id.into(),
+        work_id: Some(task.to_string()),
         before: Some(before.into()),
         machine: None,
     }));
@@ -7522,12 +7816,24 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
         .last()
         .unwrap()["content"]["body"];
     let chunk = phone.request(Operation::Read(Read::SessionTranscriptChunk {
-        session: id.into(),
-        work: Some(task.to_string()),
+        session_id: id.into(),
+        work_id: Some(task.to_string()),
         more: cut["more"].as_str().unwrap().into(),
         machine: None,
     }));
     assert_eq!(chunk["text"], &long[cut["text"].as_str().unwrap().len()..]);
+
+    // The same Session lists by its Work's ID, opened from here.
+    let listed = phone.request(Operation::Read(Read::SessionInventory {
+        work_id: Some(loopflow_model::id::WorkId::parse(task.as_str()).unwrap()),
+        machine: None,
+        headless: true,
+        finished: false,
+        since: None,
+        after: None,
+        limit: 20,
+    }));
+    assert_eq!(listed["entries"][0]["id"], id, "{listed}");
 
     let cli = fixture
         .command(&[
@@ -7546,13 +7852,13 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
     let cli: Value = serde_json::from_slice(&cli.stdout).unwrap();
     assert_eq!(cli["body"], page);
 
-    let steer = |task, message: &str| Write::SessionSteer {
-        directory: plan.local_path.clone(),
-        session: Some(id.into()),
-        wave: None,
-        work: task,
-        message: message.into(),
+    let steer = |task: Option<String>, message: &str| Write::SteerSend {
+        target: loopflow_model::contract::SteerTarget::Session {
+            session_id: id.into(),
+        },
+        body: message.into(),
         delivery: loopflow_storage::steer::SteerDeliveryMode::Immediate,
+        work_id: task.map(|task| loopflow_model::id::WorkId::parse(&task).unwrap()),
         machine: None,
     };
     let mut steer_there = |message, request_id| {
@@ -7580,8 +7886,8 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
     assert_eq!(steers[0].steer.author, Author::Named("Phone caller".into()));
 
     let delivery = |steer: SteerId, task| Read::SteerGet {
-        steer,
-        work: task,
+        steer_id: steer,
+        work_id: task,
         machine: None,
     };
     let delivery_there = || delivery(receipt.steer_id.clone(), Some(task.to_string()));
@@ -7641,8 +7947,8 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
         &mut phone,
         "missing",
         Read::SessionTranscript {
-            session: "missing".into(),
-            work: Some(task.to_string()),
+            session_id: "missing".into(),
+            work_id: Some(task.to_string()),
             before: None,
             machine: None,
         },
@@ -7698,8 +8004,8 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
     let local_text = "on laptop ".repeat(800);
     seed_session("local", &plan.local, local_thread, &local_text);
     let local = Read::SessionTranscript {
-        session: id.into(),
-        work: None,
+        session_id: id.into(),
+        work_id: None,
         before: None,
         machine: None,
     };
@@ -7708,8 +8014,8 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
     let cut = &local_page["conversation"]["content"]["turns"][0]["items"][0]["content"]["body"];
     let local_chunk = client
         .request(Read::SessionTranscriptChunk {
-            session: id.into(),
-            work: None,
+            session_id: id.into(),
+            work_id: None,
             more: cut["more"].as_str().unwrap().into(),
             machine: None,
         })
@@ -8033,8 +8339,8 @@ fn server_routed_task_workspace() {
     let mut receipt = |task: Option<String>| {
         client
             .request(Read::CreationGet {
-                request_id: "reset-on-mini".into(),
-                work: task,
+                creation_id: "reset-on-mini".into(),
+                work_id: task,
                 machine: None,
             })
             .unwrap()
@@ -8042,7 +8348,7 @@ fn server_routed_task_workspace() {
     };
     assert_eq!(receipt(None), Value::Null);
     let routed = receipt(Some(task.to_string()));
-    assert_eq!(routed["request_id"], "reset-on-mini", "{routed}");
+    assert_eq!(routed["creation_id"], "reset-on-mini", "{routed}");
     assert_eq!(routed["session_id"], "session_1");
     assert_eq!(peer_client(), (connection_id.clone(), requests + 6));
 
@@ -8057,10 +8363,7 @@ fn server_routed_task_workspace() {
     assert_eq!(conflict["published"], false);
     assert_eq!(conflict["file"]["content"], "from mini\n");
     assert_eq!(
-        client
-            .request_with_id(save(&original), "save-on-mini")
-            .unwrap()
-            .result["published"],
+        client.request(save(&original)).unwrap().result["published"],
         true
     );
     assert_eq!(
@@ -8072,11 +8375,6 @@ fn server_routed_task_workspace() {
         "old laptop copy"
     );
     assert_eq!(peer_client(), (connection_id, requests + 8));
-    assert!(plan
-        .remote
-        .command_answer("save-on-mini")
-        .unwrap()
-        .is_some());
     let changes = client
         .request(Read::TaskChanges {
             issue: task.to_string(),
@@ -8326,8 +8624,8 @@ exit 1
     );
     let _ended = EndRecorded(vec![remote.join("store")]);
     let resume = loopflow::server::wire::ServerOperation::SessionOpen {
-        session: session.into(),
-        work: Some(task.to_string()),
+        session_id: session.into(),
+        work_id: Some(task.to_string()),
         machine: None,
         settings: Some("yolo: false\n".into()),
         request: "resume-on-mini".into(),
@@ -8343,9 +8641,9 @@ exit 1
         held
     );
     let attach = |task| loopflow::server::wire::ServerOperation::SessionAttach {
-        session: session.into(),
+        session_id: session.into(),
         terminal_id: None,
-        work: task,
+        work_id: task,
         machine: None,
     };
     let unrouted = client
@@ -8490,15 +8788,10 @@ exit 1
     drop(restarted);
     let restarted = served_mini(&fixture);
     fs::remove_file(&offline).unwrap();
-    let saved = client
-        .request_with_id(save(&original), "save-after-restart")
-        .unwrap();
-    assert_eq!(saved.result["published"], false);
-    assert!(plan
-        .remote
-        .command_answer("save-after-restart")
-        .unwrap()
-        .is_some());
+    assert_eq!(
+        client.request(save(&original)).unwrap().result["published"],
+        false
+    );
     fs::write(offline, "").unwrap();
     drop(restarted);
     let unknown = client
@@ -9598,10 +9891,14 @@ fn cross_machine_steer_reaches_the_owner_and_never_replays_a_lost_reply() {
     fs::write(flags.join("drop-steer"), "").unwrap();
     let error = Connection::open_at(Path::new(&socket))
         .unwrap()
-        .request(Operation::Write(Write::TaskSteer {
-            directory: plan.local_path.clone(),
-            issue: task.to_string(),
-            message: "Keep the saved parser".into(),
+        .request(Operation::Write(Write::SteerSend {
+            target: loopflow_model::contract::SteerTarget::Work {
+                work_id: loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
+            },
+            body: "Keep the saved parser".into(),
+            delivery: loopflow_storage::steer::SteerDeliveryMode::Immediate,
+            work_id: None,
+            machine: None,
         }))
         .unwrap_err()
         .downcast::<Error>()
@@ -9646,10 +9943,14 @@ fn cross_machine_steer_validates_before_ssh_and_keeps_the_owners_refusal() {
     let send = |message: &str| {
         Connection::open_at(Path::new(&socket))
             .unwrap()
-            .request(Operation::Write(Write::TaskSteer {
-                directory: plan.local_path.clone(),
-                issue: task.to_string(),
-                message: message.into(),
+            .request(Operation::Write(Write::SteerSend {
+                target: loopflow_model::contract::SteerTarget::Work {
+                    work_id: loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
+                },
+                body: message.into(),
+                delivery: loopflow_storage::steer::SteerDeliveryMode::Immediate,
+                work_id: None,
+                machine: None,
             }))
             .unwrap_err()
             .downcast::<Error>()
@@ -9689,10 +9990,14 @@ fn cross_machine_steer_returns_the_carrier_acknowledgement_or_here() {
     fs::write(flags.join("down"), "").unwrap();
     let receipt = Connection::open_at(Path::new(&socket))
         .unwrap()
-        .request(Operation::Write(Write::TaskSteer {
-            directory: plan.local_path.clone(),
-            issue: task.to_string(),
-            message: "Check the fallback".into(),
+        .request(Operation::Write(Write::SteerSend {
+            target: loopflow_model::contract::SteerTarget::Work {
+                work_id: loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
+            },
+            body: "Check the fallback".into(),
+            delivery: loopflow_storage::steer::SteerDeliveryMode::Immediate,
+            work_id: None,
+            machine: None,
         }))
         .unwrap()
         .result;
@@ -9705,6 +10010,32 @@ fn cross_machine_steer_returns_the_carrier_acknowledgement_or_here() {
             .contains("unreachable"),
         "{receipt}"
     );
+    // A pinned Machine is never replaced: unreachable means nothing is saved.
+    let refused = Connection::open_at(Path::new(&socket))
+        .unwrap()
+        .request(Operation::Write(Write::SteerSend {
+            target: loopflow_model::contract::SteerTarget::Work {
+                work_id: loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
+            },
+            body: "Only on mini".into(),
+            delivery: loopflow_storage::steer::SteerDeliveryMode::Immediate,
+            work_id: None,
+            machine: Some(owner.clone()),
+        }))
+        .unwrap_err()
+        .downcast::<loopflow_execution::engine::Error>()
+        .unwrap();
+    assert_eq!(
+        refused.code,
+        loopflow_execution::engine::ErrorCode::Unavailable,
+        "{refused}"
+    );
+    assert!(!plan
+        .local
+        .task_steers(&task)
+        .unwrap()
+        .iter()
+        .any(|steer| steer.text.contains("Only on mini")));
     assert_success(&fixture.run(&["machine", "hub", "--clear"]));
     forget_mini_route(&fixture, &owner);
     let steer = |message: &str| {
@@ -10337,11 +10668,11 @@ read -r answer < /dev/tty
     .unwrap()
     .request(loopflow::server::wire::Operation::Server(
         loopflow::server::wire::ServerOperation::SessionOpen {
-            session: session.into(),
+            session_id: session.into(),
             request: uuid::Uuid::new_v4().to_string(),
             rows: 24,
             cols: 80,
-            work: None,
+            work_id: None,
             machine: None,
             settings: None,
             placement: None,

@@ -3065,11 +3065,11 @@ final class WorkModel {
     /// Submit the current rename: the new title shows in the click; a refusal
     /// puts the old one back and the Notice says why.
     func commitSessionRename() {
-        guard let repo = repoPath, let draft = navigation.renaming else { return }
+        guard repoPath != nil, let draft = navigation.renaming else { return }
         navigation.renaming = nil
         let shown = sessions.value?.first { $0.id == draft.sessionId }?.title ?? draft.sessionId
         pendingChanges.make(.renameSession(session: draft.sessionId, title: draft.text), subject: shown, verb: "renamed",
-                            write: .sessionRename(directory: repo, id: draft.sessionId, name: draft.text),
+                            write: .sessionRename(id: draft.sessionId, name: draft.text),
                             notices: navigation.notices, show: nil) { [weak self] in
             // A read started before the rename must not restore the old name.
             self?.supersedeSessions()
@@ -3115,7 +3115,7 @@ final class WorkModel {
         owner.binding?.submitting = true
         owner.binding?.error = nil
         do {
-            let record = try await query.bindSession(id: draft.sessionId, taskId: taskId, cwd: repo)
+            let record = try await query.bindSession(id: draft.sessionId, taskId: taskId)
             supersedeSessions()
             replaceSession(record, key: key)
             // Refresh the Task's other conversations after their primary changes.

@@ -16,7 +16,7 @@ use loopflow_execution::machine::client::Connection;
 use loopflow_model::contract::{
     CheckpointParty, CheckpointReplyRequest, CheckpointReplyResult, FlowSelector, FlowSource,
     MachineState, Run, RunAdmitRequest, RunAdmitResult, RunState, RunStepState, Stop,
-    WorkExecution, WorkExecutionStatus, WorkspaceList,
+    WorkAttendance, WorkExecution, WorkExecutionStatus, WorkspaceList,
 };
 use loopflow_model::id::{LfSessionId, RunId, RunStepId, WorkId};
 use loopflow_test_support::{MachineServer, TestRepo};
@@ -145,9 +145,8 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
     let second_admission = Connection::open()
         .unwrap()
         .request(Operation::Write(Write::RunAdmit(RunAdmitRequest {
-            directory: path.to_owned(),
-            request_id: "req-2".into(),
-            work: work.clone(),
+            creation_id: "req-2".into(),
+            work_id: loopflow_model::id::WorkId::parse(&work).unwrap(),
             machine: None,
             flow: Some(FlowSelector::Named {
                 name: "proof".into(),
@@ -170,16 +169,15 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
         "the refusal names the active Run: {second_admission:?}"
     );
     let reply_by = |generation, value: &str, session: Option<LfSessionId>| {
-        Operation::Write(Write::CheckpointReply {
-            directory: path.to_owned(),
-            work: None,
+        Operation::Write(Write::RunAnswer {
+            work_id: None,
             machine: None,
             reply: CheckpointReplyRequest {
                 run_step_id: stop.clone(),
                 generation,
                 value: value.into(),
             },
-            session,
+            session_id: session,
         })
     };
     let reply = |generation, value: &str| reply_by(generation, value, None);
@@ -275,8 +273,8 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
     );
     let run: Run = serde_json::from_value(
         first
-            .request(Operation::Read(Read::RunGet {
-                run: RunId::from_raw(run_id.as_str()),
+            .request(Operation::Read(Read::RunShow {
+                run_id: RunId::from_raw(run_id.as_str()),
                 machine: None,
             }))
             .unwrap()
@@ -313,11 +311,11 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
             ("review", RunStepState::Succeeded, Some("continue")),
             ("second", RunStepState::Waiting, None),
         ],
-        "run.get shows the answered stop and the one the Run waits at"
+        "run.show shows the answered stop and the one the Run waits at"
     );
     let missing = first
-        .request(Operation::Read(Read::RunGet {
-            run: RunId::from_raw("run_ffffffffffffffffffffffffffffffff"),
+        .request(Operation::Read(Read::RunShow {
+            run_id: RunId::from_raw("run_ffffffffffffffffffffffffffffffff"),
             machine: None,
         }))
         .unwrap_err();
@@ -344,18 +342,18 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
         "one admitted attempt and one advanced by the winner"
     );
 
-    let mut open = |watching: bool| -> WorkExecution {
-        serde_json::from_value(
-            first
-                .request(Operation::Write(Write::WorkOpen {
-                    directory: path.to_owned(),
-                    work: WorkId::parse(&work).unwrap(),
-                    watching,
-                }))
-                .unwrap()
-                .result,
-        )
-        .unwrap()
+    let attend = |attended: bool| {
+        Operation::Write(Write::WorkAttend {
+            work_id: WorkId::parse(&work).unwrap(),
+            attended,
+            machine: None,
+        })
+    };
+    let mut open = |attended: bool| -> WorkExecution {
+        let answer = first.request(attend(attended)).unwrap().result;
+        serde_json::from_value::<WorkAttendance>(answer)
+            .unwrap()
+            .execution
     };
     let state = || -> WorkExecution {
         let state: MachineState = serde_json::from_value(
@@ -406,6 +404,30 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
     );
     assert!(!open(false).attended);
     assert!(!state().attended, "closing is the same one fact");
+    // The server dies after the attend commits and before it remembers the
+    // answer, another client closes, and the first client retries.
+    first.request_with_key(attend(true), "attend-1").unwrap();
+    first.request_with_key(attend(false), "close-1").unwrap();
+    let forgotten = db
+        .execute(
+            "DELETE FROM command_answers WHERE request_id='attend-1'",
+            [],
+        )
+        .unwrap();
+    assert_eq!(forgotten, 1);
+    let retried = first.request_with_key(attend(true), "attend-1").unwrap();
+    assert_eq!(retried.result["execution"]["attended"], false);
+    assert!(!state().attended);
+    // The retry advanced nothing, and still names what a reading must have seen.
+    let read: MachineState = serde_json::from_value(
+        first
+            .request(Operation::Read(machine_state()))
+            .unwrap()
+            .result,
+    )
+    .unwrap();
+    let fence = retried.revisions.expect("a write answers with revisions");
+    assert_eq!(fence.0.get("planning"), read.read_at.0.get("planning"));
 }
 
 #[test]
@@ -468,7 +490,10 @@ fn run_cli_freezes_a_local_flow_file_and_answers_its_checkpoint_once() {
     let served_workspaces: WorkspaceList = serde_json::from_value(
         Connection::open()
             .unwrap()
-            .request(Operation::Read(Read::WorkspaceList))
+            .request(Operation::Read(Read::WorkspaceList {
+                work_id: None,
+                machine: None,
+            }))
             .unwrap()
             .result,
     )
@@ -720,9 +745,8 @@ fn a_checkpoint_free_ephemeral_flow_runs_to_ended() {
     let mut connection = Connection::open().unwrap();
     let admit = |yaml: &str| {
         Operation::Write(Write::RunAdmit(RunAdmitRequest {
-            directory: path.to_owned(),
-            request_id: "flow-1".into(),
-            work: work.clone(),
+            creation_id: "flow-1".into(),
+            work_id: loopflow_model::id::WorkId::parse(&work).unwrap(),
             machine: None,
             flow: Some(FlowSelector::Inline { yaml: yaml.into() }),
             from: None,
@@ -740,8 +764,8 @@ fn a_checkpoint_free_ephemeral_flow_runs_to_ended() {
     let run = wait_for(|| {
         let run: Run = serde_json::from_value(
             connection
-                .request(Operation::Read(Read::RunGet {
-                    run: admitted.run_id.clone(),
+                .request(Operation::Read(Read::RunShow {
+                    run_id: admitted.run_id.clone(),
                     machine: None,
                 }))
                 .unwrap()
@@ -811,12 +835,12 @@ fn a_closed_childs_checkpoint_is_its_open_parent_sessions_until_opened() {
 
     let _server = Server::start(path, &home);
     let mut connection = Connection::open().unwrap();
-    let mut open = |work: &str, watching: bool| {
+    let mut open = |work: &str, attended: bool| {
         connection
-            .request(Operation::Write(Write::WorkOpen {
-                directory: path.to_owned(),
-                work: WorkId::parse(work).unwrap(),
-                watching,
+            .request(Operation::Write(Write::WorkAttend {
+                work_id: WorkId::parse(work).unwrap(),
+                attended,
+                machine: None,
             }))
             .unwrap();
     };
@@ -850,16 +874,15 @@ fn a_closed_childs_checkpoint_is_its_open_parent_sessions_until_opened() {
     let request =
         |operation| -> anyhow::Result<Value> { Ok(Connection::open()?.request(operation)?.result) };
     let reply = |(stop, generation): &(RunStepId, u64), session: Option<&LfSessionId>| {
-        request(Operation::Write(Write::CheckpointReply {
-            directory: path.to_owned(),
-            work: None,
+        request(Operation::Write(Write::RunAnswer {
+            work_id: None,
             machine: None,
             reply: CheckpointReplyRequest {
                 run_step_id: stop.clone(),
                 generation: *generation,
                 value: "continue".into(),
             },
-            session: session.cloned(),
+            session_id: session.cloned(),
         }))
     };
     let ready = || -> Vec<RunStepId> {
@@ -1202,18 +1225,17 @@ exec {lf} server connect
         value: "continue".into(),
     };
     let work_id = WorkId::parse(work).unwrap();
-    let change = |work, session| Write::CheckpointReply {
-        directory: repo.to_owned(),
-        work,
+    let change = |work, session| Write::RunAnswer {
+        work_id: work,
         machine: None,
         reply: reply.clone(),
-        session,
+        session_id: session,
     };
     let reply_here = || change(Some(work_id.clone()), None);
     let readback = Read::CheckpointGet {
         run_step_id: reply.run_step_id.clone(),
         generation: reply.generation,
-        work: Some(work_id.clone()),
+        work_id: Some(work_id.clone()),
         machine: Some(mini_id.clone()),
     };
     let preview = || loopflow_execution::machine::wire::ServerOperation::SteerPreview {
@@ -1327,9 +1349,7 @@ exec {lf} server connect
     );
     assert_eq!(one(&mut viewer, machines_ready())[1], cached);
     let unavailable = refusal(
-        viewer
-            .request_with_id(reply_here(), "cached-reply")
-            .unwrap_err(),
+        viewer.request(reply_here()).unwrap_err(),
         ErrorCode::Unavailable,
     );
     assert!(unavailable.contains(&peer.route), "{unavailable}");
@@ -1433,18 +1453,22 @@ exec {lf} server connect
     let _laptop_server = MachineServer::start_with_path(lf, &laptop, &path);
     let mut viewer = Connection::open().unwrap();
     let mut peer_connection = Connection::open_on(&peer, sender.clone(), None).unwrap();
-    let open = Write::WorkOpen {
-        directory: repo.to_owned(),
-        work: work_id.clone(),
-        watching: true,
+    let open = Write::WorkAttend {
+        work_id: work_id.clone(),
+        attended: true,
+        machine: None,
     };
-    let opened = viewer.request(&open).unwrap().result;
-    assert_eq!(opened["attended"], true);
-    assert_eq!(opened["status"], "ready");
+    let answer = viewer.request(&open).unwrap();
+    let opened = answer.result;
+    assert_eq!(opened["execution"]["attended"], true);
+    assert_eq!(opened["execution"]["status"], "ready");
     assert_eq!(viewer.request(&open).unwrap().result, opened);
+    let seen = one(&mut peer_connection, machine_state());
+    assert_eq!(seen["works"][0]["attended"], true);
+    // A forwarded write answers with the owner's revisions, not the gateway's.
     assert_eq!(
-        one(&mut peer_connection, machine_state())["works"][0]["attended"],
-        true
+        answer.revisions.unwrap().0.get("planning").copied(),
+        seen["read_at"]["planning"].as_i64()
     );
     laptop_cli(&["work", "unattend", work]);
     assert_eq!(
@@ -1480,16 +1504,12 @@ exec {lf} server connect
     );
     let answered: CheckpointReplyResult = serde_json::from_value(
         viewer
-            .request_with_id(
-                Write::CheckpointReply {
-                    directory: repo.to_owned(),
-                    work: Some(work_id.clone()),
-                    machine: Some(mini_id.clone()),
-                    reply: reply.clone(),
-                    session: None,
-                },
-                "cached-reply",
-            )
+            .request(Write::RunAnswer {
+                work_id: Some(work_id.clone()),
+                machine: Some(mini_id.clone()),
+                reply: reply.clone(),
+                session_id: None,
+            })
             .unwrap()
             .result,
     )

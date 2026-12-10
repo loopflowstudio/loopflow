@@ -1,9 +1,22 @@
+/// A `work.attend` answer and the revisions a reading of that Machine must
+/// have reached to show it.
+public struct AttendReceipt: Sendable {
+    public let attendance: WorkAttendance
+    public let revisions: Revisions
+
+    public init(attendance: WorkAttendance, revisions: Revisions) {
+        self.attendance = attendance
+        self.revisions = revisions
+    }
+}
+
 /// Loopflow Desktop consumes the planning tree and fleet reports directly.
 public protocol WorkTransport: Sendable {
     func observeWorkTree(includeEnded: Bool) async -> AsyncThrowingStream<Reading<WorkList>, any Error>
     func observeFleet() async -> AsyncThrowingStream<Reading<[MachineReading<MachineState>]>, any Error>
     func localMachine() async throws -> String
-    func setWorkOpen(_ work: WorkId, open: Bool, requestID: String) async throws -> WorkExecution
+    /// Opens or closes Work on the Machine that runs it.
+    func attendWork(_ work: WorkId, attended: Bool, requestID: String) async throws -> AttendReceipt
     func pauseWork(_ work: WorkId) async throws
     func completeWork(_ work: WorkId) async throws
     func reopenWork(_ work: WorkId) async throws

@@ -155,6 +155,22 @@ pub(crate) fn snapshot(window: &HistoryWindow) -> Result<WorkActivitySnapshot> {
     read_snapshot(window, None, false)
 }
 
+/// `session.ls` with `finished`: one Work's history, or every repository's.
+pub(crate) fn finished(
+    since: Option<&str>,
+    limit: usize,
+    work: Option<&WorkId>,
+) -> Result<WorkActivitySnapshot> {
+    let window = HistoryWindow {
+        since: since.unwrap_or("7d").to_owned(),
+        limit,
+        wave: None,
+        project: None,
+        task: None,
+    };
+    read_snapshot(&window, work.map(WorkId::as_str), false)
+}
+
 fn read_snapshot(
     window: &HistoryWindow,
     work: Option<&str>,

@@ -103,6 +103,10 @@ pub enum Destination {
         repository: PathBuf,
         wave: String,
     },
+    /// A setting declared on Work, which no file holds.
+    Work {
+        work_id: loopflow_model::id::WorkId,
+    },
 }
 
 #[derive(Debug)]
@@ -142,7 +146,7 @@ impl ResolvedDestination {
 impl Destination {
     pub fn repository(&self) -> Option<&Path> {
         match self {
-            Self::PersonalGlobal {} => None,
+            Self::PersonalGlobal {} | Self::Work { .. } => None,
             Self::PersonalRepository { repository }
             | Self::SharedRepository { repository }
             | Self::PersonalWave { repository, .. }
@@ -155,7 +159,8 @@ impl Destination {
             Self::PersonalWave { wave, .. } | Self::SharedWave { wave, .. } => Some(wave),
             Self::PersonalGlobal {}
             | Self::PersonalRepository { .. }
-            | Self::SharedRepository { .. } => None,
+            | Self::SharedRepository { .. }
+            | Self::Work { .. } => None,
         }
     }
 
@@ -200,6 +205,7 @@ impl Destination {
                 (repository, Some(wave), ConfigSource::Personal)
             }
             Self::SharedWave { .. } => anyhow::bail!("Wave settings are stored with Work"),
+            Self::Work { .. } => anyhow::bail!("Work settings are not a file"),
         };
         ensure!(!repository.as_os_str().is_empty(), "select a repository");
         let repository =

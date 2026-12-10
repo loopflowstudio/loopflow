@@ -294,7 +294,7 @@ struct LoopflowApp: App {
         let workStore = delegate.workStore
         let navigation = workStore.navigationGeneration
         do {
-            let repository = try await RegistryQueryLocal.shared.workDetail(directory: url.path, work: "repository")
+            let repository = try await RegistryQueryLocal.shared.workDetail(selector: "repository", directory: url.path)
             try Task.checkCancellation()
             if navigation == workStore.navigationGeneration { workStore.show(.page(.work(repository.work.id))) }
         } catch is CancellationError {

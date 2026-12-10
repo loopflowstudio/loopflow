@@ -726,7 +726,7 @@ Tags and controls:
   `data-label` names the item in the ⌘↩ reply and renders as its heading on a
   bare control; add a direct <p>/<label>/<h3>/<h4>/<legend> child for a fuller
   selectable prompt while keeping `data-label` concise.
-  <button data-lf='{\"kind\":\"task.create\",\"title\":\"…\"}'>…</button>
+  <button data-lf='{\"kind\":\"work.create\",\"title\":\"…\"}'>…</button>
                                          Immediate confirmed Machine Operation (in-place receipt;
                                          partial JSON is expanded and validated at build time)
 
@@ -2168,7 +2168,7 @@ pub enum TaskCommand {
         recover_from: Option<String>,
     },
     /// Answer a waiting checkpoint by its exact step and generation, and
-    /// carry the run it advances (`checkpoint.reply`)
+    /// carry the run it advances (`run.answer`)
     #[command(hide = true)]
     Reply(CheckpointAnswerArgs),
     /// Admit a new primary Run under an immutable request ID

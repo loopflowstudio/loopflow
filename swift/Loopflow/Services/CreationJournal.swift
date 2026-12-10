@@ -115,8 +115,8 @@ public actor CreationSubmissions {
         }
         var receipt = try await receipt(record)
         if receipt == nil || receipt?.disposition == .continue {
-            // The transcript page reshape did not change revision 18's creation requests.
-            guard [15, 18, ServerProtocol.revision].contains(record.version) else {
+            // Task and conversation creations have kept their shape since revision 15.
+            guard [15, 18, 30, ServerProtocol.revision].contains(record.version) else {
                 throw RegistryQueryError("This submitted creation requires protocol revision \(record.version); its request is retained")
             }
             _ = try await send(record.payload)
@@ -128,7 +128,7 @@ public actor CreationSubmissions {
 
     private func receipt(_ record: SubmittedCreation) async throws -> CreationLookup? {
         let receipt = try await lookup(record.id, record.task).decode(CreationLookup?.self)
-        guard receipt == nil || receipt?.requestId == record.id else {
+        guard receipt == nil || receipt?.creationId == record.id else {
             throw RegistryQueryError("The Machine returned the receipt for another creation")
         }
         return receipt

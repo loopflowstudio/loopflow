@@ -76,18 +76,28 @@ fn validate_edit(address: &ResolvedDestination, key: &str) -> Result<()> {
 /// Every `key` here is a canonical path or one of its shorthands
 /// (`config::keys`); the declaration reports the canonical one.
 pub fn get(destination: &Destination, key: &str) -> Result<Declaration> {
-    destination_declaration(destination, key, SettingEdit::Get)
+    declared(destination, key, SettingEdit::Get)
 }
 
 /// `config.set`: declare `key` at `destination`; `value` is YAML.
 pub fn set(destination: &Destination, key: &str, value: &str) -> Result<Declaration> {
-    destination_declaration(destination, key, SettingEdit::Set(value))
+    declared(destination, key, SettingEdit::Set(value))
 }
 
 /// `config.unset`: remove `key`'s declaration at `destination`, so other
 /// sources choose.
 pub fn unset(destination: &Destination, key: &str) -> Result<Declaration> {
-    destination_declaration(destination, key, SettingEdit::Unset)
+    declared(destination, key, SettingEdit::Unset)
+}
+
+/// Work is addressed by ID alone, so no checkout chooses its declaration.
+fn declared(destination: &Destination, key: &str, edit: SettingEdit<'_>) -> Result<Declaration> {
+    match destination {
+        Destination::Work { work_id } => {
+            work_declaration(Path::new("/"), Some(work_id.as_str()), false, key, edit)
+        }
+        _ => destination_declaration(destination, key, edit),
+    }
 }
 
 /// The effective settings of one selection: general, or a skill and its
@@ -101,6 +111,9 @@ pub struct Inspection {
 
 /// Resolve the same target and position as a launch at this destination.
 pub fn explain(destination: &Destination, key: &str) -> Result<ConfigExplain> {
+    if let Destination::Work { work_id } = destination {
+        return Ok(explain_work(Path::new("/"), work_id.as_str(), key)?.0);
+    }
     let repo = destination
         .repository()
         .map(|repo| crate::git::worktree_root(repo).unwrap_or_else(|_| repo.to_owned()));

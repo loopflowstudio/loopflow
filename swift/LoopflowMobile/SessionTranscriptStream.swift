@@ -380,8 +380,8 @@ public final class SessionTranscriptStream {
         return try await image.upload(session: sessionID, task: route.task, machine: route.machine, using: client.query)
     }
 
-    public func steer(body: String, requestID: String, delivery: SteerDeliveryMode = .immediate,
-                      directory: String?) async throws -> ChatSteerReceipt {
+    public func steer(body: String, requestID: String,
+                      delivery: SteerDeliveryMode = .immediate) async throws -> ChatSteerReceipt {
         guard isLive else {
             throw SessionChatModel.SteerRejected("Wait for a live transcript.")
         }
@@ -391,11 +391,8 @@ public final class SessionTranscriptStream {
         if let pending = saved.pending.first(where: { $0.id == requestID }) {
             return try await send(pending)
         }
-        guard let directory else {
-            throw SessionChatModel.SteerRejected("The Task’s checkout isn’t known yet. Nothing was sent.")
-        }
         let pending = PendingSessionSteer(id: requestID, body: body, machineID: cache.machineID,
-                                          sessionID: sessionID, task: task, directory: directory, delivery: delivery)
+                                          sessionID: sessionID, task: task, delivery: delivery)
         saved.text = model.draft
         saved.pending.append(pending)
         do {

@@ -36,6 +36,36 @@ use loopflow_model::contract::{
 use loopflow_model::id::WorkId;
 use loopflow_storage::sqlite::machine_state::WorkspaceFacts;
 
+/// A live Workspace on this Machine: the checkout its ID names.
+pub fn live(id: &WorkspaceId) -> anyhow::Result<WorkspaceRecord> {
+    let path = crate::store::database_path_from_env()?;
+    let record = if path.try_exists()? {
+        crate::store::opening::open_read_only_validated(&path)?.live_workspace(id)?
+    } else {
+        None
+    };
+    record.ok_or_else(|| {
+        crate::engine::Error::new(
+            crate::engine::ErrorCode::NotFound,
+            format!("Workspace {id} was not found"),
+        )
+        .with(serde_json::json!({ "workspace_id": id }))
+        .into()
+    })
+}
+
+/// The Task whose checkout `id` is. Files and shells are a Task's.
+pub fn task_of(id: &WorkspaceId) -> anyhow::Result<TaskId> {
+    live(id)?.work_id.ok_or_else(|| {
+        crate::engine::Error::new(
+            crate::engine::ErrorCode::Invalid,
+            format!("Workspace {id} belongs to no Work, so it has no files or shells"),
+        )
+        .with(serde_json::json!({ "workspace_id": id }))
+        .into()
+    })
+}
+
 /// All live managed Workspaces on this Machine. No Git or GitHub reads.
 pub fn list() -> anyhow::Result<WorkspaceList> {
     let path = crate::store::database_path_from_env()?;

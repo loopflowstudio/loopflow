@@ -1,6 +1,6 @@
 //! The `checkout` namespace: the Git checkout of a repository on this
-//! Machine. `checkout.commit` commits it, `checkout.create` makes a sibling
-//! worktree, and `checkout.sync` brings its branch up to date with the one
+//! Machine. `workspace.commit` commits it, `checkout.create` makes a sibling
+//! worktree, and `workspace.sync` brings its branch up to date with the one
 //! it follows. A sync that may launch an agent to resolve conflicts runs
 //! detached ([`super::launch`]); its plan, and a `continue` or `abort` of a
 //! sync in progress, answer in place.
@@ -14,7 +14,7 @@ use crate::git::worktrees::PlacementStrategy;
 use crate::ops::{commit_workflow, CommitOptions, CommitPush, OpsError, Progress, SyncPlan};
 use loopflow_model::id::LfProcessId;
 
-/// What `checkout.commit` left.
+/// What `workspace.commit` left.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Committed {
@@ -39,7 +39,7 @@ pub struct Checkout {
     pub created: bool,
 }
 
-/// What `checkout.sync` did.
+/// What `workspace.sync` did.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Sync {
@@ -126,7 +126,7 @@ impl SyncInput<'_> {
     }
 }
 
-/// `checkout.commit`: commit the checkout containing `directory`, as `lf
+/// `workspace.commit`: commit the checkout containing `directory`, as `lf
 /// commit [-m <message>] [--no-push] [--no-add] [<path>…]` does. With `paths`, only
 /// those, through an index of their own; `message` is required then. Without
 /// a message the configured agent writes one.
@@ -188,7 +188,7 @@ pub fn create(
         .map_err(|error| Error::refused(&error.into(), ErrorCode::OutcomeUnknown))
 }
 
-/// `checkout.sync`: the plan, continue or abort answers in place; a sync that
+/// `workspace.sync`: the plan, continue or abort answers in place; a sync that
 /// moves the branch starts `lf sync [<onto>] [--manual] --json` detached and
 /// returns the Process that carries it, since resolving a conflict may launch
 /// an agent.
@@ -196,7 +196,18 @@ pub fn sync(directory: &Path, input: &SyncInput<'_>) -> Result<Sync> {
     if !input.moves() {
         return carry_sync(directory, input, &super::Diagnostics);
     }
-    launch::start(directory, &spell_sync(input))
+    launch::start::<launch::Launched>(directory, &spell_sync(input)).map(Sync::from)
+}
+
+/// A moving sync reports its launch receipt before it merges anything.
+impl From<launch::Launched> for Sync {
+    fn from(launched: launch::Launched) -> Self {
+        Self::Running {
+            process: launched.process,
+            run: launched.run,
+            log: launched.log,
+        }
+    }
 }
 
 pub fn spell_sync(input: &SyncInput<'_>) -> Vec<String> {
@@ -239,6 +250,18 @@ mod tests {
         let typed: T = serde_json::from_value(message["result"].clone()).unwrap();
         assert_eq!(serde_json::to_value(&typed).unwrap(), message["result"]);
         typed
+    }
+
+    #[test]
+    fn a_launched_sync_answers_as_running() {
+        let launched: crate::engine::launch::Launched = serde_json::from_value(serde_json::json!({
+            "operation": "workspace.sync",
+            "lf_process_id": "85c31c1e-850c-4821-878d-55527b6dba46",
+            "run": "sync onto main",
+            "log": "/tmp/sync.log",
+        }))
+        .unwrap();
+        assert!(matches!(Sync::from(launched), Sync::Running { .. }));
     }
 
     #[test]

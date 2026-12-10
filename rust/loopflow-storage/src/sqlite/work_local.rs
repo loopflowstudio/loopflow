@@ -1,47 +1,76 @@
 //! Open, pause and completion are independent, Machine-local facts about Work.
 use loopflow_model::{durable::TaskId, id::WorkId};
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
 use super::SqliteStore;
 use crate::StoreResult;
 
-pub(super) fn work_watched_sql(work: &str) -> String {
+pub(super) fn work_attended_sql(work: &str) -> String {
     format!("EXISTS(SELECT 1 FROM work_local l WHERE l.work_id={work} AND l.open_at IS NOT NULL)")
 }
 
-/// Work may start or wake its Task conversation on its own only while watched
-/// on this Machine and not on auto. Explicit Session messages need no watch.
-pub(super) fn work_attended_sql(work: &str) -> String {
+/// Work may start or wake its Task conversation on its own only while attended
+/// on this Machine and not on auto. Explicit Session messages need no attend.
+pub(super) fn work_wakes_itself_sql(work: &str) -> String {
     format!(
-        "({watched} AND NOT EXISTS(
+        "({attended} AND NOT EXISTS(
             SELECT 1 FROM task_auto auto_mark WHERE auto_mark.task_id={work} AND auto_mark.state='on'))",
-        watched = work_watched_sql(work),
+        attended = work_attended_sql(work),
     )
 }
 
+/// How long a retried attend still finds its receipt.
+const RECEIPT_SECONDS: i64 = 7 * 24 * 60 * 60;
+
 impl SqliteStore {
-    pub fn set_work_open(&self, work: &WorkId, open: bool) -> StoreResult<Option<i64>> {
+    /// Set whether a person here attends `work`. Under a `key` already bound to
+    /// this change nothing is written, so a late retry leaves a newer attend
+    /// standing. `false` means the key names a different change.
+    pub fn set_work_attended(
+        &self,
+        work: &WorkId,
+        attended: bool,
+        key: Option<&str>,
+    ) -> StoreResult<bool> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
-        if !open {
-            conn.execute(
+        let change = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if let Some(key) = key {
+            let bound = change
+                .query_row(
+                    "SELECT work_id,attended FROM work_attend_receipts WHERE idempotency_key=?1",
+                    [key],
+                    |row| Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?)),
+                )
+                .optional()?;
+            if let Some((bound_work, bound_attended)) = bound {
+                return Ok(bound_work == work.as_str() && bound_attended == attended);
+            }
+        }
+        if attended {
+            change.execute(
+                "INSERT INTO work_local(work_id,open_at) VALUES(?1,unixepoch())
+                 ON CONFLICT(work_id) DO UPDATE SET open_at=excluded.open_at WHERE open_at IS NULL",
+                [work],
+            )?;
+        } else {
+            change.execute(
                 "UPDATE work_local SET open_at=NULL WHERE work_id=?1 AND open_at IS NOT NULL",
                 [work],
             )?;
-            return Ok(None);
         }
-        let change = conn.savepoint()?;
-        change.execute(
-            "INSERT INTO work_local(work_id,open_at) VALUES(?1,unixepoch())
-             ON CONFLICT(work_id) DO UPDATE SET open_at=excluded.open_at WHERE open_at IS NULL",
-            [work],
-        )?;
-        let opened_at = change.query_row(
-            "SELECT open_at FROM work_local WHERE work_id=?1",
-            [work],
-            |row| row.get(0),
-        )?;
+        if let Some(key) = key {
+            change.execute(
+                "DELETE FROM work_attend_receipts WHERE recorded_at < unixepoch() - ?1",
+                [RECEIPT_SECONDS],
+            )?;
+            change.execute(
+                "INSERT INTO work_attend_receipts(idempotency_key,work_id,attended,recorded_at)
+                 VALUES(?1,?2,?3,unixepoch())",
+                params![key, work, attended],
+            )?;
+        }
         change.commit()?;
-        Ok(Some(opened_at))
+        Ok(true)
     }
 
     /// When the Task was opened to a person here; `None` while it is closed.
@@ -179,10 +208,9 @@ mod tests {
         for open in [true, false] {
             let mut expected = store.revision_map().unwrap();
             *expected.0.get_mut("planning").unwrap() += 1;
-            let opened_at = store.set_work_open(&work, open).unwrap();
-            assert_eq!(opened_at.is_some(), open);
+            assert!(store.set_work_attended(&work, open, None).unwrap());
             assert_eq!(store.revision_map().unwrap(), expected);
-            assert_eq!(store.set_work_open(&work, open).unwrap(), opened_at);
+            assert!(store.set_work_attended(&work, open, None).unwrap());
             assert_eq!(store.revision_map().unwrap(), expected);
 
             let reads = statements(&store, || {
@@ -197,5 +225,24 @@ mod tests {
             });
             assert_eq!(growing_scans(&store, &reads), Vec::<String>::new());
         }
+    }
+
+    #[test]
+    fn a_retried_attend_leaves_a_newer_one_standing() {
+        let (_home, store, task) = store_with_task();
+        let work = WorkId::parse(task.as_str()).unwrap();
+        assert!(store.set_work_attended(&work, true, Some("first")).unwrap());
+        assert!(store
+            .set_work_attended(&work, false, Some("second"))
+            .unwrap());
+
+        let before = store.revision_map().unwrap();
+        assert!(store.set_work_attended(&work, true, Some("first")).unwrap());
+        assert_eq!(store.task_open_at(&task).unwrap(), None);
+        assert_eq!(store.revision_map().unwrap(), before);
+
+        assert!(!store
+            .set_work_attended(&work, false, Some("first"))
+            .unwrap());
     }
 }

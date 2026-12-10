@@ -1981,7 +1981,7 @@ fn herdr_native_fresh_launches_leave_earlier_tabs_alone() {
         .as_str()
         .unwrap()
         .to_owned();
-    let workspaces = call("workspace.list", serde_json::json!({}));
+    let workspaces = call("workspace.ls", serde_json::json!({}));
     let workspace = workspaces["workspaces"]
         .as_array()
         .unwrap()
@@ -2011,7 +2011,7 @@ fn herdr_native_fresh_launches_leave_earlier_tabs_alone() {
         1,
         "both launches show the Task's one conversation"
     );
-    for workspace in call("workspace.list", serde_json::json!({}))["workspaces"]
+    for workspace in call("workspace.ls", serde_json::json!({}))["workspaces"]
         .as_array()
         .unwrap()
     {

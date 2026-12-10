@@ -69,17 +69,17 @@ final class SessionTranscriptRegistry {
 
     @discardableResult
     func open(_ key: SessionTranscriptKey, in sessions: SessionsStore) async -> SessionTranscriptStore {
-        await open(key, directory: sessions.repoPath, query: sessions.query)
+        await open(key, query: sessions.query)
     }
 
     @discardableResult
-    func open(_ key: SessionTranscriptKey, directory: String, query: RegistryQuery) async -> SessionTranscriptStore {
+    func open(_ key: SessionTranscriptKey, query: RegistryQuery) async -> SessionTranscriptStore {
         if let existing = store(for: key) { return existing }
         let cache = ChatTranscriptTailCache(directory: self.directory.appending(path: "session-chat-tails").appending(component: key.route))
         let saved = await Task.detached { cache.load(key.sessionId) }.value
         // Another window may have opened this Session during the disk read.
         if let existing = store(for: key) { return existing }
-        let store = SessionTranscriptStore(key: key, directory: directory, query: query,
+        let store = SessionTranscriptStore(key: key, query: query,
                                            state: state(for: key), cache: cache, saved: saved)
         stores[key] = store
         return store
@@ -149,7 +149,6 @@ final class SessionTranscriptStore {
     private(set) var pagingFailure: String?
 
     private let key: SessionTranscriptKey
-    private let directory: String
     private let query: RegistryQuery
     @ObservationIgnored private let continuity: SessionContinuityController
     @ObservationIgnored private let liveTail: SessionLiveTailController
@@ -181,13 +180,12 @@ final class SessionTranscriptStore {
     @ObservationIgnored private var paging = false
     @ObservationIgnored private var delivery: SteerDeliverySubscriptions?
 
-    init(key: SessionTranscriptKey, directory: String, query: RegistryQuery,
+    init(key: SessionTranscriptKey, query: RegistryQuery,
          state: SessionChatStateStore? = nil, cache: ChatTranscriptTailCache? = nil,
          saved: ChatTranscriptTailCache.Tail? = nil) {
         let model = SessionChatModel()
         self.model = model
         self.key = key
-        self.directory = directory
         self.query = query
         self.state = state
         self.cache = cache
@@ -447,9 +445,9 @@ final class SessionTranscriptStore {
         }
     }
 
-    func steer(body: String, requestID: String, delivery: SteerDeliveryMode, directoryOverride: String? = nil) async throws -> ChatSteerReceipt {
+    func steer(body: String, requestID: String, delivery: SteerDeliveryMode) async throws -> ChatSteerReceipt {
         do {
-            return try await query.steerSession(directory: directoryOverride ?? directory, session: key.sessionId, task: key.task,
+            return try await query.steerSession(session: key.sessionId, task: key.task,
                                                 message: body, delivery: delivery, requestID: requestID, machine: key.machineId)
                 .chatReceipt(task: key.task)
         } catch let error as ServerError where error.code != nil && !error.mayHaveHappened {

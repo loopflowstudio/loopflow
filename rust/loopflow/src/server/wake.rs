@@ -689,9 +689,10 @@ mod tests {
         loopflow_execution::store::sessions::bind_session(&store, session, captured, &task)
             .unwrap();
         store
-            .set_work_open(
+            .set_work_attended(
                 &loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
                 true,
+                None,
             )
             .unwrap();
         // The conversation's first boundary records what it already knows.
@@ -2280,9 +2281,10 @@ mod tests {
         let session = &fixture.adapter.session;
         store.choose_task_primary(&fixture.task, session).unwrap();
         store
-            .set_work_open(
+            .set_work_attended(
                 &loopflow_model::id::WorkId::parse(fixture.task.as_str()).unwrap(),
                 false,
+                None,
             )
             .unwrap();
         let review = park_breakpoint(store, &fixture.task, "review", "Inspect the result");

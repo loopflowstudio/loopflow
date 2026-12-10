@@ -314,8 +314,8 @@ fn session_transcript_cli_and_server_keep_live_keys_and_read_cut_text() {
         .set_read_timeout(Some(Duration::from_secs(10)))
         .unwrap();
     let tail = Read::SessionTranscript {
-        session: id.into(),
-        work: None,
+        session_id: id.into(),
+        work_id: None,
         before: None,
         machine: None,
     };
@@ -346,8 +346,8 @@ fn session_transcript_cli_and_server_keep_live_keys_and_read_cut_text() {
     assert!(pending["content"]["output"].is_null());
     let before = initial["conversation"]["window"]["older"].as_str().unwrap();
     let older = Read::SessionTranscript {
-        session: id.into(),
-        work: None,
+        session_id: id.into(),
+        work_id: None,
         before: Some(before.into()),
         machine: None,
     };
@@ -412,8 +412,8 @@ fn session_transcript_cli_and_server_keep_live_keys_and_read_cut_text() {
     let mut assembled = preview["text"].as_str().unwrap().to_owned();
     let mut token = preview["more"].as_str().unwrap().to_owned();
     let chunk_read = Read::SessionTranscriptChunk {
-        session: id.into(),
-        work: None,
+        session_id: id.into(),
+        work_id: None,
         more: token.clone(),
         machine: None,
     };
@@ -437,8 +437,8 @@ fn session_transcript_cli_and_server_keep_live_keys_and_read_cut_text() {
         };
         token = more.to_owned();
         chunk = compare(Read::SessionTranscriptChunk {
-            session: id.into(),
-            work: None,
+            session_id: id.into(),
+            work_id: None,
             more: token.clone(),
             machine: None,
         });
@@ -467,8 +467,8 @@ fn session_transcript_cli_and_server_keep_live_keys_and_read_cut_text() {
     reader.join().unwrap();
 
     let earlier = compare(Read::SessionTranscript {
-        session: id.into(),
-        work: None,
+        session_id: id.into(),
+        work_id: None,
         machine: None,
         before: Some(
             cutover["conversation"]["window"]["older"]
@@ -508,8 +508,8 @@ fn session_transcript_cli_and_server_keep_live_keys_and_read_cut_text() {
         assert_eq!(error.code, ErrorCode::Invalid);
     }
     let missing = Read::SessionTranscript {
-        session: "missing".into(),
-        work: None,
+        session_id: "missing".into(),
+        work_id: None,
         before: None,
         machine: None,
     };
@@ -528,8 +528,8 @@ fn session_transcript_cli_and_server_keep_live_keys_and_read_cut_text() {
     assert_eq!(error.code, ErrorCode::NotFound);
     let error = connection
         .request(Operation::Read(Read::SessionTranscript {
-            session: id.into(),
-            work: None,
+            session_id: id.into(),
+            work_id: None,
             before: Some("bad token".into()),
             machine: None,
         }))
@@ -564,8 +564,8 @@ fn session_transcript_tracks_the_effective_agent_and_its_model_socket() {
         .set_read_timeout(Some(Duration::from_secs(5)))
         .unwrap();
     let query = Read::SessionTranscript {
-        session: id.into(),
-        work: None,
+        session_id: id.into(),
+        work_id: None,
         before: None,
         machine: None,
     };
@@ -679,8 +679,8 @@ fn headless_session_transcript_and_steering_follow_the_recorded_end() {
     let transcript = connection
         .subscribe(
             Read::SessionTranscript {
-                session: session.into(),
-                work: None,
+                session_id: session.into(),
+                work_id: None,
                 before: None,
                 machine: None,
             },
@@ -694,13 +694,13 @@ fn headless_session_transcript_and_steering_follow_the_recorded_end() {
                            "harness": null, "model": null, "model_switch": null})
     );
     assert!(running["conversation"].is_null());
-    let write = |message: &str| Write::SessionSteer {
-        directory: repo.path().to_owned(),
-        session: Some(session.into()),
-        wave: None,
-        work: None,
-        message: message.into(),
+    let write = |message: &str| Write::SteerSend {
+        target: SteerTarget::Session {
+            session_id: session.into(),
+        },
+        body: message.into(),
         delivery: loopflow_storage::steer::SteerDeliveryMode::Immediate,
+        work_id: None,
         machine: None,
     };
     let preview = connection
@@ -720,13 +720,13 @@ fn headless_session_transcript_and_steering_follow_the_recorded_end() {
     )
     .unwrap();
     let query = Read::SteerGet {
-        steer: receipt.steer_id.clone(),
-        work: None,
+        steer_id: receipt.steer_id.clone(),
+        work_id: None,
         machine: None,
     };
     assert!(server_read(Read::SteerGet {
-        steer: "11111111-1111-4111-8111-111111111111".parse().unwrap(),
-        work: None,
+        steer_id: "11111111-1111-4111-8111-111111111111".parse().unwrap(),
+        work_id: None,
         machine: None
     })
     .is_null());
@@ -779,8 +779,8 @@ fn headless_session_transcript_and_steering_follow_the_recorded_end() {
     let retraction = connection
         .subscribe(
             Read::SteerGet {
-                steer: repository_steer.id.clone(),
-                work: None,
+                steer_id: repository_steer.id.clone(),
+                work_id: None,
                 machine: None,
             },
             None,
@@ -791,8 +791,7 @@ fn headless_session_transcript_and_steering_follow_the_recorded_end() {
     assert_eq!(saved["body"]["target"], Value::Null);
     connection
         .request(Write::SteerRetract {
-            directory: repo.path().to_owned(),
-            steer: repository_steer.id.clone(),
+            steer_id: repository_steer.id.clone(),
             machine: None,
         })
         .unwrap();
@@ -878,8 +877,8 @@ fn session_turn_diff_endpoints_open_in_task_diff() {
         .set_read_timeout(Some(Duration::from_secs(10)))
         .unwrap();
     let request = Read::SessionTurnDiffs {
-        session: session.id,
-        work: Some("INF-123".into()),
+        session_id: session.id,
+        work_id: Some("INF-123".into()),
         machine: None,
     };
     let diffs: Vec<SessionTurnDiff> =
@@ -1014,8 +1013,8 @@ while IFS= read -r frame; do printf '\033[2J\033[H%b' "$frame"; done < "$1""#
     let mut mac = connect();
     let mut phone = connect();
     let query = Read::SessionLiveTail {
-        session: session.clone(),
-        work: None,
+        session_id: session.clone(),
+        work_id: None,
         machine: None,
     };
     let mac_id = mac.subscribe(&query, None).unwrap();
@@ -1037,8 +1036,8 @@ while IFS= read -r frame; do printf '\033[2J\033[H%b' "$frame"; done < "$1""#
     };
     assert!(both(Value::Null).is_null());
     let unbound = Read::SessionLiveTail {
-        session: LfSessionId::from("session_unknown_live_tail"),
-        work: None,
+        session_id: LfSessionId::from("session_unknown_live_tail"),
+        work_id: None,
         machine: None,
     };
     let mut one_shot = connect();
@@ -1048,8 +1047,8 @@ while IFS= read -r frame; do printf '\033[2J\033[H%b' "$frame"; done < "$1""#
         ErrorCode::NotFound
     );
     let transcript = Read::SessionTranscript {
-        session: session.to_string(),
-        work: None,
+        session_id: session.to_string(),
+        work_id: None,
         before: None,
         machine: None,
     };
@@ -1378,8 +1377,8 @@ fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
     let mut mac = connect();
     let mut phone = connect();
     let query = Read::SessionContinuity {
-        session: session.clone(),
-        work: None,
+        session_id: session.clone(),
+        work_id: None,
         machine: None,
     };
     let stream = phone.subscribe(query.clone(), None).unwrap();
@@ -1403,24 +1402,26 @@ fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
         device: "iPhone".into(),
     };
     let set = |seat: &ContinuitySeat, text: &str| ServerOperation::SessionDraftSet {
-        session: session.clone(),
-        work: None,
+        session_id: session.clone(),
+        work_id: None,
         seat: seat.clone(),
         text: DraftText(text.into()),
         machine: None,
     };
     let claim = |seat: &ContinuitySeat| ServerOperation::SessionDraftClaim {
-        session: session.clone(),
-        work: None,
+        session_id: session.clone(),
+        work_id: None,
         seat: seat.clone(),
         machine: None,
     };
     let error = |result: anyhow::Result<_>| result.unwrap_err().downcast::<Error>().unwrap().code;
     let text = "Open 🦊";
-    let saved = mac
-        .request_with_id(set(&mac_seat, text), "not-a-durable-write")
-        .unwrap()
-        .result;
+    // A key would store the answer, so the server refuses one on a draft.
+    assert_eq!(
+        error(mac.request_with_key(set(&mac_seat, text), "not-a-durable-write")),
+        ErrorCode::Invalid
+    );
+    let saved = mac.request(set(&mac_seat, text)).unwrap().result;
     let seen = reading(&mut phone, &stream);
     assert_eq!(seen, saved);
     assert_eq!(seen["draft"]["char_count"], 6);
@@ -1444,8 +1445,8 @@ fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
         part_ordinal: 2,
     };
     let handoff = |session: LfSessionId| ServerOperation::SessionReadingHandoff {
-        session,
-        work: None,
+        session_id: session,
+        work_id: None,
         seat: mac_seat.clone(),
         last_read_key: anchor.clone(),
         draft: None,
@@ -1489,8 +1490,8 @@ fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
 
     let unknown = LfSessionId::from("session_00000000000040008000000000000001");
     let missing = Read::SessionContinuity {
-        session: unknown.clone(),
-        work: None,
+        session_id: unknown.clone(),
+        work_id: None,
         machine: None,
     };
     assert_eq!(error(mac.query(&missing)), ErrorCode::NotFound);
@@ -1568,6 +1569,96 @@ fn work_scoped_config_reads_match_their_cli_fallbacks() {
 }
 
 #[test]
+fn definitions_memory_budget_and_work_settings_are_served_by_id() {
+    use loopflow::lf::commands::read::Read;
+    use loopflow::lf::commands::write::Write;
+    use loopflow_execution::config::files::Destination;
+
+    let home = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+    let _env = EnvGuard::with_home(&[], Some(home.path()));
+    std::env::set_var("LF_HOME", home.path());
+    let repo = TestRepo::new();
+    let directory = repo.path().canonicalize().unwrap();
+    repo.create_file(".lf/wave/release/config.yaml", "agent: codex\n");
+    let store = loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();
+    let wave = loopflow_execution::work::wave::bootstrap::ensure_wave(
+        &store,
+        directory.to_str().unwrap(),
+        "release",
+    )
+    .unwrap();
+    drop(store);
+    let work_id = loopflow_model::id::WorkId::parse(&wave.to_string()).unwrap();
+    let _server = Server::start(repo.path(), home.path());
+
+    for query in [
+        Read::SkillShow {
+            directory: directory.clone(),
+            name: "debug".into(),
+        },
+        Read::FlowList {
+            directory: directory.clone(),
+        },
+        Read::FlowShow {
+            directory: directory.clone(),
+            name: "code".into(),
+        },
+        Read::ConfigShow {
+            directory: directory.clone(),
+            skill: None,
+            flow: None,
+            step: None,
+        },
+        Read::MemoryBudget {
+            directory: directory.clone(),
+            work_id: Some(work_id.clone()),
+        },
+    ] {
+        let argv = query.argv().unwrap();
+        let argv = argv.iter().map(String::as_str).collect::<Vec<_>>();
+        let printed: Value =
+            serde_json::from_str(&read(repo.path(), home.path(), &argv, None)).unwrap();
+        assert_eq!(server_read(query), printed, "{argv:?}");
+    }
+    assert_eq!(server_read(Read::ServerStatus {})["listening"], true);
+
+    for change in [
+        Write::SkillCustomize {
+            directory: directory.clone(),
+            name: "debug".into(),
+            full: false,
+        },
+        Write::FlowCustomize {
+            directory: directory.clone(),
+            name: "code".into(),
+        },
+    ] {
+        let path = server_write(change)["path"].as_str().unwrap().to_owned();
+        assert!(Path::new(&path).is_file(), "{path}");
+    }
+
+    let destination = Destination::Work { work_id };
+    let key = "skill.debug.agent".to_owned();
+    let explain = || {
+        server_read(Read::ConfigExplain {
+            destination: destination.clone(),
+            key: key.clone(),
+        })
+    };
+    server_write(Write::ConfigSet {
+        destination: destination.clone(),
+        key: key.clone(),
+        value: "claude".into(),
+    });
+    assert_eq!(explain()["value"], "claude");
+    server_write(Write::ConfigUnset {
+        destination: destination.clone(),
+        key: key.clone(),
+    });
+    assert_ne!(explain()["value"], "claude");
+}
+
+#[test]
 fn configuration_edits_use_the_server_without_work_processes() {
     use loopflow::lf::commands::read::Read;
     use loopflow::lf::commands::write::Write;
@@ -1609,7 +1700,7 @@ fn configuration_edits_use_the_server_without_work_processes() {
     };
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     loop {
-        let mobile = request(Operation::Server(ServerOperation::MobileStatus)).unwrap();
+        let mobile = request(Operation::Server(ServerOperation::MobileStatus {})).unwrap();
         assert_eq!(mobile["configuration"]["enabled"], true);
         assert_eq!(mobile["ready"], false);
         if mobile["error"]
@@ -1621,7 +1712,7 @@ fn configuration_edits_use_the_server_without_work_processes() {
         assert!(std::time::Instant::now() < deadline, "{mobile}");
         std::thread::sleep(Duration::from_millis(10));
     }
-    let catalog = request(Operation::Read(Read::ConfigCatalog)).unwrap();
+    let catalog = request(Operation::Read(Read::ConfigCatalog {})).unwrap();
     assert!(catalog
         .as_array()
         .unwrap()
@@ -1836,8 +1927,7 @@ fn served_binding_keeps_the_conversation_in_its_directory() {
     let _server = Server::start(repo.path(), home.path());
     let before = processes(&home.path().join("loopflow.db"));
     let bound = server_write(Write::SessionBind {
-        directory: repo.path().to_owned(),
-        id: session["id"].as_str().unwrap().into(),
+        session_id: session["id"].as_str().unwrap().into(),
         task: task["id"].as_str().unwrap().into(),
         preview: false,
     });
@@ -2090,7 +2180,7 @@ fn a_client_built_from_the_description_alone_speaks_the_protocol() {
     assert_eq!(receive().unwrap()["type"], "welcome");
 
     write(
-        serde_json::json!({"type": "request", "id": "catalog", "operation": {"kind": "config.catalog"}, "select": null, "sender": null, "request_id": null}),
+        serde_json::json!({"type": "request", "id": "catalog", "operation": {"kind": "config.catalog"}, "select": null, "sender": null, "idempotency_key": null}),
         true,
     );
     let answer = receive().unwrap();
@@ -2145,7 +2235,7 @@ fn a_client_built_from_the_description_alone_speaks_the_protocol() {
             .flat_map(|group| schema["$defs"][*group]["oneOf"].as_array().unwrap())
             .all(|arm| arm["properties"]["kind"]["const"] != kind));
         write(
-            serde_json::json!({"type": "request", "id": kind, "operation": {"kind": kind}, "select": null, "sender": null, "request_id": null}),
+            serde_json::json!({"type": "request", "id": kind, "operation": {"kind": kind}, "select": null, "sender": null, "idempotency_key": null}),
             false,
         );
         let refused = loop {
@@ -2160,7 +2250,7 @@ fn a_client_built_from_the_description_alone_speaks_the_protocol() {
         assert_eq!(refused["data"]["kind"], kind);
     }
     write(
-        serde_json::json!({"type": "request", "id": "after", "operation": {"kind": "session.history", "since": "7d", "limit": 50, "wave": null, "project": null, "task": null}, "select": null, "sender": null, "request_id": null}),
+        serde_json::json!({"type": "request", "id": "after", "operation": {"kind": "session.history", "since": "7d", "limit": 50, "wave": null, "project": null, "task": null}, "select": null, "sender": null, "idempotency_key": null}),
         true,
     );
     let after = loop {
@@ -2692,7 +2782,7 @@ fn server_operations_match_their_lf_commands() {
             retired: false,
         },
     };
-    let scoped_tree = || Read::WorkTree {
+    let scoped_tree = || Read::WorkList {
         root: Some(serde_json::from_value(repository["id"].clone()).unwrap()),
         depth: Some(1),
         include_ended: true,
@@ -2702,15 +2792,15 @@ fn server_operations_match_their_lf_commands() {
         // The transcript's stateful CLI comparison is above.
         Read::SessionTranscript { .. } | Read::SessionTranscriptChunk { .. } => unreachable!(),
         Read::SessionHistoryGet { .. }
-        | Read::SessionGet { .. }
+        | Read::SessionShow { .. }
         | Read::CreationGet { .. }
         | Read::CheckpointGet { .. }
         | Read::DesktopViewList { .. }
         | Read::ViewSelect { .. }
         | Read::SessionList { .. }
         | Read::TaskGet { .. }
-        | Read::WorkGet { .. }
-        | Read::WorkTree { .. }
+        | Read::WorkShow { .. }
+        | Read::WorkList { .. }
         | Read::SyncStatus
         | Read::TaskStatus { .. }
         | Read::TaskDetail { .. }
@@ -2726,46 +2816,64 @@ fn server_operations_match_their_lf_commands() {
         | Read::TaskFilesWatch { .. }
         | Read::MachineSelf
         // The step 4 demo compares a served Run with the store it reads.
-        | Read::RunGet { .. }
+        | Read::RunShow { .. }
         // The step 4 demo reads machine.state; Sessions carry live process evidence.
         | Read::MachineStateGet { .. }
         | Read::MachinesState { .. }
-        | Read::WorkspaceList
+        | Read::WorkspaceList { .. }
+        // Each is a `task.*` read once its Workspace resolves.
+        | Read::WorkspaceFile { .. }
+        | Read::WorkspaceFiles { .. }
+        | Read::WorkspaceFind { .. }
+        | Read::WorkspaceGrep { .. }
+        | Read::WorkspaceSymbols { .. }
+        | Read::WorkspaceFilesWatch { .. }
         | Read::DesktopPortfolio
         | Read::ConfigSettings { .. }
         | Read::ConfigScope { .. }
-        | Read::ConfigCatalog
+        | Read::ConfigCatalog {}
         | Read::ConfigGet { .. }
         | Read::ConfigExplain { .. }
         | Read::DesktopLayout { .. }
-        | Read::GraphList { .. }
+        | Read::ConfigShow { .. }
+        | Read::SkillShow { .. }
+        | Read::FlowList { .. }
+        | Read::FlowShow { .. }
+        | Read::MemoryBudget { .. }
+        | Read::ServerStatus {}
         | Read::DesktopViewGet { .. }
         | Read::TaskRuns { .. }
         | Read::GraphRunGet { .. }
         | Read::SessionUsage { .. }
         | Read::TaskContext { .. }
         | Read::TaskList { .. }
-        | Read::MachineList
+        | Read::MachineList {}
         | Read::MachineStatus { .. }
         | Read::SessionHistory(_)
         | Read::PlanList { .. }
         | Read::RepoTracker { .. }
         | Read::MemoryList { .. }
-        | Read::WorkLink { .. }
+        | Read::WorkLinkResolve { .. }
+        | Read::WorkDiff { .. }
+        | Read::WorkLinkList { .. }
+        | Read::RunList { .. }
+        | Read::SessionInventory { .. }
         | Read::RepoPath { .. }
         | Read::SessionRetention
-        | Read::MachineDoctor
+        | Read::MachineDoctor {}
         | Read::RepoCi { .. }
         | Read::TaskWait { .. } => (
             [
                 memory(),
                 sessions(true),
                 task_pane(),
-                Read::WorkspaceList,
+                Read::WorkspaceList {
+                    work_id: None,
+                    machine: None,
+                },
                 Read::SyncStatus,
-                Read::WorkGet {
-                    directory: repo.path().to_owned(),
-                    work: "INF-123".into(),
+                Read::WorkShow {
+                    work_id: served_task(home.path()),
                 },
                 Read::TaskStatus {
                     directory: repo.path().to_owned(),
@@ -2795,7 +2903,7 @@ fn server_operations_match_their_lf_commands() {
                     flow: None,
                     step: None,
                 },
-                Read::ConfigCatalog,
+                Read::ConfigCatalog {},
                 Read::ConfigGet {
                     destination: loopflow_execution::config::files::Destination::SharedRepository {
                         repository: repo.path().to_owned(),
@@ -2809,15 +2917,15 @@ fn server_operations_match_their_lf_commands() {
                         },
                     key: "agent".into(),
                 },
-                Read::GraphList {
+                Read::FlowList {
                     directory: repo.path().to_owned(),
                 },
                 Read::SessionHistoryGet {
                     id: session["id"].as_str().unwrap().into(),
                 },
                 Read::CreationGet {
-                    request_id: "absent-creation".into(),
-                    work: None,
+                    creation_id: "absent-creation".into(),
+                    work_id: None,
                     machine: None,
                 },
                 Read::SessionUsage {
@@ -2841,12 +2949,12 @@ fn server_operations_match_their_lf_commands() {
                     after: None,
                     closed: true,
                 },
-                Read::MachineList,
+                Read::MachineList {},
                 history(),
                 Read::RepoTracker {
                     directory: repo.path().to_owned(),
                 },
-                Read::WorkLink {
+                Read::WorkLinkResolve {
                     directory: "/".into(),
                     url: format!("loopflow://{folder}/task/INF-123?path=edit.txt&line=1"),
                 },
@@ -2868,7 +2976,7 @@ fn server_operations_match_their_lf_commands() {
                     task: Some("INF-123".into()),
                 },
                 Read::SessionRetention,
-                Read::MachineDoctor,
+                Read::MachineDoctor {},
                 // An absolute window: a relative one is measured from each run's now.
                 Read::RepoCi {
                     since: "2026-01-01T00:00:00Z".into(),
@@ -2939,7 +3047,7 @@ fn server_operations_match_their_lf_commands() {
         );
     }
     let tree = scoped_tree();
-    assert!(tree.argv().is_none(), "work.tree is server-only");
+    assert!(tree.argv().is_none(), "work.ls is server-only");
     let saved = server_read(tree.clone());
     assert_eq!(saved["works"][0]["id"], repository["id"]);
     let mut connection = loopflow_execution::machine::client::Connection::open().unwrap();
@@ -3047,7 +3155,7 @@ fn server_operations_match_their_lf_commands() {
             assert_eq!(served, Value::String(text), "{argv:?}");
             continue;
         };
-        if matches!(query, Read::MachineDoctor) {
+        if matches!(query, Read::MachineDoctor {}) {
             // The CLI and server read the Machine's PTY usage at different times.
             for report in [&mut served, &mut printed] {
                 let ptys = report["checks"]
@@ -3144,23 +3252,38 @@ fn server_operations_match_their_lf_commands() {
         | Write::TaskUnassign { .. }
         | Write::TaskAutoOff { .. }
         | Write::TaskMove { .. }
+        // Each shares its task twin's function; protocol_v2_gateway_runs_work_by_id runs them.
+        | Write::WorkCreate { .. }
+        | Write::WorkComplete { .. }
+        | Write::WorkReopen { .. }
+        | Write::WorkAbandon { .. }
+        | Write::WorkUpdate { .. }
+        | Write::WorkClaim { .. }
+        | Write::WorkUnassign { .. }
+        | Write::WorkMove { .. }
+        | Write::WorkLinkAdd { .. }
+        | Write::WorkLinkRm { .. }
+        | Write::WorkLinkSync { .. }
+        | Write::RunPause { .. }
+        | Write::WorkspaceCommit { .. }
+        | Write::WorkspaceSync { .. }
+        | Write::WorkspaceFileSave { .. }
         // Starting a run or a ship starts Processes; the Task Graph launch tests
         // cover parking at a breakpoint, and comments differ by their saved IDs.
         | Write::TaskRun { .. }
         // The same body ID is compared across adapters in work_admission_vertical_slice.
         | Write::RunAdmit(_)
         | Write::TaskAutoOn { .. }
-        | Write::TaskSteer { .. }
         | Write::TaskPause { .. }
         | Write::TaskInterrupt { .. }
         | Write::TaskSave { .. }
-        | Write::SessionSteer { .. }
+        | Write::SteerSend { .. }
         // Retracting answers from the steer row; sqlite::steers pins it.
         | Write::SteerRetract { .. }
         // step4_single_writer_e2e answers a migrated checkpoint and races two replies.
-        | Write::CheckpointReply { .. }
+        | Write::RunAnswer { .. }
         // Opening answers from work_local; sqlite::work_local pins it.
-        | Write::WorkOpen { .. }
+        | Write::WorkAttend { .. }
         | Write::SessionRename { .. }
         // Forking a turn files a Work with fresh IDs; turn_fork's own test covers its checkout.
         | Write::SessionTurnFork { .. }
@@ -3181,18 +3304,12 @@ fn server_operations_match_their_lf_commands() {
         | Write::WavePlanReteam { .. }
         // Task sync exchanges with the tracker; its spelling is below.
         | Write::TaskSync { .. }
-        | Write::GraphCustomize { .. }
+        | Write::FlowCustomize { .. }
+        | Write::SkillCustomize { .. }
         // Committing, syncing and creating worktrees change the
         // repository and its remote; their spellings are compared below.
-        | Write::CheckoutCommit { .. }
-        | Write::CheckoutSync { .. }
         | Write::CheckoutCreate { .. }
-
-
-
-
-
-        | Write::GraphRun { .. }
+        | Write::FlowRun { .. }
         | Write::SkillRun { .. }
         | Write::DesktopPortfolioSet { .. }
         | Write::DesktopDashboardQuery { .. }
@@ -3224,13 +3341,11 @@ fn server_operations_match_their_lf_commands() {
                     wave: None,
                 },
                 Write::SessionRename {
-                    directory: directory.clone(),
-                    id: session.clone(),
+                    session_id: session.clone(),
                     name: "Served name".into(),
                 },
                 Write::SessionBind {
-                    directory: directory.clone(),
-                    id: session.clone(),
+                    session_id: session.clone(),
                     task: "INF-123".into(),
                     preview: false,
                 },
@@ -3420,22 +3535,38 @@ fn server_operations_match_their_lf_commands() {
         .unwrap()
         .execute("DELETE FROM task_primary_sessions", [])
         .unwrap();
-    let saved = Write::TaskSteer {
-        directory: directory.clone(),
-        issue: "INF-123".to_owned(),
-        message: "served true".to_owned(),
+    let task: String = rusqlite::Connection::open(&database)
+        .unwrap()
+        .query_row(
+            "SELECT id FROM tasks WHERE issue_identifier='INF-123'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let saved = Write::SteerSend {
+        target: loopflow_model::contract::SteerTarget::Work {
+            work_id: loopflow_model::id::WorkId::parse(&task).unwrap(),
+        },
+        body: "served true".to_owned(),
+        delivery: loopflow_storage::steer::SteerDeliveryMode::Immediate,
+        work_id: None,
+        machine: None,
     };
     let before = processes(&database);
-    let written = server_write(saved.clone());
+    let written = server_write(saved);
     assert_eq!(
         processes(&database),
         before,
         "served comment fabricated a Process"
     );
-    let args = spelled(&saved);
-    let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let printed: Value =
-        serde_json::from_str(&read(repo.path(), home.path(), &args, None)).unwrap();
+    // `steer.send` names no checkout; `lf steer` runs in one.
+    let printed: Value = serde_json::from_str(&read(
+        repo.path(),
+        home.path(),
+        &["steer", "INF-123", "served true", "--json"],
+        None,
+    ))
+    .unwrap();
     for receipt in [&written, &printed] {
         assert_eq!(receipt["identifier"], "INF-123");
         assert_eq!(receipt["delivery"]["reached"], "owner");
@@ -3449,6 +3580,35 @@ fn server_operations_match_their_lf_commands() {
             .replace(r["steer_id"].as_str().unwrap(), "<id>")
     };
     assert_eq!(reader(&written), reader(&printed));
+    // `steer.send` queues a Task's steer, and addresses a repository by its
+    // Work ID alone.
+    let ids = |sql: &str| -> String {
+        rusqlite::Connection::open(&database)
+            .unwrap()
+            .query_row(sql, [], |row| row.get(0))
+            .unwrap()
+    };
+    for work in [
+        ids("SELECT id FROM tasks WHERE issue_identifier='INF-123'"),
+        ids("SELECT id FROM repository_plans WHERE selected=1"),
+    ] {
+        let receipt = server_write(Write::SteerSend {
+            target: loopflow_model::contract::SteerTarget::Work {
+                work_id: loopflow_model::id::WorkId::parse(&work).unwrap(),
+            },
+            body: "After this turn".into(),
+            delivery: loopflow_storage::steer::SteerDeliveryMode::AfterTurn,
+            work_id: None,
+            machine: None,
+        });
+        let steer = receipt["steer_id"].as_str().unwrap();
+        assert_eq!(
+            ids(&format!(
+                "SELECT delivery_mode FROM steers WHERE id='{steer}'"
+            )),
+            "after_turn"
+        );
+    }
     let stop = Write::TaskAutoOff {
         directory: directory.clone(),
         issue: placed.task.id.to_string(),
@@ -3502,7 +3662,7 @@ fn server_operations_match_their_lf_commands() {
     let customized = || {
         Value::from(fs::read_to_string(repo.path().join(".lf/flows/code.yaml")).unwrap_or_default())
     };
-    let customize = Write::GraphCustomize {
+    let customize = Write::FlowCustomize {
         directory: directory.clone(),
         name: "code".into(),
     };
@@ -3514,8 +3674,7 @@ fn server_operations_match_their_lf_commands() {
     compare(customize.clone(), &recustomize, &customized);
     // A bind preview names the Task a bind would assign and assigns nothing.
     let bind_preview = Write::SessionBind {
-        directory: directory.clone(),
-        id: session.clone(),
+        session_id: session.clone(),
         task: "INF-123".into(),
         preview: true,
     };
@@ -3542,8 +3701,7 @@ fn server_operations_match_their_lf_commands() {
     use loopflow::server::wire::Operation;
     use loopflow_execution::engine::ErrorCode;
     let failure = Write::SessionRename {
-        directory: directory.clone(),
-        id: session.clone(),
+        session_id: session.clone(),
         name: " ".into(),
     };
     let refused = loopflow_execution::machine::client::Connection::open()
@@ -3582,14 +3740,14 @@ fn server_operations_match_their_lf_commands() {
             .into_iter()
             .map(|(id, name)| {
                 let change = Write::SessionRename {
-                    directory: directory.clone(),
-                    id: id.clone(),
+                    session_id: id.clone(),
                     name: name.into(),
                 };
                 threads.spawn(move || {
                     let loopflow_execution::machine::client::Response {
                         trace_id,
                         result: saved,
+                        revisions: _,
                     } = loopflow_execution::machine::client::Connection::open()
                         .unwrap()
                         .request(Operation::Write(change))
@@ -3670,8 +3828,7 @@ fn server_operations_match_their_lf_commands() {
     let mut connection = loopflow_execution::machine::client::Connection::open().unwrap();
     connection
         .send(Operation::Write(Write::SessionRename {
-            directory: directory.clone(),
-            id: other.clone(),
+            session_id: other.clone(),
             name: "After disconnect".into(),
         }))
         .unwrap();
@@ -3868,6 +4025,19 @@ fn server_write(change: loopflow::lf::commands::write::Write) -> Value {
         .result
 }
 
+/// The ID of the fixture Task `INF-123`.
+fn served_task(home: &Path) -> loopflow_model::id::WorkId {
+    let id: String = rusqlite::Connection::open(home.join("loopflow.db"))
+        .unwrap()
+        .query_row(
+            "SELECT id FROM tasks WHERE issue_identifier='INF-123'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    loopflow_model::id::WorkId::parse(&id).unwrap()
+}
+
 /// The `lf` command each write equals, printing with `--json` what the
 /// server returns for it.
 fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
@@ -3996,7 +4166,7 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
                 "admit",
                 "--json",
                 "--request-id",
-                &request.request_id,
+                &request.creation_id,
             ]));
             if let Some(from) = &request.from {
                 spelled.extend(words(&["--from", from]));
@@ -4004,22 +4174,17 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             if let Some(FlowSelector::Inline { yaml }) = &request.flow {
                 spelled.extend(words(&["--flow", yaml]));
             }
-            spelled.extend(words(&["--", &request.work]));
+            spelled.extend(words(&["--", request.work_id.as_str()]));
             if let Some(FlowSelector::Named { name }) = &request.flow {
                 spelled.push(name.clone());
             }
-            (path(&request.directory), spelled)
+            ("/".into(), spelled)
         }
         Write::TaskRun {
             directory,
             issue,
             request,
         } => (path(directory), request.argv(issue)),
-        Write::TaskSteer {
-            directory,
-            issue,
-            message,
-        } => (path(directory), words(&["steer", issue, message, "--json"])),
         Write::TaskPause { directory, issue } => {
             (path(directory), words(&["task", "pause", issue, "--json"]))
         }
@@ -4046,37 +4211,33 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
                 ]),
             },
         ),
-        Write::SessionSteer {
-            directory,
-            session,
-            wave,
-            message,
-            delivery,
-            ..
-        } => {
-            let mut spelled = Vec::new();
-            if let Some(wave) = wave {
-                spelled.extend(words(&["--work", wave]));
-            }
-            spelled.extend(words(&["steer"]));
-            spelled.extend(session.clone());
-            spelled.extend(words(&[message, "--json"]));
-            if *delivery == loopflow_storage::steer::SteerDeliveryMode::AfterTurn {
-                spelled.extend(words(&["--after-turn"]));
-            }
-            (path(directory), spelled)
+        Write::SteerSend { .. } => unreachable!("names no checkout; compared in place"),
+        Write::WorkCreate { .. }
+        | Write::WorkComplete { .. }
+        | Write::WorkReopen { .. }
+        | Write::WorkAbandon { .. }
+        | Write::WorkUpdate { .. }
+        | Write::WorkClaim { .. }
+        | Write::WorkUnassign { .. }
+        | Write::WorkMove { .. }
+        | Write::WorkLinkAdd { .. }
+        | Write::WorkLinkRm { .. }
+        | Write::WorkLinkSync { .. }
+        | Write::RunPause { .. }
+        | Write::WorkspaceCommit { .. }
+        | Write::WorkspaceSync { .. }
+        | Write::WorkspaceFileSave { .. } => {
+            unreachable!("names no checkout; shares its task twin")
         }
         Write::SessionRename {
-            directory,
-            id,
+            session_id: id,
             name,
         } => (
-            path(directory),
+            "/".into(),
             words(&["session", "rename", "--json", "--", id, name]),
         ),
         Write::SessionStatus {
-            directory,
-            id,
+            session_id: id,
             terminal,
             agent_process,
             stream,
@@ -4099,11 +4260,10 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             if let Some(agent_process) = agent_process {
                 spelled.extend(words(&["--agent-process", agent_process]));
             }
-            (path(directory), spelled)
+            ("/".into(), spelled)
         }
         Write::SessionBind {
-            directory,
-            id,
+            session_id: id,
             task,
             preview,
         } => {
@@ -4112,7 +4272,7 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
                 spelled.push("--dry-run".into());
             }
             spelled.extend(words(&["--", id]));
-            (path(directory), spelled)
+            ("/".into(), spelled)
         }
         Write::SessionResume {
             directory,
@@ -4180,68 +4340,29 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
         | Write::WavePlanConnect { .. }
         | Write::WavePlanReteam { .. }
         | Write::SteerRetract { .. }
-        | Write::CheckpointReply { .. }
+        | Write::RunAnswer { .. }
         | Write::TaskSave { .. }
         | Write::SessionTurnFork { .. }
         | Write::TaskAutoOn { .. }
         | Write::TaskAutoOff { .. }
-        | Write::WorkOpen { .. } => unreachable!("Desktop-only write"),
-        Write::GraphCustomize { directory, name } => (
+        | Write::WorkAttend { .. } => unreachable!("Desktop-only write"),
+        Write::FlowCustomize { directory, name } => (
             path(directory),
             words(&["flow", "customize", name, "--json"]),
         ),
-        Write::CheckoutCommit {
+        Write::SkillCustomize {
             directory,
-            message,
-            push,
-            no_add,
-            paths,
-            agent,
+            name,
+            full,
         } => {
-            let mut spelled = Vec::new();
-            if let Some(agent) = agent {
-                spelled.extend(words(&["--agent", agent]));
-            }
-            spelled.push("commit".into());
-            if let Some(message) = message {
-                spelled.extend(words(&["--message", message]));
-            }
-            if !*push {
-                spelled.push("--no-push".into());
-            }
-            if *no_add {
-                spelled.push("--no-add".into());
-            }
-            spelled.extend(paths.iter().cloned());
-            spelled.push("--json".into());
-            (path(directory), spelled)
-        }
-        Write::CheckoutSync {
-            directory,
-            onto,
-            preview,
-            manual,
-            continue_sync,
-            abort,
-            adopt,
-        } => {
-            let mut spelled = words(&["sync"]);
-            spelled.extend(onto.clone());
-            for (flag, on) in [
-                ("--plan", preview),
-                ("--manual", manual),
-                ("--continue", continue_sync),
-                ("--abort", abort),
-                ("--adopt", adopt),
-            ] {
-                if *on {
-                    spelled.push(flag.into());
-                }
+            let mut spelled = words(&["skill", "customize", name]);
+            if *full {
+                spelled.push("--full".into());
             }
             spelled.push("--json".into());
             (path(directory), spelled)
         }
-        Write::GraphRun {
+        Write::FlowRun {
             directory,
             name,
             message,
@@ -4253,16 +4374,17 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             message,
             agent,
         } => {
-            let noun = if matches!(write, Write::GraphRun { .. }) {
-                "graph"
+            let noun: &[&str] = if matches!(write, Write::FlowRun { .. }) {
+                &["flow", "run"]
             } else {
-                "skill"
+                &["skill"]
             };
             let mut spelled = words(&["--batch"]);
             if let Some(agent) = agent {
                 spelled.extend(words(&["--agent", agent]));
             }
-            spelled.extend(words(&[noun, name]));
+            spelled.extend(words(noun));
+            spelled.push(name.clone());
             spelled.extend(message.clone());
             (path(directory), spelled)
         }
@@ -4428,7 +4550,7 @@ fn served_task_create_survives_a_dropped_connection_and_server_restart() {
     writeln!(
         socket,
         "{}",
-        serde_json::json!({"type":"request","id":"first","select":null,"sender":null,"request_id":null,"operation":change})
+        serde_json::json!({"type":"request","id":"first","select":null,"sender":null,"idempotency_key":null,"operation":change})
     )
     .unwrap();
     // Wait for the server to finish, then lose the answer before any client
@@ -4479,8 +4601,8 @@ fn served_task_create_survives_a_dropped_connection_and_server_restart() {
     });
     let found = connection
         .request(Operation::Read(Read::CreationGet {
-            request_id: "lost-answer".into(),
-            work: None,
+            creation_id: "lost-answer".into(),
+            work_id: None,
             machine: None,
         }))
         .unwrap()
@@ -4531,8 +4653,8 @@ fn served_task_create_survives_a_dropped_connection_and_server_restart() {
     conn.execute("UPDATE creation_receipts SET fingerprint=?1,run=1,milestone='filed' WHERE request_id='lost-answer'", [fingerprint]).unwrap();
     let continuation = connection
         .request(Operation::Read(Read::CreationGet {
-            request_id: "lost-answer".into(),
-            work: None,
+            creation_id: "lost-answer".into(),
+            work_id: None,
             machine: None,
         }))
         .unwrap()
@@ -4545,8 +4667,8 @@ fn served_task_create_survives_a_dropped_connection_and_server_restart() {
     .unwrap();
     let interrupted = connection
         .request(Operation::Read(Read::CreationGet {
-            request_id: "lost-answer".into(),
-            work: None,
+            creation_id: "lost-answer".into(),
+            work_id: None,
             machine: None,
         }))
         .unwrap()
@@ -4593,8 +4715,8 @@ fn served_task_create_survives_a_dropped_connection_and_server_restart() {
     .unwrap();
     let removed = connection
         .request(Operation::Read(Read::CreationGet {
-            request_id: "lost-answer".into(),
-            work: None,
+            creation_id: "lost-answer".into(),
+            work_id: None,
             machine: None,
         }))
         .unwrap()
@@ -4665,7 +4787,7 @@ fn served_session_new_recovers_its_input_after_a_lost_reply_and_restart() {
     writeln!(
         socket,
         "{}",
-        serde_json::json!({"type":"request","id":"first","select":null,"sender":null,"request_id":null,"operation":change})
+        serde_json::json!({"type":"request","id":"first","select":null,"sender":null,"idempotency_key":null,"operation":change})
     )
     .unwrap();
     let deadline = std::time::Instant::now() + Duration::from_secs(15);

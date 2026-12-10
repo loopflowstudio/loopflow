@@ -695,14 +695,14 @@ fn work_step2_single_writer_acceptance() {
     for (read, expected) in [
         (
             Read::UsageReport {
-                work: Some(measured_work_id),
+                work_id: Some(measured_work_id),
                 from: day.to_string(),
                 before: next_day.to_string(),
             },
             serde_json::to_value(&report).unwrap(),
         ),
         (
-            Read::WorkTree {
+            Read::WorkList {
                 root: None,
                 depth: None,
                 include_ended: false,

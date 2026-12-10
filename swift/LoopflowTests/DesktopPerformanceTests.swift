@@ -1027,7 +1027,7 @@ struct DesktopPerformanceTests {
             switch args.first {
             case "machine" where args.dropFirst().first == "self": return "{\"id\":\"\(fixtureMachineId)\"}"
             case "plan" where args.dropFirst().first == "list": return await planning.read()
-            case "graph" where args.dropFirst().first == "list" && args.contains("--json"): return catalogJSON
+            case "flow" where args.dropFirst().first == "ls" && args.contains("--json"): return catalogJSON
             case "session" where args.dropFirst().first == "list": return #"{"entries":\#(sessionJSON),"next":null}"#
             case "usage" where args.contains("--context"): return contextJSON
             case "usage": return historyJSON

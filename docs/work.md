@@ -534,7 +534,7 @@ Use `lf work ls --all` (or plain `lf work ls` outside Git) to inspect the saved
 planning tree from `My Work` down. The tree prunes ended subtrees by default
 and includes an explicitly requested `--work` root even if it has ended. Use
 `--work <selector>` and `--depth <n>` to limit scope and depth (default and
-maximum depth are 64). Add `--json` for `WorkList` JSON (the `work.tree` server
+maximum depth are 64). Add `--json` for `WorkList` JSON (the `work.ls` server
 RPC also supports `include_ended` for Desktop and Mobile clients).
 
 ```text

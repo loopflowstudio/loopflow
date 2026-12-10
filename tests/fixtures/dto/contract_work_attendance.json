@@ -1,0 +1,85 @@
+{
+  "machine_id": "00000000-0000-4000-8000-000000000009",
+  "execution": {
+    "work_id": "00000000-0000-4000-8000-000000000004",
+    "primary_run": {
+      "id": "run_00000000000000000000000000000001",
+      "state": "waiting",
+      "current_step_id": "step_00000000000000000000000000000001"
+    },
+    "checkpoints": [
+      {
+        "stop_id": "stop_00000000000000000000000000000001",
+        "run_step_id": "step_00000000000000000000000000000001",
+        "generation": 2,
+        "question": "Land the checked head?",
+        "options": [
+          {
+            "value": "land",
+            "label": "Land"
+          },
+          {
+            "value": "hold",
+            "label": "Keep open"
+          }
+        ],
+        "page_path": ".lf/scratch/review.html",
+        "answer": null,
+        "addressee": {
+          "kind": "session",
+          "session_id": "session_00000000000000000000000000000001"
+        },
+        "run_id": "run_00000000000000000000000000000001",
+        "work_id": "00000000-0000-4000-8000-000000000004"
+      }
+    ],
+    "workspaces": [
+      {
+        "id": "ws_00000000000000000000000000000001",
+        "work_id": "00000000-0000-4000-8000-000000000004",
+        "path": "/checkout/studio-record-run",
+        "branch": "record-run",
+        "base_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "stack_parent_work_id": "00000000-0000-4000-8000-000000000003",
+        "stack_parent_branch": "delivery",
+        "pull_request": {
+          "id": "pr_00000000000000000000000000000001",
+          "phase": "open",
+          "number": 42,
+          "url": "https://example.com/studio/pull/42",
+          "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "landing": {
+          "id": "landing_00000000000000000000000000000001",
+          "generation": 3,
+          "state": "blocked",
+          "requested_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "sentence": "Required checks did not pass."
+        },
+        "ci_incident": {
+          "identity": "checks-42",
+          "landing_id": "landing_00000000000000000000000000000001",
+          "landing_generation": 3,
+          "failed_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "failing_checks": [
+            "contract fixtures"
+          ]
+        },
+        "primary_run_id": "run_00000000000000000000000000000001",
+        "ended_at": null,
+        "repository": "repo_00000000000000000000000000000002"
+      }
+    ],
+    "sessions": [
+      {
+        "id": "session_00000000000000000000000000000001",
+        "title": "Record one Run",
+        "state": "detached",
+        "availability": "available"
+      }
+    ],
+    "sentence": "Waiting for review.",
+    "attended": false,
+    "status": "ready"
+  }
+}

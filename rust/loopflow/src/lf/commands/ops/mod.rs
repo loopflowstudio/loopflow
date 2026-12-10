@@ -484,7 +484,10 @@ fn ws_list(repo: &Path, json: bool, sync: bool) -> Result<()> {
         )?;
     }
     if json {
-        return super::screens::print(super::read::Read::WorkspaceList);
+        return super::screens::print(super::read::Read::WorkspaceList {
+            work_id: None,
+            machine: None,
+        });
     }
     let list = loopflow_execution::ops::workspace::list()?;
     if list.workspaces.is_empty() {

@@ -295,11 +295,11 @@ fn routed_terminal(target: &Resolved) -> Result<RoutedTerminal> {
         let started: SessionStarted = serde_json::from_value(
             client
                 .request(ServerOperation::SessionOpen {
-                    session: session.clone(),
+                    session_id: session.clone(),
                     request: uuid::Uuid::new_v4().to_string(),
                     rows,
                     cols,
-                    work: task.map(str::to_owned),
+                    work_id: task.map(str::to_owned),
                     machine: machine.cloned(),
                     settings: loopflow_execution::config::settings::invocation_yaml()?,
                     placement: None,

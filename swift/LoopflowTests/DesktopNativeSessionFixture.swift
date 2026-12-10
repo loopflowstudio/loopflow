@@ -93,7 +93,7 @@ struct DesktopNativeSessionFixture: Decodable, Sendable {
         // owned checkout remains the cwd for native execution. File commands use
         // the Task’s recorded checkout through the shared CLI reader.
         let command = Array(argv.dropFirst().prefix(2))
-        let inRepo = ["task", "graph", "wave"].contains(command.first ?? "") || command == ["session", "ls"]
+        let inRepo = ["task", "flow", "wave"].contains(command.first ?? "") || command == ["session", "ls"]
         process.currentDirectoryURL = URL(fileURLWithPath: inRepo ? repo : checkout)
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = handle

@@ -175,7 +175,7 @@ pub async fn save(
     receipt: Option<loopflow_storage::sqlite::creation::TaskCreationRecord>,
 ) -> OpsResult<Task> {
     if let Some(task) = source.task.as_ref().filter(|task| task.id != id) {
-        return Err(task_error(format!(
+        return Err(super::refused(format!(
             "The selected work already belongs to {}; ownership is unchanged",
             task.identifier
         )));
@@ -183,7 +183,7 @@ pub async fn save(
     let existing = store.get_task(&id).await.map_err(task_error)?;
     if let Some(task) = &existing {
         if super::repository_for_task(store, task)? != main {
-            return Err(task_error(
+            return Err(super::refused(
                 "The Task belongs to another repository; its ownership is unchanged",
             ));
         }

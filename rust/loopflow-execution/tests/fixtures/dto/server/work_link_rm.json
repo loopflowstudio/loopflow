@@ -1,0 +1,1 @@
+{"type":"request","id":"work_link_rm","operation":{"kind":"work.link.rm","target":"target","work_id":"task_00000000000040008000000000000001"},"select":null,"sender":null,"idempotency_key":null}

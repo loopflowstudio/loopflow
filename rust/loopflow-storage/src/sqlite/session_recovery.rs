@@ -76,7 +76,7 @@ pub(super) fn attended_task_conversation_sql(s: &str, t: &str) -> String {
           AND {s}.completed_at IS NULL AND {s}.interactive=1
           AND {s}.moved_to_machine_id IS NULL)",
         open = super::durable::task_open_sql(t),
-        attended = super::work_local::work_attended_sql(&format!("{t}.id")),
+        attended = super::work_local::work_wakes_itself_sql(&format!("{t}.id")),
     )
 }
 
@@ -122,7 +122,7 @@ impl SqliteStore {
                     AND {HELD_TASK} AND {YIELDED}
                     AND NOT {attended}
                     AND NOT EXISTS({waking}))",
-                attended = super::work_local::work_attended_sql("tp.task_id"),
+                attended = super::work_local::work_wakes_itself_sql("tp.task_id"),
                 waking = super::steers::waking(false)
             ),
             params![

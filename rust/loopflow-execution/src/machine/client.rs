@@ -30,7 +30,7 @@ pub const HANDSHAKE: Duration = Duration::from_secs(10);
 pub const ANSWER: Duration = Duration::from_secs(120);
 
 /// `lf server status`: readiness observed without opening Work.
-#[derive(Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
 pub struct Status {
     pub socket: PathBuf,
     pub ready: bool,
@@ -150,6 +150,8 @@ const OLDER_PROTOCOL: &str = "Loopflow server closed the connection without answ
 pub struct Response {
     pub trace_id: loopflow_model::id::TraceId,
     pub result: serde_json::Value,
+    /// What a write advanced on the answering Machine; `None` for a read.
+    pub revisions: Option<loopflow_model::revisions::Revisions>,
 }
 
 /// A peer's answer can be a refusal on a healthy connection. Losing the
@@ -236,9 +238,9 @@ impl Connection {
         machine: Option<&loopflow_model::durable::MachineId>,
     ) -> Result<SessionAttached> {
         let answer = self.query(ServerOperation::SessionAttach {
-            session: session.clone(),
+            session_id: session.clone(),
             terminal_id,
-            work: task.map(str::to_owned),
+            work_id: task.map(str::to_owned),
             machine: machine.cloned(),
         })?;
         serde_json::from_value(answer.result)
@@ -354,7 +356,7 @@ impl Connection {
         &mut self,
         operation: impl serde::Serialize,
         sender: Option<Sender>,
-        request_id: Option<String>,
+        idempotency_key: Option<String>,
         until: Option<Instant>,
     ) -> Result<String, RequestError> {
         let sender = sender.or_else(|| self.sender.clone());
@@ -364,7 +366,7 @@ impl Connection {
             operation: serde_json::to_value(operation).map_err(anyhow::Error::from)?,
             select: None,
             sender: sender.clone(),
-            request_id,
+            idempotency_key,
         })?;
         if line.len() <= MAX_MESSAGE {
             self.socket.write(&line, until)?;
@@ -451,15 +453,15 @@ impl Connection {
 
     /// One request under the caller's ID, so a repeat can recover its answer.
     #[cfg(feature = "test-support")]
-    pub fn request_with_id(
+    pub fn request_with_key(
         &mut self,
         operation: impl serde::Serialize,
-        request_id: &str,
+        idempotency_key: &str,
     ) -> Result<Response> {
         self.request_as(
             operation,
             None,
-            Some(request_id.into()),
+            Some(idempotency_key.into()),
             ErrorCode::OutcomeUnknown,
             None,
         )
@@ -522,14 +524,14 @@ impl Connection {
         &mut self,
         operation: impl serde::Serialize,
         sender: Option<Sender>,
-        request_id: Option<String>,
+        idempotency_key: Option<String>,
         disconnected: ErrorCode,
         until: Option<Instant>,
     ) -> Result<Response, RequestError> {
         self.request_reporting(
             operation,
             sender,
-            request_id,
+            idempotency_key,
             disconnected,
             until,
             &mut |_| {},
@@ -541,7 +543,7 @@ impl Connection {
         &mut self,
         operation: impl serde::Serialize,
         sender: Option<Sender>,
-        request_id: Option<String>,
+        idempotency_key: Option<String>,
         disconnected: ErrorCode,
         until: Option<Instant>,
         progress: &mut dyn FnMut(String),
@@ -551,20 +553,27 @@ impl Connection {
             Carrier::Ssh(_) => Some(until.unwrap_or(answer_deadline).min(answer_deadline)),
             Carrier::Socket(_) => until,
         };
-        self.request_on(operation, sender, request_id, disconnected, until, progress)
+        self.request_on(
+            operation,
+            sender,
+            idempotency_key,
+            disconnected,
+            until,
+            progress,
+        )
     }
 
     fn request_on(
         &mut self,
         operation: impl serde::Serialize,
         sender: Option<Sender>,
-        request_id: Option<String>,
+        idempotency_key: Option<String>,
         disconnected: ErrorCode,
         until: Option<Instant>,
         progress: &mut dyn FnMut(String),
     ) -> Result<Response, RequestError> {
         let within = left(until);
-        let sent = self.send_as(operation, sender, request_id, until);
+        let sent = self.send_as(operation, sender, idempotency_key, until);
         if matches!(self.carrier, Carrier::Ssh(_)) {
             self.set_read_timeout(until.map(|until| left(Some(until))))?;
         }
@@ -604,8 +613,15 @@ impl Connection {
         };
         match answer {
             ServerMessage::Response {
-                trace_id, result, ..
-            } => Ok(Response { trace_id, result }),
+                trace_id,
+                result,
+                revisions,
+                ..
+            } => Ok(Response {
+                trace_id,
+                result,
+                revisions,
+            }),
             ServerMessage::Error {
                 id,
                 code,

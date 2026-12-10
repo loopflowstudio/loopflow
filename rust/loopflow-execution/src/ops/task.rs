@@ -751,19 +751,9 @@ pub fn admit_task_run(
     merges: fn(&[String]) -> bool,
 ) -> anyhow::Result<super::run::Admission> {
     crate::runtime::block_on(async {
-        crate::engine::creation::validate_id(&request.request_id)?;
+        crate::engine::creation::validate_id(&request.creation_id)?;
         let store = task_store().await?;
-        let repo = crate::git::worktrees::main_repo_root(&request.directory)?.canonicalize()?;
-        if store
-            .sqlite
-            .creation_receipt(&request.request_id)?
-            .is_none()
-            && super::planning_sync::find_task(&store, &repo.to_string_lossy(), &request.work)?
-                .is_none()
-        {
-            fetch_from_tracker(&repo, &request.work, super::linear::LinearRefresh::Auto).await?;
-        }
-        let admission = super::run::admit(&store, &repo, request, merges).await?;
+        let admission = super::run::admit(&store, request, merges).await?;
         if admission.newly_ended {
             settle_pending_completion(&store, &mut admission.task.clone()).await?;
         }
@@ -771,7 +761,26 @@ pub fn admit_task_run(
     })
 }
 
-/// `checkpoint.reply`: answer the exact waiting step and generation once.
+/// The Work `selector` names in `directory`'s repository, for a caller that
+/// then addresses it by ID. A Task this Machine has not saved is fetched from
+/// the repository's tracker.
+pub fn admission_work(
+    directory: &Path,
+    selector: &str,
+) -> anyhow::Result<loopflow_model::id::WorkId> {
+    crate::runtime::block_on(async {
+        let store = task_store().await?;
+        let repo = crate::git::worktrees::main_repo_root(directory)?.canonicalize()?;
+        let task = match super::planning_sync::find_task(&store, &repo.to_string_lossy(), selector)?
+        {
+            Some(task) => task,
+            None => fetch_from_tracker(&repo, selector, super::linear::LinearRefresh::Auto).await?,
+        };
+        Ok(loopflow_model::id::WorkId::parse(task.id.as_str())?)
+    })
+}
+
+/// `run.answer`: answer the exact waiting step and generation once.
 pub fn reply_checkpoint(
     request: &loopflow_model::contract::CheckpointReplyRequest,
     work: Option<&loopflow_model::id::WorkId>,
@@ -2258,7 +2267,7 @@ pub fn resolve_task_create_input(
                     .expect("non-empty report has a meaningful line");
                 truncate_task_title(first_line, 100)
             }
-            (None, None) => return Err(task_error(
+            (None, None) => return Err(invalid(
                 "Work needs a title or piped text. Use `lf work create --title <title>` or `pbpaste | lf work create`.",
             )),
         };
@@ -2704,6 +2713,14 @@ pub fn task_complete(
             rehomed_to: completion.rehomed_to,
         })
     })
+}
+
+/// Input refused before anything was written.
+fn invalid(message: &str) -> OpsError {
+    OpsError::Refused(crate::engine::Error::new(
+        crate::engine::ErrorCode::Invalid,
+        message,
+    ))
 }
 
 /// A completion refusal: nothing was written, so a served client may retry.
@@ -3217,8 +3234,8 @@ pub(crate) fn validate_task_edit_input(
     parent: Option<&str>,
 ) -> OpsResult<()> {
     if *update == loopflow_storage::work::task::TaskUpdate::default() && parent.is_none() {
-        return Err(task_error(
-            "task update requires --title, --notes, --rank, --assignee or --parent",
+        return Err(invalid(
+            "an update needs a title, notes, rank, assignee or parent",
         ));
     }
     if update
@@ -3339,14 +3356,15 @@ pub fn append_task_comment(
     message: &str,
     steer: bool,
 ) -> OpsResult<String> {
-    append_task_comment_as(store, task, message, steer, || {
+    let delivery = steer.then_some(loopflow_storage::steer::SteerDeliveryMode::Immediate);
+    append_task_comment_as(store, task, message, delivery, || {
         crate::config::participant_name().map_err(task_error)
     })
 }
 
 enum CommentKind<'a> {
     Progress,
-    Steer,
+    Steer(loopflow_storage::steer::SteerDeliveryMode),
     Breakpoint(&'a loopflow_model::id::LfProcessId),
 }
 
@@ -3365,18 +3383,15 @@ fn append_breakpoint_reply_comment(
     )
 }
 
+/// `steer` is how the comment reaches the Task's Sessions; `None` is progress.
 pub(crate) fn append_task_comment_as(
     store: &Store,
     task: &Task,
     message: &str,
-    steer: bool,
+    steer: Option<loopflow_storage::steer::SteerDeliveryMode>,
     participant: impl FnOnce() -> OpsResult<Option<String>>,
 ) -> OpsResult<String> {
-    let kind = if steer {
-        CommentKind::Steer
-    } else {
-        CommentKind::Progress
-    };
+    let kind = steer.map_or(CommentKind::Progress, CommentKind::Steer);
     append_task_comment_inner(store, task, message, kind, participant)
 }
 
@@ -3438,7 +3453,13 @@ fn append_task_comment_inner(
         };
         let suffix = match kind {
             CommentKind::Breakpoint(arrival) => format!("<!-- loopflow-breakpoint:{arrival} -->"),
-            CommentKind::Progress | CommentKind::Steer => format!("<!-- loopflow-steer:{id} -->"),
+            CommentKind::Steer(loopflow_storage::steer::SteerDeliveryMode::AfterTurn) => format!(
+                "{}\n<!-- loopflow-steer:{id} -->",
+                loopflow_model::comment::AFTER_TURN_MARKER
+            ),
+            CommentKind::Progress | CommentKind::Steer(_) => {
+                format!("<!-- loopflow-steer:{id} -->")
+            }
         };
         (
             format!("{}{requester}{marker}\n\n{suffix}", message.trim()),

@@ -39,8 +39,8 @@ struct RegistryQueryTests {
         let tail = ServedRead.sessionTranscript(id: id, task: task, before: nil)
         let pinned = ServedRead.sessionTranscript(id: id, task: task, before: nil, machine: "home_studio")
         let wire = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(pinned))
-        #expect(wire == .object(["kind": .string("session.transcript"), "session": .string(id),
-                                 "work": .string(task), "before": .null, "machine": .string("home_studio")]))
+        #expect(wire == .object(["kind": .string("session.transcript"), "session_id": .string(id),
+                                 "work_id": .string(task), "before": .null, "machine": .string("home_studio")]))
         #expect(pinned.argv == ["--machine", "home_studio", "--work", task, "session", "transcript", id, "--json"])
         let earlier = ServedRead.sessionTranscript(id: id, task: task, before: "v1:older")
         let more = ServedRead.sessionTranscriptChunk(id: id, task: task, more: "v1:next")
@@ -111,7 +111,7 @@ struct RegistryQueryTests {
         let expected = try reading.decode(Steer.self)
         let revisions = Revisions(["planning": 12])
         let task = "MTG-419"
-        let write = ServedWrite.sessionSteer(directory: "/repo", session: "session_1", wave: nil, task: task, message: "Check", delivery: .afterTurn)
+        let write = ServedWrite.steerSend(target: .session(sessionId: "session_1"), body: "Check", delivery: .afterTurn, work: task)
         let steerID = "11111111-1111-4111-8111-111111111111"
         let query = RegistryQuery(serve: { read in
             if read == .steerGet(steer: steerID, task: nil) {
@@ -133,7 +133,7 @@ struct RegistryQueryTests {
             throw RegistryQueryError("Unexpected CLI invocation")
         }
 
-        let saved = try await query.steerSession(directory: "/repo", session: "session_1", task: task, message: "Check",
+        let saved = try await query.steerSession(session: "session_1", task: task, message: "Check",
                                                  delivery: .afterTurn, requestID: "request-1")
         #expect(saved.identifier == "MTG-419")
         #expect(saved.delivery.runsOn?.label == "mini")
@@ -150,7 +150,7 @@ struct RegistryQueryTests {
             return ""
         }
         await #expect(throws: RegistryQueryError.self) {
-            try await cli.steerSession(directory: "/repo", session: "session_1", task: nil, message: "Check",
+            try await cli.steerSession(session: "session_1", task: nil, message: "Check",
                                        delivery: .immediate, requestID: "request-1")
         }
         await #expect(throws: RegistryQueryError.self) { try await cli.steer(steerID: "steer-1", task: nil) }
@@ -181,7 +181,7 @@ struct RegistryQueryTests {
 
     @Test("The Workspace list falls back to the local worktree listing")
     func workspaceListFallback() {
-        #expect(ServedRead.workspaceList.argv == ["worktree", "ls", "--json"])
+        #expect(ServedRead.workspaceLs.argv == ["worktree", "ls", "--json"])
     }
 
     @Test("A Graph log subscribes to the Task alone; the server reads it wherever the Task runs")
@@ -244,13 +244,13 @@ struct RegistryQueryTests {
             == object(#"{"kind":"task.file","issue":"FIX-1","path":".lf/scratch/explore.html","at":null,"max_bytes":262144}"#))
         #expect(inlinePage.argv == ["task", "file", "FIX-1", pagePath, "--json", "--max-bytes", "262144"])
         let receipt = ServedRead.creationGet(requestID: "reset", task: "LOO-1")
-        #expect(try object(receipt) == object(#"{"kind":"creation.get","request_id":"reset","work":"LOO-1","machine":null}"#))
+        #expect(try object(receipt) == object(#"{"kind":"creation.get","creation_id":"reset","work_id":"LOO-1","machine":null}"#))
         #expect(receipt.argv == ["server", "receipt", "reset", "--task", "LOO-1", "--json"])
         let pinned = ServedRead.creationGet(requestID: "reset", task: nil, machine: "home_origin")
-        #expect(try object(pinned) == object(#"{"kind":"creation.get","request_id":"reset","work":null,"machine":"home_origin"}"#))
+        #expect(try object(pinned) == object(#"{"kind":"creation.get","creation_id":"reset","work_id":null,"machine":"home_origin"}"#))
         #expect(pinned.argv == ["server", "receipt", "reset", "--origin-machine", "home_origin", "--json"])
         #expect(try object(ServedRead.creationGet(requestID: "new", task: nil))
-            == object(#"{"kind":"creation.get","request_id":"new","work":null,"machine":null}"#))
+            == object(#"{"kind":"creation.get","creation_id":"new","work_id":null,"machine":null}"#))
     }
 
     /// The JSON `write::tests::desktop_encodings_name_their_writes` decodes in Rust.

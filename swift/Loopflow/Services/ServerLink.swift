@@ -158,10 +158,11 @@ public actor ServerLink {
 
     /// A write under `requestID`, answered with the revisions it advanced. A
     /// repeat under the same ID, on this or a later connection, gets the same
-    /// answer and runs nothing. A failed write throws a `ServerError` whose
+    /// answer and runs nothing, except that a write carrying its own identity or
+    /// precondition is sent without it and judged by its body. A failed write throws a `ServerError` whose
     /// `revisions` lists domains that advanced while it ran, including other writes.
     public func write(_ change: ServedWrite, requestID: String) async throws -> ServerAnswer {
-        try await request(.command(change), requestID: requestID, deadline: nil)
+        try await request(.command(change), requestID: change.idempotencyKey(requestID), deadline: nil)
     }
 
     /// Forward a pre-validated JSON operation object (e.g. from a review page's
@@ -257,7 +258,7 @@ public actor ServerLink {
         let requestID: String?
 
         private enum Keys: String, CodingKey {
-            case type, id, operation, select, sender, requestID = "request_id"
+            case type, id, operation, select, sender, idempotencyKey = "idempotency_key"
         }
 
         func encode(to encoder: Encoder) throws {
@@ -267,13 +268,13 @@ public actor ServerLink {
             try box.encode(operation, forKey: .operation)
             try box.encodeNil(forKey: .select)
             try box.encodeNil(forKey: .sender)
-            try box.encode(requestID, forKey: .requestID)
+            try box.encode(requestID, forKey: .idempotencyKey)
         }
     }
 
     private func requestOnce(_ operation: ServerOperation, requestID: String?, progress: Progress? = nil) async throws -> ServerAnswer {
         let id = UUID().uuidString
-        let message = try Self.line(.request(id: id, operation: operation, select: nil, requestID: requestID))
+        let message = try Self.line(.request(id: id, operation: operation, select: nil, idempotencyKey: requestID))
         progressByRequest[id] = progress
         defer { progressByRequest.removeValue(forKey: id) }
         return try await sendRequest(id: id, message: message)

@@ -2162,7 +2162,7 @@ fn task_planning_explain_validates_mutations_without_changing_checkpointed_stora
     for (args, expected) in [
         (
             vec!["work", "update", "INF-123", "--explain", "--json"],
-            "requires --title",
+            "an update needs a title",
         ),
         (
             vec![

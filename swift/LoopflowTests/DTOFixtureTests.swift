@@ -62,7 +62,7 @@ struct DTOFixtureTests {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
         let envelope = RawJSON(try Data(contentsOf: root.appendingPathComponent(
-            "rust/loopflow-execution/tests/fixtures/dto/server/session_steered.json")))
+            "rust/loopflow-execution/tests/fixtures/dto/server/steer_sent.json")))
         let result = try #require(envelope.fields()["result"])
         let sessionReceipt = try JSONSerialization.jsonObject(with: result.bytes)
         try check(SteerReceipt.self, [taskReceipt, sessionReceipt], name: "SteerReceipt")

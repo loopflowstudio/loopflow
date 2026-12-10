@@ -7,7 +7,6 @@ struct PendingSessionSteer: Codable, Equatable, Sendable {
     let machineID: String
     let sessionID: String
     let task: String?
-    let directory: String
     // Pending records from older versions used immediate delivery.
     var delivery: SteerDeliveryMode?
 }

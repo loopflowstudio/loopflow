@@ -3,9 +3,10 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
+use crate::engine::{Error, ErrorCode};
 use loopflow_model::comment::TaskComment;
 use loopflow_model::contract::{
-    RunState, SyncStatus, WorkDetail, WorkExecution, WorkList, WorkSpend,
+    RunState, SyncStatus, WorkAttendance, WorkDetail, WorkExecution, WorkList, WorkSpend,
 };
 use loopflow_model::durable::{MemoryId, RepositoryId, TaskId};
 use loopflow_model::id::WorkId;
@@ -282,9 +283,24 @@ pub fn register_repository(
     store.register_repository(repo, registration, id, bind, remote)
 }
 
-pub fn set_open(store: &SqliteStore, id: &WorkId, attended: bool) -> anyhow::Result<WorkExecution> {
-    store.set_work_open(id, attended)?;
-    super::machine_state::execution(store, id)
+/// Set whether a person here attends `id`, once per `key`.
+pub fn set_attended(
+    store: &SqliteStore,
+    id: &WorkId,
+    attended: bool,
+    key: Option<&str>,
+) -> anyhow::Result<WorkAttendance> {
+    if !store.set_work_attended(id, attended, key)? {
+        return Err(Error::new(
+            ErrorCode::Invalid,
+            "this idempotency_key already names a different change",
+        )
+        .into());
+    }
+    Ok(WorkAttendance {
+        machine_id: store.saved_local_machine()?.id,
+        execution: super::machine_state::execution(store, id)?,
+    })
 }
 
 pub fn edit_task(

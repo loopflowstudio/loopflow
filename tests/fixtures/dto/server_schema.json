@@ -15364,6 +15364,12 @@
         {
           "additionalProperties": false,
           "description": "A capability URL for a local review page served over loopback; same-user\nlocal socket only.",
+          "examples": [
+            {
+              "kind": "page.url",
+              "path": "/Users/test/review.html"
+            }
+          ],
           "properties": {
             "kind": {
               "const": "page.url",
@@ -15986,6 +15992,19 @@
         {
           "additionalProperties": false,
           "description": "Apply changed fields in the hub’s order.",
+          "examples": [
+            {
+              "kind": "plan.apply",
+              "protocol_version": 4,
+              "records": [],
+              "scope": {
+                "kind": "repository",
+                "work_id": "repo_11111111111111111111111111111111"
+              },
+              "sender_machine": "home_22222222222222222222222222222222",
+              "sender_seq": 1
+            }
+          ],
           "properties": {
             "kind": {
               "const": "plan.apply",
@@ -16037,6 +16056,17 @@
         {
           "additionalProperties": false,
           "description": "Read complete hub records changed since a cursor. Null reads from the start.",
+          "examples": [
+            {
+              "kind": "plan.changes",
+              "protocol_version": 4,
+              "scope": {
+                "kind": "repository",
+                "work_id": "repo_11111111111111111111111111111111"
+              },
+              "since": null
+            }
+          ],
           "properties": {
             "kind": {
               "const": "plan.changes",
@@ -16080,6 +16110,12 @@
         {
           "additionalProperties": false,
           "description": "The hub's saved tracker queue for a repository. Machine servers read it\nafter exchanging plan records.",
+          "examples": [
+            {
+              "kind": "plan.tracker",
+              "repository": "repo_11111111111111111111111111111111"
+            }
+          ],
           "properties": {
             "kind": {
               "const": "plan.tracker",
@@ -16108,6 +16144,12 @@
         {
           "additionalProperties": false,
           "description": "Wait for the Machine's plan to change since the previous watch answer.\nNull reads the current sequence. The sequence is only a wake signal.",
+          "examples": [
+            {
+              "kind": "plan.watch",
+              "since": null
+            }
+          ],
           "properties": {
             "kind": {
               "const": "plan.watch",
@@ -16141,6 +16183,20 @@
         {
           "additionalProperties": false,
           "description": "Exchange with a rental over the SSH connection opened by the hub.",
+          "examples": [
+            {
+              "action": {
+                "kind": "cursor",
+                "scope": {
+                  "kind": "repository",
+                  "work_id": "repo_11111111111111111111111111111111"
+                }
+              },
+              "hub": "home_11111111111111111111111111111111",
+              "kind": "plan.replica",
+              "protocol_version": 4
+            }
+          ],
           "properties": {
             "action": {
               "$ref": "#/$defs/PlanReplicaAction"
@@ -16179,6 +16235,13 @@
         {
           "additionalProperties": false,
           "description": "Prepare the receiving Machine's checkout for this repository. Same-user\nMachine connections over the local socket only. Answers {}.",
+          "examples": [
+            {
+              "kind": "repo.checkout",
+              "origin": "git@github.com:loopflowstudio/loopflow.git",
+              "repository": "repo_11111111111111111111111111111111"
+            }
+          ],
           "properties": {
             "kind": {
               "const": "repo.checkout",
@@ -16426,6 +16489,14 @@
         {
           "additionalProperties": false,
           "description": "Give a rental back from the hub that holds it, after a final plan\nexchange and history copy. Send a null idempotency_key.",
+          "examples": [
+            {
+              "force": false,
+              "hub": "home_11111111111111111111111111111111",
+              "kind": "rental.end",
+              "label": "code"
+            }
+          ],
           "properties": {
             "force": {
               "type": "boolean"

@@ -100,6 +100,14 @@ fn add_examples(schema: &mut Value) {
 /// Recorded requests, embedded so `describe` needs no source tree. Each
 /// names its operation; a test fails when a request fixture is missing here.
 pub(super) const REQUESTS: &[&str] = &[
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/page_url.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/plan_apply.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/plan_changes.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/plan_tracker.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/plan_watch.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/plan_replica.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/repo_checkout.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/rental_end.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/harness_catalog.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/plan_sync.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/rental_rent.json"),

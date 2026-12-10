@@ -138,3 +138,46 @@ pub(crate) fn declared(
     };
     allowed.then_some(value)
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::{PageActions, WorkStamp};
+    use crate::server::wire::ClientMessage;
+
+    /// A review page's browser carrier reaches only what the page stamps, and
+    /// stamping an operation outside the grantable few grants nothing.
+    #[test]
+    fn a_page_is_granted_nothing_it_did_not_stamp_or_may_not_stamp() {
+        let mut grantable = std::collections::BTreeSet::new();
+        for raw in crate::server::schema::REQUESTS {
+            let ClientMessage::Request { operation, .. } = serde_json::from_str(raw).unwrap()
+            else {
+                continue;
+            };
+            let value = serde_json::to_value(&operation).unwrap();
+            let page = |operations| PageActions {
+                directory: PathBuf::from(value["directory"].as_str().unwrap_or("/nowhere")),
+                work: WorkStamp::Repository,
+                steer: None,
+                operations,
+            };
+            assert!(!page(Vec::new()).allows(&operation), "unstamped: {value}");
+            if page(vec![value.clone()]).allows(&operation) {
+                grantable.insert(value["kind"].as_str().unwrap().to_owned());
+            }
+        }
+        assert_eq!(
+            grantable.into_iter().collect::<Vec<_>>(),
+            [
+                "memory.add",
+                "memory.edit",
+                "memory.promote",
+                "memory.retire",
+                "work.create",
+                "work.update",
+            ]
+        );
+    }
+}

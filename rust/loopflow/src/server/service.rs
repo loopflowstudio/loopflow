@@ -3496,9 +3496,14 @@ mod tests {
         }
 
         fn connect_to(server: &Arc<Server>) -> Self {
+            Self::connect_with(server, None)
+        }
+
+        /// `authority` is what the private socket's connections hold.
+        fn connect_with(server: &Arc<Server>, authority: Option<super::LocalAuthority>) -> Self {
             let (client, socket) = UnixStream::pair().unwrap();
             let server = server.clone();
-            let server = tokio::spawn(async move { connection(socket, &server, None).await });
+            let server = tokio::spawn(async move { connection(socket, &server, authority).await });
             let (read, writer) = client.into_split();
             Self {
                 reader: BufReader::new(read),
@@ -3838,6 +3843,99 @@ mod tests {
                 assert!(matches!(result.unwrap(), ServerMessage::Status(_)));
             }
         }
+    }
+
+    /// Every row some client may not run is sent from each kind of connection
+    /// outside its callers. Admission refuses it before anything runs.
+    #[test]
+    fn a_restricted_operation_is_refused_outside_its_callers() {
+        use crate::server::catalog::{Callers, CATALOG};
+        use loopflow_execution::machine::wire::MACHINE_CLIENT;
+
+        with_empty_home(async {
+            let directory = tempfile::tempdir_in("/tmp").unwrap();
+            let (remote, _remote_requests) = mpsc::channel(1);
+            let (_loopback, loopback) =
+                super::super::loopback::Loopback::bind(&directory.path().join("server.sock"))
+                    .await
+                    .unwrap();
+            let authority = super::LocalAuthority {
+                remote,
+                plan: None,
+                loopback: Ok(loopback),
+            };
+            let requests: Vec<serde_json::Value> = crate::server::schema::REQUESTS
+                .iter()
+                .map(|raw| serde_json::from_str(raw).unwrap())
+                .collect();
+            let sender = requests
+                .iter()
+                .find(|request| !request["sender"].is_null())
+                .expect("a fixture carries a sender")["sender"]
+                .clone();
+            // (who, private socket, connects as, sends a sender, caller it is)
+            let carriers = [
+                ("local socket", true, "test", false, Some(Callers::LOCAL)),
+                ("SSH peer", true, MACHINE_CLIENT, false, Some(Callers::PEER)),
+                ("SSH sender", true, MACHINE_CLIENT, true, None),
+                ("network client", false, "test", false, None),
+                ("network peer", false, MACHINE_CLIENT, false, None),
+                ("network sender", false, MACHINE_CLIENT, true, None),
+            ];
+            for (who, private, kind, sends_sender, caller) in carriers {
+                let mut client =
+                    Client::connect_with(&Server::fixture(), private.then(|| authority.clone()));
+                client.hello_as(kind, REVISION, MIN_REVISION).await;
+                for spec in CATALOG {
+                    if spec.callers.includes(Callers::CLIENT)
+                        || caller.is_some_and(|caller| spec.callers.includes(caller))
+                    {
+                        continue;
+                    }
+                    let mut request = requests
+                        .iter()
+                        .find(|request| request["operation"]["kind"] == spec.kind)
+                        .unwrap_or_else(|| panic!("{} has no request fixture", spec.kind))
+                        .clone();
+                    request["sender"] = if sends_sender {
+                        sender.clone()
+                    } else {
+                        serde_json::Value::Null
+                    };
+                    client.send(&serde_json::from_value(request).unwrap()).await;
+                    let answer = client.receive().await.unwrap();
+                    let ServerMessage::Error { code, message, .. } = &answer else {
+                        panic!("{who} ran {}: {answer:?}", spec.kind);
+                    };
+                    assert_eq!(*code, ErrorCode::Invalid, "{who} {}: {message}", spec.kind);
+                    assert!(
+                        message.contains("is only admitted from")
+                            || message.contains("must carry its sender"),
+                        "{who} {}: {message}",
+                        spec.kind
+                    );
+                }
+            }
+
+            // A request relayed to its hub arrives over SSH with no sender.
+            loopflow_execution::store::machines::local_machine(&home_store()).unwrap();
+            let mut hub = Client::connect_with(&Server::fixture(), Some(authority));
+            hub.hello_as(MACHINE_CLIENT, REVISION, MIN_REVISION).await;
+            let rent = requests
+                .iter()
+                .find(|request| request["operation"]["kind"] == "rental.rent")
+                .unwrap();
+            hub.send(&serde_json::from_value(rent.clone()).unwrap())
+                .await;
+            let answer = hub.receive().await.unwrap();
+            // Admitted, then refused by the handler: this Machine is not the
+            // fixture's hub, and a peer's request is never relayed again.
+            assert!(
+                matches!(&answer, ServerMessage::Error { message, .. }
+                    if message.contains("reached the wrong Machine")),
+                "{answer:?}"
+            );
+        });
     }
 
     #[test]

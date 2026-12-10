@@ -1,6 +1,6 @@
 [
   {
-    "request_id": "complete",
+    "creation_id": "complete",
     "kind": "task.create",
     "milestone": "admitted",
     "disposition": "complete",
@@ -19,7 +19,7 @@
     "updated_at": 2
   },
   {
-    "request_id": "continue",
+    "creation_id": "continue",
     "kind": "task.create",
     "milestone": "filed",
     "disposition": "continue",
@@ -34,7 +34,7 @@
     "updated_at": 2
   },
   {
-    "request_id": "unknown",
+    "creation_id": "unknown",
     "kind": "task.create",
     "milestone": "run_requested",
     "disposition": "inspect",
@@ -49,7 +49,7 @@
     "updated_at": 2
   },
   {
-    "request_id": "stopping",
+    "creation_id": "stopping",
     "kind": "session.new",
     "milestone": "stopping",
     "disposition": "inspect",
@@ -64,7 +64,7 @@
     "updated_at": 2
   },
   {
-    "request_id": "removed",
+    "creation_id": "removed",
     "kind": "task.create",
     "milestone": "admitted",
     "disposition": "inspect",
@@ -79,7 +79,7 @@
     "updated_at": 2
   },
   {
-    "request_id": "superseded",
+    "creation_id": "superseded",
     "kind": "session.new",
     "milestone": "admitted",
     "disposition": "inspect",

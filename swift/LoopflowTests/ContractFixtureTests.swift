@@ -76,7 +76,7 @@ struct ContractFixtureTests {
     @Test func runAdmissionPreservesRequestAndPrimaryRunIdentity() throws {
         let admission = try check(AdmissionFixture.self, "run_admit")
         #expect(admission.request.machine == "home_00000000000000000000000000000002")
-        #expect(admission.result.requestId == admission.request.requestId)
+        #expect(admission.result.creationId == admission.request.creationId)
         #expect(admission.result.workId == admission.result.workspace.workId)
         #expect(admission.result.runId == admission.result.workspace.primaryRunId)
     }
@@ -153,7 +153,7 @@ struct ContractFixtureTests {
     }
 
     @Test func machineStateJoinsWorkAndKeepsUnboundActivity() throws {
-        let overlay = try check(MachineState.self, "machine_state")
+        let overlay = try check(MachineState.self, "machine_state", openObjects: ["/read_at"])
         let work = try #require(overlay.works.first)
         #expect(work.status == .ready && !work.attended)
         #expect(work.primaryRun?.state == .waiting)
@@ -168,7 +168,8 @@ struct ContractFixtureTests {
     }
 
     @Test func readerDistinguishesLiveCachedAndUnreachable() throws {
-        let readings = try check([MachineReading<MachineState>].self, "machine_reading")
+        let readings = try check([MachineReading<MachineState>].self, "machine_reading",
+                                 openObjects: ["/0/reading/value/read_at", "/1/reading/value/read_at"])
         guard case .live(let live) = readings[0].reading,
               case .cached(let at, let cached) = readings[1].reading,
               case .unreachable(let lastSeen, _) = readings[2].reading,
@@ -215,6 +216,11 @@ struct ContractFixtureTests {
                 try JSONDecoder().decode(MachineState.self, from: data)
             }
         }
+    }
+
+    @Test func attendanceNamesTheMachineItChanged() throws {
+        let attendance = try check(WorkAttendance.self, "work_attendance")
+        #expect(attendance.machineId == "00000000-0000-4000-8000-000000000009")
     }
 
     @Test func configKeepsThePrecedenceChainAndClearingLayer() throws {

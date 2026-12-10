@@ -54,7 +54,8 @@ pub fn list_runs(
     json: bool,
 ) -> Result<()> {
     let after = after.map(loopflow_model::id::RunId::parse).transpose()?;
-    let page = loopflow_execution::ops::run::list(directory, work, after.as_ref(), limit, current)?;
+    let page =
+        loopflow_execution::ops::run::list(Some(directory), work, after.as_ref(), limit, current)?;
     if json {
         println!("{}", serde_json::to_string(&page)?);
     } else {

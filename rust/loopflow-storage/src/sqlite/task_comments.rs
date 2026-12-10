@@ -322,16 +322,27 @@ pub(super) fn comment_steer_in(
         ),
         author => format!("Comment {} by {author}:\n\n{}", comment.id, comment.body),
     };
-    SqliteStore::save_task_steer_in(
+    let delivery = if comment
+        .body
+        .contains(loopflow_model::comment::AFTER_TURN_MARKER)
+    {
+        crate::steer::SteerDeliveryMode::AfterTurn
+    } else {
+        crate::steer::SteerDeliveryMode::Immediate
+    };
+    super::steers::save_task_steer(
         tx,
         task,
-        &name
-            .as_ref()
-            .map(|name| loopflow_model::durable::Author::Named(name.clone()))
-            .unwrap_or(loopflow_model::durable::Author::User),
-        &text,
-        &format!("comment:{}", comment.id),
-        "local",
+        &crate::steer::PendingSteer {
+            source: format!("comment:{}", comment.id),
+            revision: "local".into(),
+            author: name
+                .as_ref()
+                .map(|name| loopflow_model::durable::Author::Named(name.clone()))
+                .unwrap_or(loopflow_model::durable::Author::User),
+            text,
+            delivery,
+        },
     )?;
     Ok(())
 }

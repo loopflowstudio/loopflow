@@ -128,12 +128,14 @@ fn restart_selected(
             }
             Err(error) => return Err(error),
         };
-        let answer = client.request(ServerOperation::SessionSwitch {
-            session: session.clone(),
-            work: None,
+        let answer = client.request(ServerOperation::SessionRestart {
+            session_id: session.clone(),
+            work_id: None,
             machine: None,
-            agent: target.to_string(),
+            agent: Some(target.to_string()),
+            fresh_thread: false,
             confirm_restart: true,
+            creation_id: uuid::Uuid::new_v4().to_string(),
         })?;
         Ok(serde_json::from_value(answer.result)?)
     };
@@ -234,7 +236,7 @@ async fn events(id: &str, after: i64, limit: usize, json: bool) -> anyhow::Resul
 /// `lf steer`: save `message` for a Session or a Task named by `target`, or
 /// with none for the Wave or repository the invocation selected. A target
 /// that names no Session is a Task. `--json` prints what the server answers:
-/// the delivery receipt from `task.steer` or `session.steer`.
+/// `steer.send`'s delivery receipt.
 pub fn steer(
     cli: &crate::lf::Cli,
     target: Option<&str>,
@@ -273,14 +275,10 @@ pub fn steer(
     let scope = match (&session, target, cli.wave.as_deref()) {
         (Some(session), _, _) => SteerScope::Session(&session.id),
         (None, Some(issue), wave) => {
-            anyhow::ensure!(
-                delivery == loopflow_storage::steer::SteerDeliveryMode::Immediate,
-                "--after-turn steers a Session, a Wave or a repository; a Task's steer is its comment"
-            );
             let unknown = || format!("{issue} names no Session and no Task");
             let repo = super::mutation::selected_task_repository(cli, &directory, Some(issue))
                 .with_context(unknown)?;
-            let receipt = super::write::steer_task(&repo, issue, wave, message, None, None)?;
+            let receipt = super::write::steer_task(&repo, issue, wave, message, delivery, None, None)?;
             match json {
                 true => println!("{}", serde_json::to_string(&receipt)?),
                 false => println!("{}", receipt.delivery.sentence),
@@ -358,7 +356,7 @@ fn read_session_steers(
     use loopflow_execution::engine::steer::SteerDeliveryContext;
     use loopflow_execution::machine::wire::ServerOperation;
     match super::write::steer_read(ServerOperation::SessionSteers {
-        session: session.clone(),
+        session_id: session.clone(),
         after,
         limit,
         machine: None,
@@ -1495,9 +1493,10 @@ mod tests {
 
         store
             .sqlite
-            .set_work_open(
+            .set_work_attended(
                 &loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
                 true,
+                None,
             )
             .unwrap();
         let cli = crate::lf::Cli::try_parse_from([

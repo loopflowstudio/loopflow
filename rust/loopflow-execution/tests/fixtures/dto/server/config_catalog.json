@@ -1,0 +1,1 @@
+{"type":"request","id":"config_catalog","operation":{"kind":"config.catalog"},"select":null,"sender":null,"idempotency_key":null}

@@ -6,15 +6,20 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::lf::commands::write::Write;
+use loopflow_model::contract::SteerTarget;
+use loopflow_model::id::WorkId;
 
 use super::wire::Operation;
 
-pub(crate) const REQUEST_ID_SENTINEL: &str = "__LF_REQUEST_ID__";
+pub(crate) const CREATION_ID_SENTINEL: &str = "__LF_CREATION_ID__";
 
 #[derive(Debug, Serialize, Deserialize)]
 pub(crate) struct PageActions {
     pub(crate) directory: PathBuf,
     pub(crate) work: WorkStamp,
+    /// Whom the page's dock steers: this one target and no other.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub(crate) steer: Option<SteerTarget>,
     #[serde(default)]
     pub(crate) operations: Vec<Value>,
 }
@@ -54,17 +59,31 @@ impl PageActions {
             .into_iter()
             .filter_map(|value| {
                 let operation = serde_json::from_value(value).ok()?;
-                declared(&actions.directory, &operation)
+                declared(&actions.directory, actions.steer.as_ref(), &operation)
             })
             .collect();
+        actions.confine();
         Some(actions)
+    }
+
+    /// The stamp is the page's own claim: a grant keeps only what addresses the
+    /// repository of the directory it names.
+    fn confine(&mut self) {
+        let repository = repository_work(&self.directory);
+        let repository = repository.as_ref();
+        self.operations
+            .retain(|operation| in_repository(repository, operation));
+        self.steer = self
+            .steer
+            .take()
+            .filter(|target| steers_in(repository, target));
     }
 
     pub(super) fn allows(&self, operation: &Operation) -> bool {
         if self.allows_dock(operation) {
             return true;
         }
-        let Some(requested) = declared(&self.directory, operation) else {
+        let Some(requested) = declared(&self.directory, self.steer.as_ref(), operation) else {
             return false;
         };
         self.operations.iter().any(|entry| {
@@ -75,8 +94,8 @@ impl PageActions {
                 && entry.iter().all(|(key, value)| {
                     requested.get(key).is_some_and(|field| {
                         field == value
-                            || (key == "request_id"
-                                && value == REQUEST_ID_SENTINEL
+                            || (key == "creation_id"
+                                && value == CREATION_ID_SENTINEL
                                 && field.as_str().is_some_and(|id| !id.is_empty()))
                     })
                 })
@@ -84,66 +103,157 @@ impl PageActions {
     }
 
     fn allows_dock(&self, operation: &Operation) -> bool {
-        match operation {
-            Operation::Write(Write::TaskSteer {
-                directory, issue, ..
-            }) => {
-                directory == &self.directory
-                    && matches!(&self.work, WorkStamp::Task { issue: target } if issue == target)
-            }
-            Operation::Write(Write::SessionSteer {
-                directory,
-                session,
-                wave,
-                work: None,
-                machine: None,
+        matches!(
+            operation,
+            Operation::Write(Write::SteerSend {
+                target,
                 delivery: loopflow_storage::steer::SteerDeliveryMode::Immediate,
+                work_id: None,
+                machine: None,
                 ..
-            }) => {
-                directory == &self.directory
-                    && match &self.work {
-                        WorkStamp::Task { .. } => false,
-                        WorkStamp::Wave { wave: target } => {
-                            session.is_none() && wave.as_ref() == Some(target)
-                        }
-                        WorkStamp::Session { session: target } => {
-                            session.as_ref() == Some(target) && wave.is_none()
-                        }
-                        WorkStamp::Repository => session.is_none() && wave.is_none(),
-                    }
-            }
-            _ => false,
+            }) if self.steer.as_ref() == Some(target)
+        )
+    }
+}
+
+/// The Work this Machine's plan holds for the checkout's repository.
+pub(crate) fn repository_work(directory: &Path) -> Option<WorkId> {
+    let repo = loopflow_execution::repository::containing(directory)
+        .ok()
+        .flatten()?;
+    let store = loopflow_execution::store::read_existing_registry()
+        .ok()
+        .flatten()?;
+    let identity = store
+        .sqlite
+        .repository_identity(&repo.to_string())
+        .ok()
+        .flatten()?;
+    WorkId::parse(identity.id.as_str()).ok()
+}
+
+/// A page grants Work operations only for Work in its own repository.
+pub(crate) fn in_repository(repository: Option<&WorkId>, operation: &Value) -> bool {
+    let named = match operation["kind"].as_str() {
+        Some("work.create") => "parent_id",
+        Some("work.update") => "work_id",
+        _ => return true,
+    };
+    operation[named]
+        .as_str()
+        .and_then(|id| WorkId::parse(id).ok())
+        .is_some_and(|work| holds_work(repository, &work))
+}
+
+fn holds_work(repository: Option<&WorkId>, work: &WorkId) -> bool {
+    repository
+        .and_then(WorkId::to_repository_id)
+        .is_some_and(|repository| {
+            crate::lf::commands::work_route::require_peer_work(&repository, work).is_ok()
+        })
+}
+
+fn steers_in(repository: Option<&WorkId>, target: &SteerTarget) -> bool {
+    match target {
+        SteerTarget::Work { work_id } => holds_work(repository, work_id),
+        SteerTarget::Session { session_id } => {
+            let Some(repository) = repository else {
+                return false;
+            };
+            loopflow_execution::store::read_existing_registry()
+                .ok()
+                .flatten()
+                .and_then(|store| {
+                    let session = store.sqlite.session(session_id.as_str()).ok().flatten()?;
+                    store
+                        .sqlite
+                        .repository_identity(&session.repo?)
+                        .ok()
+                        .flatten()
+                })
+                .is_some_and(|identity| identity.id.as_str() == repository.as_str())
         }
+        _ => false,
     }
 }
 
 /// A review page may file and steer Work and edit memory, nothing else; the
-/// browser carrier never grants Session operations. Recheck even a hand-written stamp, and refuse one whose
-/// directory is missing or names another repository.
-pub(crate) fn declared(directory: &Path, operation: &Operation) -> Option<Value> {
+/// browser carrier never grants Session operations. Recheck even a hand-written
+/// stamp: a steer goes to the page's own target, and an operation that names a
+/// directory names the page's. Repository containment of IDs is checked by
+/// `in_repository`, both at build and at grant.
+pub(crate) fn declared(
+    directory: &Path,
+    steer: Option<&SteerTarget>,
+    operation: &Operation,
+) -> Option<Value> {
     let Operation::Write(change) = operation else {
         return None;
     };
-    if !reviewable(change) {
-        return None;
-    }
     let value = serde_json::to_value(operation).ok()?;
-    if value["directory"].as_str().map(Path::new) != Some(directory) {
-        return None;
-    }
-    Some(value)
+    let allowed = match change {
+        Write::WorkCreate {
+            run: false,
+            session_id: None,
+            ..
+        }
+        | Write::WorkUpdate { .. } => true,
+        Write::SteerSend {
+            target,
+            work_id: None,
+            machine: None,
+            ..
+        } => steer == Some(target),
+        Write::MemoryAdd { .. }
+        | Write::MemoryEdit { .. }
+        | Write::MemoryPromote { .. }
+        | Write::MemoryRetire { .. } => {
+            value["directory"].as_str().map(Path::new) == Some(directory)
+        }
+        _ => false,
+    };
+    allowed.then_some(value)
 }
 
-fn reviewable(change: &Write) -> bool {
-    matches!(
-        change,
-        Write::TaskCreate { run: false, .. }
-            | Write::TaskUpdate { .. }
-            | Write::TaskSteer { .. }
-            | Write::SessionSteer { .. }
-            | Write::MemoryAdd { .. }
-            | Write::MemoryEdit { .. }
-            | Write::MemoryPromote { .. }
-            | Write::MemoryRetire { .. }
-    )
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::{PageActions, WorkStamp};
+    use crate::server::wire::ClientMessage;
+
+    /// A review page's browser carrier reaches only what the page stamps, and
+    /// stamping an operation outside the grantable few grants nothing.
+    #[test]
+    fn a_page_is_granted_nothing_it_did_not_stamp_or_may_not_stamp() {
+        let mut grantable = std::collections::BTreeSet::new();
+        for raw in crate::server::schema::REQUESTS {
+            let ClientMessage::Request { operation, .. } = serde_json::from_str(raw).unwrap()
+            else {
+                continue;
+            };
+            let value = serde_json::to_value(&operation).unwrap();
+            let page = |operations| PageActions {
+                directory: PathBuf::from(value["directory"].as_str().unwrap_or("/nowhere")),
+                work: WorkStamp::Repository,
+                steer: None,
+                operations,
+            };
+            assert!(!page(Vec::new()).allows(&operation), "unstamped: {value}");
+            if page(vec![value.clone()]).allows(&operation) {
+                grantable.insert(value["kind"].as_str().unwrap().to_owned());
+            }
+        }
+        assert_eq!(
+            grantable.into_iter().collect::<Vec<_>>(),
+            [
+                "memory.add",
+                "memory.edit",
+                "memory.promote",
+                "memory.retire",
+                "work.create",
+                "work.update",
+            ]
+        );
+    }
 }

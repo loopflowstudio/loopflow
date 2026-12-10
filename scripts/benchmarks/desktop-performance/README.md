@@ -316,13 +316,13 @@ swift test --package-path swift --filter "WorkStoreTests|LiveWorkTransportTests|
 
 - `query_plans::`: 0 growing SQLite scans and 0 empty writes across
   `planning_tree`, `work_detail`, Machine Session candidates, `machine_facts`,
-  `set_work_open`, `checkpoint_reply` and `save_session_steer` (unanalyzed and
+  `set_work_attended`, `checkpoint_reply` and `save_session_steer` (unanalyzed and
   with measured `sqlite_stat1`).
 - `read_stream::`: 0 redundant `machine.state` or `machines.state` frames
   emitted when only `observed_at` advances.
 - Swift Work and Session pane suites: 0 transport calls before first cached
   paint, 1 `machines.state` subscription with 6 mounted Session panes, 1
-  `run.get` across remounts at the same live Run position on a Machine, 0 `lf`
+  `run.show` across remounts at the same live Run position on a Machine, 0 `lf`
   subprocess spawns across core Work clicks, and 0 PTY resizes on `TUI ↔ Chat`
   toggle at steady pane geometry.
 

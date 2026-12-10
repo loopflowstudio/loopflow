@@ -3,13 +3,27 @@ use serde::{Deserialize, Serialize};
 
 use super::UnixSeconds;
 use super::{Checkpoint, RunStatus, SessionStatus, Workspace};
+use crate::durable::MachineId;
 use crate::id::WorkId;
+use crate::revisions::Revisions;
+
+/// What `work.attend` answers: the Machine that was changed and what it now
+/// shows. The envelope's `revisions` say what a reading must have seen.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WorkAttendance {
+    pub machine_id: MachineId,
+    pub execution: WorkExecution,
+}
 
 /// One Machine's execution side of the planning and execution join.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MachineState {
     pub observed_at: UnixSeconds,
+    /// The `planning` revision this reading saw, from its own read snapshot.
+    /// A fleet reading holds several Machines, so each carries its own.
+    pub read_at: Revisions,
     pub works: Vec<WorkExecution>,
     pub unbound_workspaces: Vec<Workspace>,
     pub unbound_sessions: Vec<SessionStatus>,
@@ -31,7 +45,7 @@ impl MachineState {
 #[serde(deny_unknown_fields)]
 pub struct WorkExecution {
     pub work_id: WorkId,
-    /// Attended Work routes checkpoints to the person on this Machine.
+    /// Attending routes checkpoints to the person on this Machine.
     pub attended: bool,
     pub status: WorkExecutionStatus,
     #[serde(deserialize_with = "Option::deserialize")]

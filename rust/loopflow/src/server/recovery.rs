@@ -429,9 +429,10 @@ mod tests {
             .unwrap();
         loopflow_execution::store::ownership::claim_task(&store, &task).unwrap();
         store
-            .set_work_open(
+            .set_work_attended(
                 &loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
                 true,
+                None,
             )
             .unwrap();
         let session = store

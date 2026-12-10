@@ -19,10 +19,12 @@ use loopflow_execution::engine::{launch, Error, ErrorCode};
 use loopflow_execution::machine::client::Response;
 use loopflow_execution::machine::wire::{Secrets, Selection, Sender};
 use loopflow_model::contract::{
-    CheckpointReplyRequest, CheckpointReplyResult, RunAdmitRequest, RunAdmitResult, WorkExecution,
+    CheckpointReplyRequest, CheckpointReplyResult, RunAdmitRequest, RunAdmitResult, SteerTarget,
+    WorkAttendance,
 };
-use loopflow_model::durable::{Machine, MachineId};
-use loopflow_model::id::{LfSessionId, WorkId};
+use loopflow_model::durable::{Machine, MachineId, TaskId};
+use loopflow_model::id::{LfSessionId, WorkId, WorkspaceId};
+use loopflow_storage::sqlite::work_tree::WorkLink;
 
 /// Moving a Task changes its Wave membership or its Machine ownership.
 #[derive(Debug, Serialize, schemars::JsonSchema)]
@@ -37,7 +39,7 @@ pub(crate) enum TaskMoveResult {
 // constructs that variant before the server serializes it, so returning a
 // different Rust type is a compile error.
 macro_rules! writes {
-    (run($this:ident, $directory:ident, $task_repo:ident, $remote:ident, $environment:ident, $origin:ident, $steering:ident); $(
+    (run($this:ident, $directory:ident, $task_repo:ident, $remote:ident, $environment:ident, $origin:ident, $steering:ident, $key:ident); $(
         $(#[$meta:meta])*
         $name:ident $fields:tt
         => $output:ty;
@@ -68,7 +70,7 @@ macro_rules! writes {
             /// Run a write another Machine sent here, never sending it on: in
             /// this Machine's checkout of the sender's repository, a launch
             /// it starts running with the sender's selection and secrets.
-            pub(crate) fn run_here(mut self, sender: &Sender, steering: SteerDeliveryContext<'_>) -> anyhow::Result<WriteResult> {
+            pub(crate) fn run_here(mut self, sender: &Sender, steering: SteerDeliveryContext<'_>, key: Option<&str>) -> anyhow::Result<WriteResult> {
                 match &self {
                     Self::RunAdmit(RunAdmitRequest { machine: Some(expected), .. }) => {
                         use loopflow_execution::machine::task::read_registry;
@@ -78,37 +80,63 @@ macro_rules! writes {
                             return Err(admission_destination_conflict(expected, &here).into());
                         }
                     }
-                    Self::CheckpointReply { session: Some(_), .. } => {
+                    Self::RunAnswer { session_id: Some(_), .. } => {
                         return Err(Self::checkpoint_session_requires_local().into());
                     }
-                    Self::CheckpointReply { work: None, .. } => {
+                    Self::RunAnswer { work_id: None, .. } => {
                         return Err(Error::new(ErrorCode::Invalid, "A forwarded checkpoint reply requires work").into());
                     }
-                    Self::WorkOpen { work, .. } | Self::CheckpointReply { work: Some(work), .. } => {
+                    Self::WorkAttend { work_id: work, .. }
+                    | Self::WorkComplete { work_id: work, .. }
+                    | Self::WorkReopen { work_id: work }
+                    | Self::WorkAbandon { work_id: work }
+                    | Self::WorkUpdate { work_id: work, .. }
+                    | Self::WorkClaim { work_id: work }
+                    | Self::WorkUnassign { work_id: work }
+                    | Self::WorkMove { work_id: work, .. }
+                    | Self::RunPause { work_id: work, .. }
+                    | Self::RunAnswer { work_id: Some(work), .. } => {
                         super::work_route::require_peer_task(&sender.repository, work.as_str())?;
+                    }
+                    Self::SteerSend { target: SteerTarget::Work { work_id: work }, .. }
+                    | Self::SteerSend { work_id: Some(work), .. }
+                    | Self::WorkCreate { parent_id: work, .. }
+                    | Self::WorkLinkAdd { work_id: work, .. }
+                    | Self::WorkLinkRm { work_id: work, .. }
+                    | Self::WorkLinkSync { work_id: work } => {
+                        super::work_route::require_peer_work(&sender.repository, work)?;
                     }
                     _ => {}
                 }
-                if let Self::CheckpointReply { work: Some(work), machine: Some(expected), .. } = &self {
+                if let Some(workspace) = self.workspace_id() {
+                    super::work_route::require_peer_workspace(&sender.repository, workspace)?;
+                }
+                if let Self::RunAnswer { work_id: Some(work), machine: Some(expected), .. } = &self {
                     super::work_route::require_local_machine(expected)?;
                     super::work_route::pinned_work_route(work.as_str(), None, expected)?;
+                }
+                if let Self::WorkAttend { machine: Some(expected), .. }
+                | Self::RunPause { machine: Some(expected), .. } = &self
+                {
+                    super::work_route::require_local_machine(expected)?;
                 }
                 if let Some(directory) = self.directory_mut() {
                     *directory = super::work_route::repository_path(&sender.repository)?;
                 }
+                if let Self::RunAdmit(request) = &self {
+                    super::work_route::require_peer_task(&sender.repository, request.work_id.as_str())?;
+                }
                 if let Self::TaskSave { issue, .. }
-                | Self::SessionSteer { session: Some(_), work: Some(issue), .. }
-                | Self::RunAdmit(RunAdmitRequest { work: issue, .. })
                 | Self::SessionResume { task: Some(issue), .. }
                 | Self::SessionNew { task: Some(issue), .. } = &self
                 {
                     super::work_route::require_peer_task(&sender.repository, issue)?;
                 }
-                self.execute(None, Some(sender), steering)
+                self.execute(None, Some(sender), steering, key)
             }
 
             /// `remote` is the Machine a Task or Session write goes to instead.
-            fn execute(&$this, $remote: Option<Remote>, $origin: Option<&Sender>, $steering: SteerDeliveryContext<'_>) -> anyhow::Result<WriteResult> {
+            fn execute(&$this, $remote: Option<Remote>, $origin: Option<&Sender>, $steering: SteerDeliveryContext<'_>, $key: Option<&str>) -> anyhow::Result<WriteResult> {
                 let environment = $origin.map(|sender| sender.selection.environment(&sender.secrets)).transpose()?.unwrap_or_default();
                 let $environment = environment.as_slice();
                 let $directory = $this.directory();
@@ -125,18 +153,24 @@ macro_rules! writes {
 }
 
 writes! {
-    run(self, directory, task_repo, remote, environment, origin, steering);
+    run(self, directory, task_repo, remote, environment, origin, steering, key);
     /// File or adopt a Task, with a durable request identity; optionally start it.
     #[serde(rename = "task.create")]
     TaskCreate {
         directory: PathBuf,
         request_id: String,
+        #[serde(deserialize_with = "Option::deserialize")]
         title: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
         request: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
         wave: Option<String>,
         /// The Task this one is filed from, by ID or identifier; `null` files top-level.
+        #[serde(deserialize_with = "Option::deserialize")]
         parent: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
         graph: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
         session: Option<String>,
         run: bool,
     } => super::task_create::TaskCreated;
@@ -159,6 +193,44 @@ writes! {
         },
     )?;
     super::task_create::answer(request_id, created.receipt, created.session)?
+    },
+
+    /// `lf work create`: file Work under `parent_id`, a repository's Work for
+    /// top-level, with a durable creation identity; `run` also starts it.
+    #[serde(rename = "work.create")]
+    WorkCreate {
+        creation_id: String,
+        parent_id: WorkId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        title: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        request: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        flow: Option<String>,
+        /// A Session the new Work adopts.
+        #[serde(deserialize_with = "Option::deserialize")]
+        session_id: Option<LfSessionId>,
+        run: bool,
+    } => super::task_create::TaskCreated;
+    { creation_id, parent_id, title, request, flow, session_id, run } => {
+        let ParentScope { directory, wave, parent } = parent_scope(parent_id)?;
+        let created = loopflow_execution::engine::creation::create(
+            creation_id,
+            loopflow_execution::engine::creation::TaskCreation {
+                directory,
+                title: title.clone(),
+                request: request.clone(),
+                wave,
+                parent,
+                graph: flow.clone(),
+                session: session_id.as_ref().map(ToString::to_string),
+                worktree: None,
+                run: *run,
+                agent: None,
+                approve: false,
+            },
+        )?;
+        super::task_create::answer(creation_id, created.receipt, created.session)?
     },
 
     /// `lf memory add`: save a note on this Work for its descendants.
@@ -206,9 +278,7 @@ writes! {
         #[serde(deserialize_with = "Option::deserialize")]
         children: Option<loopflow_storage::sqlite::children::ChildPolicy>,
     } => super::waves::TaskCompleted;
-    { issue, children, .. } => super::waves::task_completed(
-        loopflow_execution::ops::task::task_complete(&task_repo(issue)?, issue, None, *children)?,
-    )?,
+    { issue, children, .. } => complete(&task_repo(issue)?, issue, *children)?,
 
     /// `lf task reopen <issue>`.
     #[serde(rename = "task.reopen")]
@@ -224,27 +294,13 @@ writes! {
         notes: Option<String>,
         rank: Option<u32>,
     } => loopflow_execution::ops::task::TaskEdit;
-    { issue, notes, rank, .. } => loopflow_execution::ops::task::task_edit(
-        &task_repo(issue)?,
-        issue,
-        None,
-        super::mutation::task_edit_update(&None, notes, *rank, &None),
-        None,
-    )?,
+    { issue, notes, rank, .. } => update(&task_repo(issue)?, issue, notes, *rank)?,
 
     /// `lf task abandon <issue>`: cancels the Task and removes its PRs and
     /// branches.
     #[serde(rename = "task.abandon")]
     TaskAbandon { directory: PathBuf, issue: String } => String;
-    { issue, .. } => {
-        loopflow_execution::ops::task::task_abandon(
-            &task_repo(issue)?,
-            issue,
-            false,
-            None,
-            None,
-        )?
-    },
+    { issue, .. } => abandon(&task_repo(issue)?, issue)?,
 
     /// `lf task claim <issue> --json`.
     #[serde(rename = "task.claim")]
@@ -273,17 +329,18 @@ writes! {
     /// Reserve a Workspace and start a new Run, or recover this request's Run.
     #[serde(rename = "run.admit")]
     RunAdmit(RunAdmitRequest) => RunAdmitResult;
-    (request) => task::admit(request, environment)?,
+    (request) => {
+        task::admit(&work_repository(&request.work_id)?, request, environment)?
+    },
 
     /// Answer a waiting checkpoint once, by its exact step and generation:
     /// the winner advances the Run, a late or concurrent reply reads the
     /// winning answer, and a stale generation is a `conflict`.
-    #[serde(rename = "checkpoint.reply")]
-    CheckpointReply {
-        directory: PathBuf,
+    #[serde(rename = "run.answer")]
+    RunAnswer {
         /// The Work whose checkpoint this is; `null` answers on this Machine.
         #[serde(deserialize_with = "Option::deserialize")]
-        work: Option<WorkId>,
+        work_id: Option<WorkId>,
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<MachineId>,
         #[serde(flatten)]
@@ -291,20 +348,128 @@ writes! {
         /// A Session on the local socket can answer a checkpoint addressed
         /// to it; `null` is the person, who may always answer.
         #[serde(deserialize_with = "Option::deserialize")]
-        session: Option<LfSessionId>,
+        session_id: Option<LfSessionId>,
     } => CheckpointReplyResult;
-    { work, reply, session, .. } => carry_checkpoint_reply(directory, work.as_ref(), reply, session.as_ref(), origin)?,
+    { work_id, reply, session_id, .. } => carry_checkpoint_reply(work_id.as_ref(), reply, session_id.as_ref(), origin)?,
 
-    /// Update watching on the Machine that runs the Work and return its execution.
-    #[serde(rename = "work.open")]
-    WorkOpen {
-        directory: PathBuf,
-        work: WorkId,
-        watching: bool,
-    } => WorkExecution;
-    { work, watching, .. } => loopflow_execution::runtime::block_on(async {
+    /// `lf run pause [--stop]`: hold the Work behind its current Run, or end
+    /// that Run. Answers the Run as it now reads.
+    #[serde(rename = "run.pause")]
+    RunPause {
+        work_id: WorkId,
+        run_id: loopflow_model::id::RunId,
+        stop: bool,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
+    } => loopflow_model::contract::Run;
+    { work_id, run_id, stop, .. } => loopflow_execution::ops::run::pause(work_id, run_id, *stop)?,
+
+    /// `lf work complete`: the Work is delivered.
+    #[serde(rename = "work.complete")]
+    WorkComplete {
+        work_id: WorkId,
+        /// What happens to open children; `null` refuses while any are open.
+        #[serde(deserialize_with = "Option::deserialize")]
+        children: Option<loopflow_storage::sqlite::children::ChildPolicy>,
+    } => super::waves::TaskCompleted;
+    { work_id, children } => complete(&work_repository(work_id)?, work_id.as_str(), *children)?,
+
+    /// `lf work reopen`.
+    #[serde(rename = "work.reopen")]
+    WorkReopen { work_id: WorkId } => loopflow_storage::work::task::Task;
+    { work_id } => loopflow_execution::ops::task::task_reopen(work_id.as_str(), None)?,
+
+    /// `lf work abandon`: cancels the Work and removes its PRs and branches.
+    #[serde(rename = "work.abandon")]
+    WorkAbandon { work_id: WorkId } => String;
+    { work_id } => abandon(&work_repository(work_id)?, work_id.as_str())?,
+
+    /// `lf work edit`: a new brief, a new position in its Project, or both.
+    #[serde(rename = "work.update")]
+    WorkUpdate {
+        work_id: WorkId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        notes: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        rank: Option<u32>,
+    } => loopflow_execution::ops::task::TaskEdit;
+    { work_id, notes, rank } => update(&work_repository(work_id)?, work_id.as_str(), notes, *rank)?,
+
+    /// `lf work claim`, on the Machine that writes the Work's ownership.
+    #[serde(rename = "work.claim")]
+    WorkClaim { work_id: WorkId } => loopflow_model::durable::TaskOwnership;
+    { work_id } => match remote {
+        Some(remote) => remote.call()?,
+        None => task::ownership(
+            &work_repository(work_id)?,
+            work_id.as_str(),
+            loopflow_execution::ops::task_ownership::OwnershipChange::Claim,
+        )?,
+    },
+
+    /// `lf work unassign`, on the Machine that writes the Work's ownership.
+    #[serde(rename = "work.unassign")]
+    WorkUnassign { work_id: WorkId } => loopflow_model::durable::TaskOwnership;
+    { work_id } => match remote {
+        Some(remote) => remote.call()?,
+        None => task::ownership(
+            &work_repository(work_id)?,
+            work_id.as_str(),
+            loopflow_execution::ops::task_ownership::OwnershipChange::Unassign,
+        )?,
+    },
+
+    /// `lf work move --machine`: continue the Work on another Machine.
+    #[serde(rename = "work.move")]
+    WorkMove {
+        work_id: WorkId,
+        machine: MachineId,
+    } => loopflow_model::durable::TaskOwnership;
+    { work_id, machine } => loopflow_execution::ops::work_move::move_task(work_id.as_str(), machine.as_str(), None, run_task)?,
+
+    /// `lf work link add`: link a tracker Project; `null` creates one.
+    #[serde(rename = "work.link.add")]
+    WorkLinkAdd {
+        work_id: WorkId,
+        /// `linear:project` or `asana:project`.
+        target: String,
+        #[serde(deserialize_with = "Option::deserialize")]
+        project: Option<String>,
+    } => Vec<WorkLink>;
+    { work_id, target, project } => {
+        let directory = parent_scope(work_id)?.directory;
+        super::work::change_project_link(&directory, work_id.as_str(), target, project.as_deref(), false)?;
+        super::work::work_links(work_id)?
+    },
+
+    /// `lf work link rm`: remove the Project link directly on this Work.
+    #[serde(rename = "work.link.rm")]
+    WorkLinkRm {
+        work_id: WorkId,
+        target: String,
+    } => Vec<WorkLink>;
+    { work_id, target } => {
+        let directory = parent_scope(work_id)?.directory;
+        super::work::change_project_link(&directory, work_id.as_str(), target, None, true)?;
+        super::work::work_links(work_id)?
+    },
+
+    /// `lf work link sync`: exchange this Work with its tracker.
+    #[serde(rename = "work.link.sync")]
+    WorkLinkSync { work_id: WorkId } => String;
+    { work_id } => super::tracker::sync_task(&parent_scope(work_id)?.directory, work_id.as_str())?,
+
+    /// Attend Work, or stop, on the Machine that runs it, or on `machine`.
+    #[serde(rename = "work.attend")]
+    WorkAttend {
+        work_id: WorkId,
+        attended: bool,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
+    } => WorkAttendance;
+    { work_id, attended, .. } => loopflow_execution::runtime::block_on(async {
         let store = super::session::open_shared_store().await?;
-        loopflow_execution::ops::work::set_open(&store.sqlite, work, *watching)
+        loopflow_execution::ops::work::set_attended(&store.sqlite, work_id, *attended, key)
     })?,
 
     /// `lf [-b] [-a <agent>] task run <issue> [--from <step>] --json`, started
@@ -353,16 +518,6 @@ writes! {
         issue: String,
     } => String;
     { issue, .. } => super::tracker::sync_task(&task_repo(issue)?, issue)?,
-
-    /// `lf steer <issue> <message> --json`: direction for the Task's
-    /// runs, whoever writes it.
-    #[serde(rename = "task.steer")]
-    TaskSteer {
-        directory: PathBuf,
-        issue: String,
-        message: String,
-    } => SteerReceipt;
-    { issue, message, .. } => steer_task(&task_repo(issue)?, issue, None, message, origin, Some(steering))?,
 
     /// Stop work and hold the Task on its execution Machine. Returns the pause receipt.
     #[serde(rename = "task.pause")]
@@ -413,69 +568,37 @@ writes! {
         loopflow_execution::ops::task::task_save(issue, path, revision, &content)?
     },
 
-    /// `lf [--wave <wave>] steer [<id>] <message> --json`: save a steer for
-    /// one Session, a Wave's Sessions or a repository's Sessions and return
-    /// its delivery receipt.
-    #[serde(rename = "session.steer")]
-    SessionSteer {
-        directory: PathBuf,
-        session: Option<String>,
-        wave: Option<String>,
-        /// The Session's Task: the server saves the steer wherever the Task runs.
-        #[serde(deserialize_with = "Option::deserialize")]
-        work: Option<String>,
-        message: String,
+    /// `lf steer`: save `body` for a Work or a Session, wherever it runs, and
+    /// return its delivery receipt.
+    #[serde(rename = "steer.send")]
+    SteerSend {
+        target: SteerTarget,
+        body: String,
         /// `after_turn` holds the steer until its reader's turn ends.
         delivery: loopflow_storage::steer::SteerDeliveryMode,
+        /// A Session target's Work: the server finds where the Session runs.
+        #[serde(deserialize_with = "Option::deserialize")]
+        work_id: Option<WorkId>,
+        /// Save on this Machine and no other.
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<MachineId>,
     } => SteerReceipt;
-    {
-        session,
-        wave,
-        message,
-        delivery,
-        ..
-    } => {
-        use loopflow_execution::engine::session::SteerScope;
-        let scope = match (session.as_deref(), wave.as_deref()) {
-            (Some(id), _) => SteerScope::Session(id),
-            (None, Some(wave)) => SteerScope::Wave(wave),
-            (None, None) => SteerScope::Repository,
-        };
-        let participant = origin.and_then(|sender| sender.selection.participant.as_deref());
-        loopflow_execution::runtime::block_on(async {
-            let store = super::session::open_shared_store().await?;
-            anyhow::Ok(
-                loopflow_execution::engine::session::steer(
-                    &store,
-                    directory,
-                    scope,
-                    message,
-                    *delivery,
-                    participant,
-                    |store, steer| Ok(steering.read(store, steer)?),
-                )
-                .await?,
-            )
-        })?
-    },
+    { target, body, delivery, .. } => send_steer(target, body, *delivery, origin, steering)?,
 
     /// Withdraw a steer saved on this Machine before any Session claims it,
     /// so none ever reads it; a claimed steer stays delivered.
     #[serde(rename = "steer.retract")]
     SteerRetract {
-        directory: PathBuf,
-        steer: loopflow_model::id::SteerId,
+        steer_id: loopflow_model::id::SteerId,
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<MachineId>,
     } => loopflow_storage::steer::SteerRetraction;
-    { steer, .. } => loopflow_execution::runtime::block_on(async {
+    { steer_id, .. } => loopflow_execution::runtime::block_on(async {
         let store = super::session::open_shared_store().await?;
-        store.sqlite.retract_steer(steer)?.ok_or_else(|| {
+        store.sqlite.retract_steer(steer_id)?.ok_or_else(|| {
             anyhow::Error::from(loopflow_execution::engine::Error::new(
                 loopflow_execution::engine::ErrorCode::NotFound,
-                format!("steer {steer} was not saved on this Machine"),
+                format!("steer {steer_id} was not saved on this Machine"),
             ))
         })
     })?,
@@ -484,38 +607,36 @@ writes! {
     /// captured tree as uncommitted changes (`after_oid` from `session.turn_diffs`).
     #[serde(rename = "session.turn_fork")]
     SessionTurnFork {
-        directory: PathBuf,
-        session: LfSessionId,
+        session_id: LfSessionId,
         after_oid: String,
     } => loopflow_execution::ops::turn_fork::TurnFork;
-    { session, after_oid, .. } => loopflow_execution::ops::turn_fork::turn_fork(session, after_oid)?,
+    { session_id, after_oid } => loopflow_execution::ops::turn_fork::turn_fork(session_id, after_oid)?,
 
     /// `lf session rename --json -- <id> <name>`.
     #[serde(rename = "session.rename")]
     SessionRename {
-        directory: PathBuf,
-        id: String,
+        session_id: String,
         name: String,
     } => loopflow_execution::ops::session::SessionRecord;
-    { id, name, .. } => super::session::renamed(id, name)?,
+    { session_id, name } => super::session::renamed(session_id, name)?,
 
     /// `lf session observe-status --json <id> --terminal <terminal> --stream
     /// <stream> --sequence <n> [--agent-process <id>]`, `records` on stdin: one
     /// Program Status reading from the terminal showing the Session.
     #[serde(rename = "session.status")]
     SessionStatus {
-        directory: PathBuf,
-        id: String,
+        session_id: String,
         terminal: String,
+        #[serde(deserialize_with = "Option::deserialize")]
         agent_process: Option<String>,
         stream: String,
         sequence: i64,
         records: loopflow_model::program_status::Records,
     } => super::session::StatusRecorded;
     {
-        id, terminal, agent_process, stream, sequence, records, ..
+        session_id, terminal, agent_process, stream, sequence, records
     } => loopflow_execution::runtime::block_on(super::session::status_recorded(
-        id,
+        session_id,
         terminal,
         agent_process.as_deref(),
         stream,
@@ -527,14 +648,14 @@ writes! {
     /// `--dry-run`: the Task a bind would assign, assigning nothing.
     #[serde(rename = "session.bind")]
     SessionBind {
-        directory: PathBuf,
-        id: String,
+        session_id: String,
+        /// The Task selector a person typed; a preview resolves it.
         task: String,
         preview: bool,
     } => super::session::SessionBinding;
     {
-        id, task, preview, ..
-    } => super::session::bound(id, task, *preview)?,
+        session_id, task, preview
+    } => super::session::bound(session_id, task, *preview)?,
 
     /// `lf [--agent <agent>] session resume [<id>] [--task <task>] [--wave <wave>]
     /// --prepare --json`, with `--repo <directory>` when it names none of them:
@@ -643,10 +764,14 @@ writes! {
     #[serde(rename = "wave.plan.connect")]
     WavePlanConnect {
         directory: PathBuf,
+        #[serde(deserialize_with = "Option::deserialize")]
         wave: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
         project: Option<String>,
         all: bool,
+        #[serde(deserialize_with = "Option::deserialize")]
         team_key: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
         team_name: Option<String>,
     } => Vec<loopflow_execution::ops::linear::LinearInitResult>;
     {
@@ -673,22 +798,38 @@ writes! {
         loopflow_execution::engine::wave::planning_reteam(directory, *apply, &loopflow_execution::engine::Diagnostics)?
     },
 
-    /// Desktop's compatibility RPC for `lf flow customize <name>`.
-    #[serde(rename = "graph.customize")]
-    GraphCustomize { directory: PathBuf, name: String } => super::graph::Customized;
+    /// `lf flow customize <name>` in `directory`.
+    #[serde(rename = "flow.customize")]
+    FlowCustomize { directory: PathBuf, name: String } => super::graph::Customized;
     { name, .. } => super::graph::customize(name, directory)?,
 
-    /// `lf [-a <agent>] commit [-m <message>] [--no-push] [--no-add] [<path>…] --json`.
-    #[serde(rename = "checkout.commit")]
-    CheckoutCommit {
-        directory: PathBuf,
+    /// `lf skill customize <name> [--full]` in `directory`.
+    #[serde(rename = "skill.customize")]
+    SkillCustomize { directory: PathBuf, name: String, full: bool } => super::graph::Customized;
+    { name, full, .. } => super::graph::Customized {
+        path: loopflow_execution::skills::customize(
+            name,
+            &loopflow_execution::repo::working_directory_in(directory)?,
+            *full,
+        )?,
+    },
+
+    /// Commit in a Workspace, on the Machine that holds it.
+    #[serde(rename = "workspace.commit")]
+    WorkspaceCommit {
+        workspace_id: WorkspaceId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
+        #[serde(deserialize_with = "Option::deserialize")]
         message: Option<String>,
         push: bool,
         no_add: bool,
         paths: Vec<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
         agent: Option<String>,
     } => loopflow_execution::engine::checkout::Committed;
     {
+        workspace_id,
         message,
         push,
         no_add,
@@ -696,7 +837,7 @@ writes! {
         agent,
         ..
     } => loopflow_execution::engine::checkout::commit(
-        directory,
+        &loopflow_execution::ops::workspace::live(workspace_id)?.path,
         message.as_deref(),
         *push,
         *no_add,
@@ -705,12 +846,13 @@ writes! {
         &loopflow_execution::engine::Diagnostics,
     )?,
 
-    /// `lf sync [<onto>] [--plan|--manual|--continue|--abort] [--adopt]
-    /// --json`: the plan, a finished continue or abort, or the Process
-    /// carrying a sync started detached.
-    #[serde(rename = "checkout.sync")]
-    CheckoutSync {
-        directory: PathBuf,
+    /// Sync a Workspace's branch, on the Machine that holds it.
+    #[serde(rename = "workspace.sync")]
+    WorkspaceSync {
+        workspace_id: WorkspaceId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
+        #[serde(deserialize_with = "Option::deserialize")]
         onto: Option<String>,
         preview: bool,
         manual: bool,
@@ -720,6 +862,7 @@ writes! {
         adopt: bool,
     } => loopflow_execution::engine::checkout::Sync;
     {
+        workspace_id,
         onto,
         preview,
         manual,
@@ -728,7 +871,7 @@ writes! {
         adopt,
         ..
     } => loopflow_execution::engine::checkout::sync(
-        directory,
+        &loopflow_execution::ops::workspace::live(workspace_id)?.path,
         &loopflow_execution::engine::checkout::SyncInput {
             onto: onto.as_deref(),
             preview: *preview,
@@ -738,6 +881,28 @@ writes! {
             adopt: *adopt,
         },
     )?,
+
+    /// Save one file of a Workspace over the `revision` that was read.
+    #[serde(rename = "workspace.file.save")]
+    WorkspaceFileSave {
+        workspace_id: WorkspaceId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
+        path: String,
+        revision: String,
+        content: String,
+    } => loopflow_execution::ops::task::TaskFileSave;
+    {
+        workspace_id,
+        path,
+        revision,
+        content,
+        ..
+    } => {
+        let content = super::mutation::read_task_draft(&mut content.as_bytes())?;
+        let task = loopflow_execution::ops::workspace::task_of(workspace_id)?;
+        loopflow_execution::ops::task::task_save(task.as_str(), path, revision, &content)?
+    },
 
     /// `lf worktree create <name> [--plan] [--persistent] [--stack] --json`.
     #[serde(rename = "checkout.create")]
@@ -765,11 +930,13 @@ writes! {
 
     /// `lf -b [--agent <agent>] graph <name> [message]`, started detached: the
     /// Process carrying the Graph.
-    #[serde(rename = "graph.run")]
-    GraphRun {
+    #[serde(rename = "flow.run")]
+    FlowRun {
         directory: PathBuf,
         name: String,
+        #[serde(deserialize_with = "Option::deserialize")]
         message: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
         agent: Option<String>,
     } => loopflow_execution::engine::launch::Launched;
     {
@@ -785,7 +952,9 @@ writes! {
     SkillRun {
         directory: PathBuf,
         name: String,
+        #[serde(deserialize_with = "Option::deserialize")]
         message: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
         agent: Option<String>,
     } => loopflow_execution::engine::launch::Launched;
     {
@@ -1019,6 +1188,7 @@ writes! {
     /// CLI spells it.
     #[serde(rename = "config.theme")]
     ConfigTheme {
+        #[serde(deserialize_with = "Option::deserialize")]
         value: Option<String>,
     } => loopflow_execution::engine::config::ThemeDeclaration;
     { value: theme } => loopflow_execution::engine::config::theme(theme.as_deref())?,
@@ -1041,23 +1211,13 @@ macro_rules! directory_of {
             | Write::TaskClaim { directory, .. }
             | Write::TaskUnassign { directory, .. }
             | Write::TaskRun { directory, .. }
-            | Write::RunAdmit(RunAdmitRequest { directory, .. })
             | Write::TaskAutoOn { directory, .. }
             | Write::TaskAutoOff { directory, .. }
             | Write::TaskSync { directory, .. }
-            | Write::TaskSteer { directory, .. }
             | Write::TaskPause { directory, .. }
             | Write::TaskInterrupt { directory, .. }
             | Write::TaskMove { directory, .. }
             | Write::TaskSave { directory, .. }
-            | Write::SessionSteer { directory, .. }
-            | Write::SteerRetract { directory, .. }
-            | Write::CheckpointReply { directory, .. }
-            | Write::WorkOpen { directory, .. }
-            | Write::SessionRename { directory, .. }
-            | Write::SessionTurnFork { directory, .. }
-            | Write::SessionBind { directory, .. }
-            | Write::SessionStatus { directory, .. }
             | Write::SessionResume { directory, .. }
             | Write::SessionNew { directory, .. }
             | Write::SessionMove { directory, .. }
@@ -1068,11 +1228,10 @@ macro_rules! directory_of {
             | Write::WaveSync { directory, .. }
             | Write::WavePlanConnect { directory, .. }
             | Write::WavePlanReteam { directory, .. }
-            | Write::GraphCustomize { directory, .. }
-            | Write::CheckoutCommit { directory, .. }
-            | Write::CheckoutSync { directory, .. }
+            | Write::FlowCustomize { directory, .. }
+            | Write::SkillCustomize { directory, .. }
             | Write::CheckoutCreate { directory, .. }
-            | Write::GraphRun { directory, .. }
+            | Write::FlowRun { directory, .. }
             | Write::SkillRun { directory, .. }
             | Write::DesktopDashboardQuery { directory, .. }
             | Write::DesktopDashboardPin { directory, .. }
@@ -1082,7 +1241,31 @@ macro_rules! directory_of {
             | Write::DesktopDashboardShow { directory, .. }
             | Write::DesktopDashboardSlots { directory, .. }
             | Write::DesktopDashboardMove { directory, .. } => Some(directory),
-            Write::DesktopPortfolioSet { .. }
+            Write::WorkCreate { .. }
+            | Write::WorkAttend { .. }
+            | Write::WorkComplete { .. }
+            | Write::WorkReopen { .. }
+            | Write::WorkAbandon { .. }
+            | Write::WorkUpdate { .. }
+            | Write::WorkClaim { .. }
+            | Write::WorkUnassign { .. }
+            | Write::WorkMove { .. }
+            | Write::WorkLinkAdd { .. }
+            | Write::WorkspaceCommit { .. }
+            | Write::WorkspaceSync { .. }
+            | Write::WorkspaceFileSave { .. }
+            | Write::WorkLinkRm { .. }
+            | Write::WorkLinkSync { .. }
+            | Write::RunAdmit(_)
+            | Write::RunAnswer { .. }
+            | Write::RunPause { .. }
+            | Write::SteerSend { .. }
+            | Write::SteerRetract { .. }
+            | Write::SessionRename { .. }
+            | Write::SessionTurnFork { .. }
+            | Write::SessionBind { .. }
+            | Write::SessionStatus { .. }
+            | Write::DesktopPortfolioSet { .. }
             | Write::ConfigSet { .. }
             | Write::ConfigPromote { .. }
             | Write::ConfigPreview { .. }
@@ -1101,121 +1284,125 @@ impl Write {
         )
     }
 
-    pub(crate) fn remembers_answer(&self) -> bool {
-        // Run admission recovers its IDs from a receipt and reads the Run live.
-        // The checkpoint itself holds its winning answer and sender.
-        !matches!(self, Self::RunAdmit(_) | Self::CheckpointReply { .. })
-    }
-
     pub(crate) fn run(&self) -> anyhow::Result<WriteResult> {
-        self.run_with(SteerDeliveryContext::Offline, |machine, sender, change| {
-            use loopflow_execution::machine::client::Connection;
-            match sender {
-                Some(sender) => Remote::request(machine, sender, change),
-                None => Connection::open_peer(machine, None)?.request(change),
-            }
-        })
+        self.run_with(
+            SteerDeliveryContext::Offline,
+            None,
+            |machine, sender, change| {
+                use loopflow_execution::machine::client::Connection;
+                match sender {
+                    Some(sender) => Remote::request(machine, sender, change),
+                    None => Connection::open_peer(machine, None)?.request(change),
+                }
+            },
+        )
     }
 
     pub(crate) fn run_with(
         &self,
         steering: SteerDeliveryContext<'_>,
+        key: Option<&str>,
         save: impl FnOnce(&Machine, Option<Sender>, &Write) -> anyhow::Result<Response>,
     ) -> anyhow::Result<WriteResult> {
         match self {
             Self::RunAdmit(request) => {
-                return self.run_admission(request, steering, save);
+                return self.run_admission(request, steering, key, save);
             }
-            Self::CheckpointReply {
-                work,
-                directory,
+            Self::RunAnswer {
+                work_id,
                 machine: Some(expected),
-                session,
+                session_id,
                 ..
             } => {
                 use super::work_route::{
                     is_local_machine, pinned_work_route, require_local_machine,
                 };
-                let Some(work) = work else {
+                let Some(work) = work_id else {
                     require_local_machine(expected)?;
-                    return self.execute(None, None, steering);
+                    return self.execute(None, None, steering, key);
                 };
-                let route = pinned_work_route(work.as_str(), Some(directory), expected)?;
+                let route = pinned_work_route(work.as_str(), None, expected)?;
                 if is_local_machine(expected)? {
-                    return self.execute(None, None, steering);
+                    return self.execute(None, None, steering, key);
                 }
-                if session.is_some() {
+                if session_id.is_some() {
                     return Err(Self::checkpoint_session_requires_local().into());
                 }
                 let (peer, sender) = super::read::peer_of(&route)?;
                 let response = save(&peer, Some(sender), self)?;
-                return Ok(WriteResult::CheckpointReply(serde_json::from_value(
+                return Ok(WriteResult::RunAnswer(serde_json::from_value(
                     response.result,
                 )?));
             }
-            Self::SteerRetract {
+            Self::WorkspaceCommit {
+                machine: Some(id), ..
+            }
+            | Self::WorkspaceSync {
+                machine: Some(id), ..
+            }
+            | Self::WorkspaceFileSave {
+                machine: Some(id), ..
+            }
+            | Self::SteerRetract {
                 machine: Some(id), ..
             } => {
                 let Some(peer) = super::work_route::explicit_peer(id)? else {
-                    return self.execute(None, None, steering);
+                    return self.execute(None, None, steering, key);
                 };
-                let mut change = self.clone();
-                if let Self::SteerRetract { machine, .. } = &mut change {
-                    *machine = None;
-                }
-                let answer = save(&peer, None, &change)?;
-                return Ok(WriteResult::SteerRetract(serde_json::from_value(
-                    answer.result,
-                )?));
+                let answer = save(&peer, None, &self.unpinned())?.result;
+                return Ok(match self {
+                    Self::WorkspaceCommit { .. } => {
+                        WriteResult::WorkspaceCommit(serde_json::from_value(answer)?)
+                    }
+                    Self::WorkspaceSync { .. } => {
+                        WriteResult::WorkspaceSync(serde_json::from_value(answer)?)
+                    }
+                    Self::WorkspaceFileSave { .. } => {
+                        WriteResult::WorkspaceFileSave(serde_json::from_value(answer)?)
+                    }
+                    _ => WriteResult::SteerRetract(serde_json::from_value(answer)?),
+                });
             }
-            Self::SessionSteer {
+            Self::SteerSend {
+                target,
+                work_id,
                 machine: Some(id),
-                directory,
-                work,
                 ..
             } => {
                 let Some(peer) = super::work_route::explicit_peer(id)? else {
-                    return self.execute(None, None, steering);
+                    return self.execute(None, None, steering, key);
                 };
-                let directory =
-                    loopflow_execution::ops::task::task_repository(directory, work.as_deref())?;
-                let (repo, identity) =
-                    super::work_route::repository_identity(&directory, None, None)?;
-                let mut change = self.clone();
-                if let Self::SessionSteer { machine, work, .. } = &mut change {
-                    *machine = None;
-                    if let Some(selector) = work {
-                        use loopflow_execution::machine::task::{read_registry, resolve_task_id};
-                        let store = read_registry()?.context("Work registry is absent")?;
-                        *selector = resolve_task_id(&store, selector, Some(&repo.to_string()))?
-                            .with_context(|| format!("Work {selector} was not found"))?
-                            .to_string();
-                    }
-                }
-                let remote = Remote::new(peer, identity.id, change, false, None)?;
-                return Ok(WriteResult::SessionSteer(remote.call_with(
+                let work = match target {
+                    SteerTarget::Work { work_id } => Some(work_id.clone()),
+                    _ => work_id.clone(),
+                };
+                let repository = steer_repository(target, work.as_ref())?;
+                let remote = Remote::new(peer, repository, self.unpinned(), false, None)?;
+                return Ok(WriteResult::SteerSend(remote.call_with(
                     |peer, sender, change| save(peer, Some(sender), change),
                 )?));
             }
             _ => {}
         }
         let Some(remote) = self.remote()? else {
-            return self.execute(None, None, steering);
+            return self.execute(None, None, steering, key);
         };
         let save = |machine: &Machine, sender, change: &Write| save(machine, Some(sender), change);
         Ok(match self {
             Self::TaskSave { .. } => WriteResult::TaskSave(remote.call_with(save)?),
-            Self::SessionSteer { .. } => WriteResult::SessionSteer(remote.call_with(save)?),
-            Self::WorkOpen { .. } => WriteResult::WorkOpen(remote.call_with(save)?),
-            Self::CheckpointReply { session: None, .. } => {
-                WriteResult::CheckpointReply(remote.call_with(save)?)
-            }
-            Self::CheckpointReply {
-                session: Some(_), ..
+            Self::SteerSend { .. } => WriteResult::SteerSend(remote.call_with(save)?),
+            Self::WorkAttend { .. } => WriteResult::WorkAttend(remote.call_with(save)?),
+            Self::RunPause { .. } => WriteResult::RunPause(remote.call_with(save)?),
+            Self::RunAnswer {
+                session_id: None, ..
+            } => WriteResult::RunAnswer(remote.call_with(save)?),
+            Self::RunAnswer {
+                session_id: Some(_),
+                ..
             } => {
                 return Err(Self::checkpoint_session_requires_local().into());
             }
-            _ => return self.execute(Some(remote), None, steering),
+            _ => return self.execute(Some(remote), None, steering, key),
         })
     }
 
@@ -1223,10 +1410,10 @@ impl Write {
         &self,
         request: &RunAdmitRequest,
         steering: SteerDeliveryContext<'_>,
+        key: Option<&str>,
         save: impl FnOnce(&Machine, Option<Sender>, &Write) -> anyhow::Result<Response>,
     ) -> anyhow::Result<WriteResult> {
         use loopflow_execution::engine::creation;
-        use loopflow_execution::machine::task::{remote_task, task_on};
         use loopflow_execution::store;
         use loopflow_storage::sqlite::{creation::CreationDispatch, run_admission::KIND};
 
@@ -1234,10 +1421,9 @@ impl Write {
         // checkout and canonical Work ID. Destination is checked separately.
         let identity = creation::identity(
             KIND,
-            &request.request_id,
+            &request.creation_id,
             &(
-                &request.directory,
-                &request.work,
+                &request.work_id,
                 &request.flow,
                 &request.from,
                 &request.agent,
@@ -1245,19 +1431,19 @@ impl Write {
             ),
             true,
         )?;
-        let lock = creation::dispatch_lock(&request.request_id)?;
+        let lock = creation::dispatch_lock(&request.creation_id)?;
         let registry = store::read_existing_registry()?;
         let saved = if let Some(registry) = &registry {
             if registry
                 .sqlite
-                .creation_receipt(&request.request_id)?
+                .creation_receipt(&request.creation_id)?
                 .is_some()
             {
                 let here = registry.sqlite.saved_local_machine()?.id;
                 check_admission_destination(request, &here)?;
-                return self.execute(None, None, steering);
+                return self.execute(None, None, steering, key);
             }
-            registry.sqlite.creation_dispatch(&request.request_id)?
+            registry.sqlite.creation_dispatch(&request.creation_id)?
         } else {
             None
         };
@@ -1269,31 +1455,17 @@ impl Write {
                     ErrorCode::Conflict,
                     format!(
                         "creation request {} has different content",
-                        request.request_id
+                        request.creation_id
                     ),
                 )
                 .into());
             }
             saved
         } else {
-            let route = match &request.machine {
-                Some(id) => {
-                    if super::work_route::explicit_peer(id)?.is_none() {
-                        return self.execute(None, None, steering);
-                    }
-                    Some(
-                        task_on(&request.work, Some(&request.directory), id)?.ok_or_else(|| {
-                            Error::new(
-                                ErrorCode::NotFound,
-                                format!("Work {:?} was not found", request.work),
-                            )
-                        })?,
-                    )
-                }
-                None => remote_task(&request.work, Some(&request.directory))?,
-            };
+            let route =
+                super::work_route::route_to(request.work_id.as_str(), request.machine.as_ref())?;
             let Some(route) = route else {
-                return self.execute(None, None, steering);
+                return self.execute(None, None, steering, key);
             };
             let dispatch = CreationDispatch {
                 fingerprint: identity.fingerprint,
@@ -1306,7 +1478,7 @@ impl Write {
             ))?;
             registry
                 .sqlite
-                .record_creation_dispatch(&request.request_id, &dispatch)?;
+                .record_creation_dispatch(&request.creation_id, &dispatch)?;
             dispatch
         };
         drop(lock);
@@ -1314,7 +1486,7 @@ impl Write {
         let send = || {
             let machine = super::work_route::owner_machine(&dispatch.destination)?;
             let mut forwarded = request.clone();
-            forwarded.work = dispatch.task.to_string();
+            forwarded.work_id = WorkId::parse(dispatch.task.as_str())?;
             forwarded.machine = Some(dispatch.destination.clone());
             let remote = Remote::new(
                 machine,
@@ -1343,14 +1515,40 @@ impl Write {
         steering: SteerDeliveryContext<'_>,
     ) -> anyhow::Result<WriteResult> {
         match self {
-            Self::SteerRetract { .. } => self.execute(None, None, steering),
+            Self::SteerRetract { .. }
+            | Self::WorkspaceCommit { .. }
+            | Self::WorkspaceSync { .. }
+            | Self::WorkspaceFileSave { .. } => self.execute(None, None, steering, None),
             _ => unreachable!("only resident writes are dispatched here"),
         }
     }
 
+    fn workspace_id(&self) -> Option<&WorkspaceId> {
+        match self {
+            Self::WorkspaceCommit { workspace_id, .. }
+            | Self::WorkspaceSync { workspace_id, .. }
+            | Self::WorkspaceFileSave { workspace_id, .. } => Some(workspace_id),
+            _ => None,
+        }
+    }
+
+    /// This write as sent to the Machine it named: nothing left to forward.
+    fn unpinned(&self) -> Self {
+        let mut write = self.clone();
+        if let Self::WorkspaceCommit { machine, .. }
+        | Self::WorkspaceSync { machine, .. }
+        | Self::WorkspaceFileSave { machine, .. }
+        | Self::SteerRetract { machine, .. }
+        | Self::SteerSend { machine, .. } = &mut write
+        {
+            *machine = None;
+        }
+        write
+    }
+
     /// The Machine a Task or Session write goes to when its Work runs
     /// elsewhere, with the write naming that Work exactly. `None` runs it here.
-    /// A Task steer handles its carrier fallback inside `steer_task` instead.
+    /// A Work steer handles its carrier fallback inside `steer_task` instead.
     fn remote(&self) -> anyhow::Result<Option<Remote>> {
         use loopflow_execution::machine::task::{
             remote_ownership_writer, remote_pause, remote_task,
@@ -1361,26 +1559,33 @@ impl Write {
                 (remote_task(issue, None)?, true)
             }
             Self::TaskPause { issue, directory } => (remote_pause(issue, Some(directory))?, false),
-            Self::WorkOpen {
-                work, directory, ..
+            Self::WorkAttend {
+                work_id, machine, ..
             }
-            | Self::CheckpointReply {
-                work: Some(work),
-                directory,
+            | Self::RunPause {
+                work_id, machine, ..
+            } => (
+                super::work_route::route_to(work_id.as_str(), machine.as_ref())?,
+                false,
+            ),
+            Self::RunAnswer {
+                work_id: Some(work),
                 ..
-            } => (remote_task(work.as_str(), Some(directory))?, false),
+            } => (remote_task(work.as_str(), None)?, false),
             Self::TaskSave {
                 issue, directory, ..
-            }
-            | Self::SessionSteer {
-                session: Some(_),
-                work: Some(issue),
-                directory,
-                ..
             } => (remote_task(issue, Some(directory))?, false),
+            Self::SteerSend {
+                target: SteerTarget::Session { .. },
+                work_id: Some(work),
+                ..
+            } => (remote_task(work.as_str(), None)?, false),
             Self::TaskAutoOff { issue, .. } => (remote_task(issue, None)?, false),
             Self::TaskClaim { issue, .. } | Self::TaskUnassign { issue, .. } => {
                 (remote_ownership_writer(issue, None)?, false)
+            }
+            Self::WorkClaim { work_id } | Self::WorkUnassign { work_id } => {
+                (remote_ownership_writer(work_id.as_str(), None)?, false)
             }
             _ => return Ok(None),
         };
@@ -1399,9 +1604,6 @@ impl Write {
         let mut write = self.clone();
         if let Self::TaskRun { issue, .. }
         | Self::TaskSave { issue, .. }
-        | Self::SessionSteer {
-            work: Some(issue), ..
-        }
         | Self::TaskAutoOn { issue, .. }
         | Self::TaskPause { issue, .. }
         | Self::TaskAutoOff { issue, .. }
@@ -1574,8 +1776,119 @@ impl Write {
     }
 }
 
+/// Where Work filed under a parent goes: the checkout here, and the Wave or
+/// Task it hangs from. A repository's Work as parent files top-level.
+struct ParentScope {
+    directory: PathBuf,
+    wave: Option<String>,
+    parent: Option<String>,
+}
+
+fn parent_scope(parent: &WorkId) -> anyhow::Result<ParentScope> {
+    use loopflow_storage::steer::SteerOwner;
+    let missing = || {
+        Error::new(
+            ErrorCode::NotFound,
+            format!("Work {parent} was not found on this Machine"),
+        )
+    };
+    let store = loopflow_execution::machine::task::read_registry()?.ok_or_else(missing)?;
+    Ok(match store.steer_owner(parent)?.ok_or_else(missing)? {
+        SteerOwner::Repository(path) => ParentScope {
+            directory: path.into(),
+            wave: None,
+            parent: None,
+        },
+        SteerOwner::Wave(id) => {
+            let wave = store.get_wave(&id)?.ok_or_else(missing)?;
+            ParentScope {
+                directory: wave.repo().to_string().into(),
+                wave: Some(wave.slug().to_string()),
+                parent: None,
+            }
+        }
+        SteerOwner::Task(_) => ParentScope {
+            directory: work_repository(parent)?,
+            wave: None,
+            parent: Some(parent.to_string()),
+        },
+    })
+}
+
+/// The repository checkout here of the Work an ID names.
+fn work_repository(work: &WorkId) -> anyhow::Result<PathBuf> {
+    work_checkout(&TaskId::from_raw(work.as_str()))?.ok_or_else(|| {
+        Error::new(
+            ErrorCode::NotFound,
+            format!("Work {work} has no checkout on this Machine"),
+        )
+        .into()
+    })
+}
+
+fn complete(
+    repository: &Path,
+    issue: &str,
+    children: Option<loopflow_storage::sqlite::children::ChildPolicy>,
+) -> anyhow::Result<super::waves::TaskCompleted> {
+    super::waves::task_completed(loopflow_execution::ops::task::task_complete(
+        repository, issue, None, children,
+    )?)
+}
+
+fn update(
+    repository: &Path,
+    issue: &str,
+    notes: &Option<String>,
+    rank: Option<u32>,
+) -> anyhow::Result<loopflow_execution::ops::task::TaskEdit> {
+    Ok(loopflow_execution::ops::task::task_edit(
+        repository,
+        issue,
+        None,
+        super::mutation::task_edit_update(&None, notes, rank, &None),
+        None,
+    )?)
+}
+
+fn abandon(repository: &Path, issue: &str) -> anyhow::Result<String> {
+    Ok(loopflow_execution::ops::task::task_abandon(
+        repository, issue, false, None, None,
+    )?)
+}
+
+/// Where the process that carries an answered Run starts: the Task's checkout
+/// repository here. With no waiting checkpoint there is nothing to carry, and
+/// the answer is read from wherever this process is.
+fn answer_directory(
+    work: Option<&WorkId>,
+    reply: &CheckpointReplyRequest,
+) -> anyhow::Result<PathBuf> {
+    use loopflow_storage::sqlite::runs::CheckpointReading;
+
+    if let Some(store) = loopflow_execution::machine::task::read_registry()? {
+        if let Ok(CheckpointReading::Waiting { task, .. }) =
+            store.checkpoint(&reply.run_step_id, reply.generation, work)
+        {
+            if let Some(path) = work_checkout(&task)? {
+                return Ok(path);
+            }
+        }
+    }
+    Ok(std::env::current_dir()?)
+}
+
+/// This Machine's checkout of the repository a Task belongs to.
+fn work_checkout(task: &TaskId) -> anyhow::Result<Option<PathBuf>> {
+    let Some(store) = loopflow_execution::machine::task::read_registry()? else {
+        return Ok(None);
+    };
+    Ok(store
+        .work_repository_path(Some(task), None)?
+        .map(PathBuf::from))
+}
+
 fn carry_checkpoint_reply(
-    directory: &Path,
     work: Option<&WorkId>,
     reply: &CheckpointReplyRequest,
     session: Option<&LfSessionId>,
@@ -1606,7 +1919,7 @@ fn carry_checkpoint_reply(
     // comes from the sender, even if the carrier inherits a caller's environment.
     let from = from.map_or_else(String::new, |from| from.to_string());
     Ok(launch::start_with(
-        directory,
+        &answer_directory(work, reply)?,
         &args,
         &[(super::graph::ANSWERED_FROM_ENV.into(), from)],
     )?)
@@ -1712,8 +2025,8 @@ pub(super) fn steer_delivery(
     use loopflow_model::contract::Steer;
 
     let saved = match steer_read::<Option<Steer>>(super::read::Read::SteerGet {
-        steer: steer.clone(),
-        work: None,
+        steer_id: steer.clone(),
+        work_id: None,
         machine: None,
     })? {
         Some(saved) => saved,
@@ -1752,6 +2065,7 @@ pub(super) fn steer_task(
     issue: &str,
     wave: Option<&str>,
     message: &str,
+    delivery: loopflow_storage::steer::SteerDeliveryMode,
     sender: Option<&Sender>,
     steering: Option<SteerDeliveryContext<'_>>,
 ) -> anyhow::Result<SteerReceipt> {
@@ -1774,6 +2088,7 @@ pub(super) fn steer_task(
             &store,
             &task,
             message,
+            delivery,
             participant,
             fallback,
             |store, steer| match steering {
@@ -1800,10 +2115,14 @@ pub(super) fn steer_task(
     };
 
     // Once transmitted, the owner may have saved it even if the reply is lost.
-    let change = Write::TaskSteer {
-        directory: repo.to_owned(),
-        issue: task.id.to_string(),
-        message: message.to_owned(),
+    let change = Write::SteerSend {
+        target: SteerTarget::Work {
+            work_id: WorkId::parse(task.id.as_str())?,
+        },
+        body: message.to_owned(),
+        delivery,
+        work_id: None,
+        machine: None,
     };
     let mut receipt: SteerReceipt = connection
         .request_until(Operation::Write(change), until)
@@ -1814,6 +2133,120 @@ pub(super) fn steer_task(
         receipt.delivery.runs_on = Some(peer.runs_on.machine);
     }
     Ok(receipt)
+}
+
+/// `steer.send` on this Machine: the target names where it is saved, so a
+/// client needs no checkout path.
+fn send_steer(
+    target: &SteerTarget,
+    body: &str,
+    delivery: loopflow_storage::steer::SteerDeliveryMode,
+    sender: Option<&Sender>,
+    steering: SteerDeliveryContext<'_>,
+) -> anyhow::Result<SteerReceipt> {
+    use loopflow_execution::engine::session::{self, SteerScope};
+    use loopflow_storage::steer::SteerOwner;
+
+    let store = loopflow_execution::runtime::block_on(loopflow_execution::store::open_store(
+        &loopflow_execution::store::storage_config_from_env()?,
+    ))?;
+    let store = std::sync::Arc::new(store);
+    let participant = sender.and_then(|sender| sender.selection.participant.as_deref());
+    let wave_name;
+    let (directory, scope) = match target {
+        SteerTarget::Session { session_id } => {
+            // A missing row is refused by the scope itself.
+            let directory = store.sqlite.session(session_id.as_str())?.map_or_else(
+                || PathBuf::from("/"),
+                |session| session.repo.map_or(session.cwd, PathBuf::from),
+            );
+            (directory, SteerScope::Session(session_id.as_str()))
+        }
+        SteerTarget::Work { work_id } => match store.sqlite.steer_owner(work_id)? {
+            Some(SteerOwner::Task(task)) => {
+                let task = store
+                    .sqlite
+                    .task(&task)?
+                    .ok_or_else(|| steer_target_missing(work_id))?;
+                let repo = loopflow_execution::ops::task::repository_for_task(&store, &task)?;
+                return steer_task(
+                    &repo,
+                    task.id.as_str(),
+                    None,
+                    body,
+                    delivery,
+                    sender,
+                    Some(steering),
+                );
+            }
+            Some(SteerOwner::Wave(wave)) => {
+                let wave = store
+                    .sqlite
+                    .get_wave(&wave)?
+                    .ok_or_else(|| steer_target_missing(work_id))?;
+                wave_name = wave.name().to_string();
+                (PathBuf::from(wave.repo()), SteerScope::Wave(&wave_name))
+            }
+            Some(SteerOwner::Repository(repo)) => (PathBuf::from(repo), SteerScope::Repository),
+            None => return Err(steer_target_missing(work_id).into()),
+        },
+        _ => return Err(Error::new(ErrorCode::Invalid, "Unsupported steer target").into()),
+    };
+    Ok(loopflow_execution::runtime::block_on(session::steer(
+        &store,
+        &directory,
+        scope,
+        body,
+        delivery,
+        participant,
+        |store, steer| Ok(steering.read(store, steer)?),
+    ))?)
+}
+
+fn steer_target_missing(work: &WorkId) -> Error {
+    Error::new(ErrorCode::NotFound, format!("Work {work} was not found"))
+}
+
+/// The repository a steer for another Machine addresses, from this Machine's
+/// plan of the Work or its record of the Session.
+fn steer_repository(
+    target: &SteerTarget,
+    work: Option<&WorkId>,
+) -> anyhow::Result<loopflow_model::durable::RepositoryId> {
+    use loopflow_storage::steer::SteerOwner;
+    let store =
+        loopflow_execution::machine::task::read_registry()?.context("Work registry is absent")?;
+    let path = match work {
+        Some(work) => match store.steer_owner(work)? {
+            Some(SteerOwner::Task(task)) => {
+                let task = store
+                    .task(&task)?
+                    .ok_or_else(|| steer_target_missing(work))?;
+                return Ok(task.repository_id);
+            }
+            Some(SteerOwner::Wave(wave)) => {
+                store.get_wave(&wave)?.map(|wave| wave.repo().to_string())
+            }
+            Some(SteerOwner::Repository(repo)) => Some(repo),
+            None => return Err(steer_target_missing(work).into()),
+        },
+        None => match target {
+            SteerTarget::Session { session_id } => store
+                .session(session_id.as_str())?
+                .and_then(|session| session.repo),
+            _ => None,
+        },
+    };
+    let path = path.ok_or_else(|| {
+        Error::new(
+            ErrorCode::Invalid,
+            "A Session on another Machine requires work_id",
+        )
+    })?;
+    Ok(store
+        .repository_identity(&path)?
+        .with_context(|| format!("repository {path} has no identity on this Machine"))?
+        .id)
 }
 
 /// `task.run` for `issue` from `directory`, where its Work lives.
@@ -1908,9 +2341,8 @@ mod tests {
         };
 
         let request = RunAdmitRequest {
-            directory: directory.clone(),
-            request_id: "req-1".into(),
-            work: work.to_string(),
+            creation_id: "req-1".into(),
+            work_id: loopflow_model::id::WorkId::parse(work.as_str()).unwrap(),
             machine: None,
             flow: None,
             from: None,
@@ -1918,30 +2350,34 @@ mod tests {
             approve: false,
         };
         let recover = |machine| Read::CreationGet {
-            request_id: request.request_id.clone(),
-            work: Some(work.to_string()),
+            creation_id: request.creation_id.clone(),
+            work_id: Some(work.to_string()),
             machine,
         };
         let announce = Write::RunAdmit(request.clone());
         let run = |change: &Write, result: anyhow::Result<Response>| {
-            change.run_with(SteerDeliveryContext::Offline, |peer, sender, write| {
-                let Write::RunAdmit(forwarded) = write else {
-                    panic!("expected admission")
-                };
-                assert_eq!(peer.id, origin);
-                assert_eq!(forwarded.machine.as_ref(), Some(&origin));
-                assert_eq!(forwarded.work, work.as_str());
-                assert_eq!(sender.unwrap().repository, repository);
-                let frozen = store
-                    .creation_dispatch(&request.request_id)
-                    .unwrap()
-                    .unwrap();
-                assert_eq!(
-                    frozen.destination, origin,
-                    "freeze before the carrier sends"
-                );
-                result
-            })
+            change.run_with(
+                SteerDeliveryContext::Offline,
+                None,
+                |peer, sender, write| {
+                    let Write::RunAdmit(forwarded) = write else {
+                        panic!("expected admission")
+                    };
+                    assert_eq!(peer.id, origin);
+                    assert_eq!(forwarded.machine.as_ref(), Some(&origin));
+                    assert_eq!(forwarded.work_id.as_str(), work.as_str());
+                    assert_eq!(sender.unwrap().repository, repository);
+                    let frozen = store
+                        .creation_dispatch(&request.creation_id)
+                        .unwrap()
+                        .unwrap();
+                    assert_eq!(
+                        frozen.destination, origin,
+                        "freeze before the carrier sends"
+                    );
+                    result
+                },
+            )
         };
         let refused = |error: anyhow::Error| error.downcast::<Error>().unwrap().code;
 
@@ -1952,7 +2388,7 @@ mod tests {
             ErrorCode::OutcomeUnknown
         );
         assert!(store
-            .creation_receipt(&request.request_id)
+            .creation_receipt(&request.creation_id)
             .unwrap()
             .is_none());
 
@@ -1969,14 +2405,13 @@ mod tests {
             generation: 1,
             value: "continue".into(),
         };
-        let pinned_reply = Write::CheckpointReply {
-            directory: directory.clone(),
-            work: Some(loopflow_model::id::WorkId::parse(work.as_str()).unwrap()),
+        let pinned_reply = Write::RunAnswer {
+            work_id: Some(loopflow_model::id::WorkId::parse(work.as_str()).unwrap()),
             machine: Some(origin.clone()),
             reply: checkpoint.clone(),
-            session: None,
+            session_id: None,
         };
-        let Err(error) = pinned_reply.run_with(SteerDeliveryContext::Offline, |_, _, _| {
+        let Err(error) = pinned_reply.run_with(SteerDeliveryContext::Offline, None, |_, _, _| {
             panic!("a moved checkpoint must not be sent to either Machine")
         }) else {
             panic!("a pinned reply must refuse after a Work move");
@@ -1987,11 +2422,12 @@ mod tests {
         let response = |result| Response {
             trace_id: TraceId::new(),
             result,
+            revisions: None,
         };
         let readback = Read::CheckpointGet {
             run_step_id: checkpoint.run_step_id,
             generation: checkpoint.generation,
-            work: Some(loopflow_model::id::WorkId::parse(work.as_str()).unwrap()),
+            work_id: Some(loopflow_model::id::WorkId::parse(work.as_str()).unwrap()),
             machine: Some(origin.clone()),
         };
         let waiting = json!({"kind": "waiting"});
@@ -2005,8 +2441,7 @@ mod tests {
                 .unwrap(),
             waiting
         );
-        let receipt =
-            json!({"kind": "run.admit", "request_id": request.request_id, "milestone": "complete"});
+        let receipt = json!({"kind": "run.admit", "creation_id": request.creation_id, "milestone": "complete"});
         assert_eq!(
             recover(None)
                 .read_with(None, &|| false, |peer, sender, _| {
@@ -2044,7 +2479,7 @@ mod tests {
             },
         ] {
             let error = Write::RunAdmit(changed)
-                .run_with(SteerDeliveryContext::Offline, |_, _, _| {
+                .run_with(SteerDeliveryContext::Offline, None, |_, _, _| {
                     panic!("conflicting requests must not reach a peer");
                 })
                 .unwrap_err();
@@ -2080,7 +2515,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(refused(error), ErrorCode::OutcomeUnknown);
         let error = announce
-            .run_with(SteerDeliveryContext::Offline, |_, _, _| {
+            .run_with(SteerDeliveryContext::Offline, None, |_, _, _| {
                 panic!("an absent origin must not redirect this admission");
             })
             .unwrap_err();
@@ -2180,18 +2615,15 @@ mod tests {
             r#"{"kind":"task.save","directory":"/","issue":"FIX-1","path":"a.txt","revision":"r","content":"text"}"#,
             r#"{"kind":"task.run","directory":"/r","issue":"FIX-1","graph":null,"from":"implement","agent":"claude","approve":false,"at_arrival":null,"decision":null,"reason":null}"#,
             r#"{"kind":"task.auto.on","directory":"/r","issue":"FIX-1"}"#,
-            r#"{"kind":"task.steer","directory":"/r","issue":"FIX-1","message":"keep the API"}"#,
             r#"{"kind":"task.interrupt","directory":"/r","issue":"FIX-1"}"#,
-            r#"{"kind":"session.steer","directory":"/r","session":null,"wave":"product","work":null,"machine":null,"message":"ship by Friday","delivery":"after_turn"}"#,
-            r#"{"kind":"steer.retract","machine":null,"directory":"/r","steer":"9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f"}"#,
-            r#"{"kind":"checkpoint.reply","directory":"/r","work":null,"machine":null,"run_step_id":"step_00000000000000000000000000000001","generation":1,"value":"continue","session":null}"#,
-            r#"{"kind":"work.open","directory":"/r","work":"task_00000000000040008000000000000001","watching":true}"#,
+            r#"{"kind":"steer.send","target":{"kind":"work","work_id":"task_00000000000040008000000000000001"},"body":"ship by Friday","delivery":"after_turn","work_id":null,"machine":null}"#,
+            r#"{"kind":"steer.retract","machine":null,"steer_id":"9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f"}"#,
+            r#"{"kind":"run.answer","work_id":null,"machine":null,"run_step_id":"step_00000000000000000000000000000001","generation":1,"value":"continue","session_id":null}"#,
+            r#"{"kind":"work.attend","work_id":"task_00000000000040008000000000000001","attended":true,"machine":null}"#,
             r#"{"kind":"wave.plan.connect","directory":"/r","wave":null,"project":null,"all":true,"team_key":null,"team_name":null}"#,
             r#"{"kind":"wave.plan.reteam","directory":"/r","apply":false}"#,
-            r#"{"kind":"checkout.commit","directory":"/r","message":"Tidy","push":false,"no_add":false,"paths":[],"agent":null}"#,
-            r#"{"kind":"checkout.sync","directory":"/r","onto":null,"preview":true,"manual":false,"continue":false,"abort":false,"adopt":false}"#,
             r#"{"kind":"checkout.create","directory":"/r","name":"spike","preview":false,"persistent":false,"stack":false}"#,
-            r#"{"kind":"graph.run","directory":"/r","name":"code","message":null,"agent":null}"#,
+            r#"{"kind":"flow.run","directory":"/r","name":"code","message":null,"agent":null}"#,
             r#"{"kind":"skill.run","directory":"/r","name":"debug","message":"the failing test","agent":"claude"}"#,
         ] {
             let write: Write = serde_json::from_str(json).unwrap();

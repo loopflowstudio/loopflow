@@ -1,8 +1,7 @@
 /// Start a new primary Run. Repeating the exact request recovers its IDs.
 public struct RunAdmitRequest: Codable, Equatable, Sendable {
-    public let directory: String
-    public let requestId: String
-    public let work: String
+    public let creationId: String
+    public let workId: String
     public let machine: String?
     public let flow: FlowSelector?
     public let from: String?
@@ -10,14 +9,14 @@ public struct RunAdmitRequest: Codable, Equatable, Sendable {
     public let approve: Bool
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case directory, work, machine, flow, from, agent, approve
-        case requestId = "request_id"
+        case machine, flow, from, agent, approve
+        case creationId = "creation_id"
+        case workId = "work_id"
     }
 
-    public init(directory: String, requestId: String, work: String, machine: String? = nil, flow: FlowSelector?, from: String?, agent: String?, approve: Bool) {
-        self.directory = directory
-        self.requestId = requestId
-        self.work = work
+    public init(creationId: String, workId: String, machine: String? = nil, flow: FlowSelector?, from: String?, agent: String?, approve: Bool) {
+        self.creationId = creationId
+        self.workId = workId
         self.machine = machine
         self.flow = flow
         self.from = from
@@ -27,9 +26,8 @@ public struct RunAdmitRequest: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let fields = try decoder.contractFields(CodingKeys.self)
-        directory = try fields.decode(String.self, forKey: .directory)
-        requestId = try fields.decode(String.self, forKey: .requestId)
-        work = try fields.decode(String.self, forKey: .work)
+        creationId = try fields.decode(String.self, forKey: .creationId)
+        workId = try fields.decode(String.self, forKey: .workId)
         machine = try fields.decode(String?.self, forKey: .machine)
         flow = try fields.decode(FlowSelector?.self, forKey: .flow)
         from = try fields.decode(String?.self, forKey: .from)
@@ -39,9 +37,8 @@ public struct RunAdmitRequest: Codable, Equatable, Sendable {
 
     public func encode(to encoder: Encoder) throws {
         var fields = encoder.container(keyedBy: CodingKeys.self)
-        try fields.encode(directory, forKey: .directory)
-        try fields.encode(requestId, forKey: .requestId)
-        try fields.encode(work, forKey: .work)
+        try fields.encode(creationId, forKey: .creationId)
+        try fields.encode(workId, forKey: .workId)
         try fields.encode(machine, forKey: .machine)
         try fields.encode(flow, forKey: .flow)
         try fields.encode(from, forKey: .from)
@@ -89,7 +86,7 @@ public enum FlowSelector: Codable, Equatable, Sendable {
 }
 
 public struct RunAdmitResult: Codable, Equatable, Sendable {
-    public let requestId: String
+    public let creationId: String
     public let workId: WorkId
     public let workspace: Workspace
     public let runId: RunId
@@ -98,14 +95,14 @@ public struct RunAdmitResult: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
         case workspace, state, sentence
-        case requestId = "request_id"
+        case creationId = "creation_id"
         case workId = "work_id"
         case runId = "run_id"
     }
 
     public init(from decoder: Decoder) throws {
         let fields = try decoder.contractFields(CodingKeys.self)
-        requestId = try fields.decode(String.self, forKey: .requestId)
+        creationId = try fields.decode(String.self, forKey: .creationId)
         workId = try fields.decode(WorkId.self, forKey: .workId)
         workspace = try fields.decode(Workspace.self, forKey: .workspace)
         runId = try fields.decode(RunId.self, forKey: .runId)

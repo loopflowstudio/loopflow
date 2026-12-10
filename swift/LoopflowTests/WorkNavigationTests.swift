@@ -1221,7 +1221,7 @@ struct WorkNavigationTests {
             .deletingLastPathComponent().deletingLastPathComponent()
         let catalog = try String(contentsOf: root.appendingPathComponent("tests/fixtures/dto/graph_catalog.json"), encoding: .utf8)
         let model = WorkModel(query: RegistryQuery { args, _ in
-            guard args.starts(with: ["graph", "list"]) else { throw RegistryQueryError("The bar only reads the catalog") }
+            guard args.starts(with: ["flow", "ls"]) else { throw RegistryQueryError("The bar only reads the catalog") }
             return catalog
         }, repoPath: "/src/loopflow")
         model.applyFixture(roadmap: .available(try roadmap()), waves: .available([]), workActivity: .loading, repos: [])

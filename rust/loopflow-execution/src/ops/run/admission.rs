@@ -60,13 +60,12 @@ fn carrier() -> Result<(LfProcessId, ExecutionStart)> {
 /// Unlike the legacy continue command, admission never advances a primary Run.
 pub(in crate::ops) async fn admit(
     store: &crate::store::SharedStore,
-    repo: &Path,
     request: &RunAdmitRequest,
     merges: fn(&[String]) -> bool,
 ) -> Result<Admission> {
     let RunAdmitRequest {
-        request_id,
-        work,
+        creation_id: request_id,
+        work_id,
         flow,
         from,
         agent,
@@ -89,7 +88,7 @@ pub(in crate::ops) async fn admit(
         ))
         .into());
     }
-    let saved = crate::ops::planning_sync::find_task(store, &repo.to_string_lossy(), work)?;
+    let saved = sqlite.task(&TaskId::from_raw(work_id.as_str()))?;
     let task = match (saved, receipt.as_ref()) {
         (Some(task), _) => task,
         (None, Some(receipt)) if receipt.disposition == RecoveryDisposition::Inspect => {
@@ -103,10 +102,20 @@ pub(in crate::ops) async fn admit(
         }
         (None, None) => {
             return Err(
-                Error::new(ErrorCode::NotFound, format!("Work {work:?} was not found")).into(),
+                Error::new(ErrorCode::NotFound, format!("Work {work_id} was not found")).into(),
             );
         }
     };
+    // The checkout is this Machine's own for the Work's repository.
+    let checkout = sqlite
+        .repository_path(&task.repository_id)?
+        .ok_or_else(|| {
+            Error::new(
+                ErrorCode::NotFound,
+                format!("Work {work_id} has no checkout on this Machine"),
+            )
+        })?;
+    let repo = &crate::git::worktrees::main_repo_root(Path::new(&checkout))?.canonicalize()?;
     // Keep the stored fingerprint of admissions made before the wire shape changed.
     let identity = creation::identity(
         KIND,
@@ -296,7 +305,7 @@ fn recover(
     let (id, begun) = carrier()?;
     if !sqlite.reattach_admitted_run(
         &task.id,
-        &receipt.request_id,
+        &receipt.creation_id,
         &ids.run_id,
         &old.id,
         (&id, &begun),
@@ -328,7 +337,7 @@ fn project(
             (state, sentence)
         };
     Ok(RunAdmitResult {
-        request_id: request.to_owned(),
+        creation_id: request.to_owned(),
         work_id: WorkId::parse(task.as_str())?,
         workspace: crate::ops::workspace::project(saved.workspace)?,
         run_id: ids.run_id.clone(),

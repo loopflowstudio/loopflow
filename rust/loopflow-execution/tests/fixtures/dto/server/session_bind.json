@@ -1,0 +1,1 @@
+{"type":"request","id":"session_bind","operation":{"kind":"session.bind","preview":false,"session_id":"session_00000000000040008000000000000000","task":"task"},"select":null,"sender":null,"idempotency_key":null}

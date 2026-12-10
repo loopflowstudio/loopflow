@@ -78,7 +78,7 @@ class ServerPeer:
                     frames += 1
         return frames
 
-    def request(self, req_id: str, operation: dict, *, request_id: str | None = None) -> dict:
+    def request(self, req_id: str, operation: dict, *, idempotency_key: str | None = None) -> dict:
         self.send(
             {
                 "type": "request",
@@ -86,7 +86,7 @@ class ServerPeer:
                 "operation": operation,
                 "select": None,
                 "sender": None,
-                "request_id": request_id,
+                "idempotency_key": idempotency_key,
             }
         )
         while True:

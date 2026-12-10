@@ -60,12 +60,18 @@ final class WorkStore {
     private struct AttendanceChange {
         let requestID = UUID().uuidString
         let owners: Set<String>
-        var attended: Bool
+        let attended: Bool
         var phase = Phase.sending
 
         enum Phase {
-            case sending, observed, answered
+            case sending
+            /// Shown until that Machine's live reading reaches these revisions.
+            case answered(machine: String, revisions: Revisions)
+            /// No answer to fence on: shown until an owner reports again.
+            case unconfirmed
         }
+
+        var isSending: Bool { if case .sending = phase { true } else { false } }
     }
 
     private(set) var projection: WorkTreeProjection
@@ -461,7 +467,7 @@ final class WorkStore {
     }
 
     func canSetAttended(_ work: WorkId) -> Bool {
-        if let change = pendingAttendance[work], change.phase != .answered { return false }
+        if pendingAttendance[work]?.isSending == true { return false }
         let owners = attendedOwners(for: work)
         if !owners.isEmpty {
             return owners.allSatisfy(isLive)
@@ -487,7 +493,7 @@ final class WorkStore {
     private func changeAttendance(
         _ id: WorkId, to attended: Bool, reveal: Bool = true, failureAction: String? = nil
     ) -> Task<Bool, Never>? {
-        if let change = pendingAttendance[id], change.phase != .answered { return nil }
+        if pendingAttendance[id]?.isSending == true { return nil }
         guard isAttended(id) != attended else {
             if attended && reveal { show(.page(.work(id))) }
             return nil
@@ -505,16 +511,19 @@ final class WorkStore {
         let navigation = navigationGeneration
         return Task {
             do {
-                let execution = try await transport.setWorkAttended(id, attended: attended, requestID: change.requestID)
-                finishAttendance(id, requestID: change.requestID, attended: execution.attended)
-                return execution.attended == attended
+                let receipt = try await transport.attendWork(id, attended: attended, requestID: change.requestID)
+                finishAttendance(id, requestID: change.requestID, phase: .answered(
+                    machine: receipt.attendance.machineId, revisions: receipt.revisions))
+                return receipt.attendance.execution.attended == attended
             } catch {
-                guard let pending = pendingAttendance[id], pending.requestID == change.requestID else { return false }
+                guard pendingAttendance[id]?.requestID == change.requestID else { return false }
                 if (error as? ServerError)?.mayHaveHappened == true {
-                    if pending.owners.isEmpty { pendingAttendance[id] = nil }
-                    else { finishAttendance(id, requestID: change.requestID, attended: attended) }
+                    if change.owners.isEmpty { pendingAttendance[id] = nil }
+                    else { finishAttendance(id, requestID: change.requestID, phase: .unconfirmed) }
                 } else {
-                    pendingAttendance[id] = pending.phase == .observed ? nil : previousChange
+                    pendingAttendance[id] = previousChange
+                    // Its reading may have arrived while this change was in the way.
+                    releaseAnswered(id, in: projection)
                     if navigationGeneration == navigation && canvas != previousVisits.current.canvas {
                         navigationGeneration += 1
                         restore(previousVisits)
@@ -530,15 +539,19 @@ final class WorkStore {
         }
     }
 
-    private func finishAttendance(_ id: WorkId, requestID: String, attended: Bool) {
-        guard var change = pendingAttendance[id], change.requestID == requestID else { return }
-        if change.phase == .observed {
-            pendingAttendance[id] = nil
-        } else {
-            change.attended = attended
-            change.phase = .answered
-            pendingAttendance[id] = change
-        }
+    private func finishAttendance(_ id: WorkId, requestID: String, phase: AttendanceChange.Phase) {
+        guard pendingAttendance[id]?.requestID == requestID else { return }
+        pendingAttendance[id]?.phase = phase
+        releaseAnswered(id, in: projection)
+    }
+
+    /// Drop an answered change once its Machine's live reading covers it. A
+    /// queued reading from before the write stays behind the fence.
+    private func releaseAnswered(_ id: WorkId, in reading: WorkTreeProjection) {
+        guard case .answered(let machine, let revisions) = pendingAttendance[id]?.phase,
+              let report = reading.machines[machine], report.stateReach.isLive,
+              report.state?.readAt.covers(revisions) == true else { return }
+        pendingAttendance[id] = nil
     }
 
     var readyCount: Int {
@@ -756,31 +769,16 @@ final class WorkStore {
     }
 
     private func reconcileAttendance(with next: WorkTreeProjection) {
-        guard !pendingAttendance.isEmpty else { return }
-        // A queued fleet frame can still carry the state before this write.
-        // Watch for the requested transition, or a fresh owner observation
-        // after the answer. A same-time change to other Work is neither.
-        let fresh = Set(next.machines.compactMap { id, machine in
-            machine.stateReach.isLive && (!isLive(id) || machine.state != machines[id]?.state) ? id : nil
-        })
         for (work, change) in pendingAttendance {
-            let before = projection.attendedOwners[work] ?? []
-            let after = next.attendedOwners[work] ?? []
-            let transitioned = !fresh.intersection(before.symmetricDifference(after)).isEmpty
-            // A first Attend can learn its owner when a held attended report turns
-            // live, even though the set of Machines reporting attendance is unchanged.
-            let reportingOwners = fresh.intersection(change.owners.isEmpty ? after : change.owners)
-            let confirmed = change.attended == !after.isEmpty &&
-                (transitioned || (change.owners.isEmpty && !reportingOwners.isEmpty))
-            let ownerRefreshed = reportingOwners.contains { id in
-                !isLive(id) || next.machines[id]?.state?.observedAt != machines[id]?.state?.observedAt
-            }
             switch change.phase {
-            case .sending where confirmed:
-                pendingAttendance[work]?.phase = .observed
-            case .answered where confirmed || ownerRefreshed:
-                pendingAttendance[work] = nil
-            default: break
+            case .sending: continue
+            case .answered: releaseAnswered(work, in: next)
+            case .unconfirmed:
+                let reported = change.owners.contains { id in
+                    guard let machine = next.machines[id], machine.stateReach.isLive else { return false }
+                    return !isLive(id) || machine.state?.observedAt != machines[id]?.state?.observedAt
+                }
+                if reported { pendingAttendance[work] = nil }
             }
         }
     }
@@ -823,7 +821,7 @@ extension WorkLink.Target {
         case .repository:
             if let repositoryId { return WorkId(repositoryId) }
         case .wave:
-            if let wave { return try await query.workDetail(directory: repositoryPath, work: wave).work.id }
+            if let wave { return try await query.workDetail(selector: wave, directory: repositoryPath).work.id }
         }
         throw RegistryQueryError("The link does not name a Work Page.")
     }

@@ -12,16 +12,21 @@ use loopflow_model::contract::{Work, WorkDetail, WorkExecution};
 use loopflow_model::id::WorkId;
 use loopflow_model::plan::PlanField;
 use loopflow_storage::planning_sync::TrackerKind;
-use loopflow_storage::sqlite::work_tree::WorkRow;
+use loopflow_storage::sqlite::work_tree::{WorkLink, WorkRow};
 use serde_json::json;
 
+/// `directory` scopes a selector; an ID needs none.
 fn read_saved<T>(
-    directory: &Path,
+    directory: Option<&Path>,
     address: &str,
     read: impl FnOnce(Option<&Path>, Option<&Path>, &str) -> Result<Option<T>>,
 ) -> Result<T> {
-    let repo = loopflow_execution::repository::containing(directory)?;
-    let checkout = loopflow_execution::git::worktree_root(directory).ok();
+    let repo = directory
+        .map(loopflow_execution::repository::containing)
+        .transpose()?
+        .flatten();
+    let checkout =
+        directory.and_then(|directory| loopflow_execution::git::worktree_root(directory).ok());
     read(
         repo.as_ref().map(|repo| repo.as_path()),
         checkout.as_deref(),
@@ -37,7 +42,7 @@ fn read_saved<T>(
     })
 }
 
-pub(super) fn detail(directory: &Path, address: &str) -> Result<WorkDetail> {
+pub(super) fn detail(directory: Option<&Path>, address: &str) -> Result<WorkDetail> {
     read_saved(directory, address, work::detail)
 }
 
@@ -56,19 +61,19 @@ fn work_label(work: &Work) -> String {
 }
 
 pub(super) fn name(directory: &Path, address: &str) -> Result<String> {
-    Ok(work_label(&detail(directory, address)?.work))
+    Ok(work_label(&detail(Some(directory), address)?.work))
 }
 
 pub fn show(directory: &Path, address: &str, json: bool, subscribe: bool) -> Result<()> {
     if subscribe {
         return subscribe_detail(
-            directory.to_owned(),
+            Some(directory.to_owned()),
             address.to_owned(),
             loopflow_execution::read_stream::Transport::Stdio,
         )
         .map(drop);
     }
-    let detail = detail(directory, address)?;
+    let detail = detail(Some(directory), address)?;
     if json {
         println!(
             "{}",
@@ -146,7 +151,7 @@ pub(crate) fn subscribe_tree(
 }
 
 pub(crate) fn subscribe_detail(
-    directory: std::path::PathBuf,
+    directory: Option<std::path::PathBuf>,
     work: String,
     transport: loopflow_execution::read_stream::Transport,
 ) -> Result<Option<loopflow_execution::read_stream::Subscription>> {
@@ -160,7 +165,7 @@ pub(crate) fn subscribe_detail(
         Args { work },
         move |_, args| {
             let directory = directory.clone();
-            async move { detail(&directory, &args.work) }
+            async move { detail(directory.as_deref(), &args.work) }
         },
         transport,
     )
@@ -338,7 +343,7 @@ fn list_saved(directory: &Path, args: &crate::lf::TaskListArgs, json: bool) -> R
     let root = args
         .work
         .as_deref()
-        .map(|address| read_saved(directory, address, work::select))
+        .map(|address| read_saved(Some(directory), address, work::select))
         .transpose()?;
     if args.subscribe {
         subscribe_tree(
@@ -459,7 +464,7 @@ fn print_tree(rows: &[work::InventoryRow]) {
 
 /// Print a Work subtree's recorded spend, one line per Machine.
 pub fn print_spend(directory: &Path, address: &str) -> Result<()> {
-    let spend = read_saved(directory, address, work::spend)?;
+    let spend = read_saved(Some(directory), address, work::spend)?;
     println!("SPEND (all Machines)");
     for line in spend_lines(&spend) {
         println!("{line}");
@@ -658,16 +663,27 @@ pub(crate) fn update(
     })
 }
 
-pub fn links(directory: &Path, address: &str, json: bool) -> Result<()> {
+fn links_in(directory: &Path, address: &str) -> Result<(WorkId, Vec<WorkLink>)> {
     let repo = discover(directory)?;
     let store = read_existing_registry()?.context("no saved Work")?;
     let work = require_work(&store, &repo.to_string(), address)?;
     let links = store.sqlite.work_links(&work.id)?;
+    Ok((work.id, links))
+}
+
+/// The tracker links on Work and its ancestors.
+pub(crate) fn work_links(work: &WorkId) -> Result<Vec<WorkLink>> {
+    let store = read_existing_registry()?.context("no saved Work")?;
+    Ok(store.sqlite.work_links(work)?)
+}
+
+pub fn links(directory: &Path, address: &str, json: bool) -> Result<()> {
+    let (id, links) = links_in(directory, address)?;
     if json {
         println!("{}", serde_json::to_string_pretty(&links)?);
     } else {
         for link in links {
-            let inherited = if link.work_id == work.id {
+            let inherited = if link.work_id == id {
                 ""
             } else {
                 " (inherited)"
@@ -691,9 +707,13 @@ pub(crate) fn change_project_link(
     unlink: bool,
 ) -> Result<WorkRow> {
     let repo = discover(directory)?;
-    let (provider, _) = target
-        .split_once(':')
-        .context("expected provider:project")?;
+    let Some((provider, "project")) = target.split_once(':') else {
+        return Err(loopflow_execution::engine::Error::new(
+            loopflow_execution::engine::ErrorCode::Invalid,
+            "expected provider:project",
+        )
+        .into());
+    };
     let provider = TrackerKind::parse(provider)?;
     block_on(async {
         let store = planning_sync::planning_store().await?;
@@ -708,22 +728,26 @@ pub(crate) fn change_project_link(
     })
 }
 
-pub(crate) fn set_open(directory: &Path, address: &str, attended: bool) -> Result<WorkExecution> {
+pub(crate) fn set_attended(
+    directory: &Path,
+    address: &str,
+    attended: bool,
+) -> Result<WorkExecution> {
     let repo = discover(directory)?;
     let work = block_on(async {
         let store = planning_sync::planning_store().await?;
         require_work(&store, &repo.to_string(), address)
     })?;
-    let super::write::WriteResult::WorkOpen(execution) = (super::write::Write::WorkOpen {
-        directory: directory.to_path_buf(),
-        work: work.id,
-        watching: attended,
+    let super::write::WriteResult::WorkAttend(attendance) = (super::write::Write::WorkAttend {
+        work_id: work.id,
+        attended,
+        machine: None,
     })
     .run()?
     else {
-        unreachable!("work.open answers with WorkExecution")
+        unreachable!("work.attend answers with WorkAttendance")
     };
-    Ok(*execution)
+    Ok(attendance.execution)
 }
 
 pub(crate) fn print(work: &WorkRow, json: bool, io: &mut CommandIo<'_>) -> Result<()> {

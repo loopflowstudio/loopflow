@@ -493,7 +493,7 @@ struct WorkDesktopTests {
             let deck = WorkSessionDeckStore(transcripts: transcripts)
             _ = deck.workspace(for: .work(work), title: "Review", sessions: [address])
             let key = try #require(deck.presentation(for: address, reading: nil, in: store.projection)).key
-            let transcript = await transcripts.open(key, directory: "/", query: deck.query)
+            let transcript = await transcripts.open(key, query: deck.query)
             var readings = await store.observeSession(address).makeAsyncIterator()
             let reading = try #require(try await readings.next())
             let initial = try #require(deck.presentation(for: address, reading: reading, in: store.projection))
@@ -562,7 +562,7 @@ struct WorkDesktopTests {
             }) { _, _ in throw RegistryQueryError("Unexpected CLI invocation") }
             let deck = WorkSessionDeckStore(query: query, transcripts: transcripts)
             let key = try #require(deck.presentation(for: address, reading: nil, in: store.projection)).key
-            let transcript = await transcripts.open(key, directory: "/", query: query)
+            let transcript = await transcripts.open(key, query: query)
             // The offscreen window is covered. Keep a drawable host so the
             // transcript projects its fresh reading into the shared model.
             let transcriptHost = UUID()

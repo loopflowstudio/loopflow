@@ -1,0 +1,1 @@
+{"type":"request","id":"workspace_files_grep","operation":{"kind":"workspace.files.grep","machine":null,"query":"phone","whole_word":false,"workspace_id":"ws_00000000000000000000000000000001"},"select":null,"sender":null,"idempotency_key":null}

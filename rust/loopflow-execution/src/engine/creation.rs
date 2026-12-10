@@ -163,7 +163,8 @@ pub fn create(id: &str, mut input: TaskCreation) -> Result<Created> {
     step("check_receipt", || store.sqlite.check_creation(&identity)).map_err(
         |error| match error {
             crate::store::StoreError::Stale(message) => anyhow::Error::from(
-                Error::new(ErrorCode::Conflict, message).with(serde_json::json!({"request_id":id})),
+                Error::new(ErrorCode::Conflict, message)
+                    .with(serde_json::json!({"creation_id":id})),
             ),
             other => other.into(),
         },
@@ -306,5 +307,5 @@ fn start_conversation(
 
 pub fn unknown(receipt: &CreationReceipt) -> Error {
     Error::new(ErrorCode::OutcomeUnknown, &receipt.explanation)
-        .with(serde_json::json!({"request_id":receipt.request_id,"milestone":receipt.milestone,"task_id":receipt.task_id,"session_id":receipt.session_id}))
+        .with(serde_json::json!({"creation_id":receipt.creation_id,"milestone":receipt.milestone,"task_id":receipt.task_id,"session_id":receipt.session_id}))
 }

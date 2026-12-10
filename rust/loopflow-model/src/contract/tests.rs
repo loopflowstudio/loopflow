@@ -72,7 +72,7 @@ fn assert_contract<T: DeserializeOwned + Serialize>(wire: &Value) {
                 for (key, field) in fields {
                     keys.push((pointer.to_owned(), key.clone()));
                     // These members contain open JSON or revision domain names.
-                    if !matches!(key.as_str(), "compiled" | "revisions") {
+                    if !matches!(key.as_str(), "compiled" | "revisions" | "read_at") {
                         let escaped = key.replace('~', "~0").replace('/', "~1");
                         required_keys(field, &format!("{pointer}/{escaped}"), keys);
                     }
@@ -125,7 +125,7 @@ fn contract_admission_round_trips_and_names_its_primary_run() {
         request.machine.as_ref().unwrap().as_str(),
         "home_00000000000000000000000000000002"
     );
-    assert_eq!(result.request_id, request.request_id);
+    assert_eq!(result.creation_id, request.creation_id);
     assert_eq!(result.workspace.work_id, Some(result.work_id));
     assert_eq!(result.workspace.primary_run_id, Some(result.run_id));
 
@@ -165,6 +165,7 @@ fn contract_session_round_trips_and_requires_keys() {
 #[test]
 fn contract_execution_round_trips_and_requires_keys() {
     assert_contract::<MachineState>(&fixture("machine_state"));
+    assert_contract::<WorkAttendance>(&fixture("work_attendance"));
 }
 
 #[test]

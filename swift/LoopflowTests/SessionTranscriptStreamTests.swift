@@ -26,7 +26,7 @@ struct SessionTranscriptStreamTests {
         let operations = await peer.messages.map { $0["operation"] }
         let reads = operations.filter { $0["kind"] == .string("session.transcript") }
         #expect(reads.count == 2)
-        #expect(reads.allSatisfy { $0["session"] == .string(sessionID) && $0["machine"] == .string("mini") && $0["work"] == .null })
+        #expect(reads.allSatisfy { $0["session_id"] == .string(sessionID) && $0["machine"] == .string("mini") && $0["work_id"] == .null })
         #expect(!operations.contains { $0["kind"] == .string("session.continuity") })
         #expect(!operations.contains { $0["kind"] == .string("session.live_tail") })
     }
@@ -274,7 +274,7 @@ struct SessionTranscriptStreamTests {
         #expect(stream.model.canSubmit)
         #expect(stream.model.session?.isHeadless == true)
         await stream.model.submit { body, requestID, delivery in
-            try await stream.steer(body: body, requestID: requestID, delivery: delivery, directory: "/repo")
+            try await stream.steer(body: body, requestID: requestID, delivery: delivery)
         }
         stream.model.draft = "Keep this draft"
         let receivedAt = stream.model.receivedAt
@@ -385,7 +385,7 @@ struct SessionTranscriptStreamTests {
         stream.model.draft = "Held on iPhone"
         await stream.model.submit { [weak stream] body, requestID, delivery in
             let stream = try #require(stream)
-            return try await stream.steer(body: body, requestID: requestID, delivery: delivery, directory: "/repo")
+            return try await stream.steer(body: body, requestID: requestID, delivery: delivery)
         }
         let submission = try #require(stream.model.submissions.first)
         stream.model.draft = "Still editing"
@@ -404,7 +404,7 @@ struct SessionTranscriptStreamTests {
         try await peer.reading(page(items: [item(2, "Still online")]))
         try await eventually("second live tail", timeout: .seconds(2)) { rows(stream) == ["Still online"] }
         let writes = await peer.steerWrites
-        #expect(writes.map { $0["request_id"] } == [.string(submission.id)])
+        #expect(writes.map { $0["idempotency_key"] } == [.string(submission.id)])
         #expect(try fixture.cache.loadDraft(sessionID) == .init(text: "Still editing"))
     }
 
@@ -433,7 +433,7 @@ struct SessionTranscriptStreamTests {
         try await eventually("child receives its own transcript", timeout: .seconds(2)) { child.isLive }
         let childSubscription = try await #require(peer.messages.first(where: {
             $0["type"] == .string("subscribe") && $0["operation"]["kind"] == .string("session.transcript") &&
-                $0["operation"]["session"] == .string(child.sessionID)
+                $0["operation"]["session_id"] == .string(child.sessionID)
         })?["id"])
         #expect(rows(child) == ["child"])
         #expect(stream.isLive)
@@ -450,7 +450,7 @@ struct SessionTranscriptStreamTests {
         await stream.loadMore(key) // Already fully expanded.
         let messages = await peer.messages
         #expect(messages.filter { $0["type"] == .string("subscribe") && $0["operation"]["kind"] == .string("session.transcript") &&
-            $0["operation"]["session"] == .string(sessionID) }.count == 1)
+            $0["operation"]["session_id"] == .string(sessionID) }.count == 1)
         #expect(messages.filter { $0["operation"]["before"] == .string("older") }.count == 1)
         #expect(messages.filter { $0["operation"]["kind"] == .string("session.transcript.chunk") }.count == 1)
 
@@ -509,7 +509,7 @@ struct SessionTranscriptStreamTests {
         await first.replyToSteer(.disconnect)
         stream.model.draft = "please keep it wide"
         await stream.model.submit(delivery: .afterTurn) {
-            try await stream.steer(body: $0, requestID: $1, delivery: $2, directory: "/original/worktree")
+            try await stream.steer(body: $0, requestID: $1, delivery: $2)
         }
         guard case .unconfirmed = try #require(stream.model.submissions.first).state else {
             Issue.record("The answer was lost after dispatch")
@@ -518,11 +518,11 @@ struct SessionTranscriptStreamTests {
         let stored = try #require(fixture.cache.loadDraft(sessionID).pending.first)
         #expect(stored.task == taskID)
         let firstWrite = try #require(await first.steerWrites.first)
-        #expect(firstWrite["request_id"] == .string(stored.id))
+        #expect(firstWrite["idempotency_key"] == .string(stored.id))
         #expect(firstWrite["operation"] == .object([
-            "kind": .string("session.steer"), "session": .string(sessionID), "wave": .null, "work": .string(taskID), "machine": .null,
-            "message": .string("please keep it wide"), "directory": .string("/original/worktree"),
-            "delivery": .string("after_turn"),
+            "kind": .string("steer.send"), "work_id": .string(taskID), "machine": .null,
+            "target": .object(["kind": .string("session"), "session_id": .string(sessionID)]),
+            "body": .string("please keep it wide"), "delivery": .string("after_turn"),
         ]))
         stream.suspend()
 
@@ -537,7 +537,7 @@ struct SessionTranscriptStreamTests {
             return
         }
         let steer: SessionChatModel.Steer = {
-            try await restarted.steer(body: $0, requestID: $1, delivery: $2, directory: "/moved/worktree")
+            try await restarted.steer(body: $0, requestID: $1, delivery: $2)
         }
         await restarted.model.resend(restored.id, using: steer)
         #expect(await second.steerWrites.isEmpty)
@@ -549,7 +549,7 @@ struct SessionTranscriptStreamTests {
         #expect(await second.steerWrites.isEmpty)
         await restarted.model.resend(restored.id, using: steer)
         let resend = try #require(await second.steerWrites.first)
-        #expect(resend["request_id"] == firstWrite["request_id"])
+        #expect(resend["idempotency_key"] == firstWrite["idempotency_key"])
         #expect(resend["operation"] == firstWrite["operation"])
         guard case .saved = restarted.model.submissions.first?.state else {
             Issue.record("The resend receipt stays in the composer")
@@ -562,7 +562,7 @@ struct SessionTranscriptStreamTests {
             return receipt.sentence == sentence
         }
         let delivery = try #require(await second.deliverySubscription)
-        #expect(delivery["operation"]["work"] == .string(taskID))
+        #expect(delivery["operation"]["work_id"] == .string(taskID))
     }
 
     @Test func preUpgradeSteerStillResendsAndFollowsDeliveryOnThePairedMachine() async throws {
@@ -584,12 +584,13 @@ struct SessionTranscriptStreamTests {
         try await eventually("live transcript", timeout: .seconds(2)) { stream.isLive }
         #expect(await peer.steerWrites.isEmpty)
 
-        await stream.model.resend("legacy") { try await stream.steer(body: $0, requestID: $1, delivery: $2, directory: "/new") }
+        await stream.model.resend("legacy") { try await stream.steer(body: $0, requestID: $1, delivery: $2) }
         let resend = try #require(await peer.steerWrites.first)
-        #expect(resend["request_id"] == .string("legacy"))
+        #expect(resend["idempotency_key"] == .string("legacy"))
         #expect(resend["operation"] == .object([
-            "kind": .string("session.steer"), "directory": .string("/original"), "session": .string(sessionID),
-            "work": .null, "machine": .null, "wave": .null, "message": .string("Old local steer"), "delivery": .string("immediate"),
+            "kind": .string("steer.send"), "work_id": .null, "machine": .null,
+            "target": .object(["kind": .string("session"), "session_id": .string(sessionID)]),
+            "body": .string("Old local steer"), "delivery": .string("immediate"),
         ]))
         let sentence = try await peer.deliveryReading()
         try await eventually("delivery of the old local steer", timeout: .seconds(2)) {
@@ -598,7 +599,7 @@ struct SessionTranscriptStreamTests {
         }
         let delivery = try #require(await peer.deliverySubscription)
         #expect(delivery["operation"] == .object([
-            "kind": .string("steer.get"), "steer": .string("11111111-1111-4111-8111-111111111111"), "work": .null, "machine": .null,
+            "kind": .string("steer.get"), "steer_id": .string("11111111-1111-4111-8111-111111111111"), "work_id": .null, "machine": .null,
         ]))
         stream.suspend()
         try await peer.waitForMessages("cancel", id: delivery["id"])
@@ -623,9 +624,9 @@ struct SessionTranscriptStreamTests {
         let fixture = try Fixture(peers: [])
         defer { fixture.remove() }
         let dismissed = PendingSessionSteer(id: "dismissed", body: "don't retry", machineID: fixture.cache.machineID,
-                                           sessionID: sessionID, task: taskID, directory: "/repo")
+                                           sessionID: sessionID, task: taskID)
         let kept = PendingSessionSteer(id: "kept", body: "retry later", machineID: fixture.cache.machineID,
-                                       sessionID: sessionID, task: taskID, directory: "/repo")
+                                       sessionID: sessionID, task: taskID)
         try fixture.cache.saveDraft(.init(text: "draft", pending: [dismissed, kept]), sessionID: sessionID)
 
         let stream = fixture.stream()
@@ -650,7 +651,7 @@ struct SessionTranscriptStreamTests {
 
         await peer.replyToSteer(.error("invalid"))
         stream.model.draft = "keep my draft"
-        let steer: SessionChatModel.Steer = { try await stream.steer(body: $0, requestID: $1, delivery: $2, directory: "/first") }
+        let steer: SessionChatModel.Steer = { try await stream.steer(body: $0, requestID: $1, delivery: $2) }
         await stream.model.submit(using: steer)
         #expect(stream.model.draft == "keep my draft")
         #expect(try fixture.cache.loadDraft(sessionID).text == "keep my draft")
@@ -664,17 +665,17 @@ struct SessionTranscriptStreamTests {
         let pending = try #require(stream.model.submissions.last)
         guard case .unconfirmed = pending.state else { Issue.record("Expected unknown outcome"); return }
         await peer.replyToSteer(.error("conflict"))
-        await stream.model.resend(pending.id) { try await stream.steer(body: $0, requestID: $1, delivery: $2, directory: nil) }
+        await stream.model.resend(pending.id) { try await stream.steer(body: $0, requestID: $1, delivery: $2) }
         guard case .unconfirmed = try #require(stream.model.submissions.last).state else {
             Issue.record("A failed resend is not evidence about the first write"); return
         }
         #expect(try fixture.cache.loadDraft(sessionID).pending.first?.id == pending.id)
 
         await peer.replyToSteer(.saved)
-        await stream.model.resend(pending.id) { try await stream.steer(body: $0, requestID: $1, delivery: $2, directory: "/moved") }
+        await stream.model.resend(pending.id) { try await stream.steer(body: $0, requestID: $1, delivery: $2) }
         let writes = await peer.steerWrites
-        #expect(writes.suffix(3).allSatisfy { $0["request_id"] == .string(pending.id) })
-        #expect(writes.suffix(3).allSatisfy { $0["operation"]["directory"] == .string("/first") })
+        #expect(writes.suffix(3).allSatisfy { $0["idempotency_key"] == .string(pending.id) })
+        #expect(writes.suffix(3).allSatisfy { $0["operation"] == writes.suffix(3).first?["operation"] })
         let sentence = try await peer.deliveryReading()
         try await eventually("new delivery sentence", timeout: .seconds(2)) {
             guard case .saved(let receipt) = stream.model.submissions.last?.state else { return false }
@@ -700,7 +701,7 @@ struct SessionTranscriptStreamTests {
         try FileManager.default.createDirectory(at: fixture.root, withIntermediateDirectories: true)
         try Data().write(to: fixture.cache.support)
         stream.model.draft = "don't lose this"
-        await stream.model.submit { try await stream.steer(body: $0, requestID: $1, delivery: $2, directory: "/repo") }
+        await stream.model.submit { try await stream.steer(body: $0, requestID: $1, delivery: $2) }
         #expect(await peer.steerWrites.isEmpty)
         #expect(stream.model.draft == "don't lose this")
         guard case .failed(let reason) = try #require(stream.model.submissions.first).state else {
@@ -723,7 +724,7 @@ struct SessionTranscriptStreamTests {
         try await eventually("live transcript", timeout: .seconds(2)) { stream.isLive }
 
         stream.model.draft = "Check the receipt"
-        await stream.model.submit { try await stream.steer(body: $0, requestID: $1, delivery: $2, directory: "/repo") }
+        await stream.model.submit { try await stream.steer(body: $0, requestID: $1, delivery: $2) }
         try await peer.waitForMessages("subscribe", kind: "steer.get")
         let delivery = try #require(await peer.deliverySubscription)
         stream.model.dismiss(try #require(stream.model.submissions.first).id)
@@ -801,7 +802,7 @@ struct SessionTranscriptStreamTests {
         let fixture = try Fixture(peers: [peer])
         defer { peer.close(); fixture.remove() }
         let pending = PendingSessionSteer(id: "pending", body: "retry later", machineID: fixture.cache.machineID,
-                                          sessionID: sessionID, task: taskID, directory: "/repo")
+                                          sessionID: sessionID, task: taskID)
         try fixture.cache.saveDraft(.init(pending: [pending]), sessionID: sessionID)
         let stream = fixture.stream()
         defer { stream.suspend() }
@@ -932,7 +933,7 @@ private actor TranscriptPeer: ServerCarrier {
     nonisolated func close() { replies.finish() }
     func receive() async -> Data? { await responses.first { _ in true } }
 
-    var steerWrites: [JSONValue] { messages.filter { $0["operation"]["kind"] == .string("session.steer") } }
+    var steerWrites: [JSONValue] { messages.filter { $0["operation"]["kind"] == .string("steer.send") } }
     var deliverySubscription: JSONValue? {
         messages.last { $0["type"] == .string("subscribe") && $0["operation"]["kind"] == .string("steer.get") }
     }
@@ -957,8 +958,8 @@ private actor TranscriptPeer: ServerCarrier {
         let op = msg["operation"]
         switch (msg["type"], op["kind"]) {
         case (.string("subscribe"), .string("session.live_tail")):
-            #expect(op == .object(["kind": .string("session.live_tail"), "session": .string(sessionID),
-                                   "work": .string(taskID), "machine": .null]))
+            #expect(op == .object(["kind": .string("session.live_tail"), "session_id": .string(sessionID),
+                                   "work_id": .string(taskID), "machine": .null]))
             guard liveTail else {
                 try refusal(id, "invalid", "this server has no operation `session.live_tail`; update the selected installation")
                 return
@@ -966,45 +967,45 @@ private actor TranscriptPeer: ServerCarrier {
             liveTailSubscription = id
             try response(id, NSNull())
         case (.string("subscribe"), .string("session.continuity")):
-            #expect(op["work"] == .string(taskID))
+            #expect(op["work_id"] == .string(taskID))
             guard continuity else { try refusal(id, "invalid", "Older Machine"); return }
-            #expect(op["session"] == .string(sessionID))
+            #expect(op["session_id"] == .string(sessionID))
             continuitySubscription = id
             try response(id, NSNull())
         case (.string("request"), .string("session.draft.claim")) where continuity:
-            #expect(op["session"] == .string(sessionID) && op["work"] == .string(taskID))
+            #expect(op["session_id"] == .string(sessionID) && op["work_id"] == .string(taskID))
             let holder = try JSONSerialization.jsonObject(with: JSONEncoder().encode(op["seat"]))
             try response(id, ["text": "Pick up here", "continuity": ["session_id": sessionID, "handoff": NSNull(),
                 "machine_id": NSNull(), "claimed_draft_revision": "mac-draft",
                 "draft": ["holder": holder, "char_count": 12, "updated_at": 0, "revision": "phone-draft"]]])
         case (.string("subscribe"), .string("session.transcript")):
-            #expect(op["work"] == (transcriptMachine == nil ? .string(taskID) : .null))
+            #expect(op["work_id"] == (transcriptMachine == nil ? .string(taskID) : .null))
             if absent { try refusal(id, "not_found", "Session was not found"); return }
-            guard case .string(let session) = op["session"] else { throw RegistryQueryError("Missing Session ID") }
+            guard case .string(let session) = op["session_id"] else { throw RegistryQueryError("Missing Session ID") }
             #expect(op["before"] == .null)
             subscriptions[session] = id
             try response(id, NSNull())
         case (.string("request"), .string("session.transcript")):
-            #expect(op["work"] == (transcriptMachine == nil ? .string(taskID) : .null))
+            #expect(op["work_id"] == (transcriptMachine == nil ? .string(taskID) : .null))
             if case .string(let cursor) = op["before"], let page = byCursor[cursor] {
                 try response(id, JSONSerialization.jsonObject(with: JSONEncoder().encode(page)))
             } else {
                 try refusal(id, "invalid", "cursor_expired")
             }
         case (.string("request"), .string("session.transcript.chunk")):
-            #expect(op["work"] == .string(taskID))
-            #expect(op["session"] == .string(sessionID))
+            #expect(op["work_id"] == .string(taskID))
+            #expect(op["session_id"] == .string(sessionID))
             #expect(op["more"] == .string("chunk"))
             try response(id, ["offset": 2, "text": "🦊", "total_bytes": 6, "more": NSNull()])
         case (.string("request"), .string("harness.catalog")):
-            #expect(op["work"] == .null && op["machine"] == .string("mini") && op["refresh"] == .bool(true))
+            #expect(op["work_id"] == .null && op["machine"] == .string("mini") && op["refresh"] == .bool(true))
             try response(id, loadFixture("harness_models.json"))
         case (.string("request"), .string("session.switch")):
             #expect(op["session"] == .string(sessionID) && op["work"] == .string(taskID) && op["machine"] == .null)
             #expect(op["agent"] == .string("pi:anthropic/sonnet") && op["confirm_restart"] == .bool(false))
             try response(id, ["session_id": sessionID, "outcome": "switched_live", "harness": "pi",
                               "model": "anthropic/sonnet", "receipt": NSNull()])
-        case (.string("request"), .string("session.steer")):
+        case (.string("request"), .string("steer.send")):
             switch steerReply {
             case .saved: try response(id, loadFixture("task_steer_receipt.json"))
             case .error(let code): try refusal(id, code, "fixture \(code)")

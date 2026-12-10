@@ -11,7 +11,7 @@ pub struct CreationReceipt {
     pub disposition: RecoveryDisposition,
     pub explanation: String,
     pub run: bool,
-    pub request_id: String,
+    pub creation_id: String,
     pub kind: String,
     pub milestone: String,
     pub task_id: Option<String>,
@@ -113,7 +113,7 @@ impl SqliteStore {
             FROM creation_receipts WHERE request_id=?1", [id], |row| {
             Ok((CreationReceipt {
                 disposition: RecoveryDisposition::Inspect, explanation: String::new(), run: row.get(10)?,
-                request_id: row.get(0)?, kind: row.get(1)?, milestone: row.get(2)?,
+                creation_id: row.get(0)?, kind: row.get(1)?, milestone: row.get(2)?,
                 task_id: row.get(3)?, session_id: row.get(4)?, artifact_key: row.get(5)?,
                 result: None, launch: None, created_at: row.get(8)?, updated_at: row.get(9)?,
             }, row.get::<_,Option<String>>(6)?, row.get::<_,Option<String>>(7)?))

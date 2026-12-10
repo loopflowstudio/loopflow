@@ -1127,11 +1127,17 @@ fn work_steer_preview_matches_wave_and_repository_delivery() {
     };
     let unrelated = crate::test_fixture::start_steer_session(&store, "unrelated");
     let child_work = WorkId::parse(child.as_str()).unwrap();
-    assert_eq!(store.steer_preview_task(&child_work).unwrap(), Some(child));
+    assert!(matches!(
+        store.steer_owner(&child_work).unwrap(),
+        Some(crate::steer::SteerOwner::Task(task)) if task == child
+    ));
 
     for work in [wave.to_string(), repo_work] {
         let work_id = WorkId::parse(&work).unwrap();
-        assert_eq!(store.steer_preview_task(&work_id).unwrap(), None);
+        assert!(!matches!(
+            store.steer_owner(&work_id).unwrap(),
+            Some(crate::steer::SteerOwner::Task(_)) | None
+        ));
         let target = SteerTarget::Work { work_id };
         let preview = store.preview_steer_recipients(&target).unwrap().unwrap();
         assert!(preview.task.is_none());

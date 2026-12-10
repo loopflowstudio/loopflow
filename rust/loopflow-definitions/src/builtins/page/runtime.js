@@ -687,14 +687,16 @@
     });
   }
 
-  function sendOperation(operation, requestId) {
+  function sendOperation(operation, key) {
+    // A creation names itself in its body; the server takes no key for it.
+    const idempotencyKey = operation.creation_id ? null : key || null;
     if (desktopHandler) {
       try {
         return Promise.resolve(
           desktopHandler.postMessage({
             type: "operation",
             operation,
-            request_id: requestId || null,
+            idempotency_key: idempotencyKey,
           })
         ).then((result) => {
           if (result && result.error) throw new Error(result.error);
@@ -718,7 +720,7 @@
           operation,
           select: null,
           sender: null,
-          request_id: requestId || null,
+          idempotency_key: idempotencyKey,
         }));
       } catch (error) {
         pending.delete(id);
@@ -880,7 +882,7 @@
   function summarizeOperation(op) {
     const parts = [op.kind || "operation"];
     for (const [k, v] of Object.entries(op)) {
-      if (k === "kind" || k === "directory" || k === "request_id" || v === null || v === false || v === "") {
+      if (k === "kind" || k === "directory" || k === "creation_id" || k === "parent_id" || v === null || v === false || v === "") {
         continue;
       }
       if (Array.isArray(v) && v.length === 0) continue;
@@ -891,14 +893,14 @@
 
   function materializeOperation(template, requestId) {
     const copy = JSON.parse(JSON.stringify(template));
-    if (copy.request_id === "__LF_REQUEST_ID__") copy.request_id = requestId;
+    if (copy.creation_id === "__LF_CREATION_ID__") copy.creation_id = requestId;
     return copy;
   }
 
   function formatReceipt(kind, result) {
     if (result && typeof result === "object") {
       const taskId = resultTaskId(result);
-      if (kind === "task.create" && taskId) return "Filed " + taskId;
+      if (kind === "work.create" && taskId) return "Filed " + taskId;
       if (result.delivery && result.delivery.sentence) return result.delivery.sentence;
       if (taskId) return kind + " → " + taskId;
       if (result.sentence) return result.sentence;
@@ -1722,18 +1724,13 @@
   }
 
   function buildSteerOperation(message) {
-    if (work.kind === "task" && work.issue) {
-      return { kind: "task.steer", directory, issue: work.issue, message };
-    }
     return {
-      kind: "session.steer",
-      directory,
-      session: work.kind === "session" ? work.session || null : null,
-      wave: work.kind === "wave" ? work.wave || null : null,
-      work: null,
-      machine: null,
-      message,
+      kind: "steer.send",
+      target: stamp.steer,
+      body: message,
       delivery: "immediate",
+      work_id: null,
+      machine: null,
     };
   }
 

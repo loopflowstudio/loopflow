@@ -642,7 +642,7 @@ fn the_pass_starts_what_the_outlook_says_the_server_starts() {
         params![task.as_str(), session.as_str()],
     );
     let work = loopflow_model::id::WorkId::parse(task.as_str()).unwrap();
-    store.set_work_open(&work, true).unwrap();
+    store.set_work_attended(&work, true, None).unwrap();
     // What the Session's outlook says, and whether the pass lists it.
     let read = || {
         let summary = super::session_projection::session_summary(&store, session.as_str(), NOW)
@@ -681,9 +681,9 @@ fn the_pass_starts_what_the_outlook_says_the_server_starts() {
     );
     crate::store::ownership::claim_task(&store, &task).unwrap();
     assert_eq!(read(), (Some((ComingBack, true)), true), "killed");
-    store.set_work_open(&work, false).unwrap();
+    store.set_work_attended(&work, false, None).unwrap();
     assert_eq!(read(), (Some((WaitingForYou, false)), false), "unwatched");
-    store.set_work_open(&work, true).unwrap();
+    store.set_work_attended(&work, true, None).unwrap();
     execute(
         "INSERT INTO task_auto(task_id,state,set_at,set_by) VALUES(?1,'on',?2,'{\"kind\":\"person\"}')",
         params![task.as_str(), NOW],

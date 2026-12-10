@@ -747,7 +747,7 @@ impl SqliteStore {
                 "{DORMANT_SESSION} AND (s.primary_scope='wave' OR EXISTS(
                     SELECT 1 FROM task_primary_sessions p
                     WHERE p.task_id=s.task_id AND p.session_id=s.id AND {attended}))",
-                attended = super::work_local::work_attended_sql("p.task_id"),
+                attended = super::work_local::work_wakes_itself_sql("p.task_id"),
             ),
             [],
         )

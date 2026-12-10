@@ -197,7 +197,7 @@ struct OffscreenSnapshotHarnessTests {
             let area = try #require(snapshot.work?.works.first { $0.title == "Delivery" })
             let task = try #require(snapshot.work?.works.first { $0.parentId == area.id })
             for work in [area, task] {
-                _ = try await fixture.setWorkAttended(work.id, attended: true, requestID: UUID().uuidString)
+                _ = try await fixture.attendWork(work.id, attended: true, requestID: UUID().uuidString)
             }
             try seedWorkCache(await fixture.snapshot(), in: cache)
             let store = WorkStore(transport: fixture, directory: cache)
@@ -426,7 +426,7 @@ struct OffscreenSnapshotHarnessTests {
                 let owner = work.flatMap { workStore.projection.work($0)?.owner?.machineId }
                 let key = SessionTranscriptKey(machineId: owner == address.machine ? nil : address.machine,
                                                sessionId: address.id, task: work?.rawValue)
-                await deck.transcripts.open(key, directory: "/", query: deck.query).model
+                await deck.transcripts.open(key, query: deck.query).model
                     .apply(.available(Self.chatTranscript(running: false)))
             }
         }

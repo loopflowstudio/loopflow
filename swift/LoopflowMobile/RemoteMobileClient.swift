@@ -91,7 +91,7 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
     }
 
     func observeWorkTree() -> ServerWatch<SubscriptionFrame<WorkList>> {
-        ServerLink.watchReadings(.workTree(), as: WorkList.self, retry: .persistent()) { [self] in
+        ServerLink.watchReadings(.workLs(), as: WorkList.self, retry: .persistent()) { [self] in
             try await connection()
         }
     }
@@ -111,7 +111,7 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
             throw SessionChatModel.SteerRejected("Reconnect the original Machine to resend.")
         }
         do {
-            return try await query.steerSession(directory: steer.directory, session: steer.sessionID, task: steer.task,
+            return try await query.steerSession(session: steer.sessionID, task: steer.task,
                                                 message: steer.body, delivery: steer.delivery ?? .immediate, requestID: steer.id)
                 .chatReceipt(task: steer.task)
         } catch let error as ServerError where error.code != nil && !error.mayHaveHappened {
@@ -345,7 +345,7 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
                       requestID: String) async throws -> CheckpointReplyResult {
         let checkpoint = target.checkpoint
         let request = CheckpointReplyRequest(runStepId: checkpoint.runStepId, generation: checkpoint.generation, value: value)
-        let write = ServedWrite.checkpointReply(directory: "/", work: target.work, reply: request, machine: target.machine)
+        let write = ServedWrite.runAnswer(work: target.work, reply: request, machine: target.machine)
         let link = try await connection()
         return try await ReplySend.checkpoint {
             try await link.write(write, requestID: requestID)

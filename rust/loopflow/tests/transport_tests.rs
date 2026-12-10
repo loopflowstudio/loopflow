@@ -2809,7 +2809,7 @@ impl<'a> ServerProof<'a> {
     }
 
     fn mobile_status(&self) -> Value {
-        self.request(json!({"kind":"mobile.status"}))
+        self.request(json!({"kind":"server.mobile.status"}))
     }
 
     fn wait_for_mobile(&self, description: &str, reached: impl Fn(&Value) -> bool) -> Value {
@@ -2828,7 +2828,7 @@ impl<'a> ServerProof<'a> {
     }
 
     fn configure_remote(&self, configuration: Value) -> Value {
-        self.request(json!({"kind":"mobile.configure","configuration":configuration}))
+        self.request(json!({"kind":"server.mobile.configure","configuration":configuration}))
             ["configuration"]
             .clone()
     }
@@ -3205,7 +3205,7 @@ fn server_mobile_changes_preserve_local_connections_and_saved_disable() {
     abandoned
         .send(
             serde_json::from_value::<loopflow::server::wire::Operation>(
-                json!({"kind":"mobile.configure","configuration":proposed}),
+                json!({"kind":"server.mobile.configure","configuration":proposed}),
             )
             .unwrap(),
         )
@@ -4042,11 +4042,11 @@ read -r answer < /dev/tty
 
 fn held_session_open(session: &LfSessionId, request: &str) -> ServerOperation {
     ServerOperation::SessionOpen {
-        session: session.clone(),
+        session_id: session.clone(),
         request: request.to_owned(),
         rows: 40,
         cols: 60,
-        work: None,
+        work_id: None,
         machine: None,
         settings: None,
         placement: None,
@@ -4322,7 +4322,7 @@ fn session_open_failure_answers_once_and_leaves_no_live_terminal() {
     };
     assert_eq!(of, id);
     assert!(message.contains("File exists"), "{message}");
-    let next = client.send(ServerOperation::ServerDiagnostics).unwrap();
+    let next = client.send(ServerOperation::ServerDiagnostics {}).unwrap();
     let reply = client.receive().unwrap().unwrap();
     assert!(
         matches!(&reply, ServerMessage::Response { id, .. } if id == &next),
@@ -4624,7 +4624,7 @@ fn idle_shutdown_wakes_cold_codex_in_one_opening_turn() {
             let work = work.as_ref().unwrap();
             work.store
                 .sqlite
-                .set_work_open(&WorkId::parse(work.task.id.as_str()).unwrap(), true)
+                .set_work_attended(&WorkId::parse(work.task.id.as_str()).unwrap(), true, None)
                 .unwrap();
         }
         let thread = || {
@@ -4748,8 +4748,8 @@ fn idle_shutdown_wakes_cold_codex_in_one_opening_turn() {
             }
             "Chat" | "non-dormant Chat" => {
                 let operation = serde_json::from_value::<loopflow::server::wire::Operation>(
-                    json!({"kind":"session.steer","directory":fixture.repo.path(),"session":session,
-                        "message":"Use the other table","delivery":"immediate","wave":null,"work":null,"machine":null}),
+                    json!({"kind":"steer.send","target":{"kind":"session","session_id":session},
+                        "body":"Use the other table","delivery":"immediate","work_id":null,"machine":null}),
                 ).unwrap();
                 connection.request(operation).unwrap();
                 Some("Use the other table")
@@ -5352,7 +5352,7 @@ fn sigterm_drains_personal_plan_apply_without_accepting_another() {
         })),
         select: None,
         sender: None,
-        request_id: None,
+        idempotency_key: None,
     };
     let sql = fixture.sql();
     sql.execute_batch("BEGIN IMMEDIATE").unwrap();
@@ -5634,9 +5634,9 @@ fn session_attach_waits_for_a_holder_stopped_at_server_startup() {
         service
             .connect()
             .request(Operation::Server(ServerOperation::SessionAttach {
-                session: session.clone(),
+                session_id: session.clone(),
                 terminal_id: terminal_id.map(|id| serde_json::from_value(json!(id)).unwrap()),
-                work: None,
+                work_id: None,
                 machine: None,
             }))
     };

@@ -18,9 +18,10 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 30 pins Run admissions and creation recovery to their origin.
-pub const REVISION: u32 = 30;
-pub const MIN_REVISION: u32 = 30;
+/// Revision 31 takes `idempotency_key` only on writes the server remembers;
+/// creations name themselves with `creation_id` in their body.
+pub const REVISION: u32 = 31;
+pub const MIN_REVISION: u32 = 31;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);
@@ -64,12 +65,12 @@ pub enum ClientMessage<O = serde_json::Value, R = serde_json::Value> {
         #[serde(deserialize_with = "Option::deserialize")]
         sender: Option<Sender>,
         /// Names one write across connections and restarts: for a day, a
-        /// repeat under the same ID gets the first answer and runs nothing; a
-        /// different operation under it is `invalid`. Null for reads and for
-        /// writes the client never repeats. For `run.admit`, send null and put
-        /// the durable request ID in the operation.
+        /// repeat under the same key gets the first answer and runs nothing; a
+        /// different operation under it is `invalid`. Only writes whose
+        /// `x-replay` is `idempotency_key` take one; every read, creation,
+        /// precondition-checked and unrepeatable operation takes null.
         #[serde(deserialize_with = "Option::deserialize")]
-        request_id: Option<String>,
+        idempotency_key: Option<String>,
     },
     /// A read with a subscription; answers a null `response`, then `reading` messages
     /// until cancelled. The id follows the same rules as a request's. `select`
@@ -222,12 +223,13 @@ pub enum ServerOperation {
     #[serde(rename = "session.attach")]
     #[schemars(extend("x-result" = generator.subschema_for::<SessionAttached>()))]
     SessionAttach {
-        session: loopflow_model::id::LfSessionId,
+        session_id: loopflow_model::id::LfSessionId,
         /// Attach only to this held terminal.
+        #[serde(deserialize_with = "Option::deserialize")]
         terminal_id: Option<loopflow_model::id::TerminalId>,
         /// The Session's Work: route to the Machine running that Work.
         #[serde(deserialize_with = "Option::deserialize")]
-        work: Option<String>,
+        work_id: Option<String>,
         /// Pin the terminal to this Machine.
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<loopflow_model::durable::MachineId>,
@@ -238,13 +240,13 @@ pub enum ServerOperation {
     #[serde(rename = "session.open")]
     #[schemars(extend("x-result" = generator.subschema_for::<SessionStarted>()))]
     SessionOpen {
-        session: loopflow_model::id::LfSessionId,
+        session_id: loopflow_model::id::LfSessionId,
         request: String,
         rows: u16,
         cols: u16,
         /// The Session's Work: route to the Machine running that Work.
         #[serde(deserialize_with = "Option::deserialize")]
-        work: Option<String>,
+        work_id: Option<String>,
         /// Pin the terminal to this Machine.
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<loopflow_model::durable::MachineId>,
@@ -268,17 +270,70 @@ pub enum ServerOperation {
         agent: String,
         confirm_restart: bool,
     },
+    /// `lf session restart`: the Session continues on `agent`, or with
+    /// `fresh_thread` on a new provider thread seeded with what the last knew.
+    #[serde(rename = "session.restart")]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::SessionSwitchResult>()))]
+    SessionRestart {
+        session_id: LfSessionId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        work_id: Option<loopflow_model::id::WorkId>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<loopflow_model::durable::MachineId>,
+        /// Required unless `fresh_thread`, which keeps the current agent.
+        #[serde(deserialize_with = "Option::deserialize")]
+        agent: Option<String>,
+        fresh_thread: bool,
+        confirm_restart: bool,
+        /// The fresh thread's identity; a retry returns the same thread.
+        creation_id: String,
+    },
     /// Save a Chat image in the Session's checkout on its owning Machine.
     #[serde(rename = "session.image.save")]
     #[schemars(extend("x-result" = generator.subschema_for::<SessionImageSaved>()))]
     SessionImageSave {
-        session: LfSessionId,
+        session_id: LfSessionId,
         #[serde(deserialize_with = "Option::deserialize")]
-        work: Option<String>,
+        work_id: Option<String>,
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<loopflow_model::durable::MachineId>,
         name: String,
         content_base64: ImageBase64,
+    },
+    /// Start a shell in a Workspace on the Machine that holds it and answer
+    /// `{terminal_id}`. `(workspace_id, shell_id)` names it: repeating that
+    /// answers the same terminal and starts nothing.
+    #[serde(rename = "workspace.shell.start")]
+    #[schemars(extend("x-result" = generator.subschema_for::<SessionStarted>()))]
+    WorkspaceShellStart {
+        workspace_id: loopflow_model::id::WorkspaceId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<loopflow_model::durable::MachineId>,
+        shell_id: String,
+        rows: u16,
+        cols: u16,
+        #[serde(deserialize_with = "Option::deserialize")]
+        bootstrap: Option<String>,
+        command: Vec<String>,
+    },
+    /// A ticket for a Workspace shell's running terminal, like
+    /// `session.attach`. It never starts one.
+    #[serde(rename = "workspace.shell.attach")]
+    #[schemars(extend("x-result" = generator.subschema_for::<SessionAttached>()))]
+    WorkspaceShellAttach {
+        workspace_id: loopflow_model::id::WorkspaceId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<loopflow_model::durable::MachineId>,
+        shell_id: String,
+    },
+    /// Close a Workspace shell and end its terminal; answers `{}`.
+    #[serde(rename = "workspace.shell.close")]
+    #[schemars(extend("x-result" = schemars::json_schema!({"type": "object", "additionalProperties": false})))]
+    WorkspaceShellClose {
+        workspace_id: loopflow_model::id::WorkspaceId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<loopflow_model::durable::MachineId>,
+        shell_id: String,
     },
     /// Start a Task shell in the checkout of the Machine that runs the Task
     /// and answer `{terminal_id}`. `shell_id` names it there: repeating it
@@ -314,14 +369,15 @@ pub enum ServerOperation {
         machine: Option<loopflow_model::durable::MachineId>,
     },
     /// Mobile access readiness; same-user local socket only.
-    #[serde(rename = "mobile.status")]
+    #[serde(rename = "server.mobile.status")]
     #[schemars(extend("x-result" = generator.subschema_for::<super::mobile::Status>()))]
-    MobileStatus,
+    MobileStatus {},
     /// Turn mobile access on with `configuration`, or off with null; same-user
     /// local socket only. Answers `{configuration}`.
-    #[serde(rename = "mobile.configure")]
+    #[serde(rename = "server.mobile.configure")]
     #[schemars(extend("x-result" = schemars::json_schema!({"type": "object", "properties": {"configuration": generator.subschema_for::<Option<super::mobile::Configuration>>()}, "required": ["configuration"], "additionalProperties": false}))) ]
     MobileConfigure {
+        #[serde(deserialize_with = "Option::deserialize")]
         configuration: Option<super::mobile::Configuration>,
     },
     /// A capability URL for a local review page served over loopback; same-user
@@ -346,9 +402,9 @@ pub enum ServerOperation {
     #[serde(rename = "session.draft.set")]
     #[schemars(extend("x-result" = generator.subschema_for::<SessionContinuity>()))]
     SessionDraftSet {
-        session: LfSessionId,
+        session_id: LfSessionId,
         #[serde(deserialize_with = "Option::deserialize")]
-        work: Option<String>,
+        work_id: Option<String>,
         seat: ContinuitySeat,
         text: DraftText,
         #[serde(deserialize_with = "Option::deserialize")]
@@ -358,9 +414,9 @@ pub enum ServerOperation {
     #[serde(rename = "session.draft.claim")]
     #[schemars(extend("x-result" = generator.subschema_for::<SessionDraftClaim>()))]
     SessionDraftClaim {
-        session: LfSessionId,
+        session_id: LfSessionId,
         #[serde(deserialize_with = "Option::deserialize")]
-        work: Option<String>,
+        work_id: Option<String>,
         seat: ContinuitySeat,
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<loopflow_model::durable::MachineId>,
@@ -370,9 +426,9 @@ pub enum ServerOperation {
     #[serde(rename = "session.reading.handoff")]
     #[schemars(extend("x-result" = generator.subschema_for::<SessionContinuity>()))]
     SessionReadingHandoff {
-        session: LfSessionId,
+        session_id: LfSessionId,
         #[serde(deserialize_with = "Option::deserialize")]
-        work: Option<String>,
+        work_id: Option<String>,
         seat: ContinuitySeat,
         last_read_key: TranscriptItemKey,
         #[serde(deserialize_with = "Option::deserialize")]
@@ -395,7 +451,7 @@ pub enum ServerOperation {
     #[serde(rename = "session.steers")]
     #[schemars(extend("x-result" = generator.subschema_for::<crate::steer::SessionSteerPage>()))]
     SessionSteers {
-        session: loopflow_model::id::LfSessionId,
+        session_id: loopflow_model::id::LfSessionId,
         after: i64,
         limit: usize,
         #[serde(deserialize_with = "Option::deserialize")]
@@ -450,7 +506,7 @@ pub enum ServerOperation {
     },
     /// Rent from a template on the selected hub. Uses the hub's provider account
     /// and returns the rental receipt without its SSH destination. Send a null
-    /// request_id because this operation cannot be replayed.
+    /// idempotency_key because this operation cannot be replayed.
     #[serde(rename = "rental.rent")]
     #[schemars(extend("x-result" = generator.subschema_for::<RentalRented>()))]
     RentalRent {
@@ -464,13 +520,13 @@ pub enum ServerOperation {
     /// Rent from a template on the selected hub and hand it a Task from the
     /// hub's checkout of `repository`. The hub signs the rental in with its own
     /// logins, prepares the checkout, and drains the placement before answering.
-    /// Send a null request_id because this operation cannot be replayed.
+    /// Send a null idempotency_key because this operation cannot be replayed.
     #[serde(rename = "rental.place")]
     #[schemars(extend("x-result" = generator.subschema_for::<RentalPlaced>()))]
     RentalPlace {
         hub: loopflow_model::durable::MachineId,
         repository: loopflow_model::durable::RepositoryId,
-        task: loopflow_model::durable::TaskId,
+        work_id: loopflow_model::durable::TaskId,
         name: String,
         launch: RentalLaunch,
     },
@@ -485,7 +541,7 @@ pub enum ServerOperation {
         public_key: Option<String>,
     },
     /// Give a rental back from the hub that holds it, after a final plan
-    /// exchange and history copy. Send a null request_id.
+    /// exchange and history copy. Send a null idempotency_key.
     #[serde(rename = "rental.end")]
     #[schemars(extend("x-result" = schemars::json_schema!({"type": "object", "additionalProperties": false})))]
     RentalEnd {
@@ -497,7 +553,7 @@ pub enum ServerOperation {
     /// SQLite opens, spawned subprocesses, and held observation facts.
     #[serde(rename = "server.diagnostics")]
     #[schemars(extend("x-result" = generator.subschema_for::<ServerDiagnostics>()))]
-    ServerDiagnostics,
+    ServerDiagnostics {},
 }
 
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
@@ -865,7 +921,7 @@ mod tests {
             include_str!("../../tests/fixtures/dto/server/task_running.json"),
             include_str!("../../tests/fixtures/dto/server/task_auto_on_answer.json"),
             include_str!("../../tests/fixtures/dto/server/task_auto_off_answer.json"),
-            include_str!("../../tests/fixtures/dto/server/session_steered.json"),
+            include_str!("../../tests/fixtures/dto/server/steer_sent.json"),
             include_str!("../../tests/fixtures/dto/server/session_boundary_answer.json"),
             include_str!("../../tests/fixtures/dto/server/wave_plan_connected.json"),
             include_str!("../../tests/fixtures/dto/server/wave_plan_reteamed.json"),

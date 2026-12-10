@@ -20,7 +20,7 @@ struct AttentionNotificationService {
     let delivery: any NotificationDelivering
     var defaults: UserDefaults = .standard
 
-    func publish(from previous: AtlasTreeProjection, to next: AtlasTreeProjection, focused: WorkId?) {
+    func publish(from previous: WorkTreeProjection, to next: WorkTreeProjection, focused: WorkId?) {
         guard defaults.bool(forKey: Self.enabledKey) else { return }
 
         for notification in Self.changes(from: previous, to: next, focused: focused) {
@@ -29,7 +29,7 @@ struct AttentionNotificationService {
     }
 
     static func changes(
-        from previous: AtlasTreeProjection, to next: AtlasTreeProjection, focused: WorkId?
+        from previous: WorkTreeProjection, to next: WorkTreeProjection, focused: WorkId?
     ) -> [AttentionNotification] {
         next.attention.flatMap { work, reports -> [AttentionNotification] in
             guard work != focused else { return [] }
@@ -45,9 +45,9 @@ struct AttentionNotificationService {
 
     private struct Entry: Hashable {
         let machine: String
-        let attention: AtlasAttention
+        let attention: WorkAttention
 
-        init(_ report: AtlasTreeProjection.Report<AtlasAttention>) {
+        init(_ report: WorkTreeProjection.Report<WorkAttention>) {
             machine = report.machine
             attention = report.value
         }

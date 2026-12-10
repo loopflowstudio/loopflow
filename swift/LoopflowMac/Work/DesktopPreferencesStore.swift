@@ -1,30 +1,30 @@
 import Foundation
 import Loopflow
 
-enum AtlasSelection: Codable, Hashable {
+enum WorkPageSelection: Codable, Hashable {
     case work(WorkId)
     case workspace(machineId: String, id: WorkspaceId)
     case session(machineId: String, id: String)
 }
 
 struct DesktopPreferences: Codable, Equatable {
-    var visits: AtlasVisitLog
+    var visits: WorkVisitLog
     var sidebarCollapsed = false
-    var sidebarFilter = AtlasSidebarFilter()
+    var sidebarFilter = WorkSidebarFilter()
     var collapsedWork: Set<WorkId> = []
 
-    init(selection: AtlasSelection? = nil) {
-        visits = AtlasVisitLog(canvas: selection.map(AtlasCanvas.page) ?? .allWork)
+    init(selection: WorkPageSelection? = nil) {
+        visits = WorkVisitLog(canvas: selection.map(WorkCanvas.page) ?? .allWork)
     }
 
     init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         let legacy = try decoder.container(keyedBy: LegacyKeys.self)
-        let selection = try legacy.decodeIfPresent(AtlasSelection.self, forKey: .selection)
-        visits = try fields.decodeIfPresent(AtlasVisitLog.self, forKey: .visits)
-            ?? AtlasVisitLog(canvas: selection.map(AtlasCanvas.page) ?? .allWork)
+        let selection = try legacy.decodeIfPresent(WorkPageSelection.self, forKey: .selection)
+        visits = try fields.decodeIfPresent(WorkVisitLog.self, forKey: .visits)
+            ?? WorkVisitLog(canvas: selection.map(WorkCanvas.page) ?? .allWork)
         sidebarCollapsed = try fields.decodeIfPresent(Bool.self, forKey: .sidebarCollapsed) ?? false
-        sidebarFilter = try fields.decodeIfPresent(AtlasSidebarFilter.self, forKey: .sidebarFilter) ?? .init()
+        sidebarFilter = try fields.decodeIfPresent(WorkSidebarFilter.self, forKey: .sidebarFilter) ?? .init()
         collapsedWork = try fields.decodeIfPresent(Set<WorkId>.self, forKey: .collapsedWork) ?? []
     }
 

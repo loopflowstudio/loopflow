@@ -12,6 +12,10 @@ Use `--themes "Loopflow Dark,Terracotta"` to select bundled themes, `--output <d
 
 Set `LOOPFLOW_SNAPSHOT_DENSITY=comfortable` and choose a separate output directory to compare with the default Compact captures. The manifest records the density. The split TUI capture shows the focused and unfocused frames around empty terminal viewports. The native Ghostty checks exercise terminal content and input.
 
+## Native journeys
+
+`uv run python scripts/benchmarks/desktop_latency.py --native --runs 1` mounts the real window and PTYs against a copy of the store. It reports only "trial failed" and deletes each trial's `test.log`; to find the failing `#require`, temporarily copy that log out beside the `result.json` read.
+
 ## Loopflow Dev on the live Machine
 
 `run` and `install` in `scripts/loopflow-dev.py` have no isolated mode: they build with `swift build` and replace `~/Applications/Loopflow Dev.app` (bundle ID `com.loopflow.mac.dev`), quitting a running Dev app first. `build` only compiles.

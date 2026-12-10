@@ -7,12 +7,12 @@ import tempfile
 from contextlib import closing
 from pathlib import Path
 
-from benchmarks import atlas_latency
-from benchmarks.atlas_latency import _relay
+from benchmarks import desktop_latency
+from benchmarks.desktop_latency import _relay
 from desktop_performance import _backup_database
 
 
-def test_atlas_backup_copies_committed_wal_rows_without_touching_source(tmp_path: Path) -> None:
+def test_desktop_backup_copies_committed_wal_rows_without_touching_source(tmp_path: Path) -> None:
     source = tmp_path / "source.db"
     target = tmp_path / "copy.db"
     with closing(sqlite3.connect(source)) as live:
@@ -31,10 +31,10 @@ def test_atlas_backup_copies_committed_wal_rows_without_touching_source(tmp_path
         assert live.execute("SELECT id FROM retained").fetchall() == [(1,), (2,)]
 
 
-def test_atlas_relay_preserves_large_bidirectional_payloads() -> None:
+def test_desktop_relay_preserves_large_bidirectional_payloads() -> None:
     async def exercise(root: Path) -> None:
         request = b"work.tree\n"
-        answer = b"atlas" * 192_000
+        answer = b"desktop" * 192_000
 
         async def respond(reader, writer):
             try:
@@ -57,21 +57,21 @@ def test_atlas_relay_preserves_large_bidirectional_payloads() -> None:
                     await writer.wait_closed()
         assert not (root / "relay").exists()
 
-    with tempfile.TemporaryDirectory(dir="/tmp", prefix="lf-atlas-test-") as directory:
+    with tempfile.TemporaryDirectory(dir="/tmp", prefix="lf-desktop-test-") as directory:
         asyncio.run(exercise(Path(directory)))
 
 
-def test_native_atlas_reports_incompatible_lf_before_build(tmp_path, monkeypatch, capsys):
+def test_native_desktop_reports_incompatible_lf_before_build(tmp_path, monkeypatch, capsys):
     binary, source, report = (tmp_path / name for name in ("lf", "source.db", "report.html"))
     binary.touch(mode=0o700)
     source.touch()
     monkeypatch.setenv("LOOPFLOW_TEST_LF", str(binary))
-    monkeypatch.setattr(atlas_latency.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(desktop_latency.platform, "system", lambda: "Darwin")
     monkeypatch.setattr(
-        sys, "argv", ["atlas_latency.py", "--native", "--db", str(source), "--report", str(report)]
+        sys, "argv", ["desktop_latency.py", "--native", "--db", str(source), "--report", str(report)]
     )
 
-    desktop = json.loads((atlas_latency.REPO / "tests/fixtures/dto/server_schema.json").read_text())
+    desktop = json.loads((desktop_latency.REPO / "tests/fixtures/dto/server_schema.json").read_text())
     stale = desktop["x-min-revision"] - 1
 
     def check_output(command, **_):
@@ -83,17 +83,17 @@ def test_native_atlas_reports_incompatible_lf_before_build(tmp_path, monkeypatch
     def unexpected(*_, **__):
         raise AssertionError("an incompatible pair must not build or start the benchmark")
 
-    monkeypatch.setattr(atlas_latency.subprocess, "check_output", check_output)
-    monkeypatch.setattr(atlas_latency.subprocess, "run", unexpected)
-    monkeypatch.setattr(atlas_latency, "_run", unexpected)
+    monkeypatch.setattr(desktop_latency.subprocess, "check_output", check_output)
+    monkeypatch.setattr(desktop_latency.subprocess, "run", unexpected)
+    monkeypatch.setattr(desktop_latency, "_run", unexpected)
 
-    assert atlas_latency.main() == 1
+    assert desktop_latency.main() == 1
     diagnostic = f"selected lf serves {stale}–{stale}. Use a matching lf with LOOPFLOW_TEST_LF."
     assert diagnostic in capsys.readouterr().out
     assert diagnostic in report.read_text()
 
 
-def test_native_atlas_trials_keep_route_samples_and_incomplete_observations(tmp_path, monkeypatch):
+def test_native_desktop_trials_keep_route_samples_and_incomplete_observations(tmp_path, monkeypatch):
     local, relay = tmp_path / "local.sock", tmp_path / "relay.sock"
     tried = []
     prefixes = []
@@ -105,9 +105,9 @@ def test_native_atlas_trials_keep_route_samples_and_incomplete_observations(tmp_
         return ["test-helper"]
 
     def run(command, *, env, **_):
-        directory = Path(env["LF_ATLAS_MEASUREMENT"])
+        directory = Path(env["LF_DESKTOP_MEASUREMENT"])
         trial = json.loads((directory / "trial.json").read_text())
-        snapshot = json.loads((directory / "atlas-snapshot.json").read_text())
+        snapshot = json.loads((directory / "desktop-snapshot.json").read_text())
         assert trial["cachedWorks"] == len(snapshot["work"]["works"])
         assert trial["terminalCount"] == 6
         assert prefixes[-1].name == f"NSIRD_{trial['processName']}_"
@@ -115,7 +115,7 @@ def test_native_atlas_trials_keep_route_samples_and_incomplete_observations(tmp_
         staging.mkdir()
         tried.append((trial["socket"], trial["checkpointWork"]))
         durations = dict.fromkeys(
-            atlas_latency.NATIVE_METRICS.keys() - atlas_latency.OPTIONAL_CAPTURE, 1.0
+            desktop_latency.NATIVE_METRICS.keys() - desktop_latency.OPTIONAL_CAPTURE, 1.0
         )
         durations.update(open_echo_draw=5.0, open_echo_action=20.0)
         durations["outliner_return_draw"] = 23.0
@@ -141,18 +141,18 @@ def test_native_atlas_trials_keep_route_samples_and_incomplete_observations(tmp_
         )
         return subprocess.CompletedProcess(command, 0)
 
-    monkeypatch.setattr(atlas_latency, "_native_command", command)
-    monkeypatch.setattr(atlas_latency, "_foundation_temporary_items", lambda: tmp_path)
+    monkeypatch.setattr(desktop_latency, "_native_command", command)
+    monkeypatch.setattr(desktop_latency, "_foundation_temporary_items", lambda: tmp_path)
     monkeypatch.setattr(
-        atlas_latency,
+        desktop_latency,
         "_prepare_native_inputs",
         lambda _, count: ("session", list(map(str, range(count)))),
     )
-    monkeypatch.setattr(atlas_latency.subprocess, "run", run)
+    monkeypatch.setattr(desktop_latency.subprocess, "run", run)
     rows = {}
-    failures = atlas_latency._measure_native(
+    failures = desktop_latency._measure_native(
         tmp_path,
-        atlas_latency.Machine(tmp_path, tmp_path, tmp_path / "server.log"),
+        desktop_latency.Machine(tmp_path, tmp_path, tmp_path / "server.log"),
         "machine",
         {"local": local, "rtt_50ms": relay},
         "owned",
@@ -166,7 +166,7 @@ def test_native_atlas_trials_keep_route_samples_and_incomplete_observations(tmp_
     assert not list(tmp_path.glob("NSIRD_*"))
     assert set(rows) == {
         f"{name}_{route}"
-        for name in atlas_latency.NATIVE_METRICS
+        for name in desktop_latency.NATIVE_METRICS
         for route in ("local", "rtt_50ms")
     }
     assert rows["cached_tree_draw_local"].values == [1.0, 1.0]
@@ -202,15 +202,15 @@ def test_startup_lock_holds_do_not_count_as_steady_state(tmp_path: Path) -> None
     steady = b"WARN held the store write lock for 1s\nother\n"
     log.write_bytes(startup + steady)
 
-    assert atlas_latency._slow_write_counts(log, len(startup)) == (1, 1)
-    assert atlas_latency._slow_write_counts(log, len(startup + steady)) == (2, 0)
+    assert desktop_latency._slow_write_counts(log, len(startup)) == (1, 1)
+    assert desktop_latency._slow_write_counts(log, len(startup + steady)) == (2, 0)
 
 
 def test_server_log_prefers_the_journal_and_writers_is_a_context_manager(tmp_path: Path) -> None:
-    machine = atlas_latency.Machine(tmp_path, tmp_path / "t", tmp_path / "server.log")
-    assert atlas_latency._server_log(machine) == machine.log
+    machine = desktop_latency.Machine(tmp_path, tmp_path / "t", tmp_path / "server.log")
+    assert desktop_latency._server_log(machine) == machine.log
     journal = tmp_path / ".lf" / "logs" / "lf.log"
     journal.parent.mkdir(parents=True)
     journal.write_bytes(b"")
-    assert atlas_latency._server_log(machine) == journal
-    assert hasattr(atlas_latency._writers(machine, "w", {}), "__enter__")
+    assert desktop_latency._server_log(machine) == journal
+    assert hasattr(desktop_latency._writers(machine, "w", {}), "__enter__")

@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use anyhow::{bail, Result};
 use serde::Serialize;
 
-use super::{Direction, Edge, Lens};
+use super::{DiffState, Direction, Edge, Tier};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Position {
@@ -61,11 +61,12 @@ pub(super) struct Wire<'a> {
     start_arrow: bool,
     end_arrow: bool,
     dashed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    diff: Option<DiffState>,
 }
 
-pub(super) fn wires<'a>(lens: &Lens<'_>, edges: &'a [Edge]) -> Result<Vec<Wire<'a>>> {
-    let positions: HashMap<_, _> = lens
-        .tiers
+pub(super) fn wires<'a>(tiers: &[Tier<'_>], edges: &'a [Edge]) -> Result<Vec<Wire<'a>>> {
+    let positions: HashMap<_, _> = tiers
         .iter()
         .enumerate()
         .flat_map(|(tier, row)| {
@@ -89,8 +90,14 @@ pub(super) fn wires<'a>(lens: &Lens<'_>, edges: &'a [Edge]) -> Result<Vec<Wire<'
         let (start_side, end_side, route) = match b.tier - a.tier {
             0 => {
                 if b.column - a.column != 1 {
-                    let blocker = lens.tiers[a.tier].keys[a.column + 1];
-                    bail!("line {}: <lf-edge> {} → {} is blocked by {blocker:?} in tier {} of lens {:?}", edge.line, edge.from, edge.to, a.tier + 1, lens.key);
+                    let blocker = tiers[a.tier].keys[a.column + 1];
+                    bail!(
+                        "line {}: <lf-edge> {} → {} is blocked by {blocker:?} in tier {}",
+                        edge.line,
+                        edge.from,
+                        edge.to,
+                        a.tier + 1
+                    );
                 }
                 (Side::Right, Side::Left, Route::Same)
             }
@@ -107,10 +114,15 @@ pub(super) fn wires<'a>(lens: &Lens<'_>, edges: &'a [Edge]) -> Result<Vec<Wire<'
             }
             _ => {
                 let left = a.column == 0 && b.column == 0;
-                let right = a.column + 1 == lens.tiers[a.tier].keys.len()
-                    && b.column + 1 == lens.tiers[b.tier].keys.len();
+                let right = a.column + 1 == tiers[a.tier].keys.len()
+                    && b.column + 1 == tiers[b.tier].keys.len();
                 if !left && !right {
-                    bail!("line {}: <lf-edge> {} → {} must share a left or right outer column in lens {:?}", edge.line, edge.from, edge.to, lens.key);
+                    bail!(
+                        "line {}: <lf-edge> {} → {} must share a left or right outer column",
+                        edge.line,
+                        edge.from,
+                        edge.to
+                    );
                 }
                 skips.push(Skip {
                     index,
@@ -138,6 +150,7 @@ pub(super) fn wires<'a>(lens: &Lens<'_>, edges: &'a [Edge]) -> Result<Vec<Wire<'
             start_arrow: both || (forward && reversed),
             end_arrow: both || (forward && !reversed),
             dashed: edge.dashed,
+            diff: edge.diff,
         });
     }
 
@@ -156,10 +169,9 @@ pub(super) fn wires<'a>(lens: &Lens<'_>, edges: &'a [Edge]) -> Result<Vec<Wire<'
             if left_end > right_end {
                 let (left, right) = (&wires[pair[0]], &wires[pair[1]]);
                 bail!(
-                    "<lf-edge> {} crosses {} in lens {:?}. Reorder tier {} (e.g. swap {:?} and {:?})",
+                    "<lf-edge> {} crosses {}. Reorder tier {} (e.g. swap {:?} and {:?})",
                     edges[pair[0]].description(),
                     edges[pair[1]].description(),
-                    lens.key,
                     tier + 2,
                     left.end.node,
                     right.end.node,
@@ -168,7 +180,7 @@ pub(super) fn wires<'a>(lens: &Lens<'_>, edges: &'a [Edge]) -> Result<Vec<Wire<'
         }
     }
 
-    assign_gutters(lens, edges, &mut skips, &mut wires)?;
+    assign_gutters(edges, &mut skips, &mut wires)?;
     assign_ports(&positions, &mut wires);
     for row in rows.values() {
         // With ordered endpoints, overlapping horizontal runs point the same
@@ -237,12 +249,7 @@ struct Skip {
 
 type Lanes = [[Option<usize>; 2]; 2];
 
-fn assign_gutters(
-    lens: &Lens<'_>,
-    edges: &[Edge],
-    skips: &mut [Skip],
-    wires: &mut [Wire<'_>],
-) -> Result<()> {
+fn assign_gutters(edges: &[Edge], skips: &mut [Skip], wires: &mut [Wire<'_>]) -> Result<()> {
     skips.sort_unstable_by_key(|skip| (skip.start, Reverse(skip.end), skip.index));
     let mut rejected = HashSet::new();
     let mut placements = Vec::with_capacity(skips.len());
@@ -265,8 +272,8 @@ fn assign_gutters(
             .map(|&other| edges[skips[other].index].description())
             .collect();
         bail!(
-            "<lf-edge> {} cannot fit in two non-interleaving gutter lanes per side in lens {:?}. Conflicts with {}",
-            edge.description(), lens.key, blockers.join(", "),
+            "<lf-edge> {} cannot fit in two non-interleaving gutter lanes per side. Conflicts with {}",
+            edge.description(), blockers.join(", "),
         );
     }
 

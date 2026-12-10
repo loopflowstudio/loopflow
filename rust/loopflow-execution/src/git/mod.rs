@@ -470,7 +470,7 @@ pub fn get_default_branch(repo: &Path) -> Result<String, GitError> {
 }
 
 /// The default branch's Git upstream, or the local branch when none is configured.
-pub(crate) fn integration_base(repo: &Path) -> Result<String, GitError> {
+pub fn integration_base(repo: &Path) -> Result<String, GitError> {
     default_branch_upstream(repo, &get_default_branch(repo)?)
 }
 

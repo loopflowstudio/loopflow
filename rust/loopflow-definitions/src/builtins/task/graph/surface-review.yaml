@@ -1,6 +1,0 @@
-description: Map a living public interface, then run parallel reviewers into discussion topics.
-steps:
-- step: surface-map
-- checkpoint
-- step: surface-review
-- checkpoint

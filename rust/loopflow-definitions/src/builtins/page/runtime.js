@@ -220,7 +220,7 @@
       }
     }
 
-    function arrow(tip, from) {
+    function arrow(tip, from, diff) {
       const dx = tip[0] - from[0];
       const dy = tip[1] - from[1];
       const length = Math.hypot(dx, dy);
@@ -231,6 +231,7 @@
       const y = tip[1] - uy * size;
       const wing = size / 2;
       const head = document.createElementNS(svgNS, "polygon");
+      if (diff) head.setAttribute("data-lf-diff", diff);
       head.setAttribute("points", `${tip} ${x - uy * wing},${y + ux * wing} ${x + uy * wing},${y - ux * wing}`);
       lines.append(head);
     }
@@ -250,10 +251,11 @@
       points.push(b);
       const path = document.createElementNS(svgNS, "path");
       path.setAttribute("d", "M" + points.join(" L"));
-      if (wire.dashed) path.setAttribute("stroke-dasharray", "4 3");
+      if (wire.dashed || wire.diff === "removed") path.setAttribute("stroke-dasharray", "4 3");
+      if (wire.diff) path.setAttribute("data-lf-diff", wire.diff);
       lines.append(path);
-      if (wire.start_arrow) arrow(a, points[1]);
-      if (wire.end_arrow) arrow(b, points[points.length - 2]);
+      if (wire.start_arrow) arrow(a, points[1], wire.diff);
+      if (wire.end_arrow) arrow(b, points[points.length - 2], wire.diff);
     }
     svg.setAttribute("viewBox", `0 0 ${rect.width} ${rect.height}`);
     svg.replaceChildren(lines);
@@ -261,10 +263,10 @@
 
   function wireMaps() {
     const redraws = [];
-    for (const lens of mainEl.querySelectorAll(".lf-map-lens[data-lf-edges]")) {
-      const wires = JSON.parse(lens.getAttribute("data-lf-edges"));
+    for (const map of mainEl.querySelectorAll(".lf-map[data-lf-edges]")) {
+      const wires = JSON.parse(map.getAttribute("data-lf-edges"));
       if (!wires.length) continue;
-      const stage = lens.querySelector(".lf-map-stage");
+      const stage = map.querySelector(".lf-map-stage");
       const svg = stage.querySelector(".lf-map-wires");
       const nodes = stage.querySelectorAll(".lf-map-node[data-lf-node]");
       let scheduled = false;

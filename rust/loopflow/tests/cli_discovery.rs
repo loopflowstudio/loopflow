@@ -986,6 +986,8 @@ fn installation_configuration_and_app_commands_have_distinct_owners() {
     }
     assert!(!help.contains("screenshot"));
     assert!(!help.contains("machine desktop"));
+    let update = help.lines().find(|line| line.contains("lf work update"));
+    assert!(update.is_some_and(|line| line.contains("auto")), "{help}");
     success(run(repo.path(), home.path(), &["help", "open"]));
     assert!(
         !run(repo.path(), home.path(), &["desktop", "open", "--help"])

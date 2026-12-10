@@ -491,7 +491,7 @@ struct DesktopHeadlessTests {
         for _ in 0..<200 where await started.calls.count == sent { try await Task.sleep(for: .milliseconds(5)) }
         #expect(await started.calls.last == ["task", "reopen", task.task.identifier, "--json"])
 
-        // The switch turns in the click with no Notice; turning it off sends lf task auto off.
+        // The switch turns in the click with no Notice; turning it off sends lf work update --auto off.
         model.navigation.notices.clear(key: "complete-\(task.task.identifier)")
         model.turnAutoOff(task)
         #expect(model.pendingChanges.autoRequest(for: task.task.identifier) == false)
@@ -558,7 +558,7 @@ struct DesktopHeadlessTests {
         _ = try bar.find(viewWithAccessibilityIdentifier: "task-complete")
     }
 
-    @Test("A Task with auto on reads on and switches off with lf task auto off")
+    @Test("A Task with auto on reads on and switches off with lf work update --auto off")
     func autoOnRow() async throws {
         let snapshot = try JSONDecoder().decode(RoadmapSnapshot.self,
             from: Data(contentsOf: fixtures.appendingPathComponent("roadmap_snapshot.json")))

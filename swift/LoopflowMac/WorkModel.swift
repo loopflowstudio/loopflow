@@ -2787,7 +2787,7 @@ final class WorkModel {
         }
     }
 
-    /// Turn auto on and run the Task, as `lf task auto on` does. The switch
+    /// Turn auto on and run the Task, as `lf work update --auto on` does. The switch
     /// turns in the click; a refusal turns it back and the Notice says why.
     func turnAutoOn(_ task: RoadmapTask) {
         let issue = task.task.identifier

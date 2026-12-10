@@ -1038,7 +1038,7 @@ pub enum RepoCommand {
         #[arg(long, default_value = "7d")]
         since: String,
         /// Scope to one named area
-        #[arg(long)]
+        #[arg(long = "work", alias = "wave", value_name = "WORK")]
         wave: Option<String>,
         /// Scope to one GitHub owner/repo
         #[arg(long)]
@@ -1891,7 +1891,7 @@ enum RunCommand {
     Start(Box<TaskRunArgs>),
     /// Show one Run and every step it took or stopped at
     Show { run_id: String },
-    /// Hold the Run's Work and keep its conversation open
+    /// Hold the Run's Work, disarm a merge Loopflow armed, and keep its conversation open
     Pause {
         run_id: String,
         /// Stop the Run so another can start
@@ -2043,8 +2043,8 @@ pub struct TaskCreateArgs {
     /// Start it as `lf run` does, then open its conversation here
     #[arg(long)]
     pub run: bool,
-    /// The graph it takes up in place of the default
-    #[arg(long, requires = "run")]
+    /// The Flow it takes up in place of the default
+    #[arg(long = "flow", alias = "graph", value_name = "FLOW", requires = "run")]
     pub graph: Option<String>,
 }
 
@@ -2298,7 +2298,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         #[arg(short = 'f', long)]
         force: bool,
     },
-    /// Update the title, description or placement of Work
+    /// Update the title, description, placement or auto setting of Work
     Update {
         #[arg(value_name = "WORK")]
         issue: String,
@@ -2574,7 +2574,7 @@ pub enum ConfigCommand {
     Show {
         #[arg(long)]
         skill: Option<String>,
-        #[arg(long)]
+        #[arg(long = "flow", alias = "graph", value_name = "FLOW")]
         graph: Option<String>,
         #[arg(long, requires = "graph")]
         step: Option<String>,

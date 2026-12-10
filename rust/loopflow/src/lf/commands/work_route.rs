@@ -207,6 +207,39 @@ pub(super) fn selected_directory(cli: &Cli) -> Result<std::path::PathBuf> {
     }
 }
 
+/// Check the peer's Work belongs to the repository it addressed.
+pub(crate) fn require_peer_work(
+    repository: &RepositoryId,
+    work: &loopflow_model::id::WorkId,
+) -> Result<()> {
+    use loopflow_storage::steer::SteerOwner;
+    let missing = || {
+        loopflow_execution::engine::Error::new(
+            loopflow_execution::engine::ErrorCode::NotFound,
+            format!("Work {work} was not found in repository {repository}"),
+        )
+    };
+    let store = read_registry()?.ok_or_else(missing)?;
+    let path = match store.steer_owner(work)? {
+        Some(SteerOwner::Task(task)) => {
+            return require_peer_task(repository, task.as_str());
+        }
+        Some(SteerOwner::Wave(wave)) => store.get_wave(&wave)?.map(|wave| wave.repo().to_string()),
+        Some(SteerOwner::Repository(path)) => Some(path),
+        None => None,
+    };
+    let identity = path
+        .map(|path| store.repository_identity(path.as_str()))
+        .transpose()?
+        .flatten();
+    if !identity.is_some_and(|identity| {
+        identity.id == *repository || identity.locators.contains(repository)
+    }) {
+        return Err(missing().into());
+    }
+    Ok(())
+}
+
 /// Check the peer's Task ID belongs to the repository it addressed.
 pub(crate) fn require_peer_task(repository: &RepositoryId, task: &str) -> Result<()> {
     let missing = || {

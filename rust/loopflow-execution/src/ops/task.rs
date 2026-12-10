@@ -3381,14 +3381,15 @@ pub fn append_task_comment(
     message: &str,
     steer: bool,
 ) -> OpsResult<String> {
-    append_task_comment_as(store, task, message, steer, || {
+    let delivery = steer.then_some(loopflow_storage::steer::SteerDeliveryMode::Immediate);
+    append_task_comment_as(store, task, message, delivery, || {
         crate::config::participant_name().map_err(task_error)
     })
 }
 
 enum CommentKind<'a> {
     Progress,
-    Steer,
+    Steer(loopflow_storage::steer::SteerDeliveryMode),
     Breakpoint(&'a loopflow_model::id::LfProcessId),
 }
 
@@ -3407,18 +3408,15 @@ fn append_breakpoint_reply_comment(
     )
 }
 
+/// `steer` is how the comment reaches the Task's Sessions; `None` is progress.
 pub(crate) fn append_task_comment_as(
     store: &Store,
     task: &Task,
     message: &str,
-    steer: bool,
+    steer: Option<loopflow_storage::steer::SteerDeliveryMode>,
     participant: impl FnOnce() -> OpsResult<Option<String>>,
 ) -> OpsResult<String> {
-    let kind = if steer {
-        CommentKind::Steer
-    } else {
-        CommentKind::Progress
-    };
+    let kind = steer.map_or(CommentKind::Progress, CommentKind::Steer);
     append_task_comment_inner(store, task, message, kind, participant)
 }
 
@@ -3480,7 +3478,13 @@ fn append_task_comment_inner(
         };
         let suffix = match kind {
             CommentKind::Breakpoint(arrival) => format!("<!-- loopflow-breakpoint:{arrival} -->"),
-            CommentKind::Progress | CommentKind::Steer => format!("<!-- loopflow-steer:{id} -->"),
+            CommentKind::Steer(loopflow_storage::steer::SteerDeliveryMode::AfterTurn) => format!(
+                "{}\n<!-- loopflow-steer:{id} -->",
+                loopflow_model::comment::AFTER_TURN_MARKER
+            ),
+            CommentKind::Progress | CommentKind::Steer(_) => {
+                format!("<!-- loopflow-steer:{id} -->")
+            }
         };
         (
             format!("{}{requester}{marker}\n\n{suffix}", message.trim()),

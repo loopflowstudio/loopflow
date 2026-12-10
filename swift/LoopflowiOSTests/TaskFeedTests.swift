@@ -135,10 +135,10 @@ actor HeldServer: ServerCarrier {
         case "request" where kind == "session.reading.handoff" && supportsContinuity:
             readingHandoffs.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
             answer(id, result: try emptyContinuity(for: operation))
-        case "request" where kind == "session.steer":
+        case "request" where kind == "steer.send":
             sessionSteers.append(try JSONDecoder().decode(JSONValue.self, from: message))
             let url = try XCTUnwrap(Bundle(for: TaskFeedTests.self)
-                .url(forResource: "session_steered", withExtension: "json", subdirectory: "server"))
+                .url(forResource: "steer_sent", withExtension: "json", subdirectory: "server"))
             let receipt = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
             answer(id, result: try XCTUnwrap(receipt["result"]))
         case "request" where kind == "session.image.save":

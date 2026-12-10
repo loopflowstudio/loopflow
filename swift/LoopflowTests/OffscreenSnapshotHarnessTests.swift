@@ -424,7 +424,7 @@ struct OffscreenSnapshotHarnessTests {
                 let owner = work.flatMap { atlas.projection.work($0)?.owner?.machineId }
                 let key = SessionTranscriptKey(machineId: owner == address.machine ? nil : address.machine,
                                                sessionId: address.id, task: work?.rawValue)
-                await deck.transcripts.open(key, directory: "/", query: deck.query).model
+                await deck.transcripts.open(key, query: deck.query).model
                     .apply(.available(Self.chatTranscript(running: false)))
             }
         }

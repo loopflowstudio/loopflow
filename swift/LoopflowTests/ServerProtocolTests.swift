@@ -251,18 +251,15 @@ struct ServerProtocolTests {
         #expect(try chunk.decode(TranscriptItemChunk.self).text == "🦊")
     }
 
-    @Test func sessionSteerAndSteerGetMatchTheWire() throws {
-        let write = ServedWrite.sessionSteer(directory: "/repo", session: nil, wave: "product", task: nil,
-                                             message: "Ship the smallest slice first", delivery: .immediate)
+    @Test func steerSendAndSteerGetMatchTheWire() throws {
+        let task = WorkId("task_00000000000040008000000000000001")
+        let write = ServedWrite.steerSend(target: .work(workId: task), body: "Ship the smallest slice first",
+                                          delivery: .afterTurn, work: nil)
         #expect(write.argv == nil)
         #expect(try encoded(.request(id: "steer-2", operation: .command(write), select: nil, idempotencyKey: nil))
-                == value("session_steer"))
-        let queue = ServedWrite.sessionSteer(directory: "/repo", session: nil, wave: "product", task: nil,
-                                             message: "Ship the smallest slice first", delivery: .afterTurn)
-        let encodedQueue = try encoded(.request(id: "steer-2", operation: .command(queue), select: nil, idempotencyKey: nil))
-        #expect(encodedQueue["operation"]["delivery"] == .string("after_turn"))
-        guard case .response(_, _, let result, _) = try message("session_steered") else {
-            Issue.record("Missing Session steer response")
+                == value("steer_send"))
+        guard case .response(_, _, let result, _) = try message("steer_sent") else {
+            Issue.record("Missing steer response")
             return
         }
         let receipt = try result.decode(SteerReceipt.self)
@@ -272,7 +269,7 @@ struct ServerProtocolTests {
         #expect(receipt.delivery.sessions.first?.session == "session_11111111111111111111111111111111")
 
         let described = try schema()
-        #expect(try arms("Write", tag: "kind", of: described)["session.steer"] == ["directory", "session", "wave", "work", "machine", "message", "delivery"])
+        #expect(try arms("Write", tag: "kind", of: described)["steer.send"] == ["target", "body", "delivery", "work_id", "machine"])
         #expect(try arms("Read", tag: "kind", of: described)["steer.get"] == ["steer", "work", "machine"])
         #expect(try arms("ServerOperation", tag: "kind", of: described)["steer.get"] == nil)
         let read = ServedRead.steerGet(steer: "11111111-1111-4111-8111-111111111111", task: "MTG-419")
@@ -735,7 +732,6 @@ struct ServerProtocolTests {
             ("usage_report", "usage-1", .read(.usageReport(work: nil, from: "2026-12-01", before: "2026-12-08"))),
             ("session_get", "session-get-1", .read(.sessionGet(session: "session_5e55105e000040008000000000000001"))),
             ("steer_preview", "steer-preview-1", .steerPreview(target: .work(workId: work))),
-            ("task_steer", "steer-1", .command(.taskSteer(directory: "/repo", issue: "LOO-1", message: "Keep the API small"))),
             ("steer_retract", "retract-1", .command(.steerRetract(directory: "/repo", steer: "9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f"))),
             ("checkpoint_reply", "reply-1", .command(.checkpointReply(directory: "/repo", work: work, reply: reply, machine: machine))),
             ("checkpoint_get", "checkpoint-get-1", .read(.checkpointGet(runStepId: reply.runStepId, generation: reply.generation, work: work, machine: machine))),

@@ -19,7 +19,8 @@ use loopflow_execution::engine::{launch, Error, ErrorCode};
 use loopflow_execution::machine::client::Response;
 use loopflow_execution::machine::wire::{Secrets, Selection, Sender};
 use loopflow_model::contract::{
-    CheckpointReplyRequest, CheckpointReplyResult, RunAdmitRequest, RunAdmitResult, WorkAttendance,
+    CheckpointReplyRequest, CheckpointReplyResult, RunAdmitRequest, RunAdmitResult, SteerTarget,
+    WorkAttendance,
 };
 use loopflow_model::durable::{Machine, MachineId};
 use loopflow_model::id::{LfSessionId, WorkId};
@@ -87,6 +88,10 @@ macro_rules! writes {
                     Self::WorkAttend { work_id: work, .. } | Self::CheckpointReply { work: Some(work), .. } => {
                         super::work_route::require_peer_task(&sender.repository, work.as_str())?;
                     }
+                    Self::SteerSend { target: SteerTarget::Work { work_id: work }, .. }
+                    | Self::SteerSend { work_id: Some(work), .. } => {
+                        super::work_route::require_peer_work(&sender.repository, work)?;
+                    }
                     _ => {}
                 }
                 if let Self::CheckpointReply { work: Some(work), machine: Some(expected), .. } = &self {
@@ -100,7 +105,6 @@ macro_rules! writes {
                     *directory = super::work_route::repository_path(&sender.repository)?;
                 }
                 if let Self::TaskSave { issue, .. }
-                | Self::SessionSteer { session: Some(_), work: Some(issue), .. }
                 | Self::RunAdmit(RunAdmitRequest { work: issue, .. })
                 | Self::SessionResume { task: Some(issue), .. }
                 | Self::SessionNew { task: Some(issue), .. } = &self
@@ -358,16 +362,6 @@ writes! {
     } => String;
     { issue, .. } => super::tracker::sync_task(&task_repo(issue)?, issue)?,
 
-    /// `lf steer <issue> <message> --json`: direction for the Task's
-    /// runs, whoever writes it.
-    #[serde(rename = "task.steer")]
-    TaskSteer {
-        directory: PathBuf,
-        issue: String,
-        message: String,
-    } => SteerReceipt;
-    { issue, message, .. } => steer_task(&task_repo(issue)?, issue, None, message, origin, Some(steering))?,
-
     /// `lf task report <issue> <message> --json`: progress for the Task's
     /// thread; an agent's carries its Session's provenance.
     #[serde(rename = "task.report")]
@@ -427,55 +421,22 @@ writes! {
         loopflow_execution::ops::task::task_save(issue, path, revision, &content)?
     },
 
-    /// `lf [--wave <wave>] steer [<id>] <message> --json`: save a steer for
-    /// one Session, a Wave's Sessions or a repository's Sessions and return
-    /// its delivery receipt.
-    #[serde(rename = "session.steer")]
-    SessionSteer {
-        directory: PathBuf,
-        #[serde(deserialize_with = "Option::deserialize")]
-        session: Option<String>,
-        #[serde(deserialize_with = "Option::deserialize")]
-        wave: Option<String>,
-        /// The Session's Task: the server saves the steer wherever the Task runs.
-        #[serde(deserialize_with = "Option::deserialize")]
-        work: Option<String>,
-        message: String,
+    /// `lf steer`: save `body` for a Work or a Session, wherever it runs, and
+    /// return its delivery receipt.
+    #[serde(rename = "steer.send")]
+    SteerSend {
+        target: SteerTarget,
+        body: String,
         /// `after_turn` holds the steer until its reader's turn ends.
         delivery: loopflow_storage::steer::SteerDeliveryMode,
+        /// A Session target's Work: the server finds where the Session runs.
+        #[serde(deserialize_with = "Option::deserialize")]
+        work_id: Option<WorkId>,
+        /// Save on this Machine and no other.
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<MachineId>,
     } => SteerReceipt;
-    {
-        session,
-        wave,
-        message,
-        delivery,
-        ..
-    } => {
-        use loopflow_execution::engine::session::SteerScope;
-        let scope = match (session.as_deref(), wave.as_deref()) {
-            (Some(id), _) => SteerScope::Session(id),
-            (None, Some(wave)) => SteerScope::Wave(wave),
-            (None, None) => SteerScope::Repository,
-        };
-        let participant = origin.and_then(|sender| sender.selection.participant.as_deref());
-        loopflow_execution::runtime::block_on(async {
-            let store = super::session::open_shared_store().await?;
-            anyhow::Ok(
-                loopflow_execution::engine::session::steer(
-                    &store,
-                    directory,
-                    scope,
-                    message,
-                    *delivery,
-                    participant,
-                    |store, steer| Ok(steering.read(store, steer)?),
-                )
-                .await?,
-            )
-        })?
-    },
+    { target, body, delivery, .. } => send_steer(target, body, *delivery, origin, steering)?,
 
     /// Withdraw a steer saved on this Machine before any Session claims it,
     /// so none ever reads it; a claimed steer stays delivered.
@@ -1073,13 +1034,11 @@ macro_rules! directory_of {
             | Write::TaskAutoOn { directory, .. }
             | Write::TaskAutoOff { directory, .. }
             | Write::TaskSync { directory, .. }
-            | Write::TaskSteer { directory, .. }
             | Write::TaskReport { directory, .. }
             | Write::TaskPause { directory, .. }
             | Write::TaskInterrupt { directory, .. }
             | Write::TaskMove { directory, .. }
             | Write::TaskSave { directory, .. }
-            | Write::SessionSteer { directory, .. }
             | Write::SteerRetract { directory, .. }
             | Write::CheckpointReply { directory, .. }
             | Write::SessionRename { directory, .. }
@@ -1111,6 +1070,7 @@ macro_rules! directory_of {
             | Write::DesktopDashboardSlots { directory, .. }
             | Write::DesktopDashboardMove { directory, .. } => Some(directory),
             Write::WorkAttend { .. }
+            | Write::SteerSend { .. }
             | Write::DesktopPortfolioSet { .. }
             | Write::ConfigSet { .. }
             | Write::ConfigPromote { .. }
@@ -1196,32 +1156,26 @@ impl Write {
                     answer.result,
                 )?));
             }
-            Self::SessionSteer {
+            Self::SteerSend {
+                target,
+                work_id,
                 machine: Some(id),
-                directory,
-                work,
                 ..
             } => {
                 let Some(peer) = super::work_route::explicit_peer(id)? else {
                     return self.execute(None, None, steering, key);
                 };
-                let directory =
-                    loopflow_execution::ops::task::task_repository(directory, work.as_deref())?;
-                let (repo, identity) =
-                    super::work_route::repository_identity(&directory, None, None)?;
+                let work = match target {
+                    SteerTarget::Work { work_id } => Some(work_id.clone()),
+                    _ => work_id.clone(),
+                };
                 let mut change = self.clone();
-                if let Self::SessionSteer { machine, work, .. } = &mut change {
+                if let Self::SteerSend { machine, .. } = &mut change {
                     *machine = None;
-                    if let Some(selector) = work {
-                        use loopflow_execution::machine::task::{read_registry, resolve_task_id};
-                        let store = read_registry()?.context("Work registry is absent")?;
-                        *selector = resolve_task_id(&store, selector, Some(&repo.to_string()))?
-                            .with_context(|| format!("Work {selector} was not found"))?
-                            .to_string();
-                    }
                 }
-                let remote = Remote::new(peer, identity.id, change, false, None)?;
-                return Ok(WriteResult::SessionSteer(remote.call_with(
+                let repository = steer_repository(target, work.as_ref())?;
+                let remote = Remote::new(peer, repository, change, false, None)?;
+                return Ok(WriteResult::SteerSend(remote.call_with(
                     |peer, sender, change| save(peer, Some(sender), change),
                 )?));
             }
@@ -1233,7 +1187,7 @@ impl Write {
         let save = |machine: &Machine, sender, change: &Write| save(machine, Some(sender), change);
         Ok(match self {
             Self::TaskSave { .. } => WriteResult::TaskSave(remote.call_with(save)?),
-            Self::SessionSteer { .. } => WriteResult::SessionSteer(remote.call_with(save)?),
+            Self::SteerSend { .. } => WriteResult::SteerSend(remote.call_with(save)?),
             Self::WorkAttend { .. } => WriteResult::WorkAttend(remote.call_with(save)?),
             Self::CheckpointReply { session: None, .. } => {
                 WriteResult::CheckpointReply(remote.call_with(save)?)
@@ -1379,7 +1333,7 @@ impl Write {
 
     /// The Machine a Task or Session write goes to when its Work runs
     /// elsewhere, with the write naming that Work exactly. `None` runs it here.
-    /// A Task steer handles its carrier fallback inside `steer_task` instead.
+    /// A Work steer handles its carrier fallback inside `steer_task` instead.
     fn remote(&self) -> anyhow::Result<Option<Remote>> {
         use loopflow_execution::machine::task::{
             remote_ownership_writer, remote_pause, remote_task,
@@ -1410,13 +1364,12 @@ impl Write {
             } => (remote_task(work.as_str(), Some(directory))?, false),
             Self::TaskSave {
                 issue, directory, ..
-            }
-            | Self::SessionSteer {
-                session: Some(_),
-                work: Some(issue),
-                directory,
-                ..
             } => (remote_task(issue, Some(directory))?, false),
+            Self::SteerSend {
+                target: SteerTarget::Session { .. },
+                work_id: Some(work),
+                ..
+            } => (remote_task(work.as_str(), None)?, false),
             Self::TaskAutoOff { issue, .. } => (remote_task(issue, None)?, false),
             Self::TaskClaim { issue, .. } | Self::TaskUnassign { issue, .. } => {
                 (remote_ownership_writer(issue, None)?, false)
@@ -1438,9 +1391,6 @@ impl Write {
         let mut write = self.clone();
         if let Self::TaskRun { issue, .. }
         | Self::TaskSave { issue, .. }
-        | Self::SessionSteer {
-            work: Some(issue), ..
-        }
         | Self::TaskAutoOn { issue, .. }
         | Self::TaskPause { issue, .. }
         | Self::TaskAutoOff { issue, .. }
@@ -1791,6 +1741,7 @@ pub(super) fn steer_task(
     issue: &str,
     wave: Option<&str>,
     message: &str,
+    delivery: loopflow_storage::steer::SteerDeliveryMode,
     sender: Option<&Sender>,
     steering: Option<SteerDeliveryContext<'_>>,
 ) -> anyhow::Result<SteerReceipt> {
@@ -1813,6 +1764,7 @@ pub(super) fn steer_task(
             &store,
             &task,
             message,
+            delivery,
             participant,
             fallback,
             |store, steer| match steering {
@@ -1839,10 +1791,14 @@ pub(super) fn steer_task(
     };
 
     // Once transmitted, the owner may have saved it even if the reply is lost.
-    let change = Write::TaskSteer {
-        directory: repo.to_owned(),
-        issue: task.id.to_string(),
-        message: message.to_owned(),
+    let change = Write::SteerSend {
+        target: SteerTarget::Work {
+            work_id: WorkId::parse(task.id.as_str())?,
+        },
+        body: message.to_owned(),
+        delivery,
+        work_id: None,
+        machine: None,
     };
     let mut receipt: SteerReceipt = connection
         .request_until(Operation::Write(change), until)
@@ -1853,6 +1809,120 @@ pub(super) fn steer_task(
         receipt.delivery.runs_on = Some(peer.runs_on.machine);
     }
     Ok(receipt)
+}
+
+/// `steer.send` on this Machine: the target names where it is saved, so a
+/// client needs no checkout path.
+fn send_steer(
+    target: &SteerTarget,
+    body: &str,
+    delivery: loopflow_storage::steer::SteerDeliveryMode,
+    sender: Option<&Sender>,
+    steering: SteerDeliveryContext<'_>,
+) -> anyhow::Result<SteerReceipt> {
+    use loopflow_execution::engine::session::{self, SteerScope};
+    use loopflow_storage::steer::SteerOwner;
+
+    let store = loopflow_execution::runtime::block_on(loopflow_execution::store::open_store(
+        &loopflow_execution::store::storage_config_from_env()?,
+    ))?;
+    let store = std::sync::Arc::new(store);
+    let participant = sender.and_then(|sender| sender.selection.participant.as_deref());
+    let wave_name;
+    let (directory, scope) = match target {
+        SteerTarget::Session { session_id } => {
+            // A missing row is refused by the scope itself.
+            let directory = store.sqlite.session(session_id.as_str())?.map_or_else(
+                || PathBuf::from("/"),
+                |session| session.repo.map_or(session.cwd, PathBuf::from),
+            );
+            (directory, SteerScope::Session(session_id.as_str()))
+        }
+        SteerTarget::Work { work_id } => match store.sqlite.steer_owner(work_id)? {
+            Some(SteerOwner::Task(task)) => {
+                let task = store
+                    .sqlite
+                    .task(&task)?
+                    .ok_or_else(|| steer_target_missing(work_id))?;
+                let repo = loopflow_execution::ops::task::repository_for_task(&store, &task)?;
+                return steer_task(
+                    &repo,
+                    task.id.as_str(),
+                    None,
+                    body,
+                    delivery,
+                    sender,
+                    Some(steering),
+                );
+            }
+            Some(SteerOwner::Wave(wave)) => {
+                let wave = store
+                    .sqlite
+                    .get_wave(&wave)?
+                    .ok_or_else(|| steer_target_missing(work_id))?;
+                wave_name = wave.name().to_string();
+                (PathBuf::from(wave.repo()), SteerScope::Wave(&wave_name))
+            }
+            Some(SteerOwner::Repository(repo)) => (PathBuf::from(repo), SteerScope::Repository),
+            None => return Err(steer_target_missing(work_id).into()),
+        },
+        _ => return Err(Error::new(ErrorCode::Invalid, "Unsupported steer target").into()),
+    };
+    Ok(loopflow_execution::runtime::block_on(session::steer(
+        &store,
+        &directory,
+        scope,
+        body,
+        delivery,
+        participant,
+        |store, steer| Ok(steering.read(store, steer)?),
+    ))?)
+}
+
+fn steer_target_missing(work: &WorkId) -> Error {
+    Error::new(ErrorCode::NotFound, format!("Work {work} was not found"))
+}
+
+/// The repository a steer for another Machine addresses, from this Machine's
+/// plan of the Work or its record of the Session.
+fn steer_repository(
+    target: &SteerTarget,
+    work: Option<&WorkId>,
+) -> anyhow::Result<loopflow_model::durable::RepositoryId> {
+    use loopflow_storage::steer::SteerOwner;
+    let store =
+        loopflow_execution::machine::task::read_registry()?.context("Work registry is absent")?;
+    let path = match work {
+        Some(work) => match store.steer_owner(work)? {
+            Some(SteerOwner::Task(task)) => {
+                let task = store
+                    .task(&task)?
+                    .ok_or_else(|| steer_target_missing(work))?;
+                return Ok(task.repository_id);
+            }
+            Some(SteerOwner::Wave(wave)) => {
+                store.get_wave(&wave)?.map(|wave| wave.repo().to_string())
+            }
+            Some(SteerOwner::Repository(repo)) => Some(repo),
+            None => return Err(steer_target_missing(work).into()),
+        },
+        None => match target {
+            SteerTarget::Session { session_id } => store
+                .session(session_id.as_str())?
+                .and_then(|session| session.repo),
+            _ => None,
+        },
+    };
+    let path = path.ok_or_else(|| {
+        Error::new(
+            ErrorCode::Invalid,
+            "A Session on another Machine requires work_id",
+        )
+    })?;
+    Ok(store
+        .repository_identity(&path)?
+        .with_context(|| format!("repository {path} has no identity on this Machine"))?
+        .id)
 }
 
 /// `task.run` for `issue` from `directory`, where its Work lives.
@@ -2223,10 +2293,9 @@ mod tests {
             r#"{"kind":"task.save","directory":"/","issue":"FIX-1","path":"a.txt","revision":"r","content":"text"}"#,
             r#"{"kind":"task.run","directory":"/r","issue":"FIX-1","graph":null,"from":"implement","agent":"claude","approve":false,"at_arrival":null,"decision":null,"reason":null}"#,
             r#"{"kind":"task.auto.on","directory":"/r","issue":"FIX-1"}"#,
-            r#"{"kind":"task.steer","directory":"/r","issue":"FIX-1","message":"keep the API"}"#,
             r#"{"kind":"task.report","directory":"/r","issue":"FIX-1","message":"landed"}"#,
             r#"{"kind":"task.interrupt","directory":"/r","issue":"FIX-1"}"#,
-            r#"{"kind":"session.steer","directory":"/r","session":null,"wave":"product","work":null,"machine":null,"message":"ship by Friday","delivery":"after_turn"}"#,
+            r#"{"kind":"steer.send","target":{"kind":"work","work_id":"task_00000000000040008000000000000001"},"body":"ship by Friday","delivery":"after_turn","work_id":null,"machine":null}"#,
             r#"{"kind":"steer.retract","machine":null,"directory":"/r","steer":"9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f"}"#,
             r#"{"kind":"checkpoint.reply","directory":"/r","work":null,"machine":null,"run_step_id":"step_00000000000000000000000000000001","generation":1,"value":"continue","session":null}"#,
             r#"{"kind":"work.attend","work_id":"task_00000000000040008000000000000001","attended":true,"machine":null}"#,

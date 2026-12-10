@@ -743,7 +743,8 @@ mod tests {
             for operation in [
                 serde_json::json!({"kind": "page.url", "path": page}),
                 serde_json::json!({"kind": "server.diagnostics"}),
-                serde_json::json!({"kind": "task.steer", "directory": "/repo", "issue": "task", "message": "note"}),
+                serde_json::json!({"kind": "steer.send", "target": {"kind": "work", "work_id": "task_00000000000040008000000000000001"},
+                    "body": "note", "delivery": "immediate", "work_id": null, "machine": null}),
             ] {
                 let request = serde_json::json!({
                     "type": "request", "id": operation["kind"], "operation": operation,

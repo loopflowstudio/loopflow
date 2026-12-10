@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::lf::commands::write::Write;
+use loopflow_model::contract::SteerTarget;
 
 use super::wire::Operation;
 
@@ -15,6 +16,9 @@ pub(crate) const REQUEST_ID_SENTINEL: &str = "__LF_REQUEST_ID__";
 pub(crate) struct PageActions {
     pub(crate) directory: PathBuf,
     pub(crate) work: WorkStamp,
+    /// Whom the page's dock steers: this one target and no other.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub(crate) steer: Option<SteerTarget>,
     #[serde(default)]
     pub(crate) operations: Vec<Value>,
 }
@@ -84,36 +88,16 @@ impl PageActions {
     }
 
     fn allows_dock(&self, operation: &Operation) -> bool {
-        match operation {
-            Operation::Write(Write::TaskSteer {
-                directory, issue, ..
-            }) => {
-                directory == &self.directory
-                    && matches!(&self.work, WorkStamp::Task { issue: target } if issue == target)
-            }
-            Operation::Write(Write::SessionSteer {
-                directory,
-                session,
-                wave,
-                work: None,
-                machine: None,
+        matches!(
+            operation,
+            Operation::Write(Write::SteerSend {
+                target,
                 delivery: loopflow_storage::steer::SteerDeliveryMode::Immediate,
+                work_id: None,
+                machine: None,
                 ..
-            }) => {
-                directory == &self.directory
-                    && match &self.work {
-                        WorkStamp::Task { .. } => false,
-                        WorkStamp::Wave { wave: target } => {
-                            session.is_none() && wave.as_ref() == Some(target)
-                        }
-                        WorkStamp::Session { session: target } => {
-                            session.as_ref() == Some(target) && wave.is_none()
-                        }
-                        WorkStamp::Repository => session.is_none() && wave.is_none(),
-                    }
-            }
-            _ => false,
-        }
+            }) if self.steer.as_ref() == Some(target)
+        )
     }
 }
 
@@ -139,9 +123,7 @@ fn reviewable(change: &Write) -> bool {
         change,
         Write::TaskCreate { run: false, .. }
             | Write::TaskUpdate { .. }
-            | Write::TaskSteer { .. }
             | Write::TaskReport { .. }
-            | Write::SessionSteer { .. }
             | Write::MemoryAdd { .. }
             | Write::MemoryEdit { .. }
             | Write::MemoryPromote { .. }

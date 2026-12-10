@@ -119,32 +119,8 @@ actor LiveAtlasTransport: AtlasTransport {
 
     func sendSteer(_ body: String, to target: SteerTarget, task: WorkId?, on machine: String?,
                    delivery: SteerDeliveryMode, requestID: String) async throws -> SteerReceipt {
-        let change: ServedWrite
-        switch target {
-        case .session(let id):
-            change = .sessionSteer(directory: "/", session: id, wave: nil, task: task?.rawValue,
-                                   message: body, delivery: delivery, machine: machine)
-        case .work(let id):
-            let detail = try await workDetail(id)
-            guard let repository = detail.lineage.first(where: \.isRepository)?.id.rawValue else {
-                throw AtlasTransportUnavailable(action: "Steering", target: detail.work.title)
-            }
-            let directory = try await repositoryPath(repository)
-            if detail.work.isRepository {
-                change = .sessionSteer(directory: directory, session: nil, wave: nil, task: nil, message: body, delivery: delivery, machine: machine)
-            } else {
-                let areas: [WaveSnapshot] = try await read(.waveList)
-                if let area = areas.first(where: { $0.id == id.rawValue }) {
-                    change = .sessionSteer(directory: directory, session: nil, wave: area.name, task: nil,
-                                           message: body, delivery: delivery, machine: machine)
-                } else {
-                    guard delivery == .immediate else {
-                        throw AtlasTransportUnavailable(action: "After-turn Work steering", target: detail.work.title)
-                    }
-                    change = .taskSteer(directory: directory, issue: id.rawValue, message: body)
-                }
-            }
-        }
+        let change = ServedWrite.steerSend(target: target, body: body, delivery: delivery,
+                                           work: task?.rawValue, machine: machine)
         return try await write(change, requestID: requestID).decode()
     }
 

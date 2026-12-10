@@ -2889,7 +2889,8 @@ struct TaskFilesTests {
         let bridge = TaskHTMLBridge(store: files, path: "scratch/ship-review.html")
         let reply = await bridge.handle([
             "type": "operation",
-            "operation": ["kind": "task.steer", "directory": "/repo", "issue": "MTG-419", "message": "Direction"],
+            "operation": ["kind": "steer.send", "body": "Direction", "delivery": "immediate",
+                          "target": ["kind": "work", "work_id": "task_00000000000040008000000000000001"]],
         ]) { _ in true }
         let result = try #require((reply.0 as? [String: Any])?["result"])
         let passed = try JSONDecoder().decode(JSONValue.self, from: JSONSerialization.data(withJSONObject: result))

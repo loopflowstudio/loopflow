@@ -18,6 +18,8 @@ use sha2::{Digest, Sha256};
 
 use crate::lf::Cli;
 use crate::server::page_grant::{PageActions, WorkStamp};
+use loopflow_model::contract::SteerTarget;
+use loopflow_model::id::WorkId;
 
 use super::html::{
     enclosing_tag_name, escape_html, extract_title, line_at, unescape_html_attr,
@@ -81,8 +83,10 @@ pub(super) fn build(cli: &Cli, source: &Path, base_override: Option<&str>) -> Re
     let rel_output = repo_relative_path(&output_abs, &repo_root, &output_path);
     let path = rel_output.to_string_lossy().replace('\\', "/");
     let controls = controls::extract(&body_html, &path);
+    let steer = resolve_steer_target(&work, &repo_root);
     let stamp = PageStamp {
         actions: PageActions {
+            steer,
             work,
             directory: repo_root,
             operations,
@@ -257,6 +261,39 @@ fn resolve_work_stamp(cli: &Cli, repo_root: &Path) -> WorkStamp {
         }
     }
     WorkStamp::Repository
+}
+
+/// Whom the dock steers: the stamped Work by ID, or the Session. `None` when
+/// this Machine's plan names no such Work.
+fn resolve_steer_target(work: &WorkStamp, repo_root: &Path) -> Option<SteerTarget> {
+    let work_id = match work {
+        WorkStamp::Session { session } => {
+            return Some(SteerTarget::Session {
+                session_id: session.clone().into(),
+            });
+        }
+        WorkStamp::Task { issue: address } | WorkStamp::Wave { wave: address } => {
+            crate::lf::commands::work::lookup(repo_root, address)
+                .ok()
+                .flatten()?
+                .id
+        }
+        WorkStamp::Repository => {
+            let repo = loopflow_execution::repository::containing(repo_root)
+                .ok()
+                .flatten()?;
+            let store = loopflow_execution::store::read_existing_registry()
+                .ok()
+                .flatten()?;
+            let identity = store
+                .sqlite
+                .repository_identity(&repo.to_string())
+                .ok()
+                .flatten()?;
+            WorkId::parse(identity.id.as_str()).ok()?
+        }
+    };
+    Some(SteerTarget::Work { work_id })
 }
 
 fn readable_task_identifier(raw: &str) -> Option<String> {

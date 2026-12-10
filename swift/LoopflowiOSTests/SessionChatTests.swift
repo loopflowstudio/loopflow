@@ -431,7 +431,7 @@ final class SessionChatTests: XCTestCase {
         defer { fixture.forget() }
         let page = try fixture.page()
         fixture.save(page)
-        let pending = try fixture.savePendingSteer(directory: "/original/checkout")
+        let pending = try fixture.savePendingSteer()
         let stream = fixture.feed.sessionChats.stream(for: fixture.sessionID, task: fixture.task.id)
         let workspace = try fixture.openWorkspace()
         let stale = try workspace.inspect().find(SessionChatView.self)
@@ -453,9 +453,8 @@ final class SessionChatTests: XCTestCase {
         let writes = await fixture.server.sessionSteers
         XCTAssertEqual(writes.count, 1)
         XCTAssertEqual(writes.first?["idempotency_key"], .string(pending.id))
-        XCTAssertEqual(writes.first?["operation"]["work"], .string(fixture.task.id))
-        XCTAssertEqual(writes.first?["operation"]["directory"], .string(pending.directory))
-        XCTAssertEqual(writes.first?["operation"]["message"], .string(pending.body))
+        XCTAssertEqual(writes.first?["operation"]["work_id"], .string(fixture.task.id))
+        XCTAssertEqual(writes.first?["operation"]["body"], .string(pending.body))
         let saved = try workspace.inspect().find(SessionChatView.self)
         XCTAssertNoThrow(try saved.find(text: receiptID))
         XCTAssertThrowsError(try saved.find(button: "Resend"))
@@ -753,9 +752,9 @@ final class SessionChatTests: XCTestCase {
             cache.tails.save(.init(receivedAt: receivedAt, page: page))
         }
 
-        func savePendingSteer(directory: String = Fixture.checkout) throws -> PendingSessionSteer {
+        func savePendingSteer() throws -> PendingSessionSteer {
             let pending = PendingSessionSteer(id: UUID().uuidString, body: "An unconfirmed steer",
-                machineID: cache.machineID, sessionID: sessionID, task: task.id, directory: directory)
+                machineID: cache.machineID, sessionID: sessionID, task: task.id)
             try cache.saveDraft(.init(pending: [pending]), sessionID: sessionID)
             return pending
         }

@@ -1724,18 +1724,13 @@
   }
 
   function buildSteerOperation(message) {
-    if (work.kind === "task" && work.issue) {
-      return { kind: "task.steer", directory, issue: work.issue, message };
-    }
     return {
-      kind: "session.steer",
-      directory,
-      session: work.kind === "session" ? work.session || null : null,
-      wave: work.kind === "wave" ? work.wave || null : null,
-      work: null,
-      machine: null,
-      message,
+      kind: "steer.send",
+      target: stamp.steer,
+      body: message,
       delivery: "immediate",
+      work_id: null,
+      machine: null,
     };
   }
 

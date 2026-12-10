@@ -471,7 +471,7 @@ private struct AtlasSessionPane: View {
             }
         }
         .paneStage(focused: focused)
-        .task(id: key) { await deck.transcripts.open(key, directory: "/", query: deck.query) }
+        .task(id: key) { await deck.transcripts.open(key, query: deck.query) }
         .background {
             if let transcript {
                 Color.clear
@@ -564,13 +564,7 @@ private struct AtlasSessionPane: View {
         }
         return SessionChatActions(
             steer: { body, requestID, delivery in
-                let route: String? = if remote, key.task == nil, let repository {
-                    try await query.repositoryPath(id: repository.rawValue)
-                } else {
-                    nil
-                }
-                return try await transcript.steer(body: body, requestID: requestID, delivery: delivery,
-                                                  directoryOverride: route)
+                try await transcript.steer(body: body, requestID: requestID, delivery: delivery)
             },
             loadEarlier: { Task { await transcript.loadEarlier() } },
             loadMore: { key in Task { await transcript.loadMore(key) } },

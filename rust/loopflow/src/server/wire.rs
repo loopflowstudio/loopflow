@@ -71,9 +71,6 @@ mod tests {
             include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_transcript.json"),
             include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_transcript_chunk.json"),
             include_str!(
-                "../../../loopflow-execution/tests/fixtures/dto/server/session_steer.json"
-            ),
-            include_str!(
                 "../../../loopflow-execution/tests/fixtures/dto/server/steer_get.json"
             ),
             include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_continuity.json"),
@@ -86,6 +83,16 @@ mod tests {
                 request["operation"].as_object_mut().unwrap().remove(key);
                 assert!(from_value::<ClientMessage>(request).is_err(), "missing {key}");
             }
+        }
+        let send =
+            include_str!("../../../loopflow-execution/tests/fixtures/dto/server/steer_send.json");
+        for key in ["work_id", "machine"] {
+            let mut request: Value = from_str(send).unwrap();
+            request["operation"].as_object_mut().unwrap().remove(key);
+            assert!(
+                from_value::<ClientMessage>(request).is_err(),
+                "missing {key}"
+            );
         }
     }
 

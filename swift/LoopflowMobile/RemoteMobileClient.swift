@@ -111,7 +111,7 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
             throw SessionChatModel.SteerRejected("Reconnect the original Machine to resend.")
         }
         do {
-            return try await query.steerSession(directory: steer.directory, session: steer.sessionID, task: steer.task,
+            return try await query.steerSession(session: steer.sessionID, task: steer.task,
                                                 message: steer.body, delivery: steer.delivery ?? .immediate, requestID: steer.id)
                 .chatReceipt(task: steer.task)
         } catch let error as ServerError where error.code != nil && !error.mayHaveHappened {

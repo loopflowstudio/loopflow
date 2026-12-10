@@ -1542,8 +1542,8 @@ if "'server' 'connect'" not in sys.argv[-1]:
 child = subprocess.Popen(["bash", "-c", sys.argv[-1]], cwd=remote,
     env={{"HOME": remote, "PATH": "/usr/bin:/bin"}},
     stdin=subprocess.PIPE, stdout=subprocess.PIPE)
-drops = {{"plan.apply": "drop-apply", "task.steer": "drop-steer",
-          "session.steer": "drop-session-steer"}}
+drops = {{"plan.apply": "drop-apply", "steer.send:work": "drop-steer",
+          "steer.send:session": "drop-session-steer"}}
 dropping = {{}}
 def up():
     hold_tracker = False
@@ -1568,8 +1568,9 @@ def up():
             hold_tracker = False
         if kind in ("plan.apply", "plan.changes", "plan.tracker", "plan.watch", "repo.checkout", "rental.rent", "rental.place", "rental.route", "rental.end"):
             assert message.get("sender") is None, "Machine operation sent a launch profile"
-        if kind in drops:
-            flag = os.path.join(flags, drops[kind])
+        dropped = kind + ":" + operation["target"]["kind"] if kind == "steer.send" else kind
+        if dropped in drops:
+            flag = os.path.join(flags, drops[dropped])
             if os.path.exists(flag):
                 if kind == "plan.apply":
                     with open(flag) as f:
@@ -7367,13 +7368,13 @@ fn session_continuity_reads_and_mutations_follow_the_task_to_its_machine() {
     assert_eq!(reading(&mut laptop, &pinned), claimed["continuity"]);
     let steer: SteerReceipt = serde_json::from_value(
         laptop
-            .request(Write::SessionSteer {
-                directory: plan.local_path.clone(),
-                session: Some(session.to_string()),
-                wave: None,
-                work: Some(task.to_string()),
-                message: "Pin this steer to mini".into(),
+            .request(Write::SteerSend {
+                target: loopflow_model::contract::SteerTarget::Session {
+                    session_id: session.to_string().into(),
+                },
+                body: "Pin this steer to mini".into(),
                 delivery: loopflow_storage::steer::SteerDeliveryMode::AfterTurn,
+                work_id: Some(loopflow_model::id::WorkId::parse(task.as_str()).unwrap()),
                 machine: Some(mini_id.clone()),
             })
             .unwrap()
@@ -7616,13 +7617,13 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
     let cli: Value = serde_json::from_slice(&cli.stdout).unwrap();
     assert_eq!(cli["body"], page);
 
-    let steer = |task, message: &str| Write::SessionSteer {
-        directory: plan.local_path.clone(),
-        session: Some(id.into()),
-        wave: None,
-        work: task,
-        message: message.into(),
+    let steer = |task: Option<String>, message: &str| Write::SteerSend {
+        target: loopflow_model::contract::SteerTarget::Session {
+            session_id: id.into(),
+        },
+        body: message.into(),
         delivery: loopflow_storage::steer::SteerDeliveryMode::Immediate,
+        work_id: task.map(|task| loopflow_model::id::WorkId::parse(&task).unwrap()),
         machine: None,
     };
     let mut steer_there = |message, request_id| {
@@ -9655,10 +9656,14 @@ fn cross_machine_steer_reaches_the_owner_and_never_replays_a_lost_reply() {
     fs::write(flags.join("drop-steer"), "").unwrap();
     let error = Connection::open_at(Path::new(&socket))
         .unwrap()
-        .request(Operation::Write(Write::TaskSteer {
-            directory: plan.local_path.clone(),
-            issue: task.to_string(),
-            message: "Keep the saved parser".into(),
+        .request(Operation::Write(Write::SteerSend {
+            target: loopflow_model::contract::SteerTarget::Work {
+                work_id: loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
+            },
+            body: "Keep the saved parser".into(),
+            delivery: loopflow_storage::steer::SteerDeliveryMode::Immediate,
+            work_id: None,
+            machine: None,
         }))
         .unwrap_err()
         .downcast::<Error>()
@@ -9703,10 +9708,14 @@ fn cross_machine_steer_validates_before_ssh_and_keeps_the_owners_refusal() {
     let send = |message: &str| {
         Connection::open_at(Path::new(&socket))
             .unwrap()
-            .request(Operation::Write(Write::TaskSteer {
-                directory: plan.local_path.clone(),
-                issue: task.to_string(),
-                message: message.into(),
+            .request(Operation::Write(Write::SteerSend {
+                target: loopflow_model::contract::SteerTarget::Work {
+                    work_id: loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
+                },
+                body: message.into(),
+                delivery: loopflow_storage::steer::SteerDeliveryMode::Immediate,
+                work_id: None,
+                machine: None,
             }))
             .unwrap_err()
             .downcast::<Error>()
@@ -9746,10 +9755,14 @@ fn cross_machine_steer_returns_the_carrier_acknowledgement_or_here() {
     fs::write(flags.join("down"), "").unwrap();
     let receipt = Connection::open_at(Path::new(&socket))
         .unwrap()
-        .request(Operation::Write(Write::TaskSteer {
-            directory: plan.local_path.clone(),
-            issue: task.to_string(),
-            message: "Check the fallback".into(),
+        .request(Operation::Write(Write::SteerSend {
+            target: loopflow_model::contract::SteerTarget::Work {
+                work_id: loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
+            },
+            body: "Check the fallback".into(),
+            delivery: loopflow_storage::steer::SteerDeliveryMode::Immediate,
+            work_id: None,
+            machine: None,
         }))
         .unwrap()
         .result;
@@ -9762,6 +9775,32 @@ fn cross_machine_steer_returns_the_carrier_acknowledgement_or_here() {
             .contains("unreachable"),
         "{receipt}"
     );
+    // A pinned Machine is never replaced: unreachable means nothing is saved.
+    let refused = Connection::open_at(Path::new(&socket))
+        .unwrap()
+        .request(Operation::Write(Write::SteerSend {
+            target: loopflow_model::contract::SteerTarget::Work {
+                work_id: loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
+            },
+            body: "Only on mini".into(),
+            delivery: loopflow_storage::steer::SteerDeliveryMode::Immediate,
+            work_id: None,
+            machine: Some(owner.clone()),
+        }))
+        .unwrap_err()
+        .downcast::<loopflow_execution::engine::Error>()
+        .unwrap();
+    assert_eq!(
+        refused.code,
+        loopflow_execution::engine::ErrorCode::Unavailable,
+        "{refused}"
+    );
+    assert!(!plan
+        .local
+        .task_steers(&task)
+        .unwrap()
+        .iter()
+        .any(|steer| steer.text.contains("Only on mini")));
     assert_success(&fixture.run(&["machine", "hub", "--clear"]));
     forget_mini_route(&fixture, &owner);
     let steer = |message: &str| {

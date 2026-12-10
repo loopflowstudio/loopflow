@@ -175,7 +175,7 @@ fn run_command(command: &SessionCommand, cli: &crate::lf::Cli) -> anyhow::Result
 /// `lf steer`: save `message` for a Session or a Task named by `target`, or
 /// with none for the Wave or repository the invocation selected. A target
 /// that names no Session is a Task. `--json` prints what the server answers:
-/// the delivery receipt from `task.steer` or `session.steer`.
+/// `steer.send`'s delivery receipt.
 pub fn steer(
     cli: &crate::lf::Cli,
     target: Option<&str>,
@@ -214,14 +214,10 @@ pub fn steer(
     let scope = match (&session, target, cli.wave.as_deref()) {
         (Some(session), _, _) => SteerScope::Session(&session.id),
         (None, Some(issue), wave) => {
-            anyhow::ensure!(
-                delivery == loopflow_storage::steer::SteerDeliveryMode::Immediate,
-                "--after-turn steers a Session, a Wave or a repository; a Task's steer is its comment"
-            );
             let unknown = || format!("{issue} names no Session and no Task");
             let repo = super::mutation::selected_task_repository(cli, &directory, Some(issue))
                 .with_context(unknown)?;
-            let receipt = super::write::steer_task(&repo, issue, wave, message, None, None)?;
+            let receipt = super::write::steer_task(&repo, issue, wave, message, delivery, None, None)?;
             match json {
                 true => println!("{}", serde_json::to_string(&receipt)?),
                 false => println!("{}", receipt.delivery.sentence),

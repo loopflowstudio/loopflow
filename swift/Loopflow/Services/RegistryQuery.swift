@@ -351,7 +351,6 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     case runAdmit(RunAdmitRequest)
     case workAttend(work: WorkId, attended: Bool, machine: String?)
     case checkpointReply(directory: String, work: WorkId?, reply: CheckpointReplyRequest, machine: String? = nil)
-    case taskSteer(directory: String, issue: String, message: String)
     case steerRetract(directory: String, steer: String, machine: String? = nil)
     case checkoutSync(directory: String)
     /// Start the Task run. Batch accepts breakpoint defaults for this run.
@@ -364,7 +363,8 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     case taskMove(directory: String, issue: String, wave: String?, machine: String?)
     case taskSave(directory: String, issue: String, path: String, revision: String, content: String)
     case sessionRename(directory: String, id: String, name: String)
-    case sessionSteer(directory: String, session: String?, wave: String?, task: String?, message: String, delivery: SteerDeliveryMode, machine: String? = nil)
+    /// `work` is a Session target's Work, so the server finds where it runs.
+    case steerSend(target: SteerTarget, body: String, delivery: SteerDeliveryMode, work: String?, machine: String? = nil)
     /// One Program Status reading from the terminal showing a Session. `stream`
     /// names the observer and `sequence` counts its readings from 1.
     case sessionStatus(directory: String, id: String, terminal: String, agentProcess: String?, stream: String,
@@ -410,7 +410,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     /// The equivalent `lf` command where one exists, without its `--cwd`.
     public var argv: [String]? {
         switch self {
-        case .workAttend, .checkpointReply, .taskSteer, .steerRetract, .checkoutSync, .sessionTurnFork:
+        case .workAttend, .checkpointReply, .steerSend, .steerRetract, .checkoutSync, .sessionTurnFork:
             return nil
         case .memoryAdd(_, let target, _):
             return ["memory", "add", "--json"] + target.flags
@@ -487,7 +487,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
             return argv + ["--prepare", "--json"]
         case .sessionNew(_, let requestID, let id, _, let agent):
             return argument("--agent", agent) + ["session", "new", id, "--request-id", requestID, "--prepare", "--json"]
-        case .sessionSteer, .waveRename, .waveRemove, .waveMachine, .waveCreate, .waveSync: return nil
+        case .waveRename, .waveRemove, .waveMachine, .waveCreate, .waveSync: return nil
         case .graphCustomize(_, let name): return ["graph", "customize", name, "--json"]
         case .desktopPortfolioSet(let change): return ["desktop", "portfolio"] + change + ["--json"]
         case .desktopDashboardQuery(_, let id, let expression, let revision):
@@ -548,8 +548,9 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
         case .checkpointReply(let directory, let work, let reply, let machine):
             TaggedFields("checkpoint.reply", ["directory": directory, "work": work, "machine": machine, "run_step_id": reply.runStepId,
                 "generation": reply.generation, "value": reply.value, "session": String?.none])
-        case .taskSteer(let directory, let issue, let message):
-            TaggedFields("task.steer", ["directory": directory, "issue": issue, "message": message])
+        case .steerSend(let target, let body, let delivery, let work, let machine):
+            TaggedFields("steer.send", ["target": target, "body": body, "delivery": delivery.rawValue,
+                                        "work_id": work, "machine": machine])
         case .steerRetract(let directory, let steer, let machine):
             TaggedFields("steer.retract", ["directory": directory, "steer": steer, "machine": machine])
         case .checkoutSync(let directory):
@@ -600,9 +601,6 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
                                        "revision": revision, "content": content])
         case .sessionRename(let directory, let id, let name):
             TaggedFields("session.rename", ["directory": directory, "id": id, "name": name])
-        case .sessionSteer(let directory, let session, let wave, let task, let message, let delivery, let machine):
-            TaggedFields("session.steer", ["directory": directory, "session": session, "wave": wave,
-                                           "work": task, "machine": machine, "message": message, "delivery": delivery.rawValue])
         case .sessionStatus(let directory, let id, let terminal, let agentProcess, let stream, let sequence, let records):
             TaggedFields("session.status", ["directory": directory, "id": id, "terminal": terminal,
                                             "agent_process": agentProcess, "stream": stream, "sequence": sequence,
@@ -1116,10 +1114,10 @@ public struct RegistryQuery: Sendable {
         try await self.change(change, requestID).revisions
     }
 
-    public func steerSession(directory: String, session: String, task: String?, message: String,
+    public func steerSession(session: String, task: String?, message: String,
                              delivery: SteerDeliveryMode, requestID: String, machine: String? = nil) async throws -> SteerReceipt {
-        try await change(.sessionSteer(directory: directory, session: session, wave: nil, task: task,
-                                       message: message, delivery: delivery, machine: machine), requestID)
+        try await change(.steerSend(target: .session(sessionId: session), body: message, delivery: delivery,
+                                    work: task, machine: machine), requestID)
             .result.decode()
     }
 

@@ -51,7 +51,7 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
     let home = tempfile::tempdir_in("/tmp").unwrap();
     let _server = MachineServer::start(env!("CARGO_BIN_EXE_lf"), home.path());
 
-    // Create a Task in the test repo so `task.steer` has a real target.
+    // Create a Task in the test repo so `steer.send` has a real target.
     let created = lf_cmd(repo.path(), home.path())
         .args(["task", "create", "Review page steer target", "--json"])
         .output()
@@ -65,6 +65,10 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
     let issue = task_json["task"]["identifier"]
         .as_str()
         .expect("task create JSON includes task.identifier")
+        .to_owned();
+    let task_id = task_json["task"]["id"]
+        .as_str()
+        .expect("task create JSON includes task.id")
         .to_owned();
 
     // Build a page with a dock target and a declared action.
@@ -239,7 +243,7 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
         }
 
         // Valid upgrade speaks Machine protocol (`client.kind = "page"`),
-        // refuses `page.url` over loopback, and delivers `task.steer` with `delivery.sentence`.
+        // refuses `page.url` over loopback, and delivers `steer.send` with `delivery.sentence`.
         let mut req = ws_url.into_client_request().unwrap();
         req.headers_mut()
             .insert("origin", good_origin.parse().unwrap());
@@ -285,7 +289,8 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
             request(serde_json::json!({"kind": "session.attach", "session": "session_fixture", "terminal_id": null, "work": null, "machine": null})),
             request(serde_json::json!({"kind": "request.upload", "bytes": 65536})),
             request(serde_json::json!({"kind": "config.set", "destination": {"kind": "personal_global"}, "key": "theme", "value": "dark"})),
-            request(serde_json::json!({"kind": "task.steer", "directory": repository, "issue": "another-task", "message": "note"})),
+            request(serde_json::json!({"kind": "steer.send", "target": {"kind": "work", "work_id": "task_00000000000040008000000000000001"},
+                "body": "note", "delivery": "immediate", "work_id": null, "machine": null})),
             request(declared("Changed title", repository.to_str().unwrap(), "create-1")),
             request(declared("Commented action", repository.to_str().unwrap(), "create-1")),
             request(declared("Different repository", "/other", "create-1")),
@@ -316,15 +321,17 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
         let reply: ServerMessage = serde_json::from_str(reply.to_text().unwrap()).unwrap();
         assert!(matches!(&reply, ServerMessage::Response { result, .. } if result["task"]["title"] == "Declared follow-up"), "{reply:?}");
 
-        // `task.steer` saves the steer on the Task and returns `delivery.sentence`.
+        // `steer.send` saves the steer on the Task and returns `delivery.sentence`.
         let steer_msg = serde_json::json!({
             "type": "request",
             "id": "steer-1",
             "operation": {
-                "kind": "task.steer",
-                "directory": repository,
-                "issue": issue,
-                "message": "(1) `scratch/ship-review.html` § Overview › \"Ship review\" Looks solid"
+                "kind": "steer.send",
+                "target": {"kind": "work", "work_id": task_id},
+                "delivery": "immediate",
+                "work_id": null,
+                "machine": null,
+                "body": "(1) `scratch/ship-review.html` § Overview › \"Ship review\" Looks solid"
             },
             "select": null,
             "sender": null,
@@ -343,12 +350,12 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
         };
         let parsed: ServerMessage = serde_json::from_str(&text).unwrap();
         let ServerMessage::Response { id, result, .. } = parsed else {
-            panic!("expected task.steer response, got: {parsed:?}");
+            panic!("expected steer.send response, got: {parsed:?}");
         };
         assert_eq!(id, "steer-1");
         let sentence = result["delivery"]["sentence"]
             .as_str()
-            .expect("task.steer returns delivery.sentence");
+            .expect("steer.send returns delivery.sentence");
         assert!(!sentence.is_empty(), "delivery.sentence must be non-empty");
         let _ = ws.close(None).await;
     });

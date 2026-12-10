@@ -25950,50 +25950,6 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf steer <issue> <message> --json`: direction for the Task's\nruns, whoever writes it.",
-          "examples": [
-            {
-              "directory": "/repo",
-              "issue": "LOO-1",
-              "kind": "task.steer",
-              "message": "Keep the API small"
-            }
-          ],
-          "properties": {
-            "directory": {
-              "type": "string"
-            },
-            "issue": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "task.steer",
-              "type": "string"
-            },
-            "message": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "directory",
-            "issue",
-            "message"
-          ],
-          "type": "object",
-          "x-audience": "legacy",
-          "x-callers": [
-            "client"
-          ],
-          "x-effect": "write",
-          "x-replay": "idempotency_key",
-          "x-result": {
-            "$ref": "#/$defs/SteerReceipt"
-          },
-          "x-subscribable": false
-        },
-        {
-          "additionalProperties": false,
           "description": "`lf task report <issue> <message> --json`: progress for the Task's\nthread; an agent's carries its Session's provenance.",
           "examples": [
             {
@@ -26214,72 +26170,64 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf [--wave <wave>] steer [<id>] <message> --json`: save a steer for\none Session, a Wave's Sessions or a repository's Sessions and return\nits delivery receipt.",
+          "description": "`lf steer`: save `body` for a Work or a Session, wherever it runs, and\nreturn its delivery receipt.",
           "examples": [
             {
-              "delivery": "immediate",
-              "directory": "/repo",
-              "kind": "session.steer",
+              "body": "Ship the smallest slice first",
+              "delivery": "after_turn",
+              "kind": "steer.send",
               "machine": null,
-              "message": "Ship the smallest slice first",
-              "session": null,
-              "wave": "product",
-              "work": null
+              "target": {
+                "kind": "work",
+                "work_id": "task_00000000000040008000000000000001"
+              },
+              "work_id": null
             }
           ],
           "properties": {
+            "body": {
+              "type": "string"
+            },
             "delivery": {
               "$ref": "#/$defs/SteerDeliveryMode",
               "description": "`after_turn` holds the steer until its reader's turn ends."
             },
-            "directory": {
-              "type": "string"
-            },
             "kind": {
-              "const": "session.steer",
+              "const": "steer.send",
               "type": "string"
             },
             "machine": {
+              "description": "Save on this Machine and no other.",
               "type": [
                 "string",
                 "null"
               ]
             },
-            "message": {
-              "type": "string"
+            "target": {
+              "$ref": "#/$defs/SteerTarget"
             },
-            "session": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "wave": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "work": {
-              "description": "The Session's Task: the server saves the steer wherever the Task runs.",
-              "type": [
-                "string",
-                "null"
-              ]
+            "work_id": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A Session target's Work: the server finds where the Session runs."
             }
           },
           "required": [
             "kind",
-            "directory",
-            "session",
-            "wave",
-            "work",
-            "message",
+            "target",
+            "body",
             "delivery",
+            "work_id",
             "machine"
           ],
           "type": "object",
-          "x-audience": "legacy",
+          "x-audience": "public",
           "x-callers": [
             "client"
           ],

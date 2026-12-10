@@ -180,6 +180,7 @@ pub async fn steer(
     store: &crate::store::Store,
     task: &crate::work::task::Task,
     message: &str,
+    delivery_mode: loopflow_storage::steer::SteerDeliveryMode,
     participant: Option<String>,
     elsewhere: Option<(loopflow_model::durable::MachineRef, String)>,
     read_delivery: impl FnOnce(
@@ -196,7 +197,9 @@ pub async fn steer(
     let repo = repo.to_string_lossy();
     let owner = ActionOwner::Task(task.id.clone());
     // Callers validate before any peer is dialed; the append validates again.
-    let comment = append_task_comment_as(store, task, message, true, || Ok(participant))?;
+    let comment = append_task_comment_as(store, task, message, Some(delivery_mode), || {
+        Ok(participant)
+    })?;
     let steer = store
         .sqlite
         .steer_by_source(&format!("comment:{comment}"), "local")?

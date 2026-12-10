@@ -11,8 +11,8 @@ use super::SqliteStore;
 use crate::process::SessionAttachment;
 use crate::steer::{
     ConversationCandidate, Endpoints, Inbox, NativeBoundary, PendingSteer, SavedSteer,
-    SessionSteerPage, SessionSteerStatus, Steer, SteerAdapter, SteerDeliveryMode, SteerRecipient,
-    SteerRecipients, SteerRetraction, SteerTask, SteerWake,
+    SessionSteerPage, SessionSteerStatus, Steer, SteerAdapter, SteerDeliveryMode, SteerOwner,
+    SteerRecipient, SteerRecipients, SteerRetraction, SteerTask, SteerWake,
 };
 use crate::{StoreError, StoreResult};
 
@@ -999,15 +999,26 @@ impl SqliteStore {
         recipients_in(&read, steer)
     }
 
-    /// A Task steer follows its owner. Wave and repository steers are saved here.
-    pub fn steer_preview_task(
+    /// What a steer to `work` is saved on; preview and delivery share it.
+    /// A Task steer follows its Task; Wave and repository steers are saved
+    /// where they are sent.
+    pub fn steer_owner(
         &self,
         work: &loopflow_model::id::WorkId,
-    ) -> StoreResult<Option<TaskId>> {
+    ) -> StoreResult<Option<SteerOwner>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        Ok(work_steer_owner(&conn, work)?
-            .filter(|(column, _)| column == "task_id")
-            .map(|(_, id)| TaskId::from_raw(id)))
+        work_steer_owner(&conn, work)?
+            .map(|(column, id)| {
+                Ok(match column.as_str() {
+                    "task_id" => SteerOwner::Task(TaskId::from_raw(id)),
+                    "wave_id" => SteerOwner::Wave(
+                        loopflow_model::id::WaveId::parse(&id)
+                            .map_err(|error| invalid(error.to_string()))?,
+                    ),
+                    _ => SteerOwner::Repository(id),
+                })
+            })
+            .transpose()
     }
 
     /// Who would read a steer saved now to `target`: the steer is saved,

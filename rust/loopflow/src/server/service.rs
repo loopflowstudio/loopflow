@@ -2739,11 +2739,12 @@ async fn served(
                     (explicitly_local, origin, &target)
                 {
                     use loopflow_execution::machine::task::remote_task;
-                    let route = store
-                        .steer_preview_task(work_id)?
-                        .map(|task| remote_task(task.as_str(), None))
-                        .transpose()?
-                        .flatten();
+                    let route = match store.steer_owner(work_id)? {
+                        Some(loopflow_storage::steer::SteerOwner::Task(task)) => {
+                            remote_task(task.as_str(), None)?
+                        }
+                        _ => None,
+                    };
                     if let Some(route) = route {
                         let (machine, sender) = crate::lf::commands::read::peer_of(&route)?;
                         let forwarded = ServerOperation::SteerPreview {

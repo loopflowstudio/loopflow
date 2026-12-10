@@ -697,13 +697,13 @@ fn headless_session_transcript_and_steering_follow_the_recorded_end() {
                            "harness": null, "model": null, "model_switch": null})
     );
     assert!(running["conversation"].is_null());
-    let write = |message: &str| Write::SessionSteer {
-        directory: repo.path().to_owned(),
-        session: Some(session.into()),
-        wave: None,
-        work: None,
-        message: message.into(),
+    let write = |message: &str| Write::SteerSend {
+        target: SteerTarget::Session {
+            session_id: session.into(),
+        },
+        body: message.into(),
         delivery: loopflow_storage::steer::SteerDeliveryMode::Immediate,
+        work_id: None,
         machine: None,
     };
     let preview = connection
@@ -3169,12 +3169,11 @@ fn server_operations_match_their_lf_commands() {
         // The same body ID is compared across adapters in work_admission_vertical_slice.
         | Write::RunAdmit(_)
         | Write::TaskAutoOn { .. }
-        | Write::TaskSteer { .. }
         | Write::TaskReport { .. }
         | Write::TaskPause { .. }
         | Write::TaskInterrupt { .. }
         | Write::TaskSave { .. }
-        | Write::SessionSteer { .. }
+        | Write::SteerSend { .. }
         // Retracting answers from the steer row; sqlite::steers pins it.
         | Write::SteerRetract { .. }
         // step4_single_writer_e2e answers a migrated checkpoint and races two replies.
@@ -3446,10 +3445,22 @@ fn server_operations_match_their_lf_commands() {
             format!("served {steer}"),
         );
         let saved = if steer {
-            Write::TaskSteer {
-                directory,
-                issue,
-                message,
+            let task: String = rusqlite::Connection::open(&database)
+                .unwrap()
+                .query_row(
+                    "SELECT id FROM tasks WHERE issue_identifier=?1",
+                    [&issue],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            Write::SteerSend {
+                target: loopflow_model::contract::SteerTarget::Work {
+                    work_id: loopflow_model::id::WorkId::parse(&task).unwrap(),
+                },
+                body: message.clone(),
+                delivery: loopflow_storage::steer::SteerDeliveryMode::Immediate,
+                work_id: None,
+                machine: None,
             }
         } else {
             Write::TaskReport {
@@ -3480,7 +3491,11 @@ fn server_operations_match_their_lf_commands() {
             before,
             "served comment fabricated a Process"
         );
-        let args = spelled(&saved);
+        let args = match &saved {
+            // `steer.send` names no checkout; `lf steer` runs in one.
+            Write::SteerSend { body, .. } => words(&["steer", "INF-123", body, "--json"]),
+            _ => spelled(&saved),
+        };
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let printed: Value =
             serde_json::from_str(&read(repo.path(), home.path(), &args, None)).unwrap();
@@ -3502,6 +3517,35 @@ fn server_operations_match_their_lf_commands() {
             assert_eq!(last(&written), last(&printed), "{args:?}");
             assert_eq!(last(&written).0, "served false");
         }
+    }
+    // `steer.send` queues a Task's steer, and addresses a repository by its
+    // Work ID alone.
+    let ids = |sql: &str| -> String {
+        rusqlite::Connection::open(&database)
+            .unwrap()
+            .query_row(sql, [], |row| row.get(0))
+            .unwrap()
+    };
+    for work in [
+        ids("SELECT id FROM tasks WHERE issue_identifier='INF-123'"),
+        ids("SELECT id FROM repository_plans WHERE selected=1"),
+    ] {
+        let receipt = server_write(Write::SteerSend {
+            target: loopflow_model::contract::SteerTarget::Work {
+                work_id: loopflow_model::id::WorkId::parse(&work).unwrap(),
+            },
+            body: "After this turn".into(),
+            delivery: loopflow_storage::steer::SteerDeliveryMode::AfterTurn,
+            work_id: None,
+            machine: None,
+        });
+        let steer = receipt["steer_id"].as_str().unwrap();
+        assert_eq!(
+            ids(&format!(
+                "SELECT delivery_mode FROM steers WHERE id='{steer}'"
+            )),
+            "after_turn"
+        );
     }
     let stop = Write::TaskAutoOff {
         directory: directory.clone(),
@@ -4081,11 +4125,6 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             path(directory),
             words(&["work", "auto", "on", issue, "--json"]),
         ),
-        Write::TaskSteer {
-            directory,
-            issue,
-            message,
-        } => (path(directory), words(&["steer", issue, message, "--json"])),
         Write::TaskReport {
             directory,
             issue,
@@ -4138,26 +4177,7 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
                 "--json",
             ]),
         ),
-        Write::SessionSteer {
-            directory,
-            session,
-            wave,
-            message,
-            delivery,
-            ..
-        } => {
-            let mut spelled = Vec::new();
-            if let Some(wave) = wave {
-                spelled.extend(words(&["--work", wave]));
-            }
-            spelled.extend(words(&["steer"]));
-            spelled.extend(session.clone());
-            spelled.extend(words(&[message, "--json"]));
-            if *delivery == loopflow_storage::steer::SteerDeliveryMode::AfterTurn {
-                spelled.extend(words(&["--after-turn"]));
-            }
-            (path(directory), spelled)
-        }
+        Write::SteerSend { .. } => unreachable!("names no checkout; compared in place"),
         Write::SessionRename {
             directory,
             id,

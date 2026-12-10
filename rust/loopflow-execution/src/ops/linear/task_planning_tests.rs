@@ -1426,6 +1426,7 @@ async fn steer_from_sibling(selector: &str, text: &str) {
                 &store,
                 &task,
                 text,
+                loopflow_storage::steer::SteerDeliveryMode::AfterTurn,
                 None,
                 Some((owner, "owner is not registered here".into())),
                 |_, _| unreachable!("the remote Machine has the readers"),

@@ -140,7 +140,7 @@ per live peer across all local subscribers, filtering each subscriber's
 
 ## Steer send and read
 
-`steer.send` (`{ target, body, delivery, machine }`) replaces `task.steer` and
+`steer.send` (`{ target, body, delivery, work_id, machine }`) replaces `task.steer` and
 `session.steer`, sharing `steer.preview`'s `work_steer_owner` resolver and
 supporting `immediate` and `after_turn` delivery on both Work and Session
 targets (`SteerTarget`).

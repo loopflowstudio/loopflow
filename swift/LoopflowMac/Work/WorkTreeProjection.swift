@@ -7,13 +7,11 @@ enum WorkFilter: Hashable {
 
 enum WorkAttention: Hashable, Sendable {
     case reply(sentence: String)
-    case prompt(session: WorkTreeProjection.SessionAddress)
-    case stopped(sentence: String, session: WorkTreeProjection.SessionAddress? = nil)
+    case stopped(sentence: String)
 
     var sentence: String {
         switch self {
-        case .reply(let sentence), .stopped(let sentence, _): sentence
-        case .prompt: "Terminal is waiting for input."
+        case .reply(let sentence), .stopped(let sentence): sentence
         }
     }
 
@@ -21,8 +19,7 @@ enum WorkAttention: Hashable, Sendable {
     var rank: Int {
         switch self {
         case .reply: 0
-        case .prompt: 1
-        case .stopped: 2
+        case .stopped: 1
         }
     }
 }
@@ -112,12 +109,12 @@ struct WorkTreeProjection: Sendable {
 
     private struct EntryKey: Hashable {
         let filter: WorkFilter
-        let open: Set<WorkId>
+        let attended: Set<WorkId>
         let search: String
     }
 
     private struct SidebarKey: Equatable {
-        let open: Set<WorkId>
+        let attended: Set<WorkId>
         let filter: WorkSidebarFilter
         let collapsed: Set<WorkId>
         let active: WorkId?
@@ -170,7 +167,7 @@ struct WorkTreeProjection: Sendable {
     private let childIds: [WorkId: [WorkId]]
     private(set) var states: [WorkId: [Report<WorkExecution>]] = [:]
     private(set) var liveRunPositions: Set<RunPosition> = []
-    private(set) var attendOwners: [WorkId: Set<String>] = [:]
+    private(set) var attendedOwners: [WorkId: Set<String>] = [:]
     private(set) var ready: [WorkId: [Report<WorkExecution>]] = [:]
     private(set) var attentionOrder: [WorkId] = []
     private(set) var attention: [WorkId: [Report<WorkAttention>]] = [:]
@@ -184,7 +181,6 @@ struct WorkTreeProjection: Sendable {
 
     /// Carry only Work-tree lists when the source Works have not changed.
     init(works: [Work], machines: [String: MachineReport],
-         programStatuses: [SessionAddress: ProgramStatusState] = [:],
          carrying previous: WorkTreeProjection? = nil) {
         self.machines = machines
         self.sourceWorks = works
@@ -220,16 +216,15 @@ struct WorkTreeProjection: Sendable {
                 if report.cachedAt == nil, let status = work.primaryRun {
                     liveRunPositions.insert(RunPosition(machine: id, status: status))
                 }
-                if work.attended { attendOwners[work.workId, default: []].insert(id) }
+                if work.attended { attendedOwners[work.workId, default: []].insert(id) }
                 let countsForAttention = report.cachedAt == nil && self.works[work.workId].map { $0.ended == nil } == true
-                let countsForStoppedAttention = countsForAttention && work.status != .held
                 if work.status == .ready {
                     ready[work.workId, default: []].append(report)
                     if countsForAttention {
                         attention[work.workId, default: []].append(report.withValue(.reply(sentence: work.sentence)))
                     }
                 }
-                if countsForStoppedAttention {
+                if countsForAttention && work.status != .held {
                     if work.primaryRun?.state == .failed || work.primaryRun?.state == .interrupted {
                         attention[work.workId, default: []].append(report.withValue(.stopped(sentence: work.sentence)))
                     }
@@ -243,16 +238,6 @@ struct WorkTreeProjection: Sendable {
                     let address = SessionAddress(machine: id, id: session.id)
                     sessionStatuses[address] = state.withValue(session)
                     sessionWork[address] = work.workId
-                    if countsForAttention, Self.isAttachable(session), let program = programStatuses[address] {
-                        switch program {
-                        case .blocked:
-                            attention[work.workId, default: []].append(report.withValue(.prompt(session: address)))
-                        case .error where countsForStoppedAttention:
-                            attention[work.workId, default: []].append(
-                                report.withValue(.stopped(sentence: "Terminal reported an error.", session: address)))
-                        default: break
-                        }
-                    }
                 }
                 for workspace in work.workspaces {
                     workspaces[id, default: [:]][workspace.id] = state.withValue(workspace)
@@ -322,37 +307,37 @@ struct WorkTreeProjection: Sendable {
         return chain
     }
 
-    func reporting(to id: WorkId, open: Set<WorkId>) -> [Work] {
-        // Do not cross into another open Work's reporting scope.
+    func reporting(to id: WorkId, attended: Set<WorkId>) -> [Work] {
+        // Do not cross into another attended Work's reporting scope.
         var pending = Array((childIds[id] ?? []).reversed())
         var result: [Work] = []
         while let child = pending.popLast(), let work = works[child] {
-            guard !open.contains(child) else { continue }
+            guard !attended.contains(child) else { continue }
             result.append(work)
             pending.append(contentsOf: (childIds[child] ?? []).reversed())
         }
         return result
     }
 
-    /// One walk per filter and search in this projection, with the open set
+    /// One walk per filter and search in this projection, with the attended set
     /// also part of the query for the Active filter.
-    func entries(_ filter: WorkFilter, open: Set<WorkId> = [], search: String = "") -> [Entry] {
-        memo.entries(EntryKey(filter: filter, open: filter == .active ? open : [], search: search)) {
-            computeEntries(filter, open: open, search: search)
+    func entries(_ filter: WorkFilter, attended: Set<WorkId> = [], search: String = "") -> [Entry] {
+        memo.entries(EntryKey(filter: filter, attended: filter == .active ? attended : [], search: search)) {
+            computeEntries(filter, attended: attended, search: search)
         }
     }
 
     /// Entry-list walks since this projection was built; tests read it.
     var entryWalks: Int { memo.walks }
 
-    private func computeEntries(_ filter: WorkFilter, open: Set<WorkId>, search: String) -> [Entry] {
+    private func computeEntries(_ filter: WorkFilter, attended: Set<WorkId>, search: String) -> [Entry] {
         let matches: [WorkId]
         switch filter {
         case .notStarted: return []
         case .all: matches = []
         case .ready: matches = Array(ready.keys)
         case .active:
-            matches = Array(open) + states.compactMap { id, reports in
+            matches = Array(attended) + states.compactMap { id, reports in
                 reports.contains { report in
                     report.cachedAt == nil && (
                         report.value.primaryRun?.state == .running ||
@@ -386,15 +371,15 @@ struct WorkTreeProjection: Sendable {
     }
 
     func sidebarTree(
-        open: Set<WorkId>, filter: WorkSidebarFilter, collapsed: Set<WorkId>, active: WorkId?
+        attended: Set<WorkId>, filter: WorkSidebarFilter, collapsed: Set<WorkId>, active: WorkId?
     ) -> [SidebarEntry] {
-        memo.sidebarEntries(SidebarKey(open: open, filter: filter, collapsed: collapsed, active: active)) {
-            computeSidebarTree(open: open, filter: filter, collapsed: collapsed, active: active)
+        memo.sidebarEntries(SidebarKey(attended: attended, filter: filter, collapsed: collapsed, active: active)) {
+            computeSidebarTree(attended: attended, filter: filter, collapsed: collapsed, active: active)
         }
     }
 
     private func computeSidebarTree(
-        open: Set<WorkId>, filter: WorkSidebarFilter, collapsed: Set<WorkId>, active: WorkId?
+        attended: Set<WorkId>, filter: WorkSidebarFilter, collapsed: Set<WorkId>, active: WorkId?
     ) -> [SidebarEntry] {
         var result: [SidebarEntry] = []
         let machinesMatch: (String) -> Bool = { filter.machine == nil || $0 == filter.machine }
@@ -415,13 +400,16 @@ struct WorkTreeProjection: Sendable {
             case .done:
                 matches = machineMatches && work.ended != nil
             case .waiting:
-                matches = machineMatches && work.ended == nil && (!signals.isEmpty || !runReports.isEmpty)
-            case .running, .stopped:
+                matches = machineMatches && work.ended == nil && !signals.isEmpty
+            case .running:
+                // A Run that also waits on you is Waiting, as in `movingOrder`.
+                matches = machineMatches && work.ended == nil && signals.isEmpty && !runReports.isEmpty
+            case .stopped:
                 matches = machineMatches && work.ended == nil && !runReports.isEmpty
             case .any:
-                matches = machineMatches && work.ended == nil && open.contains(id)
+                matches = machineMatches && work.ended == nil && attended.contains(id)
             case .idle:
-                matches = machineMatches && work.ended == nil && open.contains(id) && !runReports.isEmpty
+                matches = machineMatches && work.ended == nil && attended.contains(id) && !runReports.isEmpty
             }
             let direct = SidebarBranch(
                 attention: matches ? matchingSignals.max { $0.value.rank < $1.value.rank } : nil,
@@ -453,7 +441,7 @@ struct WorkTreeProjection: Sendable {
             let visible = isCollapsed ? branch : direct
             if !hidden {
                 let machine = work.owner?.machineId.flatMap { machinesMatch($0) ? $0 : nil }
-                    ?? attendOwners[id]?.sorted().first(where: machinesMatch)
+                    ?? attendedOwners[id]?.sorted().first(where: machinesMatch)
                     ?? direct.attention?.machine
                     ?? direct.running?.machine
                 result[index] = SidebarEntry(work: work, depth: depth, hasChildren: hasChildren, collapsed: isCollapsed,

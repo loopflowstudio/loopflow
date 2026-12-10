@@ -58,7 +58,7 @@ struct WorkSidebarView: View {
                 if entries.isEmpty {
                     let runFilter = store.preferences.sidebarFilter.run
                     VStack(alignment: .leading, spacing: Spacing.xs) {
-                        Text(runFilter == .waiting ? "Nothing waiting." : (runFilter == .running ? "Nothing working." : "No open Work."))
+                        Text(runFilter == .waiting ? "Nothing waiting." : (runFilter == .running ? "Nothing working." : "Nothing attended."))
                             .font(Typography.meta)
                             .foregroundStyle(palette.textSecondary)
                         if runFilter == .any {
@@ -85,7 +85,7 @@ struct WorkSidebarView: View {
 
             if !selection.isEmpty || store.triaging {
                 Rectangle().fill(palette.stageEdge).frame(height: Mark.hairline)
-                HStack(spacing: Spacing.xs) {
+                HStack(spacing: Spacing.xxs) {
                     ForEach(WorkTriageAction.allCases, id: \.self) { action in
                         Button(action.rawValue) { Task { await store.triage(action) } }
                             .buttonStyle(LoopflowButtonStyle(.quiet))
@@ -161,7 +161,6 @@ private struct WorkSidebarRow: View {
     @State private var hover = HoverFlag()
     @State private var dropTargeted = false
 
-    private var parent: Work? { store.openAncestor(of: entry.id) }
     private var selected: Bool { store.canvas == .page(.work(entry.id)) }
     private var marked: Bool { store.isSelectedForTriage(entry.id) }
     private var effectiveDepth: Int { max(0, entry.depth - depthOffset) }
@@ -213,17 +212,17 @@ private struct WorkSidebarRow: View {
                 Image(systemName: "checkmark").font(Typography.meta)
                     .frame(width: HitTarget.minimum, height: HitTarget.minimum)
                     .accessibilityHidden(true)
-            } else if store.isOpen(entry.id) {
+            } else if store.isAttended(entry.id) {
                 HoverRevealed(flag: hover) {
-                    Button { store.close(entry.id) } label: {
+                    Button { store.unattend(entry.id) } label: {
                         Image(systemName: "xmark").font(Typography.meta)
                             .frame(width: HitTarget.minimum, height: HitTarget.minimum)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .disabled(store.triaging || !store.canSetOpen(entry.id))
-                    .accessibilityLabel(parent == nil ? "Close \(entry.work.title)" : "Hand back \(entry.work.title)")
-                    .help(parent == nil ? "Close" : "Hand back to \(parent?.title ?? "")")
+                    .disabled(store.triaging || !store.canSetAttended(entry.id))
+                    .accessibilityLabel("Unattend \(entry.work.title)")
+                    .help(store.unattendHelp(entry.id))
                 }
             } else {
                 Color.clear.frame(width: HitTarget.minimum, height: 0)
@@ -288,7 +287,7 @@ private struct WorkSidebarRow: View {
         if let signal = entry.attention {
             let ink: Color = switch signal.value {
             case .stopped: palette.failure
-            case .reply, .prompt: palette.warning
+            case .reply: palette.warning
             }
             dot(ink, "\(signal.value.sentence) · \(workEvidence(signal))")
         } else if let running = entry.running {

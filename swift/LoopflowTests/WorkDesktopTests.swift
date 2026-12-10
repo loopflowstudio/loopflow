@@ -24,8 +24,9 @@ struct WorkDesktopTests {
             let sentence = "Land the checked head?"
             try row.inspect().find(button: "Page").tap()
             #expect(store.canvas == .page(.work(task.id)))
-            #expect(store.openWork.isEmpty)
-            #expect(store.selectedOpenWork == nil)
+            #expect(store.attendedWork.isEmpty)
+            #expect(store.selectedAttendedWork == nil)
+            _ = try sidebar.inspect().find(text: "Nothing attended.")
 
             let taskPage = WorkDetailView(store: store, selection: .work(task.id))
             _ = try taskPage.inspect().find(text: "Land the checked head?")
@@ -34,31 +35,31 @@ struct WorkDesktopTests {
             #expect(store.canvas == .page(.work(area.id)))
             let areaPage = WorkDetailView(store: store, selection: .work(area.id))
             _ = try areaPage.inspect().find(text: "Children")
-            try areaPage.inspect().find(button: "Open").tap()
+            try areaPage.inspect().find(button: "Attend").tap()
             _ = try areaPage.inspect().find(text: "Reporting here")
             _ = try sidebar.inspect().find(text: "Delivery")
             _ = try sidebar.inspect().find(text: "Studio")
 
-            try row.inspect().find(button: "Open").tap()
-            #expect(store.selectedOpenWork == task.id)
+            try row.inspect().find(button: "Attend").tap()
+            #expect(store.selectedAttendedWork == task.id)
             #expect(store.sidebarEntries.map(\.depth) == [0, 1, 2, 3])
             #expect(store.readyCount == 1)
             let attention = try #require(store.sidebarEntries.last?.attention)
             #expect(attention.value == .reply(sentence: "Waiting for review."))
             #expect(throws: (any Error).self) { try sidebar.inspect().find(text: "Checkpoint") }
             _ = try ready.inspect().find(text: sentence)
-            try await awaitWorkChange { store.canSetOpen(task.id) && store.projection.states[task.id]?.contains { $0.value.attended } == true }
-            try taskPage.inspect().find(button: "Hand back").tap()
+            try await awaitWorkChange { store.canSetAttended(task.id) && store.projection.states[task.id]?.contains { $0.value.attended } == true }
+            try taskPage.inspect().find(button: "Unattend").tap()
             #expect(store.canvas == .page(.work(area.id)))
-            #expect(store.selectedOpenWork == area.id)
-            #expect(store.openWork == [area.id])
+            #expect(store.selectedAttendedWork == area.id)
+            #expect(store.attendedWork == [area.id])
             #expect(throws: (any Error).self) { try sidebar.inspect().find(text: "Record one Run") }
             #expect(store.readyCount == 1)
             _ = try sidebar.inspect().find(text: "1")
             _ = try areaPage.inspect().find(text: sentence)
             store.show(.ready)
             #expect(store.canvas == .ready)
-            #expect(store.selectedOpenWork == nil)
+            #expect(store.selectedAttendedWork == nil)
             _ = try ready.inspect().find(text: task.work.title)
             _ = try ready.inspect().find(text: sentence)
             WorkAction.allWork.perform(store)
@@ -72,7 +73,7 @@ struct WorkDesktopTests {
             let work = try #require(store.projection.ready.keys.first)
             let ancestors = store.projection.ancestors(of: work)
             let area = try #require(ancestors.first)
-            try #require(await store.open(area.id)?.value == true)
+            try #require(await store.attend(area.id)?.value == true)
             try await awaitWorkChange { store.projection.states[area.id]?.contains(where: \.value.attended) == true }
             for node in ancestors {
                 let page = WorkDetailView(store: store, selection: .work(node.id))
@@ -542,7 +543,7 @@ struct WorkDesktopTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
-    func retainedPromptIsVisibleInChatAndOnlyNeedsMeOpensTheTerminal() async throws {
+    func retainedPromptStaysInItsPane() async throws {
         try await withLiveFixture { store, fixture in
             let studio = try #require(store.machines.first { $0.value.label == "Studio Mac" }?.key)
             let address = WorkTreeProjection.SessionAddress(machine: studio, id: "session_work_fixture")
@@ -574,6 +575,7 @@ struct WorkDesktopTests {
                                              app: nil, title: nil, msg: "Approve this command?")
             _ = deck.workspace(for: selection, title: "Review", sessions: [address])
             deck.trackProgramStatus(status, for: address)
+            #expect(work != reply)
             status.receive(.report(prompt), incarnation: status.incarnation)
 
             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
@@ -591,7 +593,7 @@ struct WorkDesktopTests {
                 host.displayIfNeeded()
                 return showsAXText("Waiting in terminal", in: host) && showsAXText(prompt.displayText, in: host)
             }
-            try await awaitWorkChange { store.projection.attention[work]?.first?.value == .prompt(session: address) }
+            #expect(store.projection.attention[work] == nil)
             store.show(.page(.work(reply)))
             try await awaitWorkChange { deck.existingWorkspace(for: .work(reply)) != nil }
             store.step(.back)
@@ -600,20 +602,10 @@ struct WorkDesktopTests {
                 window.layoutIfNeeded()
                 return showsAXText("Waiting in terminal", in: host)
             }
+            #expect(WorkAction.nextWaiting.perform(store))
+            #expect(store.canvas == .page(.work(reply)))
             #expect(deck.mode(for: address) == .chat)
             #expect(await fixture.attachmentCalls == 0)
-
-            // Do not launch a fixture PTY. The terminal subtree must request it.
-            let unavailable = ServerError(code: "unavailable", message: "Fixture terminal", data: .null)
-            await fixture.failAttachments([unavailable, unavailable])
-            store.step(.forward)
-            store.jumpToAttention()
-            #expect(store.canvas == .page(selection))
-            try await awaitWorkChange { deck.mode(for: address) == .tui }
-            try await eventually("Terminal requests the attachment", timeout: .seconds(5)) {
-                window.layoutIfNeeded()
-                return showsAXText("Fixture terminal", in: host)
-            }
         }
     }
 

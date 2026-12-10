@@ -90,13 +90,6 @@ final class WorkSessionDeckStore {
         return attachment
     }
 
-    var programStatuses: [WorkTreeProjection.SessionAddress: ProgramStatusState] {
-        statusSurfaces.compactMapValues { surface in
-            guard let state = surface.snapshot.summary?.state, state == .blocked || state == .error else { return nil }
-            return state
-        }
-    }
-
     func waitingInTerminal(for address: WorkTreeProjection.SessionAddress) -> String? {
         guard let report = statusSurfaces[address]?.snapshot.summary, report.state == .blocked else { return nil }
         return report.displayText
@@ -267,9 +260,6 @@ struct WorkPage: View {
         .onChange(of: visibleTerminals, initial: true) { _, current in
             if store.canvas.selection == selection { deck.retain(current) }
         }
-        .onChange(of: pendingPane?.canOpenTerminal) {
-            restoreTerminalFocus(in: pendingPane)
-        }
         .onChange(of: composerFocus, initial: true) { _, address in
             if let address { workspace?.multiplexer.setFocusedPane(address.paneId) }
         }
@@ -299,14 +289,8 @@ struct WorkPage: View {
               workspace.multiplexer.layout.pane(for: address.paneId) != nil else { return }
         if layout == .page { layout = .both }
         workspace.multiplexer.setFocusedPane(address.paneId)
-        let openPrompt = store.isPromptJump && deck.waitingInTerminal(for: address) != nil
-        if openPrompt {
-            // Focus restoration may run before the first interactive Session reading.
-            guard pane.canOpenTerminal else { return }
-            deck.setMode(.tui, for: address, model: pane.transcript?.model)
-        }
         pendingTerminalFocus = nil
-        if openPrompt || pane.showsTerminal {
+        if pane.showsTerminal {
             workspace.surfaces.focus(address.terminal)
         }
     }

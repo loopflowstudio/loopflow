@@ -242,9 +242,11 @@ the strip once every Machine is live and healthy.
   work on any Machine.
 - **Work Pages.** A Page shows the brief, children, Runs, Checkpoints,
   Workspaces, and Sessions. Executable Work also shows **Proof-of-work
-  receipts**, which refresh when execution changes. Expand **Settings &
-  Routing** to see which scope selected a Skill’s Agent and how much it cost.
-  Unpriced spend appears as `—`.
+  receipts**, which refresh when execution changes. Open **Memory** from the
+  Work Page header to search, edit, promote, or retire local and inherited
+  [work memory](work.md#memory). Expand **Settings & Routing** to see which
+  scope selected a Skill’s Agent and how much it cost. Unpriced spend appears
+  as `—`.
 - **Session panes.** Sessions open in [**Chat**](#chat-and-tui-in-a-session-pane)
   beside the sidebar, with the Work Page companion on the right when both are
   shown. Only the focused pane lifts onto the lit stage sheet. The pane strip
@@ -1066,9 +1068,9 @@ check connections and set the plan hub. **Open ~/.lf/config.yaml** opens the
 global file for settings such as Machine pools and SSH forwarding.
 
 **Project & Wave Config** holds agent overrides, Context, Git & Release, and
-Machine placement. It opens on the active checkout or the first repository
-in your portfolio. Use **Choose Checkout…** to select another directory.
-**Applies to** selects a checkout or Wave. **Save in** selects your file or
+Machine placement. Pick a repository or Area from your Work tree (`work.ls`),
+or use **Choose Checkout…** to select another directory.
+**Applies to** selects a checkout or Area. **Save in** selects your file or
 the shared file. Saving the first setting creates the file. **Open file…**
 opens the current settings document in its associated app. If shared Wave
 settings come from `GOAL.md`, Open shows the goal and **First change saves to**
@@ -1130,8 +1132,9 @@ connection errors from ended rentals.
 
 ## Loopflow for iPhone
 
-Loopflow for iPhone opens on **Working**. The **Show** menu there still offers
-**Ready for you** to filter the Task list.
+Loopflow for iPhone opens on **Working**, listing open Tasks from `work.ls`
+alongside live execution state from `machines.state`. The **Show** menu filters
+the Task list, including **Ready for you**.
 
 Tap **Ready** beside **Working** for checkpoints addressed to you and blocked
 PR landings across the paired Machine and its registered peers. Tap a row to
@@ -1169,9 +1172,11 @@ and switching Tasks preserve the grid size of the terminal on your Machine.
   its time today or its date on earlier days. Cards without either show the
   Graph step when available. Tap a tile to open its Chat.
 - **Task workflow actions.** The top header stays one calm row; open its `···`
-  menu for **Run** / **Continue** / **Pause**, **Auto**, **Complete**, **Start
-  from…**, and **Abandon** (along with any refusal reason) alongside Chat
-  activity, **Live tail**, and Session switching.
+  menu for **Run** / **Continue** / **Pause**, **Turn Auto on/off**, **Attend /
+  Stop attending**, **Complete**, **Start from…**, and **Abandon** (along with
+  any refusal reason) alongside Chat activity, **Live tail**, and Session
+  switching. **Auto** runs through checkpoints and merges without waiting;
+  **Attend** routes checkpoints to you.
 - **Read a conversation.** Switch activity between **Grouped**, **Full**, and
   **Essential** in the Chat `···` menu (or **⌘⇧D** with a hardware keyboard). Scroll
   up or start a text selection to pause auto-follow. **Answering** shows the prompt for the

@@ -14,18 +14,23 @@ running build as JSON without installing or modifying anything. `ready` means
 the server answers at a protocol revision this `lf` speaks, whichever build is
 asking; `executable_sha256` names the server's own executable.
 
-Server protocol revision 31 unifies client RPCs under `<noun>.<verb>` names
-matching the CLI (`work.*`, `workspace.*`, `run.*`, `session.*`, `steer.send`,
+Server protocol revision 32 (`x-revision: 32`, `x-min-revision: 32`) is an
+exact-match cutover that unifies client RPCs under `<noun>.<verb>` names
+matching the CLI (`work.*`, `workspace.*`, `run.*`, `session.*`, `steer.*`,
 `flow.*`, `skill.*`, `memory.*`, `machine.*`, `config.*`, `server.*`, and
-`server.mobile.*`), replaces client `directory` parameters with typed IDs
-(`work_id`, `workspace_id`, `run_id`, `session_id`, `steer_id`), separates frame
-`id`, envelope `idempotency_key`, and body `creation_id` with explicit per-operation
-replay rules, renames `WorkExecution.watching` to `attended`, adds `read_at` to
-`MachineState` for owner mutation fences, and publishes every operation's
-metadata (`x-effect`, `x-subscribable`, `x-callers`, `x-audience`, `x-replay`)
-from a single checked catalog in `lf server describe --json`. Update the Desktop
-app, iPhone app, CLI, and servers on the Machines you connect to together so
-they can negotiate the same revision.
+`server.mobile.*`) and removes all legacy RPCs. Client `request` and
+`subscribe` frames carry a clean envelope without `select` or `sender`
+(SSH peer forwarding uses dedicated `peer_request` / `peer_subscribe` frames;
+CLI `--select` filters at the output edge). Every operation uses typed IDs
+(`work_id`, `workspace_id`, `run_id`, `session_id`, `steer_id`) with zero
+client `directory` parameters, separates frame `id`, envelope `idempotency_key`,
+and body `creation_id` with explicit per-operation replay rules, exposes
+`WorkExecution.attended` and `MachineState.read_at` owner fences, and publishes
+every operation's authority and routing metadata (`x-effect`, `x-subscribable`,
+`x-callers`, `x-audience`, `x-replay`, `x-runs`) from a single checked catalog
+in `lf server describe --json`. Update the Desktop app, iPhone app, CLI, and
+servers on the Machines you connect to together so they speak revision 32
+(clients on revision 31 or earlier receive `incompatible`).
 
 ## Pick the right command
 
@@ -187,24 +192,38 @@ $ lf answer run_00000000000000000000000000000015@1 continue --json
 | `work.ls` | Subscribable planning tree (`{ root, depth, include_ended }`) returning `WorkList`. Starts at `My Work` when `root` is null. Depth counts levels below the root and is capped at 64. The root stays visible when ended subtrees are pruned (`include_ended: false`). Each `Work` carries optional typed modalities (`repository`, `tracker`, `doc`, `chat`) plus `ended`, `rank`, and `owner`. |
 | `work.show` | Subscribable planning detail for one `work_id` returning `WorkDetail` (`work`, `lineage`, `brief`, `memory`, `settings`, `comments`, `spend`) with no local path, Workspace, or Run. |
 | `work.attend` | Sets `attended` (`true` or `false`) on the owning Machine for `{ work_id, attended, machine }` and returns `WorkAttendance` (`{ machine_id, execution }`). Records the envelope `idempotency_key` atomically with the attendance write so crash recovery or a late retry cannot undo a newer toggle. Clients fence optimistic state on `(machine_id, Response.revisions)` until that owner's live `MachineState.read_at` covers it. |
+| `work.auto` | Sets Auto (`true` or `false`) on the owning Machine for `{ work_id, auto, reason, machine }` (what `lf work auto on\|off` sends). Turning Auto on admits a Run; turning it off on an unreachable owner returns `unavailable` rather than no-oping locally. Auto (run through checkpoints and merge without waiting) is distinct from Attend (route checkpoints to you). |
 | `work.{create,update,complete,abandon,reopen,claim,unassign,move}` | ID-only Work planning mutations (`work.create` carries `creation_id` in the body; `work.move` takes `{ work_id, machine }`). |
 | `work.link.{ls,add,rm,sync,resolve}` | Lists, attaches, removes, and syncs external tracker links on a `work_id`, or resolves a `loopflow://` address (`work.link.resolve`) through the same Rust resolver as `lf open --link --json` (including `?path=<file>&line=<n>`). |
-| `work.diff`, `work.proof` | `work.diff` returns checkout diff hunks for `{ work_id, machine, ... }`. `work.proof` takes `{ work_id, machine }` and returns up to 64 recent verification receipts across up to 24 Sessions (at most 500 tool items or 16 transcript pages per Session), with `outcome` (`passed`, `failed`, `running`, or `unknown`), `stale_after_edits`, and `truncated`. |
+| `work.changes`, `work.diff`, `work.proof` | `work.changes` (`{ work_id, base, head, machine }`) lists changed files without full diff patches; `work.diff` returns checkout diff hunks for `{ work_id, machine, ... }`. `work.proof` takes `{ work_id, machine }` and returns up to 64 recent verification receipts across up to 24 Sessions (at most 500 tool items or 16 transcript pages per Session), with `outcome` (`passed`, `failed`, `running`, or `unknown`), `stale_after_edits`, and `truncated`. |
 | `workspace.*` | `workspace.ls` (`{ work_id, machine }`) lists Workspaces; `workspace.{commit,sync}` commit and sync branch changes; `workspace.files.{ls,watch,find,grep,symbols}` and `workspace.file.{read,save}` browse and edit checkout files (with `max_bytes` truncation support); `workspace.shell.{start,attach,close}` manage server-owned shells keyed by `(workspace_id, shell_id)`. All resolve the checkout path on the hosting Machine from `workspace_id`. |
 | `machines.state` | Returns an array of `MachineReading<MachineState>` for this Machine and registered peers with a route. Accepts the same `status` filter as `machine.state`. `lf machine state --json` passes `status: null` and `lf machine ready --json` passes `status: ["ready"]`. |
 | `machine.{state,ls,doctor}` | `machine.state` returns local `MachineState` with `observed_at`, `read_at` (the `planning` revision read in the snapshot), `works`, `unbound_workspaces`, `unbound_sessions`, `provider_limits`, and `disk` (`null` when healthy, or `{ condition: "warning" | "unknown", sentence }`). A `status` filter retains matching `works`, clears both unbound lists, and passes active provider waits and `disk` through. `machine.ls` lists registered Machines; `machine.doctor` runs the ledger self-audit. |
-| `run.{admit,ls,show,pause,answer}` | `run.admit` admits a primary Run (`{ creation_id, work_id, machine, flow, from, agent, approve }`) without client `directory`; `run.ls` lists Runs; `run.show` (`{ run_id, machine }`) returns a Run with `status`, its named or frozen ephemeral Flow, and steps carrying `session_id`, `exit_code`, `error`, and typed `stop` (`checkpoint` or `external_wait`); `run.pause` holds or stops a Run; `run.answer` atomically answers a waiting checkpoint (`{ work_id, machine, run_step_id, generation, value, session_id }`). |
+| `run.{admit,ls,show,pause,answer}` | `run.admit` admits a primary Run (`{ creation_id, work_id, machine, flow, from, agent, approve }`) without client `directory`; `run.ls` lists Runs; `run.show` (`{ run_id, work_id, machine }`) returns a Run with `status`, its named or frozen ephemeral Flow, and steps carrying `session_id`, `exit_code`, `error`, and typed `stop` (`checkpoint` or `external_wait`); `run.pause` holds or stops a Work's Run (`work_id`); `run.answer` atomically answers a waiting checkpoint (`{ work_id, machine, run_step_id, generation, value, session_id }`, with `generation` optional). |
 | `checkpoint.get` | Read-only check for an exact `(run_step_id, generation)` with `work_id` and pinned `machine`. Returns `waiting`, `answered` (with the winning `CheckpointAnswer`), `stale`, or `not_found`. |
 | `steer.{send,preview,get,retract}` | `steer.send` (`{ target, body, delivery, work_id, machine }`; `work_id` is a Session target's Work, so the server finds where it runs, and is `null` otherwise) sends an `immediate` or `after_turn` steer to a Work or Session using the same owner resolver as `steer.preview`. Unpinned remote Tasks fall back locally on pre-connect failure (`reached: "shared" \| "here"`, `runs_on`); an unreachable pinned `machine` returns `unavailable`; a post-transmit drop returns `outcome_unknown` for replay under the same `idempotency_key`. `steer.get` (`{ steer_id, work_id, machine }`) reads or subscribes to delivery status; `steer.retract` (`{ steer_id, work_id, machine }`) retracts before any Session claims it. |
-| `session.*` | `session.ls` (bounded, optional `work_id`, `headless`, `finished`), `session.show` (`{ session_id, machine }`, subscribable), `session.open`, `session.attach`, `session.restart` (`{ session_id, work_id, machine, agent, fresh_thread, confirm_restart, creation_id }`), `session.{rename,bind}` (no `directory`), `session.{transcript,transcript.chunk,live_tail,turn_diffs,turn_fork,continuity,draft.set,draft.claim,reading.handoff,image.save,steers}` (all using typed `session_id` and `work_id`). |
+| `session.*` | Every Session-addressed operation carries `{ session_id, work_id, machine }` inline (`work_id` and `machine` required-nullable). Includes `session.ls` (bounded, optional `work_id`, `headless`, `finished`), `session.show` (subscribable), `session.open`, `session.attach`, `session.restart` (`{ session_id, work_id, machine, agent, fresh_thread, confirm_restart, creation_id }`), `session.{rename,bind}` (typed IDs, no `directory`), and `session.{transcript,transcript.chunk,live_tail,turn_diffs,turn_fork,continuity,draft.set,draft.claim,reading.handoff,image.save,steers}`. |
 | `skill.*`, `flow.*` | `skill.{ls,show,customize,run}` and `flow.{ls,show,customize,run}` inspect, customize, and run Skills and Flows. |
-| `memory.*`, `config.*`, `repo.*`, `usage.report` | `memory.{ls,add,edit,retire,promote,budget}`, `config.{catalog,show,get,set,unset,explain,edit,theme}` (`config.explain` accepts work scope), `repo.{tracker,ci,path}`, and `usage.report`. |
+| `memory.*`, `config.*`, `repo.*`, `usage.report` | `memory.{ls,add,edit,retire,promote,budget}`, `config.{catalog,show,get,set,unset,explain,edit,theme,scope,preview,promote}` (`config.explain`, `config.scope`, and `config.promote` scope by `work_id`), `repo.{tracker,ci,path}`, and `usage.report`. |
 | `server.{status,diagnostics}`, `server.mobile.{status,configure}`, `creation.get` | Server readiness, local-socket runtime counters, local-socket phone access settings, and creation receipt lookup (`creation_id`, `work_id`, `machine`). |
 | `harness.catalog` | Installed harnesses (`claude`, `codex`, `agy`, `opencode`, `pi`), each harness's `model_switch` capability (`live_model_switch` or `restart_required`), discovered models, and any per-harness `models_error`, cached on the owning Machine. Takes nullable `work_id` and `machine` selectors (`refresh: false \| true`). |
 
-### Idempotency and replay
+### Client envelope, idempotency, and replay
 
-Every request frame carries three distinct identities with separate roles:
+Client frames use two request types with no `select` or `sender` fields:
+
+- **`request`:** `{ type, id, operation, idempotency_key }`
+- **`subscribe`:** `{ type, id, operation, resume }`
+
+Sending unknown fields (such as `select` or `sender`) on `request` or
+`subscribe` fails strict decode with `invalid`. Dotted-path `--select` filtering
+runs at the CLI output edge; a subscribed CLI read with `--select` prints a
+reading only when its selected output changes. SSH peer Machines forwarding
+launch context or secrets use dedicated `peer_request` / `peer_subscribe` frames
+carrying required `sender`; any non-SSH or non-`machine` client sending them is
+refused with `invalid`.
+
+Every `request` frame carries three distinct identities with separate roles:
 
 - **Frame `id`:** matches one request to its response on the current connection.
 - **Envelope `idempotency_key`:** deduplicates retries of writes whose catalog
@@ -235,10 +254,9 @@ owning Machine's revisions so clients can fence against that owner's next
     "target": { "kind": "work", "work_id": "task_00000000000040008000000000000015" },
     "body": "Keep the retry cap at 60s.",
     "delivery": "after_turn",
+    "work_id": null,
     "machine": null
-  },
-  "select": null,
-  "sender": null
+  }
 }
 ```
 
@@ -252,9 +270,7 @@ owning Machine's revisions so clients can fence against that owner's next
     "work_id": "task_00000000000040008000000000000015",
     "attended": true,
     "machine": null
-  },
-  "select": null,
-  "sender": null
+  }
 }
 ```
 
@@ -343,10 +359,14 @@ Machine when pinning the reply to a specific owner (or `null` to follow `work_id
 without pinning). A pinned `machine` that no longer owns the Work returns
 `conflict` rather than executing on a different Machine. A null `work_id` answers
 locally; a step missing from the local store in that case returns `not_found`
-with the `--work` hint. Send `continue` to take the step's proposal. A
-checkpoint that closes a loop also accepts `advance`, `iterate`, or `blocked`.
-Other values return `invalid`. Leave the envelope `idempotency_key` `null`
-(`run.answer` deduplicates by `(run_step_id, generation)`).
+with the `--work` hint. `generation` is optional (`u64 | null`): UI buttons and
+fenced CLI calls pass the displayed `generation` to fence against races
+(`conflict` if stale), while `generation: null` reads the current waiting
+generation and applies the same atomic `(run_step_id, generation)` compare-and-swap.
+Send `continue` to take the step's proposal. A checkpoint that closes a loop
+also accepts `advance`, `iterate`, or `blocked`. Other values return `invalid`.
+Leave the envelope `idempotency_key` `null` (`run.answer` deduplicates by
+`(run_step_id, generation)`).
 
 ```json
 {
@@ -389,11 +409,11 @@ moves and reports what it recorded, regardless of who submitted the answer.
 }
 ```
 
-`session_id: null` answers as the person. Only a local Unix socket client can
-name an addressed Session. Mobile, browser and forwarded SSH clients get
-`invalid` if they supply a Session. The answer records the party in
-`answered_by` and the Machine that first received the reply in `answered_from`.
-Inside an agent conversation, `lf answer` (`lf run answer`) answers as that Session.
+`session_id: null` answers as the person; a non-null `session_id` records that
+Session in `answered_by` as provenance. `addressee` controls checkpoint routing
+and Ready notifications rather than locking who may advance the checkpoint, and
+`answered_from` records the Machine that first received the reply. Inside an
+agent conversation, `lf answer` (`lf run answer`) passes its Session ID.
 
 For `session.image.save`, the owning Machine sanitizes the `name` hint, adds
 eight random hex digits, and picks the extension from the image bytes. It

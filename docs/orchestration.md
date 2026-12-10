@@ -329,8 +329,10 @@ reads or answers the stop.
   The checkpoint falls back to you when there is no such Session.
 - Unattending Work (`lf unattend <ID>`) also makes any idle, unviewed Task
   conversation eligible for clean dormant shutdown once its turn settles.
-- Attending a child redirects any waiting checkpoint to you immediately. A late
-  reply from the previously addressed Session receives `conflict`.
+- Attending a child redirects any waiting checkpoint to you in `lf ready` and
+  notifications immediately. `addressee` controls routing rather than locking
+  who may advance the stop; atomic `(run_step_id, generation)` CAS guarantees
+  only one reply advances the Run.
 
 Replies check `(run_id, generation)` atomically so two clients racing on
 the same checkpoint cannot advance the Run twice: one receives `accepted` and

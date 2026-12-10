@@ -127,17 +127,19 @@ loopback browser pages receive a per-page scoped capability instead.
   (`server.mobile.*`), and triggering local sync or Session hooks (`plan.sync`,
   `session.boundary`, `session.status`) are permitted only over the local Unix
   socket; hub replication (`plan.{apply,changes,tracker,watch,replica}`,
-  `repo.checkout`) is permitted only over SSH peer connections; and `rental.*`
-  requires a local or peer connection. Tailscale and loopback connections
-  receive `invalid`. Treat a printed loopback URL like a
-  capability for that page's declared actions until it is evicted or the
+  `repo.checkout`) is permitted only over SSH peer connections; `peer_request`
+  and `peer_subscribe` frames (carrying forwarded `Sender` context and
+  `forward.env` secrets) are admitted only from SSH `machine` peers with local
+  authority; and `rental.*` requires a local or peer connection. Tailscale,
+  loopback, and non-`machine` local clients receive `invalid` for frames or
+  operations outside their admitted carriers. Treat a printed loopback URL like
+  a capability for that page's declared actions until it is evicted or the
   server restarts.
-- **Checkpoint reply boundaries:** `run.answer` accepts `session_id` only
-  over the local Unix socket (for a live Session addressed by that checkpoint).
-  Tailscale mobile, loopback review pages, and forwarded SSH peer connections
-  cannot claim a Session (`invalid`). For a reply sent through Tailscale or
-  a review page, `answered_from` names the Machine that received that request.
-  The receiving Machine carries its identity when it forwards over SSH.
+- **Checkpoint replies:** `addressee` controls routing and Ready notifications
+  rather than locking who may advance a checkpoint. `run.answer` accepts an
+  optional `session_id` on any carrier and records it in `answered_by` as
+  provenance only (never as proof of authority), while `answered_from` names
+  the Machine that received the reply (carried over SSH when forwarded).
 - **Remote access:** do not expose the Unix socket or loopback port over a
   network proxy; use `lf server mobile` (Tailscale) for authenticated phone
   access. See [Connect clients](server.md).

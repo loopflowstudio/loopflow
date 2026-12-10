@@ -52,7 +52,7 @@ lf run <ID>                       # start or continue its Run
 lf run <ID> --from <step>         # jump back or forward
 lf work show <ID> --json          # saved brief, comments and Work ID
 lf machine state --json           # primary Run, Workspaces and Sessions on this Machine
-lf ready                  # checkpoints addressed to you, with exact answer commands
+lf ready                          # checkpoints addressed to you, with exact answer commands
 lf steer <ID> '<direction>'       # redirect a live or paused Task
 lf work wait <ID>                 # block for a state change (never poll/sleep)
 lf work complete <ID>             # mark outcome delivered after merge

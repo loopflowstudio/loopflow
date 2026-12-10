@@ -106,4 +106,5 @@ Update scripts and habits for the core noun grammar:
   mark without starting a Run; use `lf run <WORK>` to start or continue).
   `--auto off` still disarms any auto-merge Loopflow armed on GitHub, and
   `lf run pause <RUN_ID>` also disarms an armed merge without writing a hold
-  mark.
+  mark. Drop `lf plan …` from scripts and shell history: with the command gone,
+  that spelling runs the builtin `plan` Flow and starts an agent.

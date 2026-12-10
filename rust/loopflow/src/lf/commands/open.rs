@@ -1165,7 +1165,8 @@ fn open_desktop(url: &str, focus: bool) -> Result<()> {
 
 #[derive(Debug, Clone, clap::Args)]
 pub struct OpenSelection {
-    /// Work address, such as loopflow://loopflow/task/LOO-507
+    /// Work, Session ID, or Work link such as loopflow://loopflow/task/LOO-507
+    #[arg(value_name = "TARGET")]
     pub url: Option<String>,
     /// Destination host; auto uses the calling terminal, never a fallback host
     #[arg(long, value_enum, default_value = "auto")]

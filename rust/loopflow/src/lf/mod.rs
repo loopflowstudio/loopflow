@@ -531,7 +531,9 @@ impl Cli {
                 | Commands::Session {
                     cmd:
                         SessionCommand::List(SessionListArgs {
-                            subscribe: true, ..
+                            finished: true,
+                            subscribe: true,
+                            ..
                         }),
                 }
                 | Commands::Config {

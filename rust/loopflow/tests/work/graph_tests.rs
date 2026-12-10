@@ -1239,7 +1239,7 @@ fn observing_and_preparing_a_task_are_not_execution() {
     assert_eq!(entries(), 1, "the prepared checkout claimed its Task");
     for args in [
         vec!["session", "list", "--task", "INF-123", "--json"],
-        vec!["usage", "--task", "INF-123", "--json"],
+        vec!["usage", "--work", "INF-123", "--json"],
     ] {
         let read = run_lf(repo.path(), home.path(), &args, None);
         assert!(read.status.success(), "{read:?}");
@@ -1266,7 +1266,7 @@ fn task_run_history_reads_only_that_tasks_runs_without_starting_it() {
         let output = run_lf(
             repo.path(),
             home.path(),
-            &["usage", "--days", "0", "--task", selector, "--json"],
+            &["usage", "--days", "0", "--work", selector, "--json"],
             None,
         );
         assert!(
@@ -1403,7 +1403,7 @@ fn lf_launches_inside_a_task_checkout_bind_to_that_task() {
             .unwrap_or_else(|| panic!("Session {run_id} is not listed"))
     };
     let task_runs = |identifier: &str| -> Vec<String> {
-        json(&["usage", "--days", "0", "--task", identifier, "--json"])
+        json(&["usage", "--days", "0", "--work", identifier, "--json"])
             .as_array()
             .unwrap()
             .iter()
@@ -1482,7 +1482,7 @@ fn lf_launches_inside_a_task_checkout_bind_to_that_task() {
     // Observation stays observation.
     let settled = events();
     let _ = json(&["session", "list", "--all", "--json"]);
-    let _ = json(&["usage", "--days", "0", "--task", "INF-123", "--json"]);
+    let _ = json(&["usage", "--days", "0", "--work", "INF-123", "--json"]);
     assert_eq!(events(), settled, "reads write no Task event");
 
     // Landing preserves the checkout's Task context and historical attribution.
@@ -2948,7 +2948,7 @@ for line in sys.stdin:
         let answer = lf_command(
             repo.path(),
             home.path(),
-            &["history", "show", &decision, "--final"],
+            &["session", "show", &decision, "--final"],
             None,
         )
         .env("CLAUDE_CONFIG_DIR", home.path().join(".claude"))

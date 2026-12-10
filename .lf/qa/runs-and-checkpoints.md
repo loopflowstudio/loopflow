@@ -13,6 +13,10 @@ EOF
 chmod +x $QA/lf
 ```
 
+With a private `HOME` too, give it a `.gitconfig` with `user.email`, or claiming a
+Work is refused. Keep repository Flows in `.lf/flows/`: a `.lf/graphs/` directory,
+even an empty one, takes its place.
+
 An ephemeral Flow of command steps needs no Graph file and no provider:
 
 ```bash

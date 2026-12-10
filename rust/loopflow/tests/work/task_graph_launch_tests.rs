@@ -2184,7 +2184,7 @@ fn a_task_step_runs_as_a_worker_on_every_harness() {
             )
             .unwrap();
         assert!(!thread.is_empty(), "{provider}");
-        let history = task.run(&["history", "show", &session, "--final"]);
+        let history = task.run(&["session", "show", &session, "--final"]);
         assert!(
             history.status.success(),
             "{provider}: {}",
@@ -2204,7 +2204,7 @@ fn a_task_step_runs_as_a_worker_on_every_harness() {
         let steer = fs::read_to_string(home.join("hook-steer")).unwrap();
         assert!(steer.contains("WORKER_DIRECTION"), "{provider}: {steer}");
 
-        let runs = task.run(&["usage", "--days", "0", "--task", "INF-123", "--json"]);
+        let runs = task.run(&["usage", "--days", "0", "--work", "INF-123", "--json"]);
         let runs: serde_json::Value = serde_json::from_slice(&runs.stdout).unwrap();
         let usage = runs
             .as_array()
@@ -3115,7 +3115,7 @@ fn a_worker_stops_on_interrupt_and_the_next_run_starts_its_step_again() {
             "{provider}"
         );
         // The stand-in is gone with its turn: nothing answers after the stop.
-        let history = task.run(&["history", "show", &interrupted, "--final"]);
+        let history = task.run(&["session", "show", &interrupted, "--final"]);
         assert!(
             !String::from_utf8_lossy(&history.stdout).contains(answer),
             "{provider}: {history:?}"
@@ -3131,7 +3131,7 @@ fn a_worker_stops_on_interrupt_and_the_next_run_starts_its_step_again() {
         let (resumed, _, turn) = worker("AND s.completed_at IS NOT NULL");
         assert_ne!(resumed, interrupted, "{provider}");
         assert_eq!(turn.as_deref(), Some("completed"), "{provider}");
-        let history = task.run(&["history", "show", &resumed, "--final"]);
+        let history = task.run(&["session", "show", &resumed, "--final"]);
         assert!(
             String::from_utf8_lossy(&history.stdout).contains(answer),
             "{provider}: {history:?}"

@@ -32,6 +32,15 @@ pub fn run(cmd: &MachineCommand, batch: bool, args: &[String], json: bool) -> an
             return super::rental::run_ondemand(cmd, batch, args, json)
         }
         MachineCommand::Prune {} => return prune(json),
+        // The exchange drives the shared runtime itself.
+        MachineCommand::Hub {
+            cmd: Some(crate::lf::HubCommand::Sync),
+            ..
+        } => {
+            let repo = std::env::current_dir()?;
+            println!("{}", loopflow_execution::ops::task::sync_plan(&repo)?);
+            return Ok(());
+        }
         MachineCommand::Ready { subscribe, .. } => {
             return execution(Some(vec![WorkExecutionStatus::Ready]), json, *subscribe)
         }
@@ -466,13 +475,6 @@ async fn run_async(cmd: &MachineCommand, batch: bool, json: bool) -> anyhow::Res
                 )?;
             }
             print_machine(&machine, json)?;
-        }
-        MachineCommand::Hub {
-            cmd: Some(crate::lf::HubCommand::Sync),
-            ..
-        } => {
-            let repo = std::env::current_dir()?;
-            println!("{}", loopflow_execution::ops::task::sync_plan(&repo)?);
         }
         MachineCommand::Hub { machine, clear, .. } => {
             if let Some(machine) = machine {

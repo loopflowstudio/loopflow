@@ -169,7 +169,7 @@ fn context_targets_measure_checkout_wave_and_refresh_local_edits() {
             command(
                 home.path(),
                 repo.path(),
-                &["context", "--wave", "local", "--json"],
+                &["memory", "budget", "--work", "local", "--json"],
             )
             .output()
             .unwrap(),
@@ -352,6 +352,24 @@ fn machine_commands_and_catalog_work_without_git_or_a_repository() {
             "{args:?} wrote repository state"
         );
     }
+}
+
+#[test]
+fn machine_hub_sync_exchanges_the_checkout_plan() {
+    let home = tempfile::tempdir().unwrap();
+    let _env = support::EnvGuard::with_home(&[], Some(home.path()));
+    let repo = TestRepo::new();
+    success(
+        command(home.path(), repo.path(), &["work", "create", "Plan me"])
+            .output()
+            .unwrap(),
+    );
+    let exchanged = success(
+        command(home.path(), repo.path(), &["machine", "hub", "sync"])
+            .output()
+            .unwrap(),
+    );
+    assert!(!exchanged.trim().is_empty());
 }
 
 #[test]

@@ -2673,7 +2673,7 @@ fn dispatch_here(
         }) => Some((run.clone(), *decision, reason.clone())),
         Some(Commands::Task {
             cmd: TaskCommand::Reply(args),
-        }) => loopflow::lf::commands::run_target::standalone_attempt(args)?
+        }) => finish_command(loopflow::lf::commands::run_target::standalone_attempt(args))?
             .map(|(attempt, decision)| (attempt, decision, args.reason.clone())),
         _ => None,
     };

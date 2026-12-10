@@ -38,7 +38,8 @@ Update scripts and habits for the core noun grammar:
   replaces `work retire` and `work delete`. `lf work link <ls|add|rm|sync>`
   replaces `work links`, `work link`, `work unlink`, and `work sync <WORK>`;
   use `lf machine hub sync` for bare Hub plan exchange. `lf work diff <WORK>
-  --files` replaces `lf work changes`. `lf work move <WORK> --to <MACHINE>`
+  --files` replaces `lf work changes`. `lf steer <WORK> <MESSAGE>` replaces
+  `lf task comment`. `lf work move <WORK> --to <MACHINE>`
   is canonical (`--machine` stays as an alias). `lf work report`, `lf work
   spend`, and `lf work context` are removed.
 - **`lf worktree` (`lf wt`) vs. `lf ws`:** `lf worktree create|ls|path|rm|prune`
@@ -56,7 +57,7 @@ Update scripts and habits for the core noun grammar:
   `lf restart [TARGET] [-a <AGENT>] [--on <HARNESS>]` (`lf session restart`)
   replaces `lf session new` and `lf session switch`. `lf session history` is
   retired: use `lf session ls --finished [--limit N] [--since D]`,
-  `lf session show <ID> [--history|--receipts|--final|--input|--context|--instructions|--transcript]`,
+  `lf session show <ID> [--history|--receipts|--final|--input <ID>|--context|--instructions|--transcript]`,
   `lf session search <QUERY>`, `lf session replay`, `lf session export`,
   `lf repo tracker --requests` (was `lf history linear`), and
   `lf machine doctor --retention` (replacing `lf session retention`).

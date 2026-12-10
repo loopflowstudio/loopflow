@@ -2070,7 +2070,7 @@ case "$2" in
   *"'server' 'connect'"*)
     [ ! -e '{pause_plan}' ] || [ "$RENTAL_FIXTURE_FINAL_DRAIN" = 1 ] || exit 255
     exec '{lf}' server connect ;;
-  *"'session' 'history' 'export'"*)
+  *"'session' 'export'"*)
     case "$2" in
       *"'--after'"*) [ ! -e '{pause_plan}' ] || exit 255 ;;
     esac
@@ -4816,7 +4816,7 @@ fn checked_move_on_target(claim_back: bool) {
         .unwrap_or_else(|| panic!("{status}"));
     let identifier = plan.remote.task(&task).unwrap().unwrap().identifier;
     assert!(
-        retry.starts_with(&format!("task move {identifier} --machine ")),
+        retry.starts_with(&format!("work move {identifier} --to ")),
         "{status}"
     );
     if claim_back {
@@ -11095,10 +11095,10 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
         .result;
     assert_eq!(
         desktop,
-        scoped_usage(&["--days", "0", "--task", &task.identifier])
+        scoped_usage(&["--days", "0", "--work", &task.identifier])
     );
     // The copied capture and turn contexts explain the step with nothing missing.
-    let context = scoped_usage(&["--context", "--task", &task.identifier]);
+    let context = scoped_usage(&["--context", "--work", &task.identifier]);
     let step = context["steps"]
         .as_array()
         .unwrap()
@@ -11119,10 +11119,10 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
         listed.contains("from mini\n  could not start: codex has no usable login\n"),
         "{listed}"
     );
-    let human = fixture.run(&["usage", "--task", &task.identifier]);
+    let human = fixture.run(&["usage", "--work", &task.identifier]);
     assert_success(&human);
     assert!(String::from_utf8_lossy(&human.stdout).contains("from mini"));
-    let weekly = scoped_usage(&["--weekly", "--task", &task.identifier]);
+    let weekly = scoped_usage(&["--weekly", "--work", &task.identifier]);
     let weekly_input: i64 = weekly["weeks"]
         .as_array()
         .unwrap()

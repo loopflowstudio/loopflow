@@ -167,7 +167,9 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .desktopViewGet(_, let expression):
             return ["desktop", "view", "show"] + (expression.map { [$0] } ?? []) + ["--json"]
         case .sessionUsage(let days, let wave, let project, let task):
-            return ["usage", "--days", String(days)] + Self.work(wave: wave, project: project, task: task) + ["--json"]
+            // One Work names the scope; a Task is narrower than its Wave.
+            let scope = Self.work(wave: nil, project: project, task: nil)
+            return ["usage", "--days", String(days)] + argument("--work", task ?? wave) + scope + ["--json"]
         case .taskContext(let task):
             return ["usage", task, "--context", "--days", "0", "--json"]
         case .taskList(_, let wave, let after):

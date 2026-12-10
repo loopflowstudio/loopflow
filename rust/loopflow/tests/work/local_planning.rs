@@ -1048,7 +1048,7 @@ fn public_local_planning_survives_restart_with_generated_identity() {
     let context = lf(
         repo.path(),
         home.path(),
-        &["context", "--wave", "inbox", "--json"],
+        &["memory", "budget", "--work", "inbox", "--json"],
     );
     let memory_usage = context["context"]["usage"]
         .as_array()
@@ -2062,7 +2062,7 @@ fn saved_wave_brief_survives_legacy_files_and_graphs_still_follow_definitions() 
         let context = lf(
             repo.path(),
             home.path(),
-            &["context", "--wave", "tools/parser", "--json"],
+            &["memory", "budget", "--work", "tools/parser", "--json"],
         );
         assert_eq!(context["memory"][0]["id"], parent_note["id"]);
         assert_eq!(context["memory"][1]["id"], child_note["id"]);
@@ -2076,7 +2076,7 @@ fn saved_wave_brief_survives_legacy_files_and_graphs_still_follow_definitions() 
         let absent = lf(
             repo.path(),
             home.path(),
-            &["context", "--wave", "tools/parser", "--json"],
+            &["memory", "budget", "--work", "tools/parser", "--json"],
         );
         assert_eq!(absent["memory"], context["memory"]);
 
@@ -2325,7 +2325,7 @@ fn desktop_refresh_offline_leaves_named_work_unlinked_and_queues_no_create() {
     let links = lf(
         repo.path(),
         home.path(),
-        &["work", "links", "inbox", "--json"],
+        &["work", "link", "ls", "inbox", "--json"],
     );
     assert_eq!(links, serde_json::json!([]));
 }
@@ -2534,13 +2534,13 @@ fn work_create_from_a_linked_checkout_saves_one_brief_for_both_checkouts() {
     let context = lf(
         &checkout,
         home.path(),
-        &["context", "--wave", "local", "--json"],
+        &["memory", "budget", "--work", "local", "--json"],
     );
     assert_eq!(context["memory"][0]["id"], memory["id"]);
     let main_context = lf(
         repo.path(),
         home.path(),
-        &["context", "--wave", "local", "--json"],
+        &["memory", "budget", "--work", "local", "--json"],
     );
     assert_eq!(context["memory"], main_context["memory"]);
 }
@@ -3270,7 +3270,7 @@ fn a_sibling_worktree_reads_wave_memory_without_tracker_rows() {
     let context = lf(
         &sibling,
         primary_home.path(),
-        &["context", "--task", id, "--json"],
+        &["memory", "budget", "--work", id, "--json"],
     );
     git(
         primary.path(),
@@ -3352,8 +3352,8 @@ fn work_telemetry_follows_the_subtree_before_limiting_activity() {
             .collect::<Vec<_>>()
     };
     assert_eq!(usage(&["--work", "platform"]), ["leaf", "nested", "area"]);
-    assert_eq!(usage(&["--task", "sync"]), ["leaf", "nested"]);
-    assert_eq!(usage(&["--wave", "platform/sync"]), ["leaf", "nested"]);
+    assert_eq!(usage(&["sync"]), ["leaf", "nested"]);
+    assert_eq!(usage(&["--work", "platform/sync"]), ["leaf", "nested"]);
     assert_eq!(usage(&[]), ["sibling", "leaf", "nested", "area"]);
     let limited = run(&[
         "session",

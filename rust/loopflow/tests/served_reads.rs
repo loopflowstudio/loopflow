@@ -4213,7 +4213,7 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             }
             spelled.extend(words(&[
                 "session",
-                "new",
+                "restart",
                 id,
                 "--prepare",
                 "--json",

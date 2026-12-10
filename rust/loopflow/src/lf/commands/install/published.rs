@@ -1585,7 +1585,7 @@ printf updated > "$LF_APPLICATIONS_DIR/Loopflow.app/Contents/MacOS/lf"
         let plist: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
         assert_eq!(
             plist["ProgramArguments"],
-            serde_json::json!([binary, "task", "retire"])
+            serde_json::json!([binary, "machine", "cleanup"])
         );
         assert_eq!(
             plist["EnvironmentVariables"]["LF_HOME"],

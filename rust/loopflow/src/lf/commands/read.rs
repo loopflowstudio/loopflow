@@ -846,9 +846,9 @@ impl Read {
                 task,
             } => {
                 let mut argv = words(&["usage", "--days", &days.to_string()]);
-                argv.extend(optional("--wave", wave.as_ref()));
+                // One Work names the scope; a Task is narrower than its Wave.
+                argv.extend(optional("--work", task.as_ref().or(wave.as_ref())));
                 argv.extend(optional("--project", project.as_ref()));
-                argv.extend(optional("--task", task.as_ref()));
                 argv.push("--json".into());
                 argv
             }

@@ -264,7 +264,8 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>, json: bool) 
             reason,
             force,
         } => {
-            let work = super::work::lookup(repo, issue)?.context("unknown Work")?;
+            let work = super::work::lookup(repo, issue)?
+                .with_context(|| format!("unknown Work {issue:?}"))?;
             anyhow::ensure!(
                 !work.is_repository(),
                 "the repository root has no Work lifecycle"
@@ -309,10 +310,15 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>, json: bool) 
             let execution = super::work::set_open(repo, issue, attended)?;
             if json {
                 writeln!(io.output, "{}", serde_json::to_string(&execution)?)?;
-            } else if execution.attended {
-                writeln!(io.output, "Attending {issue}.")?;
             } else {
-                writeln!(io.output, "Unattended {issue}.")?;
+                // The route resolves a typed name to its ID; answer with the name.
+                let name = super::work::name(repo, issue)?;
+                let verb = if execution.attended {
+                    "Attending"
+                } else {
+                    "Unattended"
+                };
+                writeln!(io.output, "{verb} {name}.")?;
             }
             Ok(())
         }

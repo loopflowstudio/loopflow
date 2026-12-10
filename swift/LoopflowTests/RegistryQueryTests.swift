@@ -772,7 +772,7 @@ struct RegistryQueryTests {
         let query = RegistryQuery { args, _ in
             #expect(args == [
                 "usage", "--days", "7",
-                "--wave", "product", "--project", "sessions", "--task", "LOO-265", "--json",
+                "--work", "LOO-265", "--project", "sessions", "--json",
             ])
             return json
         }

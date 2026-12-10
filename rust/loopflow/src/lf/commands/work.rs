@@ -55,6 +55,10 @@ fn work_label(work: &Work) -> String {
         })
 }
 
+pub(super) fn name(directory: &Path, address: &str) -> Result<String> {
+    Ok(work_label(&detail(directory, address)?.work))
+}
+
 pub fn show(directory: &Path, address: &str, json: bool, subscribe: bool) -> Result<()> {
     if subscribe {
         return subscribe_detail(
@@ -455,7 +459,9 @@ fn print_tree(rows: &[work::InventoryRow]) {
 
 /// Print a Work subtree's recorded spend, one line per Machine.
 pub fn print_spend(directory: &Path, address: &str) -> Result<()> {
-    for line in spend_lines(&read_saved(directory, address, work::spend)?) {
+    let spend = read_saved(directory, address, work::spend)?;
+    println!("SPEND (all Machines)");
+    for line in spend_lines(&spend) {
         println!("{line}");
     }
     Ok(())

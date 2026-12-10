@@ -23,11 +23,19 @@ struct Origin {
 
 /// Read all turns of one Session, including a rental's last collected reading.
 pub(super) fn session(id: &str, json: bool) -> Result<()> {
+    // A provider conversation ID names the Session that recorded it.
+    let recorded = loopflow_execution::runtime::block_on(async {
+        let store = super::session::open_shared_store().await?;
+        loopflow_execution::ops::session::session_by_id(&store, id).await
+    })?;
     let store = loopflow_storage::sqlite::SqliteStore::open_read_only(
         &loopflow_execution::store::database_path_from_env()?,
         loopflow_execution::store::token_key::encryption_key,
     )?;
-    let canonical = loopflow_model::id::canonical_session(id);
+    let canonical = match recorded {
+        Some(session) => session.id.to_string(),
+        None => loopflow_model::id::canonical_session(id),
+    };
     let id = canonical.as_str();
     let _snapshot = store.read_snapshot()?;
     let mut origins = Vec::new();

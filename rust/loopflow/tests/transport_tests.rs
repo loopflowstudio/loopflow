@@ -1293,7 +1293,7 @@ fn resume_fork_json_launches_once_and_returns_the_new_session() {
 
 #[test]
 fn session_new_json_launches_once_and_keeps_the_session() {
-    prepared_thread_json("new", false, "claude");
+    prepared_thread_json("restart", false, "claude");
 }
 
 #[test]

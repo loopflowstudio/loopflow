@@ -69,7 +69,7 @@ fn session_cli_uses_one_truthful_resolution_contract() {
             "{help}"
         );
     }
-    for alias in ["resume", "list", "switch", "move"] {
+    for alias in ["attach", "list", "new", "switch", "move"] {
         assert!(
             !help
                 .lines()
@@ -262,7 +262,10 @@ fn prepared_conversation_keeps_captured_input_without_a_run_before_provider_star
     assert!(dir.join("prepared").exists());
     assert!(!dir.join("provider-clients").exists());
     assert!(!dir.join("terminal.json").exists());
-    let inspected = run(home.path(), &["history", "show", &id, "--json"]);
+    let inspected = run(
+        home.path(),
+        &["session", "show", &id, "--history", "--json"],
+    );
     assert!(
         inspected.status.success(),
         "{}",
@@ -2574,7 +2577,7 @@ fn instruction_inspection_reports_recorded_reasons_and_missing_evidence() {
         }
     ]);
     std::fs::write(&path, serde_json::to_vec(&artifact).unwrap()).unwrap();
-    let args = ["history", "show", &id, "--instructions"];
+    let args = ["session", "show", &id, "--instructions"];
     let output = run(home.path(), &args);
     assert!(
         output.status.success(),
@@ -2586,7 +2589,7 @@ fn instruction_inspection_reports_recorded_reasons_and_missing_evidence() {
     assert!(!text.contains("captured memory"));
     let output = run(
         home.path(),
-        &["history", "show", &id, "--instructions", "--json"],
+        &["session", "show", &id, "--instructions", "--json"],
     );
     assert!(output.status.success());
     let decisions: Vec<loopflow_execution::trace::ContextDecision> =
@@ -2595,7 +2598,7 @@ fn instruction_inspection_reports_recorded_reasons_and_missing_evidence() {
     assert_eq!(decisions[0].reason, "no Task or Wave association");
     assert!(!run(
         home.path(),
-        &["history", "show", &id, "--instructions", "--context"]
+        &["session", "show", &id, "--instructions", "--context"]
     )
     .status
     .success());

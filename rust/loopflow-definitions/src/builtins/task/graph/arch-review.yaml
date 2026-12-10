@@ -1,6 +1,0 @@
-description: Map architecture seams for a batch, then run parallel reviewers into discussion topics.
-steps:
-- step: arch-map
-- checkpoint
-- step: arch-review
-- checkpoint

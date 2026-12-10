@@ -8,19 +8,14 @@ fn expand(source: &str) -> anyhow::Result<String> {
     super::expand_and_check_panels(&Source::authored(source))
 }
 
-fn source(nodes: &[&str], lenses: &[(&str, &[&str])], edges: &[(&str, &str)]) -> String {
+fn source(nodes: &[&str], tiers: &[&str], edges: &[(&str, &str)]) -> String {
     let mut source = "<h1>Architecture</h1>\n<lf-map>\n".to_owned();
     for node in nodes {
         source.push_str(&format!(r#"<lf-node key="{node}" title="{node}"/>"#));
         source.push('\n');
     }
-    for (lens, tiers) in lenses {
-        source.push_str(&format!(r#"<lf-lens key="{lens}" label="{lens}">"#));
-        source.push('\n');
-        for tier in *tiers {
-            source.push_str(&format!("<lf-tier>{tier}</lf-tier>\n"));
-        }
-        source.push_str("</lf-lens>\n");
+    for tier in tiers {
+        source.push_str(&format!("<lf-tier>{tier}</lf-tier>\n"));
     }
     for (from, to) in edges {
         source.push_str(&format!(r#"<lf-edge from="{from}" to="{to}"/>"#));
@@ -44,7 +39,7 @@ fn route_data(output: &str) -> impl Iterator<Item = Vec<Value>> + '_ {
 }
 
 #[test]
-fn renders_loopflow_and_manabot_with_crossing_free_wires_in_both_lenses() {
+fn renders_loopflow_and_manabot_with_crossing_free_wires_in_each_arrangement() {
     let examples = [
         (
             &["work", "session", "run", "surfaces", "config"][..],
@@ -79,20 +74,15 @@ fn renders_loopflow_and_manabot_with_crossing_free_wires_in_both_lenses() {
         ),
     ];
 
-    for (nodes, lenses, edges) in examples {
-        let page = source(nodes, lenses, edges);
-        let output = expand(&page).unwrap();
-        assert_eq!(output.matches("data-show=\"lens:").count(), 2);
-        assert_eq!(
-            output.matches("class=\"lf-map-node\"").count(),
-            2 * nodes.len()
-        );
-        assert!(!output.contains("<lf-map>"));
-        let routes: Vec<_> = route_data(&output).collect();
-        assert_eq!(routes.len(), 2);
-        for ((_, tiers), wires) in lenses.iter().zip(routes) {
-            assert_eq!(wires.len(), edges.len());
-            assert_clear(tiers, &wires);
+    for (nodes, arrangements, edges) in examples {
+        for (_, tiers) in arrangements {
+            let output = expand(&source(nodes, tiers, edges)).unwrap();
+            assert_eq!(output.matches("class=\"lf-map-node\"").count(), nodes.len());
+            assert!(!output.contains("<lf-map>") && !output.contains("lens"));
+            let routes: Vec<_> = route_data(&output).collect();
+            assert_eq!(routes.len(), 1);
+            assert_eq!(routes[0].len(), edges.len());
+            assert_clear(tiers, &routes[0]);
         }
     }
 }
@@ -106,7 +96,7 @@ fn routes_overlapping_elbows_and_nested_gutters() {
         .collect();
     let page = source(
         &nodes,
-        &[("core", &tiers)],
+        &tiers,
         &[
             ("a", "d"),
             ("b", "e"),
@@ -124,7 +114,6 @@ fn routes_overlapping_elbows_and_nested_gutters() {
     assert_eq!(wires[2]["lane"], 1);
     assert_eq!(wires[3]["lane"], 0);
     assert_eq!(wires[5]["side"], "right");
-    assert!(!output.contains("data-panel=\"lens:core\""));
     assert_clear(&tiers, &wires);
 }
 
@@ -133,7 +122,7 @@ fn backtracks_to_route_a_flexible_gutter_edge_on_the_other_side() {
     let tiers = ["a", "b x", "c", "d y"];
     let page = source(
         &["a", "b", "x", "c", "d", "y"],
-        &[("core", &tiers)],
+        &tiers,
         &[("a", "c"), ("b", "d")],
     );
     let output = expand(&page).unwrap();
@@ -221,16 +210,11 @@ fn intersects(a: &[Point], b: &[Point]) -> bool {
 fn crossing_error_names_both_source_lines_and_the_tier_to_reorder() {
     let page = source(
         &["a", "b", "c", "d"],
-        &[("core", &["a b", "c d"])],
+        &["a b", "c d"],
         &[("a", "d"), ("c", "b")],
     );
     let error = expand(&page).unwrap_err().to_string();
-    for expected in [
-        "a → d (line 11)",
-        "c → b (line 12)",
-        "lens \"core\"",
-        "Reorder tier 2",
-    ] {
+    for expected in ["a → d (line 9)", "c → b (line 10)", "Reorder tier 2"] {
         assert!(error.contains(expected), "{error}");
     }
 }
@@ -275,7 +259,7 @@ fn rejects_edges_that_cannot_be_routed() {
             .iter()
             .flat_map(|tier| tier.split_whitespace())
             .collect();
-        let error = expand(&source(&nodes, &[("core", tiers)], edges))
+        let error = expand(&source(&nodes, tiers, edges))
             .unwrap_err()
             .to_string();
         for message in expected {
@@ -286,7 +270,7 @@ fn rejects_edges_that_cannot_be_routed() {
 
 #[test]
 fn validates_map_structure_and_binds_nodes_at_their_source_lines() {
-    let page = source(&["a", "b"], &[("core", &["a b"])], &[("a", "b")]);
+    let page = source(&["a", "b"], &["a b"], &[("a", "b")]);
     for (original, changed, expected) in [
         (
             "key=\"a\" title",
@@ -296,19 +280,19 @@ fn validates_map_structure_and_binds_nodes_at_their_source_lines() {
         (
             "<lf-tier>a b",
             "<lf-tier>a",
-            "line 5: <lf-lens> lens \"core\" is missing node \"b\" from line 4",
+            "line 2: <lf-map> is missing node \"b\" from line 4 in its tiers",
         ),
         (
             "<lf-tier>a b",
             "<lf-tier>a b b",
-            "line 6: <lf-tier> node \"b\" appears twice",
+            "line 5: <lf-tier> node \"b\" appears twice",
         ),
         (
             "<lf-tier>a b",
             "<lf-tier>a bet",
-            "line 6: <lf-tier> unknown node \"bet\"",
+            "line 5: <lf-tier> unknown node \"bet\"",
         ),
-        ("<lf-tier>a b", "<lf-tier> ", "line 6: <lf-tier> empty tier"),
+        ("<lf-tier>a b", "<lf-tier> ", "line 5: <lf-tier> empty tier"),
         (
             "data-panel=\"node:a\"",
             "id=\"a\"",
@@ -324,16 +308,12 @@ fn validates_map_structure_and_binds_nodes_at_their_source_lines() {
 
 #[test]
 fn reverses_wire_arrow_placement_without_reversing_ports_and_escapes_attributes() {
-    let page = source(
-        &["a", "b", "c"],
-        &[("core", &["a b c"])],
-        &[("b", "a"), ("c", "b")],
-    )
-    .replace(
-        "title=\"a\"",
-        "title=\"A &amp; &lt;B&gt;\" kicker=\"&quot;hint&quot;\"",
-    )
-    .replace("to=\"b\"/>", "to=\"b\" style=\"dashed\" dir=\"both\"/>");
+    let page = source(&["a", "b", "c"], &["a b c"], &[("b", "a"), ("c", "b")])
+        .replace(
+            "title=\"a\"",
+            "title=\"A &amp; &lt;B&gt;\" kicker=\"&quot;hint&quot;\"",
+        )
+        .replace("to=\"b\"/>", "to=\"b\" style=\"dashed\" dir=\"both\"/>");
     let output = expand(&page).unwrap();
     assert!(output.contains("A &amp; &lt;B&gt;"));
     assert!(output.contains("&quot;hint&quot;"));
@@ -398,4 +378,29 @@ fn validates_focus_bindings_without_reading_html_examples_or_attribute_values() 
             .to_string();
         assert!(error.contains(expected), "{error}");
     }
+}
+
+#[test]
+fn diff_marks_reach_nodes_and_wires_and_unknown_values_name_the_line() {
+    let marked = source(&["a", "b"], &["a b"], &[("a", "b")])
+        .replace(r#"key="a" title="a""#, r#"key="a" title="a" diff="added""#)
+        .replace(r#"from="a" to="b""#, r#"from="a" to="b" diff="removed""#);
+    let output = expand(&marked).unwrap();
+    assert!(output.contains(r#"data-lf-node="a" data-show="node:a" data-lf-diff="added""#));
+    assert!(!output.contains(r#"data-lf-node="b" data-show="node:b" data-lf-diff"#));
+    let wires = route_data(&output).next().unwrap();
+    assert_eq!(wires[0]["diff"], "removed");
+
+    let unmarked = expand(&source(&["a", "b"], &["a b"], &[("a", "b")])).unwrap();
+    assert!(!unmarked.contains("data-lf-diff"));
+    assert!(route_data(&unmarked).next().unwrap()[0]
+        .get("diff")
+        .is_none());
+
+    let bad = marked.replace(r#"diff="added""#, r#"diff="moved""#);
+    let error = expand(&bad).unwrap_err().to_string();
+    assert!(
+        error.contains("diff=\"moved\"") && error.contains("line 3"),
+        "{error}"
+    );
 }

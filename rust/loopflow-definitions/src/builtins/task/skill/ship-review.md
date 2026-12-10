@@ -23,7 +23,7 @@ After fixing, verify narrowly, commit, and delete those entries from `## Deferre
 Write `.lf/scratch/ship-review.page.html` (`lf help page`) covering what matters for this change (omit routine passing test counts and empty sections):
 - **What changes for the person** — real output and a one-line command to try it when helpful.
 - **How it works** — real `<lf-diff>` / `<lf-file>` hunks with `<lf-note>` callouts, plus key types, schemas, wire formats, or tables future work builds on; use `<lf-map>` or `data-show`/`data-panel` when the change spans several interacting subsystems.
-- **Trade-offs & security** — explain the alternatives passed over and intentional behavior changes. Suggest `lf security-review` for security-relevant areas, `lf arch-map` or `lf run <parent> arch-review` for core contract or schema changes, `lf surface-map` for a public interface audit, and `lf run <parent> tech-review` when a batch changes both the internal seams and the public interfaces.
+- **Trade-offs & security** — explain the alternatives passed over and intentional behavior changes. Suggest `lf security-review` for security-relevant areas, `lf tech-review` for a living map and ranked discussion when the change touches core contracts, schemas, or public interfaces.
 - **Fixed here** — one line per fix made in this step.
 - **Outside findings** — each real call as `<lf-component name="decision" id="…" title="…" recommendation="…">` (File Task or Drop), adding a `data-lf` action button only where direct action helps; clear drops get a line, no card. Add specific open questions.
 

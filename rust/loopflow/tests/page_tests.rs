@@ -364,17 +364,11 @@ fn page_build_compiles_map_with_live_file_panels() {
   <lf-node key="session" title="Session">Continuity</lf-node>
   <lf-node key="run" title="Run">Execution</lf-node>
   <lf-node key="config" title="Config">Settings</lf-node>
-  <lf-lens key="core" label="Core → Out">
-    <lf-tier>work session</lf-tier>
-    <lf-tier>run config</lf-tier>
-  </lf-lens>
-  <lf-lens key="ux" label="Experience → In">
-    <lf-tier>run config</lf-tier>
-    <lf-tier>work session</lf-tier>
-  </lf-lens>
+  <lf-tier>work session</lf-tier>
+  <lf-tier>run config</lf-tier>
   <lf-edge from="work" to="config"/>
 </lf-map>
-<button data-show="lens:ux node:work">Open contract in experience lens</button>
+<button data-show="node:work">Open contract</button>
 <section data-panel="node:work"><lf-file path="work.rs" lines="1-1"/></section>
 <section data-panel="node:session">Session</section>
 <section data-panel="node:run">Run</section>
@@ -397,8 +391,6 @@ fn page_build_compiles_map_with_live_file_panels() {
     );
     let html = fs::read_to_string(repo.path().join("architecture.html")).unwrap();
     for expected in [
-        "data-panel=\"lens:core\"",
-        "data-panel=\"lens:ux\"",
         "data-show=\"node:work\"",
         "data-lf-edges=",
         "pub struct Work;",
@@ -413,7 +405,10 @@ fn page_build_compiles_map_with_live_file_panels() {
     let result = build(&crossed);
     assert!(!result.status.success());
     let error = String::from_utf8_lossy(&result.stderr);
-    assert!(error.contains("work → config (line 15) crosses session → run (line 16) in lens \"core\". Reorder tier 2"), "{error}");
+    assert!(
+        error.contains("work → config (line 9) crosses session → run (line 10). Reorder tier 2"),
+        "{error}"
+    );
 
     let dangling = source.replace("data-panel=\"node:run\"", "id=\"run\"");
     let result = build(&dangling);
@@ -426,7 +421,7 @@ fn page_build_compiles_map_with_live_file_panels() {
 }
 
 #[test]
-fn page_build_compiles_surface_map_topics_and_tech_review_cross_links() {
+fn page_build_compiles_tech_map_groups_and_topic_cross_links() {
     let repo = TestRepo::new();
     let home = tempfile::tempdir_in("/tmp").unwrap();
     let base = repo.head_sha();
@@ -435,15 +430,13 @@ fn page_build_compiles_surface_map_topics_and_tech_review_cross_links() {
     repo.stage_all();
     repo.commit("Expose status through the CLI and API");
     let head = repo.head_sha();
-    let build = |name: &str, source: &str, base: Option<&str>| {
+    let build = |name: &str, source: &str, base: &str| {
         let path = format!(".lf/scratch/{name}.page.html");
         repo.create_file(&path, source);
-        let mut cmd = lf_cmd(repo.path(), home.path());
-        cmd.args(["page", "build", &path]);
-        if let Some(base) = base {
-            cmd.args(["--base", base]);
-        }
-        let result = cmd.output().unwrap();
+        let result = lf_cmd(repo.path(), home.path())
+            .args(["page", "build", &path, "--base", base])
+            .output()
+            .unwrap();
         assert!(
             result.status.success(),
             "{path}: {}",
@@ -451,93 +444,198 @@ fn page_build_compiles_surface_map_topics_and_tech_review_cross_links() {
         );
         fs::read_to_string(repo.path().join(format!(".lf/scratch/{name}.html"))).unwrap()
     };
-    let surface_map = |topics: &str, navigation: &str| {
-        format!(
-            r#"<h1>Public interface at <code>{head}</code></h1>
-{navigation}
-<button data-show="delta:on">Show surface badges</button>
-<button data-show="delta:off">Hide badges</button>
-<div data-panel="delta:on">One CLI command and one API operation</div>
-<div data-panel="delta:off">Badges hidden</div>
-<lf-map>
-  <lf-node key="cli" title="CLI" delta="1 command">Status command</lf-node>
-  <lf-node key="api" title="API" delta="1 operation">Status operation</lf-node>
-  <lf-lens key="structure" label="Surface Structure"><lf-tier>cli</lf-tier><lf-tier>api</lf-tier></lf-lens>
-  <lf-lens key="callers" label="Who Calls It"><lf-tier>api</lf-tier><lf-tier>cli</lf-tier></lf-lens>
-  <lf-edge from="cli" to="api"/>
-</lf-map>
-<section data-panel="node:cli">
-  <lf-file path="cli.rs" lines="1-1"/>
-  <ul class="lf-topic-links"><li><a href="{topics}.html#topic:1">Status naming</a></li></ul>
-</section>
-<section data-panel="node:api">API</section>"#
-        )
-    };
-    let topics = |arch_evidence: &str| {
-        format!(
-            r#"<div class="lf-rail-layout">
-  <nav class="lf-rail-list"><button data-show="topic:1">1. Status naming</button></nav>
-  <section class="lf-pane" data-panel="topic:1">
-    <a href="surface-map.html#node:cli">CLI</a>
-    <lf-file path="cli.rs" lines="1-1"/>
-    {arch_evidence}
-    <div class="lf-perspectives">Grammarian: both names describe one concept.</div>
-    <div data-choice="status"><button data-value="align">Align the verbs</button></div>
-    <div data-question="compatibility"><textarea></textarea></div>
-  </section>
-</div>"#
-        )
-    };
     let assert_link = |from: &str, to: &str, file: &str, panel: &str| {
         assert!(from.contains(&format!(r#"href="{file}#{panel}""#)));
         assert!(to.contains(&format!(r#"data-panel="{panel}""#)));
     };
-    let surface = build("surface-map", &surface_map("surface-topics", ""), None);
-    let surface_topics = build("surface-topics", &topics(""), None);
-    for expected in [
-        r#"data-panel="lens:structure""#,
-        r#"data-panel="lens:callers""#,
-        r#"<span class="lf-delta">1 command</span>"#,
-        "pub fn status() {}",
-    ] {
-        assert!(surface.contains(expected), "surface map omitted {expected}");
-    }
-    assert_link(&surface, &surface_topics, "surface-topics.html", "topic:1");
-    assert_link(&surface_topics, &surface, "surface-map.html", "node:cli");
-
-    let arch_map = r#"<h1>Architecture map</h1>
-<lf-map>
-  <lf-node key="contract" title="Status contract">Read boundary</lf-node>
-  <lf-lens key="core" label="Core"><lf-tier>contract</lf-tier></lf-lens>
+    // One tech-map page: an internal seam and a public surface as two map groups,
+    // built against the base so a snapshot and a range share one path.
+    let tech_map = format!(
+        r#"<h1>Technical map at <code>{head}</code></h1>
+<lf-map group="seams">
+  <lf-node key="contract" title="Status contract" diff="added">Read boundary</lf-node>
+  <lf-node key="store" title="Store">Persistence</lf-node>
+  <lf-edge from="contract" to="store" diff="added"/>
+  <lf-tier>contract</lf-tier>
+  <lf-tier>store</lf-tier>
 </lf-map>
-<section data-panel="node:contract">
-  <h2>Status contract</h2>
-  <lf-diff path="api.rs" lines="1-1"/>
+<lf-map group="surface">
+  <lf-node key="cli" title="CLI" kicker="1 command">Status command</lf-node>
+  <lf-tier>cli</lf-tier>
+</lf-map>
+<section data-panel="seams:contract">
+  <lf-file path="api.rs" lines="1-1" changes="inline"/>
   <ul class="lf-topic-links"><li><a href="tech-topics.html#topic:1">Status naming</a></li></ul>
-</section>"#;
-    let arch = build("arch-map", arch_map, Some(&base));
-    let surface = build(
-        "surface-map",
-        &surface_map(
-            "tech-topics",
-            r#"<a href="arch-map.html">Architecture map</a>"#,
-        ),
-        None,
+</section>
+<section data-panel="seams:store"><p>Persistence.</p></section>
+<section data-panel="surface:cli">
+  <lf-file path="cli.rs" lines="1-1"/>
+  <ul class="lf-topic-links"><li><a href="tech-topics.html#topic:1">Status naming</a></li></ul>
+</section>"#
     );
+    let tech = build("tech-map", &tech_map, &base);
+    assert!(tech.contains(r#"data-lf-diff="added""#));
+    assert!(tech.contains(r#""diff""#));
+    assert_eq!(tech.matches(r#"class="lf-map""#).count(), 2);
+    assert!(!tech.contains("lens"));
+    assert!(tech.contains(r#"class="lf-add lf-code-row""#));
+    let snapshot = build("tech-map", &tech_map, &head);
+    assert!(!snapshot.contains("lf-add lf-code-row"));
+    assert!(!snapshot.contains("lf-del lf-code-row"));
+    for html in [&tech, &snapshot] {
+        assert!(html.contains(r#"data-panel="seams:contract""#));
+        assert!(html.contains(r#"data-panel="surface:cli""#));
+        assert!(html.contains("pub fn read_status() {}"));
+    }
     let tech_topics = build(
         "tech-topics",
-        &topics(
-            r#"<a href="arch-map.html#node:contract">Status contract</a><lf-diff path="api.rs"/>"#,
-        ),
-        Some(&base),
+        r#"<div class="lf-rail-layout">
+  <nav class="lf-rail-list"><button data-show="topic:1">1. Status naming</button></nav>
+  <section class="lf-pane" data-panel="topic:1">
+    <a href="tech-map.html#seams:contract">Status contract</a>
+    <lf-file path="cli.rs" lines="1-1"/>
+    <lf-diff path="api.rs"/>
+    <div class="lf-perspectives">Grammarian: both names describe one concept.</div>
+    <div data-choice="status"><button data-value="align">Align the verbs</button></div>
+    <div data-question="compatibility"><textarea></textarea></div>
+  </section>
+</div>"#,
+        &base,
     );
     assert!(tech_topics.contains("pub fn read_status() {}"));
-    assert!(surface.contains(r#"href="arch-map.html""#));
-    assert!(!surface.contains("surface-topics.html#"));
-    assert_link(&surface, &tech_topics, "tech-topics.html", "topic:1");
-    assert_link(&arch, &tech_topics, "tech-topics.html", "topic:1");
-    assert_link(&tech_topics, &surface, "surface-map.html", "node:cli");
-    assert_link(&tech_topics, &arch, "arch-map.html", "node:contract");
+    assert_link(&tech, &tech_topics, "tech-topics.html", "topic:1");
+    assert_link(&tech_topics, &tech, "tech-map.html", "seams:contract");
+}
+
+#[test]
+fn page_build_shows_a_file_as_it_was_at_the_base() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    repo.create_file("old.rs", "pub struct Old;\npub fn old() {}\n");
+    repo.create_file("kept.rs", "pub struct Before;\n");
+    repo.stage_all();
+    repo.commit("Add the earlier concept");
+    let base = repo.head_sha();
+    fs::remove_file(repo.path().join("old.rs")).unwrap();
+    repo.create_file("kept.rs", "pub struct After;\n");
+    repo.stage_all();
+    repo.commit("Replace the earlier concept");
+    let build = |body: &str| {
+        repo.create_file(".lf/scratch/m.page.html", body);
+        lf_cmd(repo.path(), home.path())
+            .args(["page", "build", ".lf/scratch/m.page.html", "--base", &base])
+            .output()
+            .unwrap()
+    };
+
+    let result = build(
+        r#"<h1>M</h1>
+<lf-component name="before-after">
+  <div slot="before"><lf-file rev="base" path="old.rs" lines="1-1"/></div>
+  <div slot="after"><lf-file path="kept.rs"/></div>
+</lf-component>
+<lf-file rev="base" path="kept.rs"/>"#,
+    );
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let html = fs::read_to_string(repo.path().join(".lf/scratch/m.html")).unwrap();
+    assert!(html.contains("pub struct Old;"));
+    assert!(
+        !html.contains("pub fn old()"),
+        "lines=1-1 slices the base file"
+    );
+    assert!(html.contains("pub struct Before;") && html.contains("pub struct After;"));
+    assert!(
+        html.contains(r#"data-old-line="1""#),
+        "base rows carry old-side numbers"
+    );
+    for header in [
+        "old.rs</span><span class=\"lf-codeblock-range\">:1 at base<",
+        "kept.rs</span><span class=\"lf-codeblock-range\"> at base<",
+    ] {
+        assert!(html.contains(header), "missing {header}");
+    }
+    assert!(
+        html.contains(r#"<tr class="lf-code-row" data-line="1">"#),
+        "the working-tree block keeps data-line"
+    );
+
+    for (body, expected) in [
+        (
+            "<lf-file rev=\"head\" path=\"kept.rs\"/>",
+            "line 1: <lf-file rev=\"head\"> is invalid",
+        ),
+        (
+            "<lf-file rev=\"base\" changes=\"inline\" path=\"kept.rs\"/>",
+            "line 1: <lf-file rev=\"base\"> cannot combine",
+        ),
+        (
+            "<lf-file rev=\"base\" path=\"new.rs\"/>",
+            "line 1: <lf-file path=\"new.rs\" rev=\"base\"> does not exist at base",
+        ),
+    ] {
+        let result = build(body);
+        assert!(!result.status.success());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{error}");
+    }
+}
+
+#[test]
+fn page_build_marks_changes_without_a_local_default_branch_and_refuses_a_non_commit_base() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    let git = |args: &[&str]| {
+        let status = Command::new("git")
+            .current_dir(repo.path())
+            .args(args)
+            .status()
+            .unwrap();
+        assert!(status.success(), "git {args:?}");
+    };
+    git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    git(&[
+        "symbolic-ref",
+        "refs/remotes/origin/HEAD",
+        "refs/remotes/origin/main",
+    ]);
+    git(&["checkout", "-q", "-b", "feature"]);
+    git(&["branch", "-q", "-D", "main"]);
+    repo.create_file("new.rs", "pub struct New;\n");
+    repo.stage_all();
+    repo.commit("Add a contract");
+    repo.create_file(
+        ".lf/scratch/m.page.html",
+        "<h1>M</h1><lf-file path=\"new.rs\" changes=\"inline\"/>",
+    );
+    let build = |extra: &[&str]| {
+        lf_cmd(repo.path(), home.path())
+            .args(["page", "build", ".lf/scratch/m.page.html"])
+            .args(extra)
+            .output()
+            .unwrap()
+    };
+
+    let result = build(&[]);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let html = fs::read_to_string(repo.path().join(".lf/scratch/m.html")).unwrap();
+    assert!(
+        html.contains("lf-add lf-code-row"),
+        "the branch's line is marked"
+    );
+
+    let written = home.path().join("written");
+    let result = build(&[&format!("--base=--output={}", written.display())]);
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("is not a commit"));
+    assert!(!written.exists());
 }
 
 #[test]

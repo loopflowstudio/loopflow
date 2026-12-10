@@ -1570,7 +1570,7 @@ private actor ReadingSource {
         switch args.first {
         case "plan" where args.dropFirst().first == "list": return roadmap
         case "session" where args.dropFirst().first == "list": return #"{"entries":\#(sessions),"next":null}"#
-        case "session" where args.dropFirst().first == "history": return #"{"truncated":false,"items":[]}"#
+        case "session" where args.dropFirst().prefix(2) == ["ls", "--finished"]: return #"{"truncated":false,"items":[]}"#
         case "repo" where args.dropFirst().first == "tracker": return #"{"tracker":null,"hub":null,"actions":[]}"#
         case "desktop" where args.dropFirst().prefix(2) == ["view", "show"]:
             return String(decoding: try JSONEncoder().encode(fixtureViewPlan(

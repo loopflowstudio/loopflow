@@ -43,7 +43,7 @@ struct WorkNavigationProofTests {
             switch args.first {
             case "plan" where args.dropFirst().first == "list": return roadmap
             case "session" where args.dropFirst().first == "list": return #"{"entries":[],"next":null}"#
-            case "session" where args.dropFirst().first == "history": return #"{"truncated":false,"items":[]}"#
+            case "session" where args.dropFirst().prefix(2) == ["ls", "--finished"]: return #"{"truncated":false,"items":[]}"#
             default: throw RegistryQueryError("Unexpected operation in navigator proof")
             }
         }
@@ -592,7 +592,7 @@ struct WorkNavigationProofTests {
             case "plan" where args.dropFirst().first == "list": return roadmap
             case "session" where args.dropFirst().first == "list":
                 return #"{"entries":\#(cwd == "/src/context" ? otherRecords : records),"next":null}"#
-            case "session" where args.dropFirst().first == "history": return #"{"truncated":false,"items":[]}"#
+            case "session" where args.dropFirst().prefix(2) == ["ls", "--finished"]: return #"{"truncated":false,"items":[]}"#
             default: throw RegistryQueryError("Unexpected operation in navigation proof")
             }
         }

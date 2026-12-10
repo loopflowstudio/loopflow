@@ -500,32 +500,48 @@ impl SqliteStore {
         Ok(())
     }
 
+    /// The latest attempt of `run` that parked as a standalone Graph, its stop
+    /// number (1-indexed), and any attempt that already continued it.
+    pub fn latest_standalone_park(
+        &self,
+        run: &RunId,
+    ) -> StoreResult<Option<(LfProcessId, u64, Option<LfProcessId>)>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let row: Option<(String, Option<String>, u64)> = conn
+            .query_row(
+                "SELECT lf_process_id, continued_by,
+                        (SELECT count(*) FROM run_attempts
+                         WHERE run_id=?1 AND json_type(parked,'$.graph') IS NOT NULL)
+                 FROM run_attempts
+                 WHERE run_id=?1 AND json_type(parked,'$.graph') IS NOT NULL
+                 ORDER BY rowid DESC LIMIT 1",
+                [run.as_str()],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .optional()?;
+        let Some((id, continued_by, generation)) = row else {
+            return Ok(None);
+        };
+        let attempt =
+            LfProcessId::parse(&id).map_err(|e| StoreError::InvalidData(e.to_string()))?;
+        let continued_by = continued_by
+            .map(|value| {
+                LfProcessId::parse(&value).map_err(|e| StoreError::InvalidData(e.to_string()))
+            })
+            .transpose()?;
+        Ok(Some((attempt, generation, continued_by)))
+    }
+
     /// The attempt of `run` parked at a checkpoint and not yet continued, and
     /// which of the Run's parks it is (1 for the first, counting each
     /// continuation): how a standalone Run, which has no Work to ask, is
     /// found by its Run id and fenced like a primary Run's checkpoint.
     pub fn parked_attempt_for_run(&self, run: &RunId) -> StoreResult<Option<(LfProcessId, u64)>> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        let id: Option<String> = conn
-            .query_row(
-                "SELECT lf_process_id FROM run_attempts
-                 WHERE run_id=?1 AND json_type(parked,'$.graph') IS NOT NULL
-                   AND continued_by IS NULL
-                 ORDER BY rowid DESC LIMIT 1",
-                [run.as_str()],
-                |row| row.get(0),
-            )
-            .optional()?;
-        let Some(id) = id else { return Ok(None) };
-        let generation: u64 = conn.query_row(
-            "SELECT count(*) FROM run_attempts
-             WHERE run_id=?1 AND json_type(parked,'$.graph') IS NOT NULL",
-            [run.as_str()],
-            |row| row.get(0),
-        )?;
-        let attempt =
-            LfProcessId::parse(&id).map_err(|e| StoreError::InvalidData(e.to_string()))?;
-        Ok(Some((attempt, generation)))
+        Ok(self
+            .latest_standalone_park(run)?
+            .and_then(|(attempt, generation, continued_by)| {
+                continued_by.is_none().then_some((attempt, generation))
+            }))
     }
 
     pub fn parked_graph(&self, id: &LfProcessId) -> StoreResult<Option<ParkedGraphRun>> {

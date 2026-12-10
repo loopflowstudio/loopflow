@@ -1161,7 +1161,7 @@ private struct WorkTestFixture {
                 return String(decoding: try JSONEncoder().encode(fixtureViewPlan(
                     owner: .init(repository: "repo", kind: .repository, id: "repo"), members: [])), as: UTF8.self)
             case "session" where args.dropFirst().first == "list": return #"{"entries":[],"next":null}"#
-            case "session" where args.dropFirst().first == "history":
+            case "session" where args.dropFirst().prefix(2) == ["ls", "--finished"]:
                 await activityArguments.record(args)
                 return workActivityJSON
             default: throw RegistryQueryError("unexpected command \(args.joined(separator: " "))")

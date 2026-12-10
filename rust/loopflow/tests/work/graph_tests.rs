@@ -906,7 +906,12 @@ fn standalone_graph_continues_its_capture_once_from_another_directory() {
         let a = a.join().unwrap();
         assert_ne!(a.status.success(), b.status.success(), "{a:?}\n{b:?}");
         let (winner, loser) = if a.status.success() { (a, b) } else { (b, a) };
-        assert!(String::from_utf8_lossy(&loser.stderr).contains("already been continued"));
+        let stderr = String::from_utf8_lossy(&loser.stderr);
+        assert!(
+            stderr.contains("already been continued")
+                || stderr.contains("was already answered or has moved on"),
+            "{stderr}"
+        );
         winner
     });
     let second = standalone_review(&winner);

@@ -1885,7 +1885,7 @@ fn resume_shorthand_help_and_empty_worktree() {
     for args in [&["resume", "--help"][..], &["session", "resume", "--help"]] {
         let output = run(home.path(), args);
         assert!(output.status.success(), "{output:?}");
-        assert!(String::from_utf8_lossy(&output.stdout).contains("[ID]"));
+        assert!(String::from_utf8_lossy(&output.stdout).contains("[TARGET]"));
         assert!(String::from_utf8_lossy(&output.stdout).contains("--work"));
     }
     for args in [&["resume"][..], &["session", "resume"]] {

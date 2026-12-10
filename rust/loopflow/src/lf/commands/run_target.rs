@@ -112,15 +112,22 @@ pub fn standalone_attempt(
         return Ok(None);
     };
     let store = local_store()?;
-    let Some((attempt, generation)) = store.parked_attempt_for_run(&run)? else {
+    let Some((attempt, generation, continued_by)) = store.latest_standalone_park(&run)? else {
         return Ok(None);
     };
-    match fenced.or(args.generation) {
-        Some(asked) if asked != generation => bail!(
-            "Run {run} is at stop {generation}, not {asked}: it was already answered or has moved on"
-        ),
-        Some(_) => {}
-        None => confirm_standalone(&run, generation, args.value.as_deref())?,
+    let asked = fenced.or(args.generation);
+    if let Some(asked) = asked {
+        if asked != generation {
+            bail!(
+                "Run {run} is at stop {generation}, not {asked}: it was already answered or has moved on"
+            );
+        }
+    }
+    if let Some(next) = continued_by {
+        bail!("Graph run {attempt} has already been continued by {next}");
+    }
+    if asked.is_none() {
+        confirm_standalone(&run, generation, args.value.as_deref())?;
     }
     let decision = match args.value.as_deref() {
         None | Some("continue") => None,

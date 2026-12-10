@@ -300,6 +300,41 @@ pub enum ServerOperation {
         name: String,
         content_base64: ImageBase64,
     },
+    /// Start a shell in a Workspace on the Machine that holds it and answer
+    /// `{terminal_id}`. `(workspace_id, shell_id)` names it: repeating that
+    /// answers the same terminal and starts nothing.
+    #[serde(rename = "workspace.shell.start")]
+    #[schemars(extend("x-result" = generator.subschema_for::<SessionStarted>()))]
+    WorkspaceShellStart {
+        workspace_id: loopflow_model::id::WorkspaceId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<loopflow_model::durable::MachineId>,
+        shell_id: String,
+        rows: u16,
+        cols: u16,
+        #[serde(deserialize_with = "Option::deserialize")]
+        bootstrap: Option<String>,
+        command: Vec<String>,
+    },
+    /// A ticket for a Workspace shell's running terminal, like
+    /// `session.attach`. It never starts one.
+    #[serde(rename = "workspace.shell.attach")]
+    #[schemars(extend("x-result" = generator.subschema_for::<SessionAttached>()))]
+    WorkspaceShellAttach {
+        workspace_id: loopflow_model::id::WorkspaceId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<loopflow_model::durable::MachineId>,
+        shell_id: String,
+    },
+    /// Close a Workspace shell and end its terminal; answers `{}`.
+    #[serde(rename = "workspace.shell.close")]
+    #[schemars(extend("x-result" = schemars::json_schema!({"type": "object", "additionalProperties": false})))]
+    WorkspaceShellClose {
+        workspace_id: loopflow_model::id::WorkspaceId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<loopflow_model::durable::MachineId>,
+        shell_id: String,
+    },
     /// Start a Task shell in the checkout of the Machine that runs the Task
     /// and answer `{terminal_id}`. `shell_id` names it there: repeating it
     /// answers the same terminal and starts nothing. `command` runs first

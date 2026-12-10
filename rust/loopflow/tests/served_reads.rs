@@ -2744,7 +2744,14 @@ fn server_operations_match_their_lf_commands() {
         // The step 4 demo reads machine.state; Sessions carry live process evidence.
         | Read::MachineStateGet { .. }
         | Read::MachinesState { .. }
-        | Read::WorkspaceList
+        | Read::WorkspaceList { .. }
+        // Each is a `task.*` read once its Workspace resolves.
+        | Read::WorkspaceFile { .. }
+        | Read::WorkspaceFiles { .. }
+        | Read::WorkspaceFind { .. }
+        | Read::WorkspaceGrep { .. }
+        | Read::WorkspaceSymbols { .. }
+        | Read::WorkspaceFilesWatch { .. }
         | Read::DesktopPortfolio
         | Read::ConfigSettings { .. }
         | Read::ConfigScope { .. }
@@ -2780,7 +2787,10 @@ fn server_operations_match_their_lf_commands() {
                 memory(),
                 sessions(true),
                 task_pane(),
-                Read::WorkspaceList,
+                Read::WorkspaceList {
+                    work_id: None,
+                    machine: None,
+                },
                 Read::SyncStatus,
                 Read::WorkShow {
                     work_id: served_task(home.path()),
@@ -3177,6 +3187,9 @@ fn server_operations_match_their_lf_commands() {
         | Write::WorkLinkRm { .. }
         | Write::WorkLinkSync { .. }
         | Write::RunPause { .. }
+        | Write::WorkspaceCommit { .. }
+        | Write::WorkspaceSync { .. }
+        | Write::WorkspaceFileSave { .. }
         // Starting a run or a ship starts Processes; the Task Graph launch tests
         // cover parking at a breakpoint, and comments differ by their saved IDs.
         | Write::TaskRun { .. }
@@ -4166,7 +4179,12 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
         | Write::WorkLinkAdd { .. }
         | Write::WorkLinkRm { .. }
         | Write::WorkLinkSync { .. }
-        | Write::RunPause { .. } => unreachable!("names no checkout; shares its task twin"),
+        | Write::RunPause { .. }
+        | Write::WorkspaceCommit { .. }
+        | Write::WorkspaceSync { .. }
+        | Write::WorkspaceFileSave { .. } => {
+            unreachable!("names no checkout; shares its task twin")
+        }
         Write::SessionRename {
             session_id: id,
             name,

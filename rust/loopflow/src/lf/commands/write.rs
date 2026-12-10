@@ -23,7 +23,7 @@ use loopflow_model::contract::{
     WorkAttendance,
 };
 use loopflow_model::durable::{Machine, MachineId, TaskId};
-use loopflow_model::id::{LfSessionId, WorkId};
+use loopflow_model::id::{LfSessionId, WorkId, WorkspaceId};
 use loopflow_storage::sqlite::work_tree::WorkLink;
 
 /// Moving a Task changes its Wave membership or its Machine ownership.
@@ -107,6 +107,9 @@ macro_rules! writes {
                         super::work_route::require_peer_work(&sender.repository, work)?;
                     }
                     _ => {}
+                }
+                if let Some((workspace, _)) = self.workspace() {
+                    super::work_route::require_peer_workspace(&sender.repository, workspace)?;
                 }
                 if let Self::RunAnswer { work_id: Some(work), machine: Some(expected), .. } = &self {
                     super::work_route::require_local_machine(expected)?;
@@ -800,6 +803,96 @@ writes! {
     GraphCustomize { directory: PathBuf, name: String } => super::graph::Customized;
     { name, .. } => super::graph::customize(name, directory)?,
 
+    /// Commit in a Workspace, on the Machine that holds it.
+    #[serde(rename = "workspace.commit")]
+    WorkspaceCommit {
+        workspace_id: WorkspaceId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        message: Option<String>,
+        push: bool,
+        no_add: bool,
+        paths: Vec<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        agent: Option<String>,
+    } => loopflow_execution::engine::checkout::Committed;
+    {
+        workspace_id,
+        message,
+        push,
+        no_add,
+        paths,
+        agent,
+        ..
+    } => loopflow_execution::engine::checkout::commit(
+        &loopflow_execution::ops::workspace::live(workspace_id)?.path,
+        message.as_deref(),
+        *push,
+        *no_add,
+        paths,
+        agent.as_deref(),
+        &loopflow_execution::engine::Diagnostics,
+    )?,
+
+    /// Sync a Workspace's branch, on the Machine that holds it.
+    #[serde(rename = "workspace.sync")]
+    WorkspaceSync {
+        workspace_id: WorkspaceId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        onto: Option<String>,
+        preview: bool,
+        manual: bool,
+        #[serde(rename = "continue")]
+        continue_sync: bool,
+        abort: bool,
+        adopt: bool,
+    } => loopflow_execution::engine::checkout::Sync;
+    {
+        workspace_id,
+        onto,
+        preview,
+        manual,
+        continue_sync,
+        abort,
+        adopt,
+        ..
+    } => loopflow_execution::engine::checkout::sync(
+        &loopflow_execution::ops::workspace::live(workspace_id)?.path,
+        &loopflow_execution::engine::checkout::SyncInput {
+            onto: onto.as_deref(),
+            preview: *preview,
+            manual: *manual,
+            continue_sync: *continue_sync,
+            abort: *abort,
+            adopt: *adopt,
+        },
+    )?,
+
+    /// Save one file of a Workspace over the `revision` that was read.
+    #[serde(rename = "workspace.file.save")]
+    WorkspaceFileSave {
+        workspace_id: WorkspaceId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
+        path: String,
+        revision: String,
+        content: String,
+    } => loopflow_execution::ops::task::TaskFileSave;
+    {
+        workspace_id,
+        path,
+        revision,
+        content,
+        ..
+    } => {
+        let content = super::mutation::read_task_draft(&mut content.as_bytes())?;
+        let task = loopflow_execution::ops::workspace::task_of(workspace_id)?;
+        loopflow_execution::ops::task::task_save(task.as_str(), path, revision, &content)?
+    },
+
     /// `lf [-a <agent>] commit [-m <message>] [--no-push] [--no-add] [<path>…] --json`.
     #[serde(rename = "checkout.commit")]
     CheckoutCommit {
@@ -1211,6 +1304,9 @@ macro_rules! directory_of {
             | Write::WorkUnassign { .. }
             | Write::WorkMove { .. }
             | Write::WorkLinkAdd { .. }
+            | Write::WorkspaceCommit { .. }
+            | Write::WorkspaceSync { .. }
+            | Write::WorkspaceFileSave { .. }
             | Write::WorkLinkRm { .. }
             | Write::WorkLinkSync { .. }
             | Write::RunAdmit(_)
@@ -1290,6 +1386,33 @@ impl Write {
                 return Ok(WriteResult::RunAnswer(serde_json::from_value(
                     response.result,
                 )?));
+            }
+            Self::WorkspaceCommit {
+                machine: Some(id), ..
+            }
+            | Self::WorkspaceSync {
+                machine: Some(id), ..
+            }
+            | Self::WorkspaceFileSave {
+                machine: Some(id), ..
+            } => {
+                let Some(peer) = super::work_route::explicit_peer(id)? else {
+                    return self.execute(None, None, steering, key);
+                };
+                let mut change = self.clone();
+                if let Some((_, machine)) = change.workspace_mut() {
+                    *machine = None;
+                }
+                let answer = save(&peer, None, &change)?;
+                return Ok(match self {
+                    Self::WorkspaceCommit { .. } => {
+                        WriteResult::WorkspaceCommit(serde_json::from_value(answer.result)?)
+                    }
+                    Self::WorkspaceSync { .. } => {
+                        WriteResult::WorkspaceSync(serde_json::from_value(answer.result)?)
+                    }
+                    _ => WriteResult::WorkspaceFileSave(serde_json::from_value(answer.result)?),
+                });
             }
             Self::SteerRetract {
                 machine: Some(id), ..
@@ -1475,8 +1598,54 @@ impl Write {
         steering: SteerDeliveryContext<'_>,
     ) -> anyhow::Result<WriteResult> {
         match self {
-            Self::SteerRetract { .. } => self.execute(None, None, steering, None),
+            Self::SteerRetract { .. }
+            | Self::WorkspaceCommit { .. }
+            | Self::WorkspaceSync { .. }
+            | Self::WorkspaceFileSave { .. } => self.execute(None, None, steering, None),
             _ => unreachable!("only resident writes are dispatched here"),
+        }
+    }
+
+    /// The Workspace a write names, and the Machine that holds it.
+    fn workspace(&self) -> Option<(&WorkspaceId, Option<&MachineId>)> {
+        match self {
+            Self::WorkspaceCommit {
+                workspace_id,
+                machine,
+                ..
+            }
+            | Self::WorkspaceSync {
+                workspace_id,
+                machine,
+                ..
+            }
+            | Self::WorkspaceFileSave {
+                workspace_id,
+                machine,
+                ..
+            } => Some((workspace_id, machine.as_ref())),
+            _ => None,
+        }
+    }
+
+    fn workspace_mut(&mut self) -> Option<(&mut WorkspaceId, &mut Option<MachineId>)> {
+        match self {
+            Self::WorkspaceCommit {
+                workspace_id,
+                machine,
+                ..
+            }
+            | Self::WorkspaceSync {
+                workspace_id,
+                machine,
+                ..
+            }
+            | Self::WorkspaceFileSave {
+                workspace_id,
+                machine,
+                ..
+            } => Some((workspace_id, machine)),
+            _ => None,
         }
     }
 

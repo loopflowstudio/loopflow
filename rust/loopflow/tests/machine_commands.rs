@@ -7684,6 +7684,107 @@ fn protocol_v2_gateway_runs_work_by_id() {
     }));
     assert!(links.is_array(), "{links}");
 
+    // The Work's Workspace is found by Work ID and then driven by its own.
+    let listed = phone.request(Operation::Read(Read::WorkspaceList {
+        work_id: Some(work.clone()),
+        machine: Some(mini_id.clone()),
+    }));
+    let workspace = loopflow_model::id::WorkspaceId::parse(
+        listed["workspaces"][0]["id"].as_str().expect("a Workspace"),
+    )
+    .unwrap();
+    let there = Some(mini_id.clone());
+    let saved_to = phone.request(Operation::Read(Read::WorkspaceFiles {
+        workspace_id: workspace.clone(),
+        machine: there.clone(),
+        path: ".".into(),
+        cursor: None,
+        show_ignored: false,
+    }));
+    assert!(saved_to["entries"].is_array(), "{saved_to}");
+    let found = phone.request(Operation::Read(Read::WorkspaceFind {
+        workspace_id: workspace.clone(),
+        machine: there.clone(),
+        query: None,
+        limit: None,
+    }));
+    let file = found["matches"][0]["path"]
+        .as_str()
+        .or_else(|| found["paths"][0].as_str())
+        .unwrap_or_else(|| panic!("{found}"))
+        .to_owned();
+    let read = |phone: &mut PairedPhone| {
+        phone.request(Operation::Read(Read::WorkspaceFile {
+            workspace_id: workspace.clone(),
+            machine: there.clone(),
+            path: file.clone(),
+            at: None,
+            max_bytes: None,
+        }))
+    };
+    let snapshot = read(&mut phone);
+    phone.request(Operation::Write(Write::WorkspaceFileSave {
+        workspace_id: workspace.clone(),
+        machine: there.clone(),
+        path: file.clone(),
+        revision: snapshot["revision"].as_str().expect("a revision").into(),
+        content: "Saved from the phone\n".into(),
+    }));
+    assert_ne!(read(&mut phone)["revision"], snapshot["revision"]);
+    phone.request(Operation::Read(Read::WorkspaceGrep {
+        workspace_id: workspace.clone(),
+        machine: there.clone(),
+        query: "phone".into(),
+        whole_word: true,
+    }));
+    let committed = phone.request(Operation::Write(Write::WorkspaceCommit {
+        workspace_id: workspace.clone(),
+        machine: there.clone(),
+        message: Some("Save from the phone".into()),
+        push: false,
+        no_add: false,
+        paths: Vec::new(),
+        agent: None,
+    }));
+    assert_eq!(committed["committed"], true, "{committed}");
+    let planned = phone.request(Operation::Write(Write::WorkspaceSync {
+        workspace_id: workspace.clone(),
+        machine: there.clone(),
+        onto: None,
+        preview: true,
+        manual: false,
+        continue_sync: false,
+        abort: false,
+        adopt: false,
+    }));
+    assert!(planned.is_object(), "{planned}");
+    let started = phone.request(Operation::Server(
+        loopflow_execution::machine::wire::ServerOperation::WorkspaceShellStart {
+            workspace_id: workspace.clone(),
+            machine: there.clone(),
+            shell_id: "one".into(),
+            rows: 24,
+            cols: 80,
+            bootstrap: None,
+            command: Vec::new(),
+        },
+    ));
+    drop(phone.attach(
+        loopflow_execution::machine::wire::ServerOperation::WorkspaceShellAttach {
+            workspace_id: workspace.clone(),
+            machine: there.clone(),
+            shell_id: "one".into(),
+        },
+        &started["terminal_id"],
+    ));
+    phone.request(Operation::Server(
+        loopflow_execution::machine::wire::ServerOperation::WorkspaceShellClose {
+            workspace_id: workspace.clone(),
+            machine: there.clone(),
+            shell_id: "one".into(),
+        },
+    ));
+
     // Planning writes name the Work alone, and ownership goes to its writer.
     phone.request(Operation::Write(Write::WorkUpdate {
         work_id: work.clone(),

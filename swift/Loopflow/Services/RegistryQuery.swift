@@ -78,7 +78,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case planList(directory: String, wave: String?, task: String?, all: Bool)
     case repoTracker(directory: String)
     case memoryLs(directory: String, args: MemoryListArgs)
-    case workLink(directory: String, url: String)
+    case workLinkResolve(directory: String, url: String)
     case repoPath(id: String)
     case waveGraph(directory: String, wave: String?)
     case sessionRetention
@@ -189,7 +189,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
                 + (args.local ? ["--local"] : []) + (args.retired ? ["--retired"] : [])
         case .repoTracker:
             return ["repo", "tracker", "--json"]
-        case .workLink(_, let url):
+        case .workLinkResolve(_, let url):
             return ["open", url, "--link", "--json"]
         case .repoPath(let id):
             return ["repo", "path", id]
@@ -255,7 +255,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .workLs(let root, let depth, let includeEnded):
             TaggedFields("work.ls", ["root": root, "depth": depth, "include_ended": includeEnded])
         case .machinesState(let status): TaggedFields("machines.state", ["status": status])
-        case .workspaceLs: TaggedFields("workspace.ls")
+        case .workspaceLs:
+            TaggedFields("workspace.ls", ["work_id": nil as String?, "machine": nil as String?])
         case .runShow(let id, let machine): TaggedFields("run.show", ["run_id": id, "machine": machine])
         case .syncStatus: TaggedFields("sync.status")
         case .usageReport(let work, let from, let before):
@@ -303,7 +304,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .repoTracker(let directory): TaggedFields("repo.tracker", ["directory": directory])
         case .memoryLs(let directory, let args):
             TaggedFields("memory.ls", ["directory": directory, "args": args])
-        case .workLink(let directory, let url):
+        case .workLinkResolve(let directory, let url):
             TaggedFields("work.link.resolve", ["directory": directory, "url": url])
         case .repoPath(let id): TaggedFields("repo.path", ["id": id])
         case .waveGraph(let directory, let wave):
@@ -921,7 +922,7 @@ public struct RegistryQuery: Sendable {
     /// Resolve a public Work address through Rust's repository and Work owners.
     /// Reads only: no checkout, Session or window is prepared.
     public func workLink(_ url: URL) async throws -> WorkLink {
-        let links = try await serve(.workLink(directory: "/", url: url.absoluteString)).decode([WorkLink].self)
+        let links = try await serve(.workLinkResolve(directory: "/", url: url.absoluteString)).decode([WorkLink].self)
         guard let link = links.first, links.count == 1 else {
             throw RegistryQueryError("The Work link did not resolve to one destination.")
         }

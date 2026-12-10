@@ -10406,10 +10406,29 @@
             "kind": {
               "const": "workspace.ls",
               "type": "string"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "work_id": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this Work's Workspaces."
             }
           },
           "required": [
-            "kind"
+            "kind",
+            "work_id",
+            "machine"
           ],
           "type": "object",
           "x-audience": "public",
@@ -10420,6 +10439,287 @@
           "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/WorkspaceList"
+          },
+          "x-subscribable": true
+        },
+        {
+          "additionalProperties": false,
+          "description": "One file of a Workspace, or its version at a commit.",
+          "properties": {
+            "at": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "workspace.file.read",
+              "type": "string"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "max_bytes": {
+              "description": "Return metadata only when the file exceeds this many bytes.",
+              "format": "uint",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "path": {
+              "type": "string"
+            },
+            "workspace_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "workspace_id",
+            "machine",
+            "path",
+            "at",
+            "max_bytes"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
+          "x-result": {
+            "$ref": "#/$defs/TaskFileSnapshot"
+          },
+          "x-subscribable": true
+        },
+        {
+          "additionalProperties": false,
+          "description": "One page of a Workspace directory's immediate entries.",
+          "properties": {
+            "cursor": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "workspace.files.ls",
+              "type": "string"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "path": {
+              "type": "string"
+            },
+            "show_ignored": {
+              "type": "boolean"
+            },
+            "workspace_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "workspace_id",
+            "machine",
+            "path",
+            "cursor",
+            "show_ignored"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
+          "x-result": {
+            "$ref": "#/$defs/TaskDirectory"
+          },
+          "x-subscribable": true
+        },
+        {
+          "additionalProperties": false,
+          "description": "Matching paths across a Workspace.",
+          "properties": {
+            "kind": {
+              "const": "workspace.files.find",
+              "type": "string"
+            },
+            "limit": {
+              "format": "uint",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "query": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "workspace_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "workspace_id",
+            "machine",
+            "query",
+            "limit"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
+          "x-result": {
+            "$ref": "#/$defs/TaskFileInventory"
+          },
+          "x-subscribable": true
+        },
+        {
+          "additionalProperties": false,
+          "description": "Search a Workspace for literal text.",
+          "properties": {
+            "kind": {
+              "const": "workspace.files.grep",
+              "type": "string"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "query": {
+              "type": "string"
+            },
+            "whole_word": {
+              "type": "boolean"
+            },
+            "workspace_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "workspace_id",
+            "machine",
+            "query",
+            "whole_word"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
+          "x-result": {
+            "$ref": "#/$defs/TaskGrepResults"
+          },
+          "x-subscribable": true
+        },
+        {
+          "additionalProperties": false,
+          "description": "Find declarations of a name in a Workspace.",
+          "properties": {
+            "kind": {
+              "const": "workspace.files.symbols",
+              "type": "string"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": "string"
+            },
+            "path": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "workspace_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "workspace_id",
+            "machine",
+            "name",
+            "path"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
+          "x-result": {
+            "$ref": "#/$defs/TaskSymbols"
+          },
+          "x-subscribable": true
+        },
+        {
+          "additionalProperties": false,
+          "description": "Subscribe to changes in a Workspace. A new revision invalidates the file tree.",
+          "properties": {
+            "kind": {
+              "const": "workspace.files.watch",
+              "type": "string"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "workspace_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "workspace_id",
+            "machine"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
+          "x-result": {
+            "$ref": "#/$defs/TaskFilesRevision"
           },
           "x-subscribable": true
         },
@@ -14237,6 +14537,152 @@
           "x-result-example": {
             "byte_count": 68,
             "path": ".lf/scratch/attachments/Screenshot-a1b2c3d4.png"
+          },
+          "x-subscribable": false
+        },
+        {
+          "additionalProperties": false,
+          "description": "Start a shell in a Workspace on the Machine that holds it and answer\n`{terminal_id}`. `(workspace_id, shell_id)` names it: repeating that\nanswers the same terminal and starts nothing.",
+          "properties": {
+            "bootstrap": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "cols": {
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "command": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "const": "workspace.shell.start",
+              "type": "string"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "rows": {
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "shell_id": {
+              "type": "string"
+            },
+            "workspace_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "workspace_id",
+            "machine",
+            "shell_id",
+            "rows",
+            "cols",
+            "bootstrap",
+            "command"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
+          "x-result": {
+            "$ref": "#/$defs/SessionStarted"
+          },
+          "x-subscribable": false
+        },
+        {
+          "additionalProperties": false,
+          "description": "A ticket for a Workspace shell's running terminal, like\n`session.attach`. It never starts one.",
+          "properties": {
+            "kind": {
+              "const": "workspace.shell.attach",
+              "type": "string"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "shell_id": {
+              "type": "string"
+            },
+            "workspace_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "workspace_id",
+            "machine",
+            "shell_id"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
+          "x-result": {
+            "$ref": "#/$defs/SessionAttached"
+          },
+          "x-subscribable": false
+        },
+        {
+          "additionalProperties": false,
+          "description": "Close a Workspace shell and end its terminal; answers `{}`.",
+          "properties": {
+            "kind": {
+              "const": "workspace.shell.close",
+              "type": "string"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "shell_id": {
+              "type": "string"
+            },
+            "workspace_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "workspace_id",
+            "machine",
+            "shell_id"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
+          "x-result": {
+            "additionalProperties": false,
+            "type": "object"
           },
           "x-subscribable": false
         },
@@ -27859,6 +28305,179 @@
           "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/Customized"
+          },
+          "x-subscribable": false
+        },
+        {
+          "additionalProperties": false,
+          "description": "Commit in a Workspace, on the Machine that holds it.",
+          "properties": {
+            "agent": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "workspace.commit",
+              "type": "string"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "message": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "no_add": {
+              "type": "boolean"
+            },
+            "paths": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "push": {
+              "type": "boolean"
+            },
+            "workspace_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "workspace_id",
+            "machine",
+            "message",
+            "push",
+            "no_add",
+            "paths",
+            "agent"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
+          "x-result": {
+            "$ref": "#/$defs/Committed"
+          },
+          "x-subscribable": false
+        },
+        {
+          "additionalProperties": false,
+          "description": "Sync a Workspace's branch, on the Machine that holds it.",
+          "properties": {
+            "abort": {
+              "type": "boolean"
+            },
+            "adopt": {
+              "type": "boolean"
+            },
+            "continue": {
+              "type": "boolean"
+            },
+            "kind": {
+              "const": "workspace.sync",
+              "type": "string"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "manual": {
+              "type": "boolean"
+            },
+            "onto": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "preview": {
+              "type": "boolean"
+            },
+            "workspace_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "workspace_id",
+            "machine",
+            "onto",
+            "preview",
+            "manual",
+            "continue",
+            "abort",
+            "adopt"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
+          "x-result": {
+            "$ref": "#/$defs/Sync"
+          },
+          "x-subscribable": false
+        },
+        {
+          "additionalProperties": false,
+          "description": "Save one file of a Workspace over the `revision` that was read.",
+          "properties": {
+            "content": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "workspace.file.save",
+              "type": "string"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "path": {
+              "type": "string"
+            },
+            "revision": {
+              "type": "string"
+            },
+            "workspace_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "workspace_id",
+            "machine",
+            "path",
+            "revision",
+            "content"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
+          "x-result": {
+            "$ref": "#/$defs/TaskFileSave"
           },
           "x-subscribable": false
         },

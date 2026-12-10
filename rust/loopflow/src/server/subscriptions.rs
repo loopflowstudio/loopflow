@@ -1004,6 +1004,13 @@ impl Producer {
         };
         match query {
             Read::TaskFilesWatch { issue } => return self.files(issue, select).await,
+            Read::WorkspaceFilesWatch { workspace_id, .. } => {
+                let task = tokio::task::spawn_blocking(move || {
+                    loopflow_execution::ops::workspace::task_of(&workspace_id)
+                })
+                .await??;
+                return self.files(task.to_string(), select).await;
+            }
             Read::SessionContinuity {
                 session_id: session,
                 ..

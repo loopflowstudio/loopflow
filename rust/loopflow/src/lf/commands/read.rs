@@ -41,7 +41,7 @@ use loopflow_model::contract::{
     SessionTurnDiff, WorkExecutionStatus,
 };
 use loopflow_model::durable::{Machine, MachineId, RepositoryId};
-use loopflow_model::id::{LfSessionId, RunStepId, SteerId, WorkId};
+use loopflow_model::id::{LfSessionId, RunStepId, SteerId, WorkId, WorkspaceId};
 
 fn diff_argv(
     work: &str,
@@ -414,7 +414,80 @@ pub enum Read {
     /// `lf worktree ls --json`: live managed Workspaces on this Machine.
     #[serde(rename = "workspace.ls")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::WorkspaceList>()))]
-    WorkspaceList,
+    WorkspaceList {
+        /// Only this Work's Workspaces.
+        #[serde(deserialize_with = "Option::deserialize")]
+        work_id: Option<WorkId>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
+    },
+    /// One file of a Workspace, or its version at a commit.
+    #[serde(rename = "workspace.file.read")]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::TaskFileSnapshot>()))]
+    WorkspaceFile {
+        workspace_id: WorkspaceId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
+        path: String,
+        #[serde(deserialize_with = "Option::deserialize")]
+        at: Option<String>,
+        /// Return metadata only when the file exceeds this many bytes.
+        #[serde(deserialize_with = "Option::deserialize")]
+        max_bytes: Option<usize>,
+    },
+    /// One page of a Workspace directory's immediate entries.
+    #[serde(rename = "workspace.files.ls")]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::TaskDirectory>()))]
+    WorkspaceFiles {
+        workspace_id: WorkspaceId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
+        path: String,
+        #[serde(deserialize_with = "Option::deserialize")]
+        cursor: Option<String>,
+        show_ignored: bool,
+    },
+    /// Matching paths across a Workspace.
+    #[serde(rename = "workspace.files.find")]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::TaskFileInventory>()))]
+    WorkspaceFind {
+        workspace_id: WorkspaceId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        query: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        limit: Option<usize>,
+    },
+    /// Search a Workspace for literal text.
+    #[serde(rename = "workspace.files.grep")]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::TaskGrepResults>()))]
+    WorkspaceGrep {
+        workspace_id: WorkspaceId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
+        query: String,
+        whole_word: bool,
+    },
+    /// Find declarations of a name in a Workspace.
+    #[serde(rename = "workspace.files.symbols")]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::TaskSymbols>()))]
+    WorkspaceSymbols {
+        workspace_id: WorkspaceId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
+        name: String,
+        #[serde(deserialize_with = "Option::deserialize")]
+        path: Option<String>,
+    },
+    /// Subscribe to changes in a Workspace. A new revision invalidates the file tree.
+    #[serde(rename = "workspace.files.watch")]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::TaskFilesRevision>()))]
+    WorkspaceFilesWatch {
+        workspace_id: WorkspaceId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
+    },
     /// `lf run show <run_id> --json`: one Run and every step it took or stopped at.
     #[serde(rename = "run.show")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::Run>()))]
@@ -853,7 +926,17 @@ impl Read {
             }
             Self::MachinesState { status: None } => words(&["machine", "state", "--json"]),
             Self::MachinesState { .. } => return None,
-            Self::WorkspaceList => words(&["worktree", "ls", "--json"]),
+            Self::WorkspaceList {
+                work_id: None,
+                machine: None,
+            } => words(&["worktree", "ls", "--json"]),
+            Self::WorkspaceList { .. }
+            | Self::WorkspaceFile { .. }
+            | Self::WorkspaceFiles { .. }
+            | Self::WorkspaceFind { .. }
+            | Self::WorkspaceGrep { .. }
+            | Self::WorkspaceSymbols { .. }
+            | Self::WorkspaceFilesWatch { .. } => return None,
             Self::RunShow { run_id, .. } => words(&["run", "show", run_id.as_str(), "--json"]),
             Self::DesktopPortfolio => words(&["desktop", "portfolio", "--json"]),
             Self::ConfigCatalog => words(&["config", "catalog", "--json"]),
@@ -1160,9 +1243,95 @@ impl Read {
                 ..
             }
             | Self::CreationGet { machine, .. }
-            | Self::CheckpointGet { machine, .. } => machine.take(),
+            | Self::CheckpointGet { machine, .. }
+            | Self::WorkspaceList {
+                work_id: None,
+                machine,
+            }
+            | Self::WorkspaceFile { machine, .. }
+            | Self::WorkspaceFiles { machine, .. }
+            | Self::WorkspaceFind { machine, .. }
+            | Self::WorkspaceGrep { machine, .. }
+            | Self::WorkspaceSymbols { machine, .. }
+            | Self::WorkspaceFilesWatch { machine, .. } => machine.take(),
             _ => None,
         }
+    }
+
+    /// The Workspace this read names, which the hosting Machine resolves.
+    pub(crate) fn workspace_id(&self) -> Option<&WorkspaceId> {
+        match self {
+            Self::WorkspaceFile { workspace_id, .. }
+            | Self::WorkspaceFiles { workspace_id, .. }
+            | Self::WorkspaceFind { workspace_id, .. }
+            | Self::WorkspaceGrep { workspace_id, .. }
+            | Self::WorkspaceSymbols { workspace_id, .. }
+            | Self::WorkspaceFilesWatch { workspace_id, .. } => Some(workspace_id),
+            _ => None,
+        }
+    }
+
+    /// A `workspace.*` file read as its `task.*` twin reads it.
+    fn task_read(&self) -> anyhow::Result<Read> {
+        let issue =
+            |id| loopflow_execution::ops::workspace::task_of(id).map(|task| task.to_string());
+        Ok(match self.clone() {
+            Self::WorkspaceFile {
+                workspace_id,
+                path,
+                at,
+                max_bytes,
+                ..
+            } => Self::TaskFile {
+                issue: issue(&workspace_id)?,
+                path,
+                at,
+                max_bytes,
+            },
+            Self::WorkspaceFiles {
+                workspace_id,
+                path,
+                cursor,
+                show_ignored,
+                ..
+            } => Self::TaskFiles {
+                issue: issue(&workspace_id)?,
+                path,
+                cursor,
+                show_ignored,
+            },
+            Self::WorkspaceFind {
+                workspace_id,
+                query,
+                limit,
+                ..
+            } => Self::TaskFind {
+                issue: issue(&workspace_id)?,
+                query,
+                limit,
+            },
+            Self::WorkspaceGrep {
+                workspace_id,
+                query,
+                whole_word,
+                ..
+            } => Self::TaskGrep {
+                issue: issue(&workspace_id)?,
+                query,
+                whole_word,
+            },
+            Self::WorkspaceSymbols {
+                workspace_id,
+                name,
+                path,
+                ..
+            } => Self::TaskSymbols {
+                issue: issue(&workspace_id)?,
+                name,
+                path,
+            },
+            _ => unreachable!("only a Workspace file read has a Task twin"),
+        })
     }
 
     pub(crate) fn follows_task(&self) -> bool {
@@ -1253,6 +1422,10 @@ impl Read {
     pub(crate) fn checkout_work(&self) -> Option<(&WorkId, Option<&MachineId>)> {
         match self {
             Self::WorkProof { work_id, machine }
+            | Self::WorkspaceList {
+                work_id: Some(work_id),
+                machine,
+            }
             | Self::WorkDiff {
                 work_id, machine, ..
             }
@@ -1568,7 +1741,22 @@ impl Read {
             Self::MachinesState { .. } => {
                 Err(invalid("An all-Machines read needs a local client").into())
             }
-            Self::WorkspaceList => value(&loopflow_execution::ops::workspace::list()?),
+            Self::WorkspaceList { work_id, .. } => {
+                let mut list = loopflow_execution::ops::workspace::list()?;
+                if work_id.is_some() {
+                    list.workspaces
+                        .retain(|workspace| &workspace.work_id == work_id);
+                }
+                value(&list)
+            }
+            Self::WorkspaceFile { .. }
+            | Self::WorkspaceFiles { .. }
+            | Self::WorkspaceFind { .. }
+            | Self::WorkspaceGrep { .. }
+            | Self::WorkspaceSymbols { .. } => self.task_read()?.read_here_until(hosted, cancelled),
+            Self::WorkspaceFilesWatch { .. } => {
+                Err(invalid("workspace.files.watch requires a subscription").into())
+            }
             Self::RunShow { run_id, .. } => value(&loopflow_execution::ops::run::status(run_id)?),
             Self::RunList {
                 work_id,
@@ -1879,7 +2067,13 @@ impl Read {
             | Self::SessionInventory { .. }
             | Self::MachineStateGet { .. }
             | Self::MachinesState { .. }
-            | Self::WorkspaceList
+            | Self::WorkspaceList { .. }
+            | Self::WorkspaceFile { .. }
+            | Self::WorkspaceFiles { .. }
+            | Self::WorkspaceFind { .. }
+            | Self::WorkspaceGrep { .. }
+            | Self::WorkspaceSymbols { .. }
+            | Self::WorkspaceFilesWatch { .. }
             | Self::DesktopPortfolio
             | Self::ConfigCatalog
             | Self::ConfigGet { .. }

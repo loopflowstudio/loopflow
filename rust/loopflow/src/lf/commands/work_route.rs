@@ -256,6 +256,21 @@ pub(crate) fn require_peer_task(repository: &RepositoryId, task: &str) -> Result
     Ok(())
 }
 
+/// Check the peer's Workspace belongs to the repository it addressed.
+pub(crate) fn require_peer_workspace(
+    repository: &RepositoryId,
+    workspace: &loopflow_model::id::WorkspaceId,
+) -> Result<()> {
+    if loopflow_execution::ops::workspace::live(workspace)?.repo_id != *repository {
+        return Err(loopflow_execution::engine::Error::new(
+            loopflow_execution::engine::ErrorCode::NotFound,
+            format!("Workspace {workspace} was not found in repository {repository}"),
+        )
+        .into());
+    }
+    Ok(())
+}
+
 /// Resolve scoped selectors once, carrying exact IDs to downstream consumers.
 /// Routing reads existing records only: initialization and schema upgrades
 /// belong to the operation that takes up Work, and that command fetches

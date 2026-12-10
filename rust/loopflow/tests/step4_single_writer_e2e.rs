@@ -490,7 +490,10 @@ fn run_cli_freezes_a_local_flow_file_and_answers_its_checkpoint_once() {
     let served_workspaces: WorkspaceList = serde_json::from_value(
         Connection::open()
             .unwrap()
-            .request(Operation::Read(Read::WorkspaceList))
+            .request(Operation::Read(Read::WorkspaceList {
+                work_id: None,
+                machine: None,
+            }))
             .unwrap()
             .result,
     )

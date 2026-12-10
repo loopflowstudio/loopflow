@@ -590,7 +590,7 @@ struct AtlasNavigationTests {
                   "conversation":"unknown","route":{"host":null,"reason":""}}]
                 """
             let query = RegistryQuery(serve: { read in
-                guard case .workLink = read else { throw RegistryQueryError("Expected a Work link") }
+                guard case .workLinkResolve = read else { throw RegistryQueryError("Expected a Work link") }
                 return ReadOutput(response)
             }) { _, _ in throw RegistryQueryError("Expected a served read") }
 

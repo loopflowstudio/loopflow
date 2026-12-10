@@ -13,4 +13,18 @@ dispatch authority and `lf server describe --json` metadata from a single
 checked operation catalog. One additive SQLite migration adds
 `work_attend_receipts`; no manual data cleanup is required.
 
+A client of its own moves these calls:
+
+- `task.steer` and `session.steer` are `steer.send`.
+- `graph.list`, `graph.run` and `graph.customize` are `flow.ls`, `flow.run` and
+  `flow.customize`.
+- `checkout.commit` and `checkout.sync` are `workspace.commit` and
+  `workspace.sync`.
+- `work.tree`, `work.get`, `work.open`, `checkpoint.reply`, `run.get` and
+  `session.get` are `work.ls`, `work.show`, `work.attend`, `run.answer`,
+  `run.show` and `session.show`.
+
+A request with a property its operation does not take, or without a nullable one
+it does, is refused.
+
 Rebuild any review page made with `lf page build` before this release: the old page script sends `request_id`, which revision 31 refuses.
